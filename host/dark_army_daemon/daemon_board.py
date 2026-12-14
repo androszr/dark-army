@@ -81,6 +81,7 @@ from . import autopilot_view
 from . import scout_report
 from . import session_io
 from . import subprocess_env
+from . import taste_canvas
 from . import trust_marks
 from . import work_record
 from . import worktree_list
@@ -5365,6 +5366,7 @@ class BoardVerbsMixin:
         # true, whose stored prompt already carries the paths: it cleans the
         # spawned text only, and never what is saved.
         waiting: list = []
+        taste_paths = []
         if batch is not None:
             prompt = await self._implement_batch_prompt(batch)
             refusal = dispatch.prompt_refusal(card["tool"], prompt)
@@ -5379,6 +5381,20 @@ class BoardVerbsMixin:
                              if c.get("id") == card.get("goal_id")), None)
                 prompt_card = dict(card, goal_title=str(
                     (goal or {}).get("title") or ""))
+            taste_paths: list = []
+            if str(card.get("kind") or "") not in ("scout", "goal"):
+                # A card that changes a screen, in a project with a taste
+                # canvas, is told to read it first. Blocking file I/O on the
+                # executor; `[]` on any failure (docs/agent-pack.md).
+                taste_paths = await loop.run_in_executor(
+                    None, taste_canvas.for_start,
+                    cwd or str(card.get("root") or ""),
+                    str(card.get("root") or ""),
+                    str(card.get("plan_path") or ""),
+                    str(card.get("prompt") or ""))
+                if taste_paths:
+                    prompt_card = dict(prompt_card,
+                                       taste_canvas=tuple(taste_paths))
             prompt = dispatch.start_prompt(prompt_card)
             rels = attachments.split_field(card.get("attachments"))
             if rels:
@@ -5627,9 +5643,10 @@ class BoardVerbsMixin:
                                      cwd or str(card.get("root") or ""), now)
         logger.info("dispatched card %s (%s) into %s",
                     card["id"][:8], card["tool"], cwd or card["root"])
+        extra = {"taste": True} if taste_paths else {}
         self._log_card_event(card, "card_dispatched",
                              tool=str(card.get("tool") or ""),
-                             root=str(card.get("root") or ""))
+                             root=str(card.get("root") or ""), **extra)
         return True, spawn_detail
 
     # --- card dependencies (docs/card-dependencies.md) ---------------------
@@ -13397,6 +13414,12 @@ class BoardVerbsMixin:
             added=int(record.get("lines_added") or 0),
             removed=int(record.get("lines_removed") or 0),
             delegations=int(record.get("shunt_delegations") or 0))
+        taste_count, taste_status = taste_canvas.made_in(files)
+        if taste_count:
+            self._log_card_event(
+                card or {"id": card_id}, "card_taste_canvas",
+                session_id=session_id, status=taste_status,
+                count=taste_count)
         await self._publish_board()
 
     # --- Card worktrees (docs/card-worktrees.md) ---
@@ -13504,8 +13527,10 @@ class BoardVerbsMixin:
         # The token is the entry's own: a task pops only the entry it made,
         # never one a later preparation of the same card put there.
         token = secrets.token_hex(8)
+        began = time.time()
         preparing[cid] = {"project": str(head.get("project") or ""),
-                          "root": str(root), "since": time.time(),
+                          "root": str(root), "since": began,
+                          "phase_since": began,
                           "token": token, "phase": "create",
                           "steps": tuple(steps or ()),
                           "resume": str(resume or "")}
@@ -13544,7 +13569,7 @@ class BoardVerbsMixin:
         if step == entry.get("phase") or (steps and step not in steps):
             return  # no change, or a step this preparation does not have
         self._worktree_preparing = dict(current, **{card_id: dict(
-            entry, phase=step)})
+            entry, phase=step, phase_since=time.time())})
         tasks = getattr(self, "_worktree_tasks", None)
         if tasks is None:
             tasks = set()
@@ -14110,7 +14135,8 @@ class BoardVerbsMixin:
         skips the copy step, a failed script's retry leaving the files as
         they are."""
         if resume == "setup":
-            return self._finish_setup_step(root, path, card_id, branch, report)
+            return self._finish_setup_step(root, path, card_id, branch, report,
+                                           resumed=True)
         if report:
             report("copy")
         if exclude:
@@ -14145,12 +14171,26 @@ class BoardVerbsMixin:
         return self._finish_setup_step(root, path, card_id, branch, report)
 
     def _finish_setup_step(self, root: str, path: str, card_id: str,
-                           branch: str, report) -> str:
+                           branch: str, report, *,
+                           resumed: bool = False) -> str:
         """The `setup` step: report it, then run the person's script.
-        Executor only."""
+        Executor only. A Start's own run (`report` given, never a merge's
+        check script) is counted once, anonymously (`card_setup_ran`).
+
+        The setup gate's refusal also reports `setup` just before failing, so
+        one frame may carry a running setup view with an instant before the
+        failed view replaces it; harmless, and the instant is never stamped
+        on the executor."""
         if report:
             report("setup")
-        return self._run_worktree_setup(root, path, card_id, branch)
+        began = time.monotonic()
+        words = self._run_worktree_setup(root, path, card_id, branch)
+        if report is not None:
+            self.analytics().track("card_setup_ran", {
+                "status": "failed" if words else "ok",
+                "duration_seconds": int(time.monotonic() - began),
+                "resumed": bool(resumed)})
+        return words
 
     def _clone_listed_copies(self, root: str, path: str, card_id: str) -> str:
         """Clone the items on the person's copy list into the new folder,
@@ -14938,8 +14978,9 @@ class BoardVerbsMixin:
             return {}
         entry = (getattr(self, "_worktree_preparing", None) or {}).get(cid)
         if entry:
-            return worktrees.prepare_view(entry.get("phase") or "create",
-                                          entry.get("steps") or ())
+            return worktrees.prepare_view(
+                entry.get("phase") or "create", entry.get("steps") or (),
+                started_at=entry.get("phase_since"))
         failed = (getattr(self, "_worktree_prepare_failed", None)
                   or {}).get(cid)
         if (failed and str(card.get("dispatch_error") or "").strip()

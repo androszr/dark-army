@@ -774,7 +774,7 @@ def test_the_handshake_now_advertises_tools():
     assert "claude/channel" in caps["experimental"]
 
 
-def test_tools_list_names_exactly_the_fourteen_verbs():
+def test_tools_list_names_exactly_the_fifteen_verbs():
     """Fourteen — eight board verbs (the bug report is the eighth), the two
     knowledge ones, Mission Control's ask to start a card, a batch session's
     move to its next card, Mission Control's new project and its daily-review
@@ -792,7 +792,8 @@ def test_tools_list_names_exactly_the_fourteen_verbs():
         "dark_army_knowledge_read", "dark_army_knowledge_write",
         "dark_army_request_start", "dark_army_next_card",
         "dark_army_create_project", "dark_army_propose_card",
-        "dark_army_report_issue"]
+        "dark_army_report_issue",
+        "dark_army_report_papercut"]
 
 
 def test_host_argument_defaults_to_claude_and_accepts_codex():
@@ -814,12 +815,14 @@ def test_codex_lists_only_the_board_verbs():
         "dark_army_add_card", "dark_army_close_card", "dark_army_attach_plan",
         "dark_army_attach_report", "dark_army_needs_manual_check",
         "dark_army_needs_decision", "dark_army_next_card",
-        "dark_army_report_issue"]
+        "dark_army_report_issue",
+        "dark_army_report_papercut"]
     assert [tool["name"] for tool in cs.tools_for_host(cs.HOST_CODEX)] == [
         "dark_army_add_card", "dark_army_close_card", "dark_army_attach_plan",
         "dark_army_attach_report", "dark_army_needs_manual_check",
         "dark_army_needs_decision", "dark_army_next_card",
-        "dark_army_report_issue"]
+        "dark_army_report_issue",
+        "dark_army_report_papercut"]
 
 
 def test_codex_may_flag_a_manual_check_on_its_card(monkeypatch):
@@ -1068,7 +1071,7 @@ def test_tools_for_host_spells_every_verb_with_its_own_prefix(name, prefix):
     assert codex == [prefix + verb for verb in
                      ("add_card", "close_card", "attach_plan", "attach_report",
                       "needs_manual_check", "needs_decision", "next_card",
-                      "report_issue")]
+                      "report_issue", "report_papercut")]
     # The descriptions name siblings in the same spelling, never the other.
     other = "bob_" if prefix == "dark_army_" else "dark_army_"
     for tool in cs.tools_for_host(cs.HOST_CLAUDE, name):
