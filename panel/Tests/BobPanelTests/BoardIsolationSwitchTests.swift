@@ -117,4 +117,30 @@ final class BoardIsolationSwitchTests: XCTestCase {
             }
         }
     }
+
+    func testPrepareStartInstantDecodes() throws {
+        let decoded = try card(#"""
+            {"id":"a","title":"kept","worktree_prepare":{"state":"running",
+             "step":3,"steps":3,"label":"running the project's setup script",
+             "line":"Preparing workspace \u2014 step 3 of 3: running the project's setup script",
+             "step_started_at":1700000000}}
+            """#)
+        let prep = try XCTUnwrap(decoded.worktreePrepare)
+        XCTAssertEqual(prep.stepStartedAt, 1_700_000_000)
+        XCTAssertEqual(prep.step, 3)
+    }
+
+    func testMalformedPrepareStartInstantKeepsTheLine() throws {
+        for bad in [#""soon""#, "null", "[]", "{}"] {
+            let decoded = try card(
+                #"{"id":"a","title":"kept","worktree_prepare":{"state":"running","step":3,"steps":3,"line":"the line","step_started_at":"# + bad + "}}")
+            let prep = try XCTUnwrap(decoded.worktreePrepare)
+            XCTAssertEqual(prep.stepStartedAt, 0)
+            XCTAssertEqual(prep.line, "the line")
+            XCTAssertEqual(prep.step, 3)
+        }
+        let absent = try card(
+            #"{"id":"a","worktree_prepare":{"state":"running","line":"the line"}}"#)
+        XCTAssertEqual(try XCTUnwrap(absent.worktreePrepare).stepStartedAt, 0)
+    }
 }

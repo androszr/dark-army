@@ -194,6 +194,7 @@ struct QuestionOptionRow: View {
     @ObservedObject var actions: RowActions
     let client: DaemonClient
     @Environment(\.answerProse) private var prose
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if agent.canType {
@@ -208,12 +209,8 @@ struct QuestionOptionRow: View {
                 HStack(alignment: .center, spacing: 8) {
                     content(numberStyle: Theme.muted, labelStyle: Theme.text)
                     if sending && chosen {
-                        ProgressView()
-                            .controlSize(.mini)
-                            .accessibilityHidden(true)
-                        Text("Sending…")
-                            .font(Theme.mono(10))
-                            .foregroundStyle(Theme.muted)
+                        LoadingLine(text: "Sending…", font: Theme.mono(10),
+                                    color: Theme.muted)
                     }
                 }
             }
@@ -223,7 +220,8 @@ struct QuestionOptionRow: View {
             .disabled(sending)
             .opacity(sending && !chosen ? 0.4 : 1)
             .accessibilityValue(sending && chosen ? "Sending your answer" : "")
-            .animation(.easeOut(duration: 0.15), value: sending)
+            .animation(Motion.animation(.easeOut(duration: 0.15), reduced: reduceMotion),
+                       value: sending)
         } else {
             content(numberStyle: Theme.subtle, labelStyle: Theme.muted)
         }
