@@ -1,15 +1,12 @@
 ---
 name: buildidea
-description: Turn a request for a change in Dark Army (async Python daemon,
-  rumps/PyObjC menu bar, SwiftUI panel, Claude Code hooks) into a written
-  plan on Dark Army's Kanban board, and stop there. Asks a short clarifying
-  interview, spawns bc-planner to write a structured plan with acceptance
-  criteria to plans/, runs a deterministic preflight, files the plan as a
-  Backlog card and closes its own planning tab — it does not wait for approval and
-  it does not implement. Implementation is a separate run, entered as `/buildidea
-  implement <plan path>`, which is what pressing Start on that card
-  dispatches. Use when the user says /buildidea, "build X", "add X to bob-
-  companion", or describes a feature to implement.
+description: >-
+  Turn a request for a change in Dark Army into a written plan on Dark Army's
+  Kanban board, and stop there: a short interview, a bc-planner plan with
+  acceptance criteria under plans/, a deterministic preflight, a Backlog card,
+  then the planning tab closes. It never implements; /buildidea implement <plan
+  path> is the separate run Start dispatches. Use when the user says /buildidea,
+  "build X", "add X to Dark Army", or describes a feature to implement.
 ---
 
 # ship

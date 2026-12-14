@@ -87,6 +87,15 @@ Promote is the person's.
 A brief that names `references/retro.md` follows that file, which may file its
 own trend cards and the next retrospective card; Promote stays the person's.
 
+## When a step fails
+
+| What happened | What to do |
+|---|---|
+| `scout_check.py` prints a problem line (`missing Verdict`, `heading "## Evidence" out of order`, …) | Fix the named key or heading in the report, then run the checker again; it must print `ok` before you attach. |
+| The attach is refused for the report's shape | Fix the report the same way until the checker prints `ok`, then attach once more; the tool returns the attached path. |
+| `dark_army_attach_report` is not in the tool list (an older channel copy) | Say so, print the report's absolute path, and close the card with `Report: <abs path> — <verdict>` as the note; the card shows as closed with that note. |
+| Only `mcp__bob__bob_*` tools exist (a session born before the rename) | Use the same verbs under those names; the attach succeeds and returns the attached path. |
+
 ## Phase S4: close out
 
 Run `bash .claude/skills/buildidea/close-out.sh` (it closes nothing), end your last

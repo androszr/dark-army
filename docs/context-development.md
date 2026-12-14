@@ -91,6 +91,8 @@ swiftc -parse` over `ios/`, ~4s). Locally **only for an `ios/` change** (`gate.s
 a `.navigationTitle` is always a literal (`test_phone_text_in_full.py`,
 `docs/phone-contract.md`).
 
+Skills and agent briefs are linted inside the host suite by `tools/skill_lint.py` (`host/tests/test_skill_lint.py`); the rules are `docs/agents.md`, *The lint every skill and brief passes*.
+
 ### Cast Pipeline
 
 **Panel art resolves off the installed app**: `PanelResources` tries
