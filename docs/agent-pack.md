@@ -64,9 +64,7 @@ after a confirmed press per project.
   (`_set_agent_model` resyncs). Dark Army's own checkout is never rendered;
   `pack_install.pin_own_checkout` rewrites only the model line of its
   `bc-*` briefs and shims in place, and leaves `workers.json` alone.
-  The shipped Codex policy is Sol for the main session, implementer, verifier
-  and integration reviewer; Astra for planner, bug auditor and security
-  reviewer; and Luna for card preparer and shunt worker. Explicit global and
+  The shipped Codex policy is `agent_models.SHIPPED["codex"]`. Explicit global and
   project choices retain the precedence above, and an explicit card model
   still wins for Start. **The effort rides beside it** (`render(efforts=)`,
   `agent_efforts` / `agent_efforts_by_root`): `effort:` after `model:` in a

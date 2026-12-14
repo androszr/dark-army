@@ -65,8 +65,8 @@ MAX_MESH_EDGES = 32
 # of the client, not guessed), so `BobDaemon.answer_question` can choose an
 # option exactly, and this module's job widens accordingly: the text is still
 # the caption, and the options are now also the labels of buttons. Reach is
-# `can_type`, the same reach wrap-up has — a VS Code window with the 0.1.6+
-# extension — never `channel`.
+# `can_type`, the same reach wrap-up has — a terminal Dark Army hosts
+# (`session_io.can_send_text`) — never `channel`.
 # Claude's transcript name and Grok's. The hook path already aliases both
 # (`protocol.ASK_USER_QUESTION_TOOLS`); the transcript walker has to list
 # them too or a Grok `ask_user_question` that made it into a Claude-shaped
