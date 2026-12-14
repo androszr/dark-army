@@ -48,7 +48,7 @@ anonymous `distinct_id`.
 
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
-| `card_started` | a card is dispatched to a session | `tool`, `phase` | How many cards start each day, and on which assistant? | mapped |
+| `card_started` | a card is dispatched to a session | `tool`, `phase`, `taste` | How many cards start each day, and on which assistant? | mapped |
 | `card_start_failed` | a dispatch is refused or fails | `reason` | Why do starts fail: busy, cooldown, no tool, launcher? | mapped |
 | `card_finished` | a card closes to Done | `closed_by`, `status` | Do agents or people close cards? | mapped |
 | `card_plan_attached` | a planning run attaches its plan | — | How many plans are written? | mapped |
@@ -61,6 +61,7 @@ anonymous `distinct_id`.
 | `card_review_finished` | a review gives its verdict | `verdict`, `door`, `mode` | How often does review say STOP? | mapped |
 | `card_merged` | Review & merge lands a card | — | How many cards reach main? | mapped |
 | `card_folder_seeded` | a new card folder is made in a project with a copy list (diary `card_seeded`) | `count`, `skipped`, `status` | Do card folders start with their heavy folders copied, and on which disks is the copy skipped? | mapped |
+| `taste_canvas_made` | a card run's work record shows `taste/<slug>/index.html` added or changed (diary `card_taste_canvas`) | `status`, `count` | Do people make taste canvases, and once a project has one, do its screen cards get pointed at it (`card_started` with `taste`)? | mapped |
 | `card_merge_blocked` | a merge stops | `state` | Why do merges stop: conflict, checks, one-way door? | mapped |
 | `autopilot_merge_started` | a running goal presses Review & merge itself | — | How much merging does autopilot do? | mapped |
 | `autopilot_merge_refused` | autopilot's merge is refused | `reason` | Why does autopilot stall on merges? | mapped |

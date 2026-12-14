@@ -148,7 +148,7 @@ import shutil
 import time
 from typing import Iterable, Optional
 
-from . import board_queue, goals, merges
+from . import board_queue, goals, merges, taste_canvas
 from . import (agents_poll, channel_server, grok_leader, origin, ptyhost,
                terminal_app)
 
@@ -968,19 +968,23 @@ def start_prompt(card: dict) -> str:
     # `goal_title` is handed in by the dispatch from the goal's own row.
     if str(card.get("kind") or "") == goals.KIND_GOAL:
         return goals.pilot_prompt(card)
+    taste = taste_canvas.handoff_line(card.get("taste_canvas") or ())
     preamble = ""
     if str(card.get("goal_id") or ""):
-        preamble = goals.child_preamble(str(card.get("goal_title") or "")) + "\n\n"
+        preamble = goals.child_preamble(
+            str(card.get("goal_title") or ""), taste=taste) + "\n\n"
+        taste = ""  # inside the preamble once, never repeated after `Plan:`
+    tail = f"\n\n{taste}" if taste else ""
     path = str(card.get("plan_path") or "").strip()
     if not path:
-        return preamble + str(card.get("prompt") or "") if preamble else \
-            str(card.get("prompt") or "")
+        return preamble + str(card.get("prompt") or "") + tail if preamble or tail \
+            else str(card.get("prompt") or "")
     return preamble + (
         f"Plan: {path}\n\n"
         f"Read that plan first, then run: /buildidea implement {path}\n"
         "The plan carries its own acceptance criteria — implement it, "
         "do not re-plan it."
-    )
+    ) + tail
 
 
 def scout_prompt(card: dict) -> str:

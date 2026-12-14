@@ -267,6 +267,18 @@ def test_both_texts_carry_the_dark_army_handoff(path):
     assert "a step the block does not list is a step the person did not ask for" in flat
 
 
+@pytest.mark.parametrize("path", [CANONICAL, TEMPLATE], ids=["canonical", "template"])
+def test_both_texts_grade_a_broken_taste_rule_fix_never_block(path):
+    text = path.read_text(encoding="utf-8")
+    assert text.count("### A screen change and the taste canvas") == 1
+    section = text.split("### A screen change and the taste canvas", 1)[1]
+    section = section.split("\n## ", 1)[0]
+    flat = " ".join(section.split())
+    for needle in ("taste/*/index.html", "`Rules:`", "`Avoid:`", "graded **FIX**",
+                   "never BLOCK", "never turns the verdict to STOP"):
+        assert needle in flat, needle
+
+
 def test_the_template_keeps_the_grade_list_once_too():
     text = TEMPLATE.read_text(encoding="utf-8")
     for line in GRADE_LINES:
