@@ -411,7 +411,6 @@ struct DashboardView: View {
                 }
                 Text(what)
                     .font(Theme.mono(11)).foregroundStyle(Theme.dim)
-                    .lineLimit(2).truncationMode(.tail)
                 // Against the heaviest row: the biggest user is the full bar.
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
