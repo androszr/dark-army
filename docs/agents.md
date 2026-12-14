@@ -240,3 +240,42 @@ A new helper needs four things, not one:
 
 4. A same-named `.codex/agents/<role>.toml` referencing the authoritative brief,
    with the correct sandbox, plus a fresh-session native discovery check.
+
+## The lint every skill and brief passes
+
+`python3 tools/skill_lint.py [--report]` reads every
+`.claude/skills/<name>/SKILL.md` and every `.claude/agents/*.md` and prints
+one line per broken rule, `<path>: <rule>: <what was measured>`; it exits 1
+on any, and `host/tests/test_skill_lint.py` runs it inside the host suite, so
+CI refuses a change that breaks one. It is stdlib-only and offline. The
+listing budget counts characters because the standard library has no
+tokenizer; the figures come from Uber's agent-skill checks
+(<https://www.uber.com/us/en/blog/optimizing-ubers-agent-skills/>) and the
+open Agent Skills format's own limits.
+
+| Rule | Why | Detection |
+|---|---|---|
+| `frontmatter` | Every loader reads the header first. | Opens with `---`, closes with `---`, has `name` and a non-empty `description`; other keys (`model`, `tools`) are ignored. |
+| `name` | The picker and the folder must agree. | `[a-z0-9]` words joined by `-`, at most 64 characters, equal to the folder (skill) or file stem (brief). |
+| `description-max` | The format's hard ceiling. | `len(description)` at most 1024. |
+| `listing-budget` | Name and description load into every session, used or not, and the briefs' pairs go to the Prepare helper. | `len(name) + len(description)` at most 512 characters (about 128 tokens). |
+| `body-length` | A long body costs every run that loads it. | At most 500 lines after the frontmatter. |
+| `no-mcp-json` | A server definition travelling inside a skill folder, and through the pack into every enrolled project, is a supply-chain path; the person configures servers in the project's own settings. | No file named `.mcp.json` at any depth under `.claude/skills`, `.agents/skills`, `.claude/plugins`, the pack template's skills and the pack profiles' skills. |
+| `references-exist` | A pointer to a file that is not there sends the agent hunting. | Backticked spans and Markdown link targets outside fenced code that hold a `/` and whose first component exists in the checkout or the skill's folder must exist, unless git ignores them (build output). Placeholders (`<` `>` `{` `}` `$` `*` `\|`), `~`, absolute paths and URLs are skipped; `NOT_REFERENCES` lists deliberate non-paths with a reason. |
+| `numbered-steps` | A procedure with order is followed in order. | Workflow skills only (the body runs a command in an inline span or a shell fence): at least two numbered items or `Step`/`Phase`/`Stage N` headings outside fences, in `SKILL.md` or the `.md` files it names inside its own folder. |
+| `recovery-table` | A step that fails needs a named next action. | Workflow skills only: a heading naming failure, error, recovery or troubleshooting (or "goes wrong") followed, in its section, by a Markdown table with a header, a separator and at least one row. |
+| `bare-retry` | "Try again" is not a recovery. | No list item or table cell, on its own, reading `try again`, `retry`, `rerun`, `run again` and the like. Applies to briefs too. |
+
+**Structural and style.** The first six rules and `references-exist` bind
+every skill and brief. `numbered-steps`, `recovery-table` and `bare-retry`
+are house style and skip `STYLE_EXEMPT`: the `gitnexus-*` skills (rewritten
+by `gitnexus analyze`) and `shunt`, `knowledge`, `security-audit` (the pack
+template is the master; `tools/sync_*_skill.py` copies them).
+
+**The allowlist.** A skill that fails a rule today is either fixed or listed
+in `ALLOWLIST` in `tools/skill_lint.py` as `(path, rule): reason`, the reason
+naming its follow-up card. `ALLOWLIST_CEILING` caps the count; raising it is a
+deliberate edit in the same diff as the new entry. The test refuses an entry
+that has started passing ("delete this entry"), so the list only shrinks. A
+skill whose twin is byte-pinned (`.agents/skills/<name>`) is listed rather
+than edited, because the twin only syncs from a normal terminal.
