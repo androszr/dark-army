@@ -7270,8 +7270,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         (`_waiting_on_human`, the same waiting bucket `categorize()` fills: a
         card, or `waiting` / `error`; `confused` only beside a card), since nobody at the desk
         means no events and a dead process is still caught by the liveness
-        check; one parked on an async child (`_parked_on_async_child`); and
-        one with a tool call still running (`_in_tool_call`).
+        check; one parked on an async child (`_parked_on_async_child`); one
+        with a tool call still running (`_in_tool_call`); and one still
+        running in a terminal Dark Army hosts (`_hosted_and_running`).
         """
         now_mono = time.monotonic()
         limit = self._session_staleness_timeout
@@ -7281,9 +7282,12 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             return (quiet_for > limit
                     and not self._waiting_on_human(sid, entry)
                     and not self._parked_on_async_child(entry, now_mono)
-                    and not self._in_tool_call(entry))
+                    and not self._in_tool_call(entry)
+                    # Still running in a terminal Dark Army hosts: the roster
+                    # will not bring it back (`_hosted_and_running`).
+                    and not self._hosted_and_running(sid))
 
-        doomed = [sid for sid, entry in self._session_states.items() if expired(sid, entry)]
+        doomed =[sid for sid, entry in self._session_states.items() if expired(sid, entry)]
         for sid in doomed:
             logger.info("Session %s went quiet past the timeout; forgetting it", sid[:12])
             self._forget_session(sid, "evicted")
@@ -11698,6 +11702,28 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             return []
         return [sid for sid, st in self._session_states.items()
                 if st.get("hosted") and pty.for_session(sid) is None]
+
+    def _hosted_and_running(self, session_id: str) -> bool:
+        """Whether this session runs in a terminal Dark Army holds that has
+        not exited — a quiet session the staleness evictor must keep.
+
+        The evictor assumed a forgotten live session comes back through
+        Claude Code's roster. A `--remote-control` session is never listed
+        there (`claude agents --json`, 2.1.332), so an idle card run that
+        closed its card was forgotten five minutes later and never came
+        back: its card read `ended`, and Done, Review & merge and Clear all
+        found no terminal to close, leaving the process running under the
+        pty broker with its worktree removed from under it (14 Dec 2026,
+        four card runs). The terminal is the better witness: while it runs,
+        the session is there; when it exits, `_hostless_hosted_ids` and the
+        liveness pass forget the row. Read only while the broker link is up,
+        for `_hostless_hosted_ids`' reason."""
+        pty = getattr(self, "_pty", None)
+        if pty is None or not pty.connected or not session_id:
+            return False
+        handle = pty.for_session(session_id)
+        term = pty.get(handle) if handle else None
+        return term is not None and not term.exited
 
     def _retire_hostless_sessions(self) -> list[str]:
         """Forget every session whose hosted terminal is gone, with the
