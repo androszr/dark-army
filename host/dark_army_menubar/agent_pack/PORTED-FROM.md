@@ -24,3 +24,8 @@ starter-pack. It is Cloudflare's `security-audit-skill`
 `template/.claude/skills/security-audit/upstream-pin.json` names. A re-port of
 starter-pack must leave that folder, the pin and the adapter `SKILL.md` beside
 it alone.
+
+`template/.claude/skills/taste/` is **not** from starter-pack. It is Dark
+Army's own, adapted from the method of ibelick/skills `extract-taste`
+(https://github.com/ibelick/skills, MIT). A re-port of starter-pack must leave
+that folder alone.

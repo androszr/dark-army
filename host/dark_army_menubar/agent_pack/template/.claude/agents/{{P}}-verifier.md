@@ -123,6 +123,12 @@ It is a report, not a gate. This row never changes `VERIFY VERDICT`: a
 the person, who alone accepts the outcome. `CANNOT TELL` is the honest answer
 where the criterion needs a real screen or a real user.
 
+**Taste.** With `taste/*/index.html` present and a screen changed (the
+plan's `Surfaces:` or a view or style file), check the changed UI against each
+canvas's header `Rules:` and `Avoid:`. Under the table, one line per broken
+one: `Taste FIX: <Rule n | Avoid> — <file:line> — <why>`, else `Taste: kept`.
+Never a FAIL; `VERIFY VERDICT` is untouched.
+
 If more than two criteria came back `MANUAL`, say so in one line under the
 table: that is a plan that has not looked hard enough for the seam, and it is
 worth naming before somebody is handed the chores.

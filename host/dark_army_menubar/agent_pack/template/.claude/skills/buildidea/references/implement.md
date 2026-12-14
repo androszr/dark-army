@@ -33,6 +33,12 @@ that is already dirty, add your hunks alongside — never rewrite the file whole
 Implement per your brief.
 ```
 
+When the start prompt carries a `Taste:` line, add one line to the implementer
+packet: `Taste canvas: <the paths> — read its :root values and header first,
+then Palette, Fonts, Type scale, Signature, the elements this work needs and
+the Application piece; copy the values as they are, reuse the pieces' CSS,
+keep every Rule and every Avoid line.`
+
 On a re-dispatch the packet adds `gaps:` — the concrete unresolved findings
 and nothing else from the reviewers' prose.
 
@@ -92,6 +98,8 @@ pass it the implementer's report. Open the shunt exemption window first — `pyt
   2 verify cycles**, then surface to the user rather than looping.
 - `PASS` / `PASS-WITH-MANUAL` → Phase 6.7. Surface MANUAL items to the user as a
   checklist; they are not done until the user confirms.
+- `Taste FIX` lines are surfaced like the success-criterion row: they never
+  gate; list them under `## Work done`, and Review & merge fixes FIX findings.
 
 **Before surfacing a MANUAL item, drive it first.** Try it with the driver the
 project's self-check rules name for its surface (a stubbed seam, a headless

@@ -399,8 +399,11 @@ CHILD_PREAMBLE = (
 )
 
 
-def child_preamble(goal_title: str) -> str:
-    return CHILD_PREAMBLE.format(goal=str(goal_title or "this goal").strip())
+def child_preamble(goal_title: str, taste: str = "") -> str:
+    text = CHILD_PREAMBLE.format(goal=str(goal_title or "this goal").strip())
+    # The taste canvas line (`taste_canvas.handoff_line`) rides inside the
+    # preamble for a goal's card; empty leaves the text byte-identical.
+    return f"{text} {taste}" if taste else text
 
 
 #: The lines a goal card's *planning* run carries, below the `/buildidea`

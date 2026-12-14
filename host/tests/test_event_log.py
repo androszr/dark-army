@@ -44,12 +44,21 @@ def test_every_kind_has_a_sentence_case_here():
         "autopilot_card_superseded",
         "session_handed_off", "session_handoff_failed",
         "analytics_review", "analytics_proposal", "card_diff_notes",
-        "card_seeded",
+        "card_seeded", "card_taste_canvas",
     }
     assert covered == set(KINDS)
     for kind in KINDS:
         assert sentence(kind, nickname="Vex", title="t", project="bob",
                         tool="Bash", outcome="allow") != ""
+
+
+def test_card_taste_canvas():
+    assert sentence("card_taste_canvas", nickname="Vex", project="demo",
+                    detail={"status": "new", "count": 1}) \
+        == "Vex made a taste canvas in demo"
+    assert sentence("card_taste_canvas", nickname="Vex",
+                    detail={"status": "updated", "count": 2}) \
+        == "Vex updated the taste canvas"
 
 
 def test_action_interrupted():

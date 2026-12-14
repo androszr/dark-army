@@ -39,6 +39,15 @@ CHARTER = """# Goal: Model trains
 """
 
 
+def test_a_looks_like_line_is_prose_the_daemon_ignores():
+    text = CHARTER.format(deadline=_deadline(10)).replace(
+        "- **Never:** no payments\n",
+        "- **Never:** no payments\n- **Looks like:** https://example.com\n")
+    fields = goals.parse_charter(text)
+    assert goals.check_charter(fields) == []
+    assert "looks like" not in fields
+
+
 def _deadline(days: float) -> str:
     return time.strftime("%Y-%m-%d", time.localtime(NOW + days * 86400))
 

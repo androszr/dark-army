@@ -123,6 +123,10 @@ KINDS = (
     # (`docs/card-worktrees.md`, *The copy-on-write copies*). Counts and a
     # fixed word only.
     "card_seeded",
+    # A card run's work record shows a taste canvas added or changed
+    # (`taste_canvas.made_in`, `docs/agent-pack.md`). Counts and a fixed
+    # word only; no path or slug.
+    "card_taste_canvas",
 )
 
 #: Every key an entry may carry. The phone's `LogEntry` decodes exactly these
@@ -359,6 +363,11 @@ def sentence(kind: str, **fields) -> str:
                     "project is not on an APFS disk")
         plural = "" if count == 1 else "s"
         return f"A new card folder received {count} copied item{plural}"
+    if kind == "card_taste_canvas":
+        who = _who(merged, use_title=False)
+        if str(merged.get("status") or "") == "new":
+            return f"{who} made a taste canvas{_in(project)}"
+        return f"{who} updated the taste canvas{_in(project)}"
     if kind == "analytics_review":
         status = str(merged.get("status") or "")
         reason = str(merged.get("reason") or "").replace("_", " ")

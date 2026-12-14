@@ -968,6 +968,8 @@ real columns and to what the prompt builders send.
   **Start's prompt is `dispatch.start_prompt`.** `attach_plan` writes
   `plan_path` and does not rewrite `prompt`: a card with `plan_path` is
   `Plan: <that path>` followed by `/buildidea implement`; no plan uses `prompt`.
+  A screen card in a project with `taste/<slug>/index.html` also carries a
+  canvas line (`taste_canvas.py`; `docs/agent-pack.md`, *The taste skill*).
 
   **Refinement is `dispatch_card`'s sibling** (`refine_card`,
   `dispatch.refine_guard`, `dispatch.refine_prompt`): same preference,
