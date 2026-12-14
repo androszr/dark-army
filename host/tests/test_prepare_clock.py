@@ -93,6 +93,8 @@ def probe(tmp_path_factory):
     (0, 1187, "L"),
     (-1, 1187, "L"),
     ("inf", 1187, "L"),
+    (1e300, 1187, "L · 0s"),
+    (1, 1e300, "L · 277777h 46m"),
 ])
 def test_the_line_ages_the_instant(probe, started, now, expect):
     got = probe({"mode": "line", "running": True, "startedAt": started,
