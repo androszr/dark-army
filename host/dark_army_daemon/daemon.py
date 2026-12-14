@@ -754,6 +754,20 @@ GROK_ANSWER_CONFIRM_SECONDS = 10.0
 # (reply, typing, wrap up, low priority, `can_close`) refused behind it.
 HOOK_PROMPT_TURN_OVER_STATES = ("working", "thinking", "idle", "error")
 
+# A parallel tool batch: the model calls Read and Bash in one message, Claude
+# Code runs the sibling that needs no permission while the other's dialog is
+# up, and the sibling's `PreToolUse` lands a second or so *after* the ask's
+# `PermissionRequest`. Read as "the session resumed", it flipped the session
+# to `working` and `_reap_permissions` dropped the row as "the session's turn
+# ended without it" — with the dialog still on the terminal, so Comm's chat
+# mode, the phone and Needs you showed nothing while the session sat blocked
+# (14 Dec 2026, 1.1s between ask and sibling). A batch's siblings all start
+# together, and no new main-thread tool can start until the blocked one is
+# answered, so a main-thread tool call this soon after a live hook ask is a
+# sibling, never the answer. A desk answer inside the window still ends with
+# the turn's `Stop`, which the reaper reads as before.
+HOOK_PROMPT_SIBLING_GRACE_SECONDS = 5.0
+
 # The broker's own fields, clamped again here: the script on disk is a copy
 # and may be older than this daemon, so the bounds it applied are not the
 # bounds this process is willing to publish.
@@ -6866,9 +6880,30 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             # moment the helper next touched a tool (10 Dec 2026).
             entry["last_event"] = step.now
             return
+        if (not asking and entry is not None
+                and entry.get("state") == "waiting"
+                and self._fresh_hook_ask(session_id, step.now)):
+            # A parallel sibling of the tool whose dialog is up, not the
+            # answer to it (`HOOK_PROMPT_SIBLING_GRACE_SECONDS`): the session
+            # is still blocked on the person.
+            entry["last_event"] = step.now
+            return
         self._enter_state(session_id, "waiting" if asking else "working",
                           step.tool_name, step.now, create=True)
         self._session_states[session_id]["prompted"] = True
+
+    def _fresh_hook_ask(self, session_id: str, now: float) -> bool:
+        """Is a hook-brokered ask for this session open and younger than
+        `HOOK_PROMPT_SIBLING_GRACE_SECONDS`? Copies the values first: the
+        executor's reap pops from the same dict."""
+        for row in list(self._permission_requests.values()):
+            if (row.get("via") == "hook"
+                    and row.get("session_id") == session_id
+                    and not row.get("verdict")
+                    and 0 <= now - float(row.get("asked_at") or 0)
+                    <= HOOK_PROMPT_SIBLING_GRACE_SECONDS):
+                return True
+        return False
 
     def _step_tool_done(self, session_id: str, step) -> None:
         # Registered for the ask tools only: the person has answered, so a
