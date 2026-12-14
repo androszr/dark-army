@@ -289,6 +289,60 @@ final class HistoryDeskTests: XCTestCase {
         XCTAssertEqual(desk.days.last?.token, 4)
     }
 
+    // MARK: - The Skills box
+
+    private func skillReport(_ json: String) -> HistoryReport {
+        (try? JSONDecoder().decode(HistoryReport.self, from: Data(json.utf8))) ?? HistoryReport()
+    }
+
+    func testAReportWithoutBySkillDecodesAsNoSkillsAndARaggedRowKeepsItsDefaults() {
+        XCTAssertTrue(skillReport("{\"available\": true}").bySkill.isEmpty)
+        let ragged = skillReport("""
+            {"available": true, "by_skill": [{"skill": "review", "invocations": 4}]}
+            """)
+        XCTAssertEqual(ragged.bySkill.count, 1)
+        XCTAssertEqual(ragged.bySkill[0].skill, "review")
+        XCTAssertTrue(ragged.bySkill[0].versions.isEmpty)
+        XCTAssertNil(ragged.bySkill[0].meanCostUsd)
+        XCTAssertNil(ragged.bySkill[0].changePct)
+    }
+
+    func testTheSkillsFoldNamesTheEstimatedCostPerRunAndHowRunsStarted() {
+        var skill = HistorySkill()
+        skill.skill = "buildidea"
+        skill.invocations = 5
+        skill.agent = 3
+        skill.typed = 2
+        skill.estimatedCostUsd = 6
+        skill.meanCostUsd = 1.2
+        let bars = HistoryDesk.skills([skill])
+        XCTAssertEqual(bars.count, 1)
+        XCTAssertEqual(bars[0].name, "buildidea")
+        XCTAssertEqual(bars[0].value, "$1.20 per run")
+        XCTAssertTrue(bars[0].detail.contains("by agent"))
+        XCTAssertTrue(bars[0].detail.contains("typed"))
+        XCTAssertFalse(bars[0].detail.contains("vs before"))
+    }
+
+    func testTheSkillsFoldSaysHowTheNewestVersionChangedAndDashesAnUnpricedSkill() {
+        var changed = HistorySkill()
+        changed.skill = "review"
+        changed.estimatedCostUsd = 3
+        changed.meanCostUsd = 1
+        changed.versions = [HistorySkillVersion(), HistorySkillVersion()]
+        changed.changePct = -18
+        XCTAssertTrue(HistoryDesk.skills([changed])[0].detail.contains("newest −18% vs before"))
+        changed.changePct = 7
+        XCTAssertTrue(HistoryDesk.skills([changed])[0].detail.contains("newest +7% vs before"))
+        changed.changePct = nil
+        XCTAssertTrue(HistoryDesk.skills([changed])[0].detail.contains("2 versions"))
+
+        var unpriced = HistorySkill()
+        unpriced.skill = "loop"
+        unpriced.invocations = 1
+        XCTAssertEqual(HistoryDesk.skills([unpriced])[0].value, LedgerFold.dash)
+    }
+
     // MARK: - Fixtures
 
     private var project: BoardProject {

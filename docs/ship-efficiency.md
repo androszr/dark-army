@@ -364,6 +364,86 @@ Almost all of what a helper reads is cache: the input column is the
 uncached remainder. The reading is one window on one Mac; rerun the command
 for a current one.
 
+## Skill cost per invocation
+
+What a skill costs each time it runs, split by the version of its text and by
+who started it, so an edit to a skill can be judged before and after on
+numbers. The method is Uber's (*Optimizing Uber's agent skills*): everything a
+session spends from the moment a skill starts until the turn ends, summed per
+skill per day and divided by the runs. Claude only: Codex reads a skill as a
+file through its shell and Grok's records carry no attribution, so neither has
+a window to measure.
+
+**The window is the harness's.** Claude Code stamps every assistant response a
+skill causes with `attributionSkill`, from the first response after the skill
+loads to the turn's end, tool calls and subagent turns included.
+`transcript_scan` already stores it as `turns.attr_skill`. `skill_costs.fold`
+assigns each stamped turn to the latest run of the same skill in the same
+session at or before it (main and sidechain alike) and lands the run's whole
+spend on the run's own day. A skill that invokes another is stamped with the
+inner name, so the outer run's mean drops, which is Uber's next-skill-boundary
+rule too. A turn with no earlier run counts in `unmatched_turns`.
+
+**Why not the statusline's dollars.** `total_cost_usd` reaches the daemon only
+by polling, is stored at most once a minute (`METRIC_SAMPLE_INTERVAL`) and is
+absent for a session without the collector, and a skill window is often
+seconds long: a before-and-after delta would mostly measure the neighbouring
+work. The dollars here are **estimated from tokens** (`pricing.cost_usd`, the
+History page's own rule, an unknown model is `unpriced`, never $0); the tokens
+are counted. Both are published and the words say "estimated" wherever a
+dollar is drawn.
+
+**A run, its origin and its version** come from the same transcripts
+(`skill_costs.parse_invocations`):
+
+- A load is one `user` record with `isMeta` whose text starts `Base directory
+  for this skill: <dir>`; the skill is the directory's name. With
+  `sourceToolUseID` (the id of the assistant's `Skill` call) the origin is
+  `agent`; without it, a slash command typed on the input line, `typed`. A
+  `Skill` call with no load record (a built-in, say) is still a run, version
+  empty. A typed built-in with no load record cannot be told from `/clear` and
+  is not counted. `typed` includes Dark Army's launcher typing `/buildidea
+  implement ...` at a card start; splitting that out is a follow-up.
+- The version is the SHA-256 of the loaded body without its first line and
+  without the `\n\nARGUMENTS: ` tail (cut at the last one), stripped, first 12
+  hex digits. By hand: `skill_costs.file_version(open('SKILL.md').read())`
+  gives the same digest for the file on disk with its front matter stripped, so
+  "before my edit" and "after my edit" are visible as data. Arguments that
+  themselves contain `\n\nARGUMENTS: ` move the version for that one run.
+- Nothing else is kept: no arguments, no prompt, no skill text.
+
+**The table.** `skill_invocations` in `history.db` (schema 8, one-way; an older
+build reads the file and ignores the table, and runs made while downgraded are
+missing after the upgrade, because the version is not stamped down). Private
+with the rest of `history.db`, pruned at `DEFAULT_RETENTION_DAYS`. A run is
+upserted on its id; a bare `Skill` call is filled with the load record's
+version and no other column is rewritten. Upgrading into schema 8 forgets the
+Claude scan positions once (never Grok's) so past runs are counted; turns
+dedupe on `message_id`. One cold scan on a copy of the real 9 MB `history.db`
+(826 transcripts) took 4.0 s.
+
+**Reading it.**
+
+- `GET /api/skills/costs?days=1..90&skill=` on loopback, either token, no sealed
+  door, on neither `LAN_ACTIONS` nor `REMOTE_ACTIONS`: `{available, window_days,
+  measurement, unmatched_turns, skills, days}`. Each skill row has `invocations`,
+  `typed`, `agent`, token counts, `estimated_cost_usd`, `mean_cost_usd`,
+  `versions` (newest first, each with its own mean) and `change_pct`, the
+  newest version's mean against the one before as a whole percent, present only
+  when both have at least 3 runs.
+- `by_skill` on `/api/history` feeds the History page's **Skills** box beside
+  Helpers.
+- `python3 tools/ship_efficiency.py skills [--history PATH] [--days N]
+  [--skill NAME] [--project DIR] [--output FILE]` prints one block per skill
+  and a line per version, marking the version equal to the `SKILL.md` on disk
+  `(on disk now)`. It works with the daemon stopped, reads `history.db`
+  read-only and runs the same `fold`, so its numbers equal the route's.
+
+**Not claimed.** Dollars are an estimate from tokens. A run's spend is what the
+harness stamped, so work before the stamp or after the turn's end is not in it.
+Skills Dark Army does not ship are counted as `other` in analytics
+(`skill_invoked`; never a cost).
+
 ## Delegation
 
 What the shunt skill (the *shunt delegation layer* plan,

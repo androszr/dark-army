@@ -51,7 +51,7 @@ from .paths import HISTORY_PATH, STATE_DIR, ensure_state_dir
 
 logger = logging.getLogger("dark-army.history")
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 # Turn-level and sample-level rows are the bulk and the least interesting once
 # they have been rolled up. State events and compactions age at the same
@@ -74,9 +74,11 @@ _RESCAN_ON_UPGRADE_TO = {2, 3}
 # 1-hour), which only Claude transcripts carry, so only Claude positions are
 # forgotten: a Grok `updates.jsonl` position (`…/updates.jsonl`) is kept, or
 # the upgrade would re-read every Grok session for a column it never fills.
+# v8 stores each skill run (`skill_invocations`), which only Claude transcripts
+# carry; its re-read inserts no turn twice and upserts each run by its id.
 # Forgetting alone backfills nothing — `add_turn` fills the split on the
 # re-read's conflict, which `INSERT OR IGNORE` by itself would not.
-_CLAUDE_RESCAN_ON_UPGRADE_TO = {7}
+_CLAUDE_RESCAN_ON_UPGRADE_TO = {7, 8}
 
 # Schema versions that change how a *digest* is rolled up out of rows already in
 # the database. Digests are keyed on the session's `last_seen` and only rebuild
@@ -315,6 +317,30 @@ CREATE TABLE IF NOT EXISTS theme_runs (
     error         TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_theme_runs_at ON theme_runs(run_at);
+
+-- One skill run, read from the transcripts (`skill_costs.parse_invocations`).
+-- Holds the skill's name, a digest of its text and who started it: never the
+-- arguments, the prompt or the skill's text. Its spend is not stored here; it is
+-- added up from `turns.attr_skill` by `skill_costs.fold`.
+CREATE TABLE IF NOT EXISTS skill_invocations (
+    invocation_id TEXT,
+    session_id    TEXT NOT NULL,
+    ts            REAL NOT NULL,
+    day           TEXT NOT NULL,
+    skill         TEXT NOT NULL,
+    version       TEXT NOT NULL DEFAULT '',
+    origin        TEXT NOT NULL DEFAULT '',     -- typed | agent
+    is_sidechain  INTEGER NOT NULL DEFAULT 0,
+    provider      TEXT NOT NULL DEFAULT 'claude'
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_skill_invocations_id
+    ON skill_invocations(invocation_id)
+    WHERE invocation_id IS NOT NULL AND invocation_id != '';
+CREATE INDEX IF NOT EXISTS idx_skill_invocations_run
+    ON skill_invocations(session_id, skill, ts);
+CREATE INDEX IF NOT EXISTS idx_skill_invocations_day ON skill_invocations(day);
+CREATE INDEX IF NOT EXISTS idx_skill_invocations_version
+    ON skill_invocations(skill, version);
 """
 
 
@@ -729,6 +755,62 @@ class HistoryStore:
             )
         return added
 
+    # Restates the unique partial index's WHERE word for word, as
+    # `_FILL_CACHE_SPLIT_SQL` does, so the upsert is index-backed on a re-read.
+    _UPSERT_SKILL_SQL = (
+        "INSERT INTO skill_invocations(invocation_id, session_id, ts, day, skill,"
+        " version, origin, is_sidechain, provider) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        " ON CONFLICT(invocation_id)"
+        " WHERE invocation_id IS NOT NULL AND invocation_id != ''"
+        " DO UPDATE SET version = excluded.version"
+        " WHERE skill_invocations.version = '' AND excluded.version != ''"
+    )
+
+    def add_skill_invocation(self, invocation_id: str = "", session_id: str = "",
+                             ts: float = 0.0, skill: str = "", version: str = "",
+                             origin: str = "", is_sidechain: bool = False,
+                             day: Optional[str] = None,
+                             provider: str = "claude") -> tuple[bool, bool]:
+        """Record one skill run. Returns (inserted, new version): whether a row
+        was added, and whether this run's version had not been stored for the
+        skill before (an empty version is never new).
+
+        Idempotent on `invocation_id`: a re-read inserts nothing. A run first
+        seen as a bare `Skill` call (version empty) is filled with the load
+        record's version when a later read finds it, and **no other column is
+        rewritten** — a later sighting must not overwrite a load record's
+        origin or time."""
+        if not session_id or not skill or not ts:
+            return False, False
+        with self._lock:
+            if self._conn is None:
+                return False, False
+            try:
+                before = None
+                if invocation_id:
+                    before = self._conn.execute(
+                        "SELECT version FROM skill_invocations"
+                        " WHERE invocation_id = ? AND invocation_id IS NOT NULL"
+                        " AND invocation_id != ''", (invocation_id,)).fetchone()
+                self._conn.execute(self._UPSERT_SKILL_SQL, (
+                    invocation_id or None, session_id, ts,
+                    day or local_day(ts), skill, version or "", origin or "",
+                    1 if is_sidechain else 0, provider or "claude"))
+                self._conn.commit()
+                inserted = before is None
+                new_version = False
+                if version and (inserted or before["version"] == ""):
+                    others = self._conn.execute(
+                        "SELECT 1 FROM skill_invocations WHERE skill = ?"
+                        " AND version = ? AND COALESCE(invocation_id, '') != ?"
+                        " LIMIT 1", (skill, version, invocation_id or "")
+                    ).fetchone()
+                    new_version = others is None
+            except sqlite3.Error:
+                logger.warning("history skill write failed", exc_info=True)
+                return False, False
+        return inserted, new_version
+
     def add_compaction(self, session_id: str, ts: float, uuid: str = "",
                        trigger: str = "", pre_tokens: Optional[int] = None) -> bool:
         """Record one context compaction. Returns False if already recorded.
@@ -886,7 +968,8 @@ class HistoryStore:
           aged (it may be a session that only just registered).
         """
         removed = {"turns": 0, "metric_samples": 0, "state_events": 0,
-                   "compactions": 0, "scan_state": 0, "sessions": 0,
+                   "compactions": 0, "skill_invocations": 0, "scan_state": 0,
+                   "sessions": 0,
                    "session_digests": 0, "themes_retired": 0}
         if days <= 0:
             return removed
@@ -896,7 +979,7 @@ class HistoryStore:
                 return removed
             try:
                 for table in ("turns", "metric_samples", "state_events",
-                              "compactions"):
+                              "compactions", "skill_invocations"):
                     cur = self._conn.execute(
                         f"DELETE FROM {table} WHERE ts < ?", (cutoff,)
                     )
@@ -2447,6 +2530,23 @@ class HistoryStore:
             day=row["day"],
             provider="claude",
         )
+
+    def skill_costs(self, days: Optional[int] = None,
+                    skill: Optional[str] = None) -> dict:
+        """What each skill run cost, per skill, version and day: estimated from
+        tokens. Blocking; call it from an executor. The adding-up is
+        `skill_costs.fold`, the one the CLI shares."""
+        from . import skill_costs
+
+        since = self._since(days)
+        runs = self._query(skill_costs.INVOCATIONS_SQL,
+                           (max(0.0, since - skill_costs.LOOKBACK_SECONDS),))
+        turns = self._query(skill_costs.TURNS_SQL, (since,))
+        out = skill_costs.fold(runs, turns, since)
+        if skill:
+            out["skills"] = [r for r in out["skills"] if r["skill"] == skill]
+            out["days"] = [r for r in out["days"] if r["skill"] == skill]
+        return out
 
     # --- digests and themes (the panel's product tab) ---
 
