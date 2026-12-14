@@ -66,6 +66,18 @@ NOT_REFERENCES = [
         "a generic instruction-file name the guard recognises in any project; "
         "the pack template's text",
     ),
+    (
+        ".claude/skills/autopilot/SKILL.md",
+        ".claude/skills/taste/SKILL.md",
+        "the goal's project, where the agent pack installs the taste skill; "
+        "this checkout carries it only in the pack template",
+    ),
+    (
+        ".claude/skills/goal/SKILL.md",
+        ".claude/skills/taste/SKILL.md",
+        "the goal's project, where the agent pack installs the taste skill; "
+        "this checkout carries it only in the pack template",
+    ),
 ]
 
 _NO_RECOVERY = (
