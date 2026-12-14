@@ -115,6 +115,7 @@ SLOW_FIXTURES: frozenset[tuple[str, str]] = frozenset({
     ("test_comm_chat.py", "ran"),
     ("test_agent_state_mark.py", "table"),
     ("test_comm_rules.py", "probe"),
+    ("test_prepare_clock.py", "probe"),
     ("test_deploy_rules.py", "rules_bin"),
     ("test_phone_live_group.py", "live_bin"),
     ("test_ledger_week.py", "week"),

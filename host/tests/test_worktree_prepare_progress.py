@@ -72,6 +72,18 @@ def test_prepare_steps_and_view_are_pure_words():
         "setup script"
     assert failed["retry"] is True and failed["own_terminal"] is True
     assert "retry" not in view
+    steps = worktrees.prepare_steps(True)
+    running = worktrees.prepare_view("setup", steps, started_at=1000.7)
+    assert running["step_started_at"] == 1000
+    assert type(running["step_started_at"]) is int
+    for step in ("create", "copy"):
+        assert "step_started_at" not in worktrees.prepare_view(
+            step, steps, started_at=1000.7)
+    assert "step_started_at" not in worktrees.prepare_view(
+        "setup", steps, failed=True, started_at=1000.7)
+    for bad in (0, -5, float("nan"), float("inf"), "x", None):
+        assert "step_started_at" not in worktrees.prepare_view(
+            "setup", steps, started_at=bad)
     # A step this preparation does not have, or an empty list, draws nothing.
     assert worktrees.prepare_view("setup", ("create", "copy")) == {}
     assert worktrees.prepare_view("bogus", worktrees.PREPARE_STEPS) == {}
@@ -462,19 +474,135 @@ async def test_a_restart_forgets_the_step_but_start_still_resumes_from_disk(
 
 
 @pytest.mark.asyncio
-async def test_the_view_carries_no_clock(daemon, repo, monkeypatch, tmp_path):
+async def test_only_a_running_setup_step_carries_a_start_instant(
+        daemon, repo, monkeypatch, tmp_path):
     d, store = daemon
     card, _s, _r, _o = await _fail_at_setup(
         d, store, repo, monkeypatch, tmp_path)
     failed = _view(d, store, card["id"])
     d._worktree_preparing = {card["id"]: {
         "project": "bob", "root": repo, "since": time.time(), "token": "t",
-        "phase": "copy", "steps": worktrees.PREPARE_STEPS, "resume": ""}}
+        "phase": "copy", "phase_since": 1700000000.5,
+        "steps": worktrees.PREPARE_STEPS, "resume": ""}}
     running = _view(d, store, card["id"])
     for view in (failed, running):
         assert view
         assert "since" not in view
+        assert "step_started_at" not in view
         assert not any(isinstance(v, float) for v in view.values())
+    d._worktree_preparing = {card["id"]: dict(
+        d._worktree_preparing[card["id"]], phase="setup")}
+    setup = _view(d, store, card["id"])
+    assert setup["step_started_at"] == 1700000000
+    assert type(setup["step_started_at"]) is int
+
+
+@pytest.mark.asyncio
+async def test_the_setup_instant_is_stamped_once_and_never_moves(
+        daemon, repo, monkeypatch):
+    d, store = daemon
+    card = _make(store, repo)
+    entry = {"project": "bob", "root": repo, "since": 1.0, "token": "t",
+             "phase": "copy", "phase_since": 1.0,
+             "steps": worktrees.PREPARE_STEPS, "resume": ""}
+    d._worktree_preparing = {card["id"]: entry}
+    clock = iter([5000.0, 5001.0, 5002.0])
+    monkeypatch.setattr(time, "time", lambda: next(clock))
+    published: list = []
+    real = d._publish_board
+
+    async def spy(*a, **k):
+        published.append(1)
+        return await real(*a, **k)
+
+    monkeypatch.setattr(d, "_publish_board", spy)
+    d._note_prepare_phase(card["id"], "t", "setup")
+    first = d._worktree_preparing[card["id"]]["phase_since"]
+    assert first == 5000.0
+    d._note_prepare_phase(card["id"], "t", "setup")
+    assert d._worktree_preparing[card["id"]]["phase_since"] == first
+    assert _view(d, store, card["id"])["step_started_at"] == 5000
+    await _settle(d)
+    assert len(published) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_real_setup_run_publishes_its_instant_once(
+        daemon, repo, monkeypatch, tmp_path):
+    d, store = daemon
+    opened: list = []
+    _stub(d, monkeypatch, repo, opened)
+    _trust(monkeypatch, tmp_path, repo)
+    _script(repo, "exit 0\n")
+    card = _make(store, repo)
+    views = _record_views(d, store, monkeypatch, card["id"])
+    await d.dispatch_card(card["id"], allow_unplanned=True)
+    await _settle(d)
+    running = [v for v in views if v]
+    third = [v for v in running if v["step"] == 3]
+    assert third and all("step_started_at" in v for v in third)
+    assert len({v["step_started_at"] for v in third}) == 1
+    assert not any("step_started_at" in v for v in running if v["step"] < 3)
+
+
+@pytest.mark.asyncio
+async def test_a_resume_at_setup_stamps_the_script_s_own_start(
+        daemon, repo, monkeypatch, tmp_path):
+    d, store = daemon
+    card, script, runs, _opened = await _fail_at_setup(
+        d, store, repo, monkeypatch, tmp_path)
+    with open(script, "w") as handle:
+        handle.write(f'echo run >> "{runs}"\nexit 0\n')
+    views = _record_views(d, store, monkeypatch, card["id"])
+    pressed = int(time.time())
+    await d.dispatch_card(card["id"], allow_unplanned=True)
+    await _settle(d)
+    third = [v for v in views if v and v["step"] == 3]
+    assert third and all(v["step_started_at"] >= pressed for v in third)
+
+
+class _Recorder:
+    def __init__(self):
+        self.events: list = []
+
+    def track(self, name, props=None):
+        self.events.append((name, dict(props or {})))
+
+
+@pytest.mark.asyncio
+async def test_setup_runs_are_counted_but_merge_checks_are_not(
+        daemon, repo, monkeypatch, tmp_path):
+    d, store = daemon
+    rec = _Recorder()
+    monkeypatch.setattr(d, "analytics", lambda: rec)
+    opened: list = []
+    _stub(d, monkeypatch, repo, opened)
+    _trust(monkeypatch, tmp_path, repo)
+    _script(repo, "exit 0\n")
+    card = _make(store, repo)
+    await d.dispatch_card(card["id"], allow_unplanned=True)
+    await _settle(d)
+    assert len(rec.events) == 1
+    name, props = rec.events[0]
+    assert name == "card_setup_ran" and props["status"] == "ok"
+    assert type(props["duration_seconds"]) is int
+    assert props["resumed"] is False
+    rec.events.clear()
+    # The merge-check path calls the runner directly and records nothing.
+    path = worktrees.worktree_dir(repo, card["id"])
+    d._run_worktree_setup(repo, path, card["id"], "b")
+    assert rec.events == []
+
+
+@pytest.mark.asyncio
+async def test_a_failing_setup_run_is_counted_failed(
+        daemon, repo, monkeypatch, tmp_path):
+    d, store = daemon
+    rec = _Recorder()
+    monkeypatch.setattr(d, "analytics", lambda: rec)
+    await _fail_at_setup(d, store, repo, monkeypatch, tmp_path)
+    assert [(n, p["status"], p["resumed"]) for n, p in rec.events] == [
+        ("card_setup_ran", "failed", False)]
 
 
 @pytest.mark.asyncio

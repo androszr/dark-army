@@ -1185,11 +1185,27 @@ struct PhoneCardDetailView: View {
         // Which preparation step the card is on, or where it stopped — the
         // Mac's line, verbatim, dim, above the reason; absent from an older Mac.
         if let prep = card.worktreePrepare, !prep.line.isEmpty {
-            Text(prep.line)
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.dim)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel(prep.line)
+            if !prep.failed, prep.stepStartedAt > 0 {
+                // The setup step's running time (`PrepareClock`), aged on
+                // the phone's own once-a-second clock.
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let words = PrepareClock.line(
+                        prep.line, running: true, startedAt: prep.stepStartedAt,
+                        now: context.date.timeIntervalSince1970)
+                    Text(words)
+                        .font(Theme.Text.meta.mono())
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityLabel(words)
+                }
+            } else {
+                Text(prep.line)
+                    .font(Theme.Text.meta.mono())
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(prep.line)
+            }
         }
         if !card.dispatchError.isEmpty {
             Text(card.dispatchError)
