@@ -488,3 +488,20 @@ def test_budget_is_per_claude_account():
     found = sg.evaluate_global(snapshot)
     assert {s.rule for s in found} == {"budget:Work"}
     assert "Work 5h budget 95%" in by_rule(found, "budget:Work").text
+
+
+def test_stuck_turn_is_a_warning_at_three_repeats_and_not_at_two():
+    found = sg.evaluate_agent(entry(stuck_repeats=3), "running")
+    signal = by_rule(found, "stuck-turn")
+    assert signal.severity == sg.WARN
+    assert signal.text == "same failure 3 times this turn — check the terminal"
+    assert signal.action == "reveal"
+    assert "stuck-turn" not in rules(
+        sg.evaluate_agent(entry(stuck_repeats=2), "running"))
+    assert "stuck-turn" not in rules(sg.evaluate_agent(entry(), "running"))
+
+
+def test_stuck_turn_is_for_a_running_session_only():
+    for category in ("sleeping", "waiting", "finished"):
+        assert "stuck-turn" not in rules(
+            sg.evaluate_agent(entry(stuck_repeats=5), category))

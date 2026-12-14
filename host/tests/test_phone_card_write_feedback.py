@@ -234,7 +234,10 @@ def test_every_acting_control_dims_and_the_pressed_one_relabels():
     # became that pair.
     # 29 on 13 Dec 2026: a reviewed one-way SHIP leads the action row with
     # MERGE (`CardSections.nextAction` `.merge`), which dims with the rest.
-    assert text.count(".disabled(sending)") == 29
+    # 30 on 13 Dec 2026: a Done card's menu beside the bar's lead
+    # (`doneMenu`: Review & merge, Fix, Merge, Run review, Mark reviewed)
+    # dims with the rest.
+    assert text.count(".disabled(sending)") == 30
     assert "private var sending: Bool { settlingHere }" in text
     assert text.count(".disabled(settlingHere)") == 1
     assert "pendingStartWhenPlanned = nil" in text, (

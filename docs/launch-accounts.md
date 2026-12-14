@@ -320,8 +320,8 @@ precedence over `limit_resume`, is `docs/session-state-contract.md`,
   (`person_typed`); one episode per session; a lineage (card, Mission
   Control, tab) is not moved again for 30 minutes; one hand-off at a time.
   With no account with room, `limit_resume`'s `continue` is kept.
-- **Not a place beyond four.** It is the fourth place the daemon acts on a
-  session; it starts no card and moves no column, and it continues a session
+- **Not a place beyond five.** It is the fourth place the daemon acts on a
+  session (the stuck-turn nudge is the fifth); it starts no card and moves no column, and it continues a session
   a person already started.
 
 **The restart gap.** Episodes are in memory. A restart between the spawn and

@@ -251,7 +251,7 @@ beside it, never added; no price is a dash, never $0.00); fetched on open
 and on a range or project change, not on the SSE loop; `GET /api/lifecycle`
 stays, undrawn. The phone's History is the week and its limit pressure, folded by
 `LedgerWeek` and `LimitPressure`, byte-pinned (`test_ledger_week.py`,
-`test_limit_pressure.py`); `CardActionWeight` too, on the phone's card screen (`test_phone_parity_verbs.py`); `BoardCardDelta` likewise (`test_board_card_delta.py`). The card window fetches one
+`test_limit_pressure.py`); `CardActionWeight` too, on the phone's card screen (`test_phone_parity_verbs.py`); `BoardCardDelta` likewise (`test_board_card_delta.py`). `PrepareClock` too. The card window fetches one
 session's record through `SessionRecord.swift`. Every rail section — Active, Recently
 finished, Abandoned — folds through the one `SectionHeader`
 (`RailWidgets.swift`; buckets and sections are `RailSections.swift`). The inbox is grouped under project
@@ -558,7 +558,7 @@ does not publish `clear_done_writable`.
 
 **Prepare writes a card's fields from plain words** (`card_prepare.py`),
 `session_title.py`'s pattern with two departures: its **cwd is the card's
-project root**, not `STATE_DIR`, and it has **two modes on one field**. The
+project root**, not an empty scratch folder, and it has **two modes on one field**. The
 composers open in two phases (`ComposerPhase`, banked as `expanded` on the
 draft): idea, Prepare, assistant and attachments first; the rest after
 Prepare answers or the person presses fill in myself. Without `idea` — the legacy press, byte-identical argv — it writes

@@ -67,6 +67,7 @@ anonymous `distinct_id`.
 | `autopilot_merge_refused` | autopilot's merge is refused | `reason` | Why does autopilot stall on merges? | mapped |
 | `autopilot_pilot_swapped` | a goal's pilot session is replaced | — | How often does a pilot need relaunching? | mapped |
 | `autopilot_card_superseded` | autopilot closes an older card a goal's merged card replaced | — | How many old cards does a goal tidy away by itself? | mapped |
+| `card_setup_ran` | a Start's own setup script finishes or fails (not a merge check) | `status`, `duration_seconds`, `resumed` | How long do setup scripts keep people waiting, and how often does a long one fail? | live |
 
 ### Panel
 
@@ -122,11 +123,34 @@ anonymous `distinct_id`.
 | `analytics_review_ran` | the daily analytics review is sent to Mission Control, closes or is missed | `status`, `count`, `projects`, `reason` | Does the daily review run, and why does it not? | mapped |
 | `analytics_card_proposed` | Mission Control calls `dark_army_propose_card` during the review | `status`, `kind` | Are the suggested cards filed or turned down, and of which kind? Do they get taken forward? | mapped |
 
+### Agents (mapped from the diary)
+
+| Event | When it fires | Properties | Question it answers | Status |
+|---|---|---|---|---|
+| `papercut_reported` | an agent calls `dark_army_report_papercut` and the daemon answers (filed, folded into an open card, over a limit or turned down) | `status`, `kind` | Do agents report papercuts unprompted, about which kind of thing, and how often does a report fold or hit a limit? | mapped |
+
 ### Failures
 
 The failures above are `card_start_failed`, `card_merge_blocked`,
 `session_errored` and `autopilot_merge_refused`. New failures follow the
 `<object>_failed` rule with an enum `reason`.
+
+### Repo economy (learned command facts, stuck turns, tool suggestions)
+
+Sent by the daemon (`daemon_repo_economy.py`). Never a command, a server
+name, a path, a title or a session id.
+
+| Event | When it fires | Properties | Question it answers | Status |
+|---|---|---|---|---|
+| `repo_fact_confirmed` | a command-spelling fact reaches three separate sessions | `kind`, `count` | Do agents keep making the same command mistakes, and how many facts does a project hold? | live |
+| `repo_fact_dropped` | a confirmed fact is removed | `reason` | Do facts stay true (`ran_ok` is the failing form working after all)? | live |
+| `repo_facts_offered` | a session starts in a project with confirmed facts while the switch is on | `count` | How often are learned facts put in front of a new session? | live |
+| `stuck_turn_detected` | a turn's repeat count of one failing call first reaches three | `repeats`, `tool` | How often, and in which tool, do agents get stuck? | live |
+| `stuck_turn_ended` | a stuck turn ends (a Stop or the next prompt) | `recovered`, `nudged` | Do stuck turns recover, and does a nudge help? | live |
+| `tool_suggestion_filed` | a Prep card suggesting a tool server be turned off is filed | `sessions` | How long do servers sit unused before the suggestion? | live |
+| `tool_suggestion_skipped` | a due suggestion is not filed | `reason` | Why are suggestions held back (cap, already made, board closed, refused)? | live |
+| `stuck_nudge_judged` | the cheap model answers whether a stuck agent is looping | `verdict`, `confidence_pct`, `cost_microusd`, `duration_ms` | What does the judge cost, and how often does it say stuck? | live |
+| `stuck_nudge_sent` | a nudge is attempted | `outcome` | Does the nudge reach the agent (delivered, no channel, refused, lane full, turn moved)? | live |
 
 ### Planned (from backlog plans)
 

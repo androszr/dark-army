@@ -8424,8 +8424,8 @@ class BoardVerbsMixin:
         Cheap field checks first, so a person fixes the form before a model
         call is spent; then the single-in-flight bound. The helper's cwd is
         the card's project
-        root — the named departure from `_make_title`, which runs in
-        `STATE_DIR` so a namer cannot load somebody's CLAUDE.md. Prepare
+        root — the named departure from `_make_title`, which runs with no tools
+        in an empty scratch folder, `@` mentions neutralised. Prepare
         should see that project's conventions, bounded by the same known-roots
         membership `dispatch.guard` already uses.
         """
@@ -11379,30 +11379,31 @@ class BoardVerbsMixin:
             self._priority_shop.note_failed(card_id)
             return
         proc = None
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                *card_priority.argv(claude_bin, title=title, summary=summary,
-                                    project=project),
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL,
-                # The state dir, the filer's cwd and **not**
-                # `card_prepare`'s: a scorer reads a title and a summary, and
-                # has no business loading somebody's CLAUDE.md.
-                cwd=str(_D.STATE_DIR),
-                env=subprocess_env.clean_env(),
-            )
-            out, _ = await asyncio.wait_for(
-                proc.communicate(), timeout=card_priority.TIMEOUT_SECONDS)
-        except (asyncio.TimeoutError, OSError, ValueError):
-            if proc is not None and proc.returncode is None:
-                try:
-                    proc.kill()
-                except ProcessLookupError:
-                    pass
-            self._priority_shop.note_failed(card_id)
-            logger.debug("card priority for %s did not finish", card_id[:8],
-                         exc_info=True)
-            return
+        # No tools and an empty scratch folder, not the state dir and not
+        # `card_prepare`'s project root: a scorer reads a title and a summary
+        # and `@` mentions are neutralised. Spawn and wait both stay inside the `with`.
+        with tempfile.TemporaryDirectory(prefix="dark-army-priority-") as scratch:
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    *card_priority.argv(claude_bin, title=title,
+                                        summary=summary, project=project),
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL,
+                    cwd=scratch,
+                    env=subprocess_env.clean_env(),
+                )
+                out, _ = await asyncio.wait_for(
+                    proc.communicate(), timeout=card_priority.TIMEOUT_SECONDS)
+            except (asyncio.TimeoutError, OSError, ValueError):
+                if proc is not None and proc.returncode is None:
+                    try:
+                        proc.kill()
+                    except ProcessLookupError:
+                        pass
+                self._priority_shop.note_failed(card_id)
+                logger.debug("card priority for %s did not finish",
+                             card_id[:8], exc_info=True)
+                return
         if proc.returncode:
             # `card_prepare`'s check, and here it buys more: stderr is DEVNULL'd, so a
             # failing CLI's short stdout line is the only leak, and there is
@@ -13526,8 +13527,10 @@ class BoardVerbsMixin:
         # The token is the entry's own: a task pops only the entry it made,
         # never one a later preparation of the same card put there.
         token = secrets.token_hex(8)
+        began = time.time()
         preparing[cid] = {"project": str(head.get("project") or ""),
-                          "root": str(root), "since": time.time(),
+                          "root": str(root), "since": began,
+                          "phase_since": began,
                           "token": token, "phase": "create",
                           "steps": tuple(steps or ()),
                           "resume": str(resume or "")}
@@ -13566,7 +13569,7 @@ class BoardVerbsMixin:
         if step == entry.get("phase") or (steps and step not in steps):
             return  # no change, or a step this preparation does not have
         self._worktree_preparing = dict(current, **{card_id: dict(
-            entry, phase=step)})
+            entry, phase=step, phase_since=time.time())})
         tasks = getattr(self, "_worktree_tasks", None)
         if tasks is None:
             tasks = set()
@@ -14132,7 +14135,8 @@ class BoardVerbsMixin:
         skips the copy step, a failed script's retry leaving the files as
         they are."""
         if resume == "setup":
-            return self._finish_setup_step(root, path, card_id, branch, report)
+            return self._finish_setup_step(root, path, card_id, branch, report,
+                                           resumed=True)
         if report:
             report("copy")
         if exclude:
@@ -14167,12 +14171,26 @@ class BoardVerbsMixin:
         return self._finish_setup_step(root, path, card_id, branch, report)
 
     def _finish_setup_step(self, root: str, path: str, card_id: str,
-                           branch: str, report) -> str:
+                           branch: str, report, *,
+                           resumed: bool = False) -> str:
         """The `setup` step: report it, then run the person's script.
-        Executor only."""
+        Executor only. A Start's own run (`report` given, never a merge's
+        check script) is counted once, anonymously (`card_setup_ran`).
+
+        The setup gate's refusal also reports `setup` just before failing, so
+        one frame may carry a running setup view with an instant before the
+        failed view replaces it; harmless, and the instant is never stamped
+        on the executor."""
         if report:
             report("setup")
-        return self._run_worktree_setup(root, path, card_id, branch)
+        began = time.monotonic()
+        words = self._run_worktree_setup(root, path, card_id, branch)
+        if report is not None:
+            self.analytics().track("card_setup_ran", {
+                "status": "failed" if words else "ok",
+                "duration_seconds": int(time.monotonic() - began),
+                "resumed": bool(resumed)})
+        return words
 
     def _clone_listed_copies(self, root: str, path: str, card_id: str) -> str:
         """Clone the items on the person's copy list into the new folder,
@@ -14960,8 +14978,9 @@ class BoardVerbsMixin:
             return {}
         entry = (getattr(self, "_worktree_preparing", None) or {}).get(cid)
         if entry:
-            return worktrees.prepare_view(entry.get("phase") or "create",
-                                          entry.get("steps") or ())
+            return worktrees.prepare_view(
+                entry.get("phase") or "create", entry.get("steps") or (),
+                started_at=entry.get("phase_since"))
         failed = (getattr(self, "_worktree_prepare_failed", None)
                   or {}).get(cid)
         if (failed and str(card.get("dispatch_error") or "").strip()

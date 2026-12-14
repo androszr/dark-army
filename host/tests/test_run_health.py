@@ -125,6 +125,21 @@ def test_attention_on_worrying_full_context_or_three_fix_rounds():
     assert not rh.attention("", None, None)
 
 
+def test_attention_on_a_stuck_turn_of_three_repeats_only():
+    assert rh.attention("typical", None, None, 3)
+    assert rh.attention("typical", None, None, 7)
+    assert not rh.attention("typical", None, None, 2)
+    assert not rh.attention("typical", None, None)
+    # Stuck is attention, never the size judgement the clients draw from `class`.
+    assert rh.STUCK_REPEATS_WORRY == 3
+
+
+def test_the_pinned_counters_and_the_stuck_reading():
+    assert rh.COUNTER_KEYS == ("permission_asks", "permission_denied",
+                               "stop_failures", "stuck_repeats")
+    assert "stuck" in rh.PUBLISHED_KEYS
+
+
 # ── compose ──────────────────────────────────────────────────────────────────
 
 def _row(**over):
@@ -151,7 +166,11 @@ def test_compose_a_full_row_is_the_exact_dict():
 
 def test_compose_key_set_is_pinned_exactly():
     out = rh.compose(_row(), {"attempts": 1, "returns": 0}, None, DEFAULT_CUTS)
-    assert set(out) == rh.PUBLISHED_KEYS
+    # `stuck` is omitted below three repeats, so a quiet row never carries it.
+    assert set(out) == rh.PUBLISHED_KEYS - {"stuck"}
+    stuck = rh.compose(_row(stuck_repeats=3), {"attempts": 1, "returns": 0},
+                       None, DEFAULT_CUTS)
+    assert set(stuck) == rh.PUBLISHED_KEYS
     for word in ("cost", "duration", "usd", "seconds"):
         assert not any(word in k for k in out)
 

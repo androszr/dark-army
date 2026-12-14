@@ -116,6 +116,9 @@ KINDS = (
     # outcome. Counts and fixed words only, never an event name or a title.
     "analytics_review",
     "analytics_proposal",
+    # An agent's papercut (`papercut.py`): a fixed status and subject kind
+    # only, never the words.
+    "papercut_report",
     # Review notes sent from a card's changes (`card_line_notes.py`): a count,
     # a file count and `typed` or `held`. The notes' words are never in it.
     "card_diff_notes",
@@ -396,6 +399,17 @@ def sentence(kind: str, **fields) -> str:
                       "for a project",
         }.get(status, f"The daily analytics review's {kind_word or 'card'} "
                       "suggestion was refused")
+    if kind == "papercut_report":
+        status = str(merged.get("status") or "")
+        kind_word = str(merged.get("kind") or "")
+        about = ("something else" if kind_word in ("", "other")
+                 else f"a {kind_word}")
+        return {
+            "filed": f"An agent filed a papercut about {about}",
+            "folded": "An agent's papercut was added to the card already "
+                      "on the board",
+            "capped": "An agent's papercut was over its limit",
+        }.get(status, "An agent's papercut was turned down")
     if kind == "card_diff_notes":
         try:
             count = int(merged.get("count") or 0)

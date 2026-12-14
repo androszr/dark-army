@@ -260,6 +260,16 @@ struct PhoneCardDetailView: View {
         case merge, mergeFix, reviewRun, reviewMerge, leaveLine
     }
 
+    /// A finished card's verb picked from the bar's menu (`doneMenu`) that
+    /// is armed then confirmed on this screen: the menu's confirming
+    /// question is a system dialog, so the confirm is never folded away
+    /// under MORE where the menu's press could not be seen.
+    private enum MenuVerb: String, Identifiable {
+        case reviewMerge, merge, fix, review
+        var id: String { rawValue }
+    }
+    @State private var menuConfirm: MenuVerb?
+
     /// The CHANGES page (`card_changes`), fetched when its fold row opens and
     /// held for this screen's life; the one file whose changes are open, by
     /// its index in that page and the tip the page was read at. View state
@@ -713,24 +723,27 @@ struct PhoneCardDetailView: View {
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.hair, lineWidth: 1))
     }
 
-    /// The tab bar, a row of pills that scrolls sideways, fixed at the top
-    /// of the screen over the scroll.
+    /// The tab bar, a row of pills that wraps onto a second line where they
+    /// do not fit, fixed at the top of the screen over the scroll.
+    ///
+    /// Never a horizontal ScrollView: inside the top safe-area inset of the
+    /// sheet's vertical scroll, a ScrollView placed its pills a whole inset
+    /// lower than its own band — under the card's title — so the band drew
+    /// empty and the card screen showed no tabs at all.
     private var tabBar: some View {
         let tabs = CardSections.tabs(for: stage).filter { availableTabs.contains($0) }
         let current = shownTab
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(tabs, id: \.self) { tab in
-                    PhoneCardTab(label: CardSections.tabText(tab, facts: foldFacts),
-                                 selected: tab == current) {
-                        pickedTab = tab
-                    }
+        return BoardFilterFlow(spacing: 6) {
+            ForEach(tabs, id: \.self) { tab in
+                PhoneCardTab(label: CardSections.tabText(tab, facts: foldFacts),
+                             selected: tab == current) {
+                    pickedTab = tab
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 4)
         }
-        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.bg)
         .overlay(alignment: .bottom) {
             Rectangle().fill(Theme.hair).frame(height: 1)
@@ -1172,11 +1185,27 @@ struct PhoneCardDetailView: View {
         // Which preparation step the card is on, or where it stopped — the
         // Mac's line, verbatim, dim, above the reason; absent from an older Mac.
         if let prep = card.worktreePrepare, !prep.line.isEmpty {
-            Text(prep.line)
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.dim)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel(prep.line)
+            if !prep.failed, prep.stepStartedAt > 0 {
+                // The setup step's running time (`PrepareClock`), aged on
+                // the phone's own once-a-second clock.
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let words = PrepareClock.line(
+                        prep.line, running: true, startedAt: prep.stepStartedAt,
+                        now: context.date.timeIntervalSince1970)
+                    Text(words)
+                        .font(Theme.Text.meta.mono())
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityLabel(words)
+                }
+            } else {
+                Text(prep.line)
+                    .font(Theme.Text.meta.mono())
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(prep.line)
+            }
         }
         if !card.dispatchError.isEmpty {
             Text(card.dispatchError)
@@ -2488,6 +2517,9 @@ struct PhoneCardDetailView: View {
                     if nextAction == .start && canSpawnHere && arm.start == nil {
                         startMenu
                     }
+                    if !doneMenuVerbs.isEmpty {
+                        doneMenu
+                    }
                 }
             }
             .padding(.horizontal, 14)
@@ -2577,6 +2609,99 @@ struct PhoneCardDetailView: View {
         }
         .disabled(sending)
         .accessibilityLabel("More ways to start")
+    }
+
+    /// A finished card's other verbs, beside the bar's lead: everything the
+    /// card offers that the lead is not, so none of them waits behind MORE
+    /// and OTHER ACTIONS. Empty off Done, and while an arm owns the bar.
+    private var doneMenuVerbs: [CardSections.NextAction] {
+        guard stage == .done, !armedOffScreen else { return [] }
+        var verbs: [CardSections.NextAction] = []
+        if showsReviewMerge && nextAction != .reviewMerge { verbs.append(.reviewMerge) }
+        if showsMergeFix && nextAction != .fix { verbs.append(.fix) }
+        if showsMerge && nextAction != .merge { verbs.append(.merge) }
+        if showsReviewRun { verbs.append(.none) }   // Run review: one press
+        if cardIsLive && PhoneCardAck.showsReview(card: card, board: board)
+            && nextAction != .review { verbs.append(.review) }
+        return verbs
+    }
+
+    /// The menu beside a Done card's lead (`doneMenuVerbs`). An armed verb
+    /// asks its question in a dialog and fires on the dialog's confirm,
+    /// through the same press the OTHER ACTIONS button makes.
+    private var doneMenu: some View {
+        Menu {
+            ForEach(doneMenuVerbs, id: \.self) { verb in
+                switch verb {
+                case .reviewMerge:
+                    DecryptButton(PhoneCardSwipe.reviewMergeLabel) { menuConfirm = .reviewMerge }
+                case .fix:
+                    DecryptButton("Fix the merge") { menuConfirm = .fix }
+                case .merge:
+                    DecryptButton("Merge into main") { menuConfirm = .merge }
+                case .review:
+                    DecryptButton("Mark reviewed") { menuConfirm = .review }
+                default:
+                    DecryptButton("Run review") { pressReviewRun() }
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(Theme.Text.title.mono(.semibold))
+                .foregroundStyle(Theme.phosphor)
+                .frame(width: 48, height: 48)
+                .overlay(Rectangle().stroke(Theme.control, lineWidth: 1))
+                .contentShape(Rectangle())
+        }
+        .disabled(sending)
+        .accessibilityLabel("More actions for this card")
+        .confirmationDialog(menuQuestion, isPresented: Binding(
+            get: { menuConfirm != nil },
+            set: { if !$0 { menuConfirm = nil } }), titleVisibility: .visible) {
+            DecryptButton(menuConfirmVerb) { fireMenuVerb() }
+            DecryptButton("Cancel", role: .cancel) { menuConfirm = nil }
+        }
+    }
+
+    private var menuQuestion: String {
+        switch menuConfirm {
+        case .reviewMerge: return "Review this card's branch and merge it into main?"
+        case .merge: return "Merge this card's branch into main?"
+        case .fix: return "Send the card's assistant to fix the merge?"
+        case .review: return "Mark this card reviewed?"
+        case nil: return ""
+        }
+    }
+
+    private var menuConfirmVerb: String {
+        switch menuConfirm {
+        case .reviewMerge: return PhoneCardSwipe.reviewMergeLabel
+        case .merge: return "Merge"
+        case .fix: return "Fix"
+        case .review: return "Mark reviewed"
+        case nil: return ""
+        }
+    }
+
+    /// The dialog's confirm is the second press: arm the verb's own slot,
+    /// then make the same press the screen's button makes, which confirms.
+    private func fireMenuVerb() {
+        guard let verb = menuConfirm else { return }
+        menuConfirm = nil
+        switch verb {
+        case .reviewMerge:
+            arm.arm(.reviewMerge, id: card.id)
+            pressReviewMerge()
+        case .merge:
+            arm.arm(.merge, id: card.id)
+            pressMerge()
+        case .fix:
+            arm.arm(.mergeFix, id: card.id)
+            pressMergeFix()
+        case .review:
+            arm.arm(.review, id: card.id)
+            pressReview()
+        }
     }
 
     /// The inline confirmation (UI audit B2): the question, then Cancel and

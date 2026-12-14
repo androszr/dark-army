@@ -16,6 +16,7 @@ import secrets
 import signal
 import socket
 import sys
+import tempfile
 import threading
 import time
 from collections import deque
@@ -49,6 +50,7 @@ from . import board
 from . import buzz_ledger
 from . import board_workflow
 from . import board_queue
+from . import papercut
 from . import codex_rollouts
 from . import codex_terminal
 from . import codex_titles
@@ -125,6 +127,7 @@ from .daemon_maintenance import MaintenanceVerbsMixin
 from .daemon_review import ReviewVerbsMixin
 from .daemon_deploy import DeployVerbsMixin
 from .daemon_analytics_review import AnalyticsReviewMixin
+from .daemon_repo_economy import RepoEconomyMixin
 
 @dataclass(frozen=True)
 class RefinementCloseReceipt:
@@ -1467,6 +1470,7 @@ CHILD_WORK_EVENTS = frozenset({
 CHANNEL_MESSAGE_TYPES = (
     "channel_attach", "channel_permission_request",
     "board_card_request", "board_issue_request", "board_close_request",
+    "board_papercut_request",
     "board_attach_request", "board_attach_report_request",
     "board_manual_request", "board_decision_request", "board_answer_request",
     # The two knowledge verbs. Answered, like the board verbs and for the same
@@ -1834,7 +1838,7 @@ class _HookStep(NamedTuple):
 
 class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 MaintenanceVerbsMixin, DeployVerbsMixin,
-                AnalyticsReviewMixin, RecoveryMixin,
+                AnalyticsReviewMixin, RepoEconomyMixin, RecoveryMixin,
                 SteeringMixin, FlagsMixin, HandoffMixin):
     def __init__(
         self,
@@ -1853,6 +1857,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # thing about a channel that is guaranteed unique, since two sessions in
         # one repo share a cwd and a pid can be reused. See channel_server.py.
         self._channels: dict[int, dict] = {}
+        self._papercut_ledger = papercut.Ledger()
         # Tool-approval prompts a channel has relayed to us, keyed by the id
         # Claude Code issued. This is the one piece of state in the daemon that
         # a *human* is expected to answer, and it is deliberately not a
@@ -3401,7 +3406,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                     self._forget_session(sid, "unenrolled")
             kind = msg.get("type")
             if kind in ("board_card_request", "board_issue_request",
-                        "board_close_request",
+                        "board_papercut_request", "board_close_request",
                         "board_attach_request", "board_attach_report_request",
                         "board_manual_request", "board_decision_request",
                         "board_answer_request",
@@ -3447,6 +3452,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             return await self._handle_board_card_request(msg)
         if msg.get("type") == "board_issue_request":
             return await self._handle_board_issue_request(msg)
+        if msg.get("type") == "board_papercut_request":
+            return await self._handle_board_papercut_request(msg)
         if msg.get("type") == "board_close_request":
             return await self._handle_board_close_request(msg)
         if msg.get("type") == "board_attach_request":
@@ -3899,6 +3906,11 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         if transcript_claim and session_id and session_id in self._session_states:
             self._session_states[session_id]["transcript_path"] = \
                 transcript_claim
+
+        # The repo economy's share of this event (learned command facts, the
+        # stuck-turn count, tool usage): bookkeeping and scheduling only, on
+        # the loop, and it never raises (`daemon_repo_economy.py`).
+        self._economy_on_event(session_id, msg, self._enrolled_root(msg))
 
         if self._observers:
             self._notify_observers("on_notification_change", self._notification_snapshot())
@@ -10646,6 +10658,13 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # autocompact.py for why the channel cannot carry this, and why one
         # attempt is the whole budget.
         self._decide_auto_compacts(out)
+        # A running session repeating one failing call, judged and nudged
+        # once per turn when the person switched that on (decided here,
+        # performed on the loop by `_flush_stuck_nudges`).
+        try:
+            self._decide_stuck_nudges(out)
+        except Exception:
+            logger.warning("could not decide stuck-turn nudges", exc_info=True)
         # A session stopped by its usage limit is carried on once the window
         # has reset (limit_resume.py); the row says when.
         # A running session on an account at its limit is handed to another
@@ -10970,29 +10989,31 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             self._titles_shop.note_failed(sid)
             return
         proc = None
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                *session_title.argv(claude_bin, request, words),
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL,
-                # The state dir rather than the session's own directory: cwd is
-                # what Claude Code resolves project config against, and a namer
-                # has no business loading somebody's CLAUDE.md.
-                cwd=str(STATE_DIR),
-                env=subprocess_env.clean_env(),
-            )
-            out, _ = await asyncio.wait_for(
-                proc.communicate(), timeout=session_title.TIMEOUT_SECONDS)
-        except (asyncio.TimeoutError, OSError, ValueError):
-            if proc is not None and proc.returncode is None:
-                try:
-                    proc.kill()
-                except ProcessLookupError:
-                    pass
-            self._titles_shop.note_failed(sid)
-            logger.debug("session title for %s did not finish", sid[:12],
-                         exc_info=True)
-            return
+        # An empty throwaway folder: cwd is what Claude Code resolves project
+        # config and tool reach against, so a namer starts where there is
+        # nothing to read, never the state dir (access key, device list). It
+        # outlives the process: spawn and wait both happen inside the `with`.
+        with tempfile.TemporaryDirectory(prefix="dark-army-titles-") as scratch:
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    *session_title.argv(claude_bin, request, words),
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL,
+                    cwd=scratch,
+                    env=subprocess_env.clean_env(),
+                )
+                out, _ = await asyncio.wait_for(
+                    proc.communicate(), timeout=session_title.TIMEOUT_SECONDS)
+            except (asyncio.TimeoutError, OSError, ValueError):
+                if proc is not None and proc.returncode is None:
+                    try:
+                        proc.kill()
+                    except ProcessLookupError:
+                        pass
+                self._titles_shop.note_failed(sid)
+                logger.debug("session title for %s did not finish", sid[:12],
+                             exc_info=True)
+                return
         title = self._titles_shop.note(sid, out.decode("utf-8", "replace"))
         if title:
             logger.info("Named session %s: %s", sid[:12], title)
@@ -12915,6 +12936,12 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             await self._flush_auto_compacts()
         except Exception:
             logger.debug("auto-compact push failed", exc_info=True)
+        # The stuck sessions the snapshot picked, judged and (at most once a
+        # turn) nudged through their channel.
+        try:
+            await self._flush_stuck_nudges()
+        except Exception:
+            logger.debug("stuck-turn nudge flush failed", exc_info=True)
         # The hand-offs the snapshot decided on, before the resumes: a
         # session the hand-off owns is never sent `continue`.
         try:
@@ -14515,6 +14542,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         self._refinement_receipts.pop(sid, None)
         self._grok_origin_probed.pop(sid, None)
         state = self._session_states.pop(sid, None)
+        # The repo economy's per-session memory (the stuck counter, the nudge
+        # policy, the trail offset, the used tool servers), folded into the
+        # project's tool usage on the way out.
+        self._economy_forget(sid, reason)
         # One in-memory append, no I/O: the scratch sweep looks later.
         if getattr(self, "_scratch", None) is not None:
             self._note_scratch_end(sid, state, reason)
@@ -15728,6 +15759,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # run the coalesce VACUUM.
         self._start_backup_keeper()
         self._start_analytics_review_keeper()
+        self._start_repo_economy()
 
         # Grok leader client: constructed here, not in __init__, for the
         # same reason history is — tests construct BobDaemon constantly.
