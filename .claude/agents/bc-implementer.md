@@ -93,7 +93,7 @@ name in brackets is the row's `gate` value in the ledger.
 |---|---|---|
 | Tests, targeted (`pytest-targeted`) | `cd host && .venv/bin/pytest -q -p no:cacheprovider <files>` — the plan's `## Test plan` files plus `host/tests/test_<module>.py` for every module the delta touched **when that file exists**. A touched module with no such file is named in `NOTES` and is never passed as a pytest path | always, first |
 | Tests, fast tier (`pytest-fast`) | `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider -m "not slow" --dist load` — every test outside the slow tier (`tests/slow_tier.py`), spread per test because the tier builds no Swift fixture; the wrapper and worker argument are always the `pytest-full` row's | only in the fix loop after a red `pytest-full`, after the failing ids and targeted files are green; never before the first full run, never instead of the final one |
-| Tests, full (`pytest-full`) | `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` — across workers, about a minute on an idle Mac, several under load; eight workers (`-n 8`), never one per core; it queues behind another agent's suite (`tools/suite_lock.py`) and a wait is not an attempt | always, once at the end after every other gate is green. If it is red with a `YOURS` id, the fix loop is the failing ids plus the targeted files (`pytest-targeted`), then `pytest-fast` — never the full suite; once both are green the full suite runs **at most once more** — attempt 1, and only after a red final run you fixed. Its budget is two, attempts 0 and 1, never a third run |
+| Tests, full (`pytest-full`) | `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` — across workers; eight workers (`-n 8`), never one per core; it queues behind another agent's suite (`tools/suite_lock.py`) and a wait is not an attempt | always, once at the end after every other gate is green. If it is red with a `YOURS` id, the fix loop is the failing ids plus the targeted files (`pytest-targeted`), then `pytest-fast` — never the full suite; once both are green the full suite runs **at most once more** — attempt 1, and only after a red final run you fixed. Its budget is two, attempts 0 and 1, never a third run |
 | Byte-compile (`compileall`) | `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar` | any Python change |
 | Panel (`swift`) | `cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'` — run in the foreground and waited on; **no edits until it returns** (the "input file was modified during the build" retries were exactly that) | any `panel/` change |
 | Bundle (`bundle`) | `cd host && ./build.sh --allow-untagged` | `setup.py`, `build.sh`, `hooks.py`, packaging |
@@ -198,7 +198,7 @@ the orchestrator's dispatch rows bound how many of those there are.
 - **Never weaken a gate** to make it pass: no `# noqa` without a comment
   justifying it, no `pytest.mark.skip` on a test you broke, no bare `except:`
   swallowing the failure. A bare `except` already cost this codebase a rule that
-  silently did nothing for its entire life (`frontmost_session_pids`).
+  silently did nothing for its entire life.
 - **`NOTIFY_SCRIPT` stays stdlib-only.** It is a string in
   `dark_army_menubar/hooks.py`, written out to `~/.dark-army/`, and runs
   under Python 3.9. No `dark_army_*` imports, no third-party imports, no
@@ -270,7 +270,7 @@ name. The broker holds the hosted terminals, and the agents working inside them
 
 ## What unit tests here cannot see
 
-The suite is hermetic and large (well over a thousand tests), and green proves less than it
+The suite is hermetic and large, and green proves less than it
 looks. It cannot see:
 
 - **The frozen bundle.** A module that imports fine from source can be missing

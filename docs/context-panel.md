@@ -557,8 +557,8 @@ confirmed (not the panel's two confirmations), drawn absent against a Mac that
 does not publish `clear_done_writable`.
 
 **Prepare writes a card's fields from plain words** (`card_prepare.py`),
-`session_title.py`'s pattern with two departures: its **cwd is the card's
-project root**, not an empty scratch folder, and it has **two modes on one field**. The
+`session_title.py`'s pattern with two departures: its **cwd is an empty folder
+under the state directory**, never the project, and it has **two modes on one field**. The
 composers open in two phases (`ComposerPhase`, banked as `expanded` on the
 draft): idea, Prepare, assistant and attachments first; the rest after
 Prepare answers or the person presses fill in myself. Without `idea` — the legacy press, byte-identical argv — it writes
@@ -586,7 +586,7 @@ idea rides in `summary` too when nothing was typed there, the daemon prefers
 assistant, on that assistant's cheap model** (`card_prepare.HELPER_MODELS`,
 `helper_tool`): `codex exec` on `gpt-6-luna`, `grok -p` on `grok-4.5`,
 and claude — or a name Dark Army cannot run headless — `claude -p` on Haiku with
-its four flags (no transcript, no hooks, no MCP servers, `--model haiku`).
+its five flags (no transcript, no hooks, no MCP servers, `--model haiku`, `--tools ""`).
 The brief is the named agent `bc-card-preparer` — a project copy wins, then
 a user copy, then the shipped `card_preparer_brief.BRIEF`; a copy that no
 longer asks for the labelled answer is set aside for the bundled one. Claude
@@ -600,9 +600,8 @@ roster excludes the preparer, so a card never lists it as a stage. Codex gets
 can switch Dark Army's hooks off, so `card_prepare.env_for` points
 both hook addresses at `QUIET_HOOK_*` and the helper is never a row. The
 executable is `dispatch.resolve_executable(helper)`. With attachments, Claude
-reads them under a per-file `--allowed-tools` grant and is told **not** to
-list their paths; codex and grok cannot reach `~/.dark-army/attachments/`
-from the project sandbox, so Prepare refuses those two in words.
+reads them (`--tools Read`) under a per-file `--allowed-tools` grant and is told **not** to
+list their paths; codex and grok have no per-file grant, so Prepare refuses those two in words.
 `_prepare_card_text_locked` strips link-only lines with
 `attachments.strip_path_lines` *before* `card_prepare.refusal` judges the
 text; the list is handed to the assistant once, at start —

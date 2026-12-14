@@ -1,6 +1,6 @@
 ---
 name: review
-description: "Review a change — the working tree, one of the last commits, a branch or a pull request — using the GitNexus code graph. With no argument it asks what to review first. Every finding is graded BLOCK / FIX / WARN / NOTE and the report opens with VERDICT: SHIP or VERDICT: STOP. Explains the risks and the fixes in plain language a non-developer could read, and offers the findings as Backlog cards on Dark Army's Kanban board so a review ends in work you can start. Use when the user says /review, \"review my changes\", \"is this safe to commit/merge\", \"what could this break\", or points at a commit or PR and asks what the risk is. For a deep line-by-line correctness sweep with inline fixes, /code-review is the better tool; this one is graph-aware, plain-spoken, graded, and ends in cards."
+description: "Review a change — working tree, a recent commit, a branch or a PR — with the GitNexus code graph; with no argument it asks which. Grades every finding BLOCK / FIX / WARN / NOTE, opens with VERDICT: SHIP or STOP, explains risks in plain language and offers findings as Backlog cards. Use for /review, \"review my changes\", \"is this safe to commit/merge\", \"what could this break\", or a commit/PR risk question. For a line-by-line sweep with inline fixes, use /code-review."
 ---
 
 <!-- This file is the canonical /review skill. `.agents/skills/review/SKILL.md`
