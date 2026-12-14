@@ -44,6 +44,16 @@ def test_diary_lines_map_to_named_events_with_named_details_only():
     assert event == "card_start_failed" and props == {"reason": "project_busy"}
 
 
+def test_the_taste_canvas_signals_pass_the_property_rules():
+    event, props = analytics.event_from_diary("card_taste_canvas", {
+        "detail": {"status": "new", "count": 1, "path": "taste/acme/index.html"}})
+    assert event == "taste_canvas_made"
+    assert props == {"status": "new", "count": 1}
+    event, props = analytics.event_from_diary("card_dispatched", {
+        "detail": {"tool": "claude", "taste": True}})
+    assert event == "card_started" and props["taste"] is True
+
+
 def test_every_diary_kind_maps_to_a_well_formed_event():
     from dark_army_daemon import event_log
     for kind in event_log.KINDS:
