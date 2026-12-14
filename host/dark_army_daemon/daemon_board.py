@@ -81,6 +81,7 @@ from . import autopilot_view
 from . import scout_report
 from . import session_io
 from . import subprocess_env
+from . import taste_canvas
 from . import trust_marks
 from . import work_record
 from . import worktree_list
@@ -5365,6 +5366,7 @@ class BoardVerbsMixin:
         # true, whose stored prompt already carries the paths: it cleans the
         # spawned text only, and never what is saved.
         waiting: list = []
+        taste_paths = []
         if batch is not None:
             prompt = await self._implement_batch_prompt(batch)
             refusal = dispatch.prompt_refusal(card["tool"], prompt)
@@ -5379,6 +5381,20 @@ class BoardVerbsMixin:
                              if c.get("id") == card.get("goal_id")), None)
                 prompt_card = dict(card, goal_title=str(
                     (goal or {}).get("title") or ""))
+            taste_paths: list = []
+            if str(card.get("kind") or "") not in ("scout", "goal"):
+                # A card that changes a screen, in a project with a taste
+                # canvas, is told to read it first. Blocking file I/O on the
+                # executor; `[]` on any failure (docs/agent-pack.md).
+                taste_paths = await loop.run_in_executor(
+                    None, taste_canvas.for_start,
+                    cwd or str(card.get("root") or ""),
+                    str(card.get("root") or ""),
+                    str(card.get("plan_path") or ""),
+                    str(card.get("prompt") or ""))
+                if taste_paths:
+                    prompt_card = dict(prompt_card,
+                                       taste_canvas=tuple(taste_paths))
             prompt = dispatch.start_prompt(prompt_card)
             rels = attachments.split_field(card.get("attachments"))
             if rels:
@@ -5627,9 +5643,10 @@ class BoardVerbsMixin:
                                      cwd or str(card.get("root") or ""), now)
         logger.info("dispatched card %s (%s) into %s",
                     card["id"][:8], card["tool"], cwd or card["root"])
+        extra = {"taste": True} if taste_paths else {}
         self._log_card_event(card, "card_dispatched",
                              tool=str(card.get("tool") or ""),
-                             root=str(card.get("root") or ""))
+                             root=str(card.get("root") or ""), **extra)
         return True, spawn_detail
 
     # --- card dependencies (docs/card-dependencies.md) ---------------------
@@ -13397,6 +13414,12 @@ class BoardVerbsMixin:
             added=int(record.get("lines_added") or 0),
             removed=int(record.get("lines_removed") or 0),
             delegations=int(record.get("shunt_delegations") or 0))
+        taste_count, taste_status = taste_canvas.made_in(files)
+        if taste_count:
+            self._log_card_event(
+                card or {"id": card_id}, "card_taste_canvas",
+                session_id=session_id, status=taste_status,
+                count=taste_count)
         await self._publish_board()
 
     # --- Card worktrees (docs/card-worktrees.md) ---

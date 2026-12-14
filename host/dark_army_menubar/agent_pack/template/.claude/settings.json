@@ -21,6 +21,8 @@
       "Bash(python3 .claude/skills/shunt/code_write.py:*)",
       "Bash(python3 .claude/skills/shunt/exempt.py:*)",
       "Bash(python3 .claude/skills/scout/scout_check.py:*)",
+      "Bash(python3 .claude/skills/taste/taste_check.py:*)",
+      "Bash(python3 .claude/skills/taste/taste_measure.py:*)",
       "Bash(python3 .claude/skills/buildidea/manual_check.py:*)",
       "Bash(node .claude/skills/security-audit/upstream/validate-findings.cjs:*)",
       "Bash(node .claude/skills/security-audit/upstream/validate-coverage-ledger.cjs:*)",

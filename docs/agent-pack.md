@@ -302,6 +302,49 @@ after a confirmed press per project.
   `test_agent_pack_render.py`, `test_agent_pack_gitignore.py` and
   `test_third_party_notices.py`.
 
+- **The taste skill ships with the pack** (13 Dec 2026, the *taste canvas*
+  plan). `/taste <source>` captures one source's look as
+  `taste/<slug>/index.html`, a self-contained page of 4 to 12 `--taste-*`
+  `:root` values, a header (`Feels:`, 3 to 6 numbered `Rules:` of at most 130
+  characters, `Swaps:`, `Avoid:`) and 6 to 14 `<template>` pieces (Palette,
+  Fonts, Type scale first; one Signature, one Application, a Motion loop with a
+  reduced-motion block, element pieces with states). It is shared by every
+  profile: `template/.claude/skills/taste/` holds `SKILL.md`,
+  `references/canvas.md`, `taste_check.py` (the deterministic checker: stdlib,
+  Python 3.9, prints `TASTE CHECK: ok (…)` or one `- problem` per line) and
+  `taste_measure.py` (`probe`, `url`, `image`, `video`, `shot`: it launches a
+  local Chromium-family browser as its own child over the DevTools protocol,
+  accepts only `http`, `https` and `file` addresses, and exits 3 with "the
+  measuring did not run: …" when there is no browser or no `ffmpeg`; the skill
+  then marks every guessed value `≈`). Two owned allow rows
+  (`Bash(python3 .claude/skills/taste/taste_check.py:*)` and `…taste_measure.py:*`)
+  ride `template/.claude/settings.json`; the `taste_measure.py` row lets `url`
+  fetch a web address without a prompt, while local files and `--out` are
+  confined to the project and `$SCRATCH` and Dark Army's folders are refused
+  (`shot` takes only a `taste/<slug>/index.html`). Dark Army's own checkout has no copy
+  and no canvas. The skill runs only on a person's word, or as a goal's first
+  card, and its last step writes the `taste` knowledge note (Claude only; the
+  canvas on disk is what the daemon reads). **The start prompt:**
+  `taste_canvas.for_start` (executor) lists `taste/<slug>/index.html` in the
+  folder the terminal opens in (valid slug, no symlink, inside the folder, at
+  most three) and reads the plan's `Surfaces:` header or its file tables;
+  when the card changes a screen `dispatch.start_prompt` appends
+  `taste_canvas.handoff_line` after the plan handoff (inside
+  `goals.child_preamble` for a goal's card), never on a scout or a goal card.
+  A card that changes no screen, or a project with no page, opens as before.
+  **Goals:** the goal interview's optional "looks like" question and the
+  charter's `Looks like:` line (prose; the daemon ignores the key) make the
+  pilot's first card a `/taste` card when the project has the skill and no
+  canvas. **Review:** the verifier's `Taste FIX` lines and the review skill's
+  *A screen change and the taste canvas* subsection report each broken Rule
+  or Avoid line as FIX, never BLOCK or FAIL. **Counts:** the diary kind
+  `card_taste_canvas` (a work record showing a canvas added or changed) maps
+  to `taste_canvas_made`, and `card_started` gains a `taste` bool; a canvas
+  made in a session with no card behind it is not counted. The method is
+  adapted from ibelick/skills `extract-taste` (MIT), credited in
+  `THIRD_PARTY_NOTICES.md` under *Ported source*. Pinned by
+  `test_taste_skill.py` and `test_taste_canvas.py`.
+
 Pinned by `host/tests/test_agent_pack_*.py`.
 
 ## Where an agent may search

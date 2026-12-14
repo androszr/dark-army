@@ -90,6 +90,7 @@ DIARY_EVENTS = {
     "papercut_report": "papercut_reported",
     "card_diff_notes": "diff_notes_sent",
     "card_seeded": "card_folder_seeded",
+    "card_taste_canvas": "taste_canvas_made",
 }
 
 #: The only diary detail keys that may become properties, each still
@@ -100,7 +101,7 @@ DIARY_DETAIL_KEYS = frozenset({
     "status", "phase", "state", "session_kind", "step", "mode", "end_reason",
     "kind", "count", "files", "added", "removed", "delegations",
     "duration_seconds", "window_seconds", "batch", "reason",
-    "projects", "skipped",
+    "projects", "skipped", "taste",
 })
 
 #: A refusal's sentence (`dispatch.*_REFUSAL`) → a stable reason. The
