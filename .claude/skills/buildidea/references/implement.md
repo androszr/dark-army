@@ -294,8 +294,7 @@ packet*).
 Run gates reached by the final delta:
 
 - Always: `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` —
-  across workers, eight (never one per core), about a minute on an idle Mac, several under load;
-  nine to ten single-process under fleet load on 21 Sep 2026, which is where the two-hour runs went
+  across workers, eight (never one per core); single-process under fleet load is where the two-hour runs went
 - Fix loop only, after a red full run: `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider -m "not slow" --dist load`
   (`pytest-fast`; the wrapper and worker argument follow the full suite's)
 - Python: `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar`

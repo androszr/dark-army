@@ -188,12 +188,12 @@ it exists to show them. Weight your search accordingly:
 
 - a number that survives a change that should have invalidated it
 - a rule whose failure path returns "nothing to report" and is therefore
-  indistinguishable from a working rule seeing nothing (a bare `except` around
-  `frontmost_session_pids()` made a whole alert-suppression rule a no-op for its
+  indistinguishable from a working rule seeing nothing (a bare `except` once
+  made a whole alert-suppression rule a no-op for its
   entire life, and nothing looked broken)
 - a bug that self-corrects with a restart, a tick, or a cache expiry, and is
   therefore invisible in a single test run
 
-A green suite of a thousand-plus hermetic tests is not evidence against any of these — unit
+A green suite of hermetic tests is not evidence against any of these — unit
 tests cannot see AppKit, the frozen bundle, real hook payloads, or wall-clock
 state.
