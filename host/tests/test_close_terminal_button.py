@@ -637,3 +637,29 @@ def test_a_hook_evicted_idle_claude_still_offers_close(monkeypatch):
     assert len(rows) == 1
     assert rows[0]["can_close"] is True
     assert asked == [4242]
+
+
+def test_unmatched_close_sentinel_is_the_named_constant(monkeypatch):
+    from dark_army_daemon.daemon import NO_CLOSING_WINDOW_DETAIL
+    daemon = _daemon(monkeypatch, result=None)
+    assert asyncio.run(daemon._close_session_terminal("s1")) == (
+        False, NO_CLOSING_WINDOW_DETAIL)
+    assert asyncio.run(daemon._close_terminal_by_pid(4242)) == (
+        False, NO_CLOSING_WINDOW_DETAIL)
+
+
+def test_unmatched_close_sentinel_maps_to_the_person_refusal(monkeypatch):
+    from dark_army_daemon.daemon import (NO_CLOSING_WINDOW_DETAIL,
+                                         NO_CLOSING_WINDOW_REFUSAL)
+    daemon = _daemon(monkeypatch, result=None)
+    ok, detail = asyncio.run(daemon.close_session_terminal("s1"))
+    assert (ok, detail) == (False, NO_CLOSING_WINDOW_REFUSAL)
+    assert NO_CLOSING_WINDOW_DETAIL not in detail
+
+
+def test_close_sentinel_names_no_extension_version():
+    import re
+    from dark_army_daemon import daemon as daemon_module
+    assert "0.1.9" not in Path(daemon_module.__file__).read_text()
+    assert not re.search(r"(?i)extension|editor|vs ?code|\d+\.\d+",
+                         daemon_module.NO_CLOSING_WINDOW_DETAIL)
