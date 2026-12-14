@@ -435,12 +435,33 @@ def ci_how(reruns=CI_RERUNS) -> str:
         "--json databaseId,name,status,conclusion; ask again for up to two "
         "minutes until they appear) and follow each to its end (gh run watch "
         "<id> --exit-status, in a background shell or repeated short waits, "
-        "since a build can take 20 minutes). " + rerun_rule(reruns) + " Write "
-        "STEP ci: done — <each workflow and how it ended, with any re-runs> "
-        "when every run passed, STEP ci: failed — <the workflow, the step and "
-        "the run URL> otherwise, and STEP ci: skipped — <why> with no push, "
-        "no workflows or no working gh"
+        "since a build can take 20 minutes). " + rerun_rule(reruns) + " "
+        + CI_REPAIR + " Write "
+        "STEP ci: done — <each workflow and how it ended, with any re-runs "
+        "and the repair> when every run passed, STEP ci: failed — <the "
+        "workflow, the step, the root cause and the run URL> otherwise, and "
+        "STEP ci: skipped — <why> with no push, no workflows or no working gh"
     )
+
+
+#: The deploy's one repair round after the push: a run that failed in its
+#: own steps is read, its root cause named and fixed once, and pushed again.
+#: Added 14 Dec 2026: three releases in a row went red on CI with tests that
+#: held on the Mac and not on GitHub's runner, each left for a person to fix.
+CI_REPAIR = (
+    "When a run failed in its own steps, read why (gh run view <id> "
+    "--log-failed) and repair it once: write STEP ci: started — <the root "
+    "cause in one line>, make the smallest fix to the code or the test (a "
+    "test that holds only on this Mac — it reads the screen with OCR, "
+    "follows Reduce Motion or another accessibility setting, needs a key "
+    "window or a real display, or times the wall clock — adapts to the "
+    "runner or skips there with its reason, and still proves what it proved "
+    "on a Mac where it can run), run the tests that cover it, commit exactly "
+    "those files by name, push again the same way (never --force) and "
+    "follow the runs the new commit starts. One repair round only; a second "
+    "failure is reported. A failure you cannot reproduce or explain from "
+    "the log is reported, not guessed at."
+)
 
 
 _CI_HOW = ci_how(CI_RERUNS)

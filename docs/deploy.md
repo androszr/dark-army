@@ -151,7 +151,16 @@ the terminal name. The record carries `mode: "deploy"`, `remote` and
    named, never re-run. No workflow is edited, started or cancelled. No
    workflows, no working `gh` or no push is `STEP ci: skipped`. (Added 8 Dec
    2026 after a TestFlight build sat unrun because GitHub gave it no
-   runner.)
+   runner.) A deploy's run that failed in its own steps gets **one repair
+   round** (`deploys.CI_REPAIR`): read `gh run view --log-failed`, write
+   `STEP ci: started — <root cause>`, make the smallest fix (a test that
+   holds only on this Mac — OCR of the screen, Reduce Motion, a key window, a
+   real display, a wall-clock budget — adapts or skips on the runner with its
+   reason), run the covering tests, commit those files by name, push again
+   without force and follow the new runs; a second failure is reported. (Added
+   14 Dec 2026: 0.3.0 and 0.4.0 both went red on CI with tests that held on
+   the Mac, each left for a person.) Dark Army's own TestFlight step is not
+   repaired this way.
 
 A project whose own review steps leave the push out (the pack's
 `after_steps`; `review_offer`'s `push_allowed`) is refused
