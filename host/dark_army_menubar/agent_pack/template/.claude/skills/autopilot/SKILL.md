@@ -42,6 +42,13 @@ the person's decision). Each time:
    - **A card failed or could not start** → read why; file one smaller fix
      card, or drop the work and say so in `## Notes`. Never refile the same
      card unchanged.
+   - **The charter has a `Looks like:` line other than `none`, the project has
+     `.claude/skills/taste/SKILL.md` and no `taste/*/index.html`, and this goal
+     has no taste card yet** → the next card you file is the taste card: its
+     idea is `run /taste <the Looks like reference>`, its one acceptance
+     criterion `python3 .claude/skills/taste/taste_check.py
+     taste/<slug>/index.html` exits 0; every card you file afterwards that
+     changes a screen names it in `depends_on`.
    - **Fewer than two cards of the goal are waiting in Backlog** → plan and
      file the next one to three cards toward the current milestone.
    - Otherwise → nothing to do; stop and wait to be woken.

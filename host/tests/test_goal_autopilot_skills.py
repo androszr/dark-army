@@ -159,3 +159,15 @@ def test_goal_board_lists_the_goals_cards_and_the_projects_open_ones():
     assert "Old station card" in others
     assert "Finished" not in out and "Elsewhere" not in out
     assert "No card" in gb.render(cards, "missing")
+
+
+def test_the_goal_can_name_a_look_and_the_pilot_makes_the_canvas_first():
+    for path in GOAL.values():
+        text = _text(path)
+        assert text.count("Looks like") >= 2
+        assert ".claude/skills/taste/SKILL.md" in text
+    for path in AUTO.values():
+        text = _text(path)
+        assert "/taste" in text
+        assert ".claude/skills/taste/SKILL.md" in text
+        assert "depends_on" in text
