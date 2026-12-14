@@ -1,5 +1,9 @@
 """Who added a card: the owner, a Dark Army workflow or the analytics review.
 
+A papercut card (`filed_by == 'papercut'`, an agent's report of friction in its
+tools) reads as `workflow`: its author is the reporting session's id.
+
+
 Pure and stdlib. The contract is `docs/card-sources.md`. Two stored facts
 decide it: `cards.author` (`'user'` for every API write, the filing session's
 id for every channel `dark_army_add_card`) and `cards.filed_by` (v40, written
@@ -15,11 +19,17 @@ SOURCES = ("owner", "workflow", "analytics")
 
 FILED_BY_ANALYTICS = "analytics"
 
+FILED_BY_PAPERCUT = "papercut"
+
 FINDING_KINDS = ("improve", "rebuild", "add", "track")
 
 FINDING_KEY_RE = r"^(improve|rebuild|add|track):[a-z0-9_]{1,64}$"
 
+PAPERCUT_KEY_RE = (r"^papercut:(skill|brief|hook|tool|doc|other):"
+                   r"[a-z0-9][a-z0-9._-]{0,63}$")
+
 _FINDING_KEY = re.compile(FINDING_KEY_RE)
+_PAPERCUT_KEY = re.compile(PAPERCUT_KEY_RE)
 
 
 def finding_key(kind, event) -> str:
@@ -30,13 +40,17 @@ def finding_key(kind, event) -> str:
 
 
 def clean_filed_by(value) -> str:
-    """`''` or `'analytics'`; anything else is `''`."""
-    return FILED_BY_ANALYTICS if value == FILED_BY_ANALYTICS else ""
+    """`''`, `'analytics'` or `'papercut'`; anything else is `''`."""
+    if value in (FILED_BY_ANALYTICS, FILED_BY_PAPERCUT):
+        return value
+    return ""
 
 
 def clean_finding_key(value) -> str:
     text = str(value or "")
-    return text if _FINDING_KEY.fullmatch(text) else ""
+    if _FINDING_KEY.fullmatch(text) or _PAPERCUT_KEY.fullmatch(text):
+        return text
+    return ""
 
 
 def source_of(card) -> str:
