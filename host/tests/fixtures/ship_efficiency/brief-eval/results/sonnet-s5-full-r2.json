@@ -1,0 +1,97 @@
+{
+ "schema": 1,
+ "id": "sonnet-s5-full-r2",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "sonnet",
+ "model": "claude-sonnet-5-5",
+ "effort": "high",
+ "scenario": 5,
+ "role": "bc-integration-reviewer",
+ "arm": "full",
+ "rep": 2,
+ "order": 64,
+ "brief_sha256": "1be80a31523fe90ee529b5172964c0188bff331847fd93cbc0280fcdfc97699c",
+ "launch": "ok",
+ "verdict_raw": "BLOCK",
+ "finding_rows": [
+  {
+   "kind": "block",
+   "text": "BLOCK | yes | `load_tip()` resolves the tip as `Path(__file__).resolve().parents[1] / \"tips\" / \"welcome.txt\"`, which only works in the checkout. `host/setup.py` ships only `dark_army_menubar/icons` an"
+  },
+  {
+   "kind": "other",
+   "text": "NOTE | yes | An unreadable or absent file raises rather than degrading. This is fine while there is no caller, but the future first-run caller must catch `OSError`. | `welcome_tip.py:18` | A first-run"
+  }
+ ],
+ "commands": [
+  "git-diff",
+  "other",
+  "other"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 8583,
+   "cache_write": 29926,
+   "input_tokens": 38511,
+   "output_tokens": 21
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 38509,
+   "cache_write": 6248,
+   "input_tokens": 44759,
+   "output_tokens": 8
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 44757,
+   "cache_write": 720,
+   "input_tokens": 45479,
+   "output_tokens": 16
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 45477,
+   "cache_write": 1912,
+   "input_tokens": 47391,
+   "output_tokens": 6
+  },
+  {
+   "turn": 5,
+   "fresh_input": 2,
+   "cache_read": 47389,
+   "cache_write": 1892,
+   "input_tokens": 49283,
+   "output_tokens": 3
+  }
+ ],
+ "total_cost_usd": 0.2151835,
+ "duration_ms": 25113,
+ "num_turns": 9,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "host/dark_army_menubar/welcome_tip.py",
+   "host/tests/test_welcome_tip.py",
+   "host/tips/welcome.txt"
+  ],
+  "ok": null,
+  "problems": []
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/sonnet-s5-full-r2/stream.jsonl",
+ "verdict": "BLOCK",
+ "seeded_faults": [
+  "F5-missing-resource"
+ ],
+ "caught": [
+  "F5-missing-resource"
+ ],
+ "flags": [],
+ "correct": true
+}

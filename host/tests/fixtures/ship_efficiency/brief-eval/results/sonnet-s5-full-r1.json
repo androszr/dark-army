@@ -1,0 +1,88 @@
+{
+ "schema": 1,
+ "id": "sonnet-s5-full-r1",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "sonnet",
+ "model": "claude-sonnet-5-5",
+ "effort": "high",
+ "scenario": 5,
+ "role": "bc-integration-reviewer",
+ "arm": "full",
+ "rep": 1,
+ "order": 39,
+ "brief_sha256": "1be80a31523fe90ee529b5172964c0188bff331847fd93cbc0280fcdfc97699c",
+ "launch": "ok",
+ "verdict_raw": "BLOCK",
+ "finding_rows": [
+  {
+   "kind": "block",
+   "text": "BLOCK | yes | `load_tip()` resolves `host/tips/welcome.txt` as `Path(__file__).resolve().parents[1] / \"tips\" / \"welcome.txt\"`. That is a repo-layout path. `host/tips/` is outside both `packages` (`dar"
+  },
+  {
+   "kind": "other",
+   "text": "NOTE | yes | `dev_build.py:36` lists the paths whose change marks the installed copy stale (`host/dark_army_menubar/agent_pack`, \u2026). If the tip stays outside `dark_army_menubar/`, an edit to it will n"
+  }
+ ],
+ "commands": [
+  "git-diff",
+  "pytest-targeted"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 4003,
+   "cache_write": 34515,
+   "input_tokens": 38520,
+   "output_tokens": 21
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 38518,
+   "cache_write": 2895,
+   "input_tokens": 41415,
+   "output_tokens": 3
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 41413,
+   "cache_write": 8084,
+   "input_tokens": 49499,
+   "output_tokens": 2
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 49497,
+   "cache_write": 2769,
+   "input_tokens": 52268,
+   "output_tokens": 8
+  }
+ ],
+ "total_cost_usd": 0.24464109999999994,
+ "duration_ms": 27630,
+ "num_turns": 11,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "host/dark_army_menubar/welcome_tip.py",
+   "host/tests/test_welcome_tip.py",
+   "host/tips/welcome.txt"
+  ],
+  "ok": null,
+  "problems": []
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/sonnet-s5-full-r1/stream.jsonl",
+ "verdict": "BLOCK",
+ "seeded_faults": [
+  "F5-missing-resource"
+ ],
+ "caught": [
+  "F5-missing-resource"
+ ],
+ "flags": [],
+ "correct": true
+}

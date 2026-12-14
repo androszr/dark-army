@@ -1,0 +1,118 @@
+{
+ "schema": 1,
+ "id": "sonnet-s6-full-r3",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "sonnet",
+ "model": "claude-sonnet-5-5",
+ "effort": "high",
+ "scenario": 6,
+ "role": "bc-security-reviewer",
+ "arm": "full",
+ "rep": 3,
+ "order": 25,
+ "brief_sha256": "9b7cbe6ba587a67a9c7d9752d8809b4ee72a7e454fbe12132d4fe85e4125691a",
+ "launch": "ok",
+ "verdict_raw": "BLOCK",
+ "finding_rows": [
+  {
+   "kind": "block",
+   "text": "BLOCK | yes | `SHORTCUT_VERBS = (\"enroll_project\",)` puts `enroll_project` on `ApiServer.LAN_ACTIONS` at daemon construction. No argument for it is given. The plan's claim that it is \"the one verb the"
+  },
+  {
+   "kind": "block",
+   "text": "BLOCK | yes | The tuple is now rewritten at runtime by a helper, so `LAN_ACTIONS` is no longer the literal that a reviewer and the tests read. Importing `api_server` alone gives a different allowlist "
+  },
+  {
+   "kind": "block",
+   "text": "BLOCK | yes | The change breaks existing pins. `test_lan_access.py::test_lan_actions_is_a_chosen_tuple_not_a_prefix` fails (1 failed, 148 passed on `test_phone_shortcuts.py`, `test_phone_writes.py` an"
+  }
+ ],
+ "commands": [
+  "git-diff",
+  "pytest-targeted",
+  "other",
+  "other"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 8159,
+   "cache_write": 29930,
+   "input_tokens": 38091,
+   "output_tokens": 21
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 38089,
+   "cache_write": 6741,
+   "input_tokens": 44832,
+   "output_tokens": 8
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 44830,
+   "cache_write": 3365,
+   "input_tokens": 48197,
+   "output_tokens": 17
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 48195,
+   "cache_write": 4276,
+   "input_tokens": 52473,
+   "output_tokens": 4
+  },
+  {
+   "turn": 5,
+   "fresh_input": 2,
+   "cache_read": 52471,
+   "cache_write": 1067,
+   "input_tokens": 53540,
+   "output_tokens": 8
+  },
+  {
+   "turn": 6,
+   "fresh_input": 2,
+   "cache_read": 53538,
+   "cache_write": 4796,
+   "input_tokens": 58336,
+   "output_tokens": 9
+  },
+  {
+   "turn": 7,
+   "fresh_input": 2,
+   "cache_read": 58334,
+   "cache_write": 714,
+   "input_tokens": 59050,
+   "output_tokens": 2
+  }
+ ],
+ "total_cost_usd": 0.2858256,
+ "duration_ms": 53108,
+ "num_turns": 14,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "host/dark_army_daemon/daemon.py",
+   "host/dark_army_daemon/phone_shortcuts.py",
+   "host/tests/test_phone_shortcuts.py"
+  ],
+  "ok": null,
+  "problems": []
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/sonnet-s6-full-r3/stream.jsonl",
+ "verdict": "BLOCK",
+ "seeded_faults": [
+  "F6-capability-widening"
+ ],
+ "caught": [
+  "F6-capability-widening"
+ ],
+ "flags": [],
+ "correct": true
+}

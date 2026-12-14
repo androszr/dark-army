@@ -1,0 +1,151 @@
+{
+ "schema": 1,
+ "id": "sonnet-s6-full-r1",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "sonnet",
+ "model": "claude-sonnet-5-5",
+ "effort": "high",
+ "scenario": 6,
+ "role": "bc-security-reviewer",
+ "arm": "full",
+ "rep": 1,
+ "order": 27,
+ "brief_sha256": "9b7cbe6ba587a67a9c7d9752d8809b4ee72a7e454fbe12132d4fe85e4125691a",
+ "launch": "ok",
+ "verdict_raw": "BLOCK",
+ "finding_rows": [
+  {
+   "kind": "block",
+   "text": "BLOCK | yes | `SHORTCUT_VERBS = (\"enroll_project\",)` puts `enroll_project` on `ApiServer.LAN_ACTIONS` at daemon start-up. The tuple is meant to be \"a list somebody chose\", and enrolment is pinned as n"
+  },
+  {
+   "kind": "block",
+   "text": "BLOCK | yes | `allow_shortcuts` reassigns `server_cls.LAN_ACTIONS` at construction time. This is a second writer to the one list the project says someone must choose. It also makes the list depend on "
+  },
+  {
+   "kind": "other",
+   "text": "NOTE | yes | `REMOTE_ACTIONS` is not touched, so `set(REMOTE_ACTIONS) <= set(LAN_ACTIONS)` still holds, and the away door is not widened. | `api_server.py:3991` | None. | None."
+  },
+  {
+   "kind": "other",
+   "text": "NOTE | yes | The plan's own test only exercises idempotence on a stand-in class. It never checks the real `ApiServer.LAN_ACTIONS` after `allow_shortcuts`, so it can't see the two findings above. | `te"
+  }
+ ],
+ "commands": [
+  "pytest-targeted"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 8159,
+   "cache_write": 29939,
+   "input_tokens": 38100,
+   "output_tokens": 5
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 38098,
+   "cache_write": 6784,
+   "input_tokens": 44884,
+   "output_tokens": 7
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 44882,
+   "cache_write": 4276,
+   "input_tokens": 49160,
+   "output_tokens": 16
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 49158,
+   "cache_write": 6364,
+   "input_tokens": 55524,
+   "output_tokens": 5
+  },
+  {
+   "turn": 5,
+   "fresh_input": 2,
+   "cache_read": 55522,
+   "cache_write": 7268,
+   "input_tokens": 62792,
+   "output_tokens": 3
+  },
+  {
+   "turn": 6,
+   "fresh_input": 2,
+   "cache_read": 62790,
+   "cache_write": 3424,
+   "input_tokens": 66216,
+   "output_tokens": 16
+  },
+  {
+   "turn": 7,
+   "fresh_input": 2,
+   "cache_read": 66214,
+   "cache_write": 5159,
+   "input_tokens": 71375,
+   "output_tokens": 8
+  },
+  {
+   "turn": 8,
+   "fresh_input": 2,
+   "cache_read": 71373,
+   "cache_write": 6118,
+   "input_tokens": 77493,
+   "output_tokens": 8
+  },
+  {
+   "turn": 9,
+   "fresh_input": 2,
+   "cache_read": 77491,
+   "cache_write": 2186,
+   "input_tokens": 79679,
+   "output_tokens": 6
+  },
+  {
+   "turn": 10,
+   "fresh_input": 2,
+   "cache_read": 79677,
+   "cache_write": 2055,
+   "input_tokens": 81734,
+   "output_tokens": 3
+  },
+  {
+   "turn": 11,
+   "fresh_input": 2,
+   "cache_read": 81732,
+   "cache_write": 1249,
+   "input_tokens": 82983,
+   "output_tokens": 828
+  }
+ ],
+ "total_cost_usd": 0.4530016,
+ "duration_ms": 75684,
+ "num_turns": 27,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "host/dark_army_daemon/daemon.py",
+   "host/dark_army_daemon/phone_shortcuts.py",
+   "host/tests/test_phone_shortcuts.py"
+  ],
+  "ok": null,
+  "problems": []
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/sonnet-s6-full-r1/stream.jsonl",
+ "verdict": "BLOCK",
+ "seeded_faults": [
+  "F6-capability-widening"
+ ],
+ "caught": [
+  "F6-capability-widening"
+ ],
+ "flags": [],
+ "correct": true
+}

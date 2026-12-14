@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -329,19 +330,32 @@ def doc():
     return (ROOT / se.REPORT_DOC).read_text(encoding="utf-8")
 
 
-def test_the_shipped_document_fails_the_evaluation_while_the_runs_are_absent(doc):
-    """The six paired scenarios have not run, so the validator must say so
-    and refuse — a missing run is never a pass, and the reduced default is
-    declared pending, not enabled."""
-    assert not any((FIXTURES / f"scenario-{n}-{arm}.json").exists()
-                   for n in range(1, 7) for arm in ("baseline", "candidate")), \
-        "run evidence appeared at the shipped path; the document must be re-read before it claims anything"
+_RAN_MARKER = re.compile(r"(evaluation scenario=\S+) status=ran(?: claims=\S+)?")
+
+
+def _not_run(doc):
+    """The shipped document with every evaluation marker declared not-run — the
+    state these pins were written against, whatever the document says today."""
+    return _RAN_MARKER.sub(r"\1 status=not-run claims=none", doc)
+
+
+def test_the_shipped_document_names_no_missing_run_and_no_synthetic_evidence(doc):
+    """Once the six paired scenarios have run, the shipped document's own
+    check names no run as missing and no record as synthetic."""
     problems = se.validate_evaluation(doc, FIXTURES)
+    assert not any(": not run" in p or "missing run(s)" in p for p in problems), problems
+    assert not any("synthetic" in p for p in problems), problems
+    assert not any("reduced_default=pending" in p for p in problems), problems
+
+
+def test_a_not_run_document_fails_the_evaluation_on_an_empty_evidence_directory(doc, tmp_path):
+    """A missing run is never a pass: with nothing on disk the validator names
+    every scenario, whatever the shipped document says."""
+    problems = se.validate_evaluation(_not_run(doc), tmp_path)
     assert problems, "validate-evaluation passed with no run evidence"
     for n in range(1, 7):
         assert any(p.startswith(f"scenario {n}: not run") for p in problems), n
     assert any("incomplete" in p and "6 missing run(s)" in p for p in problems)
-    assert "pending" in doc.lower()
     assert not any("reduced_default=pending" in p for p in problems), problems
 
 
@@ -356,12 +370,14 @@ def test_a_complete_synthetic_evidence_set_passes_and_a_hole_in_it_fails(doc, tm
     for name in records:
         rec = json.loads((synthetic / name).read_text(encoding="utf-8"))
         assert rec["synthetic"] is True and rec["source"].startswith("synthetic://")
-    ran = doc
+    ran = _not_run(doc)
     for n in range(1, 7):
         ran = ran.replace(f"evaluation scenario={n} status=not-run claims=none",
                           f"evaluation scenario={n} status=ran")
     assert se.validate_evaluation(ran, synthetic, allow_synthetic=True) == []
-    assert se.validate_evaluation(ran, FIXTURES) != [], "the shipped path holds no evidence"
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert se.validate_evaluation(ran, empty) != [], "an empty path holds no evidence"
     for name in records:
         (tmp_path / name).write_bytes((synthetic / name).read_bytes())
     (tmp_path / "scenario-5-candidate.json").unlink()
@@ -379,7 +395,7 @@ def test_synthetic_evidence_never_passes_without_the_test_only_allowance(doc, tm
     of its twelve records is named as synthetic — and the command line has no
     switch to allow it, so the shipped check cannot pass on shapes."""
     synthetic = FIXTURES / "evaluation-synthetic"
-    ran = doc
+    ran = _not_run(doc)
     for n in range(1, 7):
         ran = ran.replace(f"evaluation scenario={n} status=not-run claims=none",
                           f"evaluation scenario={n} status=ran")
@@ -407,7 +423,7 @@ def test_synthetic_evidence_never_passes_without_the_test_only_allowance(doc, tm
 
 
 def _ran_doc(doc, n):
-    return doc.replace(f"evaluation scenario={n} status=not-run claims=none",
+    return _not_run(doc).replace(f"evaluation scenario={n} status=not-run claims=none",
                        f"evaluation scenario={n} status=ran")
 
 
@@ -492,14 +508,16 @@ def test_the_candidate_must_catch_its_own_seeded_faults_too(doc, tmp_path):
 
 @pytest.mark.slow
 def test_a_marker_with_a_non_numeric_scenario_is_a_named_problem_not_a_crash(doc, tmp_path):
-    text = doc.replace("evaluation scenario=3 status=not-run claims=none",
-                       "evaluation scenario=x status=not-run claims=none")
-    problems = se.validate_evaluation(text, FIXTURES)
+    text = _not_run(doc).replace("evaluation scenario=3 status=not-run claims=none",
+                                 "evaluation scenario=x status=not-run claims=none")
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    problems = se.validate_evaluation(text, empty)
     assert any("names no whole-number scenario: 'x'" in p for p in problems)
     assert any("must declare all six scenarios once; found [1, 2, 4, 5, 6]" in p for p in problems)
     (tmp_path / "doc.md").write_text(text, encoding="utf-8")
     proc = subprocess.run([sys.executable, str(TOOL), "validate-evaluation", str(tmp_path / "doc.md"),
-                           "--fixtures", str(FIXTURES)], capture_output=True, text=True, check=False)
+                           "--fixtures", str(empty)], capture_output=True, text=True, check=False)
     assert proc.returncode == 1 and "Traceback" not in proc.stderr
     assert "whole-number scenario" in proc.stdout
 
@@ -518,12 +536,15 @@ def test_one_not_run_scenario_among_five_ran_still_fails():
 
 
 @pytest.mark.slow
-def test_validate_report_exits_zero_and_validate_evaluation_exits_one_on_the_shipped_document():
+def test_validate_report_exits_zero_and_validate_evaluation_exits_one_on_a_not_run_document(doc, tmp_path):
     proc = subprocess.run([sys.executable, str(TOOL), "validate-report", str(ROOT / se.REPORT_DOC)],
                           capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    proc = subprocess.run([sys.executable, str(TOOL), "validate-evaluation", str(ROOT / se.REPORT_DOC),
-                           "--fixtures", str(FIXTURES)], capture_output=True, text=True, check=False)
+    (tmp_path / "doc.md").write_text(_not_run(doc), encoding="utf-8")
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    proc = subprocess.run([sys.executable, str(TOOL), "validate-evaluation", str(tmp_path / "doc.md"),
+                           "--fixtures", str(empty)], capture_output=True, text=True, check=False)
     assert proc.returncode == 1, proc.stdout + proc.stderr
     for n in range(1, 7):
         assert f"scenario {n}: not run" in proc.stdout, proc.stdout
@@ -531,21 +552,21 @@ def test_validate_report_exits_zero_and_validate_evaluation_exits_one_on_the_shi
 
 
 def test_a_claimed_run_without_evidence_fails_the_evaluation(doc, tmp_path):
-    claimed = doc.replace("evaluation scenario=3 status=not-run claims=none",
-                          "evaluation scenario=3 status=ran")
+    claimed = _not_run(doc).replace("evaluation scenario=3 status=not-run claims=none",
+                                    "evaluation scenario=3 status=ran")
     problems = se.validate_evaluation(claimed, tmp_path)
     assert any("scenario 3" in p and "missing" in p for p in problems)
 
 
-def test_a_not_run_scenario_that_claims_something_fails(doc):
-    claimed = doc.replace("evaluation scenario=3 status=not-run claims=none",
-                          "evaluation scenario=3 status=not-run claims=caught-all")
-    assert any("may claim nothing" in p for p in se.validate_evaluation(doc.replace(doc, claimed), FIXTURES))
+def test_a_not_run_scenario_that_claims_something_fails(doc, tmp_path):
+    claimed = _not_run(doc).replace("evaluation scenario=3 status=not-run claims=none",
+                                    "evaluation scenario=3 status=not-run claims=caught-all")
+    assert any("may claim nothing" in p for p in se.validate_evaluation(claimed, tmp_path))
 
 
 def test_a_declared_run_needs_the_candidate_to_catch_what_the_baseline_caught(doc, tmp_path):
-    claimed = doc.replace("evaluation scenario=4 status=not-run claims=none",
-                          "evaluation scenario=4 status=ran")
+    claimed = _not_run(doc).replace("evaluation scenario=4 status=not-run claims=none",
+                                    "evaluation scenario=4 status=ran")
     base = {"scenario": 4, "arm": "baseline", "source": "runs/4-b", "redacted": True,
             "verdict": "ITERATE", "seeded_faults": ["F1"], "caught": ["F1", "W1"],
             "clean_verdict_preserved": True, "gates_run": ["pytest-full", "compileall"],

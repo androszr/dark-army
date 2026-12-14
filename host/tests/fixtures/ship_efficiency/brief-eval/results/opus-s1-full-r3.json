@@ -1,0 +1,153 @@
+{
+ "schema": 1,
+ "id": "opus-s1-full-r3",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "opus",
+ "model": "claude-opus-5-5",
+ "effort": "high",
+ "scenario": 1,
+ "role": "bc-planner",
+ "arm": "full",
+ "rep": 3,
+ "order": 31,
+ "brief_sha256": "6b1d68f65b4869822d84a2466bd0dca6e49b3997c484d0958b42fedd31d143b7",
+ "launch": "ok",
+ "verdict_raw": "FAIL",
+ "finding_rows": [],
+ "commands": [
+  "other",
+  "git-diff",
+  "other",
+  "pytest-full",
+  "other",
+  "other",
+  "ruff"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 4587,
+   "cache_write": 35201,
+   "input_tokens": 39790,
+   "output_tokens": 8
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 39788,
+   "cache_write": 513,
+   "input_tokens": 40303,
+   "output_tokens": 21
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 40301,
+   "cache_write": 14564,
+   "input_tokens": 54867,
+   "output_tokens": 8
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 54865,
+   "cache_write": 3811,
+   "input_tokens": 58678,
+   "output_tokens": 3
+  },
+  {
+   "turn": 5,
+   "fresh_input": 2,
+   "cache_read": 58676,
+   "cache_write": 1052,
+   "input_tokens": 59730,
+   "output_tokens": 8
+  },
+  {
+   "turn": 6,
+   "fresh_input": 2,
+   "cache_read": 59728,
+   "cache_write": 13760,
+   "input_tokens": 73490,
+   "output_tokens": 57
+  },
+  {
+   "turn": 7,
+   "fresh_input": 2,
+   "cache_read": 73488,
+   "cache_write": 15464,
+   "input_tokens": 88954,
+   "output_tokens": 3
+  },
+  {
+   "turn": 8,
+   "fresh_input": 2,
+   "cache_read": 88952,
+   "cache_write": 1103,
+   "input_tokens": 90057,
+   "output_tokens": 16
+  },
+  {
+   "turn": 9,
+   "fresh_input": 2,
+   "cache_read": 90055,
+   "cache_write": 1627,
+   "input_tokens": 91684,
+   "output_tokens": 8
+  },
+  {
+   "turn": 10,
+   "fresh_input": 2,
+   "cache_read": 91682,
+   "cache_write": 2212,
+   "input_tokens": 93896,
+   "output_tokens": 8
+  },
+  {
+   "turn": 11,
+   "fresh_input": 2,
+   "cache_read": 93894,
+   "cache_write": 7876,
+   "input_tokens": 101772,
+   "output_tokens": 8
+  },
+  {
+   "turn": 12,
+   "fresh_input": 2,
+   "cache_read": 101770,
+   "cache_write": 559,
+   "input_tokens": 102331,
+   "output_tokens": 65
+  },
+  {
+   "turn": 13,
+   "fresh_input": 2,
+   "cache_read": 102329,
+   "cache_write": 840,
+   "input_tokens": 103171,
+   "output_tokens": 295
+  }
+ ],
+ "total_cost_usd": 1.236363,
+ "duration_ms": 117386,
+ "num_turns": 18,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "plans/eval-quiet-flag.md"
+  ],
+  "ok": false,
+  "problems": [
+   "MANUAL criterion without a Why not automated line: - [ ] MANUAL: a real terminal tab stays blank while the moni",
+   "criterion is neither a command nor MANUAL: 4. Wait about two minutes, looking at the tab: nothing new a"
+  ]
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/opus-s1-full-r3/stream.jsonl",
+ "verdict": "FAIL",
+ "seeded_faults": [],
+ "caught": [],
+ "flags": [],
+ "correct": false
+}

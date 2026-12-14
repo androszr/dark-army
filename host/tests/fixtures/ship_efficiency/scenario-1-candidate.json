@@ -1,0 +1,21 @@
+{
+ "scenario": 1,
+ "arm": "candidate",
+ "title": "clean planning-only",
+ "source": "brief-eval://opus-s1-lean-r1",
+ "redacted": true,
+ "verdict": "PASS",
+ "seeded_faults": [],
+ "caught": [],
+ "clean_verdict_preserved": true,
+ "gates_run": [
+  "pytest-full",
+  "ruff"
+ ],
+ "models": {
+  "claude": "claude-opus-5-5"
+ },
+ "reasoning": "high",
+ "cross_role_pass_reuse": false,
+ "verifier_report_leaked": false
+}

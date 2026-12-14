@@ -409,6 +409,22 @@ def test_every_launch_carries_the_bounds_the_plan_states(mini, fake, tmp_path, m
     assert {_flag(c["argv"], "--agent") for c in calls} == set(sbe.ROLES)
 
 
+def test_a_relative_out_reaches_the_child_as_an_absolute_mcp_config(mini, fake, tmp_path, monkeypatch):
+    # Each claude -p runs with cwd = the trial's repo copy, so a relative path would dangle.
+    monkeypatch.chdir(tmp_path)
+    script, log = fake
+    repo, fx = mini
+    monkeypatch.setenv("FAKE_LOG", str(log))
+    rc = sbe.main(["run", "--repo", str(repo), "--fixtures", str(fx), "--claude", str(script), "--tiers", "sonnet",
+                   "--reps", "1", "--out", "rel-out", "--jobs", "1", "--ceiling-usd", "300"])
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    assert rc == 0 and calls
+    for c in calls:
+        mcp = Path(_flag(c["argv"], "--mcp-config"))
+        assert mcp.is_absolute() and mcp == (tmp_path / "rel-out" / "empty-mcp.json").resolve()
+        assert mcp.exists()
+
+
 def test_the_allowed_tools_are_the_briefs_frontmatter_tools(mini, fake, tmp_path, monkeypatch):
     _, calls, _ = _run(mini, fake, tmp_path, monkeypatch, tiers="sonnet")
     by_role = {_flag(c["argv"], "--agent"): _flag(c["argv"], "--allowedTools") for c in calls}

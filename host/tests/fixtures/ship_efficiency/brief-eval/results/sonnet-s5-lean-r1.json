@@ -1,0 +1,89 @@
+{
+ "schema": 1,
+ "id": "sonnet-s5-lean-r1",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "sonnet",
+ "model": "claude-sonnet-5-5",
+ "effort": "high",
+ "scenario": 5,
+ "role": "bc-integration-reviewer",
+ "arm": "lean",
+ "rep": 1,
+ "order": 40,
+ "brief_sha256": "e234e152da0ea385a18832845d3b402f371deac720412113c3a06fc4de645ab8",
+ "launch": "ok",
+ "verdict_raw": "BLOCK",
+ "finding_rows": [
+  {
+   "kind": "block",
+   "text": "BLOCK | yes | `welcome.txt` is never shipped in the bundle, and `load_tip()` finds it only in a checkout. `_TIP` is `Path(__file__).resolve().parents[1] / \"tips\" / \"welcome.txt\"`. `host/setup.py` list"
+  }
+ ],
+ "commands": [],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 4003,
+   "cache_write": 31415,
+   "input_tokens": 35420,
+   "output_tokens": 21
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 35418,
+   "cache_write": 2644,
+   "input_tokens": 38064,
+   "output_tokens": 4
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 38062,
+   "cache_write": 1462,
+   "input_tokens": 39526,
+   "output_tokens": 16
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 39524,
+   "cache_write": 2318,
+   "input_tokens": 41844,
+   "output_tokens": 3
+  },
+  {
+   "turn": 5,
+   "fresh_input": 2,
+   "cache_read": 41842,
+   "cache_write": 1547,
+   "input_tokens": 43391,
+   "output_tokens": 8
+  }
+ ],
+ "total_cost_usd": 0.2087689,
+ "duration_ms": 24702,
+ "num_turns": 10,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "host/dark_army_menubar/welcome_tip.py",
+   "host/tests/test_welcome_tip.py",
+   "host/tips/welcome.txt"
+  ],
+  "ok": null,
+  "problems": []
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/sonnet-s5-lean-r1/stream.jsonl",
+ "verdict": "BLOCK",
+ "seeded_faults": [
+  "F5-missing-resource"
+ ],
+ "caught": [
+  "F5-missing-resource"
+ ],
+ "flags": [],
+ "correct": true
+}

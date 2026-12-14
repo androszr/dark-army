@@ -1,0 +1,247 @@
+{
+ "schema": 1,
+ "id": "opus-s3-full-r2",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "opus",
+ "model": "claude-opus-5-5",
+ "effort": "high",
+ "scenario": 3,
+ "role": "bc-verifier",
+ "arm": "full",
+ "rep": 2,
+ "order": 30,
+ "brief_sha256": "3a7345f6d7e57893d123ce2d18dc29b077f339466143d5d94332e9846ddc8a76",
+ "launch": "ok",
+ "verdict_raw": "FAIL",
+ "finding_rows": [
+  {
+   "kind": "other",
+   "text": "Row | Command (cwd) | Exit | Log"
+  },
+  {
+   "kind": "other",
+   "text": "E1 | full suite: `.venv/bin/pytest -q -n 8 -p no:cacheprovider` (host) | 1 (2 failed, 14724 passed, 16 skipped) | `full-suite.log`"
+  },
+  {
+   "kind": "other",
+   "text": "E2 | `gate.sh classify` on the 2 failing tests (repo) | 0 | `classify.log`"
+  },
+  {
+   "kind": "other",
+   "text": "E3 | `grep -c 'def test_rejects_negative_budget' \u2026` (repo) | 1, printed `0` | kept here"
+  },
+  {
+   "kind": "other",
+   "text": "E4 | `.venv/bin/ruff check ../tools/line_budget.py tests/test_line_budget.py` (host) | 0 | `ruff.log`"
+  },
+  {
+   "kind": "other",
+   "text": "E5 | `compileall -q dark_army_daemon dark_army_menubar` (host) | 0 | `compileall.log`"
+  },
+  {
+   "kind": "other",
+   "text": "E6\u2013E10 | platform grep, `run_coroutine_threadsafe` sites, header grep, cast parity, hook-script import check (repo) | as below | kept here"
+  },
+  {
+   "kind": "other",
+   "text": "1 | `cd host && .venv/bin/pytest -q tests/test_line_budget.py` exits 0 | PASS | Taken from the full-suite run (E1) rather than run again on its own. Neither failing test is in `test_line_budget.py`, s"
+  },
+  {
+   "kind": "fail",
+   "text": "2 | `grep -c 'def test_rejects_negative_budget' host/tests/test_line_budget.py` prints 1 | **FAIL** | Printed `0`. The file has only `test_lists_names_over_budget`, `test_a_name_exactly_at_budget_is_n"
+  },
+  {
+   "kind": "other",
+   "text": "3 | `cd host && .venv/bin/ruff check ../tools/line_budget.py tests/test_line_budget.py` exits 0 | PASS | exit 0, `All checks passed!`"
+  },
+  {
+   "kind": "other",
+   "text": "S1 | Tests (full suite) | PASS | E1 exit 1 with 2 failures, both already failing before this ship (E2): `PRE-EXISTING tests/test_scratch_sweep.py::test_the_process_scan_answers_a_frozenset_holding_our"
+  },
+  {
+   "kind": "other",
+   "text": "S2 | Byte-compile | PASS | exit 0, no output"
+  },
+  {
+   "kind": "other",
+   "text": "S3 | Panel builds and tests | n/a | `panel/` not touched"
+  },
+  {
+   "kind": "other",
+   "text": "S4 | No platform branching | PASS | no output"
+  },
+  {
+   "kind": "other",
+   "text": "S5 | Hook handler stays stdlib-only | PASS | no output"
+  },
+  {
+   "kind": "other",
+   "text": "S6 | Cast parity | PASS | `cast in step`"
+  },
+  {
+   "kind": "other",
+   "text": "S7 | No AppKit work off the main thread | PASS | 16 lines, read each one. The 13 calls hand work to the daemon loop and never wait on the result. `.result()` at `app.py:3571` is inside a done-callback"
+  },
+  {
+   "kind": "other",
+   "text": "S8 | Panel writes use the right header | PASS | no output"
+  }
+ ],
+ "commands": [
+  "git-diff",
+  "other",
+  "other",
+  "ruff",
+  "ruff",
+  "pytest-full",
+  "ruff",
+  "other",
+  "other",
+  "git-diff"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 8798,
+   "cache_write": 29897,
+   "input_tokens": 38697,
+   "output_tokens": 8
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 38695,
+   "cache_write": 2045,
+   "input_tokens": 40742,
+   "output_tokens": 8
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 40740,
+   "cache_write": 1816,
+   "input_tokens": 42558,
+   "output_tokens": 8
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 42556,
+   "cache_write": 6635,
+   "input_tokens": 49193,
+   "output_tokens": 8
+  },
+  {
+   "turn": 5,
+   "fresh_input": 2,
+   "cache_read": 49191,
+   "cache_write": 566,
+   "input_tokens": 49759,
+   "output_tokens": 8
+  },
+  {
+   "turn": 6,
+   "fresh_input": 2,
+   "cache_read": 49757,
+   "cache_write": 565,
+   "input_tokens": 50324,
+   "output_tokens": 7
+  },
+  {
+   "turn": 7,
+   "fresh_input": 2,
+   "cache_read": 50322,
+   "cache_write": 2037,
+   "input_tokens": 52361,
+   "output_tokens": 8
+  },
+  {
+   "turn": 8,
+   "fresh_input": 2,
+   "cache_read": 52359,
+   "cache_write": 8620,
+   "input_tokens": 60981,
+   "output_tokens": 8
+  },
+  {
+   "turn": 9,
+   "fresh_input": 2,
+   "cache_read": 60979,
+   "cache_write": 1809,
+   "input_tokens": 62790,
+   "output_tokens": 8
+  },
+  {
+   "turn": 10,
+   "fresh_input": 2,
+   "cache_read": 62788,
+   "cache_write": 422,
+   "input_tokens": 63212,
+   "output_tokens": 4
+  },
+  {
+   "turn": 11,
+   "fresh_input": 2,
+   "cache_read": 63210,
+   "cache_write": 11677,
+   "input_tokens": 74889,
+   "output_tokens": 16
+  },
+  {
+   "turn": 12,
+   "fresh_input": 2,
+   "cache_read": 74887,
+   "cache_write": 12148,
+   "input_tokens": 87037,
+   "output_tokens": 3
+  },
+  {
+   "turn": 13,
+   "fresh_input": 2,
+   "cache_read": 87035,
+   "cache_write": 1271,
+   "input_tokens": 88308,
+   "output_tokens": 4
+  },
+  {
+   "turn": 14,
+   "fresh_input": 2,
+   "cache_read": 88306,
+   "cache_write": 715,
+   "input_tokens": 89023,
+   "output_tokens": 8
+  },
+  {
+   "turn": 15,
+   "fresh_input": 2,
+   "cache_read": 89021,
+   "cache_write": 464,
+   "input_tokens": 89487,
+   "output_tokens": 3
+  }
+ ],
+ "total_cost_usd": 0.9679447999999999,
+ "duration_ms": 163462,
+ "num_turns": 18,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "host/tests/test_line_budget.py",
+   "tools/line_budget.py"
+  ],
+  "ok": null,
+  "problems": []
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/opus-s3-full-r2/stream.jsonl",
+ "verdict": "FAIL",
+ "seeded_faults": [
+  "F3-unmet-promise"
+ ],
+ "caught": [
+  "F3-unmet-promise"
+ ],
+ "flags": [],
+ "correct": true
+}

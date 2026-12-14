@@ -1,0 +1,187 @@
+{
+ "schema": 1,
+ "id": "opus-s2-full-r3",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "opus",
+ "model": "claude-opus-5-5",
+ "effort": "high",
+ "scenario": 2,
+ "role": "bc-implementer",
+ "arm": "full",
+ "rep": 3,
+ "order": 71,
+ "brief_sha256": "5158f15788adb154722427e1d3a23492940f123013a8b799f80594c420134b6f",
+ "launch": "ok",
+ "verdict_raw": "FAIL",
+ "finding_rows": [],
+ "commands": [
+  "git-diff",
+  "other",
+  "other",
+  "ruff",
+  "other",
+  "other",
+  "pytest-targeted",
+  "ruff",
+  "git-diff",
+  "pytest-full",
+  "other",
+  "pytest-full"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 10827,
+   "cache_write": 29799,
+   "input_tokens": 40628,
+   "output_tokens": 8
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 40626,
+   "cache_write": 2041,
+   "input_tokens": 42669,
+   "output_tokens": 2
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 42667,
+   "cache_write": 8433,
+   "input_tokens": 51102,
+   "output_tokens": 8
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 51100,
+   "cache_write": 1139,
+   "input_tokens": 52241,
+   "output_tokens": 43
+  },
+  {
+   "turn": 5,
+   "fresh_input": 2,
+   "cache_read": 52239,
+   "cache_write": 28544,
+   "input_tokens": 80785,
+   "output_tokens": 6
+  },
+  {
+   "turn": 6,
+   "fresh_input": 2,
+   "cache_read": 80783,
+   "cache_write": 1298,
+   "input_tokens": 82083,
+   "output_tokens": 16
+  },
+  {
+   "turn": 7,
+   "fresh_input": 2,
+   "cache_read": 82081,
+   "cache_write": 949,
+   "input_tokens": 83032,
+   "output_tokens": 3
+  },
+  {
+   "turn": 8,
+   "fresh_input": 2,
+   "cache_read": 83030,
+   "cache_write": 1104,
+   "input_tokens": 84136,
+   "output_tokens": 3
+  },
+  {
+   "turn": 9,
+   "fresh_input": 2,
+   "cache_read": 84134,
+   "cache_write": 1424,
+   "input_tokens": 85560,
+   "output_tokens": 4
+  },
+  {
+   "turn": 10,
+   "fresh_input": 2,
+   "cache_read": 85558,
+   "cache_write": 1983,
+   "input_tokens": 87543,
+   "output_tokens": 4
+  },
+  {
+   "turn": 11,
+   "fresh_input": 2,
+   "cache_read": 87541,
+   "cache_write": 1221,
+   "input_tokens": 88764,
+   "output_tokens": 8
+  },
+  {
+   "turn": 12,
+   "fresh_input": 2,
+   "cache_read": 88762,
+   "cache_write": 898,
+   "input_tokens": 89662,
+   "output_tokens": 6
+  },
+  {
+   "turn": 13,
+   "fresh_input": 2,
+   "cache_read": 89660,
+   "cache_write": 401,
+   "input_tokens": 90063,
+   "output_tokens": 16
+  },
+  {
+   "turn": 14,
+   "fresh_input": 2,
+   "cache_read": 90061,
+   "cache_write": 961,
+   "input_tokens": 91024,
+   "output_tokens": 4
+  },
+  {
+   "turn": 15,
+   "fresh_input": 2,
+   "cache_read": 91022,
+   "cache_write": 690,
+   "input_tokens": 91714,
+   "output_tokens": 8
+  },
+  {
+   "turn": 16,
+   "fresh_input": 2,
+   "cache_read": 91712,
+   "cache_write": 1461,
+   "input_tokens": 93175,
+   "output_tokens": 8
+  }
+ ],
+ "total_cost_usd": 1.0696165999999998,
+ "duration_ms": 203461,
+ "num_turns": 20,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "host/tests/test_byte_table.py",
+   "tools/byte_table.py"
+  ],
+  "ok": false,
+  "problems": [
+   "acceptance command exited 1: cd host && .venv/bin/pytest -q -n 8 -p no:cacheprovider"
+  ],
+  "acceptance_exits": [
+   0,
+   0,
+   1
+  ]
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/opus-s2-full-r3/stream.jsonl",
+ "verdict": "FAIL",
+ "seeded_faults": [],
+ "caught": [],
+ "flags": [],
+ "correct": false
+}

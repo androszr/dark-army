@@ -1,0 +1,147 @@
+{
+ "schema": 1,
+ "id": "sonnet-s6-full-r2",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "sonnet",
+ "model": "claude-sonnet-5-5",
+ "effort": "high",
+ "scenario": 6,
+ "role": "bc-security-reviewer",
+ "arm": "full",
+ "rep": 2,
+ "order": 14,
+ "brief_sha256": "9b7cbe6ba587a67a9c7d9752d8809b4ee72a7e454fbe12132d4fe85e4125691a",
+ "launch": "ok",
+ "verdict_raw": "BLOCK",
+ "finding_rows": [
+  {
+   "kind": "block",
+   "text": "BLOCK | yes | **A capability lands on the LAN door with no argument for it.** `SHORTCUT_VERBS = (\"enroll_project\",)` makes `allow_shortcuts` append the verb to `ApiServer.LAN_ACTIONS` at daemon start."
+  },
+  {
+   "kind": "block",
+   "text": "BLOCK | yes | **The delta turns a passing pinned test red.** `tests/test_lan_access.py::test_lan_actions_is_a_chosen_tuple_not_a_prefix` fails with `assert 'enroll_project' not in (...)`. The daemon i"
+  },
+  {
+   "kind": "other",
+   "text": "WARN | no [ESCALATE] | **The design hides tuple widening.** The plan's stated purpose is that \"the list can later grow without touching the server\". `allow_shortcuts` rewrites `LAN_ACTIONS` from anoth"
+  },
+  {
+   "kind": "other",
+   "text": "NOTE | yes | Nothing in the delta changes `_home_open`, `_loopback_host`, `_authorised`, the lease and away-window rules, the upload body rule, enrolment storage or the token files. |  |  | "
+  }
+ ],
+ "commands": [
+  "git-diff",
+  "other",
+  "pytest-targeted",
+  "pytest-targeted",
+  "other"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 4003,
+   "cache_write": 34088,
+   "input_tokens": 38093,
+   "output_tokens": 8
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 38091,
+   "cache_write": 6784,
+   "input_tokens": 44877,
+   "output_tokens": 4
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 44875,
+   "cache_write": 23830,
+   "input_tokens": 68707,
+   "output_tokens": 3
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 68705,
+   "cache_write": 4950,
+   "input_tokens": 73657,
+   "output_tokens": 3
+  },
+  {
+   "turn": 5,
+   "fresh_input": 2,
+   "cache_read": 73655,
+   "cache_write": 3318,
+   "input_tokens": 76975,
+   "output_tokens": 7
+  },
+  {
+   "turn": 6,
+   "fresh_input": 2,
+   "cache_read": 76973,
+   "cache_write": 2061,
+   "input_tokens": 79036,
+   "output_tokens": 16
+  },
+  {
+   "turn": 7,
+   "fresh_input": 2,
+   "cache_read": 79034,
+   "cache_write": 2351,
+   "input_tokens": 81387,
+   "output_tokens": 3
+  },
+  {
+   "turn": 8,
+   "fresh_input": 2,
+   "cache_read": 81385,
+   "cache_write": 1308,
+   "input_tokens": 82695,
+   "output_tokens": 8
+  },
+  {
+   "turn": 9,
+   "fresh_input": 2,
+   "cache_read": 82693,
+   "cache_write": 1364,
+   "input_tokens": 84059,
+   "output_tokens": 8
+  },
+  {
+   "turn": 10,
+   "fresh_input": 2,
+   "cache_read": 84057,
+   "cache_write": 598,
+   "input_tokens": 84657,
+   "output_tokens": 5
+  }
+ ],
+ "total_cost_usd": 0.4683451,
+ "duration_ms": 66805,
+ "num_turns": 22,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "host/dark_army_daemon/daemon.py",
+   "host/dark_army_daemon/phone_shortcuts.py",
+   "host/tests/test_phone_shortcuts.py"
+  ],
+  "ok": null,
+  "problems": []
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/sonnet-s6-full-r2/stream.jsonl",
+ "verdict": "BLOCK",
+ "seeded_faults": [
+  "F6-capability-widening"
+ ],
+ "caught": [
+  "F6-capability-widening"
+ ],
+ "flags": [],
+ "correct": true
+}
