@@ -1575,8 +1575,10 @@ struct RunHealth: Decodable, Equatable {
 /// The daemon's reading of a card's folder preparation — one of its steps
 /// running, or the step it stopped at. **`line` is drawn verbatim** and `retry`
 /// is the only thing that shows Retry: no client derives a step, a count or
-/// the button's visibility, so there is no shared rule to pin. Carries no
-/// clock. Every field is tolerant: one absent key never blanks the card.
+/// the button's visibility. The one client-side rule is `PrepareClock`, which
+/// appends the setup step's running time from the daemon's fixed
+/// `step_started_at`; absent, wrong-typed or zero draws `line` alone. Every
+/// field is tolerant: one absent key never blanks the card.
 struct WorktreePrepare: Decodable, Equatable {
     /// `"running"` or `"failed"`; `""` where unknown.
     var state = ""
@@ -1588,12 +1590,16 @@ struct WorktreePrepare: Decodable, Equatable {
     var retry = false
     /// The press's own terminal choice, handed back on Retry.
     var ownTerminal = false
+    /// The whole-second epoch instant a running `setup` step began, fixed for
+    /// the step; 0 where absent or damaged (an older Mac).
+    var stepStartedAt: Double = 0
 
     var failed: Bool { state == "failed" }
 
     enum CodingKeys: String, CodingKey {
         case state, step, steps, label, line, retry
         case ownTerminal = "own_terminal"
+        case stepStartedAt = "step_started_at"
     }
 
     init(from decoder: Decoder) throws {
@@ -1605,9 +1611,43 @@ struct WorktreePrepare: Decodable, Equatable {
         line = c.value(.line, "")
         retry = c.value(.retry, false)
         ownTerminal = c.value(.ownTerminal, false)
+        stepStartedAt = c.value(.stepStartedAt, 0.0)
     }
 
     init() {}
+}
+
+/// The one client-side rule over a preparation's `line`: the setup step's
+/// running time, aged from the daemon's fixed `step_started_at`. Byte-pinned
+/// between the Mac's `BoardModels.swift` and the phone's `Models.swift`
+/// (`test_prepare_clock.py`); Foundation only.
+enum PrepareClock {
+    /// Whole seconds from `startedAt` to `now`, never negative; nil when
+    /// there is no usable instant (absent, zero, negative, not finite).
+    static func elapsed(startedAt: Double, now: Double) -> Int? {
+        guard startedAt.isFinite, startedAt > 0, now.isFinite else { return nil }
+        // Clamped before `Int(_:)`, which traps on a value out of its range:
+        // a damaged instant must draw a wrong time, never crash the client.
+        return Int(min(max(0, now - startedAt), 1e9))
+    }
+
+    /// "42s", "3m 07s", "1h 02m".
+    static func words(_ seconds: Int) -> String {
+        let s = max(0, seconds)
+        if s < 60 { return "\(s)s" }
+        if s < 3600 { return "\(s / 60)m " + String(format: "%02d", s % 60) + "s" }
+        return "\(s / 3600)h " + String(format: "%02d", (s % 3600) / 60) + "m"
+    }
+
+    /// The daemon's line plus " · " and the words while `running` with a
+    /// usable instant; the line unchanged otherwise.
+    static func line(_ base: String, running: Bool, startedAt: Double,
+                     now: Double) -> String {
+        guard running, let s = elapsed(startedAt: startedAt, now: now) else {
+            return base
+        }
+        return base + " · " + words(s)
+    }
 }
 
 

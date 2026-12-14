@@ -1,11 +1,15 @@
 """Agent bug reports and the GitHub issue behind them (`docs/agent-issues.md`).
 
-`BobDaemon` inherits `IssueVerbsMixin`. Two doors, one gate:
+`BobDaemon` inherits `IssueVerbsMixin`. Three doors, one gate:
 
 * `_handle_board_issue_request` — an agent's `dark_army_report_issue` call.
   It files one **Prep card** titled `Bug: …` (the card is always the first
   step), composes the body in the fixed format with Dark Army's own
   "Found by" and "Cost", takes secrets out, and never awaits GitHub.
+* `_handle_board_papercut_request` — an agent's `dark_army_report_papercut`
+  call: friction in a skill, brief, hook or tool. One Prep card per subject
+  (`Papercut: …`), or a note on the open one; capped, never interrupting
+  (`docs/agent-issues.md`, *Papercuts*).
 * `open_issue` — the person's press (`board_open_issue`), or the agent route
   where the project switch is on, the request carried the channel's own
   secret and the repository is private.
@@ -23,10 +27,13 @@ import shutil
 import subprocess
 import tempfile
 
+from . import analytics_review
+from . import card_source
 from . import dispatch
 from . import enrollment
 from . import issue_report
 from . import merges
+from . import papercut
 from . import run_figures as run_figures_mod
 from . import worktrees
 from .paths import ISSUE_DRAFTS_DIR
@@ -234,6 +241,140 @@ class IssueVerbsMixin:
                  else "it waits on the board for the person to open it on GitHub")
         return {"ok": True, "card_id": card_id, "title": title,
                 "detail": "filed as “%s”; %s" % (title, words)}
+
+    # --- the papercut door ---------------------------------------------------
+
+    async def _handle_board_papercut_request(self, msg: dict) -> dict:
+        """`dark_army_report_papercut`. See `docs/agent-issues.md`. Files a
+        Prep card or adds a note; interrupts nobody and starts nothing."""
+        port = int(msg.get("port") or 0)
+        session_id = (await self._board_request_session_fresh(port) or "") if port else ""
+        fields = papercut.clean_fields(msg)
+        kind = fields["subject_kind"] if fields["subject_kind"] in \
+            papercut.SUBJECT_KINDS else ""
+
+        def done(status: str, reply: dict) -> dict:
+            detail = {"status": status}
+            if kind:
+                detail["kind"] = kind
+            self._log_event("papercut_report", detail=detail)
+            return reply
+
+        if not session_id:
+            return done("refused", {"ok": False,
+                                    "detail": NOT_ATTRIBUTED_REFUSAL})
+        if self._board is None:
+            return done("refused", {"ok": False,
+                                    "detail": "the board is not open"})
+        refusal, chore = self._maintenance_card_rung(session_id, {})
+        if refusal or chore:
+            return done("refused", {"ok": False,
+                                    "detail": papercut.MAINTENANCE_REFUSAL})
+        if fields["refusal"]:
+            return done("refused", {"ok": False, "detail": fields["refusal"]})
+        ledger = self.__dict__.setdefault("_papercut_ledger", papercut.Ledger())
+        if ledger.session_used(session_id) >= papercut.MAX_PER_SESSION:
+            return done("capped", {"ok": False,
+                                   "detail": papercut.SESSION_CAP_REFUSAL})
+
+        loop = asyncio.get_running_loop()
+        own_cwd, own_project = self._session_place(session_id)
+        if not own_cwd:
+            own_cwd = str((self._channels.get(port) or {}).get("cwd") or "")
+        known = await loop.run_in_executor(None, self._known_project_roots)
+        root = dispatch.normalise_root(
+            worktrees.checkout_root(dispatch.normalise_root(own_cwd))) \
+            if own_cwd else ""
+        if root not in known:
+            root = ""
+        if not root:
+            return done("refused", {"ok": False,
+                                    "detail": papercut.NO_PROJECT_REFUSAL})
+        labels = await loop.run_in_executor(None, self._board_projects)
+        project = {p["root"]: p["name"] for p in labels
+                   if p.get("root")}.get(root, own_project or os.path.basename(root))
+
+        home = str(os.path.expanduser("~"))
+        secrets_known = self._issue_known_secrets()
+        removed = 0
+        clean = dict(fields)
+        for key in papercut.FIELD_LIMITS:
+            clean[key], n = issue_report.redact(
+                fields[key], root=root, home=home, known_secrets=secrets_known)
+            removed += n
+        subject, n_subject = issue_report.redact(
+            fields["subject"], root=root, home=home,
+            known_secrets=secrets_known)
+        if n_subject or subject != fields["subject"]:
+            return done("refused", {"ok": False, "detail": (
+                "the subject looks like a secret or a private path; name the "
+                "skill, brief, hook or tool plainly, e.g. buildidea")})
+        key = papercut.subject_key(fields["subject_kind"], subject)
+        day = analytics_review.local_day()
+        who = "a session in %s" % project
+
+        async with self._board_write_lock:
+            if ledger.session_used(session_id) >= papercut.MAX_PER_SESSION:
+                return done("capped", {"ok": False,
+                                       "detail": papercut.SESSION_CAP_REFUSAL})
+            cards = await self._board_call("cards") or []
+            mine = [c for c in cards
+                    if c.get("filed_by") == card_source.FILED_BY_PAPERCUT
+                    and dispatch.normalise_root(str(c.get("root") or "")) == root]
+            for card in mine:
+                if (card.get("finding_key") == key
+                        and card.get("column_name") != "done"):
+                    cid = str(card["id"])
+                    title = str(card.get("title") or "")
+                    ledger.spend_session(session_id)
+                    if ledger.notes_today(cid, day) >= \
+                            papercut.MAX_NOTES_PER_CARD_PER_DAY:
+                        return done("capped", {"ok": True, "detail": (
+                            "already on the board as «%s»; it has enough "
+                            "notes today" % title)})
+                    await self._board_call(
+                        "add_message", cid, _AUTHOR,
+                        papercut.fold_note(clean, who, day), "note")
+                    ledger.spend_note(cid, day)
+                    await self._publish_board()
+                    return done("folded", {"ok": True, "card_id": cid,
+                                           "detail": "added to «%s»" % title})
+            today = sum(
+                1 for c in mine
+                if analytics_review.local_day(
+                    float(c.get("created_at") or 0)) == day)
+            if today >= papercut.MAX_CARDS_PER_PROJECT_PER_DAY:
+                return done("capped", {"ok": False,
+                                       "detail": papercut.DAY_CAP_REFUSAL})
+            bound = await self._board_call("by_session", session_id) or []
+            open_bound = [c for c in bound if c.get("column_name") != "done"]
+            card_title = (str(open_bound[0].get("title") or "")
+                          if len(open_bound) == 1 else "")
+            card_title, n = issue_report.redact(
+                card_title, root=root, home=home, known_secrets=secrets_known)
+            removed += n
+            provider = self._session_provider(session_id) or ""
+            title = papercut.compose_title(clean)
+            card, detail = await self.create_card({
+                "title": title,
+                "summary": papercut.first_sentence(clean["happened"]),
+                "prompt": papercut.compose_notes(clean, project, card_title,
+                                                 removed),
+                "project": project,
+                "root": root,
+                "column_name": "prep",
+                "author": session_id,
+                "filed_by": card_source.FILED_BY_PAPERCUT,
+                "finding_key": key,
+                "tool": provider if provider in ("claude", "codex") else "",
+            })
+            if card is None:
+                return done("refused", {"ok": False, "detail": detail})
+            ledger.spend_session(session_id)
+            await self._publish_board()
+            return done("filed", {
+                "ok": True, "card_id": card.get("id"), "title": title,
+                "detail": "filed as «%s» in Prep" % title})
 
     # --- opening on GitHub ---------------------------------------------------
 

@@ -292,6 +292,15 @@ question *how bad is this if it is real*. Confidence is the other question —
 is still a BLOCK, and a `confirmed` NOTE is still a NOTE. Nothing below
 `likely` is reported at any grade.
 
+### A screen change and the taste canvas
+
+Every run, deep or not. When the change touches a screen and the project has
+`taste/*/index.html`, read each canvas's header `Rules:` and `Avoid:` lines and
+check the changed views and styles against them. Each one the change breaks is
+a finding graded **FIX** — never BLOCK, whatever its confidence — naming the
+rule and the file and line. A taste finding never turns the verdict to STOP on
+its own.
+
 ## Step 6: say it in plain language
 
 This is the point of the skill. The reader may not write code.

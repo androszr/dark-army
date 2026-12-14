@@ -99,6 +99,7 @@ any of this.
 | `/security-audit [scope]` | Cloudflare's audit — guidance by default, six phases on an explicit full-audit request; Dark Army's rules in the skill's `SKILL.md` | findings, offered cards |
 | `/analytics [audit \| check \| pull]` | the event catalogue, its check against the code, and real usage numbers from PostHog | a catalogue, `OK`, or a table |
 {{SKILL_ROWS}}
+| `/taste <source>` | capture a source's look as `taste/<slug>/index.html`, checked | a checked canvas, a knowledge note |
 
 Skills live in `.claude/skills/` (canonical) and are byte-copied to
 `.agents/skills/` for Codex and Grok by Dark Army's agent-pack sync. **Never edit a

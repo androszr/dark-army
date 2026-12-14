@@ -16,6 +16,10 @@ A card's `source` is composed **once, by the daemon**, in
 | `workflow` | `author` is a session id: every channel `dark_army_add_card` (a review follow-up, an autopilot pilot's card, a planning run's, a card Mission Control filed on the person's word) | FOLLOW-UP | "Added by a Dark Army workflow" |
 | `analytics` | `filed_by = 'analytics'`: a card the daily analytics review filed | ANALYTICS | "Added by the daily analytics review" |
 
+A papercut card (`filed_by = 'papercut'`, an agent's report of friction in
+its tools) reads as `workflow`: it has its own `finding_key` shape but no
+source of its own, so the clients draw the FOLLOW-UP badge.
+
 `filed_by` wins over a session `author`. A card an agent filed because the
 person asked it to in chat reads as `workflow`: the daemon cannot tell
 otherwise, and says so rather than guessing. Nothing is backfilled: `author`
@@ -23,8 +27,9 @@ already says whether a card was written at the keyboard.
 
 ## Stored state
 
-Schema v40 adds two `cards` columns, `filed_by` (`''` or `'analytics'`) and
-`finding_key` (`<improve|rebuild|add|track>:<snake_case_event>` or `''`), both
+Schema v40 adds two `cards` columns, `filed_by` (`''`, `'analytics'` or `'papercut'`) and
+`finding_key` (`<improve|rebuild|add|track>:<snake_case_event>`,
+`papercut:<kind>:<subject>` or `''`), both
 `TEXT NOT NULL DEFAULT ''` through the ADD COLUMN list. They are written by
 `BoardStore.create` alone, from the fields the daemon's propose handler builds
 (`goal_id`'s ring): never in `_WRITABLE`, `SINGLE_WRITER` or `REVISED_COLUMNS`,

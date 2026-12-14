@@ -48,7 +48,7 @@ anonymous `distinct_id`.
 
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
-| `card_started` | a card is dispatched to a session | `tool`, `phase` | How many cards start each day, and on which assistant? | mapped |
+| `card_started` | a card is dispatched to a session | `tool`, `phase`, `taste` | How many cards start each day, and on which assistant? | mapped |
 | `card_start_failed` | a dispatch is refused or fails | `reason` | Why do starts fail: busy, cooldown, no tool, launcher? | mapped |
 | `card_finished` | a card closes to Done | `closed_by`, `status` | Do agents or people close cards? | mapped |
 | `card_plan_attached` | a planning run attaches its plan | — | How many plans are written? | mapped |
@@ -61,11 +61,13 @@ anonymous `distinct_id`.
 | `card_review_finished` | a review gives its verdict | `verdict`, `door`, `mode` | How often does review say STOP? | mapped |
 | `card_merged` | Review & merge lands a card | — | How many cards reach main? | mapped |
 | `card_folder_seeded` | a new card folder is made in a project with a copy list (diary `card_seeded`) | `count`, `skipped`, `status` | Do card folders start with their heavy folders copied, and on which disks is the copy skipped? | mapped |
+| `taste_canvas_made` | a card run's work record shows `taste/<slug>/index.html` added or changed (diary `card_taste_canvas`) | `status`, `count` | Do people make taste canvases, and once a project has one, do its screen cards get pointed at it (`card_started` with `taste`)? | mapped |
 | `card_merge_blocked` | a merge stops | `state` | Why do merges stop: conflict, checks, one-way door? | mapped |
 | `autopilot_merge_started` | a running goal presses Review & merge itself | — | How much merging does autopilot do? | mapped |
 | `autopilot_merge_refused` | autopilot's merge is refused | `reason` | Why does autopilot stall on merges? | mapped |
 | `autopilot_pilot_swapped` | a goal's pilot session is replaced | — | How often does a pilot need relaunching? | mapped |
 | `autopilot_card_superseded` | autopilot closes an older card a goal's merged card replaced | — | How many old cards does a goal tidy away by itself? | mapped |
+| `card_setup_ran` | a Start's own setup script finishes or fails (not a merge check) | `status`, `duration_seconds`, `resumed` | How long do setup scripts keep people waiting, and how often does a long one fail? | live |
 
 ### Panel
 
@@ -120,6 +122,12 @@ anonymous `distinct_id`.
 |---|---|---|---|---|
 | `analytics_review_ran` | the daily analytics review is sent to Mission Control, closes or is missed | `status`, `count`, `projects`, `reason` | Does the daily review run, and why does it not? | mapped |
 | `analytics_card_proposed` | Mission Control calls `dark_army_propose_card` during the review | `status`, `kind` | Are the suggested cards filed or turned down, and of which kind? Do they get taken forward? | mapped |
+
+### Agents (mapped from the diary)
+
+| Event | When it fires | Properties | Question it answers | Status |
+|---|---|---|---|---|
+| `papercut_reported` | an agent calls `dark_army_report_papercut` and the daemon answers (filed, folded into an open card, over a limit or turned down) | `status`, `kind` | Do agents report papercuts unprompted, about which kind of thing, and how often does a report fold or hit a limit? | mapped |
 
 ### Failures
 

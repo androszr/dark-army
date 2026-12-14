@@ -116,6 +116,9 @@ KINDS = (
     # outcome. Counts and fixed words only, never an event name or a title.
     "analytics_review",
     "analytics_proposal",
+    # An agent's papercut (`papercut.py`): a fixed status and subject kind
+    # only, never the words.
+    "papercut_report",
     # Review notes sent from a card's changes (`card_line_notes.py`): a count,
     # a file count and `typed` or `held`. The notes' words are never in it.
     "card_diff_notes",
@@ -123,6 +126,10 @@ KINDS = (
     # (`docs/card-worktrees.md`, *The copy-on-write copies*). Counts and a
     # fixed word only.
     "card_seeded",
+    # A card run's work record shows a taste canvas added or changed
+    # (`taste_canvas.made_in`, `docs/agent-pack.md`). Counts and a fixed
+    # word only; no path or slug.
+    "card_taste_canvas",
 )
 
 #: Every key an entry may carry. The phone's `LogEntry` decodes exactly these
@@ -359,6 +366,11 @@ def sentence(kind: str, **fields) -> str:
                     "project is not on an APFS disk")
         plural = "" if count == 1 else "s"
         return f"A new card folder received {count} copied item{plural}"
+    if kind == "card_taste_canvas":
+        who = _who(merged, use_title=False)
+        if str(merged.get("status") or "") == "new":
+            return f"{who} made a taste canvas{_in(project)}"
+        return f"{who} updated the taste canvas{_in(project)}"
     if kind == "analytics_review":
         status = str(merged.get("status") or "")
         reason = str(merged.get("reason") or "").replace("_", " ")
@@ -387,6 +399,17 @@ def sentence(kind: str, **fields) -> str:
                       "for a project",
         }.get(status, f"The daily analytics review's {kind_word or 'card'} "
                       "suggestion was refused")
+    if kind == "papercut_report":
+        status = str(merged.get("status") or "")
+        kind_word = str(merged.get("kind") or "")
+        about = ("something else" if kind_word in ("", "other")
+                 else f"a {kind_word}")
+        return {
+            "filed": f"An agent filed a papercut about {about}",
+            "folded": "An agent's papercut was added to the card already "
+                      "on the board",
+            "capped": "An agent's papercut was over its limit",
+        }.get(status, "An agent's papercut was turned down")
     if kind == "card_diff_notes":
         try:
             count = int(merged.get("count") or 0)

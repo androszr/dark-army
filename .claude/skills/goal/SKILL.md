@@ -59,6 +59,11 @@ answers):
 - *Who is it for?* — two or three likely audiences.
 - *What must it never do?* — e.g. "no payments", "no accounts or personal
   data", "nothing posted publicly", "no new paid services".
+- *Should it look like something?* — only when the goal makes something
+  people see **and** the goal's project has `.claude/skills/taste/SKILL.md`:
+  **No reference** (Recommended) · a website address · an image, video or app
+  in the project. Nothing is fetched here; the answer is the charter's
+  `Looks like:` line.
 
 **Screen 2 — time and budget:**
 
@@ -82,6 +87,7 @@ Dark Army — keep every line exactly this shape:
 - **Done when:** <outcome> | <outcome> | <outcome>
 - **For whom:** <one line>
 - **Never:** <what must not happen, or none>
+- **Looks like:** <the reference, or none>
 - **Deadline:** <YYYY-MM-DD>
 - **Budget:** light | half | most
 

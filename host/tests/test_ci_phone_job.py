@@ -211,11 +211,14 @@ def test_the_trigger_is_still_a_bare_push_with_no_path_filter():
 
 
 def test_the_two_always_on_jobs_are_still_ungated():
-    for name in ("host", "panel"):
+    runners = {"host": "runs-on: macos-15", "panel": "runs-on: xcode-27"}
+    for name, runner in runners.items():
         block = _job(name)
-        assert "needs:" not in block, name
-        assert "if:" not in block, name
-        assert "runs-on: macos-15" in block, name
+        # Job level only (four-space indent): the panel's failure-summary
+        # step carries a step-level `if: failure()`, which gates nothing.
+        assert not re.search(r"(?m)^    needs:", block), name
+        assert not re.search(r"(?m)^    if:", block), name
+        assert runner in block, name
 
 
 def test_the_host_job_runs_the_suite_across_workers():

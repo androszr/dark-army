@@ -503,9 +503,13 @@ def test_the_diarys_kind_tuple_is_unchanged_by_the_auto_start():
         "session_handed_off", "session_handoff_failed",
         # The daily analytics review (`analytics_review.py`): counts only.
         "analytics_review", "analytics_proposal",
+        # An agent's papercut: a status and subject kind only.
+        "papercut_report",
         # Review notes from a card's changes: counts only.
         "card_diff_notes",
         "card_seeded",
+        # A taste canvas in a work record: a count and a fixed word.
+        "card_taste_canvas",
     )
 
 

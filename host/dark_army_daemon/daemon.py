@@ -50,6 +50,7 @@ from . import board
 from . import buzz_ledger
 from . import board_workflow
 from . import board_queue
+from . import papercut
 from . import codex_rollouts
 from . import codex_terminal
 from . import codex_titles
@@ -1469,6 +1470,7 @@ CHILD_WORK_EVENTS = frozenset({
 CHANNEL_MESSAGE_TYPES = (
     "channel_attach", "channel_permission_request",
     "board_card_request", "board_issue_request", "board_close_request",
+    "board_papercut_request",
     "board_attach_request", "board_attach_report_request",
     "board_manual_request", "board_decision_request", "board_answer_request",
     # The two knowledge verbs. Answered, like the board verbs and for the same
@@ -1855,6 +1857,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # thing about a channel that is guaranteed unique, since two sessions in
         # one repo share a cwd and a pid can be reused. See channel_server.py.
         self._channels: dict[int, dict] = {}
+        self._papercut_ledger = papercut.Ledger()
         # Tool-approval prompts a channel has relayed to us, keyed by the id
         # Claude Code issued. This is the one piece of state in the daemon that
         # a *human* is expected to answer, and it is deliberately not a
@@ -3403,7 +3406,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                     self._forget_session(sid, "unenrolled")
             kind = msg.get("type")
             if kind in ("board_card_request", "board_issue_request",
-                        "board_close_request",
+                        "board_papercut_request", "board_close_request",
                         "board_attach_request", "board_attach_report_request",
                         "board_manual_request", "board_decision_request",
                         "board_answer_request",
@@ -3449,6 +3452,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             return await self._handle_board_card_request(msg)
         if msg.get("type") == "board_issue_request":
             return await self._handle_board_issue_request(msg)
+        if msg.get("type") == "board_papercut_request":
+            return await self._handle_board_papercut_request(msg)
         if msg.get("type") == "board_close_request":
             return await self._handle_board_close_request(msg)
         if msg.get("type") == "board_attach_request":
