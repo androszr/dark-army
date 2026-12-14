@@ -1045,6 +1045,65 @@ procedure is `.claude/skills/scout/references/retro.md` and the contract is
 `docs/agents.md`, *The improvement loop*. The hand-written *Wall time* audit
 below is history and is not extended.
 
+## Load-time context
+
+Claude Code can run a shell command as a skill loads and inline its output, the
+inline form `!` followed by a backticked command, so the small facts a skill
+always looks up first arrive with its instructions and cost no model turn.
+Three skills use it: `review`, `buildidea` and `scout`, each under an
+`## At load` heading. `host/tests/test_skill_load_context.py` pins the closed
+list of injected lines. The five rules:
+
+1. **Only Claude Code's built-in read-only commands** (`git rev-parse`,
+   `git status`, `git log`, `grep`, `ls`, `cat`, `which`, with `head`, `wc` and
+   `cut`), so no settings row or `allowed-tools` line is needed. Nothing that
+   writes, opens the network, reads outside the project, or uses `$(...)`,
+   `;`, `&&` or a redirect other than `2>/dev/null`.
+2. **Always exits 0.** A command that exits non-zero, or one the permission
+   check does not allow, stops the skill from loading; it does not prompt.
+3. **Bounded** to 30 lines and 4 KB per line through `head -n`, `wc -l` or
+   `cut -c`.
+4. **The step stays written** beside a fallback sentence (`was not filled in
+   at load`) for every place the line does not run: Codex, Grok, a session
+   whose Bash permission asks, `disableSkillShellExecution`, a bracketed note.
+5. **Synced copies move together**, in the inline form only, never a fenced
+   `!` block. The `/review` twin is written by `tools/sync_review_skill.py`;
+   the pack template and the Codex and Grok buildidea and scout adapters are
+   separate texts and are not converted.
+
+Known limit: `${CLAUDE_SKILL_DIR}` is unquoted in the `ls` and `cat` lines, so
+a checkout path with a space leaves *Present* and the banner empty; the
+fallback then runs the step itself, and nothing fails.
+
+If a converted skill fails to open in a real session, its `## At load` block
+comes out; permissions are never widened to rescue it.
+
+**The audit, every skill under `.claude/skills/`:**
+
+| Skill | Verdict | Why |
+|---|---|---|
+| `review` | converted | Step 0's code-map commit and Step 1's count and five commits are tiny, read-only and needed before the first question. |
+| `buildidea` | converted | Phase 0 steps 1, 3, 4, 5 and the `intro.txt` banner. Step 2's snapshot writes scratch files, so it stays a model step. |
+| `scout` | converted | Phase S0 is Phase 0 minus the snapshot, plus the same banner. |
+| `daemon-probe` | not converted | Reads sockets, processes and `~/.dark-army/`, outside the project and the read-only set. |
+| `autopilot` | not converted | `goal_board.py` goes through Python, not in the read-only set, and is needed on every wake. |
+| `goal` | not converted | Its opening `curl` is not read-only, and the project depends on the person. |
+| `knowledge` | not converted | Step 1 is an MCP call; `questions.md` is over the bound; seed-once pack template. |
+| `analytics` | not converted | The opening depends on the mode, and `pull` reaches the network. |
+| `releasing` | not converted | Rare, and its opening uses `$(...)`. |
+| `integration-pass` | not converted | Phase 1 is long and slow; its banner is needed only at Phase 2. |
+| `security-audit`, `security-audit-update` | not converted | Synced from the template and upstream; large reads or network fetches. |
+| `shunt` | not converted | No opening step; used on demand. |
+| `gitnexus-*` (six) | not converted | GitNexus's own reference text, no fixed opening command. |
+
+**Before, 2026-12-14** (`python3 tools/ship_efficiency.py observed --days 14`):
+refinement 89 runs, 61 sessions with history, `(parent)` 1,140 turns;
+implementation 91 runs, 49 with history, `(parent)` 1,728 turns.
+
+**After: not yet measured.** On or after 2026-12-28 re-run `python3
+tools/ship_efficiency.py observed --days 14` and write the figures here. One
+turn is about 5% of a refinement parent, close to the noise in a 14-day window.
+
 ## Limitations
 
 - Byte counts are not tokens: the plan's rule of four characters per token is
