@@ -15,7 +15,7 @@ Two halves: cheap deterministic checks first, then the reviewer agent for what
 greps cannot decide. Run the greps before spawning — a module missing from
 `setup.py` does not need an LLM to confirm it.
 
-The premise: a thousand-plus tests pass from source, and not one of them builds a
+The premise: the whole suite passes from source, and not one of them builds a
 bundle, installs a hook, binds a socket, or reads a file written by last month's
 version. This is the pass for the gap between "the tests are green" and "the copy
 in `/Applications` works".

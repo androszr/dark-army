@@ -137,9 +137,9 @@ is `docs/ship-efficiency.md`.
 ## Which model each one runs on
 
 The current defaults are defined in `agent_models.SHIPPED` and each role's
-resolved configuration. Codex uses Sol for implementation, verification and
-integration, Astra for planning, bug audit and security, and Luna for card
-preparation and shunt work. Machine and project choices may override these.
+resolved configuration; the Codex shims under `.codex/agents/` are pinned to
+`agent_models.SHIPPED` by `test_agent_models_own_checkout.py`. Machine and
+project choices may override these.
 Read the actual `model` field; do not copy a model identifier from an old plan.
 
 Change it once for the whole machine under **Agent models** in Dark Army's
