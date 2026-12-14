@@ -470,6 +470,8 @@ def test_the_review_and_merge_lines_read_plainly_and_carry_no_path():
 def test_papercut_report_sentences():
     assert sentence("papercut_report", detail={"status": "filed", "kind": "skill"}) \
         == "An agent filed a papercut about a skill"
+    assert sentence("papercut_report", detail={"status": "filed", "kind": "other"}) \
+        == "An agent filed a papercut about something else"
     assert "already on the board" in sentence(
         "papercut_report", detail={"status": "folded"})
     assert "over its limit" in sentence(

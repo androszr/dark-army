@@ -392,9 +392,11 @@ def sentence(kind: str, **fields) -> str:
                       "suggestion was refused")
     if kind == "papercut_report":
         status = str(merged.get("status") or "")
-        kind_word = str(merged.get("kind") or "") or "thing"
+        kind_word = str(merged.get("kind") or "")
+        about = ("something else" if kind_word in ("", "other")
+                 else f"a {kind_word}")
         return {
-            "filed": f"An agent filed a papercut about a {kind_word}",
+            "filed": f"An agent filed a papercut about {about}",
             "folded": "An agent's papercut was added to the card already "
                       "on the board",
             "capped": "An agent's papercut was over its limit",
