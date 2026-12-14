@@ -152,6 +152,17 @@ name, a path, a title or a session id.
 | `stuck_nudge_judged` | the cheap model answers whether a stuck agent is looping | `verdict`, `confidence_pct`, `cost_microusd`, `duration_ms` | What does the judge cost, and how often does it say stuck? | live |
 | `stuck_nudge_sent` | a nudge is attempted | `outcome` | Does the nudge reach the agent (delivered, no channel, refused, lane full, turn moved)? | live |
 
+### Skills
+
+Sent by the daemon from the transcript scan (`transcript_scan.scan`, then
+`BobDaemon._transcript_scanner`). `skill` is an enum of the skills Dark Army
+ships (`skill_costs.SHIPPED_SKILLS`) or `other`; never a cost, a token count,
+an argument or a skill's text.
+
+| Event | When it fires | Properties | Question it answers | Status |
+|---|---|---|---|---|
+| `skill_invoked` | a skill run first seen by the transcript scan within a day of happening | `skill` (a shipped slug or `other`), `origin` (`typed` / `agent`), `new_version` (bool) | Which shipped skills run, typed or chosen, and how often does a skill's text change? | live |
+
 ### Planned (from backlog plans)
 
 | Event | When it fires | Properties | Question it answers | Status |

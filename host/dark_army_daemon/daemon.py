@@ -14343,6 +14343,16 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                     summary = await loop.run_in_executor(
                         None, transcript_scan.scan, self._history
                     )
+                    # Skill runs the scan stored from the last day (a backfill
+                    # sends none): `track` only enqueues, so it is safe here on
+                    # the loop. Shipped slug or "other", never a cost.
+                    events = summary.pop("skill_events", None) or []
+                    for event in events:
+                        self.analytics().track("skill_invoked", {
+                            "skill": event.get("skill"),
+                            "origin": event.get("origin"),
+                            "new_version": bool(event.get("new_version")),
+                        })
                     if summary.get("turns_added"):
                         logger.info("Transcript backfill: %s", summary)
                     grok = await loop.run_in_executor(
