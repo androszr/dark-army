@@ -4067,8 +4067,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # Which session's Dark Army-owned terminal the panel is drawing right
             # now — `panel_visibility`'s path exactly, for its reason: two
             # scalar writes on this reader thread, no `callAfter`, no
-            # context push. Read by `_alert_suppressed` with the frontmost
-            # poll's own trust window.
+            # context push. Read through `_panel_focused_sessions()`, trusted for
+            # `FRONTMOST_TRUST_SECONDS`.
             if self._daemon:
                 self._daemon.note_panel_terminal(
                     value if isinstance(value, str) else "")
@@ -4236,8 +4236,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                     probes.get("accessibility_trusted")),
                 "macwhisper_installed": bool(
                     probes.get("macwhisper_installed")),
-                # What this launch did to hooks, the extension and the
-                # login item, and what macOS says about banners. Both are
+                # What this launch did to hooks and the login item,
+                # and what macOS says about banners. Both are
                 # facts only this process has; the panel draws them on the
                 # first-run checklist and under Troubleshooting.
                 "launch": LAUNCH_REPORT.to_dict(),

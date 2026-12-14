@@ -264,8 +264,8 @@ def test_a_muted_agents_prompt_is_silent():
 
 
 def test_a_suppressed_sessions_prompt_is_silent():
-    """The dialog is on the screen in front of them — frontmost suppression
-    applies to prompts exactly as it does to everything else."""
+    """A suppressed session stays silent — the `suppressed` set applies to
+    prompts exactly as it does to everything else."""
     policy = AlertPolicy()
     assert policy.evaluate(snap(waiting=[agent()]), {}, now=100,
                            suppressed={"s1"}, prompts={"s1": prompt()}) == []
