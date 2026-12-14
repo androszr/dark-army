@@ -88,6 +88,21 @@ final class CardJourneyTests: XCTestCase {
         CardTimelineStep(kind: kind, label: kind, at: at)
     }
 
+    func testAFinishedCardWaitingForReviewAndMergeReadsDone() {
+        // Review & merge is its own workflow: a Done card whose branch is not
+        // on main yet has still reached Done, and only a hand check turns it
+        // off at Check.
+        var waiting = card("done")
+        waiting.worktreeBranch = "card/abc"
+        waiting.mergeState = ""
+        XCTAssertEqual(CardJourney.notDone(waiting), [])
+        let steps = CardJourney.steps(card: waiting, report: nil)
+        XCTAssertEqual(steps.last?.mark, .current)
+        XCTAssertEqual(steps.first(where: { $0.stage == .check })?.diverted, [])
+        waiting.manualCheckDue = true
+        XCTAssertEqual(CardJourney.notDone(waiting), ["manual check"])
+    }
+
     func testTheCurrentStageComesFromTheBoardCard() {
         XCTAssertEqual(CardJourney.current(card("prep")), .idea)
         XCTAssertEqual(CardJourney.current(card("prep", refine: "live")), .plan)

@@ -87,11 +87,6 @@ _NO_RECOVERY = (
 
 # (subject path, rule id) -> reason naming the follow-up card.
 ALLOWLIST = {
-    (".claude/skills/review/SKILL.md", "listing-budget"): (
-        "800 chars; its .agents twin is byte-pinned by test_review_skill.py and only "
-        "a hand-run tools/sync_review_skill.py outside the sandbox can update it. "
-        "Follow-up card: Shorten the /review description under the listing budget"
-    ),
     (".claude/skills/releasing/SKILL.md", "numbered-steps"): (
         "the release procedure is one fenced block; its twin is pinned by "
         "a host test (the one on release notes). Follow-up card: Skill lint: numbered steps and a "
@@ -110,7 +105,7 @@ for _skill in (
     "security-audit-update",
 ):
     ALLOWLIST[(".claude/skills/%s/SKILL.md" % _skill, "recovery-table")] = _NO_RECOVERY
-ALLOWLIST_CEILING = 11
+ALLOWLIST_CEILING = 10
 
 RULES = (
     "frontmatter",

@@ -248,16 +248,6 @@ def _quiet_before(entry: dict, moment: float, now: float) -> bool:
     return quiet < moment
 
 
-def report_pending(policy: "AlertPolicy", entry: dict) -> bool:
-    """Whether this row's work report could still raise its banner: parsed,
-    fresh, and neither bannered nor stamped delivered yet. The daemon asks
-    it to pick which sleeping sessions the frontmost poll must ask about."""
-    sid = entry.get("session_id") or ""
-    return (bool(sid) and isinstance(entry.get("work_report"), dict)
-            and _report_fresh(entry)
-            and (sid, REPORT_RULE) not in policy._fired)
-
-
 def _title_finished(nickname: str, project: str) -> str:
     """"Vex finished" — the same who as `_title`, a different verb."""
     who = nickname or project or "An agent"
@@ -480,7 +470,7 @@ class AlertPolicy:
                     self._fired.setdefault((sid, REPORT_RULE), now)
                 # A report already delivered some other way is not news
                 # later: one you were looking at when it landed (muted,
-                # frontmost, the panel's own terminal) or one a card is
+                # or drawn in the panel's own terminal pane) or one a card is
                 # carrying — the card's banner has its headline. Stamped
                 # here so looking away, or dismissing the card, raises no
                 # second "finished" banner for the same report.
@@ -921,4 +911,4 @@ __all__ = ["Alert", "AlertPolicy", "battery_buzz", "battery_alert",
            "INTERRUPT_RULES", "INTERRUPT_SEVERITIES", "NEVER_INTERRUPT",
            "KINDS", "KIND_FINISHED", "KIND_PICKS", "REPORT_RULE",
            "REVIEW_PICKS_RULE", "marker_current",
-           "offered_reply", "report_pending"]
+           "offered_reply"]

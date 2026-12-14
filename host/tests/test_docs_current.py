@@ -103,6 +103,11 @@ RETIRED = (
     ("GEMINI.md", "Two surfaces read it"),
     # Since 20 Sep 2026 the buzz's third line (`need`) rides as the body.
     ("docs/transport-contract.md", "`aps.alert.body` stays unused"),
+    # The editor extension and its focus poll went in c4499fe: auto-compact
+    # reaches a session through Dark Army's own pty, and the buzz ledger's
+    # frontmost_* keys are constant false, kept for an older reader.
+    ("docs/session-state-contract.md", "0.1.6+ window"),
+    ("docs/transport-contract.md", "the frontmost cache"),
     # The root's ceiling is 30,000 UTF-8 bytes since 20 Sep 2026
     # (test_claude_md_size.py); "140k" was the 6 Sep 2026 figure.
     ("docs/knowledge-notes.md", "held under 140k"),
@@ -124,6 +129,12 @@ RETIRED = (
     ("README.md", "Settings → **Agent models**"),
     ("docs/reference.md", "one scrollable page of headed groups"),
     ("docs/kill-switch.md", "settings page's first row"),
+    # Alert suppression no longer comes from the editor extension (removed
+    # in c4499fe): it is the mute, the quiet project and the panel's own
+    # terminal pane (`_panel_focused_sessions`).
+    ("docs/session-state-contract.md", "frontmost_session_pids"),
+    ("docs/session-state-contract.md", "vscode_reveal"),
+    ("docs/session-state-contract.md", "extension 0.1.4+"),
 )
 
 # A hard-coded test count decays by the week; the commands stay, the number goes.
