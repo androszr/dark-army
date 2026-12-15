@@ -37,9 +37,10 @@ enum FleetAge {
 /// extra, not a column.
 ///
 /// Line 1 fixed = 20 + 42 + 36 + 44 = 142pt; with 32pt of gaps (4 × 8), 24pt of
-/// padding and a trailing chevron (`kChevronWidth` + 8pt gap) that the header
-/// also reserves, so STATE/CTX sit under their headings. NAME still has
-/// roughly 172pt (≈21 mono characters at 13pt) on a 390pt portrait screen.
+/// padding, the tile's 24pt of margin (`tileMargin`, both sides) and a trailing
+/// chevron (`kChevronWidth` + 8pt gap) that the header also reserves, so
+/// STATE/CTX sit under their headings. NAME still has roughly 148pt on a
+/// 390pt portrait screen.
 /// A 12-char "Captcha-c3f9" (the longest name is now 7 letters) needs ≈94pt,
 /// well inside NAME's ≈172pt; the
 /// old fixed 76pt is why an 11-char overflow name once truncated.
@@ -77,17 +78,22 @@ struct PhoneProcessRow: View {
             }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.vertical, 10)
         .frame(minHeight: 44)
+        // The board's card face (`PhoneBoardCard`): a raised, rounded tile
+        // with a hairline edge, so Fleet and Board read as one app. The edge
+        // takes the state mark's colour on a live row and the tile sinks to
+        // the page's surface on a record, the way the board dims what is
+        // finished — never colour alone: the STATE word still says it.
+        .background(RoundedRectangle(cornerRadius: Theme.cardRadius).fill(tileFill))
+        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius)
+            .strokeBorder(tileEdge, lineWidth: 1))
+        .padding(.horizontal, Self.tileMargin)
+        .padding(.vertical, Self.tileGap)
         .contentShape(Rectangle())
-        .overlay(alignment: .leading) {
-            if category == .waiting {
-                // In place: the row keeps its slot in the arrival order and
-                // goes red right there. A waiter is never lifted to the top —
-                // order is by start time, and status is not a term in it.
-                Rectangle().fill(Theme.needsYou).frame(width: 2)
-            }
-        }
+        // No edge on a waiting row: the `!` state mark beside the word says
+        // it. A waiter is still never lifted to the top — order is by start
+        // time, and status is not a term in it.
         // One element, one sentence. The fields are read out in the order a
         // person would say them rather than as five separate fragments.
         .accessibilityElement(children: .ignore)
@@ -108,13 +114,30 @@ struct PhoneProcessRow: View {
                     PhoneProviderMark(provider: agent.provider, size: 11)
                         .accessibilityHidden(true)
                     Text(name)
-                        .font(Theme.Text.meta.mono(.medium))
-                        .foregroundStyle(Theme.phosphorBright)
+                        .font(Theme.Text.body.prose(.semibold))
+                        .foregroundStyle(Theme.text)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
+                    // The shared state mark in its own slot, mark or none, so
+                    // STATE stays under its heading; hidden from VoiceOver
+                    // because `spoken` names the state.
+                    Group {
+                        if let mark {
+                            StateMarkView(mark: mark, size: 11)
+                        } else {
+                            Color.clear
+                        }
+                    }
+                    .frame(width: Self.markSlot)
                     Text(stateLabel)
-                        .font(Theme.Text.micro.mono())
+                        .font(Theme.Text.micro.mono(.medium))
                         .foregroundStyle(stateColor)
+                        // The board's outlined mark on a live row; a
+                        // record's word stays bare and faint.
+                        .padding(.horizontal, mark == nil ? 0 : 4)
+                        .padding(.vertical, mark == nil ? 0 : 1)
+                        .overlay(Rectangle().strokeBorder(mark == nil ? Color.clear : stateColor,
+                                                          lineWidth: 1))
                         .frame(width: 42, alignment: .leading)
                     ageCell(fixedWidth: true)
                     Text(ctxLabel)
@@ -143,12 +166,12 @@ struct PhoneProcessRow: View {
                 PhoneProviderMark(provider: agent.provider, size: 11)
                     .accessibilityHidden(true)
                 Text(name)
-                    .font(Theme.Text.meta.mono(.medium))
-                    .foregroundStyle(Theme.phosphorBright)
+                    .font(Theme.Text.body.prose(.semibold))
+                    .foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            labelled("STATE", stateLabel, stateColor)
+            labelled("STATE", stateLabel, stateColor, mark: mark)
             labelledAge
             labelled("CTX", ctxLabel, ctxColor)
             helperLine
@@ -162,13 +185,16 @@ struct PhoneProcessRow: View {
     /// One heading-over-value pair. No `.frame(width:)` and no line cap:
     /// the whole point of the stacked branch is that nothing is clipped.
     private func labelled(_ heading: String, _ value: String,
-                          _ tint: Color) -> some View {
+                          _ tint: Color, mark: AgentStateMark? = nil) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             self.heading(heading)
-            Text(value)
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(tint)
-                .fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                StateMarkView(mark: mark, size: 11)
+                Text(value)
+                    .font(Theme.Text.meta.mono())
+                    .foregroundStyle(tint)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -243,9 +269,10 @@ struct PhoneProcessRow: View {
     @ViewBuilder
     private var commandLine: some View {
         if command != "—" {
+            // The work in the board's prose, like a card's summary line.
             Text(command)
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.dim)
+                .font(Theme.Text.body.prose())
+                .foregroundStyle(mark == nil ? Theme.dim : Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -391,14 +418,34 @@ struct PhoneProcessRow: View {
         }
     }
 
-    /// The STATE column keeps telling the truth. The red edge widens; the
-    /// word does not lie.
+    /// The shared state mark for a live category; nil for a record.
+    private var mark: AgentStateMark? { AgentStateMark(bucket: category.rawValue) }
+
+    /// The width of the mark's slot — the header reserves the same.
+    static let markSlot: CGFloat = 14
+
+    /// The tile's distance from the screen edge, and half the air between
+    /// two tiles. The header and section headings line up with these.
+    static let tileMargin: CGFloat = 12
+    static let tileGap: CGFloat = 3
+
+    /// A live row is a raised card; a finished or dead one sits on the
+    /// page's surface, a step back.
+    private var tileFill: Color { mark == nil ? Theme.surface : Theme.card }
+
+    /// The tile's edge: the state mark's colour while it is live (green at
+    /// work, red waiting, the sleeping ink), the board's hairline otherwise.
+    private var tileEdge: Color {
+        guard let mark else { return Theme.line }
+        return mark == .working ? Theme.phosphor.opacity(0.55)
+            : StateMarkView.colour(mark).opacity(mark == .waiting ? 0.9 : 0.45)
+    }
+
+    /// The STATE column keeps telling the truth: the mark's own colour for a
+    /// live category, faint for a record.
     private var stateColor: Color {
-        switch category {
-        case .waiting: return Theme.needsYou
-        case .running: return Theme.phosphor
-        case .sleeping, .finished, .abandoned: return Theme.faint
-        }
+        guard let mark else { return Theme.faint }
+        return StateMarkView.colour(mark)
     }
 
     private var ctxLabel: String {
@@ -445,6 +492,7 @@ struct PhoneProcessHeader: View {
                 // direction it is not pinned in.
                 Color.clear.frame(width: 20, height: 12)
                 Text("NAME").frame(maxWidth: .infinity, alignment: .leading)
+                Color.clear.frame(width: PhoneProcessRow.markSlot, height: 12)
                 Text("STATE").frame(width: 42, alignment: .leading)
                 Text("AGE").frame(width: FleetAge.width, alignment: .trailing)
                 Text("CTX").frame(width: 44, alignment: .trailing)
@@ -455,9 +503,11 @@ struct PhoneProcessHeader: View {
             // under AA for text this small.
             .foregroundStyle(Theme.dim)
             .tracking(0.6)
-            .padding(.horizontal, 12)
+            // Over the tiles' contents: the tile's margin plus its padding.
+            .padding(.horizontal, PhoneProcessRow.tileMargin + 12)
             .padding(.vertical, 6)
             Rectangle().fill(Theme.hair).frame(height: 1)
+                .padding(.horizontal, PhoneProcessRow.tileMargin)
         }
         .accessibilityHidden(true)
     }
@@ -484,7 +534,9 @@ struct PhoneSectionHeader: View {
                 .foregroundStyle(Theme.faint)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
+        // Flush with the tiles' edge, as the board's project headings sit
+        // flush with its cards.
+        .padding(.horizontal, PhoneProcessRow.tileMargin)
         .padding(.top, 14)
         .padding(.bottom, 4)
         // A heading is a landmark: the rotor's heading jump is how a screen

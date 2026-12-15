@@ -1,0 +1,192 @@
+# Analytics — Dark Army
+
+The event catalogue. Every event Dark Army sends is listed here, and
+`python3 .claude/skills/analytics/analytics_check.py` fails when the code
+sends one that is not. The contract is `docs/analytics.md`.
+
+- **App id:** dark-army
+- **Wrapper:** `host/dark_army_daemon/analytics.py`, the one sender. The panel
+  uses `panel/Sources/BobPanel/PanelAnalytics.swift`, which posts
+  `track_event` to the daemon, and the daemon passes on only what
+  `host/dark_army_daemon/panel_analytics.py` lists (the panel's allow-list:
+  an event's name and every value are checked; the rest is dropped).
+  Phone presses are counted at the sealed door; the phone's own events (`phone_*` below) are kept on the phone and forwarded
+  by the Mac through the sealed `analytics` kind (`phone_analytics.py`).
+- **Key:** `~/.dark-army/analytics.json` → `project_api_key` (empty = off);
+  Settings → Analytics → *Share anonymous usage analytics*
+- **Platforms:** macos (daemon, panel), ios (phone presses and the phone's own events, sent by the Mac)
+
+Every event carries `app`, `app_version`, `platform`, `source`
+(`daemon` | `panel` | `phone_home` | `phone_away`), `build` and the
+anonymous `distinct_id`.
+
+## Events
+
+### Lifecycle
+
+| Event | When it fires | Properties | Question it answers | Status |
+|---|---|---|---|---|
+| `daemon_started` | the daemon's `run()` comes up | — | How often is Dark Army (re)started; which versions are live? | live |
+| `daemon_stopped` | `_shutdown` begins | — | Do sessions end in a clean quit or a crash? | live |
+| `panel_opened` | the panel process finishes launching | — | How often is the panel opened? | live |
+
+### Sessions and permissions (mapped from the diary)
+
+| Event | When it fires | Properties | Question it answers | Status |
+|---|---|---|---|---|
+| `session_started` | a Claude, Codex or Grok session first appears | `provider`, `session_kind` | Which assistants are used, and how much? | mapped |
+| `session_ended` | a logged session finishes | `provider`, `end_reason`, `duration_seconds` | How long do sessions run, and how do they end? | mapped |
+| `session_errored` | a session reports an error | `provider` | Which assistant fails most? | mapped |
+| `permission_asked` | a permission prompt is raised | `tool`, `via`, `provider` | Which tools ask most often? Which deserve an allow rule? | mapped |
+| `permission_answered` | a prompt is answered, denied or lapses | `outcome`, `tool`, `via` | How many prompts lapse unanswered? | mapped |
+| `steer_dropped` | a queued message was not typed after a restart | — | Does the steering queue lose messages? | mapped |
+| `steer_replayed` | a queued message was typed after a restart | — | Does the steering queue recover? | mapped |
+| `action_interrupted` | a step was cut off by a restart | `kind`, `step` | Which steps do restarts break? | mapped |
+| `access_alert_raised` | a burst of refused knocks at a phone door | `door`, `count`, `window_seconds` | Is anybody probing the phone doors? | mapped |
+
+### Board (mapped from the diary)
+
+| Event | When it fires | Properties | Question it answers | Status |
+|---|---|---|---|---|
+| `card_started` | a card is dispatched to a session | `tool`, `phase`, `taste` | How many cards start each day, and on which assistant? | mapped |
+| `card_start_failed` | a dispatch is refused or fails | `reason` | Why do starts fail: busy, cooldown, no tool, launcher? | mapped |
+| `card_finished` | a card closes to Done | `closed_by`, `status` | Do agents or people close cards? | mapped |
+| `card_plan_attached` | a planning run attaches its plan | — | How many plans are written? | mapped |
+| `card_plan_approved` | a person approves a plan | — | How long do plans wait for approval? | mapped |
+| `card_decision_requested` | a card parks a one-way question | — | How often is a person's call needed? | mapped |
+| `card_decision_answered` | the person answers it | — | Are decisions answered or left? | mapped |
+| `manual_check_flagged` | a run hands back a manual check | — | How much is left for people to check by hand? | mapped |
+| `manual_check_recorded` | a person records Passed or Failed | `status` | How often do manual checks fail? | mapped |
+| `card_work_recorded` | a run's work record is collected | `files`, `added`, `removed`, `delegations` | How big is a typical card's change? | mapped |
+| `card_review_finished` | a review gives its verdict | `verdict`, `door`, `mode` | How often does review say STOP? | mapped |
+| `card_merged` | Review & merge lands a card | — | How many cards reach main? | mapped |
+| `card_folder_seeded` | a new card folder is made in a project with a copy list (diary `card_seeded`) | `count`, `skipped`, `status` | Do card folders start with their heavy folders copied, and on which disks is the copy skipped? | mapped |
+| `taste_canvas_made` | a card run's work record shows `taste/<slug>/index.html` added or changed (diary `card_taste_canvas`) | `status`, `count` | Do people make taste canvases, and once a project has one, do its screen cards get pointed at it (`card_started` with `taste`)? | mapped |
+| `card_merge_blocked` | a merge stops | `state` | Why do merges stop: conflict, checks, one-way door? | mapped |
+| `autopilot_merge_started` | a running goal presses Review & merge itself | — | How much merging does autopilot do? | mapped |
+| `autopilot_merge_refused` | autopilot's merge is refused | `reason` | Why does autopilot stall on merges? | mapped |
+| `autopilot_pilot_swapped` | a goal's pilot session is replaced | — | How often does a pilot need relaunching? | mapped |
+| `autopilot_card_superseded` | autopilot closes an older card a goal's merged card replaced | — | How many old cards does a goal tidy away by itself? | mapped |
+| `card_setup_ran` | a Start's own setup script finishes or fails (not a merge check) | `status`, `duration_seconds`, `resumed` | How long do setup scripts keep people waiting, and how often does a long one fail? | live |
+
+### Panel
+
+| Event | When it fires | Properties | Question it answers | Status |
+|---|---|---|---|---|
+| `board_viewed` | the person switches the panel to the board | — | Is the board the panel's main page? | live |
+| `card_window_opened` | a card's window opens | `column` | Which columns do people read cards in? | live |
+| `composer_opened` | the New card composer opens | — | How many cards start as a typed idea? | live |
+| `terminals_toggled` | the Terminals view opens or closes | `open` | Do people work in Dark Army's own terminals? | live |
+| `autopilot_fix_pressed` | Fix with an agent pressed on the Autopilot page's Trouble section | `ok` | Do people hand a goal's trouble to an agent, and does it start? | live |
+| `settings_opened` | the Settings window opens | — | How often are settings changed? | live |
+| `permission_answer_pressed` | Allow or Deny pressed on a panel prompt | `allow` | How many prompts are answered at the desk? | live |
+| `panel_screen_viewed` | a panel view or rail pair leaves the front (moved off, or the window went away); dwells under 1 s are not sent | `screen`, `previous`, `rail`, `via`, `ended`, `duration_seconds`, `arrow_moves` | Which views and rail tabs are used, reached how, and for how long? | live |
+| `panel_window_shown` | the panel window comes on screen from away | `how`, `cold` | How is the panel opened: strip, banner, Dock or the board? | live |
+| `panel_window_hidden` | the panel window is put away | `how`, `duration_seconds` | How long is the panel kept open, and how is it closed? | live |
+| `card_window_closed` | a card's window closes or swaps to another card | `column`, `duration_seconds`, `verbs` | How long are cards read, and are verbs pressed from the window? | live |
+| `card_verb_pressed` | a card verb is sent (never an arm) | `verb`, `via`, `column`, `card_source` | Which card verbs are used, and from the tile, the card window, a menu, a drag or a row? | live |
+| `session_verb_pressed` | an agent verb is sent | `verb`, `via` | Which agent verbs are used, by key, button or palette? | live |
+| `panel_shortcut_used` | a keyboard shortcut is pressed (arrows ride `arrow_moves`) | `shortcut` | How much of the panel is driven from the keyboard? | live |
+| `panel_composer_closed` | the new-card composer ends | `outcome`, `prepared`, `resumed`, `failed_saves`, `duration_seconds` | Are new cards saved, kept as drafts or abandoned? | live |
+| `settings_section_viewed` | a Settings section is left or the window closes | `section`, `via`, `duration_seconds` | Which Settings sections are opened, and how long are they read? | live |
+| `setting_changed` | a Settings control is used | `setting`, `control`, `on` | Which switches and choices are changed? | live |
+| `panel_request_failed` | a write is turned down or a named read fails (once per kind and reason per 10 min) | `kind`, `write`, `reason` | Where does the panel fail? | live |
+| `panel_connection_restored` | the daemon answers again after a gap while the panel was on screen | `duration_seconds`, `failed` | How long is the daemon out of reach of the panel? | live |
+| `comm_message_sent` | a message goes out from a Mission Control or agent chat (the phone's is counted at the sealed door) | `surface`, `target`, `chars_bucket` | How are chats used, where and how long are messages? | live |
+| `comm_stop_pressed` | the chat's Stop (composer square, Esc) sends the Escape key | `surface` | How often are running turns stopped from the chat? | live |
+| `comm_completion_used` | a `/` or `@` completion is inserted into the chat composer | `kind` | Are skills, commands and files reached from the chat's completion? | live |
+| `comm_copy_pressed` | a reply, its markdown or a code block is copied from the chat (the Mac; the phone is not counted) | `surface`, `what` | Is the chat read to be copied from, and what is taken: prose, source or code? | live |
+| `comm_link_lost_shown` | a chat's connection strip appears after two failed reads of the conversation | `surface` | How often does the chat lose the Mac? | live |
+| `board_filter_changed` | a facet value is toggled in the board's Filter beside the search, or the filters are cleared | `facet`, `value`, `on`, `active` | Is the board filter used, and on which facet: who added a card, its kind, area, assistant or needs-you? | live |
+
+### Phone
+
+| Event | When it fires | Properties | Question it answers | Status |
+|---|---|---|---|---|
+| `phone_action_sent` | any press from the paired phone reaches the Mac | `action`, `ok`, `status` | Which phone verbs are used, at home or away, and do they work? | mapped |
+| `phone_app_opened` | the phone app comes forward and unlocks | `entry`, `cold` | How is the app opened: icon, widget, Lock Screen card, Control Centre, notification or link? | live |
+| `phone_screen_viewed` | a phone screen leaves the front | `screen`, `previous`, `via`, `duration_seconds` | Which tabs, menu pages and sheets are used, in what order and for how long? | live |
+| `phone_card_opened` | a card sheet opens on the phone | `column`, `via` | From which column are cards opened, and how? | live |
+| `phone_sheet_closed` | the phone's sheet stack empties | `kind`, `acted`, `duration_seconds` | Are sheets opened and closed without doing anything? | live |
+| `phone_composer_closed` | the new-card composer closes | `outcome`, `prepared`, `duration_seconds` | Are new cards saved, kept as drafts or abandoned? | live |
+| `phone_refreshed` | a pull to refresh on the phone | `screen` | Which screens need a manual refresh? | live |
+| `phone_retry_pressed` | Retry or Retry now on the phone | `screen` | Where do people hit a failure and retry? | live |
+| `phone_connection_lost` | the Mac stops answering the phone | `door` | How often is the Mac out of reach, at home or away? | live |
+| `phone_connection_restored` | the Mac answers the phone again | `door`, `duration_seconds`, `attempts` | How long is the Mac out of reach? | live |
+| `phone_request_failed` | the Mac turned a phone request down or it came back empty (throttled) | `kind`, `door`, `reason` | Which phone requests fail, and why? | live |
+| `phone_board_filter_changed` | a facet value is toggled in the Board tab's Filter beside its search, or the filters are cleared | `facet`, `value`, `on`, `active` | Is the phone's board filter used, and on which facet? | live |
+
+### Review (mapped from the diary)
+
+| Event | When it fires | Properties | Question it answers | Status |
+|---|---|---|---|---|
+| `analytics_review_ran` | the daily analytics review is sent to Mission Control, closes or is missed | `status`, `count`, `projects`, `reason` | Does the daily review run, and why does it not? | mapped |
+| `analytics_card_proposed` | Mission Control calls `dark_army_propose_card` during the review | `status`, `kind` | Are the suggested cards filed or turned down, and of which kind? Do they get taken forward? | mapped |
+
+### Agents (mapped from the diary)
+
+| Event | When it fires | Properties | Question it answers | Status |
+|---|---|---|---|---|
+| `papercut_reported` | an agent calls `dark_army_report_papercut` and the daemon answers (filed, folded into an open card, over a limit or turned down) | `status`, `kind` | Do agents report papercuts unprompted, about which kind of thing, and how often does a report fold or hit a limit? | mapped |
+
+### Failures
+
+The failures above are `card_start_failed`, `card_merge_blocked`,
+`session_errored` and `autopilot_merge_refused`. New failures follow the
+`<object>_failed` rule with an enum `reason`.
+
+### Repo economy (learned command facts, stuck turns, tool suggestions)
+
+Sent by the daemon (`daemon_repo_economy.py`). Never a command, a server
+name, a path, a title or a session id.
+
+| Event | When it fires | Properties | Question it answers | Status |
+|---|---|---|---|---|
+| `repo_fact_confirmed` | a command-spelling fact reaches three separate sessions | `kind`, `count` | Do agents keep making the same command mistakes, and how many facts does a project hold? | live |
+| `repo_fact_dropped` | a confirmed fact is removed | `reason` | Do facts stay true (`ran_ok` is the failing form working after all)? | live |
+| `repo_facts_offered` | a session starts in a project with confirmed facts while the switch is on | `count` | How often are learned facts put in front of a new session? | live |
+| `stuck_turn_detected` | a turn's repeat count of one failing call first reaches three | `repeats`, `tool` | How often, and in which tool, do agents get stuck? | live |
+| `stuck_turn_ended` | a stuck turn ends (a Stop or the next prompt) | `recovered`, `nudged` | Do stuck turns recover, and does a nudge help? | live |
+| `tool_suggestion_filed` | a Prep card suggesting a tool server be turned off is filed | `sessions` | How long do servers sit unused before the suggestion? | live |
+| `tool_suggestion_skipped` | a due suggestion is not filed | `reason` | Why are suggestions held back (cap, already made, board closed, refused)? | live |
+| `stuck_nudge_judged` | the cheap model answers whether a stuck agent is looping | `verdict`, `confidence_pct`, `cost_microusd`, `duration_ms` | What does the judge cost, and how often does it say stuck? | live |
+| `stuck_nudge_sent` | a nudge is attempted | `outcome` | Does the nudge reach the agent (delivered, no channel, refused, lane full, turn moved)? | live |
+
+### Skills
+
+Sent by the daemon from the transcript scan (`transcript_scan.scan`, then
+`BobDaemon._transcript_scanner`). `skill` is an enum of the skills Dark Army
+ships (`skill_costs.SHIPPED_SKILLS`) or `other`; never a cost, a token count,
+an argument or a skill's text.
+
+| Event | When it fires | Properties | Question it answers | Status |
+|---|---|---|---|---|
+| `skill_invoked` | a skill run first seen by the transcript scan within a day of happening | `skill` (a shipped slug or `other`), `origin` (`typed` / `agent`), `new_version` (bool) | Which shipped skills run, typed or chosen, and how often does a skill's text change? | live |
+
+### Planned (from backlog plans)
+
+| Event | When it fires | Properties | Question it answers | Status |
+|---|---|---|---|---|
+| `merge_check_ran` | a project's merge check finishes before Review & merge lands (diary `card_merge_check`) | `status`, `mode`, `duration_seconds` | Does a merge run a check, and how long and how often does it fail? | planned |
+| `merge_text_scrubbed` | a merge body had an email, address or issue reference replaced (diary `merge_body_scrubbed`) | `count`, `kind` | How often does a merge body need cleaning? | planned |
+| `card_pr_flagged` | a card's pull request first goes failing or gains comments (diary `card_pr_flagged`) | `state`, `count` | How often do card pull requests fail or draw comments? | planned |
+| `pr_feedback_sent` | Send to agent hands a PR's failures and comments to the card (diary `card_pr_feedback`) | `status`, `count`, `comments` | Do people send PR feedback to the agent? | planned |
+| `jump_palette_opened` | ⌘J opens the jump palette | — | Do people jump between sessions with ⌘J? | planned |
+| `jump_palette_chosen` | a session is chosen from the jump palette | `rank`, `filtered`, `via` | Which slot do people pick, and is the order right? | planned |
+| `plan_stamp_checked` | Start on a stamped plan counts the commits since (diary `card_plan_stamp`) | `count`, `files` | How stale are plans when Start is pressed? | planned |
+| `card_decisions_recorded` | a plan's decision records are copied onto its card (diary `card_decisions`) | `count`, `assumed` | How many plan decisions are assumed rather than picked? | planned |
+| `card_decision_reopened` | Reopen is pressed on a card's decision (diary `card_decision_reopened`) | — | Are recorded decisions ever revisited? | planned |
+| `merge_batch_finished` | a batch Review & merge lands or stops (diary `merge_batch_done`) | `verdict`, `count`, `set_aside`, `ejected` | Do batches land on their first review? | planned |
+| `diff_notes_sent` | notes on changed lines are sent to a card (diary `card_diff_notes`) | `count`, `files`, `status` | Do people send line notes to the agent? | mapped |
+| `session_unread_cleared` | an unread session is seen (diary `session_seen`) | `via`, `duration_seconds` | How long does a finished turn sit unread? | planned |
+| `session_unread_toggled` | Mark as unread / read from a session's right-click menu | `unread` | Do people mark sessions unread by hand? | planned |
+| `ui_check_attached` | a UI check folder is attached to a card (diary `card_ui_check`) | `platform`, `status`, `count` | Do agents check screens themselves instead of leaving manual checks? | planned |
+| `project_selected` | a project tile is chosen on the Mac rail | `waiting`, `working` | Do people go to the projects whose tile shows ! or ▸? | planned |
+| `terminal_tab_selected` | a terminal tab is chosen in the Terminals view | `unread` | Do people switch to the tabs drawn in bold? | planned |
+| `run_polls_flagged` | a card run's poll count crosses the threshold (diary `card_polls_flagged`) | `count` | How many card runs poll wastefully? | planned |
+| `agent_pack_synced` | the agent pack installs or re-syncs into a project (diary `agent_pack_synced`) | `provider`, `count`, `full` | How many roles run on the lean brief? | planned |
+| `manual_check_tried` | Review & merge reads its own try of an open check (diary `card_manual_try`) | `status` | How often does the review's try settle an open check? | planned |
+| `run_meter_started` | the first meter line is handed to a card run or pilot (diary `run_meter_started`) | `kind` | How many runs see the meter? | planned |
+| `session_handed_off` | a running session's work moves to a fresh session on another Claude account (diary `session_handed_off`) | `kind`, `mode`, `status`, `duration_seconds` | How often does a hand-off fire, on which limit, and does the old session write its own brief? | mapped |
+| `session_handoff_failed` | an account hand-off gave up (diary `session_handoff_failed`) | `kind`, `mode`, `reason` | Why do hand-offs fail? | mapped |
+| `account_handoff_switched` | Settings' "Hand off running sessions when their account reaches its limit" is flipped | `on` | How many people turn account hand-off on? | live |

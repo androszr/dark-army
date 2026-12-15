@@ -12,7 +12,7 @@ struct PermissionBar: View {
     let agent: Agent
     let prompt: PermissionPrompt
     @ObservedObject var actions: RowActions
-    @ObservedObject var client: DaemonClient
+    let client: DaemonClient
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -83,7 +83,9 @@ struct PermissionBar: View {
 struct ReplyBar: View {
     let agent: Agent
     @ObservedObject var actions: RowActions
-    @ObservedObject var client: DaemonClient
+    let client: DaemonClient
+    /// Dictation, the one client fact this bar draws.
+    @ObservedObject var bar: AnswerBarBox
     var onFocusChange: (Bool) -> Void = { _ in }
 
     @State private var replyText = ""
@@ -103,19 +105,26 @@ struct ReplyBar: View {
             : "Sent through Dark Army's channel"
     }
 
+    #if DEBUG
+    /// How many times a reply bar's `body` ran (`AnswerBarRedrawTests`).
+    @MainActor static var bodyEvaluations = 0
+    #endif
+
     var body: some View {
+        #if DEBUG
+        let _ = Self.bodyEvaluations += 1
+        #endif
         let typed = replyText.trimmingCharacters(in: .whitespacesAndNewlines)
         let sending = actions.isSending(agent)
         return HStack(spacing: 6) {
             TextField(Self.placeholder(replyVia: agent.replyVia),
                       text: $replyText, axis: .vertical)
-                .textFieldStyle(.roundedBorder)
-                .lineLimit(1...4)
+                .wrappingBox(lines: 1...4)
                 .font(.system(size: 11.5))
                 .focused($fieldFocused)
                 .onSubmit(send)
                 .disabled(sending)
-            if DictateButton.available(client.context.settings) {
+            if bar.facts.dictation {
                 DictateButton(focus: { fieldFocused = true })
                     .controlSize(.small)
             }
@@ -183,20 +192,36 @@ struct QuestionOptionRow: View {
     let label: String
     var detail: String = ""
     @ObservedObject var actions: RowActions
-    @ObservedObject var client: DaemonClient
+    let client: DaemonClient
     @Environment(\.answerProse) private var prose
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if agent.canType {
+            // While an answer is in flight every option is disabled and
+            // dimmed, and the pressed one keeps full strength with a spinner
+            // and "Sending…", so a press always shows it landed.
+            let sending = actions.isSending(agent)
+            let chosen = actions.pickedOption(agent) == index
             Button {
                 actions.answerQuestion(agent, index: index, client: client)
             } label: {
-                content(numberStyle: Theme.muted, labelStyle: Theme.text)
+                HStack(alignment: .center, spacing: 8) {
+                    content(numberStyle: Theme.muted, labelStyle: Theme.text)
+                    if sending && chosen {
+                        LoadingLine(text: "Sending…", font: Theme.mono(10),
+                                    color: Theme.muted)
+                    }
+                }
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
-            .clickable()
-            .disabled(actions.isSending(agent))
+            .clickable(!sending)
+            .disabled(sending)
+            .opacity(sending && !chosen ? 0.4 : 1)
+            .accessibilityValue(sending && chosen ? "Sending your answer" : "")
+            .animation(Motion.animation(.easeOut(duration: 0.15), reduced: reduceMotion),
+                       value: sending)
         } else {
             content(numberStyle: Theme.subtle, labelStyle: Theme.muted)
         }
@@ -251,7 +276,7 @@ struct WrapUpBar: View {
 
     let agent: Agent
     @ObservedObject var actions: RowActions
-    @ObservedObject var client: DaemonClient
+    let client: DaemonClient
     /// Horizontal margin. 14 on the old row, matching `ReplyBar`; 0 on the
     /// attention tile, which already carries its own.
     var inset: CGFloat = 14
@@ -346,7 +371,7 @@ struct LowPriorityBar: View {
 
     let agent: Agent
     @ObservedObject var actions: RowActions
-    @ObservedObject var client: DaemonClient
+    let client: DaemonClient
     var inset: CGFloat = 14
 
     var body: some View {
@@ -391,16 +416,32 @@ struct RebuildBar: View {
     static let prompt = "This agent says Dark Army needs rebuilding and restarting to pick up its work."
 
     let agent: Agent
-    @ObservedObject var client: DaemonClient
+    let client: DaemonClient
+    /// Rebuild state and whether this Mac can rebuild at all.
+    @ObservedObject var bar: AnswerBarBox
     var inset: CGFloat = 14
 
     private var title: String {
-        RebuildControl.title(label: client.context.rebuildLabel,
-                             rebuilding: client.context.settings.rebuilding,
-                             outcome: client.context.rebuildOutcome)
+        RebuildControl.title(label: bar.facts.rebuildLabel,
+                             rebuilding: bar.facts.rebuilding,
+                             outcome: bar.facts.rebuildOutcome)
     }
 
+    #if DEBUG
+    /// How many times a rebuild bar's `body` ran (`AnswerBarRedrawTests`).
+    @MainActor static var bodyEvaluations = 0
+    #endif
+
     var body: some View {
+        #if DEBUG
+        let _ = Self.bodyEvaluations += 1
+        #endif
+        if bar.facts.canRebuild { strip }
+    }
+
+    /// The hairline and padding live inside the `if`, so a hidden bar
+    /// leaves no gap.
+    private var strip: some View {
         VStack(spacing: 0) {
             Divider().opacity(0.6)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -415,7 +456,7 @@ struct RebuildBar: View {
                 }
                 .clickable()
                 .controlSize(.small)
-                .disabled(client.context.settings.rebuilding)
+                .disabled(bar.facts.rebuilding)
                 .reportsKeyboardFocus()
                 .accessibilityLabel(title)
                 .accessibilityHint("Rebuilds Dark Army from this checkout and restarts it. Hosted terminals stay open.")
@@ -444,7 +485,7 @@ struct StopBar: View {
 
     let agent: Agent
     @ObservedObject var actions: RowActions
-    @ObservedObject var client: DaemonClient
+    let client: DaemonClient
     var inset: CGFloat = 14
 
     var body: some View {
@@ -476,7 +517,7 @@ struct DeleteBar: View {
 
     let agent: Agent
     @ObservedObject var actions: RowActions
-    @ObservedObject var client: DaemonClient
+    let client: DaemonClient
     var inset: CGFloat = 14
 
     var body: some View {

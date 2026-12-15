@@ -1,15 +1,12 @@
 ---
 name: buildidea
-description: Turn a request for a change in Dark Army (async Python daemon,
-  rumps/PyObjC menu bar, SwiftUI panel, Claude Code hooks) into a written
-  plan on Dark Army's Kanban board, and stop there. Asks a short clarifying
-  interview, spawns bc-planner to write a structured plan with acceptance
-  criteria to plans/, runs a deterministic preflight, files the plan as a
-  Backlog card and closes its own planning tab — it does not wait for approval and
-  it does not implement. Implementation is a separate run, entered as `/buildidea
-  implement <plan path>`, which is what pressing Start on that card
-  dispatches. Use when the user says /buildidea, "build X", "add X to bob-
-  companion", or describes a feature to implement.
+description: >-
+  Turn a request for a change in Dark Army into a written plan on Dark Army's
+  Kanban board, and stop there: a short interview, a bc-planner plan with
+  acceptance criteria under plans/, a deterministic preflight, a Backlog card,
+  then the planning tab closes. It never implements; /buildidea implement <plan
+  path> is the separate run Start dispatches. Use when the user says /buildidea,
+  "build X", "add X to Dark Army", or describes a feature to implement.
 ---
 
 # ship
@@ -24,6 +21,24 @@ close out**. Flow, implement mode: **implement → blind verify → bug scan →
 conditional integration review → conditional security review → handoff**. A brief's model comes from Dark
 Army's **Agent models** setting, written into the brief by the agent pack; a
 brief with no `model:` line inherits the session's default.
+
+## At load
+
+Claude Code fills these in as the skill opens, so Phase 0 steps 1, 3, 4
+and 5 and the opening banner cost no turn:
+
+- Branch: !`git rev-parse --abbrev-ref HEAD 2>/dev/null | head -n 1`
+- Checkout: !`git rev-parse --show-toplevel 2>/dev/null | head -n 1`
+- Present: !`ls -1d CLAUDE.md host/.venv/bin/pytest 2>/dev/null | head -n 2`
+- Swift: !`which swift 2>/dev/null | head -n 1`
+- Opening banner (Phase 0's `intro.txt`), to paste verbatim as a fenced block:
+
+!`cat ${CLAUDE_SKILL_DIR}/banners/intro.txt 2>/dev/null | head -n 30`
+
+A line here that still shows its command, shows a bracketed note instead
+of a value, or is empty was not filled in at load: run that step yourself,
+as written in Phase 0. A file missing from *Present* means it was not found
+from the session's folder. Confirm it before stopping on Phase 0 step 3 or 4.
 
 **This file is the Claude adapter.** The workflow itself is written once, in
 three references beside this file, and this file carries only what differs
@@ -100,7 +115,7 @@ banner at all rather than an invented one.
 
 | Agent | Character | Phase | Banner file |
 |---|---|---|---|
-| — (skill start) | — | 0 | `intro.txt` |
+| — (skill start) | — | 0 | `intro.txt`, as shown under *At load* (the file itself when that was not filled in) |
 | `bc-planner` | Overwatch (Cipher's alter ego — chief of staff) | 3 | `planner.txt` |
 | `bc-implementer` | — | 6 | `implementer.txt` |
 | `bc-verifier` | — | 6f | `verifier.txt` |
@@ -123,9 +138,9 @@ for that agent — the banner marks *a spawn*, not *a phase*.
   `dark_army_next_card` are in every session; only the channel needs
   `server:dark-army`. Born before the
   rename, a session has them as `mcp__bob__bob_*`, and keeps that list.
-  A leftover check is a file, `manual-check/<YYYY-MM-DD>-<slug>/check.md`,
-  checked by `python3 .claude/skills/buildidea/manual_check.py`, flagged with its
-  path and then closed (`references/implement.md`, Phase 7b).
+  What an agent ran is `evidence.md`, a leftover check `check.md`, both under
+  `manual-check/<YYYY-MM-DD>-<slug>/`, checked by `python3
+  .claude/skills/buildidea/manual_check.py` (Phase 7b).
 - **The gates:** `bash .claude/skills/buildidea/gate.sh` — the dispatch row, a
   gate run with its log and its budget, the baseline replay by id, the three
   failure classes (`YOURS`, `PRE-EXISTING`, `IN-FLIGHT`) and the lane, one

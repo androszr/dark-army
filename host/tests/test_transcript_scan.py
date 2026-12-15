@@ -748,3 +748,43 @@ def test_rescanning_the_same_message_fills_the_split_and_keeps_its_cost(store, p
     store.set_scan_position(str(path), 0.0, 0)
     scan(store, projects)
     assert store._scalar("SELECT COUNT(*) FROM turns") == 1
+
+
+# --- skill runs ---------------------------------------------------------------
+
+from pathlib import Path as _Path
+
+_SKILL_FIXTURE = _Path(__file__).parent / "fixtures" / "skill_costs" / "transcript.jsonl"
+
+
+def _write_skill_transcript(projects, day):
+    text = _SKILL_FIXTURE.read_text(encoding="utf-8").replace("@DAY@", day)
+    path = projects / "-Users-x-repo" / "sess-0001.jsonl"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_scan_stores_skill_invocations_and_a_rescan_adds_none(store, projects):
+    _write_skill_transcript(projects, "2026-12-01")
+    first = scan(store, projects)
+    assert first["skill_invocations_added"] == 5
+    assert store._query("SELECT COUNT(*) FROM skill_invocations")[0][0] == 5
+    # Old runs are a backfill: nothing for analytics.
+    assert first["skill_events"] == []
+    rows = [list(r) for r in store._query("SELECT * FROM skill_invocations")]
+    assert rows and "CANARY-ARGS-7731" not in json.dumps(rows)
+    (projects / "-Users-x-repo" / "sess-0001.jsonl").touch()
+    again = scan(store, projects)
+    assert again["skill_invocations_added"] == 0
+
+
+def test_scan_skill_events_hold_only_recent_runs(store, projects):
+    today = time.strftime("%Y-%m-%d", time.gmtime())
+    _write_skill_transcript(projects, today)
+    summary = scan(store, projects)
+    events = summary["skill_events"]
+    assert summary["skill_invocations_added"] == 5
+    # alpha is not shipped: it is counted as "other"; nothing else leaks.
+    assert {e["skill"] for e in events} == {"other"}
+    assert {e["origin"] for e in events} == {"typed", "agent"}
+    assert all(set(e) == {"skill", "origin", "new_version"} for e in events)

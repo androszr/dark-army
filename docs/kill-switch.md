@@ -57,6 +57,10 @@ ordered **children before parents**, by depth computed from the ppid chain
 (a target may itself be another target's child — the broker under the app —
 and would otherwise sort as a root).
 
+A maintenance run (`docs/maintenance-runs.md`) is a hosted terminal like any
+other and goes with the rest; the daemon's day ledger keeps it from re-firing
+that day.
+
 Above `MAX_VICTIMS` (200) the plan **signals nothing at all** and says so. An
 over-wide sweep is the one failure this button must never have.
 

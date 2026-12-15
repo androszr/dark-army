@@ -132,16 +132,23 @@ final class SettingsSectionsTests: XCTestCase {
         let (pages, _) = layout(rows())
         let board = pages.first { $0.id == .board }!
         XCTAssertEqual(board.groups.map(\.id),
-                       ["loose:Board", "submenu:pipeline", "submenu:accounts"])
+                       ["loose:Board", "submenu:pipeline", "submenu:accounts",
+                        "submenu:maintenance"])
         let advanced = pages.first { $0.id == .advanced }!
-        XCTAssertEqual(advanced.groups.map(\.id), ["submenu:advanced", "submenu:design-system"])
+        XCTAssertEqual(advanced.groups.map(\.id),
+                       ["submenu:advanced", "submenu:temporary-folders", "submenu:design-system"])
         let general = pages.first { $0.id == .general }!
         XCTAssertEqual(general.groups.map(\.id),
-                       ["submenu:notifications", "submenu:panel-size", "submenu:terminal", "submenu:dictation"])
+                       ["submenu:notifications", "submenu:panel-size", "submenu:terminal", "submenu:analytics",
+                        "submenu:dictation"])
         let sessions = pages.first { $0.id == .sessions }!
         XCTAssertEqual(sessions.groups.first?.entries.map(\.id),
                        ["toggle:set_channel", "toggle:set_auto_compact",
-                        "toggle:set_limit_resume"])
+                        "toggle:set_limit_resume",
+                        "toggle:set_repo_facts_enabled",
+                        "toggle:set_stuck_turn_enabled",
+                        "toggle:set_tool_suggestions_enabled",
+                        "toggle:set_stuck_nudge_enabled"])
     }
 
     func testTheFootIsTheKillSwitchRestartAndQuit() {
@@ -296,7 +303,9 @@ final class SettingsSectionsTests: XCTestCase {
         XCTAssertEqual(run.count, SettingsMenuModel.parallelOptions.count)
         XCTAssertLessThanOrEqual(run.count, SettingsControls.segmentedLimit)
         XCTAssertEqual(lines.dropFirst().map(\.id),
-                       ["toggle:set_board_autostart", "submenu:board-launcher"])
+                       ["toggle:set_board_autostart", "submenu:board-launcher",
+                        "submenu:load-ceiling", "submenu:deploy-ci-reruns",
+                        "submenu:default-assistant"])
     }
 
     func testAPhonesAwayLengthsAreOneSegmentedLineTickedFromTheGrant() throws {

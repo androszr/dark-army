@@ -88,6 +88,10 @@ struct SettingsRow: Equatable, Identifiable {
         /// Copy the loopback door's desk token to the clipboard, armed then
         /// confirmed — for the person's own command-line tools.
         case copyDeskToken
+        /// Settings ▸ Advanced ▸ Temporary folders: measure again.
+        case measureScratch
+        /// … and Free: armed, then confirmed (`ScratchSpaceRules`).
+        case freeScratch
         /// Settings ▸ Board ▸ Accounts: the add dialog, then
         /// `add_launch_account` (`docs/launch-accounts.md`).
         case addAccount
@@ -97,6 +101,9 @@ struct SettingsRow: Equatable, Identifiable {
         case repairAccount(id: String)
         /// Open a Terminal window on the account for the person to sign in.
         case accountLogin(id: String)
+        /// Hand every running session that has an account with room over
+        /// now, armed then confirmed (`account_handoff_now`).
+        case accountHandoffNow
     }
 
     enum Kind: Equatable {
@@ -121,6 +128,33 @@ enum SettingsMenuModel {
         ("2", 2),
         ("3", 3),
         ("4", 4),
+    ]
+
+    /// The load ceiling's rungs (`set_board_load_ceiling`), percent of
+    /// this Mac; 0 is off.
+    static let loadCeilingOptions: [(label: String, value: Int)] = [
+        ("30%", 30),
+        ("50%", 50),
+        ("70%", 70),
+        ("90%", 90),
+        ("Off", 0),
+    ]
+
+    /// Default assistant's picks (`set_default_tool`): the assistant a card
+    /// naming none is given, and the one the new-card composer opens on.
+    static let defaultToolOptions: [(label: String, value: String)] = [
+        ("Claude", "claude"),
+        ("Codex", "codex"),
+        ("Grok", "grok"),
+    ]
+
+    /// The deploy watch's re-run rungs (`set_deploy_ci_reruns`): how many
+    /// times a GitHub run no runner picked up is run again; 0 is off.
+    static let ciRerunOptions: [(label: String, value: Int)] = [
+        ("Off", 0),
+        ("Once", 1),
+        ("Twice", 2),
+        ("Three times", 3),
     ]
 
     /// The action the two launcher picks send; its value is one of
@@ -149,14 +183,24 @@ enum SettingsMenuModel {
         "set_channel",
         "set_auto_compact",
         "set_limit_resume",
+        "set_repo_facts_enabled",
+        "set_stuck_turn_enabled",
+        "set_tool_suggestions_enabled",
+        "set_stuck_nudge_enabled",
         "set_board_dispatch",
         "set_board_autostart",
         "set_launch_accounts_enabled",
+        "set_account_handoff_enabled",
+        "set_maintenance",
+        "set_maintenance_docs",
+        "set_maintenance_sweep",
         "set_board_close_terminal",
         "set_board_compact",
         "set_board_epics",
         "set_cyber_cursor",
         "set_comm_chat",
+        "set_analytics_enabled",
+        "set_analytics_review_enabled",
         "set_lan_access",
         "set_remote_access",
         "set_relay_ws",
@@ -185,9 +229,16 @@ enum SettingsMenuModel {
         killArmed: Bool = false,
         deskTokenArmed: Bool = false,
         removeAccountArmed: String? = nil,
+        handoffNowArmed: Bool = false,
         agentModels: DaemonClient.AgentModels? = nil,
         security: SecuritySection = SecuritySection(),
-        epicRegroup: EpicRegroupStatus = .none
+        maintenance: MaintenanceSection = MaintenanceSection(),
+        epicRegroup: EpicRegroupStatus = .none,
+        scratchSpace: ScratchSpaceReport? = nil,
+        scratchMeasuring: Bool = false,
+        scratchFreeing: Bool = false,
+        scratchFreeArmed: Bool = false,
+        scratchFreeNote: String = ""
     ) -> [SettingsRow] {
         let s = settings
         // The table rides the settings push; a caller may hand a different
@@ -234,6 +285,38 @@ enum SettingsMenuModel {
                 + "continue into its terminal once the limit resets. Needs "
                 + "the session to be in a terminal Dark Army can type into; "
                 + "it gives up after three tries."))
+        out.append(toggle(
+            "Learn working commands per project",
+            action: "set_repo_facts_enabled", isOn: s.repoFactsEnabled,
+            tooltip: "When an agent runs a command that is not found and a "
+                + "slightly different one works straight after, in three "
+                + "separate sessions, Dark Army remembers the pair and tells "
+                + "new sessions in that project at their start. Only the "
+                + "commands agents typed are kept, never what they printed."))
+        out.append(toggle(
+            "Mark sessions stuck on the same failure",
+            action: "set_stuck_turn_enabled", isOn: s.stuckTurnEnabled,
+            tooltip: "When one turn runs the same failing step three times, the "
+                + "session's row shows a stuck warning and its run-health line "
+                + "turns amber. It clears when you type the next message. "
+                + "Nothing is sent to the session."))
+        out.append(toggle(
+            "Suggest turning off unused tool servers",
+            action: "set_tool_suggestions_enabled", isOn: s.toolSuggestionsEnabled,
+            tooltip: "When a project's sessions stop using a tool server they "
+                + "used before, for five sessions in a row, Dark Army files one "
+                + "suggestion card in Prep with the reasons: at most one a day "
+                + "per project, and never the same server twice. Dark Army "
+                + "never changes any settings itself."))
+        out.append(toggle(
+            "Nudge a stuck session (needs the session channel)",
+            action: "set_stuck_nudge_enabled", isOn: s.stuckNudgeEnabled,
+            tooltip: "When a session is stuck on the same failure, a small, cheap "
+                + "model checks it, and if it is fairly sure, Dark Army sends the "
+                + "agent one short message to step back and try a different "
+                + "approach, at most once per turn. It only reaches sessions "
+                + "started with the session channel, and it never stops an agent "
+                + "or answers a question for it."))
 
         out.append(divider("after-session"))
 
@@ -286,6 +369,49 @@ enum SettingsMenuModel {
                              selected: s.effectiveBoardLauncher == option.value,
                              tooltip: option.tooltip)
                     }),
+                submenu(
+                    "Load ceiling",
+                    id: "submenu:load-ceiling",
+                    tooltip: "How much of this Mac Dark Army's agents may use "
+                        + "before it stops starting more. While the assistants "
+                        + "it watches, everything they run and Dark Army itself "
+                        + "use at least this share of the processor or the "
+                        + "memory, a new card waits in the queue and says why; "
+                        + "it starts once the load falls. The first card always "
+                        + "starts, and nothing already running is stopped.",
+                    rows: loadCeilingOptions.map { option in
+                        pick(option.label, action: "set_board_load_ceiling",
+                             value: .int(option.value),
+                             selected: s.boardLoadCeiling == option.value)
+                    }),
+                submenu(
+                    "Re-run checks GitHub never started",
+                    id: "submenu:deploy-ci-reruns",
+                    tooltip: "After DEPLOY pushes, it waits for the project's "
+                        + "GitHub checks (a TestFlight build among them). A "
+                        + "check GitHub gave no machine to — it fails after "
+                        + "about 15 minutes without running a step — is run "
+                        + "again this many times. A check that failed in its "
+                        + "own build or tests is reported, never re-run. "
+                        + "Dark Army's own TestFlight step follows the same "
+                        + "rule.",
+                    rows: ciRerunOptions.map { option in
+                        pick(option.label, action: "set_deploy_ci_reruns",
+                             value: .int(option.value),
+                             selected: s.deployCiReruns == option.value)
+                    }),
+                submenu(
+                    "Default assistant",
+                    id: "submenu:default-assistant",
+                    tooltip: "The assistant a new card is given when nobody "
+                        + "names one — the card you add here starts on it, and "
+                        + "so does a card an agent or a goal's autopilot files. "
+                        + "A card that already names an assistant keeps it.",
+                    rows: defaultToolOptions.map { option in
+                        pick(option.label, action: "set_default_tool",
+                             value: .string(option.value),
+                             selected: s.defaultTool == option.value)
+                    }),
             ]))
 
         // Which Claude account the sessions Dark Army opens use
@@ -294,7 +420,17 @@ enum SettingsMenuModel {
             "Accounts", id: accountsGroupId,
             tooltip: "Which Claude subscription the sessions Dark Army opens "
                 + "sign in as.",
-            rows: accountRows(s, removeArmed: removeAccountArmed)))
+            rows: accountRows(s, removeArmed: removeAccountArmed,
+                             handoffNowArmed: handoffNowArmed)))
+
+        // Scheduled maintenance (`docs/maintenance-runs.md`); drawn on Board
+        // after Accounts. The switches come from the settings push (the
+        // menu-bar app owns `preferences.json`), the lines from the daemon's
+        // `maintenance` section, drawn verbatim.
+        out.append(submenu(
+            "Maintenance", id: "submenu:maintenance",
+            tooltip: maintenanceTooltip,
+            rows: maintenanceRows(s, maintenance)))
 
         // Absent, not empty, against a menu bar that sends no table.
         if models.available {
@@ -358,6 +494,27 @@ enum SettingsMenuModel {
                        isOn: s.commChat, tooltip: CommChat.preferenceTooltip),
             ]))
 
+        // Product analytics (`docs/analytics.md`). Sends nothing until a key
+        // is written into ~/.dark-army/analytics.json; off drops the queue.
+        out.append(submenu(
+            "Analytics", id: "submenu:analytics",
+            rows: [
+                toggle("Share anonymous usage analytics", action: "set_analytics_enabled",
+                       isOn: s.analyticsEnabled,
+                       tooltip: "Counts which features are used and what fails, sent to "
+                           + "your own PostHog project once you add its key. Never a "
+                           + "title, a path, a prompt or anything you typed."),
+                toggle("Review the numbers daily and suggest cards",
+                       action: "set_analytics_review_enabled",
+                       isOn: s.analyticsReviewEnabled,
+                       tooltip: "Once a day, when Mission Control is open and quiet, it "
+                           + "reads your usage numbers and files up to three suggestion "
+                           + "cards per project in Prep. Nothing is started, moved, "
+                           + "merged or pushed. Needs read access to your PostHog "
+                           + "project, and never runs while sharing usage analytics "
+                           + "is off."),
+            ]))
+
         out.append(submenu("Dictation", id: "submenu:dictation",
                            rows: dictationRows(s, recordingShortcut: recordingShortcut)))
 
@@ -370,7 +527,8 @@ enum SettingsMenuModel {
                                              stopSyncArmed: stopSyncArmed,
                                              agentModels: models,
                                              deployRemotes: s.deployRemotes,
-                                             quietRoots: s.quietRoots)))
+                                             quietRoots: s.quietRoots,
+                                             agentIssueRoots: s.agentIssueRoots)))
 
         out.append(submenu("Devices", id: "submenu:devices",
                            rows: deviceRows(devices, lanAccess: s.lanAccess,
@@ -432,6 +590,11 @@ enum SettingsMenuModel {
                 disabled: s.rebuilding))
         }
         out.append(submenu("Advanced", id: "submenu:advanced", rows: advanced))
+        out.append(submenu(
+            "Temporary folders", id: "submenu:temporary-folders",
+            rows: scratchRows(report: scratchSpace, measuring: scratchMeasuring,
+                              freeing: scratchFreeing, armed: scratchFreeArmed,
+                              note: scratchFreeNote)))
 
         out.append(divider("after-advanced"))
 
@@ -439,6 +602,38 @@ enum SettingsMenuModel {
         out.append(divider("before-quit"))
         out.append(send("Quit", action: "quit_app"))
         return out
+    }
+
+    /// Temporary folders' rows, in order: the total, what running agents
+    /// use, what can be freed now, when it was measured, Measure again, Free
+    /// and — once a press has answered — what it did. Drawn from the daemon's
+    /// figures verbatim (`ScratchSpaceRules`); nothing here derives a number.
+    static func scratchRows(report: ScratchSpaceReport?, measuring: Bool,
+                            freeing: Bool, armed: Bool, note: String) -> [SettingsRow] {
+        var rows: [SettingsRow] = [
+            info(ScratchSpaceRules.totalTitle(report, measuring: measuring),
+                 id: "info:scratch-total"),
+        ]
+        if let r = report, r.available {
+            rows.append(info(ScratchSpaceRules.keptTitle(r), id: "info:scratch-kept"))
+            rows.append(info(ScratchSpaceRules.freeableTitle(r), id: "info:scratch-freeable"))
+            rows.append(info(ScratchSpaceRules.measuredTitle(r), id: "info:scratch-measured"))
+        }
+        rows.append(SettingsRow(
+            id: "custom:measureScratch", title: ScratchSpaceRules.measureTitle,
+            kind: .custom(.measureScratch),
+            disabled: measuring || freeing))
+        rows.append(SettingsRow(
+            id: "custom:freeScratch",
+            title: ScratchSpaceRules.freeTitle(report, armed: armed, freeing: freeing),
+            kind: .custom(.freeScratch),
+            tooltip: ScratchSpaceRules.freeTooltip,
+            disabled: !ScratchSpaceRules.canFree(report, measuring: measuring,
+                                                 freeing: freeing)))
+        if !note.isEmpty {
+            rows.append(info(note, id: "info:scratch-freed"))
+        }
+        return rows
     }
 
     /// The Agent models page's row id, spelled once for the tests.
@@ -703,6 +898,52 @@ enum SettingsMenuModel {
                         tooltip: "Every refused attempt to reach Dark Army over "
                             + "the phone doors, with when, where from and why."),
         ]
+    }
+
+    static let maintenanceTooltip =
+        "Small chores Dark Army runs by itself at night: a docs check and a "
+        + "survey of leftover work folders. Each opens a read-only session, "
+        + "writes a report you can read in Reports, and may suggest one card "
+        + "in Prep. It never starts work, merges or pushes. Nothing runs "
+        + "while \"Dark Army may start sessions\" is off or the five-hour "
+        + "window is busier than a light share."
+
+    /// The start hours the night window offers (00 to 06).
+    static let maintenanceHours: [Int] = Array(0...6)
+
+    /// The Maintenance group: the master switch (off until you turn it on),
+    /// one switch per chore with the daemon's one line under it, and the
+    /// start hour. A chore the daemon does not list (an older Mac) still
+    /// gets its switch; its line says so.
+    static func maintenanceRows(_ s: DaemonClient.Settings,
+                                _ section: MaintenanceSection) -> [SettingsRow] {
+        var rows: [SettingsRow] = [
+            toggle("Run maintenance at night",
+                   action: "set_maintenance", isOn: s.maintenanceEnabled,
+                   tooltip: "Off until you turn it on. On, each switched-on "
+                       + "chore below opens one session inside the night "
+                       + "window, at most once a day."),
+        ]
+        let chores: [(id: String, title: String, action: String, isOn: Bool)] = [
+            ("docs", "Docs check", "set_maintenance_docs", s.maintenanceDocs),
+            ("sweep", "Leftover folders", "set_maintenance_sweep", s.maintenanceSweep),
+        ]
+        for chore in chores {
+            rows.append(toggle(chore.title, action: chore.action, isOn: chore.isOn))
+            let line = section.chore(id: chore.id)?.line ?? ""
+            rows.append(info(line.isEmpty ? "No report from this Mac yet" : line,
+                             id: "info:maintenance-\(chore.id)"))
+        }
+        rows.append(submenu(
+            "Start hour", id: "submenu:maintenance-hour",
+            tooltip: "The night window opens at this hour, local time, and "
+                + "stays open for four hours. There is no catch-up later in "
+                + "the day. Set at the desk; the phone cannot change it.",
+            rows: maintenanceHours.map { hour in
+                pick(String(format: "%02d:00", hour), action: "set_maintenance_hour",
+                     value: .int(hour), selected: s.maintenanceHour == hour)
+            }))
+        return rows
     }
 
     static func info(_ title: String, id: String,

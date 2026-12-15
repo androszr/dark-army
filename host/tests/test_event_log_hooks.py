@@ -481,6 +481,8 @@ def test_the_diarys_kind_tuple_is_unchanged_by_the_auto_start():
         "card_dispatched", "card_done", "card_manual",
         # A person's Passed / Failed on a manual check file.
         "card_manual_outcome",
+        # A one-way question parked on a card and its answer.
+        "card_decision", "card_decision_answered",
         "card_dispatch_failed", "card_plan_attached",
         "card_plan_approved", "card_work_recorded",
         # The phone doors' burst alert (access_log.py) — its own event, not
@@ -494,6 +496,20 @@ def test_the_diarys_kind_tuple_is_unchanged_by_the_auto_start():
         "action_interrupted",
         # The steering queue (`docs/steering-queue.md`).
         "steer_not_delivered", "steer_replayed",
+        # Autopilot's own trouble and acts (`autopilot_view.py`).
+        "autopilot_pilot_swapped", "autopilot_merge_refused",
+        "autopilot_merge_started", "autopilot_card_superseded",
+        # An account hand-off (`account_handoff.py`): words only.
+        "session_handed_off", "session_handoff_failed",
+        # The daily analytics review (`analytics_review.py`): counts only.
+        "analytics_review", "analytics_proposal",
+        # An agent's papercut: a status and subject kind only.
+        "papercut_report",
+        # Review notes from a card's changes: counts only.
+        "card_diff_notes",
+        "card_seeded",
+        # A taste canvas in a work record: a count and a fixed word.
+        "card_taste_canvas",
     )
 
 

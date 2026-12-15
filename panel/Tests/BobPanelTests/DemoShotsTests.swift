@@ -123,6 +123,11 @@ final class DemoShotsTests: XCTestCase {
         let widget = try XCTUnwrap(cards.first { $0.title == "Widget for tomorrow's forecast" })
         XCTAssertFalse(widget.planPath.isEmpty)
         XCTAssertNotNil(cards.first { $0.column == "in_progress" && $0.runFigures != nil })
+        // Forge parked a one-way decision on his card, and one Prep card
+        // came from a Dark Army workflow (its FOLLOW-UP badge).
+        XCTAssertEqual(cards.filter(\.decisionDue).map(\.title), ["Paginate the trails list"])
+        XCTAssertEqual(cards.filter { $0.source == "workflow" }.map(\.title),
+                       ["Rate-limit headers on public endpoints"])
 
         // Nothing on any row could open a terminal socket or name a process.
         let rows = main.agents.running + main.agents.waiting + main.agents.sleeping
@@ -132,6 +137,7 @@ final class DemoShotsTests: XCTestCase {
         XCTAssertEqual(rows.filter(\.canType).map(\.nickname), ["Cipher"])
 
         // The inbox: Cipher's answer and the Done card's look — two things.
+        // Forge's card decision is the board's DECISION mark, not an entry.
         let waitingRows = main.agents.waiting.map { SectionRow(agent: $0, category: .waiting) }
         let inbox = Inbox.items(rows: waitingRows, prompts: main.permissions,
                                 cards: cards, now: day.now)
@@ -160,6 +166,76 @@ final class DemoShotsTests: XCTestCase {
         XCTAssertTrue(state.editor.draft.expanded)
         XCTAssertNil(state.saveHoldReason(preparing: false),
                      "a saved, titled card holds nothing back from Save")
+    }
+
+    // MARK: - On request: the agent's evidence on a finished card
+
+    /// The seam this card's own `evidence.md` was made through
+    /// (`docs/agent-checks.md`): the "Checked by the assistant" block under a
+    /// close note, drawn by the panel's own `CardEvidenceView` with a fixture
+    /// `CardEvidence` holding one picture, into `BOB_DEMO_SHOTS_OUT`.
+    @MainActor
+    func testRenderEvidenceBlock() throws {
+        guard let outPath = ProcessInfo.processInfo.environment["BOB_DEMO_SHOTS_OUT"],
+              !outPath.isEmpty else {
+            throw XCTSkip("Set BOB_DEMO_SHOTS_OUT (tools/demo_shots.py panel) to render.")
+        }
+        let out = URL(fileURLWithPath: outPath, isDirectory: true)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.prohibited)
+        NSApp.appearance = NSAppearance(named: .darkAqua)
+
+        // The attached picture: a small made-up screenshot, written beside.
+        let picture = out.appendingPathComponent("fixture-sheet.png")
+        let rep = try XCTUnwrap(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 360, pixelsHigh: 140, bitsPerSample: 8,
+            samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSColor(calibratedRed: 0.08, green: 0.12, blue: 0.1, alpha: 1).setFill()
+        NSRect(x: 0, y: 0, width: 360, height: 140).fill()
+        NSColor(calibratedRed: 0.3, green: 0.9, blue: 0.5, alpha: 1).setFill()
+        NSRect(x: 16, y: 96, width: 200, height: 22).fill()
+        NSRect(x: 16, y: 60, width: 288, height: 14).fill()
+        NSRect(x: 16, y: 32, width: 150, height: 14).fill()
+        NSGraphicsContext.restoreGraphicsState()
+        try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: picture)
+
+        let text = """
+        # The strip fits
+
+        - **Card:** Fit the strip
+        - **Driver:** test-harness render
+        - **Result:** passed
+
+        ## Checks
+
+        1. `swift test --filter DemoShotsTests` - passed - the sheet drew
+
+        ## Files
+
+        - fixture-sheet.png
+        """
+        let evidence = CardEvidence(
+            available: true, path: out.appendingPathComponent("evidence.md").path,
+            text: text,
+            files: [CardEvidenceFile(name: "fixture-sheet.png", path: picture.path),
+                    CardEvidenceFile(name: "missing.png", path: out.appendingPathComponent("missing.png").path)])
+        let window = DemoWindow(size: NSSize(width: 520, height: 420)) {
+            CardEvidenceView(evidence: evidence)
+                .padding(14)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .background(Color(nsColor: Theme.nsBg))
+        }
+        defer { window.close() }
+        window.settle(1.2)
+        let shot = out.appendingPathComponent("evidence-block.png")
+        try window.write(to: shot)
+        let size = (try FileManager.default.attributesOfItem(atPath: shot.path)[.size]
+            as? NSNumber)?.intValue ?? 0
+        XCTAssertGreaterThan(size, 1000, "the evidence render must be written and non-empty")
     }
 
     // MARK: - On request: the render
@@ -245,10 +321,10 @@ final class DemoShotsTests: XCTestCase {
         panel.settle(0.8)
         try panel.write(to: out.appendingPathComponent("window-inbox.png"))
 
-        // The Agents list, before a row is opened. The tab centres were
-        // measured on this window: Inbox 697, Agents 804, Comm 955,
-        // History 1074, all at y 163.
-        panel.click(atTopLeft: NSPoint(x: 857, y: 216))
+        // The Agents list, before a row is opened. The rail's tab centres
+        // were measured on this window (13 Dec 2026): Inbox 755, Agents 919,
+        // Map 1085, all at y 184 from the window's top.
+        panel.click(atTopLeft: NSPoint(x: 919, y: 184))
         panel.settle(0.5)
         try panel.write(to: out.appendingPathComponent("window-agents.png"))
 
@@ -376,7 +452,10 @@ private final class DemoWindow {
         window.hasShadow = false
         window.appearance = NSAppearance(named: .darkAqua)
         let hosting = NSHostingView(rootView: content()
-            .frame(width: size.width, height: size.height)
+            // Top-aligned: a layout taller than the window loses its foot,
+            // as a real window would, never its title bar and top row.
+            .frame(width: size.width, height: size.height, alignment: .top)
+            .clipped()
             .environment(\.colorScheme, .dark))
         hosting.frame = NSRect(origin: .zero, size: size)
         host = hosting
@@ -453,9 +532,17 @@ private final class DemoWindow {
         NSApp.accessibilitySetValue(false, forAttribute: enhanced)
     }
 
+    /// Some SwiftUI nodes answer `accessibilityLabel` with an attributed
+    /// string; bridging that through the `String?` the dynamic lookup
+    /// promises throws, so the answer is read as a plain object first.
     private static func label(_ element: AnyObject) -> String {
-        [element.accessibilityLabel?() ?? nil, element.accessibilityTitle?() ?? nil]
-            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+        ["accessibilityLabel", "accessibilityTitle"].compactMap { name -> String? in
+            let selector = NSSelectorFromString(name)
+            guard element.responds(to: selector),
+                  let answer = element.perform(selector)?.takeUnretainedValue() else { return nil }
+            if let text = answer as? NSAttributedString { return text.string }
+            return answer as? String
+        }.filter { !$0.isEmpty }.joined(separator: " ")
     }
 
     func labels() -> String {

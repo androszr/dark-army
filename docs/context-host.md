@@ -12,6 +12,7 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
 
 ## Host (`host/`)
 
+- Flags: `docs/feature-flags.md`
 - **Codex observation and control** — `docs/codex-contract.md` is the full
   contract (`codex_rollouts.py`; rollout/spender tests). Async acks preserve
   questions; canonical roles, observed history and retained reports share
@@ -135,18 +136,18 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
   heartbeats (`CHANNEL_CLAIM_SECONDS`, 45s — over the channel's 30s
   heartbeat, under the 95s staleness window).
 
-  **Eleven tools, the only inbound verbs here**, each scoped so that winning
+  **Fifteen tools, the only inbound verbs here**, each scoped so that winning
   the attach race gains an attacker nothing they did not have. In full, and
   the dual-name window, in `docs/channel-tools.md`; what must hold:
   `tools_for_host` is the one capability boundary and `call_tool` re-checks
-  it (Claude eleven, Codex the six board verbs, Grok unregistered
-  and so none; Codex's six all spend `_board_request_session_fresh`;
+  it (Claude all, Codex the board verbs, Grok unregistered
+  and so none; Codex's all spend `_board_request_session_fresh`;
   `dark_army_next_card` moves a batch session to its next card,
   `docs/channel-tools.md`). **No
   verb but Mission Control's `dark_army_request_start` (which starts
   nothing) takes a `card_id`, and none takes a project** — Mission
   Control's `dark_army_create_project` takes a new folder *name*, never a
-  path or an existing project: the seven card verbs
+  path or an existing project: the eight card verbs
   resolve the card from `_channel_session(port)` alone —
   by pid at the moment of use, refusing what they cannot attribute — and an
   agent-written card lands in `prep`, always, whatever the tool's own reply
@@ -294,9 +295,24 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     `docs/sealed-reads-contract.md`'s, *`scout_reports` and `scout_report` are
     sealed reads*.
 
+    **The Autopilot page** (`autopilot_view.py`, pure composition; loopback
+    `GET /api/autopilot[?goal=<id>]`, token-gated; sealed read `autopilot` on
+    both doors) is `docs/sealed-reads-contract.md`'s, *`autopilot` is a sealed
+    read*; its diary kinds are `autopilot_pilot_swapped`,
+    `autopilot_merge_refused` and `autopilot_merge_started`. Its **Fix with an
+    agent** verb `autopilot_fix` (`goal` id only; loopback route
+    `_autopilot_fix_request`, 200 `started` / 409 words / 400 bad id) runs
+    `open_autopilot_fix` (`docs/context-board.md`); on `LAN_ACTIONS`,
+    `REMOTE_ACTIONS` and `BOT_NEVER_ACTIONS`.
+
     **The plan list and body** (`plan_index.py`, pure; loopback
     `GET /api/plans` / `GET /api/plan`; sealed `plans` / `plan`) are
     `docs/sealed-reads-contract.md`'s, *`plans` and `plan` are sealed reads*.
+
+    **The chat composer's completion** (`comm_complete.py`; loopback
+    `GET /api/comm/complete`): desk token, loopback only, on neither
+    `LAN_ACTIONS` nor `REMOTE_ACTIONS`, the folder the daemon's own row's
+    `cwd` and never the request's: `docs/comm-composer.md`.
 
     **The phone's week** (loopback `GET /api/history-week`, token-gated;
     sealed `history_week` on both doors, a closed projection) is
@@ -434,6 +450,9 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
   - **Review runs** (`review_run.py`, `daemon_review.py`) — a card-less
     chore on Dark Army's own pty, the ticked steps the only authorised ones,
     nothing written under a project: `docs/review-runs.md`.
+  - **Maintenance runs** (`maintenance.py`, `daemon_maintenance.py`) — a
+    nightly clock for card-less read-only chores, bounded seven ways, one Prep
+    card a day each: `docs/maintenance-runs.md`.
   - **Deploy** (`deploys.py`, `daemon_deploy.py`): `docs/deploy.md`.
   - **Board backups** (`backups.py`, `_backup_keeper`) — one checked,
     gzipped copy of `board.db` (with `preferences.json`) a local day in
@@ -584,10 +603,10 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
 
   - **`session_title.py`** — the name a row wears when Claude Code writes
     none. `ai_title.py` prefers the transcript's `ai-title`, which the env
-    flag also gates. **One `claude -p` per session**, with four flags that
-    stop the namer becoming a session on somebody's screen:
+    flag also gates. **One `claude -p` per session**, five flags so the namer
+    is no visible session and reads no file (`@` neutralised, empty cwd):
     `--no-session-persistence`, `--setting-sources ""` (**no hooks**),
-    `--strict-mcp-config`, `--model haiku` (CLI 2.1.293+ resolves it to `claude-haiku-5-5`); the instruction rides **in the
+    `--strict-mcp-config`, `--tools ""`, `--model haiku`; the instruction rides **in the
     prompt**, never `--system-prompt`. Decided on the snapshot thread
     (`_consider_title`), spawned on the loop (`_flush_session_titles`), one
     at a time, detached. **One attempt per session, ever** — a miss is
@@ -794,7 +813,7 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   beside `stats`. `sessions.json` carries them with the rest of the state;
   an older build reads past them. Read by `run_health.compose`
   (`docs/context-board.md`).
-- **The daemon acts on a session in exactly three places**, each decided on the
+- **The daemon acts on a session in exactly five places**, each decided on the
   executor and performed on the loop: `autocompact.py` types `/compact` on the input
   line (never the channel, Codex excluded, one attempt per episode),
   `alerts.py` decides a banner `notifier.py` delivers
@@ -805,15 +824,40 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   held, *The phone leg is filtered, gated and held*),
   and `_type_answer_burst` answers an `AskUserQuestion` dialog with a keystroke
   burst that **follows the installed CLI's widgets** — a CLI bump re-reads the
-  dialog before any of the tuples are trusted. Withholding a card
-  (`_parked_reason`, `_finished_quietly`, `_mission_reply`) is not a fourth:
-  none of them types, delivers or evicts.
+  dialog before any of the tuples are trusted, and `account_handoff.py`
+  (with `daemon_handoff.py`) hands a running session to another Claude
+  account (*Account handoff*), and the stuck-turn nudge (*Stuck turns*).
+  Withholding a card (`_parked_reason`, `_finished_quietly`, `_mission_reply`,
+  `_handoff_reply`) is not a sixth: none of them types, delivers or evicts.
   `limit_resume.py` shares auto-compact's place and its rules — the same
   split, the same steering lane, the same kill-line: it types `continue` at
   a Claude session whose usage-limit card is still up once the reset the
   card or the statusline named has passed (plus `MARGIN_SECONDS`), at most
   `MAX_ATTEMPTS` times, and the row carries `limit_resume_at` until it does
   (`set_limit_resume`, on by default; `test_limit_resume.py`).
+  An autopilot wake (`_type_goal_wake`, `docs/context-board.md`, *Goals
+  and autopilot*) is not a fourth either: it is the goal card's own START at
+  work, typed only into the pilot Dark Army started for a running goal, only
+  when that pilot has stopped, in its steering lane — one `AUTOPILOT:` line.
+  The daily analytics review line (`_type_analytics_review`) is not a sixth
+  either: one fixed sentence into an idle, already-open Mission Control,
+  once a day, behind its own switch (`docs/analytics.md`, *The daily review*).
 
 - **`<!-- dark-army-next: rebuild -->` offers a button, never a card**
   (`rebuild_offered`, `docs/session-state-contract.md`).
+
+- **A finished session's scratch folder** is cleared by `scratch_sweep.py`
+  (`docs/session-state-contract.md`, *A finished session's scratch folder*);
+  Settings ▸ Advanced ▸ Temporary folders measures and frees it on a press
+  (`scratch_space_report`, `scratch_free`; desk token only, *On a person's press*).
+
+### analytics.py
+
+The daemon is the only sender of product analytics. It maps the diary's
+moments through `DIARY_EVENTS`, takes the panel's `track_event` through the
+`panel_analytics` allow-list (desk token, on no phone list) and counts phone presses at the sealed door and the
+phone's own usage notes through the `analytics` kind (`phone_analytics.py`,
+`docs/transport-contract.md`). Nothing is
+sent without a key in `~/.dark-army/analytics.json`, and Settings can switch
+it off. The contract is `docs/analytics.md` (the daily review in it); the
+catalogue is `analytics/events.md`.

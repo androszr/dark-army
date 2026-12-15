@@ -62,8 +62,19 @@ def token_path(tmp_path, monkeypatch):
     return path
 
 
+@pytest.fixture
+def brisk_floor(monkeypatch):
+    """The stream's minimum gap between frames, 0.2 s for these tests (1.0 s
+    in production, pinned by test_production_timings.py). Every `_quiet`
+    window is written as a multiple of `api_mod.BROADCAST_MIN_INTERVAL` read
+    at call time, and a frame the limiter wrongly sends arrives one floor after
+    the last, so each window keeps its proportion and proves the same thing.
+    Tests that set BROADCAST_QUIET_INTERVAL themselves keep their own value."""
+    monkeypatch.setattr(api_mod, "BROADCAST_MIN_INTERVAL", 0.2)
+
+
 @pytest_asyncio.fixture
-async def server(token_path):
+async def server(token_path, brisk_floor):
     daemon = BobDaemon()
     srv = ApiServer(daemon, port=PORT)
     await srv.start()
@@ -1165,7 +1176,10 @@ async def test_a_stream_without_the_slim_query_carries_every_section(server):
 def test_the_omittable_sections_are_state_s_own_sections():
     """The list is auditable in one place, and it is exactly `state()`'s
     top level minus the clock and the two scalars."""
-    assert len(api_mod._OMITTABLE_SECTIONS) == 19
+    assert len(api_mod._OMITTABLE_SECTIONS) == 22
+    assert "flags" in api_mod._OMITTABLE_SECTIONS
+    assert "accounts" in api_mod._OMITTABLE_SECTIONS
+    assert "maintenance" in api_mod._OMITTABLE_SECTIONS
     assert "fleet_activity" in api_mod._OMITTABLE_SECTIONS
     assert "spend" in api_mod._OMITTABLE_SECTIONS
     assert "review" in api_mod._OMITTABLE_SECTIONS
@@ -2042,12 +2056,14 @@ async def test_the_session_token_reads_a_conversation_and_opens_two_verbs(
                             headers={"X-Bob-Token": session})
     assert status == 200
     # The stream types and the access log names every phone: desk only.
-    for path in ("/api/terminal/stream?session=s", "/api/access-log"):
+    for path in ("/api/terminal/stream?session=s", "/api/access-log",
+                 "/api/scratch-space"):
         status, _ = await fetch(path, headers={"X-Bob-Token": session})
         assert status == 403, path
     assert set(api_mod.SESSION_READS) >= {"/api/conversation"}
     assert "/api/terminal/stream" not in api_mod.SESSION_READS
     assert "/api/access-log" not in api_mod.SESSION_READS
+    assert "/api/scratch-space" not in api_mod.SESSION_READS
 
 
 @pytest.mark.asyncio
@@ -4511,3 +4527,84 @@ async def test_fleet_activity_is_loopback_only(server):
         answer = json.loads(body)
         assert "fleet_activity" not in answer
         assert "fleet_activity" not in answer["section_digests"]
+
+
+def test_board_open_issue_is_a_loopback_only_board_verb():
+    """`docs/agent-issues.md`: opening a bug report as a GitHub issue publishes
+    outside the Mac, so it is on `BOARD_ACTIONS` and on no phone tuple."""
+    from dark_army_daemon.api_server import ApiServer
+    assert "board_open_issue" in ApiServer.BOARD_ACTIONS
+    assert "board_open_issue" not in ApiServer.LAN_ACTIONS
+    assert "board_open_issue" not in ApiServer.REMOTE_ACTIONS
+    assert "board_open_issue" not in ApiServer._LAN_BOARD
+
+
+# --- skill costs ---------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_skill_costs_is_gated_and_either_token_reads_it(server, token_path):
+    srv, daemon = server
+    status, _ = await fetch("/api/skills/costs")
+    assert status == 403
+    session = token_path.read_text().strip()
+    for token in (session, srv.token):
+        status, body = await fetch("/api/skills/costs",
+                                   headers={"X-Bob-Token": token})
+        assert status == 200
+        assert json.loads(body)["available"] is False      # no store open
+    assert "/api/skills/costs" in api_mod.SESSION_READS
+    # On no sealed door and no phone verb.
+    assert not any("skill" in str(a) for a in srv.LAN_ACTIONS)
+    assert not any("skill" in str(a) for a in srv.REMOTE_ACTIONS)
+
+
+@pytest.mark.asyncio
+async def test_skill_costs_rejects_bad_parameters(server):
+    srv, _ = server
+    headers = {"X-Bob-Token": srv.token}
+    for query in ("days=0", "days=91", "days=x", "skill=a/b"):
+        status, _ = await fetch("/api/skills/costs?" + query, headers=headers)
+        assert status == 400, query
+
+
+@pytest.mark.asyncio
+async def test_skill_costs_report_and_history_by_skill(server, tmp_path):
+    from dark_army_daemon.history import HistoryStore
+    import time as _time
+
+    srv, daemon = server
+    daemon._history = HistoryStore(tmp_path / "h.db")
+    daemon._history.connect()
+    now = _time.time()
+    daemon._history.add_skill_invocation(
+        invocation_id="i1", session_id="s1", ts=now - 10, skill="alpha",
+        version="v1", origin="typed")
+    daemon._history.add_turn("s1", now - 5, message_id="m1",
+                             model="claude-opus-4-8", output_tokens=1_000_000,
+                             attr_skill="alpha")
+    headers = {"X-Bob-Token": srv.token}
+    status, body = await fetch("/api/skills/costs?days=7&skill=alpha",
+                               headers=headers)
+    report = json.loads(body)
+    assert status == 200 and report["available"] is True
+    assert report["window_days"] == 7
+    assert report["measurement"] == "estimated_from_tokens"
+    assert report["skills"][0]["skill"] == "alpha"
+    assert report["skills"][0]["mean_cost_usd"] == pytest.approx(25.0)
+    # Rows parsed from the canary fixture never leak the arguments.
+    from pathlib import Path
+    from dark_army_daemon import skill_costs
+    fixture = (Path(__file__).parent / "fixtures" / "skill_costs"
+               / "transcript.jsonl").read_text().replace("@DAY@", "2026-12-01")
+    assert "CANARY-ARGS-7731" in fixture
+    for run in skill_costs.parse_invocations(fixture.splitlines(True)):
+        daemon._history.add_skill_invocation(**{**run, "ts": now - 20})
+    status, body = await fetch("/api/skills/costs?days=7", headers=headers)
+    assert status == 200 and b"CANARY-ARGS-7731" not in body
+
+    status, body = await fetch("/api/history?range=7d")
+    history = json.loads(body)
+    assert status == 200
+    assert history["by_skill"][0]["skill"] == "alpha"
+    daemon._history.close()

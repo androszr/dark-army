@@ -109,6 +109,21 @@ title, say where it sits in STRIP_LADDER and what is given up first.>
    plain-language step it realizes, e.g. "(plain step 2)", so the two zones stay
    in lockstep.>
 
+## Analytics
+
+<Required: what this teaches us once people use it
+(`.claude/skills/analytics/SKILL.md`). Four lines:>
+
+- **Question:** <what we want to learn about this feature, in one line>
+- **Events:** <each new or changed event: its `object_verb` name, when it fires,
+  and its properties (enums, counts, durations; never personal or financial
+  data). Also add it to `analytics/events.md` as `planned`.>
+- **Signal:** <the number that says it works, or that nobody uses it>
+- **Evidence:** <what `analytics_pull.py` shows today, or "no data yet">
+
+<Or exactly `None — <reason>`, only for work no person can observe: a
+refactor, docs, tests or CI.>
+
 ## Risks & footguns
 
 - <What is likely to go wrong here, and the specific thing to watch for.

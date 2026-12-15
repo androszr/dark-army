@@ -478,7 +478,9 @@ def test_watching_starts_on_appear_and_stops_on_disappear():
     assert "client.watchTerminal(agent.sessionId)" in watch
     assert "client.watchTerminal(nil)" in watch
     # The cover reasserts the watch when UIKit hides its presenting view.
-    assert detail.count("syncWatch()") == 5
+    # Five call sites, plus the arrival call in `.onChange(of: coverSession)`:
+    # paging the cover to another agent re-asks the one watched stream.
+    assert detail.count("syncWatch()") == 6
     cover = _code(_block(detail, ".fullScreenCover(isPresented: terminalCover)"))
     assert ".onAppear { sheets.terminalPresented = true; syncWatch() }" in cover
     assert "sheets.terminalPresented = false" in cover

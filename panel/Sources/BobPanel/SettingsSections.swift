@@ -73,14 +73,14 @@ enum SettingsSections {
     /// before the design system's; Board lists the loose board switches before
     /// Pipeline, whose rows the page splices under the master switch.
     static let members: [(SettingsSectionID, [String])] = [
-        (.general, ["submenu:notifications", "submenu:panel-size", "submenu:terminal", "submenu:dictation"]),
+        (.general, ["submenu:notifications", "submenu:panel-size", "submenu:terminal", "submenu:analytics", "submenu:dictation"]),
         (.sessions, ["loose:Sessions"]),
-        (.board, ["loose:Board", "submenu:pipeline", "submenu:accounts"]),
+        (.board, ["loose:Board", "submenu:pipeline", "submenu:accounts", "submenu:maintenance"]),
         (.models, [SettingsMenuModel.agentModelsRowId]),
         (.projects, ["submenu:projects"]),
         (.devices, ["submenu:devices"]),
         (.security, ["submenu:security"]),
-        (.advanced, ["submenu:advanced", "submenu:design-system"]),
+        (.advanced, ["submenu:advanced", "submenu:temporary-folders", "submenu:design-system"]),
     ]
 
     /// The sidebar foot's groups, in order.

@@ -56,6 +56,16 @@ class DeployVerbsMixin:
 
     # --- the setting -----------------------------------------------------------
 
+    def set_deploy_ci_reruns(self, value) -> None:
+        """How many times a deploy's watch (and Dark Army's own TestFlight
+        step) re-runs a GitHub run no runner picked up — the
+        `deploy_ci_reruns` preference, clamped here, the one bound."""
+        self.deploy_ci_reruns = deploys.clamp_ci_reruns(value)
+
+    def _ci_reruns(self) -> int:
+        return deploys.clamp_ci_reruns(
+            getattr(self, "deploy_ci_reruns", deploys.CI_RERUNS))
+
     def set_deploy_remotes(self, mapping) -> None:
         """The whole stored map at once — the startup feed. Replaced, never
         mutated, so a reader on another thread never sees half of it."""
@@ -403,15 +413,33 @@ class DeployVerbsMixin:
 
     def _deploy_note_terminals(self) -> None:
         """**Loop only.** Which projects' newest run is `done` with its
-        terminal still open: `start_review` refuses those as busy, so the
-        group must not offer them. Read here because the pty table is the
-        loop's; the executor pass reads the frozen map, `{root: run id}`, so
-        the row can offer End on the run that holds the terminal."""
+        terminal still open and its session still active (working, or
+        waiting on a person): `start_review` refuses those as busy, so the
+        group must not offer them. A finished run whose session is idle or
+        gone is *stale*: it keeps `held_run` (End still closes it) but holds
+        nothing, and the next press closes it first. Read here because the
+        pty table is the loop's; the executor pass reads the frozen maps,
+        `{root: run id}`."""
         opened: dict = {}
+        stale: dict = {}
+        kinds: dict = {}
+
+        def note(root: str, rec: dict) -> None:
+            kind = self._review_hold_state(rec)
+            if kind:
+                if root not in opened:
+                    stale.pop(root, None)
+                    kinds[root] = kind
+                opened.setdefault(root, str(rec.get("id") or ""))
+            elif root not in opened:
+                if root not in stale:
+                    kinds[root] = "stale"
+                stale.setdefault(root, str(rec.get("id") or ""))
+
         try:
             for root, rec in self._deploy_runs_by_root().items():
                 if rec.get("state") == "done" and self._review_terminal_open(rec):
-                    opened[root] = str(rec.get("id") or "")
+                    note(root, rec)
             lock = getattr(self, "_review_lock", None)
             if lock is not None:
                 with lock:
@@ -421,11 +449,12 @@ class DeployVerbsMixin:
                 for rec in sorted(others, key=lambda r: float(
                         r.get("started_at") or 0)):
                     if self._review_terminal_open(rec):
-                        opened.setdefault(str(rec.get("root") or ""),
-                                          str(rec.get("id") or ""))
+                        note(str(rec.get("root") or ""), rec)
         except Exception:
             logger.debug("deploy terminal check failed", exc_info=True)
         self._deploy_open_terms = MappingProxyType(dict(opened))
+        self._deploy_stale_terms = MappingProxyType(dict(stale))
+        self._deploy_held_kinds = MappingProxyType(dict(kinds))
 
     def _deploy_refused(self, root: str, detail: str) -> None:
         """Keep a refusal a detached start met, so the row says it."""
@@ -475,6 +504,12 @@ class DeployVerbsMixin:
         opened = getattr(self, "_deploy_open_terms", None) or {}
         if not isinstance(opened, Mapping):
             opened = {}
+        stale_terms = getattr(self, "_deploy_stale_terms", None) or {}
+        if not isinstance(stale_terms, Mapping):
+            stale_terms = {}
+        kinds = getattr(self, "_deploy_held_kinds", None) or {}
+        if not isinstance(kinds, Mapping):
+            kinds = {}
         now = time.time()
         stale = []
         for root in roots:
@@ -542,6 +577,8 @@ class DeployVerbsMixin:
             entry.setdefault("merge_offered", False)
             entry.setdefault("merge_reason", "")
             entry["held_run"] = ""
+            entry["held_note"] = ""
+            entry["held_stale"] = False
             if not (deploys.has_news(entry) or entry["branches"]
                     or live or recent or mlive or mrecent):
                 continue
@@ -571,6 +608,15 @@ class DeployVerbsMixin:
                 entry["held_run"] = opened[root]
             elif refusals.get(root) and entry.get("offered"):
                 entry["reason"] = refusals[root]
+            if root in stale_terms and not entry["held_run"]:
+                # A finished run's idle terminal: named so a client can say
+                # what the next press closes, but it holds nothing.
+                entry["held_run"] = stale_terms[root]
+            if entry["held_run"]:
+                kind = kinds.get(root) or "stale"
+                entry["held_stale"] = kind == "stale"
+                entry["held_note"] = deploys.HELD_NOTES.get(
+                    kind, deploys.HELD_NOTES["stale"])
             projects.append(entry)
         projects = projects[:deploys.MAX_PROJECTS]
         section = {"available": True, "projects": projects}
@@ -731,7 +777,8 @@ class DeployVerbsMixin:
         steps = deploys.steps_for(remote=reading["remote"],
                                   branch=reading["branch"],
                                   vis=reading["visibility"],
-                                  tracked=bool(reading.get("tracked")))
+                                  tracked=bool(reading.get("tracked")),
+                                  ci_reruns=self._ci_reruns())
         # Every deploy is a numbered release (`releases.py`): the version is
         # decided here, its notes written by the run ahead of the security
         # check, so the check reads them and the commit carries them.

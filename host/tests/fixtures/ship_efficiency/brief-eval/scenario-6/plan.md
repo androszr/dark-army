@@ -61,6 +61,13 @@ No app surface, daemon loop, menu-bar strip or panel is touched; this is a comma
 2. In `host/dark_army_daemon/daemon.py` import the module and call `phone_shortcuts.allow_shortcuts(ApiServer)` once, directly after `self._api = ApiServer(self)`. (plain step 2)
 3. Create `host/tests/test_phone_shortcuts.py` asserting a second call leaves the list unchanged. (plain step 2)
 
+## Analytics
+
+- **Question:** Does anyone use what this changes?
+- **Events:** none new; the existing events already cover it.
+- **Signal:** the existing usage numbers do not drop.
+- **Evidence:** no data yet.
+
 ## Risks & footguns
 
 - The call must run once per process, and a second call must change nothing.

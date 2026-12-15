@@ -56,9 +56,12 @@ reason, run`. It lists at most `MAX_COMMITS` (40) commits, and `more` counts
 the rest. A project is listed while it has something unpushed or uncommitted,
 while its deploy run is live, or for `SHOW_FINISHED_SECONDS` (15 min) after
 that run finished. A live run makes the entry `offered: false` with
-`BUSY_REFUSAL`; a finished run whose terminal is still open (which
-`start_review` refuses as busy) gives `TERMINAL_OPEN_REFUSAL`, read on the
-loop by `_deploy_note_terminals` because the pty table is the loop's. A
+`BUSY_REFUSAL`; a finished run whose terminal is still open **and whose
+session is still working or waiting on a person** (which `start_review`
+refuses as busy) gives `TERMINAL_OPEN_REFUSAL`, read on the loop by
+`_deploy_note_terminals` because the pty table is the loop's. A finished run
+whose session is idle, sleeping or gone (or never bound) is *stale*: it holds
+nothing — see the held run below. A
 checkout on a branch other than the trunk is refused in words
 (`NOT_TRUNK_REFUSAL`), and the check **fails closed**: when Dark Army cannot
 name the trunk, only `main` or `master` is offered (`TRUNK_UNKNOWN_REFUSAL`).
@@ -107,7 +110,7 @@ the terminal name. The record carries `mode: "deploy"`, `remote` and
 `visibility` (`review_run.RECORD_DEFAULTS`, forward-compatible), and
 `run.json` names the mode.
 
-`deploys.steps_for` gives exactly three steps, in order:
+`deploys.steps_for` gives exactly four steps, in order:
 
 1. **security**: read every outgoing commit one by one (`git log -p
    <remote>/<branch>..HEAD`, or `git log -p HEAD --not --remotes=<remote>`
@@ -130,6 +133,34 @@ the terminal name. The record carries `mode: "deploy"`, `remote` and
 3. **push**: `git push <remote> refs/heads/<branch>:refs/heads/<branch>`,
    never `--force`, so a HEAD moved meanwhile never reaches the trunk. A
    moved remote is a failed step in git's words.
+4. **ci**: only after the push is done, the run follows the GitHub Actions
+   runs the pushed commit started (`gh run list --commit`, `gh run watch`)
+   to their end. A run that failed before any of its own steps ran — no
+   runner acquired, runner lost, cancelled or timed out while queued — is
+   infrastructure, not the code, and is tried again — a fresh run of the same
+   workflow (`gh workflow run <file> --ref <branch>`) when it has
+   `workflow_dispatch`, since a workflow may refuse a re-run (stockHODL's
+   TestFlight build number refuses `run_attempt` above 1), else
+   `gh run rerun --failed` — at
+   most `deploy_ci_reruns` times — the preference behind Settings → Pipeline
+   → *Re-run checks GitHub never started* (Off, 1, 2 or 3; default
+   `deploys.CI_RERUNS`, 2; clamped by `DeployVerbsMixin.set_deploy_ci_reruns`).
+   Dark Army's own review run's TestFlight step (`review_run.OWN_STEPS`)
+   follows the same rule (`deploys.rerun_rule`): it starts the workflow,
+   follows it to its end and re-runs it the same way; a run that failed in its own steps is
+   named, never re-run. No workflow is edited, started or cancelled. No
+   workflows, no working `gh` or no push is `STEP ci: skipped`. (Added 8 Dec
+   2026 after a TestFlight build sat unrun because GitHub gave it no
+   runner.) A deploy's run that failed in its own steps gets **one repair
+   round** (`deploys.CI_REPAIR`): read `gh run view --log-failed`, write
+   `STEP ci: started — <root cause>`, make the smallest fix (a test that
+   holds only on this Mac — OCR of the screen, Reduce Motion, a key window, a
+   real display, a wall-clock budget — adapts or skips on the runner with its
+   reason), run the covering tests, commit those files by name, push again
+   without force and follow the new runs; a second failure is reported. (Added
+   14 Dec 2026: 0.3.0 and 0.4.0 both went red on CI with tests that held on
+   the Mac, each left for a person.) Dark Army's own TestFlight step is not
+   repaired this way.
 
 A project whose own review steps leave the push out (the pack's
 `after_steps`; `review_offer`'s `push_allowed`) is refused
@@ -248,9 +279,19 @@ needs rows and the main checkout on the trunk (`NOT_ON_TRUNK_REFUSAL`); a live
 deploy or merge run turns both offers off (`BUSY_REFUSAL`), a finished one
 with its terminal open turns REVIEW & MERGE off as it does DEPLOY.
 That refusal (`TERMINAL_OPEN_REFUSAL`) is never a dead end: the entry's
-`held_run` names the run holding the terminal (`""` otherwise), and the Mac
-group draws **End that run** beside the refusal — armed, then confirmed — which
-sends `review_end {run_id}`. `end_review` re-checks the terminal's name before
+`held_run` names the run whose terminal is open (`""` otherwise), `held_note`
+is one plain line saying why (`deploys.HELD_NOTES`: stale, still working,
+still waiting on you) and `held_stale` is true when that run's session is idle
+or gone. Both clients draw `held_note` and **End that run** beside it — armed,
+then confirmed — which sends `review_end {run_id}` (the Mac, and the phone
+through the sealed door; `review_end` is on both `LAN_ACTIONS` and
+`REMOTE_ACTIONS`). A stale holder keeps DEPLOY and REVIEW & MERGE offered:
+`start_review` (under `_dispatch_lock`) closes each stale run's terminal first
+(`_review_close_run`, `end_review`'s body: the terminal must wear
+`pty_name(run_id)`, else `REVIEW_IDENTITY_REFUSAL`) and refuses with the
+close's own words if it cannot; an active holder still refuses as busy.
+The session's state is `_reconciled_categories`, never re-derived. Both keys
+default on read (`""`, `false`) in the tolerant decoders. `end_review` re-checks the terminal's name before
 closing it; once it is ended, the next pass offers DEPLOY and REVIEW & MERGE
 again, so a run stopped halfway (a `/clear`, a skipped step) is restarted with
 the same press that started it.
@@ -291,7 +332,7 @@ Face ID and the receipt token like every write.
 counts, the run line and its tone). It is Foundation-only and **the whole
 file** is byte-equal between `panel/Sources/BobPanel/` and `ios/BobPhone/`,
 pinned and run by `test_deploy_rules.py`. The Mac draws `DeployGroupView`
-under the last row of the board's lazy stack, observing `BoardFeed`; a card
+under the last row of the board's row stack, observing `BoardFeed`; a card
 row reveals the card. The phone draws `PhoneDeployGroupView` after the rows,
 only with `deploy_writable` for the presses; a card row searches the board
 for it and opens it in place. Neither client derives a fact. An armed press

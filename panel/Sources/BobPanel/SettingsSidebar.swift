@@ -63,7 +63,7 @@ struct SettingsSidebar: View {
         let chosen = state.section == section && !state.isSearching
         let badge = SettingsSections.badge(for: section, security: security)
         return Button {
-            state.select(section: section)
+            state.select(section: section, via: .sidebar)
             listFocused = true
         } label: {
             HStack(spacing: 8) {

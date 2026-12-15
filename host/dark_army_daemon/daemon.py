@@ -16,6 +16,7 @@ import secrets
 import signal
 import socket
 import sys
+import tempfile
 import threading
 import time
 from collections import deque
@@ -40,13 +41,16 @@ from .socket_server import SocketServer, HOOK_IPC_PORT
 from . import access_log
 from . import agents_poll
 from . import image_preview
+from . import comm_complete
 from . import alerts as alerting
 from . import backups
+from . import analytics as analytics_mod
 from . import cpu_watch
 from . import board
 from . import buzz_ledger
 from . import board_workflow
 from . import board_queue
+from . import papercut
 from . import codex_rollouts
 from . import codex_terminal
 from . import codex_titles
@@ -69,10 +73,12 @@ from . import link_timing
 from . import bearings
 from . import fleet_figures
 from . import live_activity
+from . import maintenance
 from . import mission
 from . import origin
 from . import power_source
 from . import machine_vitals
+from . import fleet_load
 from . import spend_today
 from . import paths as paths_mod
 from . import relay
@@ -112,10 +118,16 @@ from . import worktrees
 from .session_store import save_sessions, load_sessions, load_pending_questions
 from .paths import PID_PATH, LOCK_PATH, STATE_DIR, ensure_state_dir
 from .daemon_board import BoardVerbsMixin
+from .daemon_issues import IssueVerbsMixin
 from .daemon_recovery import RecoveryMixin
+from .daemon_flags import FlagsMixin
+from .daemon_handoff import HandoffMixin
 from .daemon_steering import SteeringMixin
+from .daemon_maintenance import MaintenanceVerbsMixin
 from .daemon_review import ReviewVerbsMixin
 from .daemon_deploy import DeployVerbsMixin
+from .daemon_analytics_review import AnalyticsReviewMixin
+from .daemon_repo_economy import RepoEconomyMixin
 
 @dataclass(frozen=True)
 class RefinementCloseReceipt:
@@ -441,6 +453,12 @@ CODEX_TERMINAL_CLOSE_REFUSAL = ("Dark Army did not start this Codex terminal, so
                                 "it cannot close it. Close it yourself.")
 #: `close_session_terminal`'s own half of the same fact.
 NO_CLOSING_WINDOW_REFUSAL = _NO_WINDOW_PREFIX + "close it."
+#: `_close_session_terminal`'s and `_close_terminal_by_pid`'s internal detail
+#: when neither Dark Army's hosted terminal (`ptyhost`) nor a Terminal.app
+#: tab answered the close as matched. Never shown to a person:
+#: `close_session_terminal` maps it to `NO_CLOSING_WINDOW_REFUSAL`; only
+#: `_wrap_up_for_done` logs it raw.
+NO_CLOSING_WINDOW_DETAIL = "no hosted terminal or Terminal.app tab matched"
 #: `terminal_input`'s refusals — typing a line into a terminal Dark Army itself
 #: owns (`ptyhost`). Each is its own sentence rather than a reuse of the
 #: window refusals above: a Dark Army-run terminal has no window to be missing.
@@ -485,6 +503,13 @@ TERMINAL_DRAIN_SECONDS = session_io.PTY_DRAIN_SECONDS
 TERMINAL_MAX_RAW_BYTES = 256 * 1024
 #: The most a `terminal_input` press may carry.
 TERMINAL_MAX_INPUT_CHARS = 2000
+#: How long after its Enter a typed line counts as lost when Claude Code
+#: reloads the session (`SessionStart`, `source=resume`) before any
+#: `UserPromptSubmit` — `BobDaemon._typed_line_fate`. Measured: 1.7 s.
+TYPED_LINE_RELOAD_WINDOW_SECONDS = 10.0
+#: The pause before that line is typed again, for the reloaded CLI to draw
+#: its input box.
+TYPED_LINE_RETYPE_DELAY_SECONDS = 1.5
 #: How many bytes of changed rows one terminal frame may carry before `more`
 #: is stated — `CARD_SYNC_MAX_BYTES`' figure and its reason.
 TERMINAL_MAX_BYTES = 200_000
@@ -729,6 +754,20 @@ GROK_ANSWER_CONFIRM_SECONDS = 10.0
 # (reply, typing, wrap up, low priority, `can_close`) refused behind it.
 HOOK_PROMPT_TURN_OVER_STATES = ("working", "thinking", "idle", "error")
 
+# A parallel tool batch: the model calls Read and Bash in one message, Claude
+# Code runs the sibling that needs no permission while the other's dialog is
+# up, and the sibling's `PreToolUse` lands a second or so *after* the ask's
+# `PermissionRequest`. Read as "the session resumed", it flipped the session
+# to `working` and `_reap_permissions` dropped the row as "the session's turn
+# ended without it" — with the dialog still on the terminal, so Comm's chat
+# mode, the phone and Needs you showed nothing while the session sat blocked
+# (14 Dec 2026, 1.1s between ask and sibling). A batch's siblings all start
+# together, and no new main-thread tool can start until the blocked one is
+# answered, so a main-thread tool call this soon after a live hook ask is a
+# sibling, never the answer. A desk answer inside the window still ends with
+# the turn's `Stop`, which the reaper reads as before.
+HOOK_PROMPT_SIBLING_GRACE_SECONDS = 5.0
+
 # The broker's own fields, clamped again here: the script on disk is a copy
 # and may be older than this daemon, so the bounds it applied are not the
 # bounds this process is willing to publish.
@@ -821,7 +860,13 @@ KNOWLEDGE_STORE_REFUSAL = "Dark Army's board is not open — nothing was stored"
 # called, and the point of this gate is that it is a list somebody chose.
 # `board_dispatch` is deliberately absent — turning Dark Army's launcher on or off
 # is a capability grant and stays at the desk.
-PHONE_PREFERENCES = ("board_autostart", "board_parallel_root")
+PHONE_PREFERENCES = ("board_autostart", "board_parallel_root",
+                     "launch_account_choice", "account_thresholds",
+                     "account_handoff_enabled",
+                     # Scheduled maintenance's master switch and one chore's
+                     # (docs/maintenance-runs.md). The start hour stays at
+                     # the desk, as `board_dispatch` does.
+                     "maintenance", "maintenance_chore")
 
 # What a phone is told when nobody can act on the request. The daemon does not
 # store preferences — `preferences.json` is the menu-bar app's file, and one
@@ -1284,6 +1329,15 @@ SCRATCH_END_REASONS = frozenset({"ended", "stopped", "closed", "no process",
 #: "untouched for 12 hours" has no event at all.
 SCRATCH_SWEEP_SECONDS = 300
 
+#: How long a measured scratch-space report is served again without walking
+#: the folders (Settings ▸ Advanced ▸ Temporary folders). A person's "Measure
+#: again" asks for a fresh one.
+SCRATCH_REPORT_MAX_AGE_SECONDS = 300
+SCRATCH_UNAVAILABLE_REFUSAL = "Temporary-folder cleanup is not available on this build."
+SCRATCH_BUSY_REFUSAL = "Already freeing space — wait for it to finish."
+SCRATCH_UNCHECKED_REFUSAL = ("Could not check which programs are using these folders, "
+                             "so nothing was removed.")
+
 #: The board's daily copy (`backups.py`, `docs/backups.md`). The first look
 #: waits ten minutes, so it never meets the store's own start-up work and a
 #: crash-looping app does not copy the board on every launch; then hourly,
@@ -1435,9 +1489,10 @@ CHILD_WORK_EVENTS = frozenset({
 # today takes the same tail an unrecognised event always took.
 CHANNEL_MESSAGE_TYPES = (
     "channel_attach", "channel_permission_request",
-    "board_card_request", "board_close_request", "board_attach_request",
-    "board_attach_report_request",
-    "board_manual_request", "board_answer_request",
+    "board_card_request", "board_issue_request", "board_close_request",
+    "board_papercut_request",
+    "board_attach_request", "board_attach_report_request",
+    "board_manual_request", "board_decision_request", "board_answer_request",
     # The two knowledge verbs. Answered, like the board verbs and for the same
     # reason: they ride a `tools/call` and an unanswered id is a session
     # waiting for ever.
@@ -1452,6 +1507,10 @@ CHANNEL_MESSAGE_TYPES = (
     # Mission Control making a new project. Answered like the board verbs;
     # only Mission Control may ask (`BoardVerbsMixin.create_project`).
     "project_create_request",
+    # Mission Control filing one Prep card during the daily analytics review.
+    # Answered like the board verbs; only Mission Control may ask, and only
+    # inside an open review (`AnalyticsReviewMixin.propose_analytics_card`).
+    "board_propose_request",
 )
 LIFECYCLE_EVENTS = frozenset({
     "session_start", "add", "dismiss", "compact",
@@ -1485,7 +1544,7 @@ PUSH_GRACE_SECONDS = 30.0
 
 # How long the docked sidebar's "I am on screen" reading is trusted. The panel
 # heartbeats it every 5s while expanded, so three missed beats fit inside the
-# window before banners fail open — the same shape as the frontmost poll above
+# window before banners fail open — the same shape as the pane reading's `FRONTMOST_TRUST_SECONDS` above
 # against its trust. The TTL is one of three independent safeties on this flag
 # (with the EOF clear in panel_process and the clear on undocking): a dead or
 # hung panel costs at most this many seconds of silence, never more.
@@ -1797,9 +1856,10 @@ class _HookStep(NamedTuple):
     now_mono: float
 
 
-class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
-                RecoveryMixin,
-                SteeringMixin):
+class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
+                MaintenanceVerbsMixin, DeployVerbsMixin,
+                AnalyticsReviewMixin, RepoEconomyMixin, RecoveryMixin,
+                SteeringMixin, FlagsMixin, HandoffMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -1809,11 +1869,15 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         session_timeout: Optional[int] = None,
     ):
         self._socket = SocketServer(on_message=self._handle_message)
+        # Feature flags (`docs/feature-flags.md`): the store, read once so the
+        # first frame already carries the section.
+        self._flags_load()
         self._active_notifications: dict[str, dict] = {}
         # Channels, keyed by the loopback port each one listens on — the only
         # thing about a channel that is guaranteed unique, since two sessions in
         # one repo share a cwd and a pid can be reused. See channel_server.py.
         self._channels: dict[int, dict] = {}
+        self._papercut_ledger = papercut.Ledger()
         # Tool-approval prompts a channel has relayed to us, keyed by the id
         # Claude Code issued. This is the one piece of state in the daemon that
         # a *human* is expected to answer, and it is deliberately not a
@@ -2003,6 +2067,12 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             scratch_sweep.default_roots(), owner_alive=_still_our_process)
         self._scratch_executor = None
         self._scratch_task: Optional[asyncio.Task] = None
+        self._maintenance_task: Optional[asyncio.Task] = None
+        # The person-asked readout and press (`scratch_space_report`,
+        # `free_scratch_space`); all three live on the loop only.
+        self._scratch_report_cache: Optional[tuple[float, dict]] = None
+        self._scratch_report_flight: Optional[asyncio.Future] = None
+        self._scratch_freeing = False
         # The board's daily copy (`_backup_keeper`), on its own one-worker
         # executor; the event is how a quit stops a copy in progress.
         self._backup_executor = None
@@ -2115,6 +2185,13 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # were last ignored, so the refusal is logged once per stream.
         self._panel_pane_size: dict = {}
         self._phone_resize_ignored: set = set()
+        # Lines typed and entered but not yet confirmed by the session's
+        # `UserPromptSubmit`, by session id: (line, monotonic Enter time,
+        # from_phone, was a retype) — `_arm_typed_line`. And the
+        # (session, line) pairs being typed again after a reload, so a
+        # retype is armed as one and never retyped twice.
+        self._typed_unconfirmed: dict = {}
+        self._typed_retyping: set = set()
         # Whether the phone listener should be up. Stashed here before the
         # loop exists (preference apply in `_start_daemon_thread`) and acted
         # on after `await self._api.start()` in `run()`. The AppKit toggle
@@ -2222,6 +2299,15 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # (limit_resume.py). The same plain-attribute shape, read by the
         # policy at the moment it decides.
         self.limit_resume_enabled: bool = True
+        # Scheduled maintenance (maintenance.py, docs/maintenance-runs.md):
+        # the master switch (off until the person turns it on), the night
+        # window's start hour and one switch per chore. The same
+        # plain-attribute shape as the dials above, fed by the menu bar on
+        # the AppKit thread; `maintenance_chores` is **replaced whole, never
+        # mutated**, and the scheduler reads it on the loop at each tick.
+        self.maintenance_enabled: bool = False
+        self.maintenance_hour: int = maintenance.DEFAULT_HOUR
+        self.maintenance_chores: dict = {c.id: True for c in maintenance.CHORES}
         # Reply by typing onto the session's own input line (`_reply_by_typing`)
         # rather than only through the channel. Same plain-attribute shape:
         # read on the loop at the moment of the reply and on the snapshot
@@ -2306,6 +2392,17 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # does not collect the same run twice.
         self._work_record_queue: list = []
         self._work_record_task = None
+        # Readiness scores (`docs/goal-readiness.md`): root -> {"summary",
+        # "stale"}, memory only and replaced, never mutated; the root the
+        # reconcile named for the next measurement; the one detached task.
+        self._readiness_by_root: dict = {}
+        self._readiness_want: str = ""
+        self._readiness_task = None
+        self._readiness_stamps = None
+        # root -> time.monotonic_ns() of the newest `_mark_readiness_stale`,
+        # so a mark that lands while a measurement is out is not overwritten.
+        self._readiness_marks: dict = {}
+        self._readiness_marks_lock = threading.Lock()
         self._work_open_tasks: set = set()
         # The auto-starts a landed plan asks for (`start_when_planned`).
         # `_work_open_tasks`' shape exactly: a set with a discarding
@@ -2374,6 +2471,11 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # this attribute, so the number on screen is by construction the
         # number the gate obeys, even where `preferences.json` says 50.
         self.board_parallel_limit: int = BOARD_PARALLEL_MIN
+        # The load ceiling (`fleet_load`): while Dark Army's own processes
+        # use at least this percent of the processor or the memory, no
+        # further card starts while one is running. 0 is off. Written by the
+        # AppKit thread through `set_board_load_ceiling`, which clamps.
+        self.board_load_ceiling: int = fleet_load.DEFAULT_CEILING
         # And which projects say otherwise. `{canonical root: clamped int}`,
         # the `board_parallel_by_root` preference, resolved for every gate,
         # drain and readout by `_parallel_limit_for` — the machine dial above
@@ -2393,12 +2495,22 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # (`set_alerts_quiet_root`), read once per decision by the alert block
         # on the executor and the chime on the loop.
         self.alerts_quiet_roots: frozenset = frozenset()
+        # The projects whose agents may open a GitHub issue themselves
+        # (`docs/agent-issues.md`); replaced, never mutated.
+        self.agent_issue_roots: frozenset = frozenset()
         # Head card id → `{"project", "root", "since"}` while Dark Army is
         # preparing that card's worktree (the fetch, the add, the setup
         # script). Created and popped on the loop, **replaced, never
         # mutated**, so `_launch_inflight` and the decoration on the
         # executor may read it; the prepare task's `finally` always pops.
         self._worktree_preparing: dict = {}
+        # Card id → `{"step", "resume", "steps", "retry", "own_terminal"}` for a card
+        # whose preparation stopped at a step (`worktrees.PREPARE_STEPS`).
+        # Memory only: after a restart a press resumes from the folder on
+        # disk, as it always did. Created and popped on the loop, **replaced,
+        # never mutated**, so the decoration on the executor may read it by
+        # single key. Shown only while the card's `dispatch_error` stands.
+        self._worktree_prepare_failed: dict = {}
         # `(card id, worktree path)` pairs the reconcile has already queued
         # once for a release look in this process — a Done card still naming
         # a folder after a restart, or one removed by hand. Memory only and
@@ -2475,8 +2587,20 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # **replaced, never mutated** — written on the AppKit thread, read on
         # the loop and the executor. Off and empty, every launch is Main.
         self.launch_accounts_enabled: bool = False
+        # The assistant a card that names none is given (Settings → Board →
+        # Default assistant), when it is filed and again at Start. Written
+        # from the AppKit thread by `set_default_tool`, which normalises.
+        self.default_tool: str = "claude"
         self.launch_accounts: list = []
         self.launch_account_choice: str = "auto"
+        # The two limits and the hand-off switch (`account_handoff.py`):
+        # plain attributes swapped whole by the AppKit thread's setters.
+        self.launch_account_five_hour_percent: int = 90
+        self.launch_account_seven_day_percent: int = 97
+        self.account_handoff_enabled: bool = False
+        # `UserPromptSubmit`s seen per session, stepped on the loop; memory
+        # only. The hand-off reads it to tell a person typing from its own ask.
+        self._prompt_submits: dict = {}
         # The per-account readings ledger (`account-readings.json`), loaded
         # on the snapshot executor by `_observe_account_readings` and
         # replaced whole there; `None` until that first pass.
@@ -2580,6 +2704,15 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         self._review_lock = threading.Lock()
         self._review_busy: set = set()
         self._review_pty_facts: dict = {}
+        # Scheduled maintenance's day ledger (loaded here, written on the
+        # executor, **before** each spawn), the last five-hour reading seen
+        # (a reset that has passed by night reads as 0%), the last accepted
+        # start for DISPATCH_COOLDOWN and the section's drift memo.
+        self._maintenance_runs: dict = maintenance.load_ledger(
+            paths_mod.MAINTENANCE_PATH)
+        self._maintenance_reading: Optional[tuple] = None
+        self._maintenance_attempt: float = 0.0
+        self._maintenance_drift: str = ""
         # The Deploy group (docs/deploy.md, `daemon_deploy`): the per-project
         # remote setting (`deploy_remote_by_root`, fed by the menu bar), the
         # executor's readings `{root: (at, entry)}` and the published group.
@@ -2760,6 +2893,18 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             "available": True,
             "roots": [dict(fact) for fact in getattr(self, "_checklist_facts", ())
                       if fact.get("root") in enrolled_now],
+        }
+        # The readiness table, read off the cache and never measured here
+        # (`docs/goal-readiness.md`); filtered to enrolled roots like the
+        # checklist. Only a composed summary leaves: no address, no path
+        # beyond the root.
+        cached = getattr(self, "_readiness_by_root", None) or {}
+        keyed = {dispatch.normalise_root(r) for r in enrolled_now}
+        out["readiness"] = {
+            "available": True,
+            "roots": [dict(hit["summary"]) for key, hit in sorted(
+                cached.items())
+                if key in keyed and isinstance(hit.get("summary"), dict)],
         }
         return out
 
@@ -3280,13 +3425,14 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
                 if cwd and not enrollment.root_enrolled(cwd):
                     self._forget_session(sid, "unenrolled")
             kind = msg.get("type")
-            if kind in ("board_card_request", "board_close_request",
+            if kind in ("board_card_request", "board_issue_request",
+                        "board_papercut_request", "board_close_request",
                         "board_attach_request", "board_attach_report_request",
-                        "board_manual_request",
+                        "board_manual_request", "board_decision_request",
                         "board_answer_request",
                         "knowledge_read_request", "knowledge_write_request",
                         "board_start_ask_request", "board_next_request",
-                        "project_create_request"):
+                        "project_create_request", "board_propose_request"):
                 # These ride a `tools/call`. Refused *with a reply*: an
                 # unanswered id is a session waiting for ever, which is worse
                 # than the thing being prevented.
@@ -3324,6 +3470,10 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # tests. Both board verbs sit here for that one reason.
         if msg.get("type") == "board_card_request":
             return await self._handle_board_card_request(msg)
+        if msg.get("type") == "board_issue_request":
+            return await self._handle_board_issue_request(msg)
+        if msg.get("type") == "board_papercut_request":
+            return await self._handle_board_papercut_request(msg)
         if msg.get("type") == "board_close_request":
             return await self._handle_board_close_request(msg)
         if msg.get("type") == "board_attach_request":
@@ -3332,6 +3482,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             return await self._handle_board_attach_report_request(msg)
         if msg.get("type") == "board_manual_request":
             return await self._handle_board_manual_request(msg)
+        if msg.get("type") == "board_decision_request":
+            return await self._handle_board_decision_request(msg)
         if msg.get("type") == "board_answer_request":
             return await self._handle_board_answer_request(msg)
         if msg.get("type") == "knowledge_read_request":
@@ -3344,6 +3496,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             return await self._handle_board_next_request(msg)
         if msg.get("type") == "project_create_request":
             return await self._handle_project_create_request(msg)
+        if msg.get("type") == "board_propose_request":
+            return await self._handle_board_propose_request(msg)
         if msg.get("event") == "statusline":
             return self._handle_statusline(msg)
         return None
@@ -3490,6 +3644,11 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
                 if event == "permission" and parent in self._session_states:
                     self._session_states[parent]["ask_note"] = (
                         "Raised inside a helper agent — answer it in the terminal.")
+        if session_id and event == "dismiss" and hook == "UserPromptSubmit":
+            self._prompt_submits[session_id] = (
+                self._prompt_submits.get(session_id, 0) + 1)
+        if session_id and session_id in self._typed_unconfirmed:
+            self._typed_line_fate(event, hook, session_id, msg)
         if ((event == "dismiss" and hook == "UserPromptSubmit")
                 or event == "tool_use"):
             state = self._session_states.get(session_id)
@@ -3598,6 +3757,16 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
                     session_id,
                     "" if msg.get("provider") == "grok"
                     else str(msg.get("origin") or ""))
+                if not quiet:
+                    # The reply to the hand-off's own ask: withheld like
+                    # Mission Control's, never a card, a chime or a push.
+                    quiet = self._handoff_reply(session_id, msg)
+            if not parked and not quiet and hook in PARKED_CARD_HOOKS:
+                # A running goal's pilot ends every wake by stopping and
+                # waits for Dark Army to wake it: nobody is needed. A pilot
+                # that does need the person parks a decision, which turns the
+                # goal off (`goals.goal_running`) and lets this card through.
+                quiet = self._goal_pilot_idle(session_id)
             if not parked and not quiet and hook in PARKED_CARD_HOOKS:
                 # Not a fifth parking rung: a turn whose closing words are
                 # a `## Work done` report with no `bob-tldr` is *finished*,
@@ -3758,6 +3927,11 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             self._session_states[session_id]["transcript_path"] = \
                 transcript_claim
 
+        # The repo economy's share of this event (learned command facts, the
+        # stuck-turn count, tool usage): bookkeeping and scheduling only, on
+        # the loop, and it never raises (`daemon_repo_economy.py`).
+        self._economy_on_event(session_id, msg, self._enrolled_root(msg))
+
         if self._observers:
             self._notify_observers("on_notification_change", self._notification_snapshot())
 
@@ -3916,6 +4090,24 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         if not raw:
             return False
         return origin.parse(raw).get("by") == "mission"
+
+    def _goal_pilot_idle(self, session_id: str) -> bool:
+        """Whether this session is the pilot of a goal that is running — a
+        goal card (`goals.KIND_GOAL`) on the last published board, bound to
+        this session by an active link, with `goal_on` set
+        (`_decorate_goal`). Pure over `self._board_state`; reads no file.
+        Like `_mission_reply` it only *withholds* a card."""
+        from . import goals
+        if not session_id:
+            return False
+        for card in (getattr(self, "_board_state", None) or {}).get("cards") or []:
+            if (isinstance(card, dict)
+                    and str(card.get("kind") or "") == goals.KIND_GOAL
+                    and str(card.get("session_id") or "") == session_id
+                    and card.get("link_state") in _ACTIVE_CARD_LINKS
+                    and card.get("goal_on")):
+                return True
+        return False
 
     def _finished_quietly(self, session_id: str) -> bool:
         """Whether this session's turn ended on a work report and nothing
@@ -4904,7 +5096,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             return True, ""
         if detail == "no pid":
             return False, "Dark Army has no process on record for this session."
-        if detail == "no 0.1.9+ window matched":
+        if detail == NO_CLOSING_WINDOW_DETAIL:
             return False, NO_CLOSING_WINDOW_REFUSAL
         if detail == "codex identity changed":
             return False, CODEX_IDENTITY_REFUSAL
@@ -5346,7 +5538,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         if result and result.get("error") and not result.get("matched"):
             return False, str(result["error"])
         if not (result and result.get("matched")):
-            return False, "no 0.1.9+ window matched"
+            return False, NO_CLOSING_WINDOW_DETAIL
 
         where = result.get("terminalName") or result.get("matchedBy") or "terminal"
         logger.info("Closed the terminal of %s via %s", session_id[:12], where)
@@ -5408,7 +5600,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         if result and result.get("error") and not result.get("matched"):
             return False, str(result["error"])
         if not (result and result.get("matched")):
-            return False, "no 0.1.9+ window matched"
+            return False, NO_CLOSING_WINDOW_DETAIL
         where = result.get("terminalName") or result.get("matchedBy") or "terminal"
         logger.info("Closed the terminal of pid %s via %s", pid, where)
         return True, ""
@@ -6678,9 +6870,40 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # call may be the first we hear of a session, so it may create one,
         # and it proves somebody prompted it even if that hook was lost.
         asking = is_ask_user_question(step.tool_name)
+        entry = self._session_states.get(session_id)
+        if (step.agent_id and not asking and entry is not None
+                and entry.get("state") == "waiting"):
+            # A background helper's tool call (it carries an `agent_id`; the
+            # parent's own never does) while the parent is parked on a
+            # person: the parent is still waiting. Flipping it to working
+            # dropped `can_type`, and with it the answer buttons, the
+            # moment the helper next touched a tool (10 Dec 2026).
+            entry["last_event"] = step.now
+            return
+        if (not asking and entry is not None
+                and entry.get("state") == "waiting"
+                and self._fresh_hook_ask(session_id, step.now)):
+            # A parallel sibling of the tool whose dialog is up, not the
+            # answer to it (`HOOK_PROMPT_SIBLING_GRACE_SECONDS`): the session
+            # is still blocked on the person.
+            entry["last_event"] = step.now
+            return
         self._enter_state(session_id, "waiting" if asking else "working",
                           step.tool_name, step.now, create=True)
         self._session_states[session_id]["prompted"] = True
+
+    def _fresh_hook_ask(self, session_id: str, now: float) -> bool:
+        """Is a hook-brokered ask for this session open and younger than
+        `HOOK_PROMPT_SIBLING_GRACE_SECONDS`? Copies the values first: the
+        executor's reap pops from the same dict."""
+        for row in list(self._permission_requests.values()):
+            if (row.get("via") == "hook"
+                    and row.get("session_id") == session_id
+                    and not row.get("verdict")
+                    and 0 <= now - float(row.get("asked_at") or 0)
+                    <= HOOK_PROMPT_SIBLING_GRACE_SECONDS):
+                return True
+        return False
 
     def _step_tool_done(self, session_id: str, step) -> None:
         # Registered for the ask tools only: the person has answered, so a
@@ -7047,8 +7270,9 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         (`_waiting_on_human`, the same waiting bucket `categorize()` fills: a
         card, or `waiting` / `error`; `confused` only beside a card), since nobody at the desk
         means no events and a dead process is still caught by the liveness
-        check; one parked on an async child (`_parked_on_async_child`); and
-        one with a tool call still running (`_in_tool_call`).
+        check; one parked on an async child (`_parked_on_async_child`); one
+        with a tool call still running (`_in_tool_call`); and one still
+        running in a terminal Dark Army hosts (`_hosted_and_running`).
         """
         now_mono = time.monotonic()
         limit = self._session_staleness_timeout
@@ -7058,9 +7282,12 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             return (quiet_for > limit
                     and not self._waiting_on_human(sid, entry)
                     and not self._parked_on_async_child(entry, now_mono)
-                    and not self._in_tool_call(entry))
+                    and not self._in_tool_call(entry)
+                    # Still running in a terminal Dark Army hosts: the roster
+                    # will not bring it back (`_hosted_and_running`).
+                    and not self._hosted_and_running(sid))
 
-        doomed = [sid for sid, entry in self._session_states.items() if expired(sid, entry)]
+        doomed =[sid for sid, entry in self._session_states.items() if expired(sid, entry)]
         for sid in doomed:
             logger.info("Session %s went quiet past the timeout; forgetting it", sid[:12])
             self._forget_session(sid, "evicted")
@@ -7121,6 +7348,11 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # `getattr`, not the attribute: several tests build a daemon with
         # `__new__` and never run `__init__`, the `__dict__.setdefault`
         # convention `_enrich_agent_stubs` already follows.
+        tracker = getattr(self, "_analytics", None)
+        if tracker is not None:
+            # Product analytics (`docs/analytics.md`): the diary's moments,
+            # mapped to anonymous events with named enum details only.
+            tracker.track_diary(kind, fields)
         log = getattr(self, "_event_log", None)
         if log is None:
             return
@@ -9631,6 +9863,10 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         self._vitals = dict(reading)
         self._vitals_at = now
         self._vitals_wall = wall
+        # Dark Army's own share on the same cadence, for the load ceiling.
+        refresh = getattr(self, "_fleet_load_refresh", None)
+        if refresh is not None:
+            refresh()
         # One sample per read into the hour the dashboard charts, with the
         # battery from the power memo this same hop just refreshed. Made on
         # first use through `__dict__`, so a bare test object has one too.
@@ -9644,8 +9880,21 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         """The `vitals` section of `/api/state`: `cpu_pct`, `ram_pct`,
         `ping_ms`, `online`. On the loop; a copy of the executor's memo,
         `{"available": False}` before the first read."""
-        return dict(self.__dict__.get("_vitals")
-                    or machine_vitals.unavailable())
+        section = dict(self.__dict__.get("_vitals")
+                       or machine_vitals.unavailable())
+        if section.get("available"):
+            # Who is using it: each session's process tree and Dark Army's
+            # own, heaviest first, the dashboard's resources box on the
+            # Mac and the phone (`fleet_load.owner_rows`). Session ids
+            # only — each client names the row from its own agents and
+            # board. No process name, path or pid rides here.
+            meter = self.__dict__.get("_fleet_load_meter")
+            section["top"] = [
+                {k: r.get(k) for k in ("session_id", "cpu_pct", "cpu_core_pct",
+                                       "ram_mb", "processes")}
+                for r in (getattr(meter, "owners", None) or [])
+                [:fleet_load.TOP_ROWS]]
+        return section
 
     def vitals_history_snapshot(self) -> dict:
         """The loopback-only `GET /api/vitals-history` body: the last hour
@@ -9848,10 +10097,22 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             origin_raw = _origin_raw(
                 (self._session_states.get(sid) or {}).get("origin")
                 or stub.get("origin") or "", stub, own_root)
+            # A review, deploy or merge terminal forgotten past the quiet
+            # timeout and found again by the roster scan has lost its stamp;
+            # the run record still names the session it opened.
+            if not origin_raw:
+                origin_raw = self._review_stamp_for_session(sid)
             if origin.parse(origin_raw).get("by") == "mission":
                 name = self._mission_row_name(sid, stub, transcript)
             else:
                 name = self._session_name(sid, stub, transcript, reg)
+            # A terminal Dark Army opened for a review, a deploy or a branch
+            # merge says which until the session earns a name of its own —
+            # its prompt is long and generated, so a title comes late or never.
+            if name == UNNAMED_SESSION:
+                stamped_run = origin.parse(origin_raw)
+                if stamped_run.get("by") == "review":
+                    name = self._review_run_name(stamped_run["card_id"]) or name
             entry = {k: v for k, v in stub.items()
                      if k not in ("_category", "_codex_stats",
                                   "_codex_metrics", "origin")}
@@ -10442,8 +10703,22 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # autocompact.py for why the channel cannot carry this, and why one
         # attempt is the whole budget.
         self._decide_auto_compacts(out)
+        # A running session repeating one failing call, judged and nudged
+        # once per turn when the person switched that on (decided here,
+        # performed on the loop by `_flush_stuck_nudges`).
+        try:
+            self._decide_stuck_nudges(out)
+        except Exception:
+            logger.warning("could not decide stuck-turn nudges", exc_info=True)
         # A session stopped by its usage limit is carried on once the window
         # has reset (limit_resume.py); the row says when.
+        # A running session on an account at its limit is handed to another
+        # one (account_handoff.py); decided first, so a session it owns gets
+        # no `continue` below.
+        try:
+            self._decide_account_handoffs(out)
+        except Exception:
+            logger.warning("could not decide account hand-offs", exc_info=True)
         self._decide_limit_resumes(out)
         # Which account each live Claude row came from, remembered
         # (`launch_accounts.py`); nothing at all while no account is set up.
@@ -10467,7 +10742,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # Open permission prompts ride into the same evaluation rather than
         # alerting from `_handle_channel_message` directly, and the detour is
         # the point: the relay handler knows a port and a request id, while the
-        # policy's mute, the frontmost suppression and the nickname on the
+        # policy's mute, the panel-pane suppression and the nickname on the
         # banner all live here. The handler schedules a push the moment a
         # prompt lands, so "the next evaluation" is at most the push floor away
         # (AGENTS_PUSH_MIN_INTERVAL_SECONDS, ~a quarter second — accepted), and
@@ -10759,29 +11034,31 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             self._titles_shop.note_failed(sid)
             return
         proc = None
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                *session_title.argv(claude_bin, request, words),
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL,
-                # The state dir rather than the session's own directory: cwd is
-                # what Claude Code resolves project config against, and a namer
-                # has no business loading somebody's CLAUDE.md.
-                cwd=str(STATE_DIR),
-                env=subprocess_env.clean_env(),
-            )
-            out, _ = await asyncio.wait_for(
-                proc.communicate(), timeout=session_title.TIMEOUT_SECONDS)
-        except (asyncio.TimeoutError, OSError, ValueError):
-            if proc is not None and proc.returncode is None:
-                try:
-                    proc.kill()
-                except ProcessLookupError:
-                    pass
-            self._titles_shop.note_failed(sid)
-            logger.debug("session title for %s did not finish", sid[:12],
-                         exc_info=True)
-            return
+        # An empty throwaway folder: cwd is what Claude Code resolves project
+        # config and tool reach against, so a namer starts where there is
+        # nothing to read, never the state dir (access key, device list). It
+        # outlives the process: spawn and wait both happen inside the `with`.
+        with tempfile.TemporaryDirectory(prefix="dark-army-titles-") as scratch:
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    *session_title.argv(claude_bin, request, words),
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL,
+                    cwd=scratch,
+                    env=subprocess_env.clean_env(),
+                )
+                out, _ = await asyncio.wait_for(
+                    proc.communicate(), timeout=session_title.TIMEOUT_SECONDS)
+            except (asyncio.TimeoutError, OSError, ValueError):
+                if proc is not None and proc.returncode is None:
+                    try:
+                        proc.kill()
+                    except ProcessLookupError:
+                        pass
+                self._titles_shop.note_failed(sid)
+                logger.debug("session title for %s did not finish", sid[:12],
+                             exc_info=True)
+                return
         title = self._titles_shop.note(sid, out.decode("utf-8", "replace"))
         if title:
             logger.info("Named session %s: %s", sid[:12], title)
@@ -10944,6 +11221,13 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
                         or self._session_provider(sid) not in (None, "", "claude")):
                     continue
                 live.add(sid)
+                handoff = self.__dict__.get("_account_handoff")
+                if handoff is not None and handoff.owns(sid):
+                    # The hand-off owns this session; if it gives up, the
+                    # limit's card is still up and the next tick resumes it.
+                    policy._episodes.pop(sid, None)
+                    entry["limit_resume_at"] = None
+                    continue
                 card = self._active_notifications.get(sid)
                 own = self._session_account(sid)
                 metrics = metrics_by_account.get(own)
@@ -11419,6 +11703,28 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         return [sid for sid, st in self._session_states.items()
                 if st.get("hosted") and pty.for_session(sid) is None]
 
+    def _hosted_and_running(self, session_id: str) -> bool:
+        """Whether this session runs in a terminal Dark Army holds that has
+        not exited — a quiet session the staleness evictor must keep.
+
+        The evictor assumed a forgotten live session comes back through
+        Claude Code's roster. A `--remote-control` session is never listed
+        there (`claude agents --json`, 2.1.332), so an idle card run that
+        closed its card was forgotten five minutes later and never came
+        back: its card read `ended`, and Done, Review & merge and Clear all
+        found no terminal to close, leaving the process running under the
+        pty broker with its worktree removed from under it (14 Dec 2026,
+        four card runs). The terminal is the better witness: while it runs,
+        the session is there; when it exits, `_hostless_hosted_ids` and the
+        liveness pass forget the row. Read only while the broker link is up,
+        for `_hostless_hosted_ids`' reason."""
+        pty = getattr(self, "_pty", None)
+        if pty is None or not pty.connected or not session_id:
+            return False
+        handle = pty.for_session(session_id)
+        term = pty.get(handle) if handle else None
+        return term is not None and not term.exited
+
     def _retire_hostless_sessions(self) -> list[str]:
         """Forget every session whose hosted terminal is gone, with the
         `terminal closed` verdict. Run once after the broker attach at
@@ -11465,6 +11771,23 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             state = self._session_states.get(sid) or {}
             path = str(state.get("transcript_path") or "") or ss.resolve_transcript(sid)
         return provider, path or "", sid
+
+    async def comm_complete(self, session_id: str, kind: str, q: str) -> dict:
+        """What the chat composer's `/` or `@` popover lists
+        (`comm_complete.complete`). The working folder is read here, on the
+        loop, from the published session row — the request names no path —
+        and the folder walk is one executor hop. An unknown session is
+        refused in words without touching disk."""
+        row, _ = self._inbox_session_entry(session_id)
+        if not isinstance(row, dict):
+            return {"available": False,
+                    "reason": conversation.UNKNOWN_SESSION_REFUSAL}
+        cwd = str(row.get("cwd") or "")
+        loop = asyncio.get_running_loop()
+        body = await loop.run_in_executor(
+            None, functools.partial(comm_complete.complete, kind, cwd, q))
+        body["available"] = True
+        return body
 
     async def image_preview(self, session_id: str, path: str) -> dict:
         """One picture from a published session's project, for the phone's
@@ -11925,6 +12248,9 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             # history. `message_card`'s test, for its reason.
             if any((ord(c) < 32 and c != "\n") or ord(c) == 127 for c in text):
                 return False, TERMINAL_CONTROL_REFUSAL
+        # The words as they were asked for, unfenced: what a retype after a
+        # reload sends again (`_typed_line_fate`).
+        line = text
         if multiline:
             text = PASTE_START + text + PASTE_END
         # The words, drained, a pause, then Enter as its own write — under
@@ -11960,7 +12286,82 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         logger.info("typed %d chars into the terminal of %s%s",
                     len(text), (session_id or handle)[:12],
                     " (phone)" if from_phone else "")
+        if session_id:
+            self._arm_typed_line(session_id, line, from_phone)
         return True, ""
+
+    def _arm_typed_line(self, session_id: str, line: str,
+                        from_phone: bool) -> None:
+        """Remember a line typed and entered until the session's own
+        `UserPromptSubmit` says it was taken (`_typed_line_fate`).
+
+        An Enter written is not a prompt submitted. 7 Dec 2026: a Comm line
+        to a Mission Control tab started with Remote Control on was typed and
+        entered, and 1.7 s later Claude Code reloaded the same session
+        (`SessionStart` with `source=resume`, same pid) and the line was
+        gone — no `UserPromptSubmit`, while the chat said *sent*. A line
+        that was itself a retype is armed as such, so it is retyped at most
+        once."""
+        now = time.monotonic()
+        for sid, (_, at, _, _) in list(self._typed_unconfirmed.items()):
+            if now - at > TYPED_LINE_RELOAD_WINDOW_SECONDS:
+                del self._typed_unconfirmed[sid]
+        key = (session_id, line)
+        retyped = key in self._typed_retyping
+        self._typed_retyping.discard(key)
+        self._typed_unconfirmed[session_id] = (line, now, bool(from_phone),
+                                               retyped)
+
+    def _typed_line_fate(self, event: str, hook: str, session_id: str,
+                         msg: dict) -> None:
+        """A hook from a session holding an unconfirmed typed line: its
+        `UserPromptSubmit` confirms it; a `SessionStart` reload
+        (`source=resume`) inside `TYPED_LINE_RELOAD_WINDOW_SECONDS` of the
+        Enter, before any `UserPromptSubmit`, means the reload swallowed it,
+        and it is typed again once, through the steering lane like any line.
+        Claude only: Codex and Grok send no `UserPromptSubmit` to confirm
+        by."""
+        pending = self._typed_unconfirmed.get(session_id)
+        if pending is None:
+            return
+        if event == "dismiss" and hook == "UserPromptSubmit":
+            del self._typed_unconfirmed[session_id]
+            return
+        if event != "session_start" or msg.get("source") != "resume":
+            return
+        del self._typed_unconfirmed[session_id]
+        line, at, from_phone, retyped = pending
+        if msg.get("provider") in ("grok", "codex"):
+            return
+        if retyped or time.monotonic() - at > TYPED_LINE_RELOAD_WINDOW_SECONDS:
+            logger.info("typed line to %s was lost to a session reload; "
+                        "not typed again", session_id[:12])
+            return
+        logger.info("typed line to %s was lost to a session reload "
+                    "before it was submitted; typing it again",
+                    session_id[:12])
+        self._typed_retyping.add((session_id, line))
+        asyncio.get_running_loop().create_task(
+            self._retype_after_reload(session_id, line, from_phone))
+
+    async def _retype_after_reload(self, session_id: str, line: str,
+                                   from_phone: bool) -> None:
+        """`_typed_line_fate`'s retype: a pause for the reloaded CLI to draw
+        its input box, then the line through `terminal_input` with every
+        refusal it has (a dialog up after the reload refuses it, never
+        confirms it)."""
+        await asyncio.sleep(TYPED_LINE_RETYPE_DELAY_SECONDS)
+        try:
+            ok, detail = await self.terminal_input(
+                session_id, line, from_phone=from_phone)
+        except Exception:
+            logger.warning("retype into %s failed", session_id[:12],
+                           exc_info=True)
+            ok, detail = False, ""
+        if not ok:
+            self._typed_retyping.discard((session_id, line))
+            logger.warning("retype into %s refused: %s",
+                           session_id[:12], detail)
 
     def _alert_suppressed(self, snapshot: Optional[dict] = None) -> set:
         """Sessions that must not interrupt right now regardless of their state.
@@ -12408,8 +12809,9 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         try:
             if full and (self._roster_refreshed_at is None
                          or now - self._roster_refreshed_at >= ROSTER_REFRESH_INTERVAL):
-                # Through the one in-flight task: a refresh the statusline or
-                # the frontmost poll already started is awaited, not doubled.
+                # Through the one in-flight task: a refresh
+                # `_reconciled_categories` already scheduled (from a snapshot or a
+                # statusline message) is awaited, not doubled.
                 try:
                     await self._schedule_roster_refresh(announce=False)
                 except Exception:
@@ -12582,6 +12984,18 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             await self._flush_goal_starts()
         except Exception:
             logger.debug("autopilot flush failed", exc_info=True)
+        # Autopilot's own Review & merge of a goal's finished cards: the
+        # goal's next card waits on that merge (`goals.awaiting_merge`).
+        try:
+            await self._flush_goal_merges()
+        except Exception:
+            logger.debug("autopilot merge flush failed", exc_info=True)
+        # The older cards a goal's merged card replaced (its plan's
+        # `Supersedes:` line), closed under the goal's START.
+        try:
+            await self._close_superseded()
+        except Exception:
+            logger.debug("autopilot supersede flush failed", exc_info=True)
         # The compacts the snapshot decided on, before the alerts it decided on:
         # a push that fails re-arms the banner, and the session should hear
         # about that on the next tick rather than after a banner it was
@@ -12590,6 +13004,18 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             await self._flush_auto_compacts()
         except Exception:
             logger.debug("auto-compact push failed", exc_info=True)
+        # The stuck sessions the snapshot picked, judged and (at most once a
+        # turn) nudged through their channel.
+        try:
+            await self._flush_stuck_nudges()
+        except Exception:
+            logger.debug("stuck-turn nudge flush failed", exc_info=True)
+        # The hand-offs the snapshot decided on, before the resumes: a
+        # session the hand-off owns is never sent `continue`.
+        try:
+            await self._flush_account_handoffs()
+        except Exception:
+            logger.debug("account hand-off flush failed", exc_info=True)
         # The sessions whose usage limit has reset, carried on.
         try:
             await self._flush_limit_resumes()
@@ -12622,6 +13048,12 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             await self._flush_work_records()
         except Exception:
             logger.debug("work record collection failed", exc_info=True)
+        # And the readiness score the reconcile named: one root, detached.
+        try:
+            await self._flush_readiness()
+        except Exception:
+            logger.debug("readiness measurement failed to start",
+                         exc_info=True)
         # And the branches the reconcile asked about: a finished card that
         # predates the card remembering its branch. One detached task.
         try:
@@ -13215,7 +13647,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
     def _push_phone_alerts(self, pending: list) -> str:
         """One buzz per drain to every token-holding phone, at exactly the
         banner moments — this rides `_deliver_alerts`' drain, so every rule
-        upstream (transitions only, cooldowns, mutes, frontmost suppression)
+        upstream (transitions only, cooldowns, mutes, the panel's terminal-pane suppression)
         is inherited rather than reimplemented.
 
         Returns one word saying what became of the leg, for the buzz ledger
@@ -13737,6 +14169,42 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         nothing to start or stop, exactly `notification_sound`'s shape."""
         self.phone_push_enabled = bool(enabled)
 
+    def analytics(self) -> "analytics_mod.Analytics":
+        """The one analytics sender (`docs/analytics.md`), made on first use.
+        Constructing it touches no file; nothing is sent until
+        `~/.dark-army/analytics.json` names a key."""
+        tracker = self.__dict__.get("_analytics")
+        if tracker is None:
+            tracker = analytics_mod.Analytics(
+                paths_mod.ANALYTICS_PATH, paths_mod.ANALYTICS_ID_PATH,
+                enabled=bool(self.__dict__.get("_analytics_enabled", True)))
+            self._analytics = tracker
+        return tracker
+
+    def set_analytics_enabled(self, enabled: bool) -> None:
+        """*Share anonymous usage analytics*, from the menu bar's
+        preference. Thread-safe: a bool the sender reads per event; off
+        also drops anything queued."""
+        self._analytics_enabled = bool(enabled)
+        self.analytics().set_enabled(bool(enabled))
+
+    def track_event(self, event: str, props=None, source: str = "daemon",
+                    at=None) -> bool:
+        """Queue one product event (the panel's `track_event`, the phone
+        door's presses and its usage bundles). `at` is the epoch moment a
+        phone event happened. Never raises."""
+        return self.analytics().track(event, props, source=source, at=at)
+
+    def phone_analytics_collecting(self) -> bool:
+        """Whether the Mac wants the phone's usage notes: `Analytics.active()`
+        alone (the Settings switch, `DARK_ARMY_ANALYTICS`, the key). The
+        snapshot's `devices.phone_analytics` and the intake's reply read it,
+        so the phone derives nothing. Never raises."""
+        try:
+            return bool(self.analytics().active())
+        except Exception:  # noqa: BLE001 - consent unknown reads as off
+            return False
+
     def set_battery_buzz_percent(self, value) -> None:
         """Set the low-battery buzz level, 0 for off. Thread-safe: a plain int
         the executor reads at decision time (`set_phone_push`'s shape).
@@ -13779,6 +14247,32 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         self.alerts_quiet_roots = frozenset(built)
         if built:
             logger.info("%d project(s) are quiet", len(built))
+
+    # --- Projects whose agents may open GitHub issues (docs/agent-issues.md) ---
+
+    def set_agent_issue_root(self, root: str, on) -> None:
+        """One project's switch, `set_alerts_quiet_root`'s shape: only `True`
+        adds the root; anything else removes it. A replaced `frozenset`."""
+        key = dispatch.normalise_root(str(root or ""))
+        if not key:
+            logger.info("ignoring an issue switch with no project")
+            return
+        current = set(getattr(self, "agent_issue_roots", None) or ())
+        if on is True:
+            current.add(key)
+        else:
+            current.discard(key)
+        self.agent_issue_roots = frozenset(current)
+
+    def set_agent_issue_roots(self, mapping) -> None:
+        """The whole stored map at once, the startup feed. One assignment."""
+        built = set()
+        if isinstance(mapping, dict):
+            for root, value in mapping.items():
+                key = dispatch.normalise_root(str(root or ""))
+                if key and value is True:
+                    built.add(key)
+        self.agent_issue_roots = frozenset(built)
 
     def _quiet_session_ids(self, sessions) -> set:
         """The sessions, of those given, working in a quiet project.
@@ -13850,6 +14344,16 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
                     summary = await loop.run_in_executor(
                         None, transcript_scan.scan, self._history
                     )
+                    # Skill runs the scan stored from the last day (a backfill
+                    # sends none): `track` only enqueues, so it is safe here on
+                    # the loop. Shipped slug or "other", never a cost.
+                    events = summary.pop("skill_events", None) or []
+                    for event in events:
+                        self.analytics().track("skill_invoked", {
+                            "skill": event.get("skill"),
+                            "origin": event.get("origin"),
+                            "new_version": bool(event.get("new_version")),
+                        })
                     if summary.get("turns_added"):
                         logger.info("Transcript backfill: %s", summary)
                     grok = await loop.run_in_executor(
@@ -14116,6 +14620,10 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         self._refinement_receipts.pop(sid, None)
         self._grok_origin_probed.pop(sid, None)
         state = self._session_states.pop(sid, None)
+        # The repo economy's per-session memory (the stuck counter, the nudge
+        # policy, the trail offset, the used tool servers), folded into the
+        # project's tool usage on the way out.
+        self._economy_forget(sid, reason)
         # One in-memory append, no I/O: the scratch sweep looks later.
         if getattr(self, "_scratch", None) is not None:
             self._note_scratch_end(sid, state, reason)
@@ -14124,6 +14632,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             self._grok_ended.add(sid)
         self._active_notifications.pop(sid, None)
         self._low_priority_sent.pop(sid, None)
+        self.__dict__.get("_prompt_submits", {}).pop(sid, None)
         # Both are keyed by session id and neither had a removal path, so a daemon
         # running for weeks kept one entry per session it had ever seen. This is
         # the single funnel every removal goes through, so it is the place they
@@ -14199,14 +14708,10 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
                 max_workers=1, thread_name_prefix="scratch")
         return self._scratch_executor
 
-    async def _scratch_sweeper(self) -> None:
-        """Every `SCRATCH_SWEEP_SECONDS`, one pass of the scratch sweep on its
-        worker. The worker re-asks the live ids from the loop before each
-        deletion (blocking itself, never the loop); a timeout or any failure
-        there means "do not delete". A failed pass is logged and the next one
-        still comes, as `_sweep_forever` promises its sweeps."""
-        loop = asyncio.get_running_loop()
-
+    def _scratch_threadsafe_live_ids(self, loop):
+        """A callable for the scratch worker: the live ids, asked of the loop.
+        It blocks the worker, never the loop; a timeout or any failure
+        raises, which every caller reads as "do not delete"."""
         def live_ids() -> frozenset:
             future = asyncio.run_coroutine_threadsafe(
                 self._scratch_live_ids_async(), loop)
@@ -14215,6 +14720,115 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             except BaseException:
                 future.cancel()
                 raise
+        return live_ids
+
+    def _scratch_recent_owners(self) -> tuple:
+        """``(sid, pid, provider)`` of every tombstone that recorded a pid,
+        copied on the loop; no process call. The worker asks whether each is
+        still its harness: a session forgotten as ``evicted`` may still run."""
+        out = []
+        for sid, tomb in list(self._finished.items()):
+            stub = tomb.get("stub") if isinstance(tomb, dict) else None
+            pid = stub.get("pid") if isinstance(stub, dict) else None
+            if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0:
+                out.append((sid, pid, stub.get("provider") or ""))
+        return tuple(out)
+
+    @staticmethod
+    def _scratch_unavailable() -> dict:
+        return scratch_sweep.SpaceReport(available=False).as_dict()
+
+    async def scratch_space_report(self, fresh: bool = False) -> dict:
+        """The scratch folders' size, split into what stays and what a press
+        would free now, for Settings. Served from a cache younger than
+        `SCRATCH_REPORT_MAX_AGE_SECONDS` unless `fresh`; concurrent asks share
+        one walk, on the sweeper's own worker. Never raises."""
+        scratch = getattr(self, "_scratch", None)
+        if scratch is None or scratch.roots is None:
+            return self._scratch_unavailable()
+        cached = self._scratch_report_cache
+        if (not fresh and cached is not None
+                and time.monotonic() - cached[0] < SCRATCH_REPORT_MAX_AGE_SECONDS):
+            return dict(cached[1])
+        flight = self._scratch_report_flight
+        if flight is not None:
+            try:
+                return dict(await asyncio.shield(flight))
+            except Exception:
+                return self._scratch_unavailable()
+        loop = asyncio.get_running_loop()
+        flight = loop.create_future()
+        self._scratch_report_flight = flight
+        result = self._scratch_unavailable()
+        try:
+            report = await loop.run_in_executor(
+                self._scratch_pool(), scratch.report,
+                self._scratch_threadsafe_live_ids(loop),
+                self._scratch_recent_owners())
+            result = report.as_dict()
+            self._scratch_report_cache = (time.monotonic(), result)
+        except Exception:
+            # A shut-down executor, a loop that could not answer: not cached.
+            logger.warning("The scratch-space report failed", exc_info=True)
+        finally:
+            if self._scratch_report_flight is flight:
+                self._scratch_report_flight = None
+            if not flight.done():
+                flight.set_result(result)
+        return dict(result)
+
+    async def free_scratch_space(self) -> tuple:
+        """A person's press: one pass of the scratch sweep with the quiet a
+        leftover needs cut to `SETTLE_SECONDS`, then a fresh report, on the
+        sweeper's one worker. Answers ``(ok, words, extra)``; `extra` holds
+        ``freed_bytes``, ``freed_count`` and ``report``. Every guard is the
+        sweep's own, re-checked at the moment of removal."""
+        scratch = getattr(self, "_scratch", None)
+        if scratch is None or scratch.roots is None:
+            return False, SCRATCH_UNAVAILABLE_REFUSAL, {}
+        if self._scratch_freeing:
+            return False, SCRATCH_BUSY_REFUSAL, {}
+        self._scratch_freeing = True
+        try:
+            loop = asyncio.get_running_loop()
+            live_ids = self._scratch_threadsafe_live_ids(loop)
+            owners = self._scratch_recent_owners()
+
+            def job():
+                removed = scratch.run_pass(
+                    live_ids, idle_seconds=scratch_sweep.SETTLE_SECONDS,
+                    recent_owners=owners)
+                unchecked = scratch.last_unchecked
+                return removed, unchecked, scratch.report(live_ids, owners)
+
+            try:
+                removed, unchecked, report = await loop.run_in_executor(
+                    self._scratch_pool(), job)
+            except Exception:
+                # A shut-down executor or a failed pass: the flag clears in
+                # `finally` and the cache is left as it was.
+                logger.warning("The scratch-space press failed", exc_info=True)
+                return False, SCRATCH_UNAVAILABLE_REFUSAL, {}
+        finally:
+            self._scratch_freeing = False
+        figures = report.as_dict()
+        self._scratch_report_cache = (time.monotonic(), figures)
+        freed = sum(int(b) for _, _, b in removed)
+        extra = {"freed_bytes": freed, "freed_count": len(removed), "report": figures}
+        if unchecked:
+            return False, SCRATCH_UNCHECKED_REFUSAL, extra
+        logger.info("Scratch: a person freed %.1f MB from %d folders",
+                    freed / (1024 * 1024), len(removed))
+        return True, "", extra
+
+    async def _scratch_sweeper(self) -> None:
+        """Every `SCRATCH_SWEEP_SECONDS`, one pass of the scratch sweep on its
+        worker. The worker re-asks the live ids from the loop before each
+        deletion (blocking itself, never the loop); a timeout or any failure
+        there means "do not delete". A failed pass is logged and the next one
+        still comes, as `_sweep_forever` promises its sweeps."""
+        loop = asyncio.get_running_loop()
+        live_ids = self._scratch_threadsafe_live_ids(loop)
 
         while self._running:
             await asyncio.sleep(SCRATCH_SWEEP_SECONDS)
@@ -14786,6 +15400,10 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # frames from an older one whose devices simply lack the `home`
         # key. Never the key itself.
         out["home_sealed"] = True
+        # Whether the phone should keep and send its own usage notes: the
+        # Mac's analytics consent as a bare bool (never the key). An older
+        # Mac sends no key, which the phone reads as false.
+        out["phone_analytics"] = bool(self.phone_analytics_collecting())
         listening = bool(self._api.lan_listening)
         out["lan_enabled"] = bool(self.lan_access_enabled and listening)
         out["port"] = int(self._api._lan_port or LAN_API_PORT)
@@ -14878,7 +15496,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
     #: `run` never reached (history failed to open) is simply not there.
     _BACKGROUND_TASKS = ("_staleness_task", "_liveness_task", "_refresh_task",
                          "_prune_task", "_scan_task", "_scratch_task",
-                         "_backup_task")
+                         "_maintenance_task", "_backup_task",
+                         "_analytics_review_task")
 
     #: Stores closed at shutdown, after the decision log, each then cleared.
     _CLOSED_AT_SHUTDOWN = ("_event_log", "_access_log", "_buzz_ledger", "_board")
@@ -14910,6 +15529,14 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         cpu = getattr(self, "_cpu_watch", None)
         if cpu is not None:
             cpu.stop()
+        tracker = self.__dict__.get("_analytics")
+        if tracker is not None:
+            try:
+                tracker.track("daemon_stopped")
+                await asyncio.get_running_loop().run_in_executor(
+                    None, functools.partial(tracker.stop, True))
+            except Exception:  # noqa: BLE001 - a quit never waits on analytics
+                logger.debug("analytics not flushed at shutdown", exc_info=True)
         # The scratch worker checks this between folders and between a
         # folder's children, so a quit waits for one child's delete at most.
         scratch = getattr(self, "_scratch", None)
@@ -14942,17 +15569,23 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         if pool is not None:
             pool.shutdown(wait=False, cancel_futures=True)
             self._backup_executor = None
+        pool = getattr(self, "_analytics_review_executor", None)
+        if pool is not None:
+            pool.shutdown(wait=False, cancel_futures=True)
+            self._analytics_review_executor = None
         # A call_later handle rather than a task: cancelling is all it needs.
         armed = self.__dict__.get("_hysteresis_timer")
         if armed is not None:
             armed[0].cancel()
             self._hysteresis_timer = None
         await self._cancel_and_wait(getattr(self, "_leader_watch_task", None))
+        await self._cancel_and_wait(getattr(self, "_flags_task", None))
         # The phone legs in flight, before any store closes: a card buzz
         # sleeping through its grace would otherwise wake to append to a
         # closed ledger or read `_active_notifications` mid-teardown. A
         # cancelled leg writes nothing.
         await self._cancel_phone_legs()
+        await self._cancel_issue_tasks()
         # The steering lanes, before any store closes: the entry typing now
         # gets a moment to finish, a queued one stays on disk.
         await self._stop_steering()
@@ -15081,8 +15714,18 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         self._liveness_task = asyncio.create_task(self._liveness_checker())
         self._refresh_task = asyncio.create_task(self._snapshot_refresher())
         self._scratch_task = asyncio.create_task(self._scratch_sweeper())
+        # The maintenance clock: only in the run path, never under a test's
+        # bare `BobDaemon()`. It acts only while the person's switch is on.
+        self._maintenance_task = asyncio.create_task(
+            self._maintenance_scheduler())
         self._agents_poller.start()
         self._start_cpu_watch()
+        try:
+            tracker = self.analytics()
+            tracker.start()
+            tracker.track("daemon_started")
+        except Exception:  # noqa: BLE001 - an instrument never blocks startup
+            logger.warning("analytics not started", exc_info=True)
 
         # History is opened here, not in __init__: constructing a BobDaemon must
         # not create a database as a side effect (the tests do it constantly).
@@ -15135,6 +15778,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # will not open is logged and left as None, and every board verb answers
         # "the board is not open" rather than raising — the rest of Dark Army has
         # nothing to do with cards and must not fail to start over one.
+        self._sweep_issue_drafts()
         try:
             self._board = board.BoardStore()
             # Both of these block: `connect` opens SQLite, and the refresh reads
@@ -15174,6 +15818,16 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             # would sit at zero until somebody edited a card — a strip that is
             # wrong on every launch until the board is touched.
             self._notify_board()
+            # Manual checks are off in every project: clear any a card still
+            # wears (`BoardVerbsMixin.drop_manual_checks`).
+            try:
+                dropped = await self.drop_manual_checks()
+                if dropped:
+                    logger.info("cleared %d manual check(s) off the board",
+                                dropped)
+            except Exception:
+                logger.warning("clearing manual checks failed; continuing",
+                               exc_info=True)
         except Exception:
             logger.warning("board unavailable; cards will not be shown",
                            exc_info=True)
@@ -15182,6 +15836,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # The board's daily copy, only after the board block: `connect` may
         # run the coalesce VACUUM.
         self._start_backup_keeper()
+        self._start_analytics_review_keeper()
+        self._start_repo_economy()
 
         # Grok leader client: constructed here, not in __init__, for the
         # same reason history is — tests construct BobDaemon constantly.
@@ -15192,6 +15848,9 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             on_down=self._on_grok_leader_down,
         )
         self._leader_watch_task = asyncio.create_task(self._grok_leader_watcher())
+        # Feature flags' git facts and project files: their own single-flight
+        # executor job, never the agents-snapshot hop.
+        self._flags_task = asyncio.create_task(self._flags_tick())
 
         # the panel. A port already in use means another daemon owns it;
         # that is not worth refusing to run over, since everything else still works.

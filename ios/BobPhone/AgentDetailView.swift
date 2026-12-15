@@ -7,8 +7,9 @@ import UIKit
 /// A session on a terminal Dark Army hosts has two things worth reading — the
 /// live screen and everything the pane showed before hosted terminals arrived
 /// — and one pane to draw them in. These are the tabs. **Details is the
-/// default on every open**: there is no persistence here and no per-session
-/// memory, only `defaultTab`.
+/// default for a session with no memory**: the phone remembers a page per
+/// agent (`AgentScreen`, `AgentPageMemory` in `PhonePlace.swift`), never the
+/// stream tab, so this enum keeps only `defaultTab`.
 ///
 /// `terminalAttached` is the whole of the stream's lifetime, because not
 /// drawing `TerminalPane` *is* the disconnect: its `.onDisappear` hands the
@@ -167,12 +168,13 @@ struct AgentDetailView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// Reduce Motion, handed to every `Motion` call on this screen.
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Which tab a hosted row is showing. Not persisted and not remembered
-    /// per session: `DetailTab.defaultTab` is where every open lands.
+    /// Which tab a hosted row is showing. Not persisted and never remembered:
+    /// it follows the page (`screen`), and the phone's per-session memory is
+    /// the page (`AgentScreen`, `PhonePlace.swift`), never the stream tab.
     @State private var hostedTab: DetailTab = DetailTab.defaultTab
-    /// Which screen the phone's own container is showing. A fresh open is
-    /// Main; the sheet rung remembers the page for Back and for the saved
-    /// place (`docs/phone-contract.md`, *The phone comes back where you left
+    /// Which screen the phone's own container is showing. A fresh open is the
+    /// agent's remembered page (this app run only), else Main; the sheet rung
+    /// remembers the page for Back and for the saved place (`docs/phone-contract.md`, *The phone comes back where you left
     /// it*).
     @State private var screen: AgentScreen = AgentScreen.defaultScreen
     /// Whether the strip above the live terminal is unfolded. Starts folded
@@ -193,8 +195,21 @@ struct AgentDetailView: View {
     /// press is the card's, not the session's, so `takeNote` never sees it.
     @State private var reviewMergeSentFor: String?
 
+    /// The terminal the full-screen cover shows when a swipe or a dot moved
+    /// it off the sheet's own agent; nil is the seed. Written only by
+    /// `showTerminal` and the cover's `.onDisappear`.
+    @State private var coverSession: String?
+    /// The row that arrived with `coverSession`, kept as the fallback if it
+    /// ends while shown, so the emulator never jumps back to the seed's
+    /// session by itself.
+    @State private var coverSeed: Agent?
+
+    /// The session every reading on this screen is about: the seed's, or the
+    /// terminal the cover was paged to.
+    private var shownSession: String { coverSession ?? seed.sessionId }
+
     private var agent: Agent {
-        client.agent(session: seed.sessionId) ?? seed
+        client.agent(session: shownSession) ?? coverSeed ?? seed
     }
 
     private var prompts: [PermissionPrompt] {
@@ -236,7 +251,7 @@ struct AgentDetailView: View {
     private var busy: Bool { settlingHere || hideAccepted }
 
     private var rowPresent: Bool {
-        client.agent(session: seed.sessionId) != nil
+        client.agent(session: shownSession) != nil
     }
 
     private func leaveHiddenDetail() {
@@ -364,7 +379,33 @@ struct AgentDetailView: View {
                 .onDisappear {
                     sheets.terminalPresented = false
                     client.watchTerminal(nil)
+                    // Done on a terminal swiped to lands on that agent's own
+                    // page: once the cover is gone, the rung follows.
+                    if let next = TerminalPages.rungAfterCover(seed: seed.sessionId,
+                                                               shown: shownSession),
+                       sheets.topState?.id == sheetEntry?.id {
+                        DispatchQueue.main.async {
+                            if !TerminalSwitcher.open(next, client: client, sheets: sheets,
+                                                      replacing: true) {
+                                coverSession = nil
+                                coverSeed = nil
+                            }
+                        }
+                    } else {
+                        // No swap is scheduled (the rung is no longer the
+                        // top, or nothing was paged): the sheet reads its
+                        // own agent again.
+                        coverSession = nil
+                        coverSeed = nil
+                    }
                 }
+        }
+        .onChange(of: coverSession) { _, _ in
+            // Arrival: the fold follows the agent now shown, and the one
+            // watched stream follows it too.
+            stripOpen = TerminalStrip.needsPress(prompts: prompts.count,
+                                                 questions: agent.questionList.count)
+            syncWatch()
         }
         .onChange(of: client.snapshot.generatedAt) { _, _ in
             leaveHiddenDetail()
@@ -406,13 +447,21 @@ struct AgentDetailView: View {
             // A refusal that landed while this screen was not up is still
             // the Mac's last word about this agent: read it on arrival.
             takeNote(client.queueNote(for: agent.sessionId))
+            // A new open of this agent's own rung lands on the page it was last
+            // left on (memory only, this app run), else Main; the raw screen
+            // comes back as the chat, and Details yields to Main while an ask
+            // is open.
+            if let entry = sheetEntry, entry.opensFromMemory {
+                entry.opensFromMemory = false
+                screen = AgentScreen(rawValue: PhonePlaceRules.rememberedLanding(
+                    PhonePlaceStore.shared.rememberedPage(session: agent.sessionId),
+                    asking: needsYouHere)) ?? AgentScreen.defaultScreen
+            }
             // Opened from Terminals: onto the chat, the raw screen one press
-            // away; from the raw screen's own switcher, straight onto raw.
+            // away.
             if sheets.terminalRequest == agent.sessionId {
                 sheets.terminalRequest = nil
-                let raw = sheets.terminalRequestRaw
-                sheets.terminalRequestRaw = false
-                screen = raw && hostedTerminal ? .terminal : .conversation
+                screen = .conversation
             }
         }
         .onChange(of: client.snapshot.board.conversationSupported) { _, supported in
@@ -427,6 +476,7 @@ struct AgentDetailView: View {
             // Terminal is remembered as Details: coming back must not
             // re-attach the live socket by itself.
             sheetEntry?.agentScreen = next == .terminal ? AgentScreen.afterRaw : next
+            PhonePlaceStore.shared.notePage(next.rawValue, session: agent.sessionId)
         }
         .onChange(of: agent.ownTerminal) { _, _ in
             syncWatch()
@@ -484,19 +534,24 @@ struct AgentDetailView: View {
             // read as fresh.
             let head = PhoneAgentFacts.head(agent: agent, category: liveCategory)
             let now = client.snapshot.generatedAt
-            Text(AgentSheetLead.statusLine(
-                head: head,
-                age: FleetAge.text(startedAt: agent.startedAt, now: now),
-                ctx: AgentSheetLead.ctxText(pct: agent.metrics.ctxUsedPct,
-                                            marker: agent.trend.pace?.marker ?? "")))
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.dim)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel(AgentSheetLead.spokenStatus(
+            // The shared state mark before the status line; the line's own
+            // label already speaks the state, so the mark is hidden.
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                StateMarkView(mark: AgentStateMark(bucket: liveCategory.rawValue), size: 11)
+                Text(AgentSheetLead.statusLine(
                     head: head,
-                    age: FleetAge.spoken(startedAt: agent.startedAt, now: now),
-                    ctx: AgentSheetLead.spokenCtx(pct: agent.metrics.ctxUsedPct,
-                                                  pace: agent.trend.pace?.spoken ?? "")))
+                    age: FleetAge.text(startedAt: agent.startedAt, now: now),
+                    ctx: AgentSheetLead.ctxText(pct: agent.metrics.ctxUsedPct,
+                                                marker: agent.trend.pace?.marker ?? "")))
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(AgentSheetLead.spokenStatus(
+                        head: head,
+                        age: FleetAge.spoken(startedAt: agent.startedAt, now: now),
+                        ctx: AgentSheetLead.spokenCtx(pct: agent.metrics.ctxUsedPct,
+                                                      pace: agent.trend.pace?.spoken ?? "")))
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
@@ -566,6 +621,22 @@ struct AgentDetailView: View {
         if screen != AgentScreen.afterRaw { screen = AgentScreen.afterRaw }
     }
 
+    /// A dot, a swipe on the band or VoiceOver's step: show another agent's
+    /// terminal in place. The cover stays up and the emulator re-attaches to
+    /// the other session; nothing is dismissed or replaced here (the keyboard
+    /// lesson). Refused while a confirmed Stop, Close or Delete settles.
+    private func showTerminal(_ sid: String) {
+        guard sid != shownSession, !busy, !deleteQueued,
+              let (row, _) = client.snapshot.agents.row(session: sid) else { return }
+        decryptFeedback?.cancel()
+        arm.disarm()
+        note = ""
+        sendingBehavior = nil
+        settledAs = nil
+        coverSession = sid == seed.sessionId ? nil : sid
+        coverSeed = sid == seed.sessionId ? nil : row
+    }
+
     /// The chat's raw-terminal press: the live emulator, full screen. A
     /// screen episode would tick the sheet under the cover it presents.
     private func openRaw() {
@@ -581,21 +652,16 @@ struct AgentDetailView: View {
     /// not on it. Opened, it is still bounded, and the pane takes the rest.
     private var terminalScreen: some View {
         VStack(alignment: .leading, spacing: 0) {
-            hostedIdentity
+            // The face and name, then the shown terminal's name with one dot
+            // per terminal; a sideways swipe on the band pages in place
+            // (`TerminalsView`).
+            TerminalPagesHeader(entries: TerminalSwitcher.entries(client.snapshot),
+                                current: shownSession,
+                                fallbackTitle: nickname,
+                                lead: { hostedIdentity },
+                                pick: { showTerminal($0) })
                 .padding(.horizontal, 14)
                 .padding(.top, 8)
-            // Every other hosted terminal, one tap away (`TerminalsView`).
-            TerminalSwitcherStrip(entries: TerminalSwitcher.entries(client.snapshot),
-                                  current: agent.sessionId) { sid in
-                // The cover comes down first (the keyboard crash), then the
-                // rung is swapped for the other agent on its terminal.
-                dismissTerminal()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    TerminalSwitcher.open(sid, client: client, sheets: sheets,
-                                          replacing: true, raw: true)
-                }
-            }
-            .padding(.top, 4)
             HStack(spacing: 8) {
                 DecryptButton(action: { dismissTerminal() }) {
                     Text("Done")
@@ -653,7 +719,10 @@ struct AgentDetailView: View {
     /// so no strip has to cap them.
     private var mainScreen: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
+            // A column of cards, the board's and Fleet's tile shape
+            // (`phoneTile`): who, what needs you, progress, the journey and
+            // the verbs, each its own rounded card.
+            VStack(alignment: .leading, spacing: 8) {
                 if client.refreshing {
                     AgentChatterView(.line, wait: .refreshing, seed: "refresh",
                                      spoken: "Checking with the Mac")
@@ -674,8 +743,20 @@ struct AgentDetailView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.horizontal, 14)
-                .padding(.top, 4)
-                .padding(.bottom, 4)
+                .padding(.vertical, 12)
+                .phoneTile()
+                // An open question (an `AskUserQuestion` dialog) leads Main
+                // with its answers, so it is answered where the sheet opens
+                // rather than a tab away (13 Dec 2026). The answer buttons
+                // only: the free-text reply stays on Terminal and Details.
+                if questionHere {
+                    PhoneNeedsYouBox(kind: "QUESTION") {
+                        questionLead
+                        AnswerBox(agent: agent, stopped: stopped, client: client,
+                                  terminalWins: true,
+                                  retainedReply: sheetEntry?.replyDraft(for: agent.sessionId))
+                    }
+                }
                 // What needs a person leads, in amber, with its answers.
                 if needsYouHere {
                     PhoneNeedsYouBox(kind: prompts.isEmpty ? "NOTICE" : "PERMISSION") {
@@ -693,14 +774,17 @@ struct AgentDetailView: View {
                         if needsYouHere { quietVerbs } else { verbs }
                     }
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
+                    .padding(.vertical, 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .phoneTile()
                 }
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollDismissesKeyboard(.interactively)
-        .refreshable { await client.refreshNow() }
+        .refreshable { PhoneAnalytics.shared.pulled(); await client.refreshNow() }
         .tint(Theme.phosphor)
     }
 
@@ -743,8 +827,9 @@ struct AgentDetailView: View {
                 }
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 8)
+            .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .phoneTile(edge: queue.hasUndelivered ? Theme.attention.opacity(0.7) : Theme.hair)
         }
     }
 
@@ -771,6 +856,7 @@ struct AgentDetailView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .phoneTile()
             .task(id: key) { await loadJourney(card, key: key) }
         }
     }
@@ -802,6 +888,7 @@ struct AgentDetailView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .phoneTile()
         }
     }
 
@@ -876,7 +963,7 @@ struct AgentDetailView: View {
             .clipped()
         }
         .scrollDismissesKeyboard(.interactively)
-        .refreshable { await client.refreshNow() }
+        .refreshable { PhoneAnalytics.shared.pulled(); await client.refreshNow() }
         .tint(Theme.phosphor)
     }
 
@@ -1031,6 +1118,13 @@ struct AgentDetailView: View {
             Text(agent.originLine)
                 .font(Theme.mono(11))
                 .foregroundStyle(Theme.dim)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if !agent.handoffLine.isEmpty {
+            Text(agent.handoffLine)
+                .font(Theme.mono(11))
+                .foregroundStyle(Theme.phosphor)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -1247,6 +1341,11 @@ struct AgentDetailView: View {
     /// Whether Main leads with the amber box: an open permission ask or a
     /// notification card put to the person.
     private var needsYouHere: Bool { !prompts.isEmpty || !cards.isEmpty }
+    /// Whether Main leads with the question box: a dialog put to the person
+    /// is open on this session (`AnswerBox` shapes 1–3).
+    private var questionHere: Bool {
+        !agent.questionList.isEmpty || !agent.question.options.isEmpty
+    }
 
     private var hasVerbs: Bool {
         !note.isEmpty || !cards.isEmpty || !prompts.isEmpty
@@ -1621,7 +1720,7 @@ struct AgentDetailView: View {
     /// gate on this screen reads this, never the seed.
     private var liveCategory: Category {
         let a = client.snapshot.agents
-        let id = seed.sessionId
+        let id = shownSession
         let name = AgentSheetLead.liveBucket([
             ("waiting", a.waiting.contains { $0.sessionId == id }),
             ("running", a.running.contains { $0.sessionId == id }),
@@ -2130,7 +2229,24 @@ enum CardJourney {
         let mark: Mark
         /// `"12m"` for a passed stage with both ends witnessed, else `""`.
         let time: String
+        /// On Check alone, for a card in Done that is not done yet
+        /// (`notDone`): why, and the rail turns down there instead of on
+        /// to Done. Empty everywhere else.
+        var diverted: [String] = []
         var id: Int { stage.rawValue }
+    }
+
+    /// Why a card in Done is not done yet: a hand check still due. Empty
+    /// for a card that is done, and for every card outside Done. From the
+    /// board card alone. **A branch not on main is not a reason** (14 Dec
+    /// 2026): Review & merge is its own workflow with its own rail
+    /// (`runRails`), and a card whose work is finished and waiting for that
+    /// press has reached Done — turning it off at Check read as unfinished.
+    static func notDone(_ card: BoardCard) -> [String] {
+        guard card.column == "done" else { return [] }
+        var why: [String] = []
+        if card.manualCheckDue { why.append("manual check") }
+        return why
     }
 
     /// The stage a timeline moment belongs to; nil for a moment that marks
@@ -2175,6 +2291,7 @@ enum CardJourney {
 
     static func steps(card: BoardCard, report: CardTimelineReport?) -> [Step] {
         let now = current(card)
+        let why = notDone(card)
         var first: [Stage: Double] = [:]
         for step in report?.steps ?? [] {
             guard step.observed, let at = step.at, at > 0,
@@ -2199,7 +2316,13 @@ enum CardJourney {
                     time = CardTimeline.elapsed(next - start)
                 }
             }
-            return Step(stage: stage, mark: mark, time: time)
+            // Not done yet: Check is where it turned off, Done is still
+            // ahead — never ticked.
+            if !why.isEmpty && stage == .done {
+                return Step(stage: stage, mark: .ahead, time: "")
+            }
+            return Step(stage: stage, mark: mark, time: time,
+                        diverted: stage == .check ? why : [])
         }
     }
 
@@ -2240,7 +2363,9 @@ enum CardJourney {
                 return step.stage.spoken + ", skipped"
             }
         }
+        let why = steps.flatMap(\.diverted)
         return "Journey. " + parts.joined(separator: "; ")
+            + (why.isEmpty ? "" : "; not done: " + why.joined(separator: ", "))
     }
 
     // MARK: The other runs' rails
@@ -2512,20 +2637,44 @@ struct JourneyRail: View {
                             dot(step.mark)
                             if step.stage != CardJourney.Stage.allCases.last {
                                 Rectangle()
-                                    .fill(step.mark == .passed ? Theme.phosphor : Theme.hair)
+                                    .fill(step.mark == .passed && step.diverted.isEmpty
+                                          ? Theme.phosphor : Theme.hair)
                                     .frame(height: 2)
                             }
                         }
                         .frame(height: 12)
-                        Text(step.stage.label)
-                            .font(Theme.mono(10, weight: step.mark == .current ? .semibold : .regular))
-                            .tracking(0.6)
-                            .foregroundStyle(color(step.mark))
+                        if step.diverted.isEmpty {
+                            Text(step.stage.label)
+                                .font(Theme.mono(10, weight: step.mark == .current ? .semibold : .regular))
+                                .tracking(0.6)
+                                .foregroundStyle(color(step.mark))
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text(CardJourney.timeWords(step))
+                                .font(Theme.mono(10))
+                                .foregroundStyle(step.mark == .current ? Theme.phosphorBright : Theme.dim)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } else {
+                            // Turned off before Done: the stem runs down
+                            // beside Check's words, then out to NOT DONE.
+                            HStack(alignment: .top, spacing: 6) {
+                                Rectangle().fill(Theme.amber)
+                                    .frame(width: 2)
+                                    .padding(.leading, 4)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(step.stage.label)
+                                        .font(Theme.mono(10, weight: step.mark == .current ? .semibold : .regular))
+                                        .tracking(0.6)
+                                        .foregroundStyle(color(step.mark))
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Text(CardJourney.timeWords(step))
+                                        .font(Theme.mono(10))
+                                        .foregroundStyle(step.mark == .current ? Theme.phosphorBright : Theme.dim)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
                             .fixedSize(horizontal: false, vertical: true)
-                        Text(CardJourney.timeWords(step))
-                            .font(Theme.mono(10))
-                            .foregroundStyle(step.mark == .current ? Theme.phosphorBright : Theme.dim)
-                            .fixedSize(horizontal: false, vertical: true)
+                            NotDoneBranch(reasons: step.diverted, size: 11)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -2564,6 +2713,57 @@ struct JourneyRail: View {
         case .ahead, .skipped: return Theme.faint
         case .stopped: return Theme.amber
         }
+    }
+}
+
+/// Where a card in Done that is not done yet turns off the journey: the
+/// stem under Check bends right into an amber stop, NOT DONE and why
+/// (`CardJourney.notDone`) beside it. Laid out in no width of its own, so
+/// the words run on under Done's column instead of widening Check's.
+struct NotDoneBranch: View {
+    let reasons: [String]
+    let size: CGFloat
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            NotDoneElbow()
+                .stroke(Theme.amber, lineWidth: 2)
+                .frame(width: 14, height: 10)
+                .padding(.leading, 4)
+            Circle().fill(Theme.amber)
+                .frame(width: 10, height: 10)
+                .padding(.top, 4)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("NOT DONE")
+                    .font(Theme.mono(size, weight: .semibold))
+                    .tracking(0.6)
+                    .foregroundStyle(Theme.amber)
+                ForEach(reasons, id: \.self) { reason in
+                    Text(reason)
+                        .font(Theme.mono(size))
+                        .foregroundStyle(Theme.amber.opacity(0.8))
+                }
+            }
+            .padding(.leading, 6)
+            .padding(.top, 2)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        // Wide enough for its words on a phone (two of Done's columns),
+        // in no width of its own on the rail.
+        .frame(width: 136, alignment: .leading)
+        .frame(width: 0, alignment: .leading)
+    }
+}
+
+/// The stem's bend: straight down from the top, then right along the
+/// middle of the amber stop.
+struct NotDoneElbow: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: 1, y: 0))
+        p.addLine(to: CGPoint(x: 1, y: rect.maxY - 1))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - 1))
+        return p
     }
 }
 
@@ -2664,10 +2864,7 @@ struct PhoneNeedsYouBox<Content: View>: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(Theme.needsYou.opacity(0.08))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.needsYou, lineWidth: 1))
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .phoneTile(fill: Theme.needsYou.opacity(0.08), edge: Theme.needsYou, width: 1.5)
     }
 }
 
@@ -2703,8 +2900,22 @@ struct PhoneProgressBand: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.vertical, 12)
+        .phoneTile()
         .accessibilityElement(children: .combine)
         .accessibilityLabel(RunEstimate.spoken(estimate))
+    }
+}
+
+/// Main's section card: the board tile's shape — `Theme.card` on a rounded
+/// rectangle with a hairline edge — so the agent's Main reads as a column
+/// of cards like the board and Fleet. `edge` tints the border.
+extension View {
+    func phoneTile(fill: Color = Theme.card, edge: Color = Theme.hair,
+                   width: CGFloat = 1) -> some View {
+        self
+            .background(RoundedRectangle(cornerRadius: Theme.cardRadius).fill(fill))
+            .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius)
+                .strokeBorder(edge, lineWidth: width))
     }
 }

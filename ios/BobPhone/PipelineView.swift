@@ -63,7 +63,7 @@ struct PipelineView: View {
         .decryptSurface("PipelineView")
         .navigationBarTitleDisplayMode(.inline)
         .tint(Theme.phosphor)
-        .refreshable { await client.refreshNow() }
+        .refreshable { PhoneAnalytics.shared.pulled(); await client.refreshNow() }
     }
 
     // MARK: - Autostart
@@ -357,6 +357,12 @@ struct PipelineView: View {
                                 .font(Theme.mono(13))
                                 .foregroundStyle(Theme.phosphorBright)
                                 .multilineTextAlignment(.leading)
+                            if card.decisionDue {
+                                Text("DECISION NEEDED")
+                                    .font(Theme.mono(10))
+                                    .tracking(0.8)
+                                    .foregroundStyle(Theme.amber)
+                            }
                             if card.manualCheckDue {
                                 Text("MANUAL CHECK NEEDED")
                                     .font(Theme.mono(10))

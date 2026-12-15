@@ -67,6 +67,22 @@ extension DaemonClient {
         /// Whether Dark Army types `continue` at a session stopped by its
         /// usage limit once the window has reset. Same reach as the compact.
         var limitResume = true
+        /// The repo-economy switches: learned command facts, the stuck-turn
+        /// watch and unused-tool-server suggestions are on; the nudge, which
+        /// sends a session a message, is off until the person turns it on.
+        /// Defaults match when a key is absent; the keys are never renamed.
+        var repoFactsEnabled = true
+        var stuckTurnEnabled = true
+        var toolSuggestionsEnabled = true
+        var stuckNudgeEnabled = false
+        /// Scheduled maintenance (docs/maintenance-runs.md): the master switch
+        /// is off until the person turns it on, one switch per chore, and the
+        /// night window's start hour (00 to 06). Defaults match
+        /// `preferences.DEFAULTS`.
+        var maintenanceEnabled = false
+        var maintenanceHour = 3
+        var maintenanceDocs = true
+        var maintenanceSweep = true
         /// Whether Dark Army may start a session from a board card at all. The one
         /// switch here that removes a capability rather than changing what an
         /// existing one does — with it off, Start is absent from every card.
@@ -79,10 +95,22 @@ extension DaemonClient {
         /// outside 1...4 simply fails to match any row rather than drawing a
         /// tick beside a number Dark Army is not obeying.
         var boardParallel = 1
+        /// The load ceiling, percent of this Mac (`fleet_load.py`): while
+        /// Dark Army's processes use at least this much CPU or memory, no
+        /// further card starts while one runs. 0 is off; an older menu bar
+        /// omits the key and the row draws the default, 50.
+        var boardLoadCeiling = 50
+        /// How many times a deploy re-runs a GitHub run no runner picked up
+        /// (`deploys.rerun_rule`), 0 to 3; 0 is off. An older menu bar
+        /// omits the key and the row draws the default, 2.
+        var deployCiReruns = 2
         /// The battery level the paired phone is buzzed at, once per
         /// discharge. 0 is off; an older menu bar omits the key and the row
         /// draws Off.
         var batteryBuzzPercent = 0
+        /// Settings → Pipeline → Default assistant (`default_tool`). An older
+        /// menu bar omits the key and the row draws Claude.
+        var defaultTool = "claude"
         /// The panel's size as a percent of the design (100/125/150/175).
         /// Stored raw and resolved at every read, for `boardParallel`'s
         /// stated reason (one bound, not two that can drift). An unknown
@@ -92,6 +120,11 @@ extension DaemonClient {
         /// default and when the key is absent (an older menu bar never sends
         /// it); the key is never renamed.
         var cyberCursor = true
+        /// *Share anonymous usage analytics* (`docs/analytics.md`).
+        var analyticsEnabled = true
+        /// The daily analytics review (`analytics_review_enabled`): on unless
+        /// the Mac says otherwise.
+        var analyticsReviewEnabled = true
         /// Whether hosted terminals draw as a chat (`CommChat`). On by
         /// default and when the key is absent (an older menu bar never sends
         /// it); the key is never renamed.
@@ -156,6 +189,11 @@ extension DaemonClient {
         /// roots stored `true`. Absent from an older menu bar: empty, every
         /// project on sound and banners.
         var quietRoots: Set<String> = []
+        /// The projects whose agents may open a GitHub issue themselves
+        /// (`agent_issues_by_root`, `docs/agent-issues.md`), keyed by root:
+        /// only the roots stored `true`. Absent from an older menu bar:
+        /// empty, every project waits for the person's press.
+        var agentIssueRoots: Set<String> = []
         /// What this launch did to hooks and the
         /// login item — `launch_report`'s vocabulary, one outcome each. An
         /// older menu bar omits the block and every field stays `pending`,
@@ -170,6 +208,12 @@ extension DaemonClient {
         /// switch off and no list — never an account that is not there.
         var launchAccountsEnabled = false
         var launchAccountChoice = "auto"
+        /// The two limits Automatic moves on at and a hand-off triggers on,
+        /// and the hand-off switch (`docs/launch-accounts.md`, *Two
+        /// thresholds*). Defaults against an older menu bar that sends none.
+        var launchAccountFiveHourPercent = 90
+        var launchAccountSevenDayPercent = 97
+        var accountHandoffEnabled = false
         var launchAccounts: [LaunchAccount] = []
         /// Main's own reading, for the list's first row.
         var launchAccountMain = LaunchAccount.main
@@ -196,13 +240,26 @@ extension DaemonClient {
             if let v = raw["typed_reply"] as? Bool { typedReply = v }
             if let v = raw["auto_compact"] as? Bool { autoCompact = v }
             if let v = raw["limit_resume"] as? Bool { limitResume = v }
+            if let v = raw["repo_facts_enabled"] as? Bool { repoFactsEnabled = v }
+            if let v = raw["stuck_turn_enabled"] as? Bool { stuckTurnEnabled = v }
+            if let v = raw["tool_suggestions_enabled"] as? Bool { toolSuggestionsEnabled = v }
+            if let v = raw["stuck_nudge_enabled"] as? Bool { stuckNudgeEnabled = v }
+            if let v = raw["maintenance_enabled"] as? Bool { maintenanceEnabled = v }
+            if let v = raw["maintenance_hour"] as? Int { maintenanceHour = v }
+            if let v = raw["maintenance_docs"] as? Bool { maintenanceDocs = v }
+            if let v = raw["maintenance_sweep"] as? Bool { maintenanceSweep = v }
             if let v = raw["board_dispatch"] as? Bool { boardDispatch = v }
             if let v = raw["board_autostart"] as? Bool { boardAutostart = v }
             if let v = raw["board_epics"] as? Bool { boardEpics = v }
             if let v = raw["board_parallel"] as? Int { boardParallel = v }
+            if let v = raw["board_load_ceiling"] as? Int { boardLoadCeiling = v }
+            if let v = raw["deploy_ci_reruns"] as? Int { deployCiReruns = v }
             if let v = raw["battery_buzz_percent"] as? Int { batteryBuzzPercent = v }
+            if let v = raw["default_tool"] as? String, !v.isEmpty { defaultTool = v }
             if let v = raw["panel_scale"] as? Int { panelScale = v }
             if let v = raw["cyber_cursor"] as? Bool { cyberCursor = v }
+            if let v = raw["analytics_enabled"] as? Bool { analyticsEnabled = v }
+            if let v = raw["analytics_review_enabled"] as? Bool { analyticsReviewEnabled = v }
             if let v = raw["comm_chat"] as? Bool { commChat = v }
             if let v = raw["board_compact"] as? Bool { boardCompact = v }
             if let v = raw["board_close_terminal"] as? Bool { boardCloseTerminal = v }
@@ -230,6 +287,11 @@ extension DaemonClient {
                     (value as? Bool) == true && !root.isEmpty ? root : nil
                 })
             }
+            if let table = raw["agent_issues_by_root"] as? [String: Any] {
+                agentIssueRoots = Set(table.compactMap { root, value in
+                    (value as? Bool) == true && !root.isEmpty ? root : nil
+                })
+            }
             if AgentModels.carried(raw) {
                 agentModels = AgentModels(raw)
             }
@@ -242,6 +304,15 @@ extension DaemonClient {
             if let v = raw["launch_accounts_enabled"] as? Bool { launchAccountsEnabled = v }
             if let v = raw["launch_account_choice"] as? String, !v.isEmpty {
                 launchAccountChoice = v
+            }
+            if let v = raw["launch_account_five_hour_percent"] as? Int {
+                launchAccountFiveHourPercent = v
+            }
+            if let v = raw["launch_account_seven_day_percent"] as? Int {
+                launchAccountSevenDayPercent = v
+            }
+            if let v = raw["account_handoff_enabled"] as? Bool {
+                accountHandoffEnabled = v
             }
             if let rows = raw["launch_accounts"] as? [[String: Any]] {
                 launchAccounts = rows.compactMap(LaunchAccount.init(row:))

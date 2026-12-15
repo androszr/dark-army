@@ -51,10 +51,10 @@ final class BoardFilterRedrawTests: XCTestCase {
         defer { window.close() }
         window.orderFront(nil)
         func settle() {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-            host.layoutSubtreeIfNeeded()
+            XCTAssertTrue(PumpWait.quiet(host: host) { Int(host.fittingSize.height) },
+                          "the window never held still")
         }
-        func lines() -> [String] {
+        func lines(scale: Int = 3) -> [String] {
             let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
             host.cacheDisplay(in: host.bounds, to: rep)
             let request = VNRecognizeTextRequest()
@@ -63,19 +63,19 @@ final class BoardFilterRedrawTests: XCTestCase {
             // Read at three times the size: the 12pt heading digit is
             // what OCR drops first at 1x.
             let src = rep.cgImage!
-            let ctx = CGContext(data: nil, width: src.width * 3, height: src.height * 3,
+            let ctx = CGContext(data: nil, width: src.width * scale, height: src.height * scale,
                                 bitsPerComponent: 8, bytesPerRow: 0,
                                 space: CGColorSpaceCreateDeviceRGB(),
                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
             ctx.interpolationQuality = .high
-            ctx.draw(src, in: CGRect(x: 0, y: 0, width: src.width * 3, height: src.height * 3))
+            ctx.draw(src, in: CGRect(x: 0, y: 0, width: src.width * scale, height: src.height * scale))
             try? VNImageRequestHandler(cgImage: ctx.makeImage()!).perform([request])
             return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
         }
         /// What the window shows, read back off its pixels: the heading
         /// line `[ PREP ] 5` as recognised text.
-        func heading(_ title: String) -> String? {
-            let lines = lines()
+        func heading(_ title: String, scale: Int = 3) -> String? {
+            let lines = lines(scale: scale)
             // OCR splits `[ PREP ] 5` unpredictably and reads 0 as Ø.
             let text = lines.joined(separator: " ").replacingOccurrences(of: "Ø", with: "0")
             let pattern = title + #"[\s\]]*(\d+)"#
@@ -84,18 +84,23 @@ final class BoardFilterRedrawTests: XCTestCase {
             let digits = text[match].filter(\.isNumber)
             return "\(title), \(digits) cards, folded"
         }
-        /// Up to three seconds for the window to say `expected`: a loaded
-        /// machine draws late, and a stale heading never gets there at all.
+        /// At least nine looks (three at each scale) for the window to say `expected`: a loaded
+        /// machine (a parallel run) draws late, and a stale heading never
+        /// gets there at all. Each look is an OCR pass that draws the view, so the
+        /// poll leaves the run loop 0.3 s between looks to finish the redraw
+        /// (a 0.05 s gap never let the third heading land).
         func heading(_ title: String, becomes expected: String) -> String? {
             var last: String?
-            for _ in 0..<10 {
-                last = heading(title)
-                if last == expected { return last }
-                settle()
+            PumpWait.looks(minimum: 9) { n in
+                // OCR drops the small count badge at one scale and finds it
+                // at another, on a cold run: vary the scale per look.
+                last = heading(title, scale: [3, 4, 2][n % 3])
+                return last == expected
             }
             return last
         }
         settle()
+        try PanelTestTier.skipIfOCRReadsNothing(lines().joined(separator: " "))
         XCTAssertTrue(BoardColumn.allCases.allSatisfy { state.rowFolded($0) })
         XCTAssertEqual(heading("Prep", becomes: "Prep, 5 cards, folded"), "Prep, 5 cards, folded")
         state.toggleProjectFilter("beta")
@@ -140,8 +145,8 @@ final class BoardFilterRedrawTests: XCTestCase {
         defer { window.close() }
         window.orderFront(nil)
         func settle() {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-            host.layoutSubtreeIfNeeded()
+            XCTAssertTrue(PumpWait.quiet(host: host) { Int(host.fittingSize.height) },
+                          "the window never held still")
         }
         func screen() -> String {
             let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
@@ -155,17 +160,18 @@ final class BoardFilterRedrawTests: XCTestCase {
         }
         func screen(showing words: String) -> String {
             var text = ""
-            for _ in 0..<10 {
+            PumpWait.looks(minimum: 3) { _ in
                 text = screen()
-                if text.contains(words) { break }
-                settle()
+                return text.contains(words)
             }
             return text
         }
         settle()
         // UI audit B6: at rest the row draws no Clear control — the first
         // press is the heading's `⋯` ▸ Clear done…, which arms the gate.
-        XCTAssertFalse(screen().contains("Confirm clear all"))
+        let atRest = screen()
+        try PanelTestTier.skipIfOCRReadsNothing(atRest)
+        XCTAssertFalse(atRest.contains("Confirm clear all"))
         state.armClearDone(scope: BulkClearDoneScope(board: board))
         settle()
         let armed = screen(showing: "Confirm clear all")

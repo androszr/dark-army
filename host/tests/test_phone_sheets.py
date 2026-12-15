@@ -274,9 +274,25 @@ def test_an_in_progress_card_leads_with_the_band():
     assert len(returns) == 6
     for line in returns:
         assert ".queue, .dependencies," in line, line
-    assert "static let pinned: Set<Section> = [.status, .verbs, .queue, .dependencies]" in src
+    assert "static let pinned: Set<Section> = [.status, .decision, .verbs, .queue, .dependencies]" in src
     host = _code((PHONE / "PhoneSheetHost.swift").read_text())
     assert host.count("cardColumn") >= 2
     rules = (PHONE / "PhoneSheet.swift").read_text()
     assert rules.count("answeringColumn") >= 2
     assert rules.count('"in_progress"') == 1
+
+
+def test_an_open_question_is_answered_on_main():
+    """An interview question leads Main with its answer buttons, so the
+    person answers it where the sheet opens, not a tab away; the free-text
+    reply stays off Main (`terminalWins: true`)."""
+    src = (PHONE / "AgentDetailView.swift").read_text()
+    main = _code(_block(src, "private var mainScreen: some View"))
+    assert "if questionHere {" in main
+    box = main[main.index("if questionHere {"):main.index("if needsYouHere {")]
+    assert 'PhoneNeedsYouBox(kind: "QUESTION")' in box
+    assert box.index("questionLead") < box.index("AnswerBox(")
+    assert "terminalWins: true" in box
+    assert main.index("identity") < main.index("if questionHere {")
+    here = _code(_block(src, "private var questionHere: Bool"))
+    assert "agent.questionList.isEmpty" in here

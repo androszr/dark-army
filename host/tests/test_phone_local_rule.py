@@ -1,0 +1,80 @@
+"""The phone's simulator tests run on this Mac only for an `ios/` change.
+
+The rule is `gate.sh phone` (`PHONE_PATHS`); these pins keep it honest without
+spawning anything: CI's filter never covers less than the local rule, the phone
+project reads nothing outside `ios/`, and no instruction names `xcodebuild`
+without the question (`docs/machine-load.md`, *The phone's simulator tests*).
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+GATE = REPO / ".claude/skills/buildidea/gate.sh"
+TESTS_YML = REPO / ".github/workflows/tests.yml"
+PBXPROJ = REPO / "ios/BobPhone.xcodeproj/project.pbxproj"
+
+
+def _text(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def _local_pattern() -> str:
+    found = re.search(r"^PHONE_PATHS='([^']+)'", _text(GATE), re.M)
+    assert found, "gate.sh lost PHONE_PATHS"
+    return found.group(1)
+
+
+def test_ci_runs_the_phone_for_every_path_the_local_rule_does():
+    ci = re.search(r"grep -E '([^']*ios/[^']*)'", _text(TESTS_YML))
+    assert ci, "tests.yml's changes job lost its phone filter"
+    ci_alternatives = set(ci.group(1).split("|"))
+    for alternative in _local_pattern().split("|"):
+        assert alternative in ci_alternatives, alternative
+
+
+def test_the_phone_project_reads_nothing_outside_ios():
+    stray = [
+        line.strip() for line in _text(PBXPROJ).splitlines()
+        if "../" in line and "@executable_path/" not in line
+    ]
+    assert stray == []
+
+
+def _instruction_files() -> list[Path]:
+    files: list[Path] = []
+    for pattern in (".claude/agents/*.md", ".claude/leads/*.md",
+                    ".claude/skills/buildidea/**/*.md"):
+        files += sorted(REPO.glob(pattern))
+    files += [REPO / "docs/context-development.md", REPO / "docs/machine-load.md",
+              REPO / "CONTRIBUTING.md"]
+    return files
+
+
+def test_every_instruction_that_names_xcodebuild_names_the_gate():
+    bad = []
+    for path in _instruction_files():
+        text = _text(path)
+        if "xcodebuild" not in text:
+            continue
+        if path.name == "CONTRIBUTING.md":
+            ok = "under `ios/`" in text
+        elif path.name == "bc-planner.md":
+            ok = "gate.sh phone" in text or "`ios/`" in text
+        else:
+            ok = "gate.sh phone" in text
+        if not ok:
+            bad.append(str(path.relative_to(REPO)))
+    assert bad == []
+
+
+def test_the_lead_checklist_no_longer_asks_for_an_unconditional_simulator():
+    pocket = _text(REPO / ".claude/leads/pocket.md")
+    assert "gate.sh phone" in pocket
+    assert "simulator checks" not in pocket
+
+
+def test_the_briefs_ask_before_they_run():
+    for name in ("bc-implementer.md", "bc-verifier.md"):
+        assert "gate.sh phone && " in _text(REPO / ".claude/agents" / name), name

@@ -34,6 +34,8 @@ import time
 from datetime import datetime
 from typing import Iterable, Mapping, Optional
 
+from . import board_queue
+
 KIND_GOAL = "goal"
 
 #: The budget words the interview offers, and the share of the five-hour
@@ -223,19 +225,67 @@ def goal_children(goal_id: str, cards: Iterable[Mapping]) -> list:
 
 def awaiting_merge(card: Optional[Mapping]) -> bool:
     """A finished card whose branch is not on main yet. The goal's next card
-    waits for it — it would otherwise start from a main without this work —
-    and the person's MERGE is what moves it (autopilot never merges)."""
+    waits for it — it would otherwise start from a main without this work.
+    While the goal runs, Dark Army presses Review & merge on it by itself
+    (`auto_merge_ready`); what that cannot land waits for the person."""
     card = card or {}
     return (str(card.get("column_name") or "") == "done"
             and bool(str(card.get("worktree_branch") or ""))
             and str(card.get("merge_state") or "") != "merged")
 
 
+def auto_merge_ready(card: Optional[Mapping]) -> bool:
+    """A goal's finished card Dark Army may Review & merge by itself: it
+    awaits its merge and no merge has been tried on it yet (`merge_state`
+    empty: a conflict, failed checks or a block is the person's). A review
+    that said STOP gets one more press (`_goal_merge_picks`), since a STOP
+    can be the folder's — tests that could not run — rather than the
+    code's. The pilot session itself still never merges; this is the daemon
+    pressing the person's Review & merge verb under the goal's START."""
+    card = card or {}
+    return (awaiting_merge(card)
+            and not str(card.get("merge_state") or ""))
+
+
 def goal_running(goal: Optional[Mapping]) -> bool:
-    """A goal is on while its card stands In progress."""
+    """A goal is on while its card stands In progress and its own pilot has
+    not parked a question for the person (`board_queue.decision_pending`)."""
     goal = goal or {}
     return (str(goal.get("kind") or "") == KIND_GOAL
-            and str(goal.get("column_name") or "") == "in_progress")
+            and str(goal.get("column_name") or "") == "in_progress"
+            and not board_queue.decision_pending(goal))
+
+
+#: How long after its pilot closed the goal Dark Army keeps merging the
+#: goal's finished cards (`goal_finishing`).
+FINISHING_SECONDS = 24 * 3600.0
+
+
+def goal_finishing(goal: Optional[Mapping], now: Optional[float] = None) -> bool:
+    """A goal its **own pilot** closed (`dark_army_close_card`: Done, with
+    `closed_by` the goal card's own session) within `FINISHING_SECONDS`.
+    Nothing new starts, but its finished cards still merge: closing the goal
+    while its last card's Review & merge was under way used to strand that
+    card (13 Dec 2026), so a pilot waited a whole wake to close. A goal the
+    person moved to Done carries no `closed_by` and stops at once."""
+    goal = goal or {}
+    if (str(goal.get("kind") or "") != KIND_GOAL
+            or str(goal.get("column_name") or "") != "done"):
+        return False
+    closer = str(goal.get("closed_by") or "")
+    if not closer or closer != str(goal.get("session_id") or ""):
+        return False
+    done_at = goal.get("done_at")
+    if not isinstance(done_at, (int, float)) or isinstance(done_at, bool):
+        return False
+    now = time.time() if now is None else now
+    return 0 <= now - float(done_at) <= FINISHING_SECONDS
+
+
+def goal_merges_on(goal: Optional[Mapping], now: Optional[float] = None) -> bool:
+    """Whether Dark Army may Review & merge this goal's finished cards by
+    itself: while it runs, and while it is finishing (`goal_finishing`)."""
+    return goal_running(goal) or goal_finishing(goal, now)
 
 
 def stop_reason(charter: Mapping, children_count: int, now: float) -> str:
@@ -283,15 +333,19 @@ def goal_line(goal: Mapping, children: list, charter: Mapping,
     parts.append(f"{done} of {len(children)} done" if children else "no cards yet")
     if running:
         parts.append(f"{running} running")
-    merging = sum(1 for c in children if awaiting_merge(c))
-    if merging:
-        parts.append(f"{merging} waiting for your MERGE")
+    auto = (sum(1 for c in children if auto_merge_ready(c))
+            if on or goal_finishing(goal, now) else 0)
+    held = sum(1 for c in children if awaiting_merge(c)) - auto
+    if auto:
+        parts.append(f"{auto} merging")
+    if held:
+        parts.append(f"{held} waiting for your MERGE")
     if on:
         share = budget_share(str(charter.get("budget") or "")) or \
             BUDGET_SHARES[DEFAULT_BUDGET]
         stop = (CHARTER_UNFIT if check_charter(charter)
                 else stop_reason(charter, len(children), now))
-        hold = stop or ("" if merging else
+        hold = stop or ("" if auto or held else
                         budget_hold(share, pct, resets_at, now))
         if hold:
             parts.append(hold)
@@ -332,16 +386,46 @@ def pilot_prompt(card: Mapping) -> str:
 #: The lines a goal's card opens with, above the ordinary implement handoff.
 CHILD_PREAMBLE = (
     "AUTOPILOT — this card belongs to the goal \"{goal}\" and nobody is "
-    "watching it run. Do not ask the person anything: where you would ask, "
-    "choose the option you would recommend and write it down under a "
-    "\"## Decisions made without you\" heading in your report. Finish with "
-    "the verification the plan names, then close the card yourself. Never "
-    "push, tag or release."
+    "watching it run. A two-way choice (cheap to reverse) is yours: choose "
+    "the option you would recommend and list it under a "
+    "\"## Decisions made without you\" heading in your report. A one-way "
+    "choice (expensive to undo: a stored data shape, a public contract, "
+    "deleting user data) that the plan does not settle is never yours: call "
+    "dark_army_needs_decision with the question and the options, then stop "
+    "and leave the card open. Otherwise finish with the verification the "
+    "plan names, then close the card yourself. Never push, tag or release. "
+    "A Supersedes line in the plan is Dark Army's to carry out once this "
+    "card merges: never file a card to close the cards it names."
 )
 
 
-def child_preamble(goal_title: str) -> str:
-    return CHILD_PREAMBLE.format(goal=str(goal_title or "this goal").strip())
+def child_preamble(goal_title: str, taste: str = "") -> str:
+    text = CHILD_PREAMBLE.format(goal=str(goal_title or "this goal").strip())
+    # The taste canvas line (`taste_canvas.handoff_line`) rides inside the
+    # preamble for a goal's card; empty leaves the text byte-identical.
+    return f"{text} {taste}" if taste else text
+
+
+#: The lines a goal card's *planning* run carries, below the `/buildidea`
+#: line. `CHILD_PREAMBLE`'s sibling for Refine: without it a pilot-filed
+#: card's planning run interviewed nobody through AskUserQuestion and sat on
+#: Needs you, though the goal's START had already delegated the choice.
+PLAN_PREAMBLE = (
+    "AUTOPILOT — this card belongs to the goal \"{goal}\" and nobody is "
+    "watching its planning run. Ask no interview questions and never call "
+    "AskUserQuestion: settle each open question yourself with the option you "
+    "would recommend, record it as an assumption and list it in the plan "
+    "under a \"## Decisions made without you\" heading. Fix a preflight BLOCK "
+    "by iterating the plan; never stop to offer iterate or stop. A one-way "
+    "choice (expensive to undo: a stored data shape, a public contract, "
+    "deleting user data) that the card does not settle is never yours: call "
+    "dark_army_needs_decision with the question and the options, then stop. "
+    "Otherwise attach the plan and close out as plan mode always does."
+)
+
+
+def plan_preamble(goal_title: str) -> str:
+    return PLAN_PREAMBLE.format(goal=str(goal_title or "this goal").strip())
 
 
 def charter_problems_sentence(problems: list) -> str:

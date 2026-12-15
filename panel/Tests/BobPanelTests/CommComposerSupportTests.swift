@@ -55,7 +55,12 @@ final class CommComposerSupportTests: XCTestCase {
         }
         XCTAssertEqual(CommDrafts.text("s"), "a quick burst", "held at once")
         XCTAssertNil(defaults.data(forKey: CommDrafts.key), "nothing on disk before the pause")
-        RunLoop.main.run(until: Date().addingTimeInterval(CommDrafts.persistDelay + 0.3))
+        // The write lands after the pause: wait for it, not a padded guess,
+        // then for the burst to be done writing (it is one write, not many).
+        XCTAssertTrue(PumpWait.until(timeout: CommDrafts.persistDelay + 2) {
+            defaults.data(forKey: CommDrafts.key) != nil
+        }, "the burst never reached the disk")
+        PumpWait.quiet(hold: 0.1) { defaults.data(forKey: CommDrafts.key) }
         #if DEBUG
         XCTAssertEqual(CommDrafts.writes, 1, "one write for the whole burst")
         #endif
@@ -213,23 +218,6 @@ final class CommComposerSupportTests: XCTestCase {
         XCTAssertEqual(F.step(old: .init(height: 1080, gap: 80), new: .init(height: 1080, gap: 60),
                               following: true), .stay,
                        "the follow's own animation towards the end is not the reader leaving")
-    }
-
-    func testTheRevealIsFormattedWholeWordsAndHoldsBackOpenEmphasis() {
-        let text = "Here is **bold words** and `code` at the end."
-        XCTAssertEqual(CommTypingText.revealedPrefix(text, elapsed: 0), "")
-        XCTAssertEqual(CommTypingText.revealedPrefix(text, elapsed: 100), text)
-        for step in 1..<40 {
-            let shown = CommTypingText.revealedPrefix(text, elapsed: Double(step) * 0.01)
-            XCTAssertTrue(text.hasPrefix(shown))
-            XCTAssertEqual(shown.components(separatedBy: "**").count % 2, 1, "no open ** in \(shown)")
-            XCTAssertEqual(shown.components(separatedBy: "`").count % 2, 1, "no open ` in \(shown)")
-            if let last = shown.last, shown.count < text.count {
-                let next = text[text.index(text.startIndex, offsetBy: shown.count)]
-                XCTAssertTrue(next.isWhitespace || next == "*" || next == "`" || last == " ",
-                              "no half word: \(shown)")
-            }
-        }
     }
 
     func testTheWorkingRowsClockAndVerb() {

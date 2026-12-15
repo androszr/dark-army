@@ -81,6 +81,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         placed = true
         win.makeKeyAndOrderFront(nil)
         state.requestFocus()
+        PanelAnalytics.track("settings_opened")
+        PanelUsage.shared.settingsOpened(section: state.section.rawValue)
     }
 
     @discardableResult
@@ -182,8 +184,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         // A capture must not outlive the window that started it. Called by
         // hand as well as from `windowWillClose`, because `close()` posts that
         // only for a window that is actually on screen.
+        PanelUsage.shared.settingsClosed()
         actions.cancelShortcutRecording()
         actions.state.designSystemOpen = false
+        actions.state.scratchFreeArmed = false
         // A flash left set would not flash again on the next jump to it.
         actions.state.highlightedRowId = nil
         guard let window else { return }
@@ -206,10 +210,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: System.Notification) {
         _ = notification
+        PanelUsage.shared.settingsClosed()
         actions.cancelShortcutRecording()
         // The workshop sheet belongs to this opening: the next one starts
         // on the settings themselves (review, 25 Sep 2026).
         actions.state.designSystemOpen = false
+        actions.state.scratchFreeArmed = false
         actions.state.highlightedRowId = nil
         onOcclusionChange?()
     }

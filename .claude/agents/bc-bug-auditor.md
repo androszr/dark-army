@@ -83,7 +83,7 @@ never answers its own finding — you mark, the orchestrator acts.
 
 ## What to hunt in this codebase
 
-Ranked by how often they actually bite here:
+Ranked by how often they bite:
 
 1. **Threading.** AppKit touched from the daemon thread, or the AppKit thread
    blocking on the daemon (`.result()`, a `join`, a synchronous socket read). The
@@ -121,12 +121,9 @@ Ranked by how often they actually bite here:
    fallback path is reachable and that nothing reintroduces menu rows in the
    normal case.
 
-   **Do not hunt for the old dropdown machinery.** `ANCHOR_MENU_TITLE`,
-   `USAGE_MENU_TITLE`, `menuNeedsUpdate:`, `_stop_rows`, `_confirm_stop_dialog`
-   and the separator-key bookkeeping do not exist in the tree and are no longer
-   described in the documents. A finding pointed at any of them is a
-   hallucination; a finding pointed at any symbol you have not opened in the
-   tree is one too.
+   **Do not hunt for the old dropdown machinery** (`ANCHOR_MENU_TITLE`,
+   `USAGE_MENU_TITLE`, `menuNeedsUpdate:`, `_stop_rows`, `_confirm_stop_dialog`):
+   it is gone, and a finding at a symbol you have not opened is a hallucination.
 7. **The panel's decode path.** A new field in `/api/state` decoded through
    synthesized `Decodable` rather than the tolerant helpers — Swift throws on a
    missing key even with a default, and one absent field blanks the whole panel.
@@ -140,10 +137,13 @@ Ranked by how often they actually bite here:
 9. **Hook handler purity.** A `dark_army_*` import, a third-party import, or
    3.10+ syntax inside `NOTIFY_SCRIPT`. It runs under the system Python 3.9 from
    a directory with no package to import from — this is a silent total failure of
-   the whole event path, and the daemon simply sees nothing.
+   the whole event path, and the daemon sees nothing.
 10. **Accessibility and appearance.** Meaning carried by colour alone, an idle
     frame picking its variant from `NSApp`'s appearance rather than the status
     button's (they can disagree), or a control with no accessible name.
+11. **Board and dispatch.** A start verb skipping `dispatch.guard` under
+    `_dispatch_lock`, the daemon moving a card to Done, `revision` stepped
+    by a non-person write, a worktree removed with uncommitted work.
 
 ## Output
 
@@ -154,27 +154,28 @@ Ranked by how often they actually bite here:
 SCORE: <n>   FUNC BLOCKERS: <n>
 VERDICT: SHIP | ITERATE
 OUT OF SCOPE: <#k — one-line reason [ESCALATE]> … | none
+BASELINE: <file:line — what is broken> | none
 ```
 
 `OUT OF SCOPE:` lists every `In scope: no` row by `#` with a one-line reason
 each, `none` when there are none, and `ESCALATE` appended to any row that
-would have been a FUNC blocker.
+would have been a FUNC blocker. `BASELINE:` names one defect in **committed**
+code the delta never touched, never the person's uncommitted work.
 
 Report only what you can point at with a file and line. A suspicion you cannot
 locate is not a finding — say so separately under `Unverified concerns`.
 
 ## Reading the diff on this project
 
-Work happens directly on `main` — there is usually **no feature branch**, so
-`git diff main...HEAD` is empty. Audit the **uncommitted working tree**
-(`git status --porcelain`, `git diff`, `git ls-files --others --exclude-standard`)
-plus the file contents. The tree is habitually dirty across `host/` and
-`panel/`, and the dispatch prompt gives you **baseline patches** taken
-before this ship started rather than a path list — because a plan normally
-touches files that were already dirty. Anything already present in the baseline
-is the user's in-progress work: do not report on it. What you audit is the delta.
-Start from the delta identity in the packet, but your read access is not
-bounded by it: open any file the delta reaches into, and widen when it does.
+Review the packet's **delta identity** (`ship-delta-paths.txt`,
+`ship-delta.patch`): the tree against `baseline_head` and the baseline
+patches, staged and untracked included. A card branch (`card/`, `batch/`
+in `.worktrees/`) commits only after review: its delta is uncommitted
+work, never the branch against `main`. On `main` the tree is shared and
+dirty. A file dirty at baseline and absent from `## Files to change` is
+the user's; one in both is this run's only for hunks not in the
+baseline. Never credit, blame or revert the rest. Open whatever the
+delta reaches into.
 
 ## The failure mode that matters most here
 
@@ -187,12 +188,12 @@ it exists to show them. Weight your search accordingly:
 
 - a number that survives a change that should have invalidated it
 - a rule whose failure path returns "nothing to report" and is therefore
-  indistinguishable from a working rule seeing nothing (a bare `except` around
-  `frontmost_session_pids()` made a whole alert-suppression rule a no-op for its
+  indistinguishable from a working rule seeing nothing (a bare `except` once
+  made a whole alert-suppression rule a no-op for its
   entire life, and nothing looked broken)
 - a bug that self-corrects with a restart, a tick, or a cache expiry, and is
   therefore invisible in a single test run
 
-A green suite of a thousand-plus hermetic tests is not evidence against any of these — unit
+A green suite of hermetic tests is not evidence against any of these — unit
 tests cannot see AppKit, the frozen bundle, real hook payloads, or wall-clock
 state.

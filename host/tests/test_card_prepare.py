@@ -6,6 +6,7 @@ own so a failure names the guarantee that was dropped.
 import asyncio
 import json
 import logging
+import os
 from pathlib import Path
 
 import pytest
@@ -304,6 +305,138 @@ def test_argv_with_two_attachments_grants_one_scoped_read_each():
     rules = args[i + 1:]
     assert rules == [f"Read(//{p})" for p in paths]
     assert "Read" not in rules
+
+
+def test_without_attachments_the_helper_has_no_tools():
+    args = _argv()
+    assert args.count("--tools") == 1
+    i = args.index("--tools")
+    assert args[i + 1] == ""
+    assert i < args.index("--agents")
+
+
+def test_with_attachments_the_helper_has_only_read():
+    files = ("/tmp/a.png", "/tmp/b.pdf")
+    args = _argv(attachments=files)
+    assert args.count("--tools") == 1
+    i = args.index("--tools")
+    assert args[i + 1] == "Read"
+    assert i < args.index("--agents")
+    assert args[args.index("--allowed-tools") + 1:] == [
+        f"Read(//{p})" for p in files]
+
+
+def test_codex_and_grok_carry_no_tools_flag():
+    codex = card_prepare.argv("/x/codex", title="t", summary="s",
+                              tool="codex", project="p")
+    grok = card_prepare.argv("/x/grok", title="t", summary="s", tool="grok",
+                             project="p", brief_path="/tmp/b.md")
+    assert "--tools" not in codex
+    assert "--tools" not in grok
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("helper", ["claude", "codex", "grok"])
+async def test_the_prepare_helper_runs_in_an_empty_scratch_folder_outside_the_project(
+        tmp_path, monkeypatch, helper):
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / "CLAUDE.md").write_text("secret")
+    scratch_root = tmp_path / "prepare-scratch"
+    monkeypatch.setattr(paths, "PREPARE_SCRATCH_DIR", scratch_root)
+    monkeypatch.setattr(paths, "STATE_DIR", tmp_path / "state")
+    monkeypatch.setattr(paths, "ensure_state_dir",
+                        lambda: (tmp_path / "state").mkdir(exist_ok=True)
+                        or tmp_path / "state")
+    daemon = BobDaemon(sessions_path=tmp_path / "sessions.json")
+    monkeypatch.setattr(dispatch, "resolve_executable",
+                        lambda tool: f"/bin/{tool}")
+    monkeypatch.setattr(card_prepare, "read_roster", lambda _root: [])
+    seen = {}
+
+    async def fake_exec(*args, **kwargs):
+        cwd = kwargs["cwd"]
+        seen["cwd"] = cwd
+        assert Path(cwd).is_dir()
+        assert os.listdir(cwd) == []
+        return _FakeProc(
+            b"INSTRUCTIONS:\nFix the usage wrap.\n\nSPECIALISTS:\nNONE\n")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+    result, detail = await daemon._prepare_card_text_locked(
+        {"title": "t", "summary": "s", "tool": helper, "project": "p",
+         "attachment_paths": []}, str(root))
+    assert result is not None, detail
+    cwd = Path(seen["cwd"])
+    assert cwd.parent == scratch_root
+    assert cwd != root and root not in cwd.parents
+    assert cwd != paths.STATE_DIR
+    assert not cwd.exists()
+
+
+@pytest.mark.asyncio
+async def test_a_timed_out_prepare_still_removes_its_scratch_folder(
+        tmp_path, monkeypatch):
+    root = tmp_path / "project"
+    root.mkdir()
+    scratch_root = tmp_path / "prepare-scratch"
+    monkeypatch.setattr(paths, "PREPARE_SCRATCH_DIR", scratch_root)
+    daemon = BobDaemon(sessions_path=tmp_path / "sessions.json")
+    monkeypatch.setattr(dispatch, "resolve_executable",
+                        lambda tool: f"/bin/{tool}")
+    monkeypatch.setattr(card_prepare, "read_roster", lambda _root: [])
+    monkeypatch.setattr(card_prepare, "TIMEOUT_SECONDS", 0.05)
+    seen = {}
+
+    class _Slow:
+        returncode = None
+
+        async def communicate(self):
+            await asyncio.sleep(5)
+
+        def kill(self):
+            seen["killed"] = True
+
+    async def fake_exec(*args, **kwargs):
+        seen["cwd"] = kwargs["cwd"]
+        return _Slow()
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+    result, detail = await daemon._prepare_card_text_locked(
+        {"title": "t", "summary": "s", "tool": "claude", "project": "p",
+         "attachment_paths": []}, str(root))
+    assert result is None
+    assert "took too long" in detail
+    assert seen.get("killed")
+    assert not Path(seen["cwd"]).exists()
+
+
+@pytest.mark.asyncio
+async def test_a_leftover_prepare_scratch_folder_is_swept_on_the_next_press(
+        tmp_path, monkeypatch):
+    root = tmp_path / "project"
+    root.mkdir()
+    scratch_root = tmp_path / "prepare-scratch"
+    (scratch_root / "prepare-old").mkdir(parents=True)
+    (scratch_root / "prepare-old" / "x.txt").write_text("x")
+    (scratch_root / "keep.txt").write_text("keep")
+    monkeypatch.setattr(paths, "PREPARE_SCRATCH_DIR", scratch_root)
+    daemon = BobDaemon(sessions_path=tmp_path / "sessions.json")
+    monkeypatch.setattr(dispatch, "resolve_executable",
+                        lambda tool: f"/bin/{tool}")
+    monkeypatch.setattr(card_prepare, "read_roster", lambda _root: [])
+
+    async def fake_exec(*args, **kwargs):
+        return _FakeProc(
+            b"INSTRUCTIONS:\nFix the usage wrap.\n\nSPECIALISTS:\nNONE\n")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+    result, detail = await daemon._prepare_card_text_locked(
+        {"title": "t", "summary": "s", "tool": "claude", "project": "p",
+         "attachment_paths": []}, str(root))
+    assert result is not None, detail
+    assert not (scratch_root / "prepare-old").exists()
+    assert (scratch_root / "keep.txt").read_text() == "keep"
 
 
 def test_prompt_for_without_attachments_keeps_the_head_and_has_no_section():
@@ -1525,6 +1658,8 @@ async def test_a_codex_card_runs_codex_from_the_daemon(tmp_path, monkeypatch):
     monkeypatch.setattr(
         dispatch, "resolve_executable",
         lambda tool: {"codex": "/opt/codex", "claude": "/bin/claude"}.get(tool))
+    scratch_root = tmp_path / "prepare-scratch"
+    monkeypatch.setattr(paths, "PREPARE_SCRATCH_DIR", scratch_root)
     monkeypatch.setattr(card_prepare, "read_roster", lambda _root: [])
     seen = {}
 
@@ -1543,7 +1678,8 @@ async def test_a_codex_card_runs_codex_from_the_daemon(tmp_path, monkeypatch):
     assert seen["argv"][:2] == ["/opt/codex", "exec"]
     assert seen["argv"][seen["argv"].index("--model") + 1] == (
         card_prepare.HELPER_MODELS["codex"])
-    assert seen["kwargs"]["cwd"] == str(root)
+    assert Path(seen["kwargs"]["cwd"]).parent == scratch_root
+    assert not Path(seen["kwargs"]["cwd"]).exists()
     assert seen["kwargs"]["stdin"] == asyncio.subprocess.DEVNULL
     env = seen["kwargs"]["env"]
     assert env["BOB_COMPANION_PORT"] == card_prepare.QUIET_HOOK_PORT

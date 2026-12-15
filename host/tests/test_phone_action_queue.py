@@ -41,6 +41,8 @@ SOURCES = [
     "Receipts.swift", "Models.swift", "DeployGroup.swift", "AreaWire.swift", "Collaboration.swift",
     "Actions.swift", "Inbox.swift", "RunFigures.swift", "RunHealth.swift",
     "HostAddress.swift", "WorkReport.swift", "ReviewRules.swift", "Haptics.swift",
+    "FlagRules.swift",  # `Snapshot.flags`'s section type
+    "AccountsModels.swift",  # `Snapshot.accounts`'s section type
 ]
 
 HARNESS = r'''
@@ -1077,8 +1079,12 @@ def test_the_agent_and_card_screens_send_through_the_queue():
     assert "private var busy: Bool { settlingHere || hideAccepted }" in detail
     card = _text("CardDetailView.swift")
     seam = _block(card, "    private func send(_ action: String", 1400)
-    # Save (the guarded revision) stays synchronous; the rest queue.
-    assert 'if fields["expected_revision"] != nil {' in seam
+    # Save (the guarded revision) stays synchronous, and so does Move up /
+    # Move down (`synchronous`, 13 Dec 2026: a banked reorder would land
+    # against an order that has changed); the rest queue.
+    assert 'if synchronous || fields["expected_revision"] != nil {' in seam
+    assert "as: .reorder, synchronous: true" in card
+    assert card.count("synchronous: true") == 1
     assert "client.post(" in seam and "client.enqueue(" in seam
     assert card.count("client.post(") == 1
     assert "private var sending: Bool { settlingHere }" in card

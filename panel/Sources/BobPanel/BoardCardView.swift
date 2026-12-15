@@ -57,6 +57,10 @@ struct BoardCardView: View {
     private var isReviewMergeArmed: Bool { facts.reviewMergeArmed }
     private var isVerbPressed: Bool { facts.verbPressed }
     private var isStarting: Bool { facts.starting }
+    /// Start is held disabled while the press is in flight and while the
+    /// card sits in the queue: a second press there re-queues to no effect,
+    /// and an enabled Start beside QUEUED reads as a click that did nothing.
+    private var startHeld: Bool { isStarting || card.isQueued || card.isPreparingFolder }
     /// Confirmed Delete, not yet gone from a snapshot. Same rule as
     /// `RowActions.stopping`: the press has to change the screen immediately or
     /// it reads as dropped, and the second or so before the board agrees is
@@ -290,19 +294,41 @@ struct BoardCardView: View {
                         .truncationMode(.tail)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     ForEach(lineMarks, id: \.text) { mark in
-                        Text(mark.text)
+                        // The shared state mark before the two words that
+                        // are an agent's state; decorated here only, so the
+                        // pinned words and the spoken sentence stay plain.
+                        let chip = Text(Self.decorated(mark.text))
                             .font(Theme.Text.micro.mono(.medium))
                             .foregroundStyle(mark.color)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
                             .overlay(Rectangle().strokeBorder(mark.color, lineWidth: 1))
                             .fixedSize()
+                        if mark.text == "WAITS" {
+                            // WAITS is a way there: the press narrows the
+                            // board to the cards this one waits on.
+                            chip
+                                .contentShape(Rectangle())
+                                .onTapGesture { showWaitedOn() }
+                                .clickable()
+                        } else {
+                            chip
+                        }
                     }
                     Text(card.area.isEmpty ? "" : Areas.name(card.area))
                         .font(Theme.Text.micro.mono(.medium))
                         .foregroundStyle(Theme.phosphor)
                         .lineLimit(1)
                         .frame(width: 66, alignment: .leading)
+                    // Who added it (`BoardFacets.badge`): a provenance word,
+                    // not a status mark, so it is not in `lineMarks`. Your
+                    // own cards carry none.
+                    if !BoardFacets.badge(card.source).isEmpty {
+                        Text(BoardFacets.badge(card.source))
+                            .font(Theme.Text.micro.mono(.medium))
+                            .foregroundStyle(Theme.dim)
+                            .fixedSize()
+                    }
                     if facts.showsProjectChip {
                         Text(card.project)
                             .font(Theme.mono(10))
@@ -321,10 +347,11 @@ struct BoardCardView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(lineSpoken)
             .accessibilityHint(facts.selectingRow != nil
-                               ? "Ticks this card" : "Opens this card in place")
+                               ? "Ticks this card" : "Opens this card")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { pressLine() }
             .accessibilityAction(named: "Open card") { openDetail() }
+            .accessibilityAction(named: "Show the cards it waits on") { showWaitedOn() }
             // One slot whether or not there is a session to jump to, so
             // the columns before it line up down the row.
             Group {
@@ -380,7 +407,14 @@ struct BoardCardView: View {
     private var lineVerbButton: some View {
         switch CardActionWeight.primary(column: card.column, kind: card.kind,
                                         reviewMergeOffered: reviewMergeShown,
-                                        fixOffered: fixOffered) {
+                                        fixOffered: fixOffered,
+                                        answerOffered: card.decisionDue) {
+        case .answer:
+            // Opens the card window, where the answer field sits; writes nothing.
+            lineBox("Answer", armed: false) {
+                state.disarm()
+                openDetail()
+            }
         case .fix:
             lineBox(CardMerge.fixLabel(armed: false),
                     armed: false, enabled: !isVerbPressed) {
@@ -435,7 +469,7 @@ struct BoardCardView: View {
     /// one green column rather than forty verbs; here it is the outline
     /// alone, which is still the only outlined thing on the line.
     private var lineStartButton: some View {
-        lineBox("Start", armed: false, enabled: !isStarting) {
+        lineBox("Start", armed: false, enabled: !startHeld) {
             pressStart(ownTerminal: false)
         }
     }
@@ -545,24 +579,40 @@ struct BoardCardView: View {
             manualCheck: card.manualCheckDue, starting: isStarting,
             queued: card.isQueued, waits: !card.dependencyLine.isEmpty,
             refused: !facts.refusal.isEmpty || !card.dispatchError.isEmpty,
-            review: card.column == BoardColumn.done.rawValue && card.awaitsReview,
+            review: card.column == BoardColumn.done.rawValue && card.awaitsReview
+                && !card.goalMerging,
             needsYou: bucket == "waiting",
             ended: card.sessionEnded && card.column != BoardColumn.done.rawValue,
             refining: isRefining,
             working: bucket == "running",
+            autopilot: (card.goalOn && isLive && bucket != "running" && bucket != "waiting")
+                || (card.goalMerging && card.column == BoardColumn.done.rawValue),
             attention: card.column != BoardColumn.done.rawValue
-                && (card.runHealth?.attention ?? false)
+                && (card.runHealth?.attention ?? false),
+            decision: card.decisionDue
         ).map { word in
             switch word {
-            case "MANUAL CHECK", "CONFLICT", "CHECKS FAILED", "MERGE STOPPED":
+            case "DECISION", "MANUAL CHECK", "CONFLICT", "CHECKS FAILED", "MERGE STOPPED":
                 return (word, Theme.amber)
             case "MERGED", "FIXING…", "MERGING…": return (word, Theme.phosphor)
             case "REFUSED", "ENDED": return (word, Theme.attention)
-            case "NEEDS YOU": return (word, Theme.needsYou)
+            case "NEEDS YOU": return (word, StateMarkView.colour(.waiting))
             case "ATTENTION": return (word, Theme.amber)
-            case "REVIEW", "WORKING": return (word, Theme.phosphor)
+            case "WORKING", "AUTOPILOT": return (word, StateMarkView.colour(.working))
+            case "REVIEW": return (word, Theme.phosphor)
             default: return (word, Theme.dim)
             }
+        }
+    }
+
+    /// A line mark as drawn: `NEEDS YOU` and `WORKING` wear the shared state
+    /// mark's glyph, every other word is itself. Never used for the spoken
+    /// sentence or the chip's identity.
+    static func decorated(_ word: String) -> String {
+        switch word {
+        case "NEEDS YOU": return AgentStateMark.waiting.labelled(word)
+        case "WORKING": return AgentStateMark.working.labelled(word)
+        default: return word
         }
     }
 
@@ -574,11 +624,14 @@ struct BoardCardView: View {
                           waits: Bool, refused: Bool, review: Bool = false,
                           needsYou: Bool = false, ended: Bool = false,
                           refining: Bool = false, working: Bool = false,
-                          attention: Bool = false) -> [String] {
+                          autopilot: Bool = false,
+                          attention: Bool = false,
+                          decision: Bool = false) -> [String] {
         var out: [String] = []
         // Where a Done card's merge stands comes first: MERGED, CONFLICT,
         // FIXING… (`CardMerge.statusWord`).
         if let merge { out.append(merge) }
+        if decision { out.append("DECISION") }
         if manualCheck { out.append("MANUAL CHECK") }
         if review { out.append("REVIEW") }
         if needsYou { out.append("NEEDS YOU") }
@@ -588,6 +641,9 @@ struct BoardCardView: View {
         if starting { out.append("STARTING") }
         if refining { out.append("REFINING") }
         if working { out.append("WORKING") }
+        // A running goal whose pilot idles between wakes, or a goal's
+        // finished card autopilot is merging: running, nobody's turn.
+        if autopilot { out.append("AUTOPILOT") }
         if queued { out.append("QUEUED") }
         if waits { out.append("WAITS") }
         return out
@@ -598,15 +654,27 @@ struct BoardCardView: View {
         var parts = [card.title]
         if !card.priority.isEmpty { parts.append("priority \(card.priority)") }
         parts += lineMarks.map { $0.text.lowercased() }
+        if !BoardFacets.badge(card.source).isEmpty {
+            parts.append(BoardFacets.badge(card.source).lowercased())
+        }
         if facts.selectingRow != nil {
             parts.append(facts.ticked ? "selected" : "not selected")
         }
         return parts.joined(separator: ", ")
     }
 
+    /// The WAITS mark's press: narrow the board to the cards this one waits
+    /// on (`BoardState.requestFilter`). Nothing in select mode, where a
+    /// press on the line is the tick.
+    private func showWaitedOn() {
+        guard facts.selectingRow == nil else { return }
+        state.disarm()
+        state.requestFilter(card.dependencies.map(\.id))
+    }
+
     /// A press on the line. In select mode the line is the tick, the rule
-    /// the tile's title follows; otherwise it opens the card in place, and
-    /// the second click of a double click opens the card window.
+    /// the tile's title follows; otherwise it opens the card window at once
+    /// — no in-between expanded tile (13 Dec 2026, `BoardRowDensity`).
     private func pressLine() {
         // Anything that is not the armed button is moving on.
         state.disarm()
@@ -614,10 +682,7 @@ struct BoardCardView: View {
             if facts.tickAdmitted { state.toggleRowSelection(card, chrome: chrome) }
             return
         }
-        switch BoardRowDensity.press(clickCount: BoardCardView.currentClickCount()) {
-        case .toggle: state.toggleLine(card.id)
-        case .window: openDetail()
-        }
+        openDetail()
     }
 
     /// The click count of the event being handled, 1 for a key press:
@@ -634,6 +699,16 @@ struct BoardCardView: View {
     private var tileFace: some View {
         VStack(alignment: .leading, spacing: 6) {
             statusBanner
+            if card.decisionDue {
+                // The agent stopped and asked: your turn, in the check's
+                // amber and never the orange a refusal wears. Above the
+                // title, which is never rewritten.
+                Text("DECISION NEEDED")
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.amber)
+                    .tracking(0.8)
+                    .accessibilityLabel("Decision needed")
+            }
             if card.manualCheckDue {
                 // Above the title, because it is the first thing about this
                 // card that is true: the work is finished and it is now
@@ -716,6 +791,10 @@ struct BoardCardView: View {
                         .accessibilityLabel("scout card")
                 }
                 if !card.area.isEmpty { chip(Areas.name(card.area)) }
+                if !BoardFacets.badge(card.source).isEmpty {
+                    chip(BoardFacets.badge(card.source))
+                        .accessibilityLabel(BoardFacets.addedLine(card.source))
+                }
                 if !card.priority.isEmpty {
                     chip("P \(card.priority)")
                         .accessibilityLabel("priority \(card.priority)")
@@ -898,6 +977,12 @@ struct BoardCardView: View {
                     .foregroundStyle(Theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if let prep = card.worktreePrepare, !prep.failed, !prep.line.isEmpty {
+                // Which preparation step the card is on — the daemon's own
+                // line, verbatim, plus the running time (`PrepareClock`).
+                PrepareStepLine(prep: prep, client: client,
+                                font: .system(size: 10))
+            }
             if card.column == BoardColumn.done.rawValue, let line = CardMerge.branchLine(
                 branch: card.worktreeBranch, mergeState: card.mergeState) {
                 Text(line)
@@ -951,6 +1036,15 @@ struct BoardCardView: View {
                     .foregroundStyle(Theme.accent)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            // How ready the project is for unattended work: the daemon's one
+            // line, amber when a check that protects main is missing — and
+            // the words say "missing" too, so colour is never alone.
+            if let readiness = card.readiness, !readiness.line.isEmpty {
+                Text(readiness.line)
+                    .font(.system(size: 10))
+                    .foregroundStyle(readiness.warn ? Theme.amber : Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if !card.goalMark.isEmpty {
                 Text(card.goalMark)
                     .font(.system(size: 10, weight: .semibold))
@@ -962,6 +1056,22 @@ struct BoardCardView: View {
                     .font(.system(size: 10))
                     .foregroundStyle(Theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
+                // Each card it waits on, with a way to it: Jump to card
+                // narrows the board to that one card (`requestReveal`).
+                ForEach(card.dependencies) { dep in
+                    HStack(spacing: 6) {
+                        Text("· " + (dep.title.isEmpty ? String(dep.id.prefix(8)) : dep.title))
+                            .font(.system(size: 10))
+                            .foregroundStyle(Theme.dim)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Button("Jump to card") { state.requestReveal(dep.id) }
+                            .buttonStyle(.link)
+                            .font(.system(size: 10))
+                            .clickable()
+                            .reportsKeyboardFocus()
+                    }
+                }
             }
             if !card.dependentsLine.isEmpty {
                 Text(card.dependentsLine)
@@ -970,11 +1080,30 @@ struct BoardCardView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !card.dispatchError.isEmpty {
+                if let prep = card.worktreePrepare, prep.failed, !prep.line.isEmpty {
+                    // Where it stopped, dim, above the reason.
+                    Text(prep.line)
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 HStack(spacing: 4) {
                     Text(card.dispatchError)
                         .font(.system(size: 10))
                         .foregroundStyle(Theme.attention)
                         .fixedSize(horizontal: false, vertical: true)
+                    if let prep = card.worktreePrepare, prep.failed, prep.retry {
+                        // Retry is Start: the same verb, the same gates; the
+                        // daemon resumes at the step that failed.
+                        Button("Retry") {
+                            state.startCard(card, client: client,
+                                            ownTerminal: prep.ownTerminal)
+                        }
+                        .buttonStyle(.link)
+                        .font(.system(size: 10))
+                        .clickable()
+                        .reportsKeyboardFocus()
+                    }
                     Button("Clear") { clearError() }
                         .buttonStyle(.link)
                         .font(.system(size: 10))
@@ -1029,21 +1158,13 @@ struct BoardCardView: View {
         .animation(Motion.animation(.easeOut(duration: 0.15), reduced: reduceMotion),
                    value: isDeleting)
         .contentShape(Rectangle())
-        // A double click opens the card, which is what a double click on a
-        // document-shaped thing means everywhere else on this platform. The
-        // single tap keeps its old job: anything that is not pressing the armed
-        // button is moving on, and moving on disarms. The gates are one object,
-        // so this is the only place that has to say so.
-        .onTapGesture(count: 2) { openDetail() }
-        .onTapGesture {
-            state.disarm()
-            // The second click of a double click that began on the line
-            // lands here, on the tile the first click opened, and the
-            // double tap above never saw the first.
-            if face == .opened, BoardCardView.currentClickCount() >= 2 { openDetail() }
-        }
+        // One click opens the card window (13 Dec 2026: the in-between
+        // expanded tile was taken away). The verbs inside keep their own
+        // presses, and pressing anything that is not the armed button is
+        // moving on, which disarms (`pressTile`).
+        .onTapGesture { pressTile() }
         // The hand states the two gestures the card itself answers: pick it up
-        // and drag it into a column, or double click it open. It goes dark with
+        // and drag it into a column, or click it open. It goes dark with
         // `allowsHitTesting(!isDeleting)` above, so a card mid-deletion does not
         // promise a press it is already ignoring.
         .clickable(!isDeleting)
@@ -1096,7 +1217,9 @@ struct BoardCardView: View {
             // card), and a gate here would dilute the gates that guard real
             // losses. No fourth `BoardState` arm slot.
             HStack(spacing: 6) {
-                Text("FINISHED · REVIEW")
+                // A running goal's card is Dark Army's to Review & merge
+                // (`goal_merging`): say so, not that a person must look.
+                Text(card.goalMerging ? "FINISHED · AUTOPILOT MERGING" : "FINISHED · REVIEW")
                     .font(Theme.mono(10, weight: .bold))
                     .foregroundStyle(Theme.phosphorBright)
                     .tracking(0.8)
@@ -1110,7 +1233,9 @@ struct BoardCardView: View {
             .padding(.vertical, 3)
             .frame(maxWidth: .infinity)
             .background(Rectangle().fill(Color.green.opacity(0.18)))
-            .accessibilityLabel("Finished — waiting for your review")
+            .accessibilityLabel(card.goalMerging
+                                ? "Finished — autopilot is merging it"
+                                : "Finished — waiting for your review")
         } else if endedBannerDrawn {
             // The session went away without declaring anything. Marked in
             // place, never moved — the daemon still never infers Done — and
@@ -1398,9 +1523,11 @@ struct BoardCardView: View {
                 PixelMark(character: Cast.character(for: row),
                           state: liveMarkState(bucket),
                           size: 16)
+                StateMarkView(mark: AgentStateMark(bucket: bucket), size: 10)
                 Text(liveLabel(row, bucket))
                     .font(Theme.mono(10))
-                    .foregroundStyle(bucket == "waiting" ? Theme.needsYou : Theme.faint)
+                    .foregroundStyle(AgentStateMark(bucket: bucket).map(StateMarkView.colour)
+                                     ?? Theme.faint)
                 if row.isJumpable {
                     Spacer(minLength: 4)
                     jumpChip(to: row,
@@ -1419,10 +1546,15 @@ struct BoardCardView: View {
     /// gates on `alive != true`; this is the same test, not a third convention.
     private func liveLabel(_ row: Agent, _ bucket: String) -> String {
         let who = row.nickname.isEmpty ? String(row.sessionId.prefix(8)) : row.nickname
+        // A running goal's pilot idles between wakes by design: the goal is
+        // on, so the row says so rather than "idle" or "quiet".
+        if card.goalOn && bucket != "running" && bucket != "waiting"
+            && (bucket == "sleeping" || row.alive == true) {
+            return "\(who) — autopilot on, between cards"
+        }
         switch bucket {
-        case "running": return "\(who) — working"
-        case "waiting": return "\(who) — needs you"
-        case "sleeping": return "\(who) — quiet"
+        case "running", "waiting", "sleeping":
+            return "\(who) — \(AgentStateMark(bucket: bucket)?.word ?? "idle")"
         default: return row.alive == true ? "\(who) — quiet" : "\(who) — finished"
         }
     }
@@ -1591,6 +1723,7 @@ struct BoardCardView: View {
             case .inProgress:
                 // Done is the row's outlined verb, so it leads; Back keeps
                 // its place beside it and nothing takes a second line.
+                if card.decisionDue { answerButton }
                 doneButton
                 small("Back") { move(to: .backlog) }
                 // A card can sit here with nothing progressing it — Dark Army's
@@ -1641,6 +1774,14 @@ struct BoardCardView: View {
         return card.isDispatching || (card.linkState == "live" && !card.sessionId.isEmpty)
     }
 
+    /// Answer on a card waiting on a decision: the tile's one outlined verb
+    /// there. It opens the card window, where the answer field is, and writes nothing.
+    private var answerButton: some View {
+        weighted(.answer) {
+            Button("Answer") { openDetail() }
+        }
+    }
+
     /// **Done is a destructive verb now**, on the cards where it reaches a live
     /// session: it moves the card *and* types `/clear` into that session, which
     /// has no undo. Unarmed, it was the one press on this board that could
@@ -1686,7 +1827,7 @@ struct BoardCardView: View {
     /// back, so it arms and the inline pair confirms with the skip flag.
     /// The armed state lives in `BoardState`, not here, so there is one copy.
     private var startButton: some View {
-        weighted(.start, enabled: !isStarting) {
+        weighted(.start, enabled: !startHeld) {
             Button("Start") { pressStart(ownTerminal: false) }
         }
     }
@@ -1705,7 +1846,7 @@ struct BoardCardView: View {
     /// arm slot, so arming Start cannot fire this or the other way around.
     /// Never the outlined verb.
     private var startHereButton: some View {
-        weighted(.startHere, enabled: !isStarting) {
+        weighted(.startHere, enabled: !startHeld) {
             Menu {
                 Button("Start in a new tab") { pressStart(ownTerminal: true) }
                     .accessibilityLabel("Start on Dark Army's own terminal")
@@ -1919,7 +2060,8 @@ struct BoardCardView: View {
                                          @ViewBuilder _ button: () -> Content) -> some View {
         if CardActionWeight.isPrimary(verb, column: card.column, kind: card.kind,
                                       reviewMergeOffered: reviewMergeShown,
-                                      fixOffered: fixOffered) {
+                                      fixOffered: fixOffered,
+                                      answerOffered: card.decisionDue) {
             button()
                 .buttonStyle(AlarmOutline(filled: true))
                 .disabled(!enabled)
@@ -1950,6 +2092,15 @@ struct BoardCardView: View {
 
     private func openDetail() {
         state.openEditor(card, client: client)
+    }
+
+    /// A click on the tile: moving on disarms, and the card window opens —
+    /// except in select mode, where the title and the box are the tick and
+    /// a click elsewhere on the tile only moves on.
+    private func pressTile() {
+        state.disarm()
+        guard facts.selectingRow == nil else { return }
+        openDetail()
     }
 
     /// Press-time re-check on purpose: `row` is a snapshot copy and the fleet
@@ -1999,17 +2150,28 @@ struct BoardCardView: View {
     /// the same code as this tile (`startCard` / `refineCard` / `moveCard`);
     /// what stays here is the arm, the label and the layout.
     private func start(skipPlanGate: Bool = false, ownTerminal: Bool = false) {
+        PanelUsage.shared.cardVerb(
+            skipPlanGate ? .startUnplanned : (ownTerminal ? .startHere : .start),
+            via: ownTerminal ? .menu : .tile, column: card.column,
+            source: card.source)
         state.startCard(card, client: client, skipPlanGate: skipPlanGate,
                         ownTerminal: ownTerminal)
     }
 
     private func refine() {
+        PanelUsage.shared.cardVerb(.refine, via: .tile, column: card.column, source: card.source)
         state.refineCard(card, client: client)
     }
 
     /// Every route back into a startable column clears the card's link —
     /// `BoardState.moveCard` states the rule and keeps it.
     private func move(to column: BoardColumn) {
+        switch column {
+        case .backlog: PanelUsage.shared.cardVerb(.moveBacklog, via: .tile, column: card.column, source: card.source)
+        case .inProgress: PanelUsage.shared.cardVerb(.moveInProgress, via: .tile, column: card.column, source: card.source)
+        case .done: PanelUsage.shared.cardVerb(.done, via: .tile, column: card.column, source: card.source)
+        case .prep: break
+        }
         state.moveCard(card, to: column, client: client)
     }
 
@@ -2024,7 +2186,12 @@ struct BoardCardView: View {
         // No verb un-reviews a card, so the press is held 5 seconds
         // client-side and Undo cancels it (UI audit B2).
         let id = card.id
+        let column = card.column
+        let source = card.source
         state.hold(id, words: "Marked reviewed") { [state, client] in
+            // Counted when the hold sends, never for a press Undo cancelled.
+            PanelUsage.shared.cardVerb(.reviewed, via: .tile, column: column,
+                                       source: source)
             Task { @MainActor in
                 let result = await client.boardReview(id)
                 if !result.ok { state.refusals[id] = result.detail }
@@ -2038,6 +2205,7 @@ struct BoardCardView: View {
     /// in words. No reveal: `post` discards a 200 body, so the new id
     /// is not in hand; the new card is the newest in Prep.
     private func promote() {
+        PanelUsage.shared.cardVerb(.promote, via: .tile, column: card.column, source: card.source)
         state.disarm()
         state.refusals[card.id] = ""
         Task { @MainActor in
@@ -2052,6 +2220,7 @@ struct BoardCardView: View {
     /// words is the only thing that comes back here; the progress and the
     /// result ride the card's `merge_line`.
     private func merge() {
+        PanelUsage.shared.cardVerb(.merge, via: .tile, column: card.column, source: card.source)
         state.sendVerb(card, client: client) { [client, card] in
             await client.boardMerge(card.id)
         }
@@ -2059,6 +2228,7 @@ struct BoardCardView: View {
 
     /// Fix, confirmed: start the card's assistant in the card's folder.
     private func fixMerge() {
+        PanelUsage.shared.cardVerb(.fix, via: .tile, column: card.column, source: card.source)
         state.sendVerb(card, client: client) { [client, card] in
             await client.boardMergeFix(card.id)
         }
@@ -2068,6 +2238,7 @@ struct BoardCardView: View {
     /// starts and destroys nothing, and the undo is pressing Review & merge
     /// again (at the back of the line).
     private func leaveReviewMergeLine() {
+        PanelUsage.shared.cardVerb(.unqueue, via: .tile, column: card.column, source: card.source)
         state.disarm()
         state.refusals[card.id] = ""
         Task { @MainActor in
@@ -2081,6 +2252,7 @@ struct BoardCardView: View {
     /// finds on the card branch and merges once the reviewer's terminal
     /// closes. A refusal in words is all that comes back here.
     private func reviewAndMerge() {
+        PanelUsage.shared.cardVerb(.reviewMerge, via: .tile, column: card.column, source: card.source)
         state.sendVerb(card, client: client) { [client, card] in
             await client.boardReviewMerge(card.id)
         }
@@ -2089,6 +2261,7 @@ struct BoardCardView: View {
     /// Run review. Unarmed, `promote`'s shape: it changes no files, and a
     /// second press is refused in words while one is running.
     private func runReview() {
+        PanelUsage.shared.cardVerb(.reviewRun, via: .tile, column: card.column, source: card.source)
         state.sendVerb(card, client: client) { [client, card] in
             await client.boardReviewRun(card.id)
         }
@@ -2097,10 +2270,17 @@ struct BoardCardView: View {
     /// Take a waiting card out of its batch: the existing reset, which
     /// clears the batch mark with the link (the daemon's `reset_card`).
     private func leaveBatch() {
-        clearError()
+        PanelUsage.shared.cardVerb(.leaveBatch, via: .tile, column: card.column, source: card.source)
+        clearErrorQuietly()
     }
 
+    /// The Clear press (an error line): the existing reset.
     private func clearError() {
+        PanelUsage.shared.cardVerb(.reset, via: .tile, column: card.column, source: card.source)
+        clearErrorQuietly()
+    }
+
+    private func clearErrorQuietly() {
         Task { @MainActor in
             let result = await client.boardReset(card.id)
             state.refusals[card.id] = result.ok ? "" : result.detail
@@ -2109,6 +2289,7 @@ struct BoardCardView: View {
     }
 
     private func delete() {
+        PanelUsage.shared.cardVerb(.delete, via: .tile, column: card.column, source: card.source)
         let id = card.id
         state.deleting.insert(id)
         state.refusals[id] = ""
@@ -2155,5 +2336,36 @@ extension BoardCardView: Equatable {
             && a.agent == b.agent && a.authorAgent == b.authorAgent
             && a.refinerAgent == b.refinerAgent
             && a.reviewerAgent == b.reviewerAgent
+    }
+}
+
+/// The running preparation's step line: the daemon's own `line`, plus the
+/// setup step's running time through `PrepareClock` while the window is on
+/// screen (`client.visible`, the `InboxView` gate). A leaf, so only a
+/// preparing card observes the client; the tile itself still observes nothing.
+struct PrepareStepLine: View {
+    let prep: WorktreePrepare
+    @ObservedObject var client: DaemonClient
+    let font: Font
+
+    var body: some View {
+        if prep.stepStartedAt > 0, !prep.failed, client.visible {
+            TimelineView(Clocks.SecondHand()) { context in
+                text(now: context.date.timeIntervalSince1970)
+            }
+        } else if prep.stepStartedAt > 0, !prep.failed {
+            text(now: Date().timeIntervalSince1970)
+        } else {
+            text(now: 0)
+        }
+    }
+
+    private func text(now: Double) -> some View {
+        Text(PrepareClock.line(prep.line, running: !prep.failed,
+                               startedAt: prep.stepStartedAt, now: now))
+            .font(font)
+            .monospacedDigit()
+            .foregroundStyle(Theme.dim)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

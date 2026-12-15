@@ -75,13 +75,20 @@ def test_two_entries_now_and_a_dim_future():
     assert "summary?.dimAfter ?? 600" in text
 
 
-def test_no_system_large_family():
+def test_the_large_tile_is_the_dashboard_and_no_other_family_joins():
+    """The large tile is the phone's dashboard on the home screen: the hero,
+    the top waiter's buttons, the live fleet, the pipeline and the meters,
+    every block drawn from the app's note. The accessory families stay out."""
     text = _read(WIDGET)
     assert (
-        ".supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular])"
-        in text
+        ".supportedFamilies([.systemSmall, .systemMedium, .systemLarge,"
+        " .accessoryCircular])" in text
     )
-    assert "systemLarge" not in text
+    views = _read(VIEWS)
+    large = views.split("struct LargeFleetView")[1].split("struct WidgetSectionTitle")[0]
+    for block in ("summary.buttonRow(stale: stale)", "WidgetFleetList(",
+                  "WidgetPipeline(", "ProviderMeter(", "AgeLine("):
+        assert block in large, block
     assert "accessoryRectangular" not in text
     assert "accessoryInline" not in text
 
@@ -174,9 +181,9 @@ def test_the_counts_speak_in_sentences_not_bare_digits():
     utterances (or, `.privacySensitive`, nothing useful at all): every
     count line carries one label saying what the number is."""
     views = _read(VIEWS)
-    # The small tile and the medium tile's hero (UI audit B3) both say it.
+    # The small, medium (UI audit B3) and large tiles' heroes all say it.
     # With nobody waiting the hero counts the workers (`heroLine`).
-    assert views.count("accessibilityLabel(summary.heroLine)") == 2
+    assert views.count("accessibilityLabel(summary.heroLine)") == 3
     assert 'accessibilityLabel("\\(summary.working) working")' in views
     # The medium hero's waiter speaks as one element.
     assert ".accessibilityElement(children: .ignore)" in views
@@ -244,8 +251,10 @@ def test_the_empty_cache_says_open_bob():
 
 def test_the_deep_links_route_through_the_scheme():
     views = _read(VIEWS)
-    assert 'widgetURL(URL(string: "bobphone://needs"))' in views
-    assert 'Link(destination: URL(string: "bobphone://usage")!)' in views
+    # Every widget link carries a quiet `from=widget` label (`FleetLinks.tagged`),
+    # the destination itself unchanged.
+    assert 'widgetURL(FleetLinks.tagged(URL(string: "bobphone://needs"), from: .widget))' in views
+    assert 'Link(destination: FleetLinks.tagged(URL(string: "bobphone://usage")!, from: .widget))' in views
 
 
 # --- the container and the target plumbing --------------------------------------
@@ -475,8 +484,9 @@ def test_the_summary_carries_faces_tolerantly():
     assert "static let maxFaces" in text
     assert "static let maxNameChars" in text
     # `Face` decodes tolerantly too — a fifth key added later must not throw.
-    # The summary, `Face` and `Top` (the top item's ids for the tile's buttons).
-    assert text.count("init(from decoder: Decoder) throws") == 3
+    # The summary, `Face`, `Top` (the top item's ids for the tile's buttons)
+    # and `Stage` (the pipeline strip).
+    assert text.count("init(from decoder: Decoder) throws") == 4
 
 
 def test_the_roster_is_not_in_the_reload_throttle():
@@ -584,7 +594,12 @@ def test_the_face_line_redacts_on_the_lock_screen():
     assert "Text(name)" in column and "Text(words)" in column
     # The two prose lines wrap; they are not clipped.
     assert "lineLimit" not in column
-    assert _read(VIEWS).count("lineLimit") == 1
+    # Two caps in the whole tile: the prompt line, and the fleet list's
+    # one-line row, a fixed-height row in a fixed-size tile.
+    views = _read(VIEWS)
+    assert views.count("lineLimit") == 2
+    row = views.split("struct WidgetFleetRow")[1].split("struct WidgetPipeline")[0]
+    assert ".lineLimit(1)" in row and ".privacySensitive()" in row
 
 
 def test_the_rotation_is_hourly_and_the_policy_is_still_never():
@@ -648,7 +663,7 @@ def test_the_picks_card_links_to_the_review():
     link and the banner's Open review button both land on Needs you, where
     the run's entry is listed."""
     summary = _read(SUMMARY)
-    assert "static func review(_ runId: String)" in summary
+    assert "static func review(_ runId: String" in summary
     assert 'parts.host = "review"' in summary
     assert 'URLQueryItem(name: "run"' in summary
     assert "static func waiter(" in summary and 'kind == "picks"' in summary

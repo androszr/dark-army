@@ -35,6 +35,7 @@ INVARIANT_PINS: dict[str, tuple[str, ...]] = {
     "Specialists": (_T + "test_phone_theme_drift.py",),
     "AgentChatter": (_T + "test_agent_chatter.py",),
     "LedgerWeek": (_T + "test_ledger_week.py",),
+    "PrepareClock": (_T + "test_prepare_clock.py",),
     "LimitPressure": (_T + "test_limit_pressure.py",),
     "CastQuotes": (_T + "test_cast_quotes.py",),
     "WorkReport": (_T + "test_work_report_parse.py",),
@@ -44,6 +45,8 @@ INVARIANT_PINS: dict[str, tuple[str, ...]] = {
         "test_a_card_bound_to_a_stopped_session_takes_its_entry_the_phones_one_entry_rule",
         "ios/BobPhoneTests/PhoneInboxTests.swift",
     ),
+    "FlagRules": (_T + "test_feature_flag_rules.py",),
+    "AgentStateMark": (_T + "test_agent_state_mark.py",),
     # The other invariants a Swift-reading test guards.
     "CardActionWeight": (_T + "test_card_action_weight.py",
                          _T + "test_phone_parity_verbs.py"),

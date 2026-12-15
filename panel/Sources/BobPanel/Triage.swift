@@ -34,6 +34,8 @@ enum TriageIntent: Equatable {
     case closeReport
     /// Leave the Reports tab and bring the board back.
     case leaveReports
+    /// Leave the Autopilot page and bring the board back.
+    case leaveAutopilot
     /// Close the Terminals view.
     case closeTerminals
     /// Show the agent detail's Summary, Card or Terminal tab — ⌥⌘1, ⌥⌘2
@@ -93,6 +95,8 @@ final class KeyRouter: ObservableObject {
     /// The Reports tab's two rungs: a report open inside the tab.
     var reportOpen = false { willSet { announce(reportOpen, newValue) } }
     var reportsOpen = false { willSet { announce(reportsOpen, newValue) } }
+    /// The Autopilot page is open: one Escape rung that leaves it.
+    var autopilotOpen = false { willSet { announce(autopilotOpen, newValue) } }
     var terminalsOpen = false { willSet { announce(terminalsOpen, newValue) } }
     /// An agent detail with two tabs is on show, in the Agents pane or the
     /// Terminals view, so ⌥⌘1 / ⌥⌘2 have something to switch.
@@ -121,6 +125,7 @@ final class KeyRouter: ObservableObject {
     private var seq = 0
 
     func send(_ intent: TriageIntent) {
+        PanelUsage.shared.key(intent)
         seq += 1
         event = TriageEvent(intent: intent, seq: seq)
     }
@@ -222,6 +227,8 @@ final class RowActions: ObservableObject {
     /// swallowing the press. That matters more from the keyboard than from the
     /// mouse: the ↗ icon is simply absent on such a row, but Enter is not.
     func jump(_ agent: Agent, client: DaemonClient) {
+        if agent.ownTerminal || agent.canJump { PanelUsage.shared.sessionVerb(.jump) }
+        if agent.canJump, !agent.ownTerminal { PanelUsage.shared.stampHidden(.jump) }
         if agent.ownTerminal {
             // A terminal Dark Army itself hosts has no editor window to raise.
             // Selecting the row opens the agent's full pane, which *is*
@@ -244,6 +251,7 @@ final class RowActions: ObservableObject {
     }
 
     func dismiss(_ agent: Agent, client: DaemonClient) {
+        PanelUsage.shared.sessionVerb(.dismiss)
         Task {
             await run(agent.canHide ? "hide_session" : "dismiss", agent, client)
         }
@@ -261,6 +269,7 @@ final class RowActions: ObservableObject {
         if armedStop == agent.id {
             disarm()
             beginStopping(agent.id)
+            PanelUsage.shared.sessionVerb(.stop)
             Task {
                 if await run("stop_session", agent, client) == false {
                     endStopping(agent.id)
@@ -289,6 +298,7 @@ final class RowActions: ObservableObject {
         if armedRetire == agent.id {
             disarm()
             beginStopping(agent.id)
+            PanelUsage.shared.sessionVerb(.delete)
             Task {
                 if await run("delete_agent", agent, client) == false {
                     endStopping(agent.id)
@@ -326,6 +336,7 @@ final class RowActions: ObservableObject {
         if armedWrapUp == agent.id {
             disarm()
             beginWrapping(agent.id)
+            PanelUsage.shared.sessionVerb(.closeTerminal)
             Task {
                 let result = await client.closeTerminal(agent.sessionId)
                 note(agent, result.ok ? "" : result.detail)
@@ -361,6 +372,7 @@ final class RowActions: ObservableObject {
         }
         if armedLowPriority == agent.id {
             disarm()
+            PanelUsage.shared.sessionVerb(.lowPriority)
             Task {
                 let result = await client.lowPriority(agent.sessionId)
                 note(agent, result.ok ? "" : result.detail)
@@ -414,6 +426,7 @@ final class RowActions: ObservableObject {
     func answerPermission(_ prompt: PermissionPrompt, allow: Bool,
                           agent: Agent, client: DaemonClient) {
         answered.insert(prompt.requestId)
+        PanelAnalytics.track("permission_answer_pressed", ["allow": allow])
         Task {
             let result = await client.answer(prompt.requestId, allow: allow)
             // Not restored on failure: every way this fails — the terminal
@@ -454,6 +467,7 @@ final class RowActions: ObservableObject {
         guard !text.isEmpty else { return }
         sending.insert(agent.id)
         armSendingTimeout(agent.id)
+        PanelUsage.shared.sessionVerb(.reply)
         Task {
             let result = await client.reply(agent.sessionId, text: text)
             if result.ok {
@@ -479,8 +493,10 @@ final class RowActions: ObservableObject {
     /// land — no window that can type, a permission prompt owning the input
     /// line, or a question the terminal already dealt with.
     func answerQuestion(_ agent: Agent, index: Int, client: DaemonClient) {
+        picked[agent.id] = Picked(questionId: agent.question.id, index: index)
         sending.insert(agent.id)
         armSendingTimeout(agent.id)
+        PanelUsage.shared.sessionVerb(.answer)
         Task {
             let result = await client.answerQuestion(
                 agent.sessionId, questionId: agent.question.id, index: index)
@@ -507,6 +523,7 @@ final class RowActions: ObservableObject {
     func answerQuestions(_ agent: Agent, choices: [[Int]], client: DaemonClient) {
         sending.insert(agent.id)
         armSendingTimeout(agent.id)
+        PanelUsage.shared.sessionVerb(.answer)
         Task {
             let result = await client.answerQuestions(
                 agent.sessionId, questionId: agent.question.id,
@@ -524,13 +541,29 @@ final class RowActions: ObservableObject {
 
     func isSending(_ agent: Agent) -> Bool { sending.contains(agent.id) }
 
+    /// Which option of which question a press chose, so the pressed row can
+    /// wear the spinner while its siblings dim. Read only while
+    /// `isSending`, and keyed on the dialog's id, so a stale pick never
+    /// marks a later question.
+    struct Picked: Equatable { let questionId: String; let index: Int }
+    @Published private(set) var picked: [String: Picked] = [:]
+
+    /// The option index this row's in-flight answer chose, or nil.
+    func pickedOption(_ agent: Agent) -> Int? {
+        guard isSending(agent), let p = picked[agent.id],
+              p.questionId == agent.question.id else { return nil }
+        return p.index
+    }
+
     /// Drop the post-success remainder that no longer needs a human, or that
     /// now has a permission prompt. In-flight (HTTP-not-yet-back) ids stay
     /// until the request finishes; the snapshot does not prune them.
     func pruneSending(_ stillNeeding: Set<String>, prompted: Set<String> = []) {
         let keepPostSuccess = stillNeeding.subtracting(prompted)
         let finished = skipDwell.subtracting(keepPostSuccess)
-        sending.subtract(finished)
+        // A published set mutated in place fires `objectWillChange` even when
+        // nothing leaves; assign only a real drop.
+        if !finished.isEmpty { sending.subtract(finished) }
         skipDwell.formIntersection(keepPostSuccess)
         for id in finished { cancelSendingTimeout(id) }
     }
@@ -539,7 +572,8 @@ final class RowActions: ObservableObject {
     /// eventually, and an id remembered forever would silently swallow a real
     /// prompt months later.
     func pruneAnswered(_ live: Set<String>) {
-        answered.formIntersection(live)
+        let kept = answered.intersection(live)
+        if kept != answered { answered = kept }
     }
 
     private func armSendingTimeout(_ id: String) {

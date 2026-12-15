@@ -26,9 +26,12 @@ struct BoardReport: Decodable {
     /// top-level sibling of `plan`, never on the card. Nil from an older
     /// daemon, and nil on every other shape.
     var timeline: CardTimelineReport?
+    /// What the agent checked itself before it closed the card, on the
+    /// single-card read (`docs/agent-checks.md`). Nil from an older daemon.
+    var evidence: CardEvidence?
 
     enum CodingKeys: String, CodingKey {
-        case available, cards, timeline
+        case available, cards, timeline, evidence
         case doneClearToken = "done_clear_token"
         case doneViewToken = "done_view_token"
     }
@@ -41,9 +44,66 @@ struct BoardReport: Decodable {
         doneClearToken = c.value(.doneClearToken, "")
         doneViewToken = c.value(.doneViewToken, "")
         timeline = c.maybe(.timeline)
+        evidence = c.maybe(.evidence)
     }
 
     init() {}
+}
+
+/// One file the agent's `evidence.md` names: its name and the absolute path
+/// the daemon resolved (only files that exist and are regular are listed).
+struct CardEvidenceFile: Decodable, Equatable {
+    var name = ""
+    var path = ""
+
+    enum CodingKeys: String, CodingKey { case name, path }
+
+    init(name: String = "", path: String = "") {
+        self.name = name
+        self.path = path
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = c.value(.name, "")
+        path = c.value(.path, "")
+    }
+}
+
+/// The agent's own proof for a card it closed: the text of its `evidence.md`
+/// and the files beside it. `available` false carries the reason in words.
+struct CardEvidence: Decodable, Equatable {
+    var available = false
+    var path = ""
+    var text = ""
+    var reason = ""
+    var files: [CardEvidenceFile] = []
+
+    enum CodingKeys: String, CodingKey { case available, path, text, reason, files }
+
+    init(available: Bool = false, path: String = "", text: String = "",
+         reason: String = "", files: [CardEvidenceFile] = []) {
+        self.available = available
+        self.path = path
+        self.text = text
+        self.reason = reason
+        self.files = files
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        available = c.value(.available, false)
+        path = c.value(.path, "")
+        text = c.value(.text, "")
+        reason = c.value(.reason, "")
+        files = c.value(.files, [])
+    }
+
+    /// The files drawn as pictures: the extensions a bitmap decoder reads.
+    var pictures: [CardEvidenceFile] {
+        files.filter { ["png", "jpg", "jpeg"].contains(
+            ($0.name as NSString).pathExtension.lowercased()) }
+    }
 }
 
 /// One message on a card's question-and-answer thread. Rides the per-card
@@ -134,6 +194,48 @@ struct WorkRecordHead: Decodable, Equatable {
         shuntDelegations = c.value(.shuntDelegations, 0)
         shuntLinesKeptOut = c.value(.shuntLinesKeptOut, 0)
         shuntWorkerCostUsd = c.maybe(.shuntWorkerCostUsd)
+    }
+}
+
+/// Where an agent-filed bug report stands on GitHub (`docs/agent-issues.md`),
+/// the daemon's `card_issues` ledger. **nil on the card is no row**, decoded
+/// with `maybe`; every inner key goes through the tolerant helpers, so a
+/// partial `issue` still decodes and one absent key never drops the card.
+/// `line` is the daemon's one sentence, drawn verbatim; nothing is derived.
+struct CardIssue: Decodable, Equatable {
+    var state = ""
+    var url = ""
+    var number = 0
+    var line = ""
+    var labels: [String] = []
+    var fromCard = ""
+
+    enum CodingKeys: String, CodingKey {
+        case state, url, number, line, labels
+        case fromCard = "from_card"
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        state = c.value(.state, "")
+        url = c.value(.url, "")
+        number = c.value(.number, 0)
+        line = c.value(.line, "")
+        labels = c.value(.labels, [String]())
+        fromCard = c.value(.fromCard, "")
+    }
+
+    /// The press the card offers: the report is still the person's to open.
+    var canOpen: Bool { state == "held" || state == "failed" }
+
+    /// The link to draw, only for an `https://` address on a report that is
+    /// open on GitHub already.
+    var link: URL? {
+        guard state == "opened" || state == "duplicate",
+              url.hasPrefix("https://") else { return nil }
+        return URL(string: url)
     }
 }
 
@@ -587,6 +689,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// unscored, which is the required direction.
     var priority = ""
     var area = ""
+    /// Who added the card: `owner`, `workflow` or `analytics`, composed once
+    /// by the daemon (`card_source.py`, `BoardFacets`). `""` from an older
+    /// daemon, which draws no badge and matches no chosen source.
+    var source = ""
     /// The card's kind. `""` is a build card (never published as the word
     /// `"ship"`); `"scout"` is an investigation ending in a report. An
     /// absent key — a daemon older than the column — decodes `""` and is
@@ -611,6 +717,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// The daemon's one line about the card's folder — being prepared, or
     /// kept because it holds unsaved work. Drawn verbatim; `""` for none.
     var worktreeNote = ""
+    /// Which preparation step the card is on, or where it stopped
+    /// (`docs/card-worktrees.md`, *Prepare, then dispatch*). **nil is nothing
+    /// to draw**: an absent key, an older daemon, a malformed value.
+    var worktreePrepare: WorktreePrepare?
     /// Review and merge on a Done card (`docs/card-worktrees.md`): what the
     /// last MERGE press came to (`""`, `merging`, `blocked`, `conflict`,
     /// `checks_failed`, `merged`), the daemon's one sentence about it, a
@@ -722,6 +832,15 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// excludes it, so a surface can say the check has been done
     /// (`boardManualClear`) and can never claim one is outstanding.
     var manualSteps = ""
+    /// The one-way question a session parked on this card, and the person's
+    /// answer (v38). Written by the daemon alone, never by this client's
+    /// card save; `decisionAnswer` goes back only through `answerDecision`.
+    var decisionQuestion = ""
+    var decisionAnswer = ""
+    /// A question waits on the person: the daemon's `decision_due`, with the
+    /// two strings folded in so a question with nothing behind it cannot
+    /// exist and an older daemon (no key) still draws a pending question.
+    var decisionDue = false
     /// The check file the flag named — the realpath of a
     /// `manual-check/<date>-<slug>/check.md` under the card's root — or `""`
     /// for a card flagged with steps alone. With a file, the card window draws
@@ -781,6 +900,9 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// would make "nobody has run this" and "this run changed nothing" the
     /// same thing on screen.
     var workRecord: WorkRecordHead?
+    /// Where this card's bug report stands on GitHub (`CardIssue`); nil where
+    /// the card has no row.
+    var issue: CardIssue?
     /// The whole record, present only on the per-card fetch (`boardCard`).
     /// The closing words and the file list never ride an SSE frame.
     var workRecordFull: WorkRecord?
@@ -871,6 +993,23 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// from an older daemon and on every other card.
     var goalLine = ""
     var goalMark = ""
+    /// `goal_on`: a goal card whose autopilot is running. Its pilot idles
+    /// between wakes by design, so the card reads as running whatever the
+    /// pilot's session is doing. `false` from an older daemon.
+    var goalOn = false
+    /// `goal_merging`: a goal's finished card that Dark Army will Review &
+    /// merge by itself — not the person's call yet. `false` from an older
+    /// daemon and once that merge stops.
+    var goalMerging = false
+    /// A goal card waiting to start carries how ready its project is for
+    /// unattended work (`readiness.py`): a warning that never gates. `nil`
+    /// from an older daemon, in In progress and Done, and on every other
+    /// card.
+    var readiness: ProjectReadiness?
+    /// The goal card this card was filed under by its pilot (`goal_id`),
+    /// `""` on every other card and from an older daemon. What the agents
+    /// list's pilot row reads to say which of its cards is running.
+    var goalId = ""
     /// "Ran on account <label>" on a card whose run Dark Army opened on
     /// another Claude account (`docs/launch-accounts.md`) — the daemon's
     /// words, drawn verbatim; `""` on a Main run and from an older daemon.
@@ -975,6 +1114,14 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// Written by an assistant through Dark Army's channel rather than by hand.
     var isAgentAuthored: Bool { !author.isEmpty && author != "user" }
     var isDispatching: Bool { linkState == "dispatching" }
+    /// Dark Army is preparing this card's own folder after a Start: the
+    /// press was accepted, the terminal opens once the folder is ready, and
+    /// until then the card is neither `dispatching` nor queued. The daemon
+    /// publishes `worktree_note` off a Done card only while it prepares
+    /// (`_worktree_note`), so a note outside Done is that state.
+    var isPreparingFolder: Bool {
+        !worktreeNote.isEmpty && column != BoardColumn.done.rawValue
+    }
     /// Dark Army has a session on this card, or is about to. The set the pipeline
     /// band starts from before `runActive` splits it into working and over.
     var isInFlight: Bool { linkState == "live" || linkState == "dispatching" }
@@ -1033,13 +1180,14 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case planApproved = "plan_approved"
         case planApprovedAt = "plan_approved_at"
         case startWhenPlanned = "start_when_planned"
-        case priority, area, kind
+        case priority, area, kind, source
         case reportPath = "report_path"
         case reportVerdict = "report_verdict"
         case reportRecommendation = "report_recommendation"
         case isolation
         case worktreeBranch = "worktree_branch"
         case worktreeNote = "worktree_note"
+        case worktreePrepare = "worktree_prepare"
         case mergeState = "merge_state"
         case mergeLine = "merge_line"
         case reviewVerdict = "review_verdict"
@@ -1062,6 +1210,9 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case workActive = "work_active"
         case runActive = "run_active"
         case manualSteps = "manual_steps"
+        case decisionQuestion = "decision_question"
+        case decisionAnswer = "decision_answer"
+        case decisionDue = "decision_due"
         case manualCheckPath = "manual_check_path"
         case manualCheckDue = "manual_check_due"
         case needsYou = "needs_you"
@@ -1074,6 +1225,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case threadCount = "thread_count"
         case messages
         case workRecord = "work_record"
+        case issue
         case workRecordFull = "work_record_full"
         case runFigures = "run_figures"
         case runEstimate = "run_estimate"
@@ -1090,6 +1242,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case dependentsLine = "dependents_line"
         case goalLine = "goal_line"
         case goalMark = "goal_mark"
+        case goalOn = "goal_on"
+        case goalMerging = "goal_merging"
+        case readiness
+        case goalId = "goal_id"
         case accountLine = "account_line"
     }
 
@@ -1142,6 +1298,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         startWhenPlanned = c.value(.startWhenPlanned, "") == "1"
         priority = c.value(.priority, "")
         area = c.value(.area, "")
+        source = c.value(.source, "")
         kind = c.value(.kind, "")
         reportPath = c.value(.reportPath, "")
         // An absent key — a daemon older than the column — decodes "".
@@ -1152,6 +1309,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         isolation = c.value(.isolation, "")
         worktreeBranch = c.value(.worktreeBranch, "")
         worktreeNote = c.value(.worktreeNote, "")
+        worktreePrepare = c.maybe(.worktreePrepare)
         mergeState = c.value(.mergeState, "")
         mergeLine = c.value(.mergeLine, "")
         reviewVerdict = c.value(.reviewVerdict, "")
@@ -1188,6 +1346,12 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         // synthesized `Decodable` would throw on the absence even though the
         // property has a default — one missing field must never blank the board.
         manualSteps = c.value(.manualSteps, "")
+        // Every key tolerant: an older daemon sends none of the three and
+        // the card simply has no decision.
+        decisionQuestion = c.value(.decisionQuestion, "")
+        decisionAnswer = c.value(.decisionAnswer, "")
+        decisionDue = !decisionQuestion.isEmpty && decisionAnswer.isEmpty
+            && (c.maybe(.decisionDue) ?? true)
         manualCheckPath = c.value(.manualCheckPath, "")
         needsYou = c.value(.needsYou, false)
         startAskId = c.value(.startAskId, "")
@@ -1224,6 +1388,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         // both mean "there is no record", and a zero-filled value would draw
         // as a run that changed nothing.
         workRecord = c.maybe(.workRecord)
+        issue = c.maybe(.issue)
         workRecordFull = c.maybe(.workRecordFull)
         runFigures = c.maybe(.runFigures)
         runEstimate = c.maybe(.runEstimate)
@@ -1246,6 +1411,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         dependentsLine = c.value(.dependentsLine, "")
         goalLine = c.value(.goalLine, "")
         goalMark = c.value(.goalMark, "")
+        goalOn = c.value(.goalOn, false)
+        goalMerging = c.value(.goalMerging, false)
+        readiness = c.maybe(.readiness)
+        goalId = c.value(.goalId, "")
         accountLine = c.value(.accountLine, "")
     }
 
@@ -1403,6 +1572,84 @@ struct RunHealth: Decodable, Equatable {
     init() {}
 }
 
+/// The daemon's reading of a card's folder preparation — one of its steps
+/// running, or the step it stopped at. **`line` is drawn verbatim** and `retry`
+/// is the only thing that shows Retry: no client derives a step, a count or
+/// the button's visibility. The one client-side rule is `PrepareClock`, which
+/// appends the setup step's running time from the daemon's fixed
+/// `step_started_at`; absent, wrong-typed or zero draws `line` alone. Every
+/// field is tolerant: one absent key never blanks the card.
+struct WorktreePrepare: Decodable, Equatable {
+    /// `"running"` or `"failed"`; `""` where unknown.
+    var state = ""
+    var step = 0
+    var steps = 0
+    var label = ""
+    var line = ""
+    /// Whether the daemon offers Retry (a failed single-card preparation).
+    var retry = false
+    /// The press's own terminal choice, handed back on Retry.
+    var ownTerminal = false
+    /// The whole-second epoch instant a running `setup` step began, fixed for
+    /// the step; 0 where absent or damaged (an older Mac).
+    var stepStartedAt: Double = 0
+
+    var failed: Bool { state == "failed" }
+
+    enum CodingKeys: String, CodingKey {
+        case state, step, steps, label, line, retry
+        case ownTerminal = "own_terminal"
+        case stepStartedAt = "step_started_at"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        state = c.value(.state, "")
+        step = c.value(.step, 0)
+        steps = c.value(.steps, 0)
+        label = c.value(.label, "")
+        line = c.value(.line, "")
+        retry = c.value(.retry, false)
+        ownTerminal = c.value(.ownTerminal, false)
+        stepStartedAt = c.value(.stepStartedAt, 0.0)
+    }
+
+    init() {}
+}
+
+/// The one client-side rule over a preparation's `line`: the setup step's
+/// running time, aged from the daemon's fixed `step_started_at`. Byte-pinned
+/// between the Mac's `BoardModels.swift` and the phone's `Models.swift`
+/// (`test_prepare_clock.py`); Foundation only.
+enum PrepareClock {
+    /// Whole seconds from `startedAt` to `now`, never negative; nil when
+    /// there is no usable instant (absent, zero, negative, not finite).
+    static func elapsed(startedAt: Double, now: Double) -> Int? {
+        guard startedAt.isFinite, startedAt > 0, now.isFinite else { return nil }
+        // Clamped before `Int(_:)`, which traps on a value out of its range:
+        // a damaged instant must draw a wrong time, never crash the client.
+        return Int(min(max(0, now - startedAt), 1e9))
+    }
+
+    /// "42s", "3m 07s", "1h 02m".
+    static func words(_ seconds: Int) -> String {
+        let s = max(0, seconds)
+        if s < 60 { return "\(s)s" }
+        if s < 3600 { return "\(s / 60)m " + String(format: "%02d", s % 60) + "s" }
+        return "\(s / 3600)h " + String(format: "%02d", (s % 3600) / 60) + "m"
+    }
+
+    /// The daemon's line plus " · " and the words while `running` with a
+    /// usable instant; the line unchanged otherwise.
+    static func line(_ base: String, running: Bool, startedAt: Double,
+                     now: Double) -> String {
+        guard running, let s = elapsed(startedAt: startedAt, now: now) else {
+            return base
+        }
+        return base + " · " + words(s)
+    }
+}
+
 
 /// The board as one payload: the cards, the per-column counts, and whether Dark Army
 /// is allowed to start anything.
@@ -1542,6 +1789,12 @@ struct Board: Decodable, Equatable {
     var tools: [String] = []
     var installed: [String: Bool] = [:]
     func isInstalled(_ tool: String) -> Bool { installed[tool] ?? true }
+    /// Settings → Pipeline → Default assistant: the composer's starting
+    /// pick. An older daemon omits it and the composer opens on Claude.
+    var defaultTool = "claude"
+    /// Whether this daemon composes each card's `source` (`card_source_supported`):
+    /// the Added-by section of the board's Filter is drawn only where it does.
+    var cardSourceSupported = false
     /// And which models each of them may be run on — the daemon's own
     /// `dispatch.MODELS`, published rather than duplicated here so the panel
     /// re-derives nothing. Empty from an older daemon, which is exactly the
@@ -1696,6 +1949,32 @@ struct Board: Decodable, Equatable {
     /// working, for ever. Every other reader here already gates on
     /// `refineState` (`Board.refiningAgent`, `BoardCardSheet`,
     /// `PipelineBand`); this one is the outlier, not the precedent.
+    /// The small line over a goal pilot's row in the agents list: which of
+    /// the goal's own cards (`goalId`) is running now, else which comes
+    /// next, and how many are done — so a person sees what the autopilot is
+    /// working on without opening the board. `""` for a card that is not a
+    /// goal. The board's own order (`CARD_ORDER_SQL`) picks "next".
+    func pilotLine(goal: BoardCard) -> String {
+        guard goal.isGoal, !goal.id.isEmpty else { return "" }
+        let children = cards.filter { $0.goalId == goal.id && $0.id != goal.id }
+        func short(_ title: String) -> String {
+            title.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let running = children.filter { $0.column == "in_progress" }
+        let done = children.filter { $0.column == "done" }.count
+        var parts = ["autopilot"]
+        if let first = running.first {
+            let more = running.count > 1 ? " +\(running.count - 1)" : ""
+            parts.append("running: " + short(first.title) + more)
+        } else if let next = children.first(where: { $0.column == "backlog" || $0.column == "prep" }) {
+            parts.append("next: " + short(next.title))
+        } else if children.isEmpty {
+            parts.append("planning")
+        }
+        if !children.isEmpty { parts.append("\(done) of \(children.count) done") }
+        return parts.joined(separator: " · ")
+    }
+
     func card(forSession id: String) -> BoardCard? {
         guard !id.isEmpty else { return nil }
         return cards.first { $0.sessionId == id }
@@ -1804,6 +2083,8 @@ struct Board: Decodable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case cards, counts, available, tools, installed, models, efforts, projects
+        case defaultTool = "default_tool"
+        case cardSourceSupported = "card_source_supported"
         case openCounts = "open_counts"
         case addableProjects = "addable_projects"
         case doneClearToken = "done_clear_token"
@@ -1854,6 +2135,8 @@ struct Board: Decodable, Equatable {
         available = c.value(.available, false)
         tools = c.value(.tools, [])
         installed = c.value(.installed, [:])
+        defaultTool = c.value(.defaultTool, "claude")
+        cardSourceSupported = c.value(.cardSourceSupported, false)
         models = c.value(.models, [:])
         efforts = c.value(.efforts, [:])
         projects = c.value(.projects, [])

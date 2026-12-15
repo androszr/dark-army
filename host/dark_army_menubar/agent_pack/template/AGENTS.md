@@ -97,7 +97,9 @@ any of this.
 | `/buildidea implement <plan>` | implement → blind verify → bug scan → domain review → handoff | the `## Work done` report |
 | `/review [sha \| #pr \| branch]` | graph-aware graded review in plain language | a verdict, offered cards |
 | `/security-audit [scope]` | Cloudflare's audit — guidance by default, six phases on an explicit full-audit request; Dark Army's rules in the skill's `SKILL.md` | findings, offered cards |
+| `/analytics [audit \| check \| pull]` | the event catalogue, its check against the code, and real usage numbers from PostHog | a catalogue, `OK`, or a table |
 {{SKILL_ROWS}}
+| `/taste <source>` | capture a source's look as `taste/<slug>/index.html`, checked | a checked canvas, a knowledge note |
 
 Skills live in `.claude/skills/` (canonical) and are byte-copied to
 `.agents/skills/` for Codex and Grok by Dark Army's agent-pack sync. **Never edit a
@@ -117,7 +119,7 @@ reviewers) never edit a file.
 ## Non-negotiables
 
 The project's own rules are the `## Conventions` section of `docs/context.md`.
-Two hold everywhere:
+Three hold everywhere:
 
 1. **Never commit or push** unless explicitly asked. Pressing Start on a card
    authorises the work in that card's plan and, inside the card worktree
@@ -127,6 +129,11 @@ Two hold everywhere:
    release.
 2. **Persisted shapes are forward-compatible.** A new key gets a default on
    read, a removed key is tolerated on load, a migration is additive.
+3. **Every feature is measured.** Each plan carries an `## Analytics`
+   section (question, events, signal). Each user-facing change sends its
+   events through the project's one analytics wrapper, and
+   `analytics/events.md` lists them. Never send personal or financial data.
+   The contract is `.claude/skills/analytics/SKILL.md`.
 
 ## Where to search
 

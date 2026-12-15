@@ -139,7 +139,7 @@ struct BobFleetWidget: Widget {
             FleetWidgetView(entry: entry)
         }
         .configurationDisplayName("Dark Army fleet")
-        .description("Who needs you, who is working, and what is waiting.")
-        .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular])
+        .description("Who needs you, who is working on what, the board and your limits.")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryCircular])
     }
 }

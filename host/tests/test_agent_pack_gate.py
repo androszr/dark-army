@@ -185,6 +185,30 @@ def test_no_baseline_command_means_yours(run):
     assert out.stdout.startswith("YOURS tests/thing.test::test_b (SHIP_BASELINE_CMD is not set")
 
 
+@pytest.mark.parametrize("red_at_baseline,baseline_cmd,prefix", [
+    (True, "FAIL_IDS={id} tests/runner.sh {id}", "PRE-EXISTING tests/thing.test::test_b"),
+    (False, "tests/runner.sh {id}",
+     "YOURS tests/thing.test::test_b (the delta touches docs/) — green at baseline"),
+    (False, None, "YOURS tests/thing.test::test_b (the delta touches docs/)"),
+])
+def test_classify_a_tree_owned_id_replays_at_baseline(run, red_at_baseline, baseline_cmd, prefix):
+    # The delta touches only a tree the test greps, never the test's own file:
+    # that owns the id only after the baseline replay.
+    (run.scratch / "ship-delta-paths.txt").write_text("docs/a.md\n")
+    (run.scratch / "ship-delta.patch").write_text("")
+    env = {"SHIP_SOURCE_TREES": r"tests/thing\.test=docs/"}
+    if baseline_cmd:
+        env["SHIP_BASELINE_CMD"] = baseline_cmd
+    out = run("classify", "tests/thing.test::test_b", env=env)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.startswith(prefix), out.stdout
+    if baseline_cmd is None:
+        assert "SHIP_BASELINE_CMD is not set" in out.stdout
+    pre = run.scratch / "pre-existing.txt"
+    assert (pre.exists() and pre.read_text().split() == ["tests/thing.test::test_b"]) == red_at_baseline
+    run("baseline", "--remove")
+
+
 @pytest.mark.parametrize("lines,path,regexes,lane", [
     (3, "src/new.js", ["ios/.*Keychain"], "fast"),
     (3, "src/Auth/Keychain.swift", ["ios/.*Keychain", "src/Auth/"], "full"),

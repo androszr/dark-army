@@ -70,6 +70,12 @@ ALLOWED = {
     ("ProjectPicker.swift", 'Button("Hide from this list") { setShown(row, show: false) }'),
     ("ProjectRail.swift", 'Button("Show only \\(tile.name)") { board.soloProjectFilter(tile.name) }'),
     ("ProjectRail.swift", 'Button("Hide from this list") { hide(tile) }'),
+    ("ProjectRail.swift", 'Button("Un-enrol \\(tile.name)…", role: .destructive) { unenrolAsked = tile }'),
+    # The rail's un-enrol confirmation and its failure alert: AppKit draws
+    # these buttons in its own sheet, where a SwiftUI overlay cannot reach.
+    ("ProjectRail.swift", 'Button("Un-enrol", role: .destructive) { unenrol(tile) }'),
+    ("ProjectRail.swift", 'Button("Cancel", role: .cancel) {}'),
+    ("ProjectRail.swift", 'Button("OK", role: .cancel) {}'),
     # The board tile's epic menu (`docs/epics.md`): menu rows again.
     ("BoardView.swift", 'Button("New epic from this card") { state.createEpic(from: card, client: client) }'),
     ("BoardView.swift", 'Button("Take out of epic") {'),
@@ -79,6 +85,8 @@ ALLOWED = {
     # `.clickable(enabled)` itself — above the marker, out of the window.
     ("BoardCardView.swift", 'Button("Done") { pressDone() }'),
     ("BoardCardView.swift", 'Button("Start") { pressStart(ownTerminal: false) }'),
+    # So does the tile's Answer (13 Dec 2026): it opens the card window.
+    ("BoardCardView.swift", 'Button("Answer") { openDetail() }'),
     # The settings window's zero-size keyboard-shortcut buttons: nothing is
     # drawn, so there is nothing to point at.
     ("SettingsView.swift", 'Button("") { state.escape() }'),
@@ -213,7 +221,30 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # 225. 2026-12-06 "every clickable element on desktop shows the
     # pointer": the native pickers, toggles and titled system buttons in
     # sheets, row bars and settings took a tree at 225 to 256: 270.
-    assert 80 <= count <= 270, (
+    # 2026-12-13 the dashboard's resources box (who uses the CPU and the
+    # memory): one press per row, opening that agent, took 270 to 271.
+    # 2026-12-13 the Autopilot page (`plans/2026-12-13-autopilot-page.md`):
+    # a goal in its list, a card row and the Open card links took 271 to 274.
+    # 2026-12-13 Fix with an agent on its Trouble section took 274 to 275.
+    # 2026-12-13 the chat's connection strip drew its Retry button: 276.
+    # 2026-12-13 the composer's "..." menu, a picture tile's remove button and
+    # a completion popover row (`CommCompletion.swift`) took 277 to 280.
+    # 2026-12-13 the chat's copy row (copy, copy markdown) and a code block's
+    # copy glyph (`Markdown.swift`, byte-pinned with the phone): 280 to 283.
+    # 2026-12-13 the board's FILTER menu and its chips (`BoardView.swift`,
+    # `docs/card-sources.md`): 282 to 284.
+    # 2026-12-13 the card's bug-report block (`docs/agent-issues.md`: the
+    # GitHub link, Open as GitHub issue and its Publish / Cancel pair) took
+    # a tree at 284 to 288 (merge of both branches).
+    # 2026-12-13 the card window's header leads with Review & merge or Fix
+    # on a Done card whose branch is off main (`CardSections.nextAction`):
+    # 288 to 290.
+    # 2026-12-13 notes on a card's changed lines (`DiffNotesView.swift`: a
+    # changed line, a held note's remove glyph; the card window's send
+    # button): 290 to 293.
+    # 2026-12-13 merge of main: a reviewed one-way SHIP leads with Merge
+    # (`CardMerge.swift`, gated on the verb in flight): 293 to 294.
+    assert 80 <= count <= 294, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

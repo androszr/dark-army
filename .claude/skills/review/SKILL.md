@@ -1,6 +1,6 @@
 ---
 name: review
-description: "Review a change — the working tree, one of the last commits, a branch or a pull request — using the GitNexus code graph. With no argument it asks what to review first. Every finding is graded BLOCK / FIX / WARN / NOTE and the report opens with VERDICT: SHIP or VERDICT: STOP. Explains the risks and the fixes in plain language a non-developer could read, and offers the findings as Backlog cards on Dark Army's Kanban board so a review ends in work you can start. Use when the user says /review, \"review my changes\", \"is this safe to commit/merge\", \"what could this break\", or points at a commit or PR and asks what the risk is. For a deep line-by-line correctness sweep with inline fixes, /code-review is the better tool; this one is graph-aware, plain-spoken, graded, and ends in cards."
+description: "Review a change — working tree, a recent commit, a branch or a PR — with the GitNexus code graph; with no argument it asks which. Grades every finding BLOCK / FIX / WARN / NOTE, opens with VERDICT: SHIP or STOP, explains risks in plain language and offers findings as Backlog cards. Use for /review, \"review my changes\", \"is this safe to commit/merge\", \"what could this break\", or a commit/PR risk question. For a line-by-line sweep with inline fixes, use /code-review."
 ---
 
 <!-- This file is the canonical /review skill. `.agents/skills/review/SKILL.md`
@@ -41,6 +41,20 @@ if you need the tool-by-tool detail; do not duplicate it here.
 
 ---
 
+## At load
+
+Claude Code fills these in as the skill opens, so Steps 0 and 1 cost no turn:
+
+- Code map built from: !`grep -o '"lastCommit": *"[0-9a-f]*"' .gitnexus/meta.json 2>/dev/null | head -n 1`
+- HEAD: !`git rev-parse --short=12 HEAD 2>/dev/null | head -n 1`
+- Uncommitted files: !`git status --porcelain 2>/dev/null | wc -l`
+- Last five commits:
+!`git log -5 --format='%h %s' 2>/dev/null | head -n 5 | cut -c1-120`
+
+A line that still shows its command, a bracketed note or nothing
+was not filled in at load: run that step yourself, as written below. An empty
+code-map line can also mean the session is not at the repository root.
+
 ## Step 0: refresh the map — do not ask
 
 **Do this first, every time, before any GitNexus call.** GitNexus answers from an
@@ -56,6 +70,7 @@ Worse, "want me to?" is a turn that ends in a question — which parks the sessi
 under Dark Army's *Needs you* for a chore. So: check, and if it is behind, refresh it
 without asking.
 
+When both values are filled in under *At load*, compare those and skip these.
 ```bash
 python3 -c "import json;print(json.load(open('.gitnexus/meta.json'))['lastCommit'][:12])"
 git rev-parse HEAD | cut -c1-12
@@ -134,7 +149,8 @@ alone, **asks**. A bare `/review` used to mean the working tree silently, and a
 review of the wrong thing that looks like a review of the right thing is the
 miss this step exists to remove.
 
-Before asking, gather what the question offers:
+Before asking, gather what the question offers. When the count and the commits
+are filled in under *At load*, use them.
 
 ```bash
 git status --porcelain | wc -l           # n — the count for the first option
@@ -291,6 +307,28 @@ question *how bad is this if it is real*. Confidence is the other question —
 *how sure am I that it is real* — and the two are orthogonal: a `likely` BLOCK
 is still a BLOCK, and a `confirmed` NOTE is still a NOTE. Nothing below
 `likely` is reported at any grade.
+
+### A screen change and the taste canvas
+
+Every run, deep or not. When the change touches a screen and the project has
+`taste/*/index.html`, read each canvas's header `Rules:` and `Avoid:` lines and
+check the changed views and styles against them. Each one the change breaks is
+a finding graded **FIX** — never BLOCK, whatever its confidence — naming the
+rule and the file and line. A taste finding never turns the verdict to STOP on
+its own.
+
+### A test that holds only on this Mac
+
+Every run, deep or not, when the project has `.github/workflows`. A test the
+change adds, or a test whose job the change newly makes count in CI (a step
+that used to swallow its failures), must also hold on the CI runner, which has
+no person, no trained screen and its own settings. Look for a test that reads
+the screen with OCR, follows Reduce Motion or another accessibility setting,
+needs a key or frontmost window or a real display, or races a wall-clock
+budget. One that neither adapts to the runner nor skips there with its reason
+is a finding graded **FIX**: concrete input → on the runner, OCR reads no
+text / the setting is on / no window takes key → the job goes red after the
+push. The fix keeps what the test proves on a Mac where it can run.
 
 ## Step 6: say it in plain language
 

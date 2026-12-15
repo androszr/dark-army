@@ -66,6 +66,11 @@ enum CardSections {
         /// after WAITS ON so the earlier labels keep their lines). Fetched
         /// on the row's open, never on a poll.
         case changes = "CHANGES"
+        /// The one-way question a session parked on this card, with the
+        /// answer box (added 6 Dec 2026, after CHANGES so the earlier
+        /// labels keep their lines). Pinned and first after STATUS, and
+        /// it draws nothing on a card with no question.
+        case decision = "DECISION"
     }
 
     /// Where the card is in its life. Four columns, with In progress split
@@ -107,9 +112,10 @@ enum CardSections {
     /// promise that something is behind it, and these are never hidden.
     /// WAITS ON is pinned beside QUEUED and, like it, draws nothing on a
     /// card with nothing to say.
-    static let pinned: Set<Section> = [.status, .verbs, .queue, .dependencies]
+    /// DECISION is the fifth, and draws nothing on a card without a question.
+    static let pinned: Set<Section> = [.status, .decision, .verbs, .queue, .dependencies]
 
-    /// The full order per stage: the pinned four and the stage's lead
+    /// The full order per stage: the pinned five and the stage's lead
     /// first, then MORE, then everything MORE hides, Delete always last.
     /// QUEUED is in every order because a queued card does not move — a
     /// Prep card pressed Start waits in Prep — and it draws nothing unless
@@ -119,32 +125,32 @@ enum CardSections {
     static func order(for stage: Stage) -> [Section] {
         switch stage {
         case .prep:
-            return [.status, .verbs, .queue, .dependencies, .more, .report, .editor, .objective,
+            return [.status, .decision, .verbs, .queue, .dependencies, .more, .report, .editor, .objective,
                     .instructions, .crew, .otherVerbs, .collaboration, .timeline,
                     .attachments, .documents, .thread, .danger]
         case .backlog:
-            return [.status, .verbs, .queue, .dependencies, .more, .plan, .report, .editor,
+            return [.status, .decision, .verbs, .queue, .dependencies, .more, .plan, .report, .editor,
                     .objective, .instructions, .crew, .otherVerbs, .collaboration,
                     .timeline, .documents, .attachments, .thread, .danger]
         case .running:
-            return [.status, .verbs, .queue, .dependencies, .more, .report, .session, .thread,
+            return [.status, .decision, .verbs, .queue, .dependencies, .more, .report, .session, .thread,
                     .manualCheck, .workRecord, .plan, .instructions, .editor,
                     .crew, .run, .otherVerbs, .objective, .collaboration,
                     .timeline, .attachments, .documents, .danger]
         case .manualCheck:
-            return [.status, .manualCheck, .verbs, .queue, .dependencies, .more, .workRecord,
+            return [.status, .decision, .manualCheck, .verbs, .queue, .dependencies, .more, .workRecord,
                     .report, .run, .plan, .instructions, .editor, .crew, .session,
                     .thread, .otherVerbs, .objective, .collaboration, .timeline,
                     .attachments, .documents, .danger]
         case .ended:
-            return [.status, .report, .verbs, .queue, .dependencies, .more, .workRecord,
+            return [.status, .decision, .report, .verbs, .queue, .dependencies, .more, .workRecord,
                     .changes, .run,
                     .manualCheck, .closeSignature, .plan, .instructions, .editor,
                     .session, .thread, .crew, .otherVerbs, .objective,
                     .collaboration, .timeline, .attachments,
                     .documents, .danger]
         case .done:
-            return [.status, .manualCheck, .closeSignature, .report, .verbs, .queue, .dependencies, .more,
+            return [.status, .decision, .manualCheck, .closeSignature, .report, .verbs, .queue, .dependencies, .more,
                     .objective, .workRecord, .changes, .run, .plan, .instructions, .crew,
                     .session, .thread, .editor, .otherVerbs, .collaboration,
                     .timeline, .attachments, .documents, .danger]
@@ -228,6 +234,18 @@ enum CardSections {
         var canMarkChecked = false
         var canMarkDone = false
         var canReview = false
+        /// A Done card's Review & merge, where the screen offers it
+        /// (`CardMerge.reviewMergeOffered` and the screen's own gates).
+        var canReviewMerge = false
+        /// A Done card's plain MERGE (`CardMerge.offered`), which leads only
+        /// where Review & merge is not offered — a stored one-way SHIP.
+        var canMerge = false
+        /// A Done card whose merge stopped, with no Fix helper at work
+        /// (`CardMerge.fixOffered`): Fix is the next step.
+        var canFix = false
+        /// A card waiting on the person's decision, where the screen offers
+        /// its Answer. Declared last so every memberwise call stays valid.
+        var canAnswer = false
     }
 
     /// The one verb a card leads with. The raw value is the button's label
@@ -235,10 +253,14 @@ enum CardSections {
     enum NextAction: String {
         case refine = "Refine"
         case start = "Start"
+        case answer = "Answer"
         case reply = "Send a message"
         case markChecked = "Mark checked"
         case done = "Done"
         case review = "Reviewed"
+        case reviewMerge = "Review & merge"
+        case merge = "Merge"
+        case fix = "Fix"
         case none = ""
     }
 
@@ -247,7 +269,13 @@ enum CardSections {
     /// planned card with Start, a card being worked with the message box, a
     /// card waiting on a check with Mark checked (the message box where that
     /// verb is not honoured), an ended run with Done, a finished card with
-    /// Reviewed. Every other verb sits under OTHER ACTIONS.
+    /// Fix where its merge stopped, else Review & merge where offered, else
+    /// Merge where only it is offered (a one-way SHIP is the person's), else
+    /// Reviewed — `CardActionWeight.primary`'s Done order, so the window
+    /// never leads with Reviewed on a branch still waiting to be merged.
+    /// Every other verb sits under OTHER ACTIONS. A card waiting on the
+    /// person's decision leads with Answer, drawn like the message box in the
+    /// body (its DECISION section), never in the header or the bar.
     static func nextAction(stage: Stage, reach: Reach) -> NextAction {
         switch stage {
         case .prep:
@@ -256,13 +284,19 @@ enum CardSections {
         case .backlog:
             return reach.canStart ? .start : .none
         case .running:
+            if reach.canAnswer { return .answer }
             return reach.canReply ? .reply : .none
         case .manualCheck:
+            if reach.canAnswer { return .answer }
             if reach.canMarkChecked { return .markChecked }
             return reach.canReply ? .reply : .none
         case .ended:
+            if reach.canAnswer { return .answer }
             return reach.canMarkDone ? .done : .none
         case .done:
+            if reach.canFix { return .fix }
+            if reach.canReviewMerge { return .reviewMerge }
+            if reach.canMerge { return .merge }
             return reach.canReview ? .review : .none
         }
     }
@@ -355,7 +389,7 @@ enum CardSections {
     static func tab(for s: Section) -> Tab? {
         switch s {
         case .more: return nil
-        case .status, .verbs, .queue, .manualCheck, .closeSignature, .report,
+        case .status, .decision, .verbs, .queue, .manualCheck, .closeSignature, .report,
              .objective, .dependencies, .otherVerbs:
             return .summary
         case .workRecord, .changes, .run, .session, .collaboration, .timeline:

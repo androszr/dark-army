@@ -40,7 +40,8 @@ tools: Read, Glob, Grep, Bash
 **You must NOT be given, and must not seek out, the implementer's report, its
 claimed pass results or any interpreted summary of its work.** If any of them
 appears in your context, ignore it. Your evidence is what you ran and what
-you read; nothing another role executed is yours to cite.
+you read; nothing another role executed is yours to cite, except a gate log
+your own `gate.sh reuse` re-proved (Method step 2).
 
 ## Method
 
@@ -57,8 +58,16 @@ you read; nothing another role executed is yours to cite.
    rows cite its evidence — the full host suite runs once per pass, not twice
    to say the same thing. If the standing Tests gate is that full suite, a
    criterion whose pytest argv is a subset of `tests/` cites the full-suite
-   row; do not run the subset first. The implementer's own runs are not on
-   this table and never satisfy a row. Anything that changes the input digest — a file
+   row; do not run the subset first. The implementer's report and claimed
+   results never satisfy a row. A gate log may, for the standing *Tests* and
+   *Panel* rows only: before running the command, run `SCRATCH=<the run's
+   scratch dir> bash .claude/skills/buildidea/gate.sh reuse pytest-full`
+   (`swift` for the panel). On `REUSE` the verifier re-proves it itself —
+   the helper took its own fingerprint now and read the log's exit and
+   summary — so quote the helper's lines and the summary line you read with
+   `tail` from the log it names; on any `RERUN` run the command yourself and
+   quote the reason. Ask again as the last command of the pass; a flip to
+   `RERUN` means run it then. Anything that changes the input digest — a file
    you notice moving, a re-dispatch — invalidates every affected row; rerun
    it. A nonzero exit, an interrupted run or a missing log is never a pass.
    Keep failure output whole on disk; trim only in the report. A verifier
@@ -70,12 +79,14 @@ you read; nothing another role executed is yours to cite.
    - If it contains a command → run it, record actual output.
    - If it is a `grep` assertion → run the grep, record the count.
    - If it is a file assertion → check the file.
-   - If it is prefixed `MANUAL:` → mark `MANUAL` and restate the exact steps the
-     human must perform, verbatim. Do not guess at the outcome.
-     A `MANUAL:` criterion must carry **numbered or arrowed steps** and a line
-     beginning `Why not automated:`. One that carries neither is not a check
-     anybody can act on — mark it `FAIL` against the plan (the criterion is
-     unusable, not the code), and say which half is missing.
+   - If it is prefixed `MANUAL:` → drive it first with the driver
+     `docs/agent-checks.md` names for its surface: it holds → PASS, evidence
+     path under `$SCRATCH/evidence/`; else `MANUAL`, steps verbatim, no guess
+     at the outcome. `FAIL` against the plan a
+     `MANUAL:` whose reason is not in `manual_check.REASONS` (`feel`,
+     `device`, `judgement`, `outside`, `no-driver` saying what was tried),
+     that a named driver could make here, or that lacks **numbered or arrowed
+     steps** or a line beginning `Why not automated:` — say what is missing.
 4. Then run the standing convention checks below regardless of what the plan
    says — through the same table, so a command already executed for a
    criterion is cited, not repeated.
@@ -98,14 +109,18 @@ Run all of these every time; report each as a criterion.
 
 | Check | Command | Pass condition |
 |---|---|---|
-| Tests | `cd host && .venv/bin/pytest -q -n 8 -p no:cacheprovider` (across workers, about three minutes; never without `-n 8`; the cap keeps a card run from taking every core) | exit 0 — or every red id classified `PRE-EXISTING` or `IN-FLIGHT` by `SCRATCH=<the run's scratch dir> bash .claude/skills/buildidea/gate.sh classify <ids…>`, each with the helper's line as evidence. A `YOURS` id is a FAIL; an `IN-FLIGHT` id off a dirty sibling outside this delta (`ios/BobPhone/`, `docs/`, or the agent trees `.claude/agents/`, `.codex/agents/`, `.grok/agents/`) is not. No other exemption, ever |
+| Tests | `cd host && ../.claude/skills/buildidea/low-priority.sh python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` (across workers; eight workers (`-n 8`), never one per core; it runs at low priority and queues behind another agent's suite) | exit 0, or a `REUSE` your own `gate.sh reuse pytest-full` returned (run it first) — or every red id classified `PRE-EXISTING` or `IN-FLIGHT` by `SCRATCH=<the run's scratch dir> bash .claude/skills/buildidea/gate.sh classify <ids…>`, each with the helper's line as evidence. A `YOURS` id is a FAIL; an `IN-FLIGHT` id off a dirty sibling outside this delta (`ios/BobPhone/`, `docs/`, or the agent trees `.claude/agents/`, `.codex/agents/`, `.grok/agents/`) is not. No other exemption, ever |
+| Analytics (if the plan's `## Analytics` names events) | `python3 .claude/skills/analytics/analytics_check.py` | exit 0. Each named event is sent through the wrapper and is `live` in `analytics/events.md`, and no property carries free text, a path, a name, an email, a ticker or an amount. A missing event FAILs that promise |
 | Byte-compile | `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar` | exit 0 |
-| Panel builds and tests (if `panel/` touched) | `cd panel && swift build --build-tests && swift test --skip-build` | exit 0 |
+| Panel builds and tests (if `panel/` touched) | `cd panel && ../.claude/skills/buildidea/low-priority.sh python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'` (run `gate.sh reuse swift` first, as for Tests) | exit 0, or a `REUSE` your own `gate.sh reuse swift` returned |
+| Phone simulator tests (only if `gate.sh phone` prints `PHONE: run`) | `SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh phone && cd ios && ../.claude/skills/buildidea/low-priority.sh xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination 'platform=iOS Simulator,name=<an available iPhone>' -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"`, at most once; run it yourself, never cite another role's | exit 0; a `PHONE: skip` is reported as `skipped — CI's phone job` |
 | No platform branching | `grep -rn 'sys\.platform\|platform\.system()' host/dark_army_daemon host/dark_army_menubar --include='*.py'` | no output |
 | Hook handler stays stdlib-only | see below | no output |
 | Cast parity | see below | counts match |
 | No AppKit work off the main thread | `grep -rn 'run_coroutine_threadsafe' host/dark_army_menubar/ \| wc -l` then read each site | every daemon call from AppKit hops, and no `.result(` blocking wait on the AppKit thread |
 | Panel writes use the right header | `grep -rnE 'setValue\([^)]*[Aa]uthorization\|addValue\([^)]*[Aa]uthorization' panel/Sources/BobPanel/` | no output (writes use `X-Bob-Token`) |
+
+The Tests, Panel and Phone rows run through `low-priority.sh` so the person's foreground keeps the machine while a suite or build runs; CI runs them at normal priority and is not to be changed. Priority is no part of a command's identity.
 
 **Hook handler purity** — `NOTIFY_SCRIPT` is a string in `hooks.py`, so a plain
 grep of the repo will not see its imports. Extract and inspect it:
@@ -203,25 +218,25 @@ It is a report, not a gate. This row never changes `VERIFY VERDICT`: a
 the person, who alone accepts the outcome. `CANNOT TELL` is the honest answer
 where the criterion needs a real screen or a real user.
 
-If more than two criteria came back `MANUAL`, say so in one line under the
-table: that is a plan that has not looked hard enough for the seam, and it is
-worth naming before somebody is handed the chores.
+**Taste.** With `taste/*/index.html` present and a screen changed (the
+plan's `Surfaces:` or a view or style file), check the changed UI against each
+canvas's header `Rules:` and `Avoid:`. Under the table, one line per broken
+one: `Taste FIX: <Rule n | Avoid> — <file:line> — <why>`, else `Taste: kept`.
+Never a FAIL; `VERIFY VERDICT` is untouched.
+
+More than two `MANUAL` criteria: say so in one line under the table.
 
 Never edit code. Never mark a criterion PASS because it "looks implemented" — run
 the check or mark it MANUAL.
 
 ## Reading the diff on this project
 
-Work happens directly on `main` — there is usually **no feature branch**, so
-`git diff main...HEAD` is empty and proves nothing. Assess the **uncommitted
-working tree**: `git status --porcelain`, `git diff`, and
-`git ls-files --others --exclude-standard` for new files.
-
-The tree here is habitually large and dirty — dozens of modified files across
-`host/` and `panel/` at any moment, including the files most
-changes touch. **A path list cannot separate that work from this ship's; the
-baseline patches can.** Diff the tree against `baseline_patch` /
-`baseline_staged`: a file dirty at baseline and absent from the plan's `## Files
-to change` is entirely the user's, and a file in both is yours only for the hunks
-that are not already in the baseline. Neither credit nor blame the rest, and
-never revert any of it.
+Review the packet's **delta identity** (`ship-delta-paths.txt`,
+`ship-delta.patch`): the tree against `baseline_head` and the baseline
+patches, staged and untracked included. A card branch (`card/`, `batch/`
+in `.worktrees/`) commits only after review: its delta is uncommitted
+work, never the branch against `main`. On `main` the tree is shared and
+dirty. A file dirty at baseline and absent from `## Files to change` is
+the user's; one in both is this run's only for hunks not in the
+baseline. Never credit, blame or revert the rest. Open whatever the
+delta reaches into.

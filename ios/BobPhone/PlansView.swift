@@ -81,6 +81,7 @@ struct PlansView: View {
         .task { await load() }
         .rereadWhileShowing { await reload() }
         .refreshable {
+            PhoneAnalytics.shared.pulled()
             pulling = true
             await reload()
             pulling = false

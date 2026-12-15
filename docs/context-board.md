@@ -94,6 +94,36 @@ refinement's own is still closing. `start_when_planned_supported` on
 **absent** rather than 400ing inside `_board_named_fields`). Not spelled
 `auto_start`: `board_autostart` is the queue drain's own switch.
 
+**The Autopilot page** (13 Dec 2026, `plans/2026-12-13-autopilot-page.md`,
+`autopilot_view.py`): one page lists every goal card, newest first, and the
+chosen goal's page shows its progress bar, **Needs you** (a STOP, a conflict,
+failed checks, a parked decision, a permission prompt, open real-screen checks
+grouped, a paused goal), each card's chip and review outcome (the rubric's
+door, risk and recap, shortened and scrubbed of paths), **Trouble** (cards
+that stopped, merges that waited more than 15 minutes, and the event log's
+`autopilot_pilot_swapped`, `autopilot_merge_refused` and
+`autopilot_merge_started` entries, written where the daemon logs them) and the
+charter's *Done when* outcomes with `progress.md`'s `## Next`. All words are
+composed in `autopilot_view.py`; the files are read bounded (64 KB) and inside
+the goal's root only. The event log keeps a day, so the diary half of Trouble
+is the last day's; the card half is permanent. Reads:
+`docs/sealed-reads-contract.md`. **Fix with an agent** (13 Dec 2026), one
+button on a non-empty Trouble section on the Mac and the phone, is the verb
+`autopilot_fix` whose one field is the goal's `goal` id: `open_autopilot_fix`
+refuses unless the card is a goal, re-reads the Trouble from
+`_autopilot_view_sync`, composes the prompt (`autopilot_view.fix_prompt`: the
+goal's title, project and Trouble words, scrubbed and bounded, asking for root
+causes, a fix in the project, a fix that holds for later autopilot work in it
+and a plain naming of any cause in Dark Army's own autopilot) and calls
+`open_adhoc_terminal(root, "claude", prompt=...)` in the goal's own root, so
+every ad-hoc guard (the launcher switch, `_dispatch_lock`, the enrolment
+ledger, the cooldown and launch bounds) applies. The prompt goes through
+`dispatch.prompt_refusal` and `argv_for`; no prompt or path crosses a door.
+
+**Maintenance runs** (`docs/maintenance-runs.md`) are the second standing
+gesture: a schedule the person switched on opens card-less read-only chores at
+night, once a day each, under the Light share, one Prep card a day per chore.
+
 **Goals and autopilot** (5 Dec 2026,
 `plans/2026-12-05-autopilot-goals.md`, `goals.py`). A card of kind `goal`
 (v35; `normalise_kind` accepts it) is filed by `/goal` with its **charter**
@@ -102,7 +132,7 @@ handler refuses a goal without one, or one whose answer block fails
 `goals.check_charter`). START opens its pilot (`dispatch.start_prompt` →
 `goals.pilot_prompt`, `/autopilot <charter>`); the goal card **holds no
 place** (`board_queue.holds` releases kind `goal`). Every card the pilot
-files carries `goal_id` (v35, written by `create` alone from the filing
+files with its plan carries `goal_id` (v35, written by `create` alone from the filing
 session's own bound goal in the same root, `_pilot_goal_id`, and only when
 the request carries the channel's own inbound `secret`; never `_WRITABLE`,
 never an API field) and starts with `goals.child_preamble` above the implement handoff.
@@ -124,11 +154,115 @@ goal bounds) to be retried after `GOAL_RETRY_SECONDS`. It also wakes the
 pilot (`push_channel_event`, `kind` fleet) when a goal card reaches Done,
 gains a `dispatch_error` or its run ends short of Done; the first pass
 after a restart only remembers. Pause is
-dragging the goal card out of In progress; START resumes. **Autopilot never
-merges**: each card waits for the person's MERGE before the next starts,
-since the next would otherwise start from a main without it. Both clients
+dragging the goal card out of In progress; START resumes. **The pilot is not
+the goal** (12 Dec 2026): Close terminal on a running goal's pilot unlinks it
+in place (`_keep_goal_running_for_closed_pilot`, `reset_card` with no
+column) — never Done, never back to Backlog — and when a running goal has no
+pilot (`_goal_pilot_absent`: unlinked or ended), nothing in flight and no
+planned card left to start, `_goal_decision` names it and
+`_relaunch_goal_pilots` opens a fresh one through `dispatch_card`, every gate
+and the goal's bounds re-checked, `GOAL_RETRY_SECONDS` apart — the goal's
+START is the standing gesture for its pilot as for its cards. **A pilot has
+no channel** (a started card is an ordinary session, `dispatch.py`), so a
+wake `push_channel_event` cannot deliver is **typed** into the pilot's own
+terminal instead (`_reach_goal_pilot` → `_type_goal_wake`, 13 Dec 2026 —
+swapping on every finished card reopened the pilot four times in one
+morning): a stopped pilot (`waiting` / `sleeping`, no permission prompt or
+question) gets the one-line `AUTOPILOT:` words behind the kill-line, as a
+memory-only `goal_wake` entry in its steering lane; a pilot mid-turn is
+never typed at or closed and its wake is held for the next pass. Only a
+pilot that cannot be typed at (a Codex pilot, no terminal, the typing
+refused) is swapped (`_swap_unreachable_pilot`): its tab closed, unlinked in
+place and a fresh pilot opened through `_relaunch_goal_pilots`, reading
+progress.md and the board. **A relaunch that never reports a
+session keeps the goal on** (13 Dec 2026): `_relaunch_goal_pilots` marks the
+launch (`_goal_pilot_launches`), and its give-up in `_bind_dispatched_card`
+leaves the goal In progress, unlinked, with the reason as `dispatch_error`
+(`_goal_pilot_give_up_in_place`), so the next pass relaunches it — sending
+it to Backlog switched off the goal's merges, starts and relaunches on one
+silent terminal. It always stays on: each give-up in a row doubles the
+wait before the next relaunch (`_goal_pilot_retry_seconds`, from
+`GOAL_RETRY_SECONDS` up to `GOAL_PILOT_RETRY_CAP`, 30 minutes); a bind
+resets the count; a person's START that never appears goes back as before.
+A merge press refused only because the finished card's session is still
+open (`_FINISHED_GOING_REFUSALS`), or because its review, its merge or
+its project's line is already under way (`_GOAL_MERGE_BUSY_REFUSALS`),
+spends no try of `GOAL_MERGE_TRIES`, writes no `autopilot_merge_refused`
+(the log line says "waits", not "refused"), and `_goal_merge_picks` skips a
+card whose review, Review & merge, pending SHIP, waiting press, batch place
+or merge runs (`_goal_merge_busy`) — asked again in `_flush_goal_merges`
+just before the press, since an earlier press can move on between the pass
+and the flush (13 Dec 2026: a second press drew "already waiting to merge"
+and showed under Trouble). A SHIP it has not seen
+before (`_goal_ship_key`: the reviewed tip) starts with every try again,
+so a SHIP is never left unmerged for want of one; a STOP never resets.
+And because a wake can be lost (the
+first pass after a restart only remembers), a running goal with filed
+cards, nothing in flight and nothing left to start **nudges** its pilot
+(`GOAL_IDLE_NUDGE`) once per set of done cards, recorded in `_goal_nudged`
+only once it was delivered or swapped. **Autopilot merges its
+own cards through Review & merge** (12 Dec 2026, at the person's word): each
+card waits for its merge before the next starts, since the next would
+otherwise start from a main without it. `_goal_merge_picks` names a running
+goal's Done cards that `goals.auto_merge_ready` passes (branch unmerged,
+`merge_state` empty), at most `GOAL_MERGE_TRIES`
+presses each — `GOAL_STOP_TRIES` once its review said STOP, since a STOP can
+be the folder's (tests that could not run) — `GOAL_RETRY_SECONDS` apart, and
+`_flush_goal_merges` presses `review_merge_card` — the person's own verb,
+every gate included; a SHIP merges, one-way or two-way — the Review & merge
+press is the go-ahead, whoever pressed it (13 Dec 2026, at the person's word:
+a one-way SHIP used to arm nothing and wait for a second MERGE press). A
+stored one-way SHIP left unmerged is merged at its reviewed tip, without a
+second review, by the next Review & merge press or by `merge_card` here. A STOP, conflict or failed check sets
+the card's state and leaves it for the person's MERGE (`goal_line` says
+`N waiting for your MERGE`; an automatic one says `N merging`). The pilot
+session itself still never merges. A press that only waited on the card's
+finishing assistant or folder is retried after `GOAL_MERGE_WAIT_SECONDS`
+(10 s), not `GOAL_RETRY_SECONDS`, and logged once per card (13 Dec 2026:
+two idle minutes on 15 of 17 cards). **A finishing goal still merges**
+(`goals.goal_finishing`, 13 Dec 2026): a goal card its **own pilot** closed
+(Done, `closed_by` equal to its `session_id`) within
+`goals.FINISHING_SECONDS` (24 h) starts nothing, but `goals.goal_merges_on`
+keeps `_goal_merge_picks`, `_flush_goal_merges` and `goal_merging` working
+on its finished cards, so a pilot closes the goal without waiting a wake for
+the last merge; a goal the person moved to Done carries no `closed_by` and
+stops at once. **The pilot works in the project folder**: `dispatch_card`
+never prepares a card worktree for kind `goal`, and `_merge_gate_sync`
+refuses a goal card (`merges.GOAL_CARD_REFUSAL`), so no surface offers it
+Review & merge (13 Dec 2026: a goal branch holding nothing was merged).
+**Superseded cards are closed under the goal's START** (13 Dec 2026): a goal
+card's plan may name the older cards it replaces in a `- **Supersedes:**`
+header (` | `-separated ids or exact titles,
+`board_workflow.parse_header_supersedes`); once that card is merged while
+its goal runs or finishes, `_close_superseded` (loop, after
+`_flush_goal_merges`, at most every `GOAL_MERGE_WAIT_SECONDS`) moves each
+named card of the same root still in Prep or Backlog — not a goal card, not
+this goal's, not queued, not linked to a session, untouched since the
+replacing card finished — to Done, with a `bob` note naming what replaced it
+and an `autopilot_card_superseded` diary entry. **A pilot's card filed
+without a plan is no goal card**: the add-card handler writes `goal_id` only
+on a card filed with its plan, so the follow-ups a finishing pilot files
+stay ordinary Prep cards outside the goal's band and card limit. **Nobody waits on a goal card's manual
+check**: its review prompt carries `dispatch.goal_check_orders` — the open
+steps, made by the helper itself (the project's driver, else an automated
+test committed on the card branch), a failing step a STOP, a person-only step
+named under `Left for a person:` without holding the merge; the check file
+is still settled as not checked (`docs/agent-checks.md`). Both clients
 draw `goal_line` (goal card) and `goal_mark` (`AUTO · <goal>`) verbatim,
-absent where empty. Pinned by `host/tests/test_goals.py`.
+absent where empty. **A running goal reads as running** (13 Dec 2026):
+the pilot idles between wakes by design, so a goal card carries `goal_on`
+(`goals.goal_running`) and a pilot's Stop on it raises no "Waiting for
+input" card (`_goal_pilot_idle`, beside `_mission_reply`); a pilot that
+needs the person parks a decision, which turns the goal off. A goal's
+Done card that `auto_merge_ready` passes while the goal runs carries
+`goal_merging`: the clients draw AUTOPILOT and FINISHED · AUTOPILOT
+MERGING instead of REVIEW, and bearings leave it out of Needs your call.
+No `run_estimate` on a goal card. Each absent where false.
+Pinned by `host/tests/test_goals.py`. **A one-way choice
+parks, never decides**: the child preamble decides two-way choices and lists
+them, but a stored shape, public contract or deletion goes through
+`dark_army_needs_decision`; the goal holds while a child waits and the pilot
+is woken once (`docs/channel-tools.md`). A goal card waiting to start carries `readiness` (`readiness.py`), a warning that never gates: `docs/goal-readiness.md`.
 
 **Several Prep cards may be refined by one press** (25 Sep 2026):
 `board_refine_batch` (on both phone tuples behind `refine_batch_supported`;
@@ -196,6 +330,32 @@ clients under the project's Backlog heading (on the Mac, the board's own
 Backlog row heading, drawn only while the project picker names **one**
 project — `BoardView.projectControl`); `start_project_writable` is the
 phone's absent-never-inert marker.
+
+**A card naming no assistant is given the Default assistant** — the
+`default_tool` preference, default **claude** (Settings ▸ Pipeline ▸ *Default
+assistant*; `set_default_tool`, normalised by `dispatch.normalise_default_tool`
+to a launchable tool). `create_card` fills it on every new card, and
+`_with_default_tool` writes it onto an older unnamed card before each
+`dispatch.guard` (Start, Start project, a batch's advance), so "this card does
+not say which assistant should take it" is reached only by a stale client. The
+board snapshot publishes it as `default_tool`, the composer's starting pick.
+
+**A load ceiling holds further starts while Dark Army's agents use too much
+of the Mac** — machine-wide, beside the per-project slot rule below
+(`fleet_load.py`, the `board_load_ceiling` preference, default
+**50**%, 0 = off, clamped 10..95 by `set_board_load_ceiling`; the Settings ▸
+Pipeline ▸ *Load ceiling* picker). The reading is the process trees of every
+session with a pid plus Dark Army's own, re-read on `_vitals_refresh`'s
+cadence: CPU as a share of every core, memory as summed resident size over
+physical memory. It is an **admission** gate, never a throttle: nothing
+running is stopped. `_load_holds` holds a card only while the reading is at
+or above the ceiling **and** another card anywhere on the board holds a
+claim, so the first card always goes; an unknown reading holds nothing.
+`_slot_refusal` asks it (a press queues with `fleet_load.load_reason`'s
+sentence, which decoration also wears where the project has a free place),
+and `_queue_decision`, when the ceiling is on, the reading known and
+something running, starts **at most one** card per pass and then none for
+`fleet_load.SETTLE_SECONDS`, so a fresh reading includes the last start.
 
 The slot count (`slot_head` over `_parallel_limit_for`) is the only rule,
 and its cost stands: **at a limit above 1, two agents may edit one tree, the
@@ -309,18 +469,16 @@ branch is contained, never moved by a commit and its worktree clean; a card
 in the main checkout, a batch or a flagged manual check finishes as before.
 **A card with an open manual check goes to Done** (25 Sep 2026): the check
 is a file under `manual-check/`, the flag names it (`manual_check_path`)
-and the close follows; `docs/channel-tools.md` has the order.
-It inherits `close_card_by_session`'s three exclusions: a refining session is
-invisible to `by_session`; the Done-arrival hook is unreachable, so this
-cannot chase `_wrap_up_for_done`; a card already in Done is a no-op. Codex is **not** excluded here — this writes a
-board row and types nothing. The cost: `update` does not clear `session_id`
+and the close follows (`docs/channel-tools.md`); agents try first and attach
+evidence — `docs/agent-checks.md`. It inherits `close_card_by_session`'s three exclusions: a refining session is
+invisible to `by_session`; the Done-arrival hook is unreachable (no
+`_wrap_up_for_done`); a card already in Done is a no-op. Codex is **not** excluded — this writes a board row, types nothing. The cost: `update` does not clear `session_id`
 when a card leaves In progress, so closing a terminal can finish a card
-somebody had dragged back to Backlog. The human drag arrives by **two** verbs,
+dragged back to Backlog. The human drag arrives by **two** verbs,
 `update_card` and `reorder_card`; both hold `_board_write_lock` across their
-read-then-write and then call `_after_board_write(before, after)`. The Done
-leg is close-only: the card moves, the session keeps its context and its
-`## Work done` report on screen. The card always moves; a refused close is
-one log line and no orange note.
+read-then-write and call `_after_board_write(before, after)`. The Done leg is
+close-only: the card moves, the session keeps its context and its `## Work
+done` report on screen. The card always moves; a refused close is one log line.
 
 ## A complete Prep card is the handoff
 
@@ -392,7 +550,7 @@ real columns and to what the prompt builders send.
   `check_same_thread=False` behind a `threading.Lock`, WAL capped at
   `WAL_SIZE_LIMIT_BYTES` (8 MiB, `journal_size_limit`, so the coalesce
   `VACUUM` leaves no 177 MB `-wal` behind), `busy_timeout=5000`, an idempotent `_SCHEMA`, `_ADDED_COLUMNS` and a
-  forward-only `SCHEMA_VERSION` (36, each change a `#: vNN` comment in
+  forward-only `SCHEMA_VERSION` (42; v42 adds the `card_line_notes` table, each change a `#: vNN` comment in
   `board.py`; the retired `initiatives` columns are emptied, never dropped —
   **there is no folder concept on the board**; epics: `docs/epics.md`; v36 also
   adds `run_account`, `docs/launch-accounts.md`). Four columns:
@@ -400,7 +558,8 @@ real columns and to what the prompt builders send.
   `column_name`). **Forward compatibility is the standing rule**: reads are
   `SELECT *` into a dict that ignores unknown keys, writes never drop a
   column they did not write, every added column is `TEXT NOT NULL DEFAULT
-  ''`, and a migration names the one thing it changes.
+  ''`, and a migration names the one thing it changes. v40's `filed_by` and
+  `finding_key` are create-only and compose a card's `source` (`docs/card-sources.md`).
 
   **Who may write what is the design of this file.** Three rings:
 
@@ -410,10 +569,12 @@ real columns and to what the prompt builders send.
   | `session_id`, `link_state`, `refine_session_id`, `refine_state` | the daemon, through `update` (`_WRITABLE` only; the refine pair is `REFINE_STATES`-validated) | Dark Army's own bookkeeping; a surface may clear a dead link via `board_reset`, never set one |
   | `plan_path` | `attach_plan` alone | a surface that could set it could stamp a card "planned" and walk it past the plan gate with no plan behind it |
   | `report_path` | `attach_report` alone | a surface that could set it could show a scout as reported against a file nobody wrote |
-  | `plan_approved`, `plan_approved_at` | `approve_plan` alone | a surface that could set them could show a card as approved against a plan nobody read — the digest is the *version* somebody said yes to |
+  | `plan_approved`, `plan_approved_at` | `approve_plan` alone | a surface that could set them could show a card as approved against a plan nobody read |
   | `agent_trail` | `BobDaemon._record_card_stages` alone | a surface that could write it could claim a stage happened that never did |
   | `closed_by`, `close_note` | `declare_done` alone | it could otherwise paint a hand-dragged card with a verifier's signature |
+  | `evidence_path` | `declare_done` alone (v39) | a surface that could set it could attach proof nobody ran |
   | `manual_steps` | `flag_manual` alone (set) / `clear_manual` alone (empty) | a surface that could set it could hang a chore on a card nobody flagged |
+  | `decision_question`, `decision_session_id` / `decision_answer` | `flag_decision` alone (a session, on its own card) / `answer_decision` alone (a person, with the question echoed) | a surface that could set the question could park a card nobody asked about, and one that could set the answer could decide for the person |
   | `manual_check_path` | `flag_manual` alone (v26) | a surface that could set it could point a card's check at a file nobody wrote |
   | `project` (following a folder rename) | `relabel_root` alone | a rename is Dark Army observing, not a person's edit: one statement over every card of the root, never an `update()` per card |
 
@@ -456,7 +617,7 @@ real columns and to what the prompt builders send.
 
   **How important a card is, is the third helper of the same family**
   (`card_priority.py`): one `claude -p --model haiku` per card, **once ever**
-  (only hits persist, to `card-priority.json`), cwd `STATE_DIR`, the
+  (only hits persist, to `card-priority.json`), no tools, an empty scratch cwd, the
   instruction in the prompt and never `--system-prompt`. Decided on the
   executor (`_consider_priority` inside `_reconcile_board` — skips a scored
   card, a `done` card and a card with no words), spawned on the loop
@@ -722,8 +883,12 @@ real columns and to what the prompt builders send.
   `link_state`, and an `ApiServer._BOARD_FIELDS` member missing from
   `REVISED_COLUMNS` (a silent overwrite).
   `column_name` is counted — a drag is a person's change — so **Dark Army's own
-  moves pass `bump=False`**: the dispatch write, `bind_session` and the
-  bind-window expiry. Keyword-only and daemon-internal; it suppresses only
+  moves pass `bump=False`**: the dispatch write, `bind_session`, the
+  bind-window expiry and `hand_over_run` — the daemon-ring verb of the account
+  hand-off (`session_id`, `run_account`, `link_state`, `session_ended_at`,
+  guarded in its own `WHERE session_id = old AND column_name <> 'done'`,
+  `rowcount == 0` meaning "that card moved"; never `_WRITABLE`, never a
+  surface's, and it moves no column). Keyword-only and daemon-internal; it suppresses only
   the counter, never a write. The 409 body
   carries `current` — `BoardVerbsMixin.STATED_FIELDS`, never `messages` —
   because it is routinely the first thing a phone hears after losing
@@ -742,7 +907,12 @@ real columns and to what the prompt builders send.
      `board.db` and re-runs `guard()` and the plan gate at the instant it
      fires; it adds no timer, it rides the reconcile.
      `board_autostart` (default on) removes the drain alone. Promote
-     creates a card and dispatches nothing.
+     creates a card and dispatches nothing. An account **hand-off**
+     continues a run a person already started, under its own switch,
+     re-runs `launch_guard` and `adhoc_guard` under `_dispatch_lock`, and
+     never starts a card or moves a column (`docs/launch-accounts.md`). The
+     one bounded exception is the daily analytics review, which files only
+     Prep cards (`docs/analytics.md`, *The daily review*).
   2. **A preference removes it entirely** — `board_dispatch`, checked at
      the top of every start verb; `dispatch_enabled` rides the board
      snapshot, so the button is *absent* rather than inert.
@@ -798,6 +968,8 @@ real columns and to what the prompt builders send.
   **Start's prompt is `dispatch.start_prompt`.** `attach_plan` writes
   `plan_path` and does not rewrite `prompt`: a card with `plan_path` is
   `Plan: <that path>` followed by `/buildidea implement`; no plan uses `prompt`.
+  A screen card in a project with `taste/<slug>/index.html` also carries a
+  canvas line (`taste_canvas.py`; `docs/agent-pack.md`, *The taste skill*).
 
   **Refinement is `dispatch_card`'s sibling** (`refine_card`,
   `dispatch.refine_guard`, `dispatch.refine_prompt`): same preference,
@@ -853,7 +1025,8 @@ real columns and to what the prompt builders send.
   `<root>/.worktrees/card-<id8>/` (`worktrees.py`, `trust_marks.py`), records
   `worktree_path` / `worktree_branch` (`record_worktree`'s ring) and opens
   the terminal there; the release at Done never uses `--force`; an uncommitted pack update on
-  main is carried into the folder and kept off the branch (*The pack copies*).
+  main is carried into the folder and kept off the branch (*The pack copies*);
+  a project's listed packages are cloned in copy-on-write (*The copy-on-write copies*).
   The switch is `board_isolation_by_root`. Dead registrations are forgotten once per
   process per enrolled git project, never a present folder
   (`docs/card-worktrees.md`, *Stale registrations*). In full:
@@ -864,6 +1037,7 @@ real columns and to what the prompt builders send.
   fast-forwards local main — never a push: `docs/card-worktrees.md`,
   *Review and merge*, whose review rubric (v37) the merge commit carries; several at once from the phone, one after another
   through the same engine, in *Several finished cards merge one after another*.
+  Notes left on a finished card's changed lines go to its agent or wait for its next Start: `docs/card-worktrees.md`, *Notes on changed lines*.
 
   Deliberately **not** passed: `--no-session-persistence`,
   `--setting-sources ""`, `--strict-mcp-config`, and

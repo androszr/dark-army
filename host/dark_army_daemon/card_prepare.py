@@ -4,10 +4,12 @@ The precedent is `session_title.py`: a pure module whose command line, prompt
 and refusals are testable with strings, while the subprocess belongs to the
 daemon. Two named departures, so they are decisions rather than copy-paste:
 
-* **cwd is the card's project root**, not `STATE_DIR`. The namer runs in the
-  state dir precisely so it has no business loading somebody's `CLAUDE.md`;
-  Prepare runs in the project so it *should* see that project's conventions.
-  The daemon still refuses a root that is not a known project directory.
+* **cwd is an empty scratch folder** (`paths.PREPARE_SCRATCH_DIR`), not the
+  project and not `STATE_DIR`. The daemon reads the project (roster, brief,
+  folders); the helper reads only the attachments. Drafts no longer see the
+  project's `CLAUDE.md`, by decision (2026-12-13). Claude Code auto-allows
+  reads in its cwd, so the cwd has to leave the project. The daemon still
+  refuses a root that is not a known project directory.
 * **Two modes, and which one runs is decided by one field.** The *legacy*
   mode — no ``idea`` — writes ``prompt`` and ``workflow`` only: the person's
   title and description are input, and are never rewritten. The *idea* mode
@@ -18,7 +20,7 @@ daemon. Two named departures, so they are decisions rather than copy-paste:
   prompts and the two parsers are separate on purpose, so a chatty legacy
   answer that happens to echo ``SUMMARY:`` cannot change legacy parsing.
 
-Four flags, each for the reason `session_title.py` gives: no transcript, no
+Five flags for claude (`--tools` is the fifth), each for the reason `session_title.py` gives: no transcript, no
 hooks, no MCP servers, cheap model. The *data* half — which labels to fill,
 the roster, the fields — rides in the prompt, not in `--system-prompt`. The
 brief is the named agent ``bc-card-preparer`` (project copy, then user copy,
@@ -29,7 +31,7 @@ because ``--setting-sources ""`` hides ``.claude/agents/``), grok
 project's ``.grok/`` is ignored and the daemon must never write into a
 checkout), Codex the brief at the top of the prompt (no ``--agent`` flag).
 A project may steer its own cards by carrying a copy; that is the same trust
-``read_roster`` and ``cwd=root`` already extend. A copy that no longer asks
+``read_roster`` and ``read_brief`` already extend. A copy that no longer asks
 for the labelled answer (``brief_ok``) is set aside for the bundled one
 rather than breaking the press. The roster skips the preparer: it is a
 helper Dark Army runs, not a stage of the work.
@@ -47,18 +49,21 @@ Dark Army's own hooks off, so ``env_for`` points ``BOB_COMPANION_PORT`` at a por
 nothing listens on — the notify script exits 0 and drops the event, exactly
 its no-daemon behaviour — and the helper never shows up as a row. Only
 claude gets a per-file ``--allowed-tools`` grant for attachments. Codex and
-grok cannot: the files live under ``~/.dark-army/attachments/``, outside
-codex's ``read-only`` sandbox (cwd is the project) and grok has no scoped
-Read grant. Prepare refuses attachments on those two in words rather than
-succeeding with instructions that never saw the photos.
+grok cannot: neither has a per-file Read grant. Prepare refuses attachments
+on those two in words rather than succeeding with instructions that never
+saw the photos. Codex's ``read-only`` sandbox limits writes and network, not
+reads (per its documentation, not measured here), and no grok flag that
+switches file tools off is known, so both still have built-in ways to look
+at a file by absolute path; the empty cwd only means they no longer start
+inside the project.
 
 Nothing here observes a session. What Dark Army saw run is recorded elsewhere;
 this writes only what a card *declares*.
 
 When the card carries attachments, this is a deliberate widening of the
 no-tools helper: the "Do not use any tools." sentence is replaced, an
-``ATTACHMENTS:`` section is appended, and ``--allowed-tools`` grants a
-scoped ``Read(//<absolute path>)`` rule per attached copy. The helper
+``ATTACHMENTS:`` section is appended, ``--tools Read`` replaces ``--tools ""``
+and ``--allowed-tools`` grants a scoped ``Read(//<absolute path>)`` rule per attached copy. The helper
 reads those files and is told **not** to list their paths: a stored
 prompt never carries attachment links at all, and the daemon strips any
 line the helper writes anyway (``attachments.strip_path_lines``, applied
@@ -72,8 +77,8 @@ attached copies, it has no network and no write, its output is bounded
 by ``MAX_PROMPT_OUT`` and ``refusal``, and the result lands in a local
 card a person reads before anything runs. ``--setting-sources ""``
 stays, so no user settings can widen the grant. With no attachments
-the ``--allowed-tools`` tail is absent; the brief still rides the
-agent route.
+``--tools ""`` leaves the helper no tool and the ``--allowed-tools`` tail is
+absent; the brief still rides the agent route.
 """
 from __future__ import annotations
 
@@ -737,7 +742,9 @@ def argv(executable: str, model: str = "", effort: str = "",
     into a visible session on somebody's screen. Attachments, when present,
     add `--allowed-tools` with one scoped `Read(//<absolute path>)` rule per
     file — the `//` prefix is what makes a Read rule absolute rather than
-    project-relative.
+    project-relative. Claude's `--tools` is `""` (no tool) without
+    attachments and `Read` with them (measured on claude 2.1.332), sitting
+    before `--agents` because it is variadic.
 
     Three routes for the brief. Claude is started *as* the agent
     (``--agents`` JSON plus ``--agent``); grok by ``--agent <brief_path>``
@@ -806,6 +813,7 @@ def argv(executable: str, model: str = "", effort: str = "",
         "--no-session-persistence",
         "--strict-mcp-config",
         "--setting-sources", "",
+        "--tools", "Read" if attachments else "",
         "--agents", agents_json(brief_name, brief_description, brief),
         "--agent", brief_name,
     ]

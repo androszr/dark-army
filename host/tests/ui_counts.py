@@ -44,7 +44,9 @@ FOLDERS = {
 #: hover gives the estimate's words (`RunEstimate`). 35 the same day: the
 #: dashboard's live fleet wears the same ring. 36 the same day: Mission
 #: Control's extra terminal tab names its close verb on hover (`CommRail`,
-#: `MissionTabRules.closeVerb`).
+#: `MissionTabRules.closeVerb`). 37 since 7 Dec 2026: the brand bar's Flags
+#: button is a glyph alone, so its hover says "Feature flags"
+#: (`plans/2026-12-06-feature-flags.md`).
 HELP_SITES = {
     "AgentDetailPane.swift": 1,
     "BoardCardView.swift": 3,
@@ -58,7 +60,7 @@ HELP_SITES = {
     "ProviderSwitch.swift": 2,
     "RowBars.swift": 3,
     "SettingsRows.swift": 4,
-    "SettingsSection.swift": 5,
+    "SettingsSection.swift": 6,
     "SettingsSidebar.swift": 1,
     "TerminalsPane.swift": 1,
 }
@@ -88,8 +90,9 @@ HELP_SITES = {
 #: reports, Knowledge, Checks); +1 the scout report reader's pull-to-refresh
 #: (ScoutReportReaderView, 5 Dec 2026). AgentDetailView's `.sending` left with
 #: the terminal's one-line send box, and Comm's "thinking" row left with the
-#: cyber composer (5 Dec 2026).
-CHATTER_CALL_SITES = {"panel": 9, "phone": 38}
+#: cyber composer (5 Dec 2026); +1 the Flags screen's 'Checking with the Mac'
+#: (FlagsView, 8 Dec 2026).
+CHATTER_CALL_SITES = {"panel": 9, "phone": 45}
 
 #: How many `.lineLimit(` caps each phone file may carry
 #: (`test_phone_text_in_full.py`, which pairs each with its reason). A file
@@ -103,7 +106,6 @@ PHONE_LINE_LIMIT_CEILING = {
     "AnswerBox.swift": 1,
     "CommView.swift": 1,
     "AgentDetailView.swift": 1,
-    "TerminalsView.swift": 1,
 }
 
 #: The floor of `.fixedSize(horizontal: false, vertical: true)` under each
@@ -124,8 +126,8 @@ PHONE_NAVIGATION_TITLES = {
     '"knowledge"', '"access log"', '"usage"', '"project"',
     '"scouting"', '"manual checks"', '"scout reports"', '"report"',
     '"Design system"', '"plans"', '"plan"', '"history"', '"rebuild"',
-    '"terminals"', '"files"', '"quick decisions"',
-    '"needs you"'}
+    '"terminals"', '"files"', '"flags"', '"maintenance"', '"quick decisions"',
+    '"needs you"', '"autopilot"', '"goal"', '"accounts"'}
 
 #: Exactly-n counts over one Swift file: `(folder, file, block_start, needle,
 #: n, strip_comments)`. `block_start` scopes the count to the braces-balanced

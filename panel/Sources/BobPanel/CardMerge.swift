@@ -156,4 +156,111 @@ enum CardMerge {
         }
         return "Review: " + word + (current ? "" : " — reviewed at an earlier version")
     }
+
+    /// One reason a card in Done is not done yet, in words a person can act
+    /// on: what is wrong, why, and what to press.
+    struct NotDone: Equatable {
+        let headline: String
+        let detail: String
+        let next: String
+    }
+
+    /// Why a card in Done is not done — the root cause the card's Summary
+    /// draws above the journey's NOT DONE stop (`CardJourney.notDone` names
+    /// the same two causes in a word each). A hand check still due, then
+    /// where its branch stands: a merge stopped (and on what), one at work,
+    /// a review under way or waiting its turn, a STOP verdict, or simply
+    /// not merged. Empty outside Done, and for a card whose work is on main.
+    /// `mergeIsYours`: the daemon offers MERGE but not Review & merge (a
+    /// stored one-way SHIP), so the next press is Merge, never Review & merge.
+    static func notDoneReasons(column: String, branch: String, mergeState: String,
+                               manualDue: Bool, fixRunning: Bool,
+                               reviewMergeRunning: Bool, reviewMergePlace: Int,
+                               reviewRunning: Bool, verdict: String,
+                               mergeIsYours: Bool = false) -> [NotDone] {
+        guard column == "done" else { return [] }
+        var why: [NotDone] = []
+        if manualDue {
+            why.append(NotDone(
+                headline: "A manual check is still open",
+                detail: "Somebody has to try the change by hand and record whether it passed.",
+                next: "Record Passed or Failed under MANUAL CHECK."))
+        }
+        guard !branch.isEmpty, mergeState != "merged" else { return why }
+        let on = "Branch \(branch)"
+        if fixRunning {
+            why.append(NotDone(
+                headline: "The merge is being fixed",
+                detail: "An assistant is settling the stopped merge of \(on).",
+                next: "Nothing to press — wait for it to finish."))
+            return why
+        }
+        switch mergeState {
+        case "conflict":
+            why.append(NotDone(
+                headline: "The merge stopped on a conflict",
+                detail: "\(on) and main changed the same lines, so main was left as it was.",
+                next: "Press Fix to have an assistant settle the conflict."))
+        case "checks_failed":
+            why.append(NotDone(
+                headline: "The merge stopped: checks failed",
+                detail: "The tests or the build failed on the merged result, so main was left as it was.",
+                next: "Press Fix to have an assistant repair it."))
+        case "unsaved":
+            why.append(NotDone(
+                headline: "The merge stopped: main has unsaved edits",
+                detail: "Main's folder holds edits nobody committed, so \(on) could not be merged over them.",
+                next: "Press Fix to commit them, or commit them yourself, then merge again."))
+        case "folder_dirty":
+            why.append(NotDone(
+                headline: "The merge stopped: uncommitted work in the card's folder",
+                detail: "The card's folder holds changes that are not on \(on) yet.",
+                next: "Press Fix to commit them, then merge again."))
+        case "blocked":
+            why.append(NotDone(
+                headline: "The merge was stopped",
+                detail: "\(on) was not merged; the merge line below says why.",
+                next: "Clear what it names, then press Review & merge again."))
+        case "merging":
+            why.append(NotDone(
+                headline: "Merging now",
+                detail: "\(on) is being merged into main.",
+                next: "Nothing to press — wait for it to finish."))
+        case "queued":
+            why.append(NotDone(
+                headline: "The merge is queued",
+                detail: "\(on) waits its turn to be merged into main.",
+                next: "Nothing to press — it merges when its turn comes."))
+        default:
+            if reviewMergeRunning || reviewRunning {
+                why.append(NotDone(
+                    headline: "Being reviewed",
+                    detail: "A review of \(on) is running"
+                        + (reviewMergeRunning ? "; it merges into main on a SHIP verdict." : "."),
+                    next: "Nothing to press — wait for the verdict."))
+            } else if reviewMergePlace > 0 {
+                why.append(NotDone(
+                    headline: "Waiting in the Review & merge line",
+                    detail: "\(on) is number \(reviewMergePlace) in line to be reviewed and merged.",
+                    next: "Nothing to press — it starts when its turn comes."))
+            } else if verdict == "stop" {
+                why.append(NotDone(
+                    headline: "The review said STOP",
+                    detail: "The review found problems in \(on), so it was not merged into main.",
+                    next: "Read the review under Work, fix what it names, then press Review & merge again."))
+            } else if mergeIsYours {
+                why.append(NotDone(
+                    headline: verdict == "ship" ? "Reviewed SHIP — the merge is yours"
+                                                : "Not merged into main yet",
+                    detail: "\(on) is ready, but it is a one-way change, so Dark Army leaves the merge to you.",
+                    next: "Press Merge to merge it into main when you are sure."))
+            } else {
+                why.append(NotDone(
+                    headline: "Not merged into main yet",
+                    detail: "The work is finished on \(on), but main does not have it.",
+                    next: "Press Review & merge to review it and merge it into main."))
+            }
+        }
+        return why
+    }
 }

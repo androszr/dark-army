@@ -67,4 +67,80 @@ final class BoardIsolationSwitchTests: XCTestCase {
                        "off")
         XCTAssertEqual(BoardProjectControls.isolationState(cards: [on, off]), "on")
     }
+
+    // MARK: - The preparation step line (`worktree_prepare`)
+
+    func testAbsentPrepareKeyDecodesToNothingToDraw() throws {
+        let decoded = try card(#"{"id":"a","title":"kept","column_name":"backlog"}"#)
+        XCTAssertNil(decoded.worktreePrepare)
+        XCTAssertEqual(decoded.title, "kept")
+    }
+
+    func testRunningPrepareDecodesVerbatim() throws {
+        let decoded = try card(#"""
+            {"id":"a","title":"kept","worktree_prepare":{"state":"running",
+             "step":2,"steps":3,"label":"copying files in",
+             "line":"Preparing workspace \u2014 step 2 of 3: copying files in"}}
+            """#)
+        let prep = try XCTUnwrap(decoded.worktreePrepare)
+        XCTAssertFalse(prep.failed)
+        XCTAssertEqual(prep.step, 2)
+        XCTAssertEqual(prep.steps, 3)
+        XCTAssertEqual(prep.line,
+                       "Preparing workspace \u{2014} step 2 of 3: copying files in")
+        XCTAssertFalse(prep.retry)
+    }
+
+    func testFailedPrepareCarriesRetryAndTheTerminalChoice() throws {
+        let decoded = try card(#"""
+            {"id":"a","title":"kept","dispatch_error":"the script failed",
+             "worktree_prepare":{"state":"failed","step":3,"steps":3,
+             "label":"running the project's setup script",
+             "line":"Stopped at step 3 of 3: running the project's setup script",
+             "retry":true,"own_terminal":true}}
+            """#)
+        let prep = try XCTUnwrap(decoded.worktreePrepare)
+        XCTAssertTrue(prep.failed)
+        XCTAssertTrue(prep.retry)
+        XCTAssertTrue(prep.ownTerminal)
+        XCTAssertEqual(decoded.dispatchError, "the script failed")
+    }
+
+    func testMalformedPrepareNeverBlanksTheCard() throws {
+        for bad in ["[]", "3", "null", #"{"state":7,"step":"x","line":{},"retry":"yes"}"#] {
+            let decoded = try card(
+                #"{"id":"a","title":"kept","worktree_prepare":"# + bad + "}")
+            XCTAssertEqual(decoded.title, "kept")
+            if let prep = decoded.worktreePrepare {
+                XCTAssertEqual(prep.line, "")
+                XCTAssertFalse(prep.retry)
+            }
+        }
+    }
+
+    func testPrepareStartInstantDecodes() throws {
+        let decoded = try card(#"""
+            {"id":"a","title":"kept","worktree_prepare":{"state":"running",
+             "step":3,"steps":3,"label":"running the project's setup script",
+             "line":"Preparing workspace \u2014 step 3 of 3: running the project's setup script",
+             "step_started_at":1700000000}}
+            """#)
+        let prep = try XCTUnwrap(decoded.worktreePrepare)
+        XCTAssertEqual(prep.stepStartedAt, 1_700_000_000)
+        XCTAssertEqual(prep.step, 3)
+    }
+
+    func testMalformedPrepareStartInstantKeepsTheLine() throws {
+        for bad in [#""soon""#, "null", "[]", "{}"] {
+            let decoded = try card(
+                #"{"id":"a","title":"kept","worktree_prepare":{"state":"running","step":3,"steps":3,"line":"the line","step_started_at":"# + bad + "}}")
+            let prep = try XCTUnwrap(decoded.worktreePrepare)
+            XCTAssertEqual(prep.stepStartedAt, 0)
+            XCTAssertEqual(prep.line, "the line")
+            XCTAssertEqual(prep.step, 3)
+        }
+        let absent = try card(
+            #"{"id":"a","worktree_prepare":{"state":"running","line":"the line"}}"#)
+        XCTAssertEqual(try XCTUnwrap(absent.worktreePrepare).stepStartedAt, 0)
+    }
 }

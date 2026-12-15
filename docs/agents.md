@@ -42,6 +42,52 @@ person in five parts — requirement, expansion, smallest compliant alternative,
 consequences, recommendation — with three choices: fix it here, file it, or
 stop. Those three mark; the implementer never answers its own finding.
 
+A defect the app already had, which a run noticed outside its own plan, is
+not a follow-up: the agent reports it with `dark_army_report_issue`, which
+files one "Bug:" card in a fixed format and, on the person's press (or the
+project's switch, for a private repository), opens it as a GitHub issue
+(`docs/agent-issues.md`).
+
+## The improvement loop
+
+Three paths close what a run used to forget, all in Dark Army's own checkout
+(the generic agent pack keeps its own `implement.md`).
+
+- **Friction.** At handoff the coordinating assistant names the one thing that
+  slowed the run most, or says nothing did. `.claude/skills/buildidea/loop.py
+  close` checks the title against every card on the board in the project
+  (`loop.py dedup`: equal after normalising, or word overlap of 0.6 or more)
+  and keeps a marker in the run's scratch folder, so a run files **at most one**
+  Prep card. The title carries the prefix `Friction: ` (a title prefix, the
+  same convention as `Scout:`; cards have no tag column), and its notes begin
+  `Friction from: <card title> — <abs plan path>`. With no daemon the helper
+  answers `unknown` and the line goes under `Follow-ups not filed`.
+  Papercuts are its any-time sibling: any session may file one the moment a
+  skill, brief, hook or helper gets in its way (`docs/agent-issues.md`,
+  *Papercuts*).
+- **Findings become rules.** A bug-auditor FUNC blocker marked `In scope: yes`,
+  or an in-scope integration or security `BLOCK`, ends with the test that
+  would have caught it, reported `RULE: <#> => <test id | path:line>`. Only
+  agent behaviour no test can observe may take a brief or doc line instead,
+  offset in the same file because brief bytes are budgeted. `loop.py close
+  --rule` prints `RULE ok` or `RULE missing` after checking that the test
+  or line exists. Out-of-scope rows already become Prep cards.
+- **The weekly retrospective.** A scout card, **Scout: Weekly retrospective**,
+  that a person starts. `.claude/skills/scout/references/retro.md` is its
+  procedure: `tools/retro.py` writes the figures, the scout writes the
+  report, files at most three Prep cards for the worst trends and files next
+  week's retrospective card. Agents only file Prep cards; nothing starts.
+
+**`ship-runs.jsonl`** is the run record, in the state folder, 0600 (in
+`paths._PRIVATE_FILES`), one JSON line per finished run, trimmed from 2,000 to
+1,500 lines. Fields: `v` (1), `at`, `root`, `card`, `plan`, `dispatches`
+(count per reason), `gate_attempts`, `pre_existing`, `in_flight`, `verify`,
+`audit`, `integration`, `security`, `closed`, `check_file`, `friction`
+(`title`, `status`) and `rules` (`finding`, `rule`, `ok`). It is a persisted
+shape: readers ignore unknown keys and default missing ones. The event log
+keeps only a day, so the retrospective's API-error figure is the last day,
+machine-wide.
+
 ## The card is the handoff
 
 Pressing Refine or Start opens a brand-new session that has none of the
@@ -91,9 +137,9 @@ is `docs/ship-efficiency.md`.
 ## Which model each one runs on
 
 The current defaults are defined in `agent_models.SHIPPED` and each role's
-resolved configuration. Codex uses Sol for implementation, verification and
-integration, Astra for planning, bug audit and security, and Luna for card
-preparation and shunt work. Machine and project choices may override these.
+resolved configuration; the Codex shims under `.codex/agents/` are pinned to
+`agent_models.SHIPPED` by `test_agent_models_own_checkout.py`. Machine and
+project choices may override these.
 Read the actual `model` field; do not copy a model identifier from an old plan.
 
 Change it once for the whole machine under **Agent models** in Dark Army's
@@ -194,3 +240,42 @@ A new helper needs four things, not one:
 
 4. A same-named `.codex/agents/<role>.toml` referencing the authoritative brief,
    with the correct sandbox, plus a fresh-session native discovery check.
+
+## The lint every skill and brief passes
+
+`python3 tools/skill_lint.py [--report]` reads every
+`.claude/skills/<name>/SKILL.md` and every `.claude/agents/*.md` and prints
+one line per broken rule, `<path>: <rule>: <what was measured>`; it exits 1
+on any, and `host/tests/test_skill_lint.py` runs it inside the host suite, so
+CI refuses a change that breaks one. It is stdlib-only and offline. The
+listing budget counts characters because the standard library has no
+tokenizer; the figures come from Uber's agent-skill checks
+(<https://www.uber.com/us/en/blog/optimizing-ubers-agent-skills/>) and the
+open Agent Skills format's own limits.
+
+| Rule | Why | Detection |
+|---|---|---|
+| `frontmatter` | Every loader reads the header first. | Opens with `---`, closes with `---`, has `name` and a non-empty `description`; other keys (`model`, `tools`) are ignored. |
+| `name` | The picker and the folder must agree. | `[a-z0-9]` words joined by `-`, at most 64 characters, equal to the folder (skill) or file stem (brief). |
+| `description-max` | The format's hard ceiling. | `len(description)` at most 1024. |
+| `listing-budget` | Name and description load into every session, used or not, and the briefs' pairs go to the Prepare helper. | `len(name) + len(description)` at most 512 characters (about 128 tokens). |
+| `body-length` | A long body costs every run that loads it. | At most 500 lines after the frontmatter. |
+| `no-mcp-json` | A server definition travelling inside a skill folder, and through the pack into every enrolled project, is a supply-chain path; the person configures servers in the project's own settings. | No file named `.mcp.json` at any depth under `.claude/skills`, `.agents/skills`, `.claude/plugins`, the pack template's skills and the pack profiles' skills. |
+| `references-exist` | A pointer to a file that is not there sends the agent hunting. | Backticked spans and Markdown link targets outside fenced code that hold a `/` and whose first component exists in the checkout or the skill's folder must exist, unless git ignores them (build output). Placeholders (`<` `>` `{` `}` `$` `*` `\|`), `~`, absolute paths and URLs are skipped; `NOT_REFERENCES` lists deliberate non-paths with a reason. |
+| `numbered-steps` | A procedure with order is followed in order. | Workflow skills only (the body runs a command in an inline span or a shell fence): at least two numbered items or `Step`/`Phase`/`Stage N` headings outside fences, in `SKILL.md` or the `.md` files it names inside its own folder. |
+| `recovery-table` | A step that fails needs a named next action. | Workflow skills only: a heading naming failure, error, recovery or troubleshooting (or "goes wrong") followed, in its section, by a Markdown table with a header, a separator and at least one row. |
+| `bare-retry` | "Try again" is not a recovery. | No list item or table cell, on its own, reading `try again`, `retry`, `rerun`, `run again` and the like. Applies to briefs too. |
+
+**Structural and style.** The first six rules and `references-exist` bind
+every skill and brief. `numbered-steps`, `recovery-table` and `bare-retry`
+are house style and skip `STYLE_EXEMPT`: the `gitnexus-*` skills (rewritten
+by `gitnexus analyze`) and `shunt`, `knowledge`, `security-audit` (the pack
+template is the master; `tools/sync_*_skill.py` copies them).
+
+**The allowlist.** A skill that fails a rule today is either fixed or listed
+in `ALLOWLIST` in `tools/skill_lint.py` as `(path, rule): reason`, the reason
+naming its follow-up card. `ALLOWLIST_CEILING` caps the count; raising it is a
+deliberate edit in the same diff as the new entry. The test refuses an entry
+that has started passing ("delete this entry"), so the list only shrinks. A
+skill whose twin is byte-pinned (`.agents/skills/<name>`) is listed rather
+than edited, because the twin only syncs from a normal terminal.

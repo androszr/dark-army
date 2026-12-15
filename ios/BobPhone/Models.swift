@@ -60,6 +60,18 @@ struct Snapshot: Decodable {
     /// whether one is running and how the last one ended. Older Macs send
     /// none, which decodes `available == false` and the Menu tile stays dim.
     var rebuild = RebuildSection()
+    /// Feature flags, read-only (`FlagRules.swift`). Older Macs send none,
+    /// which decodes `available == false`; the phone draws nothing from it.
+    var flags = FlagsSection()
+    /// The Claude accounts, by name only, with the choice, the two limits
+    /// and the hand-off switch (`AccountsModels.swift`). Older Macs send
+    /// none, which decodes `available == false` and the Menu tile is absent.
+    var accounts = AccountsSection()
+
+    /// Scheduled maintenance: the master switch, the start hour and one
+    /// line per chore the Mac composed (`MaintenanceRules`). Older Macs send
+    /// none, which decodes `available == false`; the Menu tile is hidden.
+    var maintenance = MaintenanceSection()
 
     /// Live decision subjects, one per agent and one per card.
     var decisionItems: [PhoneInboxItem] { PhoneInbox.items(from: self) }
@@ -72,7 +84,8 @@ struct Snapshot: Decodable {
         case generatedAt = "generated_at"
         case counts, agents, board, notifications, permissions, devices, collaboration
         case fleetFigures = "fleet_figures"
-        case enrollment, inbox, security, mission, power, vitals, rebuild, review
+        case enrollment, inbox, security, mission, power, vitals, rebuild, review, flags, accounts
+        case maintenance
         case stateDigest = "state_digest"
     }
 
@@ -96,6 +109,9 @@ struct Snapshot: Decodable {
         vitals = c.value(.vitals, VitalsSection())
         rebuild = c.value(.rebuild, RebuildSection())
         review = c.value(.review, ReviewSection())
+        flags = c.value(.flags, FlagsSection())
+        accounts = c.value(.accounts, AccountsSection())
+        maintenance = c.value(.maintenance, MaintenanceSection())
         stateDigest = c.value(.stateDigest, "")
     }
 
@@ -109,7 +125,8 @@ struct Snapshot: Decodable {
     /// sections and are never carried.
     enum Section: String, CaseIterable {
         case counts, notifications, agents, collaboration, permissions, board
-        case enrollment, devices, inbox, security, mission, power, vitals, rebuild, review
+        case enrollment, devices, inbox, security, mission, power, vitals, rebuild, review, flags, accounts
+        case maintenance
     }
 
     /// Take one section, named on the wire, from the picture already held.
@@ -136,8 +153,79 @@ struct Snapshot: Decodable {
         case .vitals: vitals = held.vitals
         case .rebuild: rebuild = held.rebuild
         case .review: review = held.review
+        case .flags: flags = held.flags
+        case .accounts: accounts = held.accounts
+        case .maintenance: maintenance = held.maintenance
         }
         return true
+    }
+}
+
+/// The `maintenance` section (`maintenance.snapshot`, docs/maintenance-runs.md):
+/// the schedule's master switch, the start hour and one `line` per chore the
+/// Mac composed. The phone draws every line verbatim and re-derives nothing;
+/// `FlagLossy` (`FlagRules.swift`) drops one malformed chore, never the frame.
+struct MaintenanceSection: Decodable, Equatable {
+    var available = false
+    var enabled = false
+    var hour = 3
+    var chores: [MaintenanceChore] = []
+
+    enum CodingKeys: String, CodingKey { case available, enabled, hour, chores }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        available = c.value(.available, false)
+        enabled = c.value(.enabled, false)
+        hour = c.value(.hour, 3)
+        let rows: [FlagLossy<MaintenanceChore>] = c.value(.chores, [])
+        chores = rows.compactMap(\.value)
+    }
+
+    func chore(id: String) -> MaintenanceChore? { chores.first { $0.id == id } }
+}
+
+struct MaintenanceChore: Decodable, Equatable, Identifiable {
+    var id = ""
+    var title = ""
+    var enabled = false
+    var line = ""
+
+    enum CodingKeys: String, CodingKey { case id, title, enabled, line }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = c.value(.id, "")
+        title = c.value(.title, "")
+        enabled = c.value(.enabled, false)
+        line = c.value(.line, "")
+        // A chore with no id cannot be switched: drop it.
+        if id.isEmpty {
+            throw DecodingError.dataCorrupted(.init(
+                codingPath: decoder.codingPath, debugDescription: "no chore id"))
+        }
+    }
+}
+
+extension MaintenanceSection {
+    /// The settling keys: the master switch, and one per chore.
+    static let masterKey = "maintenance"
+    static func choreKey(_ chore: String) -> String { "maintenance:\(chore)" }
+
+    /// Whether the snapshot already reports the value asked for, for the
+    /// settling hold and the receipt. `nil` for a key that is not
+    /// maintenance's, so the caller's other rules still judge it.
+    static func landed(key: String, want: String,
+                       section: MaintenanceSection) -> Bool? {
+        if key == masterKey {
+            return (section.enabled ? "on" : "off") == want
+        }
+        guard key.hasPrefix("maintenance:") else { return nil }
+        let id = String(key.dropFirst("maintenance:".count))
+        guard let chore = section.chore(id: id) else { return false }
+        return (chore.enabled ? "on" : "off") == want
     }
 }
 
@@ -460,9 +548,12 @@ struct VitalsSection: Decodable, Equatable {
     var ramPct: Int? = nil
     var pingMs: Int? = nil
     var online = false
+    /// Who is using it (`fleet_load.owner_rows`): each session's process
+    /// tree and Dark Army's own, heaviest first. Empty from an older daemon.
+    var top: [VitalsOwner] = []
 
     enum CodingKeys: String, CodingKey {
-        case available, online
+        case available, online, top
         case cpuPct = "cpu_pct"
         case ramPct = "ram_pct"
         case pingMs = "ping_ms"
@@ -484,6 +575,65 @@ struct VitalsSection: Decodable, Equatable {
         ramPct = c.maybe(.ramPct)
         pingMs = c.maybe(.pingMs)
         online = c.value(.online, false)
+        top = c.value(.top, [ReviewLossy<VitalsOwner>]()).compactMap(\.value)
+    }
+}
+
+/// One row of `vitals.top`: a session's process tree (the assistant and
+/// everything it ran — builds, tests, `node`) or, with `sessionId` empty,
+/// Dark Army's own. `cpuPct` is the share of the whole machine, one
+/// decimal, nil before a second reading; `corePct` the same busy time as a
+/// percent of one core (`cpu_core_pct`, Activity Monitor's convention —
+/// a whole-machine share rounds an ordinary assistant to 0.0 on a many-core
+/// Mac); `ramMb` the resident size.
+struct VitalsOwner: Decodable, Equatable, Identifiable {
+    var sessionId = ""
+    var cpuPct: Double? = nil
+    var corePct: Double? = nil
+    var ramMb = 0
+    var processes = 0
+    var id: String { sessionId }
+    var isDarkArmy: Bool { sessionId.isEmpty }
+
+    enum CodingKeys: String, CodingKey {
+        case processes
+        case sessionId = "session_id"
+        case cpuPct = "cpu_pct"
+        case corePct = "cpu_core_pct"
+        case ramMb = "ram_mb"
+    }
+
+    init(sessionId: String, cpuPct: Double?, corePct: Double? = nil,
+         ramMb: Int, processes: Int = 1) {
+        self.sessionId = sessionId
+        self.cpuPct = cpuPct
+        self.corePct = corePct
+        self.ramMb = ramMb
+        self.processes = processes
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        sessionId = c.value(.sessionId, "")
+        cpuPct = c.maybe(.cpuPct)
+        corePct = c.maybe(.corePct)
+        ramMb = c.value(.ramMb, 0)
+        processes = c.value(.processes, 0)
+    }
+
+    /// "12%" / "0.3%" / "—": the CPU share as the box prints it.
+    static func cpuText(_ pct: Double?) -> String {
+        guard let pct else { return "—" }
+        return pct >= 10 ? "\(Int(pct.rounded()))%" : String(format: "%.1f%%", pct)
+    }
+
+    /// The row's figure: percent of one core, or the whole-machine share
+    /// from a daemon that does not send one yet.
+    var rowPct: Double? { corePct ?? cpuPct }
+
+    /// "840 MB" / "2.4 GB": resident memory as the box prints it.
+    static func ramText(_ mb: Int) -> String {
+        mb >= 1000 ? String(format: "%.1f GB", Double(mb) / 1024) : "\(mb) MB"
     }
 }
 
@@ -791,13 +941,22 @@ struct PhoneDevices: Decodable {
     /// lived on the relay — AWAY on its own sofa. Empty against an older Mac,
     /// which is why nothing here is ever *removed* from the stored list.
     var hosts: [String] = []
+    /// Whether the Mac wants this phone's own notes about how the app is
+    /// opened and moved through: its analytics consent, a bare bool. An older
+    /// Mac sends no key, which reads false, and the phone then keeps and
+    /// sends nothing (`PhoneAnalytics`).
+    var phoneAnalytics = false
 
-    enum CodingKeys: String, CodingKey { case devices, hosts }
+    enum CodingKeys: String, CodingKey {
+        case devices, hosts
+        case phoneAnalytics = "phone_analytics"
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         devices = c.value(.devices, [])
         hosts = c.value(.hosts, [])
+        phoneAnalytics = c.value(.phoneAnalytics, false)
     }
 
     init() {}
@@ -1195,6 +1354,11 @@ struct Agent: Decodable, Identifiable {
     var originBy = ""
     var originCard = ""
     var originLine = ""
+    /// The one sentence about an account hand-off — "Handing off to Work:
+    /// asking for a brief", "Took over from Main at 90% of five hours" —
+    /// composed by the daemon and drawn verbatim under `originLine`. Absent
+    /// on a row no hand-off touched and from an older Mac.
+    var handoffLine = ""
     var area = ""
     var areaLine = ""
     var project = ""
@@ -1300,6 +1464,7 @@ struct Agent: Decodable, Identifiable {
         case originBy = "origin_by"
         case originCard = "origin_card"
         case originLine = "origin_line"
+        case handoffLine = "handoff_line"
         case area
         case areaLine = "area_line"
         case lastText = "last_text"
@@ -1338,6 +1503,7 @@ struct Agent: Decodable, Identifiable {
         originBy = c.value(.originBy, "")
         originCard = c.value(.originCard, "")
         originLine = c.value(.originLine, "")
+        handoffLine = c.value(.handoffLine, "")
         area = c.value(.area, "")
         areaLine = c.value(.areaLine, "")
         project = c.value(.project, "")
@@ -1411,6 +1577,11 @@ struct Agent: Decodable, Identifiable {
         }
         return "+\(subagents) sub"
     }
+
+    /// The live helpers this row has spawned, never negative: what Fleet's
+    /// `CommRules.staysOffFleet` reads to keep Mission Control's row on the
+    /// list while its helpers run.
+    var liveHelpers: Int { max(0, subagents) }
 }
 
 /// The question a session is stopped on. `{}` on a session that is not
@@ -1639,6 +1810,9 @@ struct Board: Decodable {
     /// (`scout_reports_supported`). Absent means **false**: the Menu's
     /// Scouting tile stays dim and opens the page that says so.
     var scoutReportsSupported = false
+    /// The Mac serves the Autopilot page's reads (`autopilot_supported`);
+    /// an older one sends no key and the Menu hides the row.
+    var autopilotSupported = false
     /// Whether this Mac searches the reports' text when the list read
     /// carries `q` (`scout_reports_body_search_supported`). Absent means
     /// **false**: the Scouting screen keeps its instant search alone and
@@ -1742,6 +1916,10 @@ struct Board: Decodable {
     /// **absent** rather than present and inert.
     var prioritySupported = false
     var areasSupported = false
+    /// Whether this Mac composes each card's `source` (`card_source_supported`):
+    /// the Filter's Added-by section is drawn only where it does. Absent means
+    /// **false**.
+    var cardSourceSupported = false
     /// Whether this Mac serves the sealed `agent_report` read at all. A
     /// version marker on `prioritySupported`'s argument, and absent means
     /// **false**: an older Mac 404s the kind inside the sealed reply, so the
@@ -1841,6 +2019,10 @@ struct Board: Decodable {
     /// Mac 404s `board_manual_clear` inside the sealed reply, so the button
     /// is drawn **absent** rather than present and 404ing.
     var manualClearWritable = false
+    /// Whether this Mac takes an answer to a parked one-way question from a
+    /// phone. `manualClearWritable`'s argument: absent means **false**, so
+    /// the Answer control is drawn absent, never inert.
+    var decisionAnswerWritable = false
     /// Whether this Mac serves the Checks section (the sealed
     /// `manual_checks` read). Absent means **false**: the Menu tile is
     /// drawn dim rather than opening onto an empty 404.
@@ -1873,6 +2055,11 @@ struct Board: Decodable {
     var live = LiveGroup()
     /// This Mac serves a project's own git page (`project_git`).
     var projectGitSupported = false
+    /// This Mac publishes the `maintenance` section and takes the two
+    /// switches (`set_maintenance`, `set_maintenance_chore`). Absent from an
+    /// older Mac is **false**: the Menu tile is hidden, never inert.
+    var maintenanceSupported = false
+    var maintenanceWritable = false
     /// Whether the next Start opens Dark Army's own terminal. START HERE
     /// is drawn only while this is off, so the two buttons cannot do the
     /// same thing. Absent from an older Mac is **false**.
@@ -1929,6 +2116,7 @@ struct Board: Decodable {
         case outcomesSupported = "outcomes_supported"
         case knowledgeSupported = "knowledge_supported"
         case scoutReportsSupported = "scout_reports_supported"
+        case autopilotSupported = "autopilot_supported"
         case scoutReportsBodySearchSupported = "scout_reports_body_search_supported"
         case plansSupported = "plans_supported"
         case accessLogSupported = "access_log_supported"
@@ -1950,6 +2138,7 @@ struct Board: Decodable {
         case startWhenPlannedSupported = "start_when_planned_supported"
         case prioritySupported = "priority_supported"
         case areasSupported = "areas_supported"
+        case cardSourceSupported = "card_source_supported"
         case agentReportSupported = "agent_report_supported"
         case lifecycleSupported = "lifecycle_supported"
         case historyWeekSupported = "history_week_supported"
@@ -1973,6 +2162,7 @@ struct Board: Decodable {
         case terminalStreamSupported = "terminal_stream_supported"
         case clearDoneWritable = "clear_done_writable"
         case manualClearWritable = "manual_clear_writable"
+        case decisionAnswerWritable = "decision_answer_writable"
         case manualChecksSupported = "manual_checks_supported"
         case manualOutcomeWritable = "manual_outcome_writable"
         case reviewWritable = "review_writable"
@@ -1983,6 +2173,8 @@ struct Board: Decodable {
         case live
         case reviewRunWritable = "review_run_writable"
         case projectGitSupported = "project_git_supported"
+        case maintenanceSupported = "maintenance_supported"
+        case maintenanceWritable = "maintenance_writable"
         case ownTerminalEnabled = "own_terminal_enabled"
         case ownTerminalSpawnSupported = "own_terminal_spawn_supported"
         case doneClearToken = "done_clear_token"
@@ -1997,6 +2189,7 @@ struct Board: Decodable {
         outcomesSupported = c.value(.outcomesSupported, false)
         knowledgeSupported = c.value(.knowledgeSupported, false)
         scoutReportsSupported = c.value(.scoutReportsSupported, false)
+        autopilotSupported = c.value(.autopilotSupported, false)
         scoutReportsBodySearchSupported = c.value(.scoutReportsBodySearchSupported, false)
         plansSupported = c.value(.plansSupported, false)
         accessLogSupported = c.value(.accessLogSupported, false)
@@ -2027,6 +2220,7 @@ struct Board: Decodable {
         startWhenPlannedSupported = c.value(.startWhenPlannedSupported, false)
         prioritySupported = c.value(.prioritySupported, false)
         areasSupported = c.value(.areasSupported, false)
+        cardSourceSupported = c.value(.cardSourceSupported, false)
         agentReportSupported = c.value(.agentReportSupported, false)
         lifecycleSupported = c.value(.lifecycleSupported, false)
         historyWeekSupported = c.value(.historyWeekSupported, false)
@@ -2049,6 +2243,7 @@ struct Board: Decodable {
         objectiveOnCreateSupported = c.value(.objectiveOnCreateSupported, false)
         clearDoneWritable = c.value(.clearDoneWritable, false)
         manualClearWritable = c.value(.manualClearWritable, false)
+        decisionAnswerWritable = c.value(.decisionAnswerWritable, false)
         manualChecksSupported = c.value(.manualChecksSupported, false)
         manualOutcomeWritable = c.value(.manualOutcomeWritable, false)
         reviewWritable = c.value(.reviewWritable, false)
@@ -2059,6 +2254,8 @@ struct Board: Decodable {
         live = c.value(.live, LiveGroup())
         reviewRunWritable = c.value(.reviewRunWritable, false)
         projectGitSupported = c.value(.projectGitSupported, false)
+        maintenanceSupported = c.value(.maintenanceSupported, false)
+        maintenanceWritable = c.value(.maintenanceWritable, false)
         ownTerminalEnabled = c.value(.ownTerminalEnabled, false)
         ownTerminalSpawnSupported = c.value(.ownTerminalSpawnSupported, false)
         doneClearToken = c.value(.doneClearToken, "")
@@ -2298,6 +2495,45 @@ struct PermissionPrompt: Decodable, Identifiable, Hashable {
     }
 
     init() {}
+}
+
+/// Where an agent-filed bug report stands on GitHub (`docs/agent-issues.md`),
+/// the Mac's `card_issues` ledger. **nil on the card is no row**, decoded with
+/// `maybe`; every inner key is tolerant, so one absent key never drops the
+/// card. `line` is the Mac's own sentence, drawn verbatim. The phone draws
+/// the link and never presses: opening is loopback-only on the Mac.
+struct CardIssue: Decodable, Equatable {
+    var state = ""
+    var url = ""
+    var number = 0
+    var line = ""
+    var labels: [String] = []
+    var fromCard = ""
+
+    enum CodingKeys: String, CodingKey {
+        case state, url, number, line, labels
+        case fromCard = "from_card"
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        state = c.value(.state, "")
+        url = c.value(.url, "")
+        number = c.value(.number, 0)
+        line = c.value(.line, "")
+        labels = c.value(.labels, [String]())
+        fromCard = c.value(.fromCard, "")
+    }
+
+    /// The link to draw: only an `https://` address on a report that is open
+    /// on GitHub already.
+    var link: URL? {
+        guard state == "opened" || state == "duplicate",
+              url.hasPrefix("https://") else { return nil }
+        return URL(string: url)
+    }
 }
 
 /// What Dark Army observed a card's last finished run do — the headline the board
@@ -2774,6 +3010,82 @@ struct CardChangeDiff: Decodable, Equatable {
     }
 }
 
+/// The Mac's reading of a card's folder preparation — one of its steps
+/// running, or the step it stopped at (`worktree_prepare`,
+/// `docs/card-worktrees.md`). **`line` is drawn verbatim** and `retry` alone
+/// shows Retry: the phone derives no step, count or button of its own. The
+/// one client-side rule is `PrepareClock`, which appends the setup step's
+/// running time from the Mac's fixed `step_started_at`; absent, wrong-typed
+/// or zero draws `line` alone. Tolerant: an absent key (an older Mac) or a
+/// damaged one is nil and draws nothing.
+struct WorktreePrepare: Decodable, Equatable {
+    var state = ""
+    var step = 0
+    var steps = 0
+    var label = ""
+    var line = ""
+    var retry = false
+    var ownTerminal = false
+    /// The whole-second epoch instant a running `setup` step began, fixed for
+    /// the step; 0 where absent or damaged (an older Mac).
+    var stepStartedAt: Double = 0
+
+    var failed: Bool { state == "failed" }
+
+    enum CodingKeys: String, CodingKey {
+        case state, step, steps, label, line, retry
+        case ownTerminal = "own_terminal"
+        case stepStartedAt = "step_started_at"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        state = c.value(.state, "")
+        step = c.value(.step, 0)
+        steps = c.value(.steps, 0)
+        label = c.value(.label, "")
+        line = c.value(.line, "")
+        retry = c.value(.retry, false)
+        ownTerminal = c.value(.ownTerminal, false)
+        stepStartedAt = c.value(.stepStartedAt, 0.0)
+    }
+
+    init() {}
+}
+
+/// The one client-side rule over a preparation's `line`: the setup step's
+/// running time, aged from the daemon's fixed `step_started_at`. Byte-pinned
+/// between the Mac's `BoardModels.swift` and the phone's `Models.swift`
+/// (`test_prepare_clock.py`); Foundation only.
+enum PrepareClock {
+    /// Whole seconds from `startedAt` to `now`, never negative; nil when
+    /// there is no usable instant (absent, zero, negative, not finite).
+    static func elapsed(startedAt: Double, now: Double) -> Int? {
+        guard startedAt.isFinite, startedAt > 0, now.isFinite else { return nil }
+        // Clamped before `Int(_:)`, which traps on a value out of its range:
+        // a damaged instant must draw a wrong time, never crash the client.
+        return Int(min(max(0, now - startedAt), 1e9))
+    }
+
+    /// "42s", "3m 07s", "1h 02m".
+    static func words(_ seconds: Int) -> String {
+        let s = max(0, seconds)
+        if s < 60 { return "\(s)s" }
+        if s < 3600 { return "\(s / 60)m " + String(format: "%02d", s % 60) + "s" }
+        return "\(s / 3600)h " + String(format: "%02d", (s % 3600) / 60) + "m"
+    }
+
+    /// The daemon's line plus " · " and the words while `running` with a
+    /// usable instant; the line unchanged otherwise.
+    static func line(_ base: String, running: Bool, startedAt: Double,
+                     now: Double) -> String {
+        guard running, let s = elapsed(startedAt: startedAt, now: now) else {
+            return base
+        }
+        return base + " · " + words(s)
+    }
+}
+
 struct BoardCard: Decodable, Identifiable, Equatable {
     var outcomeRevision = 0
     var outcomeStatus = "unaccepted"
@@ -2814,6 +3126,16 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// older Mac and on every other card.
     var goalLine = ""
     var goalMark = ""
+    /// `goal_on` / `goal_merging` (`goals.py`, the Mac's `BoardCard`): a
+    /// goal whose autopilot runs, and a goal's finished card Dark Army
+    /// will Review & merge by itself. `false` from an older daemon.
+    var goalOn = false
+    var goalMerging = false
+    /// How ready the project is for unattended work, on a goal card waiting
+    /// to start (`readiness.py` on the Mac): the Mac's words, verbatim. `nil`
+    /// from an older Mac, once the goal runs, and on every other card. A
+    /// warning that never gates.
+    var readiness: ProjectReadiness?
     /// `blockedBy` as a list of ids, the store's own split.
     var dependencyIds: [String] {
         blockedBy.split(separator: "\n")
@@ -2852,6 +3174,9 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// verdict and whether one is running. Absent keys — an older Mac —
     /// decode empty or false and draw nothing.
     var worktreeBranch = ""
+    /// Which preparation step the card is on, or where it stopped. nil is
+    /// nothing to draw (`WorktreePrepare`).
+    var worktreePrepare: WorktreePrepare?
     var mergeState = ""
     var mergeLine = ""
     var reviewVerdict = ""
@@ -2884,6 +3209,13 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     var startAskId = ""
     var startAskedAt: Double = 0
     var manualSteps = ""
+    /// The one-way question a session parked on this card, the person's
+    /// answer, and whether it waits on them (the daemon's `decision_due`,
+    /// with the two strings folded in). Every key tolerant: an older Mac
+    /// sends none and the card has no decision.
+    var decisionQuestion = ""
+    var decisionAnswer = ""
+    var decisionDue = false
     /// The check file the flag named, or `""` for steps alone. With a file
     /// the card screen offers Passed / Failed instead of Mark checked.
     var manualCheckPath = ""
@@ -2918,10 +3250,16 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     var sessionId = ""
     var refineState = ""
     var refineSessionId = ""
+    /// The reviewing helper's session once it has bound
+    /// (`review_session_id`), so a review run is named by its card. Absent —
+    /// not bound yet, or an older Mac — is `""`.
+    var reviewSessionId = ""
     /// What Dark Army observed this card's last finished run do — the headline
     /// alone. **nil is no record.** The closing words and the file list are
     /// fetched when the card is opened, never on the poll.
     var workRecord: WorkRecordHead?
+    /// Where this card's bug report stands on GitHub; nil where it has none.
+    var issue: CardIssue?
     /// What this card has cost so far and how long its assistant has
     /// actually worked, composed by the Mac off its two ledgers. **nil is
     /// no run** — `workRecord`'s rule: a card nobody has ever run sends no
@@ -3005,6 +3343,11 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// column — decodes `""`, which is the required direction.
     var priority = ""
     var area = ""
+    /// Who added the card: `owner`, `workflow` or `analytics`, composed once
+    /// by the Mac (`BoardFacets`). An absent key — a Mac older than the
+    /// column — decodes `""`, which draws no badge and matches no chosen
+    /// source.
+    var source = ""
     /// The card's kind. `""` is a build card; `"scout"` is an investigation.
     /// An absent key — a Mac older than the column — decodes `""`.
     var kind = ""
@@ -3090,7 +3433,11 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case queueState = "queue_state"
         case queueReason = "queue_reason"
         case manualCheckDue = "manual_check_due"
+        case decisionQuestion = "decision_question"
+        case decisionAnswer = "decision_answer"
+        case decisionDue = "decision_due"
         case worktreeBranch = "worktree_branch"
+        case worktreePrepare = "worktree_prepare"
         case mergeState = "merge_state"
         case mergeLine = "merge_line"
         case reviewVerdict = "review_verdict"
@@ -3116,14 +3463,16 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case sessionId = "session_id"
         case refineState = "refine_state"
         case refineSessionId = "refine_session_id"
+        case reviewSessionId = "review_session_id"
         case planApproved = "plan_approved"
         case planApprovedAt = "plan_approved_at"
         case startWhenPlanned = "start_when_planned"
-        case priority, area, kind
+        case priority, area, kind, source
         case reportPath = "report_path"
         case reportVerdict = "report_verdict"
         case reportRecommendation = "report_recommendation"
         case workRecord = "work_record"
+        case issue
         case runFigures = "run_figures"
         case runEstimate = "run_estimate"
         case reviewMergeEstimate = "review_merge_estimate"
@@ -3139,6 +3488,9 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case dependentsLine = "dependents_line"
         case goalLine = "goal_line"
         case goalMark = "goal_mark"
+        case goalOn = "goal_on"
+        case goalMerging = "goal_merging"
+        case readiness
     }
 
     init(from decoder: Decoder) throws {
@@ -3162,6 +3514,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         queueReason = c.value(.queueReason, "")
         manualCheckDue = c.value(.manualCheckDue, false)
         worktreeBranch = c.value(.worktreeBranch, "")
+        worktreePrepare = c.maybe(.worktreePrepare)
         mergeState = c.value(.mergeState, "")
         mergeLine = c.value(.mergeLine, "")
         reviewVerdict = c.value(.reviewVerdict, "")
@@ -3173,6 +3526,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         reviewMergePlace = c.value(.reviewMergePlace, 0)
         mergeFixRunning = c.value(.mergeFixRunning, false)
         manualSteps = c.value(.manualSteps, "")
+        decisionQuestion = c.value(.decisionQuestion, "")
+        decisionAnswer = c.value(.decisionAnswer, "")
+        decisionDue = !decisionQuestion.isEmpty && decisionAnswer.isEmpty
+            && (c.maybe(.decisionDue) ?? true)
         manualCheckPath = c.value(.manualCheckPath, "")
         needsYou = c.value(.needsYou, false)
         startAskId = c.value(.startAskId, "")
@@ -3195,11 +3552,13 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         sessionId = c.value(.sessionId, "")
         refineState = c.value(.refineState, "")
         refineSessionId = c.value(.refineSessionId, "")
+        reviewSessionId = c.value(.reviewSessionId, "")
         planApproved = c.value(.planApproved, "")
         planApprovedAt = c.value(.planApprovedAt, 0)
         startWhenPlanned = c.value(.startWhenPlanned, "") == "1"
         priority = c.value(.priority, "")
         area = c.value(.area, "")
+        source = c.value(.source, "")
         kind = c.value(.kind, "")
         reportPath = c.value(.reportPath, "")
         // An absent key — a Mac older than the column — decodes "".
@@ -3216,6 +3575,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         // this card (or one too old to keep them), and an empty value here
         // would draw as a run that changed nothing.
         workRecord = c.maybe(.workRecord)
+        issue = c.maybe(.issue)
         runFigures = c.maybe(.runFigures)
         runEstimate = c.maybe(.runEstimate)
         reviewMergeEstimate = c.maybe(.reviewMergeEstimate)
@@ -3237,6 +3597,9 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         dependentsLine = c.value(.dependentsLine, "")
         goalLine = c.value(.goalLine, "")
         goalMark = c.value(.goalMark, "")
+        goalOn = c.value(.goalOn, false)
+        goalMerging = c.value(.goalMerging, false)
+        readiness = c.maybe(.readiness)
     }
 
     init() {}
@@ -3331,6 +3694,67 @@ struct CardLink: Decodable, Identifiable, Equatable {
 /// or older Mac still decodes. `turns`, `tokensK`, `ctxPct` and `fixRounds`
 /// are **optionals**, not zeros: the Mac omits each where it is unknown,
 /// and a zero there would say something it never said.
+/// One project's seven readiness checks (`readiness` on a goal card), the
+/// Mac's words verbatim. Every field defaulted so a ragged item never blanks
+/// the card; drawn by `label`, never by a switch on `key`.
+struct ProjectReadiness: Decodable, Equatable {
+    var root = ""
+    var score = 0
+    var total = 0
+    var warn = false
+    var line = ""
+    var items: [ReadinessItem] = []
+
+    enum CodingKeys: String, CodingKey {
+        case root, score, total, warn, line, items
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        root = c.value(.root, "")
+        score = c.value(.score, 0)
+        total = c.value(.total, 0)
+        warn = c.value(.warn, false)
+        line = c.value(.line, "")
+        items = c.value(.items, [])
+    }
+}
+
+struct ReadinessItem: Decodable, Equatable, Identifiable {
+    var key = ""
+    var label = ""
+    var state = ""
+    var detail = ""
+    var fix = ""
+
+    var id: String { key.isEmpty ? label : key }
+    var passes: Bool { state == "pass" }
+    /// The word beside the mark, so colour is never the only signal.
+    var stateWord: String {
+        switch state {
+        case "pass": return "ready"
+        case "fail": return "failing"
+        case "unknown": return "unknown"
+        default: return "missing"
+        }
+    }
+
+    enum CodingKeys: String, CodingKey { case key, label, state, detail, fix }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = c.value(.key, "")
+        label = c.value(.label, "")
+        state = c.value(.state, "")
+        detail = c.value(.detail, "")
+        fix = c.value(.fix, "")
+    }
+}
+
 struct RunHealth: Decodable, Equatable {
     /// `"typical"`, `"large"`, `"worrying"`, or `""` where the run could not
     /// be sized. The line's first word.
@@ -3707,9 +4131,14 @@ struct CardFull: Decodable {
     /// The check file the card was flagged with (`manual_check_path`),
     /// `report`'s twin on the on-open read. Nil from an older Mac.
     var manualCheck: CardPlan?
+    /// What the agent checked itself before it closed the card
+    /// (`evidence_path`): the text of its `evidence.md`, which names the
+    /// files by name (the pictures are not sent to the phone). Nil from an
+    /// older Mac.
+    var evidence: CardPlan?
 
     enum CodingKeys: String, CodingKey {
-        case available, cards, plan, report, timeline
+        case available, cards, plan, report, timeline, evidence
         case manualCheck = "manual_check"
     }
 
@@ -3722,6 +4151,7 @@ struct CardFull: Decodable {
         report = c.maybe(.report)
         timeline = c.maybe(.timeline)
         manualCheck = c.maybe(.manualCheck)
+        evidence = c.maybe(.evidence)
     }
 
     init() {}

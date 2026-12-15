@@ -7,7 +7,9 @@ import SwiftUI
 /// shared slot would let arming one row silently re-aim another's confirmation.
 @MainActor
 final class SettingsWindowState: ObservableObject {
-    @Published var query = ""
+    @Published var query = "" {
+        didSet { reportSection() }
+    }
     /// What a switch *wants*, drawn ahead of the model's `isOn` until the
     /// menu-bar app echoes a new context. Cleared on every `$context` publish
     /// and on nothing else — an agents snapshot arriving between the press and
@@ -25,8 +27,18 @@ final class SettingsWindowState: ObservableObject {
     @Published var killArmed = false
     /// Copy desk key's arming slot — its own, `killArmed`'s reason.
     @Published var deskTokenArmed = false
+    /// Temporary folders: the last readout, whether a measure or a press is
+    /// in flight, the Free button's own arming slot (`killArmed`'s reason)
+    /// and what the last press did, in words.
+    @Published var scratchSpace: ScratchSpaceReport?
+    @Published var scratchMeasuring = false
+    @Published var scratchFreeing = false
+    @Published var scratchFreeArmed = false
+    @Published var scratchFreeNote = ""
     /// The account whose Remove is armed — its own slot, `killArmed`'s reason.
     @Published var removeAccountArmed: String?
+    /// "Hand off running sessions now", armed then confirmed.
+    @Published var handoffNowArmed = false
     @Published var designSystemOpen = false
     /// Foldable headings (`SettingsSearch.foldable`) a person has opened.
     /// Closed by default and not persisted: the window is reused for the
@@ -37,7 +49,9 @@ final class SettingsWindowState: ObservableObject {
     @Published var openBlocks: Set<String> = []
     /// The sidebar's selected section. Scratch like the query: remembered for
     /// the life of the process (the window is reused), never persisted.
-    @Published var section: SettingsSectionID = .general
+    @Published var section: SettingsSectionID = .general {
+        didSet { reportSection() }
+    }
     /// The project the Projects page shows; nil means the first enrolled one.
     @Published var selectedProjectRoot: String?
     /// The row a search jump landed on. Set by `jump(to:)`, cleared by the
@@ -63,15 +77,25 @@ final class SettingsWindowState: ObservableObject {
 
     /// Switch sections — the sidebar, ⌘1…⌘8, the arrows. Clears the query, so
     /// the page shown is the section asked for rather than the results.
-    func select(section: SettingsSectionID) {
-        query = ""
+    func select(section: SettingsSectionID, via: SettingsVia = .key) {
+        PanelUsage.shared.stampSettings(via)
+        // The section first: with the query still set the page reads as
+        // search, so the section being left is the search, once.
         self.section = section
+        query = ""
+    }
+
+    /// Product analytics: the page the window shows — a section, or the
+    /// search results while a query stands (`PanelUsage`).
+    private func reportSection() {
+        PanelUsage.shared.settingsSection(isSearching ? "search" : section.rawValue)
     }
 
     /// Open the section a search hit lives in, on its project where it names
     /// one, and mark the row so the page scrolls to it and flashes it. A hit
     /// in the sidebar's foot keeps the current section.
     func jump(to hit: SettingsSearch.Hit) {
+        PanelUsage.shared.stampSettings(.search)
         if let target = hit.section { section = target }
         if let root = hit.projectRoot { selectedProjectRoot = root }
         query = ""
@@ -176,24 +200,70 @@ final class SettingsActions {
             killArmed: state.killArmed,
             deskTokenArmed: state.deskTokenArmed,
             removeAccountArmed: state.removeAccountArmed,
+            handoffNowArmed: state.handoffNowArmed,
             agentModels: client.context.settings.agentModels,
             security: client.snapshot.security,
-            epicRegroup: client.snapshot.board.epicRegroup)
+            maintenance: client.snapshot.maintenance,
+            epicRegroup: client.snapshot.board.epicRegroup,
+            scratchSpace: state.scratchSpace,
+            scratchMeasuring: state.scratchMeasuring,
+            scratchFreeing: state.scratchFreeing,
+            scratchFreeArmed: state.scratchFreeArmed,
+            scratchFreeNote: state.scratchFreeNote)
+    }
+
+    // MARK: - Temporary folders
+
+    /// Read the scratch-space report off the daemon. Only on request — the
+    /// Advanced page being shown, or Measure again — never on a timer, and not
+    /// while a measure or a press is already in flight. A new figure that moves
+    /// `freeableBytes` disarms Free, so the armed label never names a stale amount.
+    func measureScratchSpace(fresh: Bool) {
+        guard !state.scratchMeasuring, !state.scratchFreeing else { return }
+        state.scratchMeasuring = true
+        Task { @MainActor in
+            let report = await client.scratchSpaceReport(fresh: fresh)
+            if let report {
+                if ScratchSpaceRules.disarmsOnNewReport(old: state.scratchSpace, new: report) {
+                    state.scratchFreeArmed = false
+                }
+                state.scratchSpace = report
+            }
+            state.scratchFreeNote = ScratchSpaceRules.noteAfterMeasure(
+                state.scratchFreeNote, succeeded: report != nil)
+            state.scratchMeasuring = false
+        }
+    }
+
+    private func freeScratchSpace() {
+        state.scratchFreeing = true
+        Task { @MainActor in
+            let result = await client.freeScratchSpace()
+            state.scratchFreeNote = ScratchSpaceRules.freedLine(result)
+            if let report = result.report { state.scratchSpace = report }
+            state.scratchFreeing = false
+        }
     }
 
     // MARK: - Sending
 
     func sendToggle(action: String, wanted: Bool) {
+        PanelUsage.shared.settingChanged(action, control: .toggle, on: wanted)
         let payload = SettingsMenuModel.togglePayload(action: action, wanted: wanted)
         Panel.send(action: action, value: payload.boxed)
         state.pendingToggles[action] = wanted
+        if action == SettingsMenuModel.handoffToggleAction {
+            PanelAnalytics.track("account_handoff_switched", ["on": wanted])
+        }
     }
 
     func sendPick(action: String, value: SettingsRow.SendValue) {
+        PanelUsage.shared.settingChanged(action, control: .pick)
         Panel.send(action: action, value: value.boxed)
     }
 
     func sendAction(action: String, value: SettingsRow.SendValue?) {
+        PanelUsage.shared.settingChanged(action, control: .action)
         if let value {
             Panel.send(action: action, value: value.boxed)
         } else {
@@ -208,6 +278,8 @@ final class SettingsActions {
     }
 
     func handleCustom(_ action: SettingsRow.CustomAction) {
+        // One slot per armed verb: any press but Free's own disarms Free.
+        if action != .freeScratch { state.scratchFreeArmed = false }
         switch action {
         case .killSwitch:
             state.deskTokenArmed = false
@@ -423,6 +495,30 @@ final class SettingsActions {
         case .accountLogin(let id):
             state.removeAccountArmed = nil
             Panel.send(action: "open_account_login", value: id)
+        case .accountHandoffNow:
+            state.killArmed = false
+            state.deskTokenArmed = false
+            state.removeAccountArmed = nil
+            if state.handoffNowArmed {
+                state.handoffNowArmed = false
+                Panel.send(action: "account_handoff_now")
+            } else {
+                state.handoffNowArmed = true
+            }
+        case .measureScratch:
+            measureScratchSpace(fresh: true)
+        case .freeScratch:
+            state.killArmed = false
+            state.deskTokenArmed = false
+            state.packArmed = nil
+            state.stopSyncArmed = nil
+            guard !state.scratchFreeing, !state.scratchMeasuring else { return }
+            if state.scratchFreeArmed {
+                state.scratchFreeArmed = false
+                freeScratchSpace()
+            } else {
+                state.scratchFreeArmed = true
+            }
         case .copyDeskToken:
             state.killArmed = false
             state.packArmed = nil

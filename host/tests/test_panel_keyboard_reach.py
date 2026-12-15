@@ -298,7 +298,7 @@ def test_the_spokenlabel_reads_the_drawn_fields_in_order(tmp_path):
 
 def test_a_card_tile_opens_for_a_screen_reader():
     card = _code(_read(CARD_VIEW))
-    body = card[card.index(".onTapGesture(count: 2) { openDetail() }"):]
+    body = card[card.index(".onTapGesture { pressTile() }"):]
     body = body[:body.index("private var ")]
     assert ".accessibilityAddTraits(.isButton)" in body
     assert '.accessibilityAction(named: "Open card") { openDetail() }' in body
@@ -309,8 +309,9 @@ def test_a_flagged_project_tab_says_needs_you_and_draws_a_mark():
     tabs = _code(_read(PROJECT_TABS))
     chip = tabs[tabs.index("private func tabChip("):]
     assert '"\\(tab.title), \\(count), needs you"' in chip
-    assert 'Text("!")' in chip
-    assert chip.index("Circle()") < chip.index('Text("!")')
+    # The shared `!` state mark (AgentStateMark), not a dot beside a literal.
+    assert "StateMarkView(mark: .waiting" in chip
+    assert "Circle()" not in chip
 
 
 def test_dim_verbs_carry_a_focus_affordance():
@@ -433,7 +434,7 @@ def test_the_remaining_drawn_verbs_report_focus():
 
 def test_a_focused_tile_and_inbox_entry_open_on_return():
     card = _code(_read(CARD_VIEW))
-    tile = card[card.index(".onTapGesture(count: 2) { openDetail() }"):]
+    tile = card[card.index(".onTapGesture { pressTile() }"):]
     tile = tile[:tile.index("private var ")]
     assert ".focusable(!keyboardSuppressed, interactions: .activate)" in tile
     assert ".reportsKeyboardFocus(keys: [.return, .space]," in tile

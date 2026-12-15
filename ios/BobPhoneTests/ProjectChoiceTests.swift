@@ -33,6 +33,24 @@ final class ProjectChoiceTests: XCTestCase {
         XCTAssertTrue(CommChat.showsChat(preference: true, phone: true, flipped: true))
     }
 
+    func testCopyOnAnyReplyOfARunCopiesTheWholeRun() {
+        func b(_ id: Int, _ role: CommChat.Role, _ text: String) -> CommChat.Bubble {
+            CommChat.Bubble(id: id, role: role, text: text, ts: 0, lastSeq: id)
+        }
+        let run = [b(0, .person, "hi"), b(1, .agent, "one"), b(2, .agent, "two"),
+                   b(3, .person, "ok"), b(4, .agent, "three")]
+        XCTAssertEqual(CommChatView.runMarkdown(run, containing: 1), "one\n\ntwo")
+        XCTAssertEqual(CommChatView.runMarkdown(run, containing: 2), "one\n\ntwo")
+        XCTAssertEqual(CommChatView.runMarkdown(run, containing: 4), "three")
+        XCTAssertEqual(CommChatView.runMarkdown(run, containing: 0), "hi")
+    }
+
+    func testTheDockAsksForABubbleWithoutBuildingThem() {
+        XCTAssertTrue(CommChat.drawsBubble(kind: "user", text: "hi"))
+        XCTAssertFalse(CommChat.drawsBubble(kind: "agent", text: "  "))
+        XCTAssertFalse(CommChat.drawsBubble(kind: "tool", text: "x"))
+    }
+
     func testTheChatFoldsToolRunsAndDropsResults() {
         let turns = [
             CommChat.Turn(seq: 0, kind: "user", ts: 1, text: "hi"),
@@ -47,12 +65,13 @@ final class ProjectChoiceTests: XCTestCase {
         XCTAssertEqual(CommChat.stepsLine(bubbles[1].tools), "⚙ 2 steps · Read, Bash")
     }
 
-    func testAnAnswerTypesItselfInAndSettles() {
-        let text = String(repeating: "word ", count: 40)
-        XCTAssertEqual(CommChat.frame(text, elapsed: 0, seed: 1).shown, "")
-        XCTAssertFalse(CommChat.frame(text, elapsed: 0.2, seed: 1).done)
-        XCTAssertTrue(CommChat.frame(text, elapsed: CommChat.maxReveal, seed: 1).done)
-        XCTAssertTrue(CommChat.frame(text, elapsed: 0, seed: 1, reduced: true).done)
+    func testAnAnswerArrivesWholeAndItsEdgeFades() {
+        XCTAssertEqual(CommChat.fadeIn, 0.15, accuracy: 0.0001)
+        XCTAssertEqual(CommChat.edgeOpacity(elapsed: 0), 1)
+        XCTAssertEqual(CommChat.edgeOpacity(elapsed: CommChat.edgeHold + CommChat.edgeFade), 0)
+        let late = CommChat.Bubble(id: 9, role: .agent, text: "x", ts: 0, lastSeq: 9)
+        XCTAssertEqual(CommChat.edged([late], baseline: 3), 9)
+        XCTAssertNil(CommChat.edged([late], baseline: 9))
     }
 
     func testALatePanePauseNeverWipesTheSinkAnotherPaneInstalled() {

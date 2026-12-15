@@ -139,14 +139,27 @@ final class CardSectionsTests: XCTestCase {
         XCTAssertEqual(CardSections.leads(for: .manualCheck), [.manualCheck])
         XCTAssertEqual(CardSections.leads(for: .ended), [.report])
         XCTAssertEqual(CardSections.leads(for: .done), [.manualCheck, .closeSignature, .report])
-        XCTAssertEqual(CardSections.pinned, [.status, .verbs, .queue, .dependencies])
+        XCTAssertEqual(CardSections.pinned, [.status, .decision, .verbs, .queue, .dependencies])
+    }
+
+    /// The one-way question parked on a card is pinned and sits directly
+    /// after STATUS in every stage's order, and lives in the Summary tab.
+    func testDecisionIsPinnedAndSecondInEveryStage() {
+        XCTAssertTrue(CardSections.pinned.contains(.decision))
+        XCTAssertEqual(CardSections.Section.decision.rawValue, "DECISION")
+        XCTAssertEqual(CardSections.tab(for: .decision), .summary)
+        for stage in CardSections.Stage.allCases {
+            let order = CardSections.order(for: stage)
+            XCTAssertEqual(order.firstIndex(of: .decision), 1, "\(stage)")
+            XCTAssertEqual(order.first, .status, "\(stage)")
+        }
     }
 
     /// A Done card with a check still open opens with the check first, right
     /// after STATUS and before CLOSED BY; REPORT stays right after CLOSED BY.
     func testADoneCardLeadsWithAnOpenCheck() {
         let order = CardSections.order(for: .done)
-        XCTAssertEqual(order.firstIndex(of: .manualCheck), 1)
+        XCTAssertEqual(order.firstIndex(of: .manualCheck), 2)
         XCTAssertLessThan(order.firstIndex(of: .manualCheck)!,
                           order.firstIndex(of: .closeSignature)!)
         XCTAssertEqual(order.firstIndex(of: .report), order.firstIndex(of: .closeSignature)! + 1)
@@ -203,8 +216,8 @@ final class CardSectionsTests: XCTestCase {
     /// the work record the first row behind it — and Delete last.
     func testTheManualCheckOrderLeadsWithTheCheck() {
         let order = CardSections.order(for: .manualCheck)
-        XCTAssertEqual(Array(order.prefix(7)),
-                       [.status, .manualCheck, .verbs, .queue, .dependencies, .more,
+        XCTAssertEqual(Array(order.prefix(8)),
+                       [.status, .decision, .manualCheck, .verbs, .queue, .dependencies, .more,
                         .workRecord])
         XCTAssertEqual(order.last, .danger)
     }
@@ -292,6 +305,30 @@ final class CardSectionsTests: XCTestCase {
         // Done: Reviewed.
         XCTAssertEqual(CardSections.nextAction(stage: .done, reach: R(canReview: true)), .review)
         XCTAssertEqual(CardSections.nextAction(stage: .done, reach: R(canStart: true, canMarkDone: true)), .none)
+        // Done with a branch still off main: Review & merge leads, ahead of
+        // Reviewed; a stopped merge leads with Fix, ahead of both.
+        XCTAssertEqual(CardSections.nextAction(stage: .done, reach: R(canReview: true, canReviewMerge: true)), .reviewMerge)
+        XCTAssertEqual(CardSections.nextAction(stage: .done, reach: R(canReview: true, canReviewMerge: true, canFix: true)), .fix)
+        XCTAssertEqual(CardSections.nextAction(stage: .done, reach: R(canFix: true)), .fix)
+        // A one-way SHIP: Review & merge is withdrawn, plain Merge leads —
+        // never ahead of Review & merge or Fix, and never outside Done.
+        XCTAssertEqual(CardSections.nextAction(stage: .done, reach: R(canReview: true, canMerge: true)), .merge)
+        XCTAssertEqual(CardSections.nextAction(stage: .done, reach: R(canReviewMerge: true, canMerge: true)), .reviewMerge)
+        XCTAssertEqual(CardSections.nextAction(stage: .done, reach: R(canMerge: true, canFix: true)), .fix)
+        XCTAssertEqual(CardSections.nextAction(stage: .ended, reach: R(canMerge: true)), .none)
+        XCTAssertEqual(CardSections.NextAction.merge.rawValue, "Merge")
+        // Never outside Done.
+        XCTAssertEqual(CardSections.nextAction(stage: .ended, reach: R(canReviewMerge: true, canFix: true)), .none)
+        XCTAssertEqual(CardSections.NextAction.reviewMerge.rawValue, "Review & merge")
+        // A card waiting on a decision leads with Answer in the three live stages.
+        XCTAssertEqual(CardSections.nextAction(stage: .ended, reach: R(canMarkDone: true, canAnswer: true)), .answer)
+        XCTAssertEqual(CardSections.nextAction(stage: .running, reach: R(canReply: true, canAnswer: true)), .answer)
+        XCTAssertEqual(CardSections.nextAction(stage: .manualCheck, reach: R(canMarkChecked: true, canAnswer: true)), .answer)
+        XCTAssertEqual(CardSections.nextAction(stage: .prep, reach: R(canRefine: true, canAnswer: true)), .refine)
+        XCTAssertEqual(CardSections.nextAction(stage: .backlog, reach: R(canStart: true, canAnswer: true)), .start)
+        XCTAssertEqual(CardSections.nextAction(stage: .done, reach: R(canReview: true, canAnswer: true)), .review)
+        XCTAssertEqual(CardSections.nextAction(stage: .ended, reach: R(canMarkDone: true)), .done)
+        XCTAssertEqual(CardSections.NextAction.answer.rawValue, "Answer")
         // The labels the surfaces draw for the plain buttons.
         XCTAssertEqual(CardSections.NextAction.start.rawValue, "Start")
         XCTAssertEqual(CardSections.NextAction.reply.rawValue, "Send a message")

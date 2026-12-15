@@ -35,15 +35,30 @@ def test_every_kind_has_a_sentence_case_here():
     covered = {
         "session_start", "session_end", "session_error", "permission_ask",
         "permission_resolved", "card_dispatched", "card_done", "card_manual",
-        "card_manual_outcome", "card_dispatch_failed", "card_plan_attached", "card_plan_approved",
+        "card_manual_outcome", "card_decision", "card_decision_answered",
+        "card_dispatch_failed", "card_plan_attached", "card_plan_approved",
         "card_work_recorded", "access_burst", "card_merged",
         "card_merge_blocked", "card_review_verdict", "action_interrupted",
-        "steer_not_delivered", "steer_replayed",
+        "steer_not_delivered", "steer_replayed", "autopilot_pilot_swapped",
+        "autopilot_merge_refused", "autopilot_merge_started",
+        "autopilot_card_superseded",
+        "session_handed_off", "session_handoff_failed",
+        "analytics_review", "analytics_proposal", "papercut_report",
+        "card_diff_notes", "card_seeded", "card_taste_canvas",
     }
     assert covered == set(KINDS)
     for kind in KINDS:
         assert sentence(kind, nickname="Vex", title="t", project="bob",
                         tool="Bash", outcome="allow") != ""
+
+
+def test_card_taste_canvas():
+    assert sentence("card_taste_canvas", nickname="Vex", project="demo",
+                    detail={"status": "new", "count": 1}) \
+        == "Vex made a taste canvas in demo"
+    assert sentence("card_taste_canvas", nickname="Vex",
+                    detail={"status": "updated", "count": 2}) \
+        == "Vex updated the taste canvas"
 
 
 def test_action_interrupted():
@@ -441,11 +456,11 @@ def test_the_review_and_merge_lines_read_plainly_and_carry_no_path():
         == "The review of Add it says ship it"
     assert sentence("card_review_verdict", title="Add it", verdict="stop") \
         == "The review of Add it says stop"
-    # A one-way SHIP says the merge waits; a two-way one reads as before.
+    # A one-way SHIP says it merges as pressed; a two-way one reads as before.
     assert sentence("card_review_verdict", title="Add it", verdict="ship",
                     door="one-way") == ("The review of Add it says ship it — "
-                                        "a one-way change, so the merge waits "
-                                        "for you")
+                                        "a one-way change, merging as you "
+                                        "pressed")
     assert sentence("card_review_verdict", title="Add it", verdict="ship",
                     detail={"door": "two-way"}) \
         == "The review of Add it says ship it"
@@ -459,3 +474,16 @@ def test_the_review_and_merge_lines_read_plainly_and_carry_no_path():
     for kind in ("card_merged", "card_merge_blocked", "card_review_verdict"):
         assert "/" not in sentence(kind, title="Add it", state="conflict",
                                    verdict="ship", project="bob")
+
+
+def test_papercut_report_sentences():
+    assert sentence("papercut_report", detail={"status": "filed", "kind": "skill"}) \
+        == "An agent filed a papercut about a skill"
+    assert sentence("papercut_report", detail={"status": "filed", "kind": "other"}) \
+        == "An agent filed a papercut about something else"
+    assert "already on the board" in sentence(
+        "papercut_report", detail={"status": "folded"})
+    assert "over its limit" in sentence(
+        "papercut_report", detail={"status": "capped"})
+    assert "turned down" in sentence(
+        "papercut_report", detail={"status": "refused"})

@@ -89,3 +89,100 @@ def test_a_prompt_that_appears_in_the_pause_gets_no_enter(tmp_path, monkeypatch)
     assert (ok, detail) == (False, dm.TERMINAL_TYPED_NOT_SENT_REFUSAL)
     assert "not sent" in detail
     assert [e[1] for e in d._pty.events if e[0] == "write"] == ["hello"]
+
+
+# 7 Dec 2026: a Comm line to a Mission Control tab started with Remote
+# Control on was typed and entered, then Claude Code reloaded the same session
+# (`SessionStart`, `source=resume`) 1.7 s later and the line was gone with no
+# `UserPromptSubmit`, while the chat said *sent*. The line is typed again once.
+
+def _retype_rig(tmp_path, monkeypatch):
+    d, _ = _daemon(tmp_path, monkeypatch)
+    retyped = []
+
+    async def terminal_input(sid, text, *, from_phone=False, raw=False, data=None):
+        retyped.append((sid, text, from_phone))
+        return True, ""
+
+    monkeypatch.setattr(d, "terminal_input", terminal_input)
+    return d, retyped
+
+
+def _hook(d, event, hook="", **extra):
+    msg = {"event": event, "hook": hook, "session_id": "s-1",
+           "provider": "claude", **extra}
+    d._typed_line_fate(event, hook, "s-1", msg)
+
+
+def test_a_line_lost_to_a_reload_is_typed_again_once(tmp_path, monkeypatch):
+    d, retyped = _retype_rig(tmp_path, monkeypatch)
+
+    async def run():
+        ok, _ = await d._terminal_line_input("h-1", "root cause it", "s-1")
+        assert ok
+        _hook(d, "session_start", source="resume")
+        await asyncio.gather(*[t for t in asyncio.all_tasks()
+                               if t is not asyncio.current_task()])
+
+    asyncio.run(run())
+    assert retyped == [("s-1", "root cause it", False)]
+    assert "s-1" not in d._typed_unconfirmed
+
+
+def test_a_submitted_line_is_never_typed_again(tmp_path, monkeypatch):
+    d, retyped = _retype_rig(tmp_path, monkeypatch)
+
+    async def run():
+        await d._terminal_line_input("h-1", "hello", "s-1")
+        _hook(d, "dismiss", "UserPromptSubmit")
+        _hook(d, "session_start", source="resume")
+
+    asyncio.run(run())
+    assert retyped == []
+    assert "s-1" not in d._typed_unconfirmed
+
+
+def test_a_retyped_line_lost_again_is_not_typed_a_third_time(tmp_path, monkeypatch):
+    d, retyped = _retype_rig(tmp_path, monkeypatch)
+
+    async def run():
+        d._typed_retyping.add(("s-1", "hello"))
+        await d._terminal_line_input("h-1", "hello", "s-1")
+        _hook(d, "session_start", source="resume")
+
+    asyncio.run(run())
+    assert retyped == []
+
+
+def test_a_reload_long_after_the_enter_retypes_nothing(tmp_path, monkeypatch):
+    from dark_army_daemon import daemon as dm
+    d, retyped = _retype_rig(tmp_path, monkeypatch)
+
+    async def run():
+        await d._terminal_line_input("h-1", "hello", "s-1")
+        line, at, phone, again = d._typed_unconfirmed["s-1"]
+        d._typed_unconfirmed["s-1"] = (
+            line, at - dm.TYPED_LINE_RELOAD_WINDOW_SECONDS - 1, phone, again)
+        _hook(d, "session_start", source="resume")
+
+    asyncio.run(run())
+    assert retyped == []
+
+
+def test_a_multiline_line_is_retyped_unfenced(tmp_path, monkeypatch):
+    d, retyped = _retype_rig(tmp_path, monkeypatch)
+
+    class Screen:
+        def accepts_paste(self):
+            return True
+
+    d._pty.screen = lambda handle: Screen()
+
+    async def run():
+        await d._terminal_line_input("h-1", "one\ntwo", "s-1")
+        _hook(d, "session_start", source="resume")
+        await asyncio.gather(*[t for t in asyncio.all_tasks()
+                               if t is not asyncio.current_task()])
+
+    asyncio.run(run())
+    assert retyped == [("s-1", "one\ntwo", False)]

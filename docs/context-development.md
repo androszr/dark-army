@@ -55,28 +55,42 @@ Host dependencies (`rumps`, `psutil`, etc.) live in `host/.venv`, Python
 ```bash
 # Python tests (host daemon)
 cd host && .venv/bin/pytest -v
-# Across workers (~3 min); one file runs plain. -m "not slow":
-# ungated inner loop (tests/slow_tier.py).
-cd host && .venv/bin/pytest -q -n 8 -p no:cacheprovider
+# Across workers (dated figures in docs/ship-efficiency.md); one file runs plain. -m "not slow":
+# the fix loop's pytest-fast gate (tests/slow_tier.py).
+cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider
 
 # Venv: python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 ```
 
 `tools/machine_load_probe.py`, `docs/machine-load.md`: what loads the Mac.
+Agent gates run at low priority through `.claude/skills/buildidea/low-priority.sh`;
+CI does not (`docs/machine-load.md`, *Agent suites at low priority*).
 
-Before pushing a Swift change run `cd host && .venv/bin/pytest -q -n 8 -p no:cacheprovider -m swift_pin`; a deliberate UI count is one line in `host/tests/ui_counts.py`. The marker is per test, `tools/swift_pin_audit.py report` measures the readers, and `host/tests/swift_pin_keep.py` is the protected list a batch never deletes from.
+**Concurrent suites share the cores.** `host/conftest.py` hands `-n` its
+workers from one machine-wide budget (`host/tests/worker_share.py`): a run
+records its count under `/tmp/dark-army-test-slots-<uid>/`, takes what the
+other live runs left, at most half the cores and at least two, and frees it
+on exit; `-n N` is a ceiling, `DARK_ARMY_TEST_WORKERS=N` overrides. Four card
+runs once stacked 62 workers on 18 cores (load 115, 7 Dec 2026).
+
+Every run across workers, and the panel's build-and-test, goes through `tools/suite_lock.py` — one at a time per Mac, eight workers (`docs/machine-load.md`, *One suite at a time*). CI keeps `-n auto`.
+
+Before pushing a Swift change run `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider -m swift_pin`; a deliberate UI count is one line in `host/tests/ui_counts.py`. The marker is per test, `tools/swift_pin_audit.py report` measures the readers, and `host/tests/swift_pin_keep.py` is the protected list a batch never deletes from.
 
 **SwiftPM builds only the panel.** `tests.yml`'s phone job runs `BobPhone`
 `xcodebuild test` (`BobPhoneTests`, `BobPhoneWidgetTests`) on an `xcode-27`
 simulator (Xcode 27 or newer, as TestFlight) for `ios/**` or workflow
 changes, via `phone-tests.yml`, which TestFlight's upload `needs:`. Always on:
 `test_phone_offline_and_receipts.test_every_phone_source_parses` (`xcrun
-swiftc -parse` over `ios/`, ~4s). Locally: `-skipPackagePluginValidation`
-and a `-derivedDataPath` under `$SCRATCH/build`.
+swiftc -parse` over `ios/`, ~4s). Locally **only for an `ios/` change** (`gate.sh phone`), once, with
+`-skipPackagePluginValidation` and a `-derivedDataPath` under `$SCRATCH/build`;
+`docs/machine-load.md`, *The phone's simulator tests*.
 
 **The phone does not clip prose** — no `.lineLimit(` on a line that wraps, and
 a `.navigationTitle` is always a literal (`test_phone_text_in_full.py`,
 `docs/phone-contract.md`).
+
+Skills and agent briefs are linted inside the host suite by `tools/skill_lint.py` (`host/tests/test_skill_lint.py`); the rules are `docs/agents.md`, *The lint every skill and brief passes*.
 
 ### Cast Pipeline
 
@@ -179,6 +193,8 @@ This checkout's dial is its `.claude/settings.json` (1200 lines).
 What the helper did is counted, never estimated: `tools/ship_efficiency.py
 shunt --ledgers <dir>` reads the per-session ledgers, and `## Delegation` in
 `docs/ship-efficiency.md` says what was and was not measured.
+
+Skills may fill read-only facts in at load: `docs/ship-efficiency.md`, *Load-time context*.
 
 The three token defaults Dark Army's loops follow — keep tool results over
 about 1,500 tokens out of the conversation, compact at 85%, reuse a

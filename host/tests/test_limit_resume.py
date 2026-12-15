@@ -397,3 +397,25 @@ def test_a_session_on_another_account_waits_for_that_accounts_reset(
     daemon._decide_limit_resumes(snap)
     due = snap["needs_you"][0]["limit_resume_at"]
     assert due == pytest.approx(work_reset + lr.MARGIN_SECONDS, abs=1)
+
+
+def test_a_session_the_account_handoff_owns_gets_no_resume_and_no_episode(monkeypatch):
+    """The hand-off outranks `continue` (`docs/session-state-contract.md`,
+    *Account handoff*): while it owns a sid the limit card opens no episode
+    and the row carries no `limit_resume_at`; when it gives up, the next tick
+    resumes it as before."""
+    from dark_army_daemon import account_handoff as ah
+    daemon = _daemon(monkeypatch)
+    policy = daemon.__dict__.setdefault("_account_handoff", ah.HandoffPolicy())
+    policy.open(ah.Episode(
+        sid="s1", kind="card", mode="rate_limit", lineage="card:c1",
+        to_id="ab12", to_label="Work", from_id="main", from_label="Main",
+        pct=None, opened_at=0.0))
+    snap = _snapshot()
+    daemon._decide_limit_resumes(snap)
+    assert snap["needs_you"][0]["limit_resume_at"] is None
+    assert "s1" not in daemon.__dict__["_limit_resume"]._episodes
+    policy.fail("s1", "no_room")
+    snap = _snapshot()
+    daemon._decide_limit_resumes(snap)
+    assert snap["needs_you"][0]["limit_resume_at"] > 0

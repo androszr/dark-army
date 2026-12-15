@@ -212,7 +212,9 @@ final class PhoneClient: ObservableObject {
     /// the first one, so the first load buzzes nothing.
     private var liveNeedsYouCount: Int?
     @Published var attribution = UsageAttribution()
-    @Published var status: Status = .idle
+    @Published var status: Status = .idle {
+        didSet { noteStatusForUsage(from: oldValue) }
+    }
     @Published var lastError = ""
     /// How the reconnection is going, for the screen to read. Written only
     /// by `noteAttempt` and cleared by `stop()`.
@@ -489,9 +491,18 @@ final class PhoneClient: ObservableObject {
     /// The two settling-key shapes, named once so the screen and the prune
     /// cannot spell them differently.
     static let autostartSettlingKey = "board_autostart"
+    /// Scheduled maintenance's two settling-key shapes live on
+    /// `MaintenanceSection` (`Models.swift`), so the receipts and the screen
+    /// spell them one way.
     static func parallelSettlingKey(_ root: String) -> String {
         "parallel:\(root)"
     }
+    /// The Accounts page's four dials (`AccountsView.swift`), held after a
+    /// 200 until the `accounts` section carries the asked-for value.
+    static let accountsChoiceKey = "accounts:choice"
+    static let accountsFiveKey = "accounts:five"
+    static let accountsSevenKey = "accounts:seven"
+    static let accountsHandoffKey = "accounts:handoff"
     /// `Triage.stoppingTimeout`'s figure, for its reason: a row frozen
     /// forever is worse than one that admits it does not know.
     static let settlingTimeout: TimeInterval = 12
@@ -539,6 +550,10 @@ final class PhoneClient: ObservableObject {
     /// probes only the address on file, so coming home costs one short
     /// probe per poll and turns the AWAY badge off within a minute.
     static let homeRediscoveryInterval: TimeInterval = 60
+    /// An away poll's first rung: the address on file, before the relay.
+    /// At home the Mac answers in milliseconds; away this is the whole cost
+    /// of asking, paid once per poll.
+    static let awayHomeFirstProbe: TimeInterval = 2
     /// When the last full home walk ran. Main-actor only, like everything
     /// else on this client.
     private var lastFullDirectWalk = Date.distantPast
@@ -769,6 +784,7 @@ final class PhoneClient: ObservableObject {
         heldPicture.adopt(record.token)
         notificationLog.adopt(record.token)
         linkTiming.adopt(record.token)
+        PhoneAnalytics.shared.adopt(record.token)
         restoreHeldPicture(record.token)
         homeChannel = home
         channel = buildChannel(record, socket: true)
@@ -786,9 +802,11 @@ final class PhoneClient: ObservableObject {
         // a check-in nobody is watching is not a trip anyone reads.
         channel?.onTiming = { [weak self] sample in
             self?.linkTiming.record(sample)
+            self?.noteTripForUsage(sample)
         }
         home.onTiming = { [weak self] sample in
             self?.linkTiming.record(sample)
+            self?.noteTripForUsage(sample)
         }
         // The socket lane, where the record carries an address: a pushed
         // picture lands through the one `applyState` site, and the line's
@@ -1261,6 +1279,7 @@ final class PhoneClient: ObservableObject {
         guard let record else {
             return PhoneActionResult(ok: false, detail: "no longer paired")
         }
+        PhoneAnalytics.shared.notePress()
         let scopeKey = Self.scopeKey(action: action, fields: fields, scope: scope)
         if writesInFlight[scopeKey] != nil {
             return PhoneActionResult(ok: false, detail: Self.stillSendingRefusal)
@@ -1496,6 +1515,7 @@ final class PhoneClient: ObservableObject {
         guard let record else {
             return PhoneActionResult(ok: false, detail: "no longer paired")
         }
+        PhoneAnalytics.shared.notePress()
         let scopeKey = Self.scopeKey(action: action, fields: fields, scope: scope)
         // Same subject, same verb, **same payload**: a double-tap. A
         // different press on the same subject queues behind the first.
@@ -1876,10 +1896,21 @@ final class PhoneClient: ObservableObject {
             let landed: Bool
             if key == Self.autostartSettlingKey {
                 landed = (board.autostartEnabled ? "on" : "off") == want
+            } else if key == Self.accountsChoiceKey {
+                landed = snapshot.accounts.choice == want
+            } else if key == Self.accountsFiveKey {
+                landed = String(snapshot.accounts.fiveHourPercent) == want
+            } else if key == Self.accountsSevenKey {
+                landed = String(snapshot.accounts.sevenDayPercent) == want
+            } else if key == Self.accountsHandoffKey {
+                landed = (snapshot.accounts.handoffEnabled ? "on" : "off") == want
             } else if key.hasPrefix("parallel:") {
                 let root = String(key.dropFirst("parallel:".count))
                 let now = board.parallelOverrides[root] ?? 0
                 landed = String(now) == want
+            } else if let held = MaintenanceSection.landed(
+                key: key, want: want, section: snapshot.maintenance) {
+                landed = held
             } else {
                 landed = false
             }
@@ -2227,14 +2258,36 @@ final class PhoneClient: ObservableObject {
         // between those, only the address on file is probed.
         let candidates = hostCandidates(record)
         if knowsItIsAway, let channel {
+            // Home first, briefly. A relay round is several mailbox trips
+            // (state, log, terminal, conversation), each up to the Mac's
+            // pickup time — eight to twenty seconds with the socket line
+            // off — so a probe that waited behind it left a phone on its
+            // own sofa reading AWAY for a minute or more after every
+            // return. The address on file answers in milliseconds at home;
+            // away, a miss costs `awayHomeFirstProbe` and the relay runs as
+            // before. Asked on the loop's polls and on the wake check-in
+            // only: a refresh a person is waiting on stays relay-only.
+            let homeFirst = probeHome || waking
+            if homeFirst {
+                notePhase(Phase.homeProbe)
+                if await pollDirect(record, candidates: [record.host],
+                                    patientFirst: true,
+                                    firstTimeout: Self.awayHomeFirstProbe),
+                   via == .lan {
+                    return
+                }
+            }
             await pollViaRelay(channel, record: record)
             guard probeHome else { return }
-            var probes = [record.host]
+            // The address on file was just probed; behind the relay only
+            // the once-a-minute walk of every address remains.
+            var probes = homeFirst ? [] : [record.host]
             if Date().timeIntervalSince(lastFullDirectWalk)
                 >= Self.homeRediscoveryInterval {
                 lastFullDirectWalk = Date()
                 probes = candidates
             }
+            guard !probes.isEmpty else { return }
             notePhase(Phase.homeProbe)
             _ = await pollDirect(record, candidates: probes,
                                  patientFirst: false)
@@ -2613,6 +2666,7 @@ final class PhoneClient: ObservableObject {
             // nobody in front of the phone. They wait for `wake()`'s own
             // check-in, which runs after the person unlocked.
             if departedAt == nil { onLive?() }
+            flushUsageNotesIfDue()
             return .unchanged
         }
         // `frame` present means the picture was already read (nil there is
@@ -2734,6 +2788,7 @@ final class PhoneClient: ObservableObject {
         }
         // Departed: no `onLive` — the keep branch's reason, above.
         if departedAt == nil { onLive?() }
+        flushUsageNotesIfDue()
         return .applied
     }
 
@@ -3686,12 +3741,70 @@ final class PhoneClient: ObservableObject {
         // new pairing's token.
         PushRegistrar.shared.forgetBanked()
         linkTiming.forget()
+        PhoneAnalytics.shared.forget()
         clock.pictureAsOf = nil
         // No pairing, no Lock Screen card (the deliberate path unregistered).
         LiveActivityController.shared.endAll(unregistering: false)
         // No pairing, no window, no reminder about one.
         leaseExpiresAt = 0
         forgetUsage()
+    }
+
+    // MARK: The phone's own usage notes (`PhoneAnalytics`)
+
+    private var usageNotesAllowed: Bool { !backgroundRun && departedAt == nil }
+
+    /// `.live` ⇄ `.unreachable` is the one pair the Mac's absence and return
+    /// are noted by. A background run or a departed phone records nothing,
+    /// or a closed app would fake connection losses.
+    private func noteStatusForUsage(from old: Status) {
+        guard usageNotesAllowed, old != status else { return }
+        let door = via == .relay ? LinkTimingRoute.away : LinkTimingRoute.home
+        if old == .live, status == .unreachable {
+            PhoneAnalytics.shared.connectionLost(door: door)
+        } else if old == .unreachable, status == .live {
+            PhoneAnalytics.shared.connectionRestored(door: door, attempts: link.failures)
+        }
+    }
+
+    /// A failed trip: a request the Mac turned down or that came back empty
+    /// (404 and the usage request itself excepted; `state` rides the lost /
+    /// restored pair).
+    private func noteTripForUsage(_ sample: LinkTimingSample) {
+        guard usageNotesAllowed else { return }
+        let door = sample.route == LinkTimingRoute.away ? LinkTimingRoute.away : LinkTimingRoute.home
+        PhoneAnalytics.shared.requestFailed(kind: sample.kind, door: door, status: sample.status)
+    }
+
+    /// After a live check-in: tell `PhoneAnalytics` what the Mac wants, and
+    /// hand over a bundle when one is due, on the channel the poll last used.
+    /// Its own `Task`, one in flight, never awaited by the poll — the poll's
+    /// cadence is not this clock's.
+    private func flushUsageNotesIfDue() {
+        guard usageNotesAllowed, let record else { return }
+        let notes = PhoneAnalytics.shared
+        notes.noteCollecting(snapshot.devices.phoneAnalytics)
+        guard let batch = notes.nextBatch() else { return }
+        let away = knowsItIsAway
+        let awayChannel = channel
+        let home = homeChannel
+        Task { [weak self] in
+            let answer: RelayChannel.Answer?
+            if away, let awayChannel {
+                answer = await awayChannel.request(kind: "analytics", body: batch.body,
+                                                   timeout: Self.relayLegCap)
+            } else if let home {
+                answer = await home.request(kind: "analytics", body: batch.body,
+                                            host: record.host, port: record.port,
+                                            timeout: 10)
+            } else { answer = nil }
+            guard let self, self.record?.token == record.token else {
+                notes.abandon()
+                return
+            }
+            let status = (answer?.failure.isEmpty ?? false) ? (answer?.status ?? 0) : 0
+            notes.settle(batch, status: status, body: answer?.body)
+        }
     }
 
     /// Drop bars that belong to another pairing. Same-token `start` after
@@ -3812,6 +3925,53 @@ final class PhoneClient: ObservableObject {
         }.prefix(FleetSummary.maxFaces))
     }
 
+    /// The tile's live-fleet list: the waiting agents, then the working
+    /// ones, in the daemon's order within each bucket — the dashboard's
+    /// live-fleet rows, cut to `FleetSummary.maxFleet`. Each line is the
+    /// project and what the agent is on (its card, else its title, else
+    /// its tool), the dashboard's own `doing` ladder. Never the idle cast.
+    private func widgetFleet() -> [FleetSummary.Face] {
+        func line(_ agent: Agent) -> String {
+            let doing: String
+            if !agent.cardTitle.isEmpty { doing = agent.cardTitle }
+            else if !agent.name.isEmpty { doing = agent.name }
+            else { doing = agent.currentTool }
+            if agent.project.isEmpty { return doing }
+            return doing.isEmpty ? agent.project : agent.project + " \u{00B7} " + doing
+        }
+        func rows(_ agents: [Agent], bucket: String) -> [FleetSummary.Face] {
+            let rule = Cast.state(forBucket: bucket).rawValue
+            return agents.map { agent in
+                FleetSummary.Face(
+                    slug: Cast.character(for: agent),
+                    name: String((agent.nickname.isEmpty
+                                  ? String(agent.sessionId.prefix(6)) : agent.nickname)
+                        .prefix(FleetSummary.maxNameChars)),
+                    doing: line(agent),
+                    rule: rule,
+                    sessionId: agent.sessionId)
+            }
+        }
+        return Array((rows(snapshot.agents.waiting, bucket: "waiting")
+                      + rows(snapshot.agents.running, bucket: "running"))
+            .prefix(FleetSummary.maxFleet))
+    }
+
+    /// The tile's pipeline strip: the dashboard's `DashboardRules.stages`
+    /// over the whole board (the tile has no project choice), each stage's
+    /// name shortened to fit a fifth of a tile.
+    private func widgetStages() -> [FleetSummary.Stage] {
+        let board = snapshot.board
+        let counts = board.counts.isEmpty
+            ? DashboardRules.columnCounts(board.cards.map(\.column)) : board.counts
+        let deploy = board.deploy.projects.reduce(0) { $0 + $1.cards.count }
+        let short = ["in_progress": "Run", "backlog": "Backlog"]
+        return DashboardRules.stages(counts: counts, working: snapshot.counts.working,
+                                     deploy: deploy)
+            .map { FleetSummary.Stage(column: $0.column, name: short[$0.column] ?? $0.name,
+                                      count: $0.count, warn: $0.warn) }
+    }
+
     /// The home-screen tile's note: written after every check-in (LAN and
     /// relay alike), read by the widget's provider, which does no network.
     /// Counts are the daemon's own — `counts.attention` / `counts.working`
@@ -3873,7 +4033,9 @@ final class PhoneClient: ObservableObject {
             dimAfter: BackgroundRefresh.dimAfterSeconds,
             bars: bars,
             faces: widgetFaces(),
-            top: widgetTop())
+            top: widgetTop(),
+            fleet: widgetFleet(),
+            stages: widgetStages())
         let writeError = summary.store()
         let report = writeError.isEmpty
             ? "ok \(Int(summary.generatedAt))" : writeError
@@ -4156,6 +4318,40 @@ extension PhoneClient {
         else { return nil }
         readMemo.hold(decoded, for: ReadMemo.key("scout_reports", ["q": query]))
         return decoded
+    }
+
+    /// Every goal the Mac's Autopilot ran or runs, newest first, or with a
+    /// `goal` that one goal's page — words composed on the Mac
+    /// (`autopilot_view.py`). `scoutReportsIndex`' route and rule: a
+    /// **read** on the sealed home/away door (relay first when away), asked
+    /// when the Autopilot screen appears and while it shows, never on the
+    /// poll or `backgroundRefresh`. The goal id rides the sealed JSON body.
+    private func autopilotAnswer(goal: String) async -> Data? {
+        guard let record, !backgroundRun else { return nil }
+        var body: [String: Any] = [:]
+        if !goal.isEmpty { body["goal"] = goal }
+        let answer: RelayChannel.Answer?
+        if knowsItIsAway, let channel {
+            answer = await channel.request(kind: "autopilot", body: body,
+                                           timeout: Self.relayLegCap)
+        } else if let home = homeChannel {
+            answer = await home.request(kind: "autopilot", body: body,
+                                        host: record.host, port: record.port,
+                                        timeout: 10)
+        } else { return nil }
+        guard record.token == self.record?.token, let answer,
+              answer.failure.isEmpty, answer.status == 200 else { return nil }
+        return answer.body
+    }
+
+    func autopilotList() async -> AutopilotList? {
+        guard let data = await autopilotAnswer(goal: "") else { return nil }
+        return try? JSONDecoder().decode(AutopilotList.self, from: data)
+    }
+
+    func autopilotPage(goal: String) async -> AutopilotPage? {
+        guard !goal.isEmpty, let data = await autopilotAnswer(goal: goal) else { return nil }
+        return try? JSONDecoder().decode(AutopilotPage.self, from: data)
     }
 
     /// One scout report's text, fetched when it is opened and at no other

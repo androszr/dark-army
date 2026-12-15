@@ -86,25 +86,28 @@ Ranked by how often they actually bite here.
 SCORE: <n>   FUNC BLOCKERS: <n>
 VERDICT: SHIP | ITERATE
 OUT OF SCOPE: <#k — one-line reason [ESCALATE]> … | none
+BASELINE: <file:line — what is broken> | none
 ```
 
 `OUT OF SCOPE:` lists every `In scope: no` row by `#` with a one-line reason
 each, `none` when there are none, and `ESCALATE` appended to any row that
-would have been a FUNC blocker.
+would have been a FUNC blocker. `BASELINE:` names one defect in **committed**
+code the delta never touched, never the person's uncommitted work.
 
 Report only what you can point at with a file and line. A suspicion you cannot
 locate is not a finding — say so separately under `Unverified concerns`.
 
 ## Reading the diff on this project
 
-Work usually happens directly on the default branch — there is often **no
-feature branch**, so `git diff main...HEAD` is empty. Audit the **uncommitted
-working tree** (`git status --porcelain`, `git diff`, `git ls-files --others
---exclude-standard`) plus the file contents. The dispatch prompt gives you
-**baseline patches** taken before this ship started rather than a path list —
-because a plan normally touches files that were already dirty. Anything already
-present in the baseline is the user's in-progress work: do not report on it.
-What you audit is the delta.
+Review the packet's **delta identity** (`ship-delta-paths.txt`,
+`ship-delta.patch`): the tree against `baseline_head` and the baseline
+patches, staged and untracked included. A card branch (`card/`, `batch/`
+in `.worktrees/`) commits only after review: its delta is uncommitted
+work, never the branch against the default branch. On the default
+branch the tree may be shared and dirty. A file dirty at baseline and
+absent from `## Files to change` is the user's; one in both is this
+run's only for hunks not in the baseline. Never credit, blame or revert
+the rest. Open whatever the delta reaches into.
 
 ## The failure mode that matters most
 

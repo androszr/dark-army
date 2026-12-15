@@ -21,8 +21,14 @@ final class CyberComposerGrowthTests: XCTestCase {
         }
     }
 
-    private func spin(_ seconds: Double = 0.15) {
-        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+    /// Wait until the field is `height` tall (within `accuracy`) — the state
+    /// the check is about — then until it holds still.
+    @MainActor
+    private func grows(_ f: CyberFieldNSView, to height: CGFloat, accuracy: CGFloat) {
+        XCTAssertTrue(PumpWait.until { abs(f.bounds.height - height) <= accuracy },
+                      "the field never grew to \(height)pt (is \(f.bounds.height)pt)")
+        XCTAssertTrue(PumpWait.quiet(host: f.window?.contentView) { Int(f.bounds.height) },
+                      "the field never held still")
     }
 
     private func field(in view: NSView) -> CyberFieldNSView? {
@@ -37,23 +43,24 @@ final class CyberComposerGrowthTests: XCTestCase {
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = NSHostingView(rootView: Host())
         window.makeKeyAndOrderFront(nil)
-        spin()
+        XCTAssertTrue(PumpWait.until { self.field(in: window.contentView!) != nil },
+                      "the composer never drew its field")
         let f = try XCTUnwrap(field(in: window.contentView!))
         XCTAssertTrue(window.makeFirstResponder(f.textView))
         let line = f.lineHeight
         f.textView.insertText("one", replacementRange: f.textView.selectedRange())
-        spin()
+        grows(f, to: line, accuracy: 2)
         XCTAssertEqual(f.bounds.height, line, accuracy: 2, "one line is one line tall")
         for n in 2...6 {
             f.textView.insertText("\nline \(n)", replacementRange: f.textView.selectedRange())
-            spin()
+            grows(f, to: line * CGFloat(n), accuracy: 3)
             XCTAssertEqual(f.bounds.height, line * CGFloat(n), accuracy: 3,
                            "\(n) lines make the field \(n) lines tall")
         }
         for n in 7...14 {
             f.textView.insertText("\nline \(n)", replacementRange: f.textView.selectedRange())
         }
-        spin()
+        grows(f, to: line * CGFloat(f.maxLines), accuracy: 3)
         XCTAssertEqual(f.bounds.height, line * CGFloat(f.maxLines), accuracy: 3,
                        "the field stops at maxLines")
         let text = f.textView.string

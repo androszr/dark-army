@@ -25,6 +25,8 @@ def fake(tmp_path, monkeypatch):
     claude = tmp_path / "claude.json"
     monkeypatch.setattr(trust_marks, "CODEX_CONFIG_PATH", codex)
     monkeypatch.setattr(trust_marks, "CLAUDE_CONFIG_PATH", claude)
+    monkeypatch.setattr(trust_marks, "CLAUDE_GRANTS_PATH",
+                        tmp_path / "claude-trust-grants.json")
     return codex, claude
 
 
@@ -201,3 +203,131 @@ def test_unmark_leaves_the_codex_file_alone_when_the_removal_would_not_parse(fak
     assert trust_marks.unmark(WT)["codex"] is False
     assert codex.read_text() == text
     assert moved != text
+
+
+def test_trust_enrolled_records_a_folder_whose_root_nobody_trusted(fake):
+    # The stockHODL case: a project enrolled in Dark Army but never opened in
+    # Claude directly has no root entry, so `mark` copies nothing and the
+    # card stops on Claude's trust screen. Enrolment is the decision.
+    _codex, claude = fake
+    claude.write_text(json.dumps({"numStartups": 1, "projects": {
+        "/elsewhere": {"x": 1}}}, indent=2) + "\n")
+    assert trust_marks.mark(ROOT, WT)["claude"] is False
+    assert trust_marks.trust_enrolled(WT) is True
+    data = json.loads(claude.read_text())
+    assert data["projects"][WT] == {"hasTrustDialogAccepted": True}
+    assert data["projects"]["/elsewhere"] == {"x": 1}
+    assert data["numStartups"] == 1
+    # Idempotent, and `unmark` still takes back exactly its own entry.
+    assert trust_marks.trust_enrolled(WT) is False
+    assert trust_marks.unmark(WT)["claude"] is True
+    assert WT not in json.loads(claude.read_text())["projects"]
+
+
+def test_trust_enrolled_keeps_an_existing_entrys_keys_and_never_creates_the_file(fake):
+    _codex, claude = fake
+    assert trust_marks.trust_enrolled(WT) is False
+    assert not claude.exists()
+    claude.write_text(json.dumps({"projects": {
+        ROOT: {"allowedTools": ["y"]}}}) + "\n")
+    assert trust_marks.trust_enrolled(ROOT) is True
+    assert json.loads(claude.read_text())["projects"][ROOT] == {
+        "allowedTools": ["y"], "hasTrustDialogAccepted": True}
+    assert trust_marks.trust_enrolled("") is False
+
+
+def test_trust_enrolled_trusts_the_root_too_but_never_opens_the_setup_gate(fake):
+    # For a git worktree Claude Code asks about the main checkout's trust,
+    # so a trusted worktree under an untrusted root still stopped on the
+    # screen. The root is trusted too — and listed as Dark Army's grant, so
+    # `root_trusted` (the setup script's gate) still says no.
+    _codex, claude = fake
+    claude.write_text(json.dumps({"projects": {}}) + "\n")
+    assert trust_marks.trust_enrolled(WT, ROOT) is True
+    projects = json.loads(claude.read_text())["projects"]
+    assert projects[WT] == {"hasTrustDialogAccepted": True}
+    assert projects[ROOT] == {"hasTrustDialogAccepted": True}
+    assert not trust_marks.root_trusted(ROOT, "claude")
+    assert trust_marks.trust_enrolled(WT, ROOT) is False
+
+
+def test_a_root_the_person_trusted_stays_theirs(fake):
+    _codex, claude = fake
+    claude.write_text(json.dumps({"projects": {
+        ROOT: {"hasTrustDialogAccepted": True}}}) + "\n")
+    assert trust_marks.trust_enrolled(WT, ROOT) is True
+    assert trust_marks.root_trusted(ROOT, "claude")
+    assert not trust_marks.root_trusted(WT, "claude")
+
+
+# --- another launch account's own `.claude.json` -------------------------------
+
+
+def test_account_config_path_is_the_folders_claude_json_and_none_for_main():
+    assert trust_marks.account_config_path("") is None
+    assert str(trust_marks.account_config_path("/x/acct")) == "/x/acct/.claude.json"
+
+
+def test_trust_enrolled_writes_an_accounts_file_and_never_lists_a_grant(fake, tmp_path):
+    # The 12 Dec 2026 autopilot stall: a pilot launched on the second
+    # account read that account's `.claude.json`, which had no trust for
+    # the project, and sat on the trust screen. The same trust goes there,
+    # and nothing is listed as a grant — the setup gate reads Main's file,
+    # and a listed key would hide the person's own Main answer.
+    _codex, claude = fake
+    claude.write_text(json.dumps({"projects": {
+        ROOT: {"hasTrustDialogAccepted": True}}}) + "\n")
+    account = tmp_path / "acct" / ".claude.json"
+    account.parent.mkdir()
+    account.write_text(json.dumps({"oauthAccount": {"x": 1}, "projects": {
+        "/elsewhere": {"y": 2}}}) + "\n")
+    assert trust_marks.trust_enrolled(WT, ROOT, config_path=account) is True
+    data = json.loads(account.read_text())
+    assert data["projects"][WT] == {"hasTrustDialogAccepted": True}
+    assert data["projects"][ROOT] == {"hasTrustDialogAccepted": True}
+    assert data["projects"]["/elsewhere"] == {"y": 2}
+    assert data["oauthAccount"] == {"x": 1}
+    assert not (tmp_path / "claude-trust-grants.json").exists()
+    assert trust_marks.root_trusted(ROOT, "claude")
+    # Main's file is untouched by an account write.
+    assert WT not in json.loads(claude.read_text())["projects"]
+    assert trust_marks.trust_enrolled(WT, ROOT, config_path=account) is False
+
+
+def test_trust_enrolled_never_creates_an_accounts_file(fake, tmp_path):
+    account = tmp_path / "acct" / ".claude.json"
+    assert trust_marks.trust_enrolled(WT, ROOT, config_path=account) is False
+    assert not account.exists()
+
+
+def test_copy_to_account_copies_mains_trust_under_enrolled_roots_only(fake, tmp_path):
+    # A review or consult on the second account opens in a card folder Main
+    # already trusts; the account's file gets the same entries, and nothing
+    # outside an enrolled project, nothing Main does not trust.
+    _codex, claude = fake
+    claude.write_text(json.dumps({"projects": {
+        ROOT: {"hasTrustDialogAccepted": True, "allowedTools": ["x"]},
+        WT: {"hasTrustDialogAccepted": True},
+        ROOT + "/.worktrees/card-untrusted": {"hasTrustDialogAccepted": False},
+        ROOT + "-sibling": {"hasTrustDialogAccepted": True},
+        "/elsewhere": {"hasTrustDialogAccepted": True},
+    }}) + "\n")
+    account = tmp_path / "acct" / ".claude.json"
+    account.parent.mkdir()
+    account.write_text(json.dumps({"projects": {
+        WT: {"lastCost": 1}}}) + "\n")
+    assert trust_marks.copy_to_account(account, {ROOT}) is True
+    projects = json.loads(account.read_text())["projects"]
+    assert projects[ROOT] == {"hasTrustDialogAccepted": True}
+    assert projects[WT] == {"lastCost": 1, "hasTrustDialogAccepted": True}
+    assert ROOT + "/.worktrees/card-untrusted" not in projects
+    assert ROOT + "-sibling" not in projects
+    assert "/elsewhere" not in projects
+    assert not (tmp_path / "claude-trust-grants.json").exists()
+    # Idempotent; and no account, no roots or no file is no write.
+    assert trust_marks.copy_to_account(account, {ROOT}) is False
+    assert trust_marks.copy_to_account(None, {ROOT}) is False
+    assert trust_marks.copy_to_account(account, set()) is False
+    missing = tmp_path / "none" / ".claude.json"
+    assert trust_marks.copy_to_account(missing, {ROOT}) is False
+    assert not missing.exists()

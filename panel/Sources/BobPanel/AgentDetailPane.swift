@@ -84,11 +84,17 @@ struct AgentDetailPane: View {
     /// The tab bar's binding, writing through the memory.
     private var tabBinding: Binding<DetailTab> {
         Binding(get: { place.tab },
-                set: { memory.setTab($0, for: agent.sessionId) })
+                set: {
+                    // A tab chosen by hand (click or chord) is a gesture that
+                    // may land on the chat (`CommFocusRules`).
+                    CommFocusGesture.arm()
+                    memory.setTab($0, for: agent.sessionId)
+                })
     }
 
     /// The chat / raw terminal flip, remembered for this session.
     private func flipChat() {
+        CommFocusGesture.arm()
         memory.toggleChat(for: agent.sessionId,
                           preference: client.context.settings.commChat)
     }
@@ -176,6 +182,12 @@ struct AgentDetailPane: View {
                                     .foregroundStyle(Theme.dim)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
+                            if !agent.handoffLine.isEmpty {
+                                Text(agent.handoffLine)
+                                    .font(Theme.mono(11))
+                                    .foregroundStyle(Theme.accent)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                             if !agent.areaLine.isEmpty {
                                 Text(agent.areaLine).font(Theme.mono(11)).foregroundStyle(Theme.dim)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -193,13 +205,15 @@ struct AgentDetailPane: View {
                     }
                 }
             } else {
-                // Summary: only what a decision needs, most urgent first.
+                // Summary: only what a decision needs, most urgent first —
+                // a column of cards, the board's and Fleet's tile shape.
+                VStack(alignment: .leading, spacing: 8) {
                 AgentDetailHeader(agent: agent, category: category,
                                   asOf: client.snapshot.agentsStamp,
                                   ticking: client.visible,
                                   onShowCard: onShowCard, boardCard: boardCard,
                                   part: .hero)
-                Rectangle().fill(Theme.hair).frame(height: 1)
+                    .summaryTile()
                 if needsYou {
                     NeedsYouBand(agent: agent, prompt: prompt, card: card) {
                         stdout(messageHidden: true, chrome: false)
@@ -220,23 +234,31 @@ struct AgentDetailPane: View {
                                           ticking: client.visible,
                                           onJump: onJump)
                 }
-                stdout(messageHidden: false, barsAbove: needsYou)
+                stdout(messageHidden: false, chrome: false, barsAbove: needsYou)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .summaryTile()
                 AgentFactsGrid(agent: agent, category: category,
                                asOf: client.snapshot.agentsStamp,
                                ticking: client.visible,
                                only: AgentFacts.vitals, lines: false)
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
+                    .padding(.vertical, 10)
+                    .summaryTile()
                 if let boardCard {
                     CardFootnote(card: boardCard,
                                  onOpen: { memory.setTab(.card, for: agent.sessionId) })
                 }
+                }
+                .padding(10)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
-        .onAppear { applyTerminalRequest() }
+        .onAppear {
+            applyTerminalRequest()
+            PanelUsage.shared.detailTab(place.tab)
+        }
+        .onChange(of: place.tab) { _, tab in PanelUsage.shared.detailTab(tab) }
         .onChange(of: agent.sessionId) { _, _ in
             applyTerminalRequest()
         }
@@ -351,9 +373,13 @@ struct AgentDetailPane: View {
             onReplyFocus: onReplyFocus,
             uncheckedFlagged: manualCheckCard != nil,
             onOpenCheck: onOpenManualCheck,
+            checkKey: manualCheckCard.map { $0.id + "|" + $0.manualCheckPath } ?? "",
             messageHidden: messageHidden,
             chrome: chrome,
             barsAbove: barsAbove)
+            // Redrawn only for this agent's own inputs (`StdoutPane ==`), not
+            // for the fleet frame that re-creates this pane every second.
+            .equatable()
     }
 }
 
@@ -593,10 +619,19 @@ struct AgentDetailHeader: View {
                         Text(ProviderMark.displayName(agent.provider))
                             .foregroundStyle(Theme.dim)
                         Text("·").foregroundStyle(Theme.faint)
-                        Text("● " + category.rawValue)
-                            .font(Theme.mono(11, weight: .medium))
-                            .foregroundStyle(category == .waiting ? Theme.needsYou
-                                             : category == .running ? Theme.phosphor : Theme.dim)
+                        // The shared state mark and word for a live agent; a
+                        // finished or abandoned one is a record and keeps its
+                        // plain word.
+                        if let mark = AgentStateMark(bucket: category.rawValue) {
+                            StateMarkView(mark: mark, size: 11)
+                            Text(mark.word)
+                                .font(Theme.mono(11, weight: .medium))
+                                .foregroundStyle(StateMarkView.colour(mark))
+                        } else {
+                            Text(category.rawValue)
+                                .font(Theme.mono(11, weight: .medium))
+                                .foregroundStyle(Theme.dim)
+                        }
                         Spacer(minLength: 4)
                     }
                     .font(Theme.mono(11))
@@ -1026,11 +1061,8 @@ struct ElsewhereTerminalBand: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(Theme.bar)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.hair).frame(height: 1)
-        }
+        .padding(.vertical, 10)
+        .summaryTile()
         .accessibilityElement(children: .combine)
     }
 

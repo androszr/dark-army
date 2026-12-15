@@ -207,16 +207,20 @@ REVIEW_MERGE_REFUSED_NOTE = "Review & merge stopped: {0}"
 REVIEW_RUBRIC_MISSING_NOTE = ("Review & merge stopped: the review said SHIP "
                               "but left out {0} — press Review & merge "
                               "again.")
-#: A stored one-way SHIP: Dark Army never merges it on its own.
-REVIEW_ONE_WAY_LINE = ("Reviewed SHIP — a one-way change, so Dark Army "
-                       "leaves the merge to you: press Merge when you are "
-                       "sure.")
+#: A stored one-way SHIP with no merge armed (a verdict from before the
+#: press armed one-way merges too, or a pending merge lost): the next
+#: Review & merge press merges the reviewed tip without a second review.
+REVIEW_ONE_WAY_LINE = ("Reviewed SHIP — a one-way change: press Review & "
+                       "merge to merge the reviewed version.")
 REVIEW_ONE_WAY_REFUSAL = ("This card's review said SHIP on a one-way change "
                           "— the merge is yours: press Merge.")
 #: The Changes line under the rubric when the plan's one-way overrode a
 #: two-way answer.
 PLAN_ONE_WAY_KEPT_LINE = "The plan called this one-way, so it stays one-way."
-REVIEW_MERGE_CHECK_PASSED_NOTE = "Passed by Review & merge"
+#: Written when the press starts, before anything merges — so it says the
+#: check was handed on, never that the card merged (13 Dec 2026: a card
+#: read as merged for an hour while its SHIP sat unmerged).
+REVIEW_MERGE_UNCHECKED_NOTE = "Not checked — left to Review & merge"
 #: The card's own assistant finished but still sits in its terminal: the
 #: press closes that terminal and carries on once it has gone.
 CLOSING_FINISHED_NOTE = ("Closing the card's finished assistant — this "
@@ -296,6 +300,8 @@ NOT_DONE_REFUSAL = "Only a card in Done can be reviewed or merged."
 NO_BRANCH_REFUSAL = ("Dark Army has no branch on record for this card, so "
                      "there is nothing to merge.")
 NO_CARD_REFUSAL = "Dark Army has no such card."
+GOAL_CARD_REFUSAL = ("A goal card is not reviewed or merged — each of its "
+                     "cards is merged on its own.")
 BOARD_CLOSED_REFUSAL = "The board is not open."
 ALREADY_MERGED_REFUSAL = "This card is already merged into the main line."
 MANUAL_OPEN_REFUSAL = ("This card's hand-check is still open — record it as "
@@ -696,6 +702,14 @@ def argv_git_path(path: str, *names: str) -> list:
     return argv
 
 
+def argv_status_tracked(path: str) -> list:
+    """Only the tracked files with uncommitted changes: no untracked listing,
+    so a large untracked tree costs nothing. NUL separated; read with
+    `count_status_entries`."""
+    return work_record._git(path) + [
+        "status", "--porcelain", "-z", "--untracked-files=no"]
+
+
 # --- the parsers --------------------------------------------------------------
 
 def _text(data) -> str:
@@ -757,6 +771,24 @@ def parse_status_paths(data) -> list:
             out.append(entries[i])
             i += 1
     return out
+
+
+def count_status_entries(data) -> int:
+    """How many tracked files `argv_status_tracked` lists, a rename or a copy
+    counted once (its second entry is the old path, not another file)."""
+    entries = _text(data).split("\0")
+    count = 0
+    i = 0
+    while i < len(entries):
+        entry = entries[i]
+        i += 1
+        if len(entry) < 4 or entry[2] != " " or entry[:2] in ("!!", "??"):
+            continue
+        count += 1
+        code = entry[:2]
+        if ("R" in code or "C" in code) and i < len(entries) and entries[i]:
+            i += 1
+    return count
 
 
 def parse_status_untracked(data) -> list:
@@ -1090,8 +1122,10 @@ def load_rubric(text, review_tip) -> dict:
 
 
 def one_way_ship(card) -> bool:
-    """A stored SHIP on a one-way change with no merge state since: Dark
-    Army arms no merge for it, and the merge is the person's own press."""
+    """A stored SHIP on a one-way change with no merge state since. A fresh
+    one arms its merge like any SHIP; one left unmerged (an older verdict, a
+    lost pending merge) is merged at the reviewed tip by the next Review &
+    merge press, and the autopilot merges it the same way."""
     card = card if isinstance(card, dict) else {}
     if str(card.get("review_verdict") or "") != "ship" \
             or str(card.get("merge_state") or ""):

@@ -163,6 +163,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var settingsWindow: SettingsWindowController!
     /// The one reused knowledge window, following Settings → Projects.
     var knowledgeWindow: KnowledgeWindowController!
+    /// The one reused Flags window (feature flags), opened by the top bar's
+    /// Flags button through `.panelOpenFlags`.
+    var flagsWindow: FlagsWindowController!
     /// The one reused Checks window, following Settings → Projects → Checks
     /// and a card window's Open in Checks.
     var manualChecksWindow: ManualChecksWindowController!
@@ -215,6 +218,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // is ordinary now, and an ordinary window should be found where every
         // other window is.
         NSApp.setActivationPolicy(.regular)
+        PanelAnalytics.client = client
+        PanelAnalytics.track("panel_opened")
 
         // Before anything is on screen: end any panel that is already up, and
         // arrange to end ourselves if we are ever left without an owner. See
@@ -283,6 +288,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         knowledgeWindow = KnowledgeWindowController(client: client)
         knowledgeWindow.screenHint = { [weak self] in self?.panel?.screen }
         knowledgeWindow.onOcclusionChange = { [weak self] in self?.publishSeen() }
+        flagsWindow = FlagsWindowController(client: client)
+        flagsWindow.screenHint = { [weak self] in self?.panel?.screen }
+        flagsWindow.onOcclusionChange = { [weak self] in self?.publishSeen() }
         settingsWindow.actions.onKnowledge = { [weak self] root in
             self?.knowledgeWindow.present(root: root)
         }
@@ -291,6 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         manualChecksWindow.onOcclusionChange = { [weak self] in self?.publishSeen() }
         manualChecksWindow.onReveal = { [weak self] cardId in
             guard let self else { return }
+            PanelUsage.shared.stampShown(.boardRequest)
             self.show(x: nil, y: nil)
             self.boardState.requestReveal(cardId)
         }
@@ -313,6 +322,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         installBoardObserver()
         installSettingsObserver()
         installAccessLogObserver()
+        installFlagsObserver()
         installJumpObserver()
         // A boundary in the log at every launch: the app log holds every panel
         // this machine has run, and "which process wrote that line" is the first
@@ -348,6 +358,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
+                PanelUsage.shared.stampShown(.boardRequest)
                 self.show(x: nil, y: nil)
                 Trace.log("board shown in workspace")
             }
@@ -381,6 +392,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 guard let self else { return }
                 self.accessLogWindow?.present()
                 Trace.log("access log shown")
+            }
+        }
+    }
+
+    /// The top bar's Flags press, `installAccessLogObserver`'s copy.
+    private func installFlagsObserver() {
+        NotificationCenter.default.addObserver(
+            forName: .panelOpenFlags, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.flagsWindow?.present()
+                Trace.log("flags shown")
             }
         }
     }
@@ -432,6 +456,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             // `client.visible` false→true edge meant, minus the occlusion
             // writer that shared that flag.
             focus.noteShown()
+            // Product analytics: the window came on screen from away
+            // (`how` is the stamp the caller set, or `launch` the first time).
+            PanelUsage.shared.windowShown()
         }
         // Activation takes keyboard focus from whatever was in front — the
         // same bargain Spotlight and Raycast make — which is why `hide()`
@@ -510,6 +537,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         cardWindow?.applyScale(percent)
         knowledgeWindow?.applyScale(percent)
+        flagsWindow?.applyScale(percent)
         manualChecksWindow?.applyScale(percent)
         accessLogWindow?.applyScale(percent)
     }
@@ -530,6 +558,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         Trace.log("hidden")
         releaseSwitcherFocus(reason: "hide")
         focus.noteHidden()
+        PanelUsage.shared.windowHidden()
         client.visible = false
         client.boardOpen = false
         panel.orderOut(nil)
@@ -543,6 +572,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         settingsWindow?.forceClose()
         PairingWindowController.current?.forceClose()
         knowledgeWindow?.forceClose()
+        flagsWindow?.forceClose()
         manualChecksWindow?.forceClose()
         accessLogWindow?.forceClose()
         // Never the app-wide hide here: on a `.regular` app it takes every
@@ -592,12 +622,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         Trace.log("closed")
         releaseSwitcherFocus(reason: "close")
         focus.noteHidden()
+        PanelUsage.shared.windowHidden(how: .close)
         // Same coupling, same order, as `hide()`.
         boardState.closeEditor()
         cardWindow?.forceClose()
         settingsWindow?.forceClose()
         PairingWindowController.current?.forceClose()
         knowledgeWindow?.forceClose()
+        flagsWindow?.forceClose()
         manualChecksWindow?.forceClose()
         accessLogWindow?.forceClose()
         client.visible = false
@@ -684,6 +716,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             || (cardWindow?.isVisiblyOnScreen ?? false)
             || (settingsWindow?.isVisiblyOnScreen ?? false)
             || (knowledgeWindow?.isVisiblyOnScreen ?? false)
+            || (flagsWindow?.isVisiblyOnScreen ?? false)
             || (manualChecksWindow?.isVisiblyOnScreen ?? false)
             || (accessLogWindow?.isVisiblyOnScreen ?? false)
     }
@@ -746,8 +779,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let seen = panel.isVisible && panel.occlusionState.contains(.visible)
         switch DockToggle.verdict(seen: seen, active: NSApp.isActive,
                                   becameActive: becameActiveAt, now: Date()) {
-        case .show: show(x: nil, y: nil)
-        case .hide: hide()
+        case .show:
+            PanelUsage.shared.stampShown(.dock)
+            show(x: nil, y: nil)
+        case .hide:
+            PanelUsage.shared.stampHidden(.toggle)
+            hide()
         }
         return false
     }
@@ -872,6 +909,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// The app menu's Quit — a real quit, allowed; the menu bar notices the
     /// dead pipe and relaunches on the next `show`/`toggle`.
     @objc private func quitFromMenu(_ sender: Any?) {
+        PanelUsage.shared.windowHidden(how: .quit)
         PanelExit.requested("user quit")
     }
 

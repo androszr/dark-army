@@ -9,7 +9,9 @@
 # attempts working out which red tests were its own. The rules are the
 # briefs'; this file only makes them one command each. It needs `SCRATCH`
 # (the run's scratch directory), `git`, `python3` and, for the baseline
-# replay, `host/.venv/bin/pytest` (or `SHIP_PYTEST`).
+# replay, `host/.venv/bin/pytest` (or `SHIP_PYTEST`). `SHIP_PRIORITY=normal`
+# is a person's switch: every gate and baseline replay otherwise runs at low
+# priority through low-priority.sh.
 #
 #   gate.sh snapshot                       Phase 0 text-only baseline (no binaries)
 #   gate.sh dispatch <n> <reason>          the orchestrator's row at every spawn
@@ -18,10 +20,15 @@
 #   gate.sh classify <id…>                 YOURS / PRE-EXISTING / IN-FLIGHT per id
 #   gate.sh lane                           fast or full, from the delta alone
 #   gate.sh digest                         the delta digest the ledger rows carry
+#   gate.sh fingerprint <gate>             the tree + toolchain fingerprint (pytest-full | swift); writes nothing
+#   gate.sh reuse <gate>                   REUSE <log> or RERUN <reason>: may this run's last green full run stand?
+#   gate.sh phone                          run or skip the phone's simulator tests, from the delta
 #
 # Exit codes of `run`: the gate's own, or 3 when the attempt budget is spent
 # and the gate did not run, or 4 when the same ids failed twice running —
-# both mean stop and report `STATUS: partial`, never a fourth try.
+# both mean stop and report `STATUS: partial`, never a fourth try. `pytest-full`,
+# `pytest-fast` and `swift` queue on the machine-wide suite lock (tools/suite_lock.py); exit
+# 75 is that wait running out — nothing ran, and it is not an attempt.
 set -u
 
 SCRATCH="${SCRATCH:-}"
@@ -33,6 +40,9 @@ mkdir -p "$SCRATCH"
 REPO="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 LEDGER="$SCRATCH/ship-attempts.json"
 PYTEST="${SHIP_PYTEST:-$REPO/host/.venv/bin/pytest}"
+# The priority policy lives in low-priority.sh, found beside this script
+# (never through $REPO, which is the cwd's repository, not this checkout).
+LOW_PRIORITY="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/low-priority.sh"
 PRE_EXISTING="$SCRATCH/pre-existing.txt"
 IN_FLIGHT="$SCRATCH/in-flight.txt"
 FAST_LINES="${SHIP_FAST_LINES:-150}"
@@ -55,10 +65,75 @@ SNAPSHOT_EXCLUDES=(
 INTEGRATION_PATHS='host/setup\.py|host/build\.sh|host/requirements|dark_army_menubar/(hooks|first_run|preferences|notifier|panel_process)\.py|dark_army_daemon/(api_server|session_store|jobs_store|signals)\.py|panel/(Package\.swift|Sources/BobPanel/(BoardModels|EnrollmentModels|TerminalModels|ActionModels|BoardClient|Fetchers|OutcomeClient|Lifecycle|Models|DaemonClient)\.swift)'
 SECURITY_PATHS='ios/BobPhone/(Client|Pairing|Push|RelayTransport|RemoteAuth|HomeTransport|HostAddress|Outbox|LeaseReminder|BobPhoneApp)\.swift|ios/BobPhoneWidget/|dark_army_daemon/(relay|relay_client|devices|lan_hosts|enrollment|paths|channel_server|terminal_stream|command_receipts|api_server)\.py|panel/Sources/BobPanel/(PairingView|RelaySheet)\.swift'
 SECURITY_CONTENT='LAN_ACTIONS|REMOTE_ACTIONS|_home_open|SealedCodec|note_lan_proof|set_lease_days|_PRIVATE_FILES|X-Bob-Token'
+# The phone's simulator tests run on this Mac only for a phone change. CI's
+# `changes` job in tests.yml matches this and, as well, the two workflow files
+# (`^ios/|^\.github/workflows/(tests|phone-tests)\.yml$`), a superset: the
+# workflow files are proved by running them in CI, which a local simulator run
+# cannot do, so they are CI's alone. Everything the phone shares lives in ios/.
+PHONE_PATHS='^ios/'
+
+# The canonical inner commands of the two reusable gates, exactly the `argv:`
+# text `cmd_run` records once the suite-lock wrapper is stripped (`$*` drops the
+# quotes around `sh -c`'s script). The briefs name the same commands; the pin
+# test in host/tests/test_ship_gate.py fails the moment they drift apart.
+CANON_PYTEST_FULL='.venv/bin/pytest -q -n 8 -p no:cacheprovider'
+CANON_SWIFT="sh -c swift build --build-tests && swift test --skip-build"
 
 delta_digest() {
     (cd "$REPO" && { git diff HEAD; git ls-files --others --exclude-standard | xargs -I{} cat {} 2>/dev/null; } \
         | shasum -a 256 | cut -c1-16)
+}
+
+# fingerprint <gate>: 16 hex over HEAD, every tracked-or-untracked-not-ignored
+# path with its mode and content bytes (or its absence, or its link target), and
+# the gate's toolchain. Stronger than delta_digest, which omits HEAD, untracked
+# names, modes and the toolchain. It writes nothing (no git add, no
+# write-tree), so a read-only sandbox can run it. A SCRATCH inside the repo that
+# is not git-ignored changes the fingerprint on every log write: always RERUN,
+# which is safe.
+fingerprint() {
+    python3 - "$REPO" "${1:-}" <<'PY'
+import glob, hashlib, os, subprocess, sys
+repo, gate = sys.argv[1:3]
+env = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
+
+def out(argv, cwd=repo):
+    try:
+        done = subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True, timeout=60)
+        return (done.stdout + done.stderr).strip() if done.returncode == 0 else "absent"
+    except (OSError, subprocess.SubprocessError):
+        return "absent"
+
+h = hashlib.sha256()
+def put(*parts):
+    for part in parts:
+        h.update(part if isinstance(part, bytes) else str(part).encode("utf-8", "surrogateescape"))
+        h.update(b"\0")
+
+put("head", out(["git", "rev-parse", "HEAD"]))
+listing = subprocess.run(["git", "-c", "core.quotepath=off", "ls-files", "-z", "-co", "--exclude-standard"],
+                         cwd=repo, env=env, capture_output=True).stdout
+for raw in sorted(set(p for p in listing.split(b"\0") if p)):
+    path = os.path.join(repo.encode(), raw)
+    if os.path.islink(path):
+        put("path", raw, "L", os.readlink(path))
+    elif os.path.isfile(path):
+        try:
+            with open(path, "rb") as fh:
+                digest = hashlib.sha256(fh.read()).hexdigest()
+        except OSError:
+            digest = "unreadable"
+        put("path", raw, "X" if os.access(path, os.X_OK) else "-", digest)
+    else:
+        put("path", raw, "D")
+if gate == "pytest-full":
+    put("python", out([os.path.join(repo, "host/.venv/bin/python"), "-VV"]))
+    dists = sorted(os.path.basename(d) for d in glob.glob(os.path.join(repo, "host/.venv/lib/python*/site-packages/*.dist-info")))
+    put("dists", "\n".join(dists), "addopts", os.environ.get("PYTEST_ADDOPTS", ""))
+elif gate == "swift":
+    put("swift", out(["swift", "--version"]), "xcode", out(["xcode-select", "-p"]))
+print(h.hexdigest()[:16])
+PY
 }
 
 # ledger_field <gate> <dispatch> <what>: `attempts` (rows so far) or `last`
@@ -102,6 +177,9 @@ row = {"gate": gate,
        "dispatch": int(dispatch)}
 if len(sys.argv) > 8:
     row["reason"] = sys.argv[8]
+import os
+if os.environ.get("ROW_FINGERPRINT"):
+    row["fingerprint"] = os.environ["ROW_FINGERPRINT"]
 with open(path, "a", encoding="utf-8") as fh:
     fh.write(json.dumps(row) + "\n")
 PY
@@ -267,10 +345,38 @@ cmd_run() {
     if [[ "$gate" == pytest* ]] && [ -d "$REPO/host" ]; then
         cd "$REPO/host" || exit 2
     fi
+    if [ "$gate" = swift ] && [ -d "$REPO/panel" ]; then
+        cd "$REPO/panel" || exit 2
+    fi
+    # Whole-suite gates take their turn on the machine-wide suite lock. The
+    # wrapper is found from this script's own path, not $REPO (a throwaway repo
+    # in the tests has no tools/), and skipped when it is not there or the
+    # argv already goes through it.
+    case "$gate" in
+        pytest-full|pytest-fast|swift)
+            local suite_lock w named=""
+            suite_lock="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." 2>/dev/null && pwd)/tools/suite_lock.py"
+            for w in "$@"; do case "$w" in *suite_lock.py*) named=1 ;; esac; done
+            if [ -z "$named" ] && [ -f "$suite_lock" ]; then
+                set -- python3 "$suite_lock" --label "$gate" -- "$@"
+            fi
+            ;;
+    esac
+    # The reusable gates carry a fingerprint taken before and after the run,
+    # and an exit line, so `reuse` can re-prove the log later (see `reuse`).
+    local fp0="" fp1=""
+    case "$gate" in pytest-full|swift) fp0="$(fingerprint "$gate")" ;; esac
     echo "argv: $*" > "$log"
     echo "cwd: $(pwd)" >> "$log"
-    "$@" 2>&1 | tee -a "$log"
+    [ -n "$fp0" ] && echo "fingerprint-start: $fp0" >> "$log"
+    "$LOW_PRIORITY" "$@" 2>&1 | tee -a "$log"
     local code="${PIPESTATUS[0]}"
+    echo "priority: ${SHIP_PRIORITY:-low}" >> "$log"
+    if [ -n "$fp0" ]; then
+        fp1="$(fingerprint "$gate")"
+        echo "fingerprint-end: $fp1" >> "$log"
+        echo "exit: $code" >> "$log"
+    fi
     local ids="" id
     case "$gate" in
         pytest*)
@@ -282,8 +388,9 @@ cmd_run() {
             ;;
         *)
             if [ "$code" != "0" ]; then
-                # Past the two header lines (argv, cwd), which name the command.
-                ids="$(tail -n +3 "$log" | grep -m1 -iE 'error' || true)"
+                # Past the header lines (argv, cwd, fingerprint-start), which
+                # name the command and never an error.
+                ids="$(tail -n +3 "$log" | grep -v '^fingerprint-start: ' | grep -m1 -iE 'error' || true)"
             fi
             ;;
     esac
@@ -296,9 +403,13 @@ cmd_run() {
         echo "OPERATOR: no failing ids parsed (exit $code) — cwd/argv, not a test failure; this run is not an attempt"
         exit "$code"
     fi
+    if [ "$count" -eq 0 ] && [ "$code" = "75" ] && { [[ "$gate" == pytest* ]] || [ "$gate" = "swift" ]; }; then
+        echo "LOCK TIMEOUT: another suite held the machine's suite lock; nothing ran — not an attempt"
+        exit 75
+    fi
     local previous
     previous="$(ledger_field "$gate" "$dispatch" last)"
-    append_row "$gate" "$attempt" "$(delta_digest)" "$code" "$dispatch" "$ids"
+    ROW_FINGERPRINT="$fp1" append_row "$gate" "$attempt" "$(delta_digest)" "$code" "$dispatch" "$ids"
     echo "gate $gate · attempt $attempt · exit $code · $count failing id(s) counted · ledger $LEDGER"
     # Empty id lists never count as "the same ids twice" (a 127 or a
     # missing file is not a test failure).
@@ -307,6 +418,123 @@ cmd_run() {
         exit 4
     fi
     exit "$code"
+}
+
+# cmd_reuse <gate>: may the last green full run of this gate stand in for a
+# second one? Prints `REUSE <log>` (exit 0) or `RERUN <reason>` (exit 1) on its
+# first line and writes nothing: no ledger row, nothing under $SCRATCH. The
+# verifier calls it itself and re-proves the run; it never takes a report's word.
+cmd_reuse() {
+    local gate="${1:-}" helper=".claude/skills/buildidea/gate.sh"
+    case "$gate" in
+        pytest-full|swift) ;;
+        *) echo "RERUN not a reusable gate"; return 1 ;;
+    esac
+    # The judge must be the reviewed copy: a helper that is untracked or
+    # differs from HEAD cannot vouch for anything. A tree with no copy at all
+    # (a throwaway repository) has nothing to compare.
+    if [ -e "$REPO/$helper" ] || git -C "$REPO" ls-files --error-unmatch -- "$helper" > /dev/null 2>&1; then
+        if ! git -C "$REPO" ls-files --error-unmatch -- "$helper" > /dev/null 2>&1 \
+            || ! git -C "$REPO" diff --quiet HEAD -- "$helper" 2> /dev/null; then
+            echo "RERUN the gate helper itself changed"
+            return 1
+        fi
+    fi
+    local now
+    now="$(fingerprint "$gate")"
+    python3 - "$LEDGER" "$SCRATCH" "$REPO" "$gate" "$now" "$CANON_PYTEST_FULL" "$CANON_SWIFT" <<'PY'
+import json, os, re, sys
+ledger, scratch, repo, gate, now, canon_pytest, canon_swift = sys.argv[1:8]
+
+def rerun(reason):
+    print("RERUN " + reason)
+    sys.exit(1)
+
+last = None
+try:
+    with open(ledger, encoding="utf-8") as fh:
+        for line in fh:
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict) and row.get("gate") == gate and row.get("attempt") is not None:
+                last = row
+except OSError:
+    pass
+if last is None:
+    rerun("no run recorded")
+if last.get("exit") != 0:
+    rerun("last run was red")
+log = os.path.join(scratch, "gate-%s-d%s-a%s.log" % (gate, last.get("dispatch"), last.get("attempt")))
+try:
+    with open(log, encoding="utf-8", errors="replace") as fh:
+        lines = fh.read().splitlines()
+except OSError:
+    rerun("log missing")
+
+def first(prefix):
+    for line in lines:
+        if line.startswith(prefix):
+            return line[len(prefix):].strip()
+    return None
+
+def final(prefix):
+    for line in reversed(lines):
+        if line.startswith(prefix):
+            return line[len(prefix):].strip()
+    return None
+
+argv, cwd = first("argv: "), first("cwd: ")
+start, end, code = first("fingerprint-start: "), final("fingerprint-end: "), final("exit: ")
+if None in (argv, cwd, start, end, code):
+    rerun("log incomplete")
+if code != "0" or str(last.get("exit")) != code:
+    rerun("log and ledger disagree")
+if last.get("fingerprint") not in (None, end):
+    rerun("log and ledger disagree")
+# The suite-lock and low-priority wrappers are not part of the command.
+inner = argv
+while True:
+    stripped = re.sub(r"^python3 \S*suite_lock\.py(?: --label \S+)? -- ", "", inner)
+    stripped = re.sub(r"^\S*low-priority\.sh ", "", stripped)
+    if stripped == inner:
+        break
+    inner = stripped
+want_cwd = os.path.join(repo, "host" if gate == "pytest-full" else "panel")
+if inner != (canon_pytest if gate == "pytest-full" else canon_swift) \
+        or os.path.realpath(cwd) != os.path.realpath(want_cwd):
+    rerun("not the canonical command")
+if start != end:
+    rerun("files moved during the run")
+if now != end:
+    rerun("files changed since the run")
+passed = 0
+if gate == "pytest-full":
+    summary = None
+    for line in lines:
+        m = re.match(r"^=*\s*(.*?) in [0-9.]+s", line)
+        if m:
+            summary = m.group(1)
+    if summary is not None:
+        m = re.search(r"(\d+) passed", summary)
+        if m and int(m.group(1)) > 0 and not re.search(r"failed|error", summary):
+            passed = int(m.group(1))
+else:
+    total = None
+    for line in lines:
+        m = re.search(r"Executed (\d+) tests?, with (\d+) failures?", line)
+        if m:
+            total = (int(m.group(1)), int(m.group(2)))
+    if total and total[0] > 0 and total[1] == 0:
+        passed = total[0]
+if not passed:
+    rerun("no passing summary")
+print("REUSE " + log)
+print("fingerprint: %s (recomputed now, matches the log)" % now)
+print("exit: 0")
+print("passed: %d" % passed)
+PY
 }
 
 # baseline_prepare: the pre-ship tree as a second worktree beside this one —
@@ -380,7 +608,7 @@ cmd_baseline() {
     # never collected.
     for id in "$@"; do
         echo "=== $id" >> "$log"
-        (cd "$SCRATCH/baseline/host" && "$PYTEST" -v -p no:cacheprovider "$id") >> "$log" 2>&1
+        (cd "$SCRATCH/baseline/host" && "$LOW_PRIORITY" "$PYTEST" -v -p no:cacheprovider "$id") >> "$log" 2>&1
         if grep -qF -- "$id PASSED" "$log"; then
             echo "YOURS $id (green at baseline)"
         elif grep -qF -- "$id FAILED" "$log" || grep -qF -- "$id ERROR" "$log"; then
@@ -398,6 +626,8 @@ cmd_baseline() {
 # ios/BobPhone/, docs/, and the agent trees .claude/agents/,
 # .codex/agents/, .grok/agents/. A test that reads a repo tree outside
 # host/ lists that tree here. A trailing slash matches every path under it.
+# A trailing-slash or load-set (CLAUDE.md, AGENTS.md) candidate owns only
+# after a baseline replay; the test file, module and named files own at once.
 candidate_paths() {
     local file="${1%%::*}" name
     name="$(basename "$file" .py)"
@@ -504,16 +734,20 @@ sys.exit(1)
 ' "$now" "$then" "$delta" "$cands"
 }
 
-# cmd_classify <id…>: YOURS when the delta touches the test, its module, or
-# a tree the test greps *and no sibling outside the delta is dirty*; else
-# PRE-EXISTING when red at baseline; else IN-FLIGHT when a candidate
-# (including ios/BobPhone/, docs/, and the agent trees .claude/agents/,
-# .codex/agents/, .grok/agents/) is dirty now, was not at baseline, and
-# is not in the delta. A prefix match on one of these trees is not YOURS when another file
-# in that tree outside the delta is the dirty source — that sibling is
-# IN-FLIGHT. CLAUDE.md / AGENTS.md on an inventory id are the same
-# load-set: a dirty docs/ sibling still wins. An unbuildable baseline
-# does not default remaining ids to YOURS when those dirty sources exist.
+# cmd_classify <id…>: ownership is split in two. An *exact* owner — the
+# test's own file, the module it is named after, or one named file such as
+# agent_models.py — is YOURS at once, no replay: the delta edited the very
+# thing the test is about. A *broad* owner — a trailing-slash tree the test
+# greps (ios/BobPhone/, docs/, the agent trees .claude/agents/,
+# .codex/agents/, .grok/agents/) or the inventory load set CLAUDE.md /
+# AGENTS.md — only suggests ownership: on 6 Dec 2026 a docs/ delta made an
+# inventory failure that was red before the card began YOURS. So a broad-
+# owned id is replayed at baseline in the one cmd_baseline call: red there
+# is PRE-EXISTING, green there is YOURS, and an unbuildable or uncollected
+# baseline is YOURS too (the rule fails toward fixing). The note goes after
+# the closing parenthesis. Before any of that, a candidate dirty now, clean
+# at baseline and absent from the delta is IN-FLIGHT (another run's work),
+# and an id with no owner at all is replayed and then checked the same way.
 # A file dirty at baseline and changed again stays YOURS.
 cmd_classify() {
     [ $# -gt 0 ] || { echo "gate.sh classify: no test ids" >&2; exit 2; }
@@ -523,21 +757,24 @@ cmd_classify() {
     status_then="$(awk '{print $2}' "$SCRATCH/pre-ship-status.txt" 2>/dev/null || true)"
     delta_blob=""
     [ -f "$paths_file" ] && delta_blob="$(cat "$paths_file")"
-    local -a pending=()
-    local id cand owned flight
+    local -a pending=() replay=() replay_owned=()
+    local id cand owned broad flight
     for id in "$@"; do
         owned=""
+        broad=""
         while IFS= read -r cand; do
             [ -n "$cand" ] || continue
-            if in_list "$cand" "$delta_blob"; then owned="$cand"; break; fi
+            if [[ "$cand" == */ || "$cand" == "CLAUDE.md" || "$cand" == "AGENTS.md" ]]; then
+                if [ -z "$broad" ] && in_list "$cand" "$delta_blob"; then broad="$cand"; fi
+            elif in_list "$cand" "$delta_blob"; then
+                owned="$cand"
+                break
+            fi
         done < <(candidate_paths "$id")
         if [ -n "$owned" ]; then
-            # A directory prefix matches every file in that tree. The test
-            # file is the first candidate, so owning it can mask a later
-            # dirty tree candidate. CLAUDE.md / AGENTS.md are in the
-            # inventory load set with docs/. Check for foreign candidates
-            # before calling any of those owned paths YOURS.
-            if [[ "$owned" == */ || "$owned" == "CLAUDE.md" || "$owned" == "AGENTS.md" || "$owned" == "host/${id%%::*}" ]]; then
+            # The test file is the first candidate, so owning it can mask a
+            # later dirty tree candidate: check for foreign candidates first.
+            if [[ "$owned" == "host/${id%%::*}" ]]; then
                 flight="$(candidate_paths "$id" | first_flight "$status_now" "$status_then" "$delta_blob" || true)"
                 if [ -n "$flight" ]; then
                     echo "IN-FLIGHT $id ($flight changed by another run since this one's baseline — report it, never fix or count it)"
@@ -546,15 +783,38 @@ cmd_classify() {
                 fi
             fi
             echo "YOURS $id (the delta touches $owned)"
+        elif [ -n "$broad" ]; then
+            flight="$(candidate_paths "$id" | first_flight "$status_now" "$status_then" "$delta_blob" || true)"
+            if [ -n "$flight" ]; then
+                echo "IN-FLIGHT $id ($flight changed by another run since this one's baseline — report it, never fix or count it)"
+                grep -qxF -- "$id" "$IN_FLIGHT" 2>/dev/null || printf '%s\n' "$id" >> "$IN_FLIGHT"
+                continue
+            fi
+            replay+=("$id")
+            replay_owned+=("$broad")
         else
             pending+=("$id")
         fi
     done
+    [ $((${#pending[@]} + ${#replay[@]})) -gt 0 ] || return 0
+    local -a all=()
+    [ ${#pending[@]} -eq 0 ] || all+=("${pending[@]}")
+    [ ${#replay[@]} -eq 0 ] || all+=("${replay[@]}")
+    local verdicts line i
+    verdicts="$(cmd_baseline "${all[@]}")"
+    if [ ${#replay[@]} -gt 0 ]; then
+        for i in "${!replay[@]}"; do
+            id="${replay[$i]}"
+            line="$(printf '%s\n' "$verdicts" | grep -F -- " $id " | head -1)"
+            case "$line" in
+                "PRE-EXISTING "*) echo "$line" ;;
+                "YOURS "*) echo "YOURS $id (the delta touches ${replay_owned[$i]}) — green at baseline" ;;
+                *) echo "YOURS $id (the delta touches ${replay_owned[$i]}) — not replayed at baseline: treat as yours" ;;
+            esac
+        done
+    fi
     [ ${#pending[@]} -gt 0 ] || return 0
-    local verdicts
-    verdicts="$(cmd_baseline "${pending[@]}")"
     for id in "${pending[@]}"; do
-        local line flight
         line="$(printf '%s\n' "$verdicts" | grep -F -- " $id " | head -1)"
         case "$line" in
             "PRE-EXISTING "*) echo "$line"; continue ;;
@@ -590,6 +850,36 @@ cmd_lane() {
     echo "security: ${security:-no}${content:+ content: $content}"
 }
 
+# cmd_phone: PHONE: run (exit 0) when the delta has an ios/ path, else
+# PHONE: skip (exit 1) — use it as `gate.sh phone && gate.sh run phone …`, never
+# inside `gate.sh run`, so a skip is not ledgered as a failure. The delta is
+# $SCRATCH/ship-delta-paths.txt when present; before the orchestrator writes
+# it, the status lines that differ from the Phase 0 snapshot; with no snapshot
+# at all, the whole tree status (fail toward running, as CI does). Known
+# limit: an ios/ file already dirty before the run whose status line is
+# unchanged reads as the person's and answers skip in the fallback; CI's phone
+# job and the always-on swiftc parse floor still cover it.
+cmd_phone() {
+    local paths="$SCRATCH/ship-delta-paths.txt" snap="$SCRATCH/pre-ship-status.txt" lines matched
+    if [ -f "$paths" ]; then
+        lines="$(cat "$paths")"
+    else
+        lines="$(git -C "$REPO" status --porcelain --untracked-files=all)"
+        if [ -f "$snap" ]; then
+            lines="$(printf '%s\n' "$lines" | grep -vxFf "$snap" || true)"
+        fi
+        lines="$(printf '%s\n' "$lines" | sed -e 's/^...//' -e 's/^.* -> //')"
+    fi
+    matched="$(printf '%s\n' "$lines" | grep -E "$PHONE_PATHS" | tr '\n' ' ' | sed 's/ $//' || true)"
+    if [ -n "$matched" ]; then
+        echo "PHONE: run"
+        echo "phone: $matched"
+        return 0
+    fi
+    echo "PHONE: skip — no ios/ path in this delta; CI's phone job runs it when one is pushed"
+    return 1
+}
+
 case "${1:-}" in
     snapshot) cmd_snapshot ;;
     dispatch) shift; cmd_dispatch "$@" ;;
@@ -598,5 +888,8 @@ case "${1:-}" in
     classify) shift; cmd_classify "$@" ;;
     lane) cmd_lane ;;
     digest) delta_digest ;;
-    *) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    fingerprint) shift; fingerprint "${1:-}" ;;
+    reuse) shift; cmd_reuse "$@" ;;
+    phone) cmd_phone ;;
+    *) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

@@ -53,6 +53,10 @@ struct PanelView: View {
         /// as a document — the wide pane (`ScoutReportsPane`); the rail
         /// holds the search and the project rows (`ScoutReportsRail`).
         case reports = "Reports"
+        /// Every goal Autopilot ran or runs, and the chosen one's progress,
+        /// its cards, what needs the person and what went wrong
+        /// (`AutopilotPane`; the goal list is a strip across its top, `AutopilotRail`).
+        case autopilot = "Autopilot"
 
         /// The tabs drawn on the strip itself. Reports and History are whole
         /// pages opened now and then, so they are chips
@@ -65,7 +69,7 @@ struct PanelView: View {
         /// The tabs that list the fleet — the table and the map share the
         /// project tabs, the selection and the detail pane.
         var showsFleet: Bool { self == .agents || self == .map }
-        static let tucked: [Tab] = [.reports, .history]
+        static let tucked: [Tab] = [.reports, .autopilot, .history]
     }
 
     /// The rail's tab — always one of `Tab.primary`. A tucked page never
@@ -142,6 +146,9 @@ struct PanelView: View {
     @State private var openReportPath = ""
     /// Bumped by the rail's Refresh; part of the pane's load key.
     @State private var reportsReload = 0
+    /// The Autopilot page's list, chosen goal and detail, and its Refresh.
+    @State private var autopilot = AutopilotPageState()
+    @State private var autopilotReload = 0
     /// The project tab the overview is showing. Keyed by the `ProjectTab`
     /// itself (a name) rather than by index, so a vanished
     /// neighbour cannot slide the highlight onto someone else.
@@ -413,11 +420,12 @@ struct PanelView: View {
     /// one session cannot wear two faces on two surfaces. A session the
     /// fleet has forgotten has no face — never a hashed stranger.
     private func inboxFace(for item: InboxItem)
-        -> (character: String, state: Cast.State)? {
+        -> (character: String, state: Cast.State, mark: AgentStateMark?)? {
         guard !item.sessionId.isEmpty,
               let (agent, bucket) = snapshot.agents.row(session: item.sessionId)
         else { return nil }
-        return (Cast.character(for: agent), Cast.state(forBucket: bucket))
+        return (Cast.character(for: agent), Cast.state(forBucket: bucket),
+                AgentStateMark(bucket: bucket))
     }
 
     /// Land the reader on the surface that can answer the entry.
@@ -667,8 +675,12 @@ struct PanelView: View {
                      onKeys: { keysLegendShown.toggle() },
                      railHidden: railHidden,
                      onRail: { setRailHidden(!railHidden) },
+                     onFlags: { NotificationCenter.default.post(name: .panelOpenFlags, object: nil) },
                      terminalsShown: terminalsOpen,
-                     onTerminals: { toggleTerminals() },
+                     onTerminals: {
+                        PanelUsage.shared.stamp(.chip)
+                        toggleTerminals()
+                     },
                      terminalCount: terminalEntries.count,
                      pages: Tab.tucked,
                      shownPage: page,
@@ -679,7 +691,10 @@ struct PanelView: View {
                      onDashboard: { toggleDashboard() },
                      onBackToDashboard: BrandBarRules.showsBackToDashboard(
                         cameFromDashboard: backToDashboard, dashboardShown: dashboardOpen)
-                        ? { _ = returnToDashboard() } : nil)
+                        ? {
+                            PanelUsage.shared.stamp(.back)
+                            _ = returnToDashboard()
+                        } : nil)
             .onChange(of: boardMirror.searchFocused) { _, focused in
                 keys.editing = focused || filterFocused || stripEditing
             }
@@ -867,8 +882,10 @@ struct PanelView: View {
         .environment(\.agentChatterRunning, client.visible)
         .onChange(of: client.visible) { _, visible in
             if visible {
+                PanelUsage.shared.back()
                 syncFocus()
             } else {
+                PanelUsage.shared.away()
                 // Off screen: a pending open aim and a card hold are both
                 // about a panel somebody is looking at.
                 aimPendingSinceShown = false
@@ -911,6 +928,11 @@ struct PanelView: View {
         .onChange(of: focus.request) { _, _ in syncFocus() }
         .onChange(of: drilled) { _, _ in syncKeyFlags() }
         .onChange(of: tab) { _, _ in syncKeyFlags() }
+        // Product analytics: the view on show, derived from what is drawn
+        // (`PanelUsage`, `docs/analytics.md`). Reported on a change, never
+        // polled.
+        .onAppear { reportUsage() }
+        .onChange(of: usageKey) { _, _ in reportUsage() }
         // Only the filter's emptiness is a key flag; the text itself redraws
         // the rail's shell alone, and the window follows a pause later.
         .onReceive(agentFilter.$text.map(\.isEmpty).removeDuplicates()
@@ -1078,6 +1100,9 @@ struct PanelView: View {
         case .leaveReports:
             if returnToDashboard() { break }
             leaveReports()
+        case .leaveAutopilot:
+            if returnToDashboard() { break }
+            leaveAutopilot()
         case .closeTerminals:
             if returnToDashboard() { break }
             if terminalsOpen { toggleTerminals() }
@@ -1276,6 +1301,7 @@ struct PanelView: View {
         keys.historyOpen = page == .history
         keys.reportOpen = page == .reports && !openReportPath.isEmpty
         keys.reportsOpen = page == .reports
+        keys.autopilotOpen = page == .autopilot
         keys.terminalsOpen = terminalsOpen
         keys.detailTabsShown = shownDetail() != nil
     }
@@ -1318,6 +1344,13 @@ struct PanelView: View {
         reports.hits = ScoutReportIndex()
         reports.searching = false
         reports.highlight = nil
+        page = nil
+        syncKeyFlags()
+    }
+
+    /// Leave the Autopilot page: the board comes back; the chosen goal is
+    /// kept, so a return finds it where it was.
+    private func leaveAutopilot() {
         page = nil
         syncKeyFlags()
     }
@@ -1396,6 +1429,34 @@ struct PanelView: View {
                         .onChange(of: openReportPath) { _, _ in syncKeyFlags() }
                 }
             }
+            if case .autopilot = workspacePane {
+                pageWithStrip {
+                    AutopilotRail(page: autopilot,
+                                  onRefresh: { autopilotReload += 1 },
+                                  onBoard: {
+                                      if returnToDashboard() { return }
+                                      leaveAutopilot()
+                                  },
+                                  boardTitle: backTitle)
+                } pane: {
+                    AutopilotPane(client: client, page: autopilot,
+                                  loadKey: "\(autopilotReload)",
+                                  onOpenCard: { id in
+                                      if let card = client.snapshot.board.cards
+                                          .first(where: { $0.id == id }) {
+                                          board.openEditor(card, client: client)
+                                      } else {
+                                          // An old Done card the live board no
+                                          // longer carries: read it whole.
+                                          Task { @MainActor in
+                                              if let card = await client.boardCard(id) {
+                                                  board.openEditor(card, client: client)
+                                              }
+                                          }
+                                      }
+                                  })
+                }
+            }
             if case .terminals = workspacePane {
                 TerminalsPane(entries: scopedTerminalEntries,
                               project: $terminalsProject,
@@ -1434,16 +1495,7 @@ struct PanelView: View {
                 // A row picked in the rail while the view is up is a request
                 // for that row's terminal, when Dark Army hosts it; a row it
                 // does not host closes the view so the row's detail shows.
-                .onChange(of: selected) { _, now in
-                    if let now, terminalsOpen,
-                       !scopedTerminalEntries.contains(where: { $0.sessionId == now }) {
-                        toggleTerminals()
-                    } else {
-                        // A hosted row picked leaves the Mission Control group.
-                        if now != nil { terminalsMission = false }
-                        aimTerminals(at: now)
-                    }
-                }
+                .onChange(of: selected) { _, now in routeTerminals(to: now) }
             }
             if let row = detailRow {
                 agentDetail(row, terminal: false)
@@ -1506,11 +1558,15 @@ struct PanelView: View {
         let next = ProjectRailRules.missionPress(terminalsOpen: terminalsOpen,
                                                  missionShown: terminalsMission)
         terminalsMission = next.missionShown
+        // The press that opens Mission Control asks for its chat's caret
+        // (`CommFocusRules`); closing it asks for nothing.
+        if next.terminalsOpen && next.missionShown { CommFocusGesture.arm() }
         if next.terminalsOpen != terminalsOpen { toggleTerminals() }
     }
 
     private func toggleTerminals() {
         terminalsOpen.toggle()
+        PanelAnalytics.track("terminals_toggled", ["open": terminalsOpen])
         backToDashboard = false
         if terminalsOpen { dashboardOpen = false }
         // Closed, the view forgets Mission Control: the brand bar's
@@ -1550,6 +1606,23 @@ struct PanelView: View {
         if let root = follow.historyRoot, root != client.historyRoot {
             client.historyRoot = root
             history.run = ""
+        }
+    }
+
+    /// What the open Terminals view does with a row asked for: show its
+    /// terminal when Dark Army hosts it in scope — leaving the Mission
+    /// Control group — or close so the row's detail shows. Run on a change
+    /// of `selected`, and by a Jump directly: a Jump to the row that is
+    /// already selected changes nothing, and on `onChange` alone it left
+    /// Mission Control (or another session's terminal) on screen.
+    private func routeTerminals(to now: String?) {
+        guard terminalsOpen else { return }
+        if let now, !scopedTerminalEntries.contains(where: { $0.sessionId == now }) {
+            toggleTerminals()
+        } else {
+            // A hosted row picked leaves the Mission Control group.
+            if now != nil { terminalsMission = false }
+            aimTerminals(at: now)
         }
     }
 
@@ -1595,6 +1668,7 @@ struct PanelView: View {
                         return { board.onOpenManualCheck?(path) }
                     },
                     onBack: {
+                        PanelUsage.shared.stamp(.back)
                         if returnToDashboard() { return }
                         if terminal { toggleTerminals() } else { deselect() }
                     },
@@ -1612,6 +1686,18 @@ struct PanelView: View {
                         : (terminalRequest?.agentId == row.agent.id
                            ? terminalRequest?.seq : nil))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// Everything `PanelUsage` derives the screen from, as one value to watch.
+    private var usageKey: String {
+        "\(dashboardOpen)|\(workspacePane)|\(terminalsMission)|\(terminalsShowGit)|\(tab.rawValue)|\(railHidden)"
+    }
+
+    private func reportUsage() {
+        PanelUsage.shared.navigation(
+            dashboardOpen: dashboardOpen, pane: workspacePane,
+            terminalsMission: terminalsMission, terminalsGit: terminalsShowGit,
+            railTab: tab.rawValue, railHidden: railHidden)
     }
 
     /// The one place the wide pane is decided. History covers the board
@@ -1641,12 +1727,32 @@ struct PanelView: View {
         .background(Theme.bg)
     }
 
+    /// A page drawn as one column: its choices in a strip across the top
+    /// (`strip`), a rule, then the chosen thing below (`pane`). The Autopilot
+    /// page; the side column took too much of the window (13 Dec 2026).
+    private func pageWithStrip<Strip: View, Pane: View>(
+        @ViewBuilder _ strip: () -> Strip,
+        @ViewBuilder pane: () -> Pane) -> some View {
+        VStack(spacing: 0) {
+            strip()
+                .frame(maxWidth: .infinity, alignment: .top)
+                .background(Theme.bg)
+            Rectangle()
+                .fill(Theme.rule)
+                .frame(height: 1)
+            pane()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.bg)
+    }
+
     private var boardCovered: Bool {
         // The centred first-run checklist stands in the board's place (B5).
         if checklistCentred { return true }
         switch workspacePane {
         case .detail, .history: return true
-        case .reports, .terminals: return true
+        case .reports, .autopilot, .terminals: return true
         case .board: return false
         }
     }
@@ -1849,6 +1955,8 @@ struct PanelView: View {
         guard let row = focusableRow(request.sessionId) else { return }
         appliedFocus = request.seq
         show(row)
+        // After `show`, which stamps an Inbox press: this one is a banner's.
+        PanelUsage.shared.stamp(.banner)
     }
 
     /// Every row a focus request could name — live, finished or abandoned.
@@ -1898,6 +2006,7 @@ struct PanelView: View {
         actions.disarm()
         // A request for a row outranks a card hold.
         revealedForCard = false
+        if tab == .inbox { PanelUsage.shared.stamp(.inbox) }
         tab = .agents
         // A filter is a view of the fleet, and the row asked for may not be in
         // it. Clearing it is the same call the disclosure makes when it folds.
@@ -2418,6 +2527,9 @@ struct PanelView: View {
                 if note.userInfo?["terminal"] as? Bool == true, row.agent.ownTerminal {
                     terminalRequest = TerminalRequest(
                         agentId: row.agent.id, seq: (terminalRequest?.seq ?? 0) + 1)
+                    // Steer the open Terminals view now: `selected` may not
+                    // have changed, so its `onChange` may never fire.
+                    routeTerminals(to: row.agent.id)
                 }
             }
         }
@@ -2695,7 +2807,8 @@ struct PanelView: View {
             // clicking it opens.
             cardLine: AgentDetailHeader.cardLine(card: bound,
                                                  sessionId: row.agent.sessionId),
-            estimate: bound?.runEstimate)
+            estimate: bound?.runEstimate,
+            pilotLine: bound.map { client.snapshot.board.pilotLine(goal: $0) } ?? "")
         // The data decides a redraw, not the closures (`ProcessRow ==`).
         .equatable()
         .id(row.id)
@@ -2881,6 +2994,7 @@ struct PanelView: View {
     /// leads to the dashboard, whatever the press led to — the board and
     /// Inbox too — so the bar's ‹ arrow is always in the one place.
     private func markCameFromDashboard() {
+        PanelUsage.shared.stamp(.dashboard)
         backToDashboard = true
         dashboardLanding = workspacePane
     }
@@ -2907,6 +3021,7 @@ struct PanelView: View {
     /// The bar's **board** segment: whatever covers the board goes — the
     /// Terminals view, a tucked page and a selected row's detail.
     private func showBoard() {
+        PanelAnalytics.track("board_viewed")
         actions.disarm()
         dashboardOpen = false
         backToDashboard = false
@@ -2961,6 +3076,7 @@ struct PanelView: View {
     private func runPalettePending() {
         guard let action = palettePending else { return }
         palettePending = nil
+        PanelUsage.shared.stamp(.palette)
         Trace.log("palette \(action)")
         switch action {
         case .intent(let intent):
@@ -2992,6 +3108,7 @@ struct PanelView: View {
         case .moreProjects:
             ProjectRailRules.requestPicker()
         case .settings(let section):
+            PanelUsage.shared.stampSettings(.palette)
             NotificationCenter.default.post(name: .panelOpenSettings,
                                             object: section.isEmpty ? nil : section)
         }

@@ -42,7 +42,7 @@ final class CommChatTests: XCTestCase {
         XCTAssertTrue(empty.turns.isEmpty)
     }
 
-    func testOnlyNewAnswersTypeThemselvesIn() {
+    func testOnlyNewAnswersFadeIn() {
         let late = CommChat.Bubble(id: 10, role: .agent, text: "x", ts: 0, lastSeq: 10)
         XCTAssertTrue(CommChat.animates(late, baseline: 4))
         XCTAssertFalse(CommChat.animates(late, baseline: 10))

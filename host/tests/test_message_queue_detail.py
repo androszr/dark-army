@@ -365,7 +365,9 @@ async def test_a_raising_on_change_never_stops_the_lane():
 
 
 @pytest.mark.asyncio
-async def test_the_privacy_walk_finds_no_id_digest_or_text_key(world, tmp_path):
+async def test_the_privacy_walk_finds_no_id_digest_or_text_key(
+        world, tmp_path, monkeypatch):
+    monkeypatch.setattr(steering, "STEER_REPLY_WAIT_SECONDS", 0.05)
     d = world.d
     release = asyncio.Event()
 
@@ -379,7 +381,9 @@ async def test_the_privacy_walk_finds_no_id_digest_or_text_key(world, tmp_path):
         t2 = asyncio.ensure_future(d._steer(
             "terminal_line", "s1", {"text": "secret"}, work=slow))
     await asyncio.sleep(0.01)
-    await d.reply_to_session("s1", "x\ny")
+    got = await d.reply_to_session("s1", "x\ny")
+    # Still waiting behind the held entries when the queue is walked below.
+    assert got == (True, steering.STEER_QUEUED_NOTE)
     mq = _row(world)["message_queue"]
     keys = _walk(mq, [])
     assert not FORBIDDEN & set(keys)

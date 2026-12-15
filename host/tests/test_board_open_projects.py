@@ -218,3 +218,32 @@ def test_a_symlinked_spelling_of_a_published_root_is_stored_as_the_published_roo
     ok, _detail = asyncio.run(d.set_board_project_shown(str(link), False))
     assert ok
     assert json.loads(store.read_text())["hidden"] == [jar]
+
+
+def test_an_unenrolment_republishes_the_board_so_the_rail_drops_it(monkeypatch):
+    """Un-enrolling from Settings (or the rail's context menu) republishes the
+    board at once: the rail lists enrolled projects only, and without the
+    republish the tile stayed until the board next changed. A refused
+    un-enrolment republishes nothing."""
+    from unittest.mock import AsyncMock, MagicMock
+
+    from dark_army_daemon import enrollment
+
+    daemon = MagicMock()
+    daemon._publish_board = AsyncMock()
+    srv = _door(daemon)
+    monkeypatch.setattr(enrollment, "unenroll", lambda root: (True, "un-enrolled"))
+    status, _ctype, out = asyncio.run(srv._enrollment("unenroll_project", "/tmp/x"))
+    assert status == 200 and json.loads(out)["ok"] is True
+    daemon._publish_board.assert_awaited_once_with()
+
+    daemon._publish_board.reset_mock()
+    monkeypatch.setattr(enrollment, "unenroll", lambda root: (False, "not enrolled"))
+    status, _ctype, _out = asyncio.run(srv._enrollment("unenroll_project", "/tmp/x"))
+    assert status == 409
+    daemon._publish_board.assert_not_awaited()
+
+    daemon._publish_board = AsyncMock(side_effect=RuntimeError("boom"))
+    monkeypatch.setattr(enrollment, "unenroll", lambda root: (True, "un-enrolled"))
+    status, _ctype, _out = asyncio.run(srv._enrollment("unenroll_project", "/tmp/x"))
+    assert status == 200

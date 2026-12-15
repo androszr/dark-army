@@ -14,11 +14,29 @@ description: Turn a goal for a project ("a working model-trains game that keeps
 file the goal card, stop. **Nothing starts here**: autopilot begins only when
 the person presses START on the goal card.
 
+## 0. Started from an existing goal card
+
+This applies only when the prompt says *"This goal card has no charter yet"*.
+This session is then bound to that goal card, and the card must not be
+duplicated.
+
+- Run sections 1 to 3 as usual: the project, the interview, the charter.
+- **Skip section 4.** Call `dark_army_attach_plan` with the charter's
+  absolute path instead.
+- On success, continue in this session as the pilot: read
+  `.claude/skills/autopilot/SKILL.md` and follow it for
+  `/autopilot <charter path>`.
+- On refusal, never file a second goal card, never edit the board's files and
+  never move the card. Tell the person in one or two plain sentences that the
+  charter is written at `<path>`, that Dark Army would not put it on this card,
+  and its reason. Then stop. (Dark Army takes a plan only on a card in Prep, so
+  a goal card that START has already moved to In progress is refused.)
+
 ## 1. Which project
 
 The project this session works in, unless the person named another one
 (Mission Control usually will). Find its folder on the board
-(`curl -s http://127.0.0.1:19874/api/bearings/text`, or the project's cards)
+(`curl -s "http://127.0.0.1:${BOB_COMPANION_API_PORT:-19874}/api/bearings/text"`, or the project's cards)
 — never guess a path. A project that does not exist yet is made first with
 `dark_army_create_project` (Mission Control only).
 
@@ -41,6 +59,11 @@ answers):
 - *Who is it for?* — two or three likely audiences.
 - *What must it never do?* — e.g. "no payments", "no accounts or personal
   data", "nothing posted publicly", "no new paid services".
+- *Should it look like something?* — only when the goal makes something
+  people see **and** the goal's project has `.claude/skills/taste/SKILL.md`:
+  **No reference** (Recommended) · a website address · an image, video or app
+  in the project. Nothing is fetched here; the answer is the charter's
+  `Looks like:` line.
 
 **Screen 2 — time and budget:**
 
@@ -64,6 +87,7 @@ Dark Army — keep every line exactly this shape:
 - **Done when:** <outcome> | <outcome> | <outcome>
 - **For whom:** <one line>
 - **Never:** <what must not happen, or none>
+- **Looks like:** <the reference, or none>
 - **Deadline:** <YYYY-MM-DD>
 - **Budget:** light | half | most
 
@@ -82,6 +106,8 @@ ordered so the first one is already something a person can try.
 
 ## 4. File the goal card
 
+Only for a goal no card exists for yet.
+
 `dark_army_add_card` with `kind: "goal"`, `plan:` the charter's absolute
 path, a title `Goal: <short title>`, a summary a non-developer can read,
 and — only when the goal is for another project than this session's —
@@ -90,5 +116,6 @@ parse and says why; fix the file and file again.
 
 Then one line to the person: the goal card is on the board; **START on it
 turns autopilot on, moving it back to Backlog pauses it.** Finished cards
-wait on the Worktrees screen for the person's MERGE — autopilot never merges
-or pushes. Stop there.
+wait on the Worktrees screen while Dark Army reviews and merges them by itself (Review &
+merge); one the review stops or a merge cannot land waits for the person's
+MERGE — autopilot never pushes. Stop there.

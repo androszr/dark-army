@@ -26,6 +26,7 @@ from typing import Optional
 
 from . import board, card_priority
 from .paths import atomic_write_json
+from .session_title import defang
 
 logger = logging.getLogger("dark-army")
 
@@ -34,8 +35,12 @@ MODEL = card_priority.MODEL
 
 TIMEOUT_SECONDS = 90.0
 
-#: The first sixty eligible cards, in board order, go to the model.
+#: At most sixty cards go to the model in one call (one *window*).
 MAX_INPUT_CARDS = 60
+#: A regroup asks once per window, at most this many windows (240 cards):
+#: a project with more eligible cards than one window holds is covered by
+#: successive calls, cards in no epic first, never by the first sixty alone.
+MAX_REGROUP_WINDOWS = 4
 MIN_MEMBERS = 2
 #: Equal to the batch ceiling, so any helper-made epic fits one session.
 MAX_MEMBERS = board.MAX_BATCH_CARDS
@@ -123,11 +128,12 @@ def prompt_for(project: str, cards: list, epics: list, areas=()) -> str:
         if extra:
             bits.append("(" + " ".join(extra) + ")")
         lines.append(" ".join(bits))
-    return PROMPT_HEAD + "\n".join(lines) + "\n"
+    # Card words are untrusted: the CLI inlines `@/path` even with no tools.
+    return PROMPT_HEAD + defang("\n".join(lines)) + "\n"
 
 
 def argv(claude_bin: str, prompt: str) -> list:
-    """The four flags `card_priority.argv` carries, for the reason
+    """The five flags `card_priority.argv` and `session_title.argv` carry, for the reason
     `session_title.py` gives; dropping any turns a grouping call into a
     visible session."""
     return [
@@ -228,6 +234,27 @@ def order_members(ids: list, blocked_by: dict) -> list:
     return done
 
 
+def windows(cards: list) -> list:
+    """The regroup's windows of card ids: every eligible card, cards in no
+    epic and not placed by a person first (they are the ones still to
+    group), then the rest, each half in the order given; cut into runs of
+    `MAX_INPUT_CARDS`, at most `MAX_REGROUP_WINDOWS` of them. Taking the
+    first sixty in board order once left a long Prep never shown to the
+    model: Backlog's grouped cards filled the window."""
+    loose, rest = [], []
+    for c in cards:
+        cid = str(c.get("id") or "")
+        if not cid:
+            continue
+        if str(c.get("epic_id") or "") or str(c.get("epic_pinned") or ""):
+            rest.append(cid)
+        else:
+            loose.append(cid)
+    ids = loose + rest
+    return [ids[i:i + MAX_INPUT_CARDS]
+            for i in range(0, len(ids), MAX_INPUT_CARDS)][:MAX_REGROUP_WINDOWS]
+
+
 def fingerprint(cards: list) -> str:
     rows = sorted((str(c.get("id") or ""), str(c.get("title") or ""),
                    str(c.get("summary") or ""), str(c.get("epic_id") or ""),
@@ -303,7 +330,8 @@ class RegroupLedger:
             logger.debug("epic regroup ledger unwritable", exc_info=True)
 
 
-__all__ = ["MODEL", "TIMEOUT_SECONDS", "MAX_INPUT_CARDS", "MIN_MEMBERS",
+__all__ = ["MODEL", "TIMEOUT_SECONDS", "MAX_INPUT_CARDS",
+           "MAX_REGROUP_WINDOWS", "MIN_MEMBERS",
            "MAX_MEMBERS", "MAX_EPICS_PER_REGROUP", "MAX_TITLE_WORDS",
            "PROMPT_HEAD", "tokens_for", "prompt_for", "argv", "parse",
-           "order_members", "fingerprint", "RegroupLedger"]
+           "order_members", "windows", "fingerprint", "RegroupLedger"]

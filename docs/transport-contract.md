@@ -8,8 +8,10 @@ This is the phone-to-Mac wire contract in full: both sealed doors (home over the
 table.** `_handle_lan_client` (bound `0.0.0.0:19875`, preference
 `lan_access`, default off) takes **sealed frames** under a per-device
 **home key**: `POST /api/home` (a `relay.seal_frame` in the `relay.HOME`
-namespace whose `kind` is `state`, `usage` or `action` for a name in
-`LAN_ACTIONS` — a named tuple, not a prefix), `POST /api/upload` (a header
+namespace whose `kind` is one of the read kinds `_lan_home` routes (about
+thirty, from `state` and `usage` to `project_git`), `analytics` (*The phone's
+usage rides a sealed kind*) or `action` for a name in `LAN_ACTIONS` — a
+named tuple, not a prefix), `POST /api/upload` (a header
 frame in `X-Bob-Frame`, kind `upload`, plus `relay.seal_blob`'s raw bytes
 bound to that frame's id as the body), and `POST /api/pair` (sealed under
 the QR's key, or **SRP-6a over the code** from a typed address — *The
@@ -58,6 +60,7 @@ are chosen the same way — each its own line on `LAN_ACTIONS` and again on
 `board_approve_plan`'s shape of echo: `expected_manual_steps`, or
 `expected_closed_by` + `expected_close_note` (half a pair is refused before
 any UPDATE), envelope keys the store ANDs into its own one-shot WHERE.
+`board_decision_answer` (6 Dec 2026) is chosen the same way on `BOARD_ACTIONS`, both phone tuples and `_LAN_BOARD`, and is in `BOT_NEVER_ACTIONS` beside the outcome verbs, an answer to a one-way question being a person's decision. It is not on `SESSION_ACTIONS` (the session token cannot post it) and reads `answer` and the required echo `expected_decision_question` in its own `_board_action` branch, never through `_BOARD_FIELDS`; the store ANDs the echo into its own WHERE. `decision_answer_writable` is its version marker on `_pipeline_writable()`; an older Mac sends none and the phone draws no Answer.
 `board_promote` (21 Sep 2026) is chosen the same way and carries `card_id`
 alone: every field of the new card comes off the scout's own row, it
 dispatches nothing, and a second press is refused. Where that report opens with an answer block, the title, summary and notes come instead from the report the scout itself attached (`report_path`, never the phone's words), read bounded and containment-checked again at the press; the press still dispatches nothing.
@@ -347,7 +350,7 @@ decision. The three board verbs also sit in `_LAN_BOARD`; the other three are
 routed by `_lan_run` to the helpers the panel's intercepts call, never the
 `_foo_request` intercepts, which check the loopback token.
 `parity_verbs_writable` on `_pipeline_writable()` is their version marker. **The paired bot is refused three of them**, `board_accept_outcome`, `board_request_revision` and `spawn_terminal` (`ApiServer.BOT_NEVER_ACTIONS`, `BOT_NEVER_REFUSAL`): the bot inherits both tuples and `_sealed_run` asks only its Write grant, so `_lan_run` judges it by the verified sender, the way `set_bot_access` refuses the bot itself, at home and away, Write on or not. A Write grant lets the bot move the board and talk to sessions; deciding an outcome is a person's call, and an agent never starts card-less work.
-`spawn_terminal` runs `open_adhoc_terminal` with every guard it has under
+`autopilot_fix` (13 Dec 2026, **Fix with an agent** on an Autopilot goal's Trouble) joins both tuples and `BOT_NEVER_ACTIONS` and is never replayed by the phone: one field, `goal`, bounded to 80 characters; the Mac composes the prompt and picks the goal's own folder, and the reply is `started` or a refusal in words. `spawn_terminal` runs `open_adhoc_terminal` with every guard it has under
 `_dispatch_lock` (the launcher switch, the cooldown, the launch bounds, the
 enrolment ledger) and answers `started`, never the launcher's detail, which
 may carry a terminal handle. The phone's `wrap_up` is `close_terminal` with `by_person`
@@ -509,7 +512,7 @@ terminal as one sentence, never a blank emulator. Pinned by
 `test_terminal_socket.py` and `test_terminal_stream.py`.
 
 ## The loopback door has two tokens
-**A local process is the loopback door's second attacker**, beside the browser page `api_server.py`'s docstring answers: every program running as this user — every agent Dark Army starts among them — reads any file the daemon writes, so the door holds two tokens, both in `X-Bob-Token`. **The desk token** (`ApiServer.token`) is minted with `secrets.token_urlsafe(32)` at every `start()`, lives in memory only and opens every loopback write and token-gated read (`_authorised`: `hmac.compare_digest`, then `_origin_ok`); it reaches the panel over the menu-bar app's private stdin pipe alone (`BobDaemon.desk_token()` → `_push_panel_context` → the `context` line's `desk_token` → `PanelContext.deskToken`), never a file, the environment, an argv, a snapshot or a log line, and a panel refused 403 sends `context_refresh` (at most once a second) for the context again. **The session token** (`ApiServer.session_token`) is the file that already existed, `~/.dark-army/api-token` (0600, `load_or_create_token`, never re-minted — so an older build after a downgrade reads the same file and works as it did), and opens `SESSION_ACTIONS` and `SESSION_READS` alone (`_session_authorised`: two `compare_digest` calls, an empty token matching nothing, the same Origin rule): `close_terminal` **without** `by_person` (with it, the board's third door into Done, the request falls through to `_route`), `close_refinement_terminal`, `reveal_panel`, and the conversation, knowledge, scout-report, plan and manual-check reads; `/api/terminal/stream`, the resizing `/api/terminal` and `/api/access-log` stay desk-only, and every other verb answers `403 {"error": "forbidden", "detail": DESK_TOKEN_REFUSAL}` to the session token and plain `forbidden` to a guessed one. **Why a pipe**: `ps -E` shows another same-user process's environment and argv, so those are the file again; a pipe's contents reach no third process; the Keychain's ACL follows the code signature, which ad-hoc builds change on every `build.sh`, and the close-out helper (never `by_person`) keeps the file and the session tier. **The person's own tools** read `DARK_ARMY_DESK_TOKEN` (`relay_bot.post_loopback`, `tools/permission_hold_livefire.py`, `tools/board_link_dependencies.py`), copied from Settings → Advanced → Copy desk key (armed, then confirmed), and say where to get it when it is unset. **What this is not — a sandbox**: a session-token holder can still close any session's terminal (loopback carries no peer identity, and a same-user process can `kill` any pid anyway), pop the panel and read the session-tier reads; a process that can attach a debugger to the panel or the app, the clipboard while the desk key sits on it, and a shell that exported `DARK_ARMY_DESK_TOKEN` (visible to `ps -E`) still reach the desk token. `request_id` stays on `/api/state` for the phone's lock-screen Allow; it is harmless because the verdict is a desk verb. An older panel fed by a newer app ignores `desk_token` and is refused as session tier; `build.sh`'s freshness gate keeps that pairing off an installed build. Pinned by `test_api_server.py`, `test_menubar.py`, `DeskTokenTests.swift` and `test_ship_close_out.py`.
+**A local process is the loopback door's second attacker**, beside the browser page `api_server.py`'s docstring answers: every program running as this user — every agent Dark Army starts among them — reads any file the daemon writes, so the door holds two tokens, both in `X-Bob-Token`. **The desk token** (`ApiServer.token`) is minted with `secrets.token_urlsafe(32)` at every `start()`, lives in memory only and opens every loopback write and token-gated read (`_authorised`: `hmac.compare_digest`, then `_origin_ok`); it reaches the panel over the menu-bar app's private stdin pipe alone (`BobDaemon.desk_token()` → `_push_panel_context` → the `context` line's `desk_token` → `PanelContext.deskToken`), never a file, the environment, an argv, a snapshot or a log line, and a panel refused 403 sends `context_refresh` (at most once a second) for the context again. **The session token** (`ApiServer.session_token`) is the file that already existed, `~/.dark-army/api-token` (0600, `load_or_create_token`, never re-minted — so an older build after a downgrade reads the same file and works as it did), and opens `SESSION_ACTIONS` and `SESSION_READS` alone (`_session_authorised`: two `compare_digest` calls, an empty token matching nothing, the same Origin rule): `close_terminal` **without** `by_person` (with it, the board's third door into Done, the request falls through to `_route`), `close_refinement_terminal`, `reveal_panel`, and the conversation, knowledge, scout-report, plan and manual-check reads; `/api/terminal/stream`, the resizing `/api/terminal`, `/api/access-log` and `/api/scratch-space` (how much room the agents' temporary folders take) stay desk-only, `scratch_free` is a desk verb on neither phone tuple, and every other verb answers `403 {"error": "forbidden", "detail": DESK_TOKEN_REFUSAL}` to the session token and plain `forbidden` to a guessed one. **Why a pipe**: `ps -E` shows another same-user process's environment and argv, so those are the file again; a pipe's contents reach no third process; the Keychain's ACL follows the code signature, which ad-hoc builds change on every `build.sh`, and the close-out helper (never `by_person`) keeps the file and the session tier. **The person's own tools** read `DARK_ARMY_DESK_TOKEN` (`relay_bot.post_loopback`, `tools/permission_hold_livefire.py`, `tools/board_link_dependencies.py`), copied from Settings → Advanced → Copy desk key (armed, then confirmed), and say where to get it when it is unset. **What this is not — a sandbox**: a session-token holder can still close any session's terminal (loopback carries no peer identity, and a same-user process can `kill` any pid anyway), pop the panel and read the session-tier reads; a process that can attach a debugger to the panel or the app, the clipboard while the desk key sits on it, and a shell that exported `DARK_ARMY_DESK_TOKEN` (visible to `ps -E`) still reach the desk token. `request_id` stays on `/api/state` for the phone's lock-screen Allow; it is harmless because the verdict is a desk verb. An older panel fed by a newer app ignores `desk_token` and is refused as session tier; `build.sh`'s freshness gate keeps that pairing off an installed build. Pinned by `test_api_server.py`, `test_menubar.py`, `DeskTokenTests.swift` and `test_ship_close_out.py`.
 ## The relay is the second door
 
 **The relay is the second door, and it is sealed** (`relay.py` /
@@ -609,7 +612,7 @@ of the three lines off `userInfo`. Pinned by `test_alerts.py`,
 `test_alert_delivery.py`, `test_relay_client.py`, `test_relay_push_box.py`
 and `relay/tests/push-destination.test.mjs`.
 
-**The buzz is written down.** Every alert `_deliver_alerts` hands to the phone leg leaves one line in `~/.dark-army/buzz-ledger.jsonl` (`buzz_ledger.BuzzLedger`, `paths._PRIVATE_FILES`, 0600, ≤ 2000 lines, 30 days, `event_log`'s deque-and-rewrite shape) — the daemon's private diary of what it decided to send, never served on any door; `tail` and `jq` are the reader. The line is exactly `LINE_KEYS`: the alert's own `alert_id` / `session_id` / `rule` / `kind` / `severity` / `created_at`, a `drain` id grouping a collapsed buzz with its `collapsed` count and the `push_kind` it carried, the `badge` it carried, whether a `banner` observer existed, `evidence` (counts and booleans off the row the policy read, composed on the snapshot executor beside the decision — `questions`, `question`, `reply_options`, `summary_chars`, `text_chars`, `report`, `card_hook` by name, `cooldown_gap` since the previous alert about that session), `mac` (the frontmost cache, `panel_on_screen`, and a `Quartz` idle reading taken inside the executor callable that writes the line, `None` where the probe fails, or the phone leg's own reading when it took one) and `phone` (`outcome` — `sent:<n>`, `no_devices`, `push_off`, `remote_off`, `no_connector`, `no_loop`, `raised`, and since `SCHEMA_VERSION` 2 the phone leg's `withheld:finished`, `withheld:mac_active`, `dropped:card_gone` and `dropped:muted` — then `devices` and `held_seconds`, how long the leg held the alert, `0.0` for one sent at once). A schema-1 line on disk has no `held_seconds` and is loaded as data all the same; `jq` reads the missing key as null. **No words**: the fence is the access log's `FORBIDDEN_KEYS` widened with `title`, `body`, `subtitle`, `message`, `text`, `work`, `last_summary`, `last_text`, `last_report`, `work_report`, `question`, `questions`, `reply_options`, `options`, `input_preview`, `description`, `cwd`, `transcript_path`, `project` and `branch`, refused at any depth outside the shape-checked `evidence` dict, whose three same-named fields are counts and a bool. The summary rung above is what the ledger now measures: the false-buzz investigation of 20 Sep 2026 ranked the fixes and gives the `jq` lines. Pinned by `test_buzz_ledger.py`.
+**The buzz is written down.** Every alert `_deliver_alerts` hands to the phone leg leaves one line in `~/.dark-army/buzz-ledger.jsonl` (`buzz_ledger.BuzzLedger`, `paths._PRIVATE_FILES`, 0600, ≤ 2000 lines, 30 days, `event_log`'s deque-and-rewrite shape) — the daemon's private diary of what it decided to send, never served on any door; `tail` and `jq` are the reader. The line is exactly `LINE_KEYS`: the alert's own `alert_id` / `session_id` / `rule` / `kind` / `severity` / `created_at`, a `drain` id grouping a collapsed buzz with its `collapsed` count and the `push_kind` it carried, the `badge` it carried, whether a `banner` observer existed, `evidence` (counts and booleans off the row the policy read, composed on the snapshot executor beside the decision — `questions`, `question`, `reply_options`, `summary_chars`, `text_chars`, `report`, `card_hook` by name, `cooldown_gap` since the previous alert about that session), `mac` (`frontmost_fresh` / `frontmost_hit`, always `false` since the editor extension's focus poll went and kept for an older reader, `panel_on_screen`, and a `Quartz` idle reading taken inside the executor callable that writes the line, `None` where the probe fails, or the phone leg's own reading when it took one) and `phone` (`outcome` — `sent:<n>`, `no_devices`, `push_off`, `remote_off`, `no_connector`, `no_loop`, `raised`, and since `SCHEMA_VERSION` 2 the phone leg's `withheld:finished`, `withheld:mac_active`, `dropped:card_gone` and `dropped:muted` — then `devices` and `held_seconds`, how long the leg held the alert, `0.0` for one sent at once). A schema-1 line on disk has no `held_seconds` and is loaded as data all the same; `jq` reads the missing key as null. **No words**: the fence is the access log's `FORBIDDEN_KEYS` widened with `title`, `body`, `subtitle`, `message`, `text`, `work`, `last_summary`, `last_text`, `last_report`, `work_report`, `question`, `questions`, `reply_options`, `options`, `input_preview`, `description`, `cwd`, `transcript_path`, `project` and `branch`, refused at any depth outside the shape-checked `evidence` dict, whose three same-named fields are counts and a bool. The summary rung above is what the ledger now measures: the false-buzz investigation of 20 Sep 2026 ranked the fixes and gives the `jq` lines. Pinned by `test_buzz_ledger.py`.
 
 ## The phone leg is filtered, gated and held
 
@@ -915,6 +918,38 @@ included, are shown verbatim and never reworded there.
 
 How the phone chooses its route once it knows it is away — relay-first for writes, the direct walk's probe length, the cold-launch seed — is the phone's own rule and lives in `docs/phone-contract.md`. While the socket lane is open the phone sends every request down the socket first and falls the same request through to this mailbox; the rule is `docs/phone-contract.md`'s too.
 
+## Account dials are on both phone tuples
+
+Three verbs, each on `LAN_ACTIONS` **and** `REMOTE_ACTIONS` (away stays inside
+home) and in `BOT_NEVER_ACTIONS` (which account bills is a person's call):
+`set_launch_account_choice` (`choice`: `auto`, `main` or
+`^[0-9a-f]{4,32}$`), `set_account_thresholds` (`five_hour` and/or `seven_day`,
+digit strings in `launch_accounts.FIVE_HOUR_CHOICES` /
+`SEVEN_DAY_CHOICES`) and `set_account_handoff` (`enabled`: `on` / `off`).
+Every value on the wire is a string; each is parsed beside the `set_board_*`
+branch, anything else is a 400 (never clamped to a near value), and a good one
+goes to `BobDaemon.request_preference` under the preference names
+`launch_account_choice`, `account_thresholds` and `account_handoff_enabled`
+(`PHONE_PREFERENCES`), which the menu-bar app's `PREFERENCE_REQUESTS` hands to
+the same setters the panel's presses reach. A 200 means accepted, not
+applied. `accounts_writable` rides `_pipeline_writable()` as the version
+marker: an older Mac sends none and the phone draws no Accounts page. The six
+folder verbs and the master switch stay off both tuples.
+
+**Why `set_account_handoff` is on `REMOTE_ACTIONS` too** (its own argument,
+not a copy of the dials above). Of the three it alone licenses an act: with
+it on, Dark Army may replace a running session on a limit-struck account with
+a fresh one on another account the person already signed in and enabled.
+Away stays acceptable because the reach is bounded by things a lease cannot
+change: `board_dispatch` and the master accounts switch are desk-only and must
+both be on, the paired bot is refused (`BOT_NEVER_ACTIONS`), each session gets
+one try, a lineage is not moved again for 30 minutes, nothing moves while a
+permission or question waits or once the person types, and it never starts a
+card, moves a column or pushes, so a stolen lease only shuffles work between
+the person's own accounts in the same folder. Thresholds parse `[0-9]{2}`. The state frame's
+`accounts` section (an omittable section, carried by the phone's picture)
+names accounts by id and label only.
+
 ## Usage bars name their account, never its email
 
 **Usage bars name their account, never its email.** With launch accounts
@@ -930,7 +965,8 @@ accounts' bars are appended **last**, after Codex and Grok, with the label
 in the title (`Current session · Work`), so every first-match reader keeps
 finding Main's and an older client's `provider:kind:title` id never
 collides; `snapshot`, which `_window_start` reads, stays Main's. **No email
-and no folder rides any door**: the email each account signed in with is
+and no folder rides any door** (and the `accounts` section names ids and
+labels only, *Account dials are on both phone tuples*): the email each account signed in with is
 read on the menu bar (`limits.account_email_for`) for the strip's tooltip
 and the panel's stdin `account_emails`, nothing else. Pinned by
 `test_account_rings.py`.
@@ -1120,3 +1156,44 @@ and `BotSession.request`'s stale-counter refire, so both resend the same
 mark and the ledger (and, after a restart, the rebuild stamp) answers the
 second copy. The bot is its own device, so its receipts never meet a phone's; the rebuild stamp is keyed on the mark alone.
 Reads carry none.
+
+## The phone's usage rides a sealed kind
+
+(13 Dec 2026, `plans/2026-12-13-phone-app-usage-analytics.md`.) The phone
+keeps anonymous notes about its own use (`docs/phone-contract.md`, *The phone
+counts its own use, and the Mac decides*) and hands them to the Mac in one
+bundle, sealed kind **`analytics`**, body `{"batch": <uuid>, "events":
+[{"event", "props", "age_ms"}…]}`. It is a read-shaped kind: it sits in
+`_lan_home`'s kind tuple and above the `action` branch in `_sealed_run`, on
+**neither** `LAN_ACTIONS` nor `REMOTE_ACTIONS`, because it changes nothing on
+the Mac. So no lease check (a phone whose away window lapsed can still report
+what it saw; the lease bounds what it may *do*), no `remote_activity`
+record, no receipt slot and no `phone_action_sent` count of itself. The away
+door passes it behind `relay_client`'s per-device frame bucket. `track_event`
+stays desk-token-only and on no phone list.
+
+`phone_analytics.Intake.accept` is the boundary, not `clean_props`: each
+event name must be a key of `PHONE_EVENTS`, so a Mac-only or desk-window name
+(`daemon_started`, `card_merged`, `settings_opened`, `phone_action_sent`) is
+dropped and counted in `dropped`; each property must be listed for that event
+and be an enum word in its set, a real bool or an integer clamped into its
+range, so a valid-looking `rm_rf` is still dropped. `age_ms` becomes the
+row's millisecond timestamp (`Analytics.track(..., at=)`), older than seven
+days or negative reads as dropped / zero. Bounds: 50 events and 16 KB a
+bundle (413), 60 bundles an hour and 3000 events a day per device (429), the
+last 32 batch ids per device remembered so a retry counts once (`duplicate`);
+all in memory, so a Mac restart forgets them, and a crash-replayed frame
+(`_home_open` notes it non-durably, like a read) may be counted twice, an
+accepted gap. The source is `phone_home` (`LAN_ACTIONS` door) or
+`phone_away`, which makes the platform `ios`; the Mac's one `distinct_id`
+applies, so phone and Mac events join. The reply carries counts and the
+Mac's `collecting` bool, never a value the phone sent. A paired bot gets the
+plain 404.
+
+**Consent is the Mac's.** `BobDaemon.phone_analytics_collecting()` is
+`Analytics.active()` (the Settings switch, `DARK_ARMY_ANALYTICS`, the key).
+`devices_snapshot()["phone_analytics"]` publishes it as a bare bool (never the
+key; `devices` is on the ungated loopback `/api/state`) and doubles as the
+version marker: an older Mac sends none, which decodes false, and the phone
+sends nothing. A bundle that arrives while off is answered 200 with
+`collecting: false` and tracked nowhere. Tests: `test_phone_analytics.py`.

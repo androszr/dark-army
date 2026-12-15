@@ -37,6 +37,9 @@ struct HistoryReport: Decodable {
     var context = HistoryContext()
     var byAgent: [HistoryAgent] = []
     var topDispatches: [HistoryDispatch] = []
+    /// What each skill run cost, estimated from tokens (`by_skill`). Absent on
+    /// a daemon that predates it, which decodes as none.
+    var bySkill: [HistorySkill] = []
     var effectiveness = HistoryEffectiveness()
     /// Leftover turns, beside `daily` and never mixed into it. Absent — the
     /// effectiveness half could not be computed — decodes as none, and the
@@ -50,6 +53,7 @@ struct HistoryReport: Decodable {
         case byModel = "by_model"
         case byAgent = "by_agent"
         case topDispatches = "top_dispatches"
+        case bySkill = "by_skill"
         case otherDays = "other_days"
     }
 
@@ -68,6 +72,7 @@ struct HistoryReport: Decodable {
         context = c.value(.context, HistoryContext())
         byAgent = c.value(.byAgent, [])
         topDispatches = c.value(.topDispatches, [])
+        bySkill = c.value(.bySkill, [])
         effectiveness = c.value(.effectiveness, HistoryEffectiveness())
         otherDays = c.value(.otherDays, [])
     }
@@ -582,6 +587,78 @@ struct HistoryAgent: Decodable, Identifiable {
         cacheHitRatio = c.maybe(.cacheHitRatio)
         unpricedTurns = c.value(.unpricedTurns, 0)
         models = c.value(.models, [])
+    }
+
+    init() {}
+}
+
+/// One skill: its runs, how they started and what a run cost on average,
+/// **estimated from tokens** (`skill_costs.fold`). The money fields are optional
+/// because the daemon sends `null` when no turn could be priced, and a `0`
+/// would read as a measurement. Every field defaults, so a ragged row never
+/// blanks the History page.
+struct HistorySkill: Decodable, Identifiable {
+    var id: String { skill }
+    var skill = ""
+    var invocations = 0
+    var typed = 0
+    var agent = 0
+    var turns = 0
+    var estimatedCostUsd: Double?
+    var meanCostUsd: Double?
+    var unpricedTurns = 0
+    var versions: [HistorySkillVersion] = []
+    /// The newest version's mean against the one before, a whole percent;
+    /// nil unless both had enough runs.
+    var changePct: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case skill, invocations, typed, agent, turns, versions
+        case estimatedCostUsd = "estimated_cost_usd"
+        case meanCostUsd = "mean_cost_usd"
+        case unpricedTurns = "unpriced_turns"
+        case changePct = "change_pct"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        skill = c.value(.skill, "")
+        invocations = c.value(.invocations, 0)
+        typed = c.value(.typed, 0)
+        agent = c.value(.agent, 0)
+        turns = c.value(.turns, 0)
+        estimatedCostUsd = c.maybe(.estimatedCostUsd)
+        meanCostUsd = c.maybe(.meanCostUsd)
+        unpricedTurns = c.value(.unpricedTurns, 0)
+        versions = c.value(.versions, [])
+        changePct = c.maybe(.changePct)
+    }
+
+    init() {}
+}
+
+/// One version of a skill's text: when it ran and what a run of it cost.
+struct HistorySkillVersion: Decodable {
+    var version = ""
+    var firstSeen: Double = 0
+    var lastSeen: Double = 0
+    var invocations = 0
+    var meanCostUsd: Double?
+
+    enum CodingKeys: String, CodingKey {
+        case version, invocations
+        case firstSeen = "first_seen"
+        case lastSeen = "last_seen"
+        case meanCostUsd = "mean_cost_usd"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = c.value(.version, "")
+        firstSeen = c.value(.firstSeen, 0)
+        lastSeen = c.value(.lastSeen, 0)
+        invocations = c.value(.invocations, 0)
+        meanCostUsd = c.maybe(.meanCostUsd)
     }
 
     init() {}

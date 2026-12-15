@@ -12,6 +12,6 @@ Before handing work back:
 - Let Dynamic Type reflow prose and supply meaningful VoiceOver labels without duplicating decoration.
 - Preserve home and away route selection, reconnect cadence and background-refresh boundaries.
 - Never grant an action because a control is visible; keep authorization and sealed transport checks at their existing doors.
-- Run phone target membership, parser and simulator checks; name any touch or real-device check that automation cannot establish.
+- Run phone target membership and parser checks, and the simulator tests only when `gate.sh phone` says run (an `ios/` path in the delta) — otherwise CI's phone job; name any touch or real-device check that automation cannot establish.
 
 Lead pool, usual lead first: Mira, Ptys.

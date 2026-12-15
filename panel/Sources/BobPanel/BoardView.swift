@@ -31,6 +31,32 @@ enum CardToken {
         return token
     }
 
+    /// Every hex prefix the query names: the marker followed by **one or
+    /// more** hex words — `#card ab12cd34 ef56ab78` names two cards, the
+    /// phrase a line's WAITS mark writes for the cards it waits on. Nil where
+    /// the query is ordinary text; `parse` is this with exactly one word.
+    static func parseAll(_ query: String) -> [String]? {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = trimmed.split(whereSeparator: { $0.isWhitespace })
+        guard parts.count >= 2,
+              parts[0].lowercased() == marker else { return nil }
+        let tokens = parts.dropFirst().map { $0.lowercased() }
+        guard tokens.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isHexDigit) })
+        else { return nil }
+        return tokens
+    }
+
+    /// The phrase that names several cards at once, in the order given.
+    /// One id is `query(for:)`'s phrase exactly.
+    static func query(forIds ids: [String]) -> String {
+        ([marker] + ids.map { String($0.prefix(8)) }).joined(separator: " ")
+    }
+
+    /// The chip while a phrase naming several cards is up.
+    static func chipLabel(count: Int) -> String {
+        "⌗ \(count) cards"
+    }
+
     /// Prefix matching: an id is 32 hex characters and the phrase carries the
     /// first eight of them.
     static func matches(token: String, cardId: String) -> Bool {
@@ -89,6 +115,15 @@ struct BoardView: View {
     /// happens once per reveal and never re-runs on every frame the scroll
     /// itself changes.
     @State private var pendingScrollCard: String?
+    /// Where each epic and row heading sits in the viewport, and the one a
+    /// fold just pressed (`BoardScrollAnchor`). A reference held in `@State`
+    /// and never observed: a heading reporting its frame on every scroll step
+    /// must not redraw the board.
+    @State private var anchor = BoardScrollAnchor()
+    /// The row heading drawn pinned over the top of the board, and how far
+    /// the next row's heading has pushed it up (`pinnedHeading`). Written
+    /// only when it changes, from the headings' reported frames.
+    @State private var pinnedRow: PinnedRow?
     /// Bumped by every reveal and folded into the row stack's `.id`, so a
     /// reveal always lays the board out afresh. Without it a reveal over a
     /// search that was *already* up (both queries non-empty, so no fold
@@ -172,6 +207,17 @@ struct BoardView: View {
             else { return }
             reveal(card)
         }
+        // A line's WAITS mark: narrow to the cards it waits on. The ones no
+        // longer on the board are left out; none left is the board as it was.
+        .onChange(of: state.filterRequest) { _, request in
+            guard let request else { return }
+            let cards = request.ids.compactMap { id in
+                board.cards.first(where: { $0.id == id })
+            }
+            guard !cards.isEmpty else { return }
+            if cards.count == 1 { reveal(cards[0]); return }
+            narrow(to: cards)
+        }
         // The card screen is **not** a sheet any more: it is its own ordinary
         // window, driven off the same single `state.editing` slot by the
         // controller in the card-window file. Nothing to present here — and
@@ -229,6 +275,16 @@ struct BoardView: View {
     /// scroll view's viewport, so the frame is where the card is *on screen*
     /// and the document position is that plus the clip's current origin.
     static let scrollSpace = "boardScroll"
+
+    /// Narrow the board to several cards at once, `reveal`'s rules without
+    /// the scroll and the glow: widen the project filter for each, write the
+    /// one `#card` phrase naming them all, take the caret out of the field.
+    private func narrow(to cards: [BoardCard]) {
+        for card in cards { state.includeProjectInFilter(card.project) }
+        searchFieldFocused = false
+        state.query = CardToken.query(forIds: cards.map(\.id))
+        revealEpoch &+= 1
+    }
 
     /// Put one card in front of the reader: widen whatever hides it, narrow
     /// the search to it alone, scroll it into view and glow it briefly.
@@ -303,6 +359,78 @@ struct BoardView: View {
         }
     }
 
+    /// The probe a fold anchor rides on (`BoardScrollAnchor`).
+    private func anchorProbe(_ key: String) -> AnchorProbe {
+        AnchorProbe(key: key, space: Self.scrollSpace) { key, frame in
+            anchorLanded(key, frame)
+        }
+    }
+
+    /// Fold or open the thing under `key` without moving the reader.
+    ///
+    /// The row stack is eager (`rows`), so a fold only changes what is
+    /// under the pressed heading and the heading itself stays where it was.
+    /// Two cases still need the board moved, and the anchor covers both: a
+    /// row folded from its *pinned* copy, whose real heading sits above the
+    /// viewport — it comes back to the top, where the press was — and the
+    /// document shrinking under a board scrolled to its end. The heading's
+    /// place in the viewport is recorded before the press and restored from
+    /// the frames it reports afterwards (`BoardScrollAnchor`).
+    private func keepInPlace(_ key: String, _ toggle: () -> Void) {
+        if let was = anchor.frames[key]?.minY {
+            anchor.arm(key, y: max(0, was))
+        }
+        toggle()
+        guard anchor.isPending else { return }
+        // A heading whose frame the fold did not change reports nothing;
+        // correct it from the frame it last reported.
+        DispatchQueue.main.async {
+            guard anchor.isPending, !anchor.landed,
+                  let frame = anchor.frames[key] else { return }
+            anchorLanded(key, frame)
+        }
+    }
+
+    /// A heading's viewport frame: remembered, and while its press is
+    /// pending, the board shifts by however far it moved. A row heading's
+    /// frame also decides which heading is pinned over the board.
+    private func anchorLanded(_ key: String, _ frame: CGRect) {
+        if BoardScrollAnchor.isRowFrame(key) { repin() }
+        guard let delta = anchor.report(key, frame), let scrollView = scroller else { return }
+        let clip = scrollView.contentView
+        let room = max(0, (scrollView.documentView?.frame.height ?? 0) - clip.bounds.height)
+        let y = (clip.bounds.origin.y + delta).clamped(to: 0...room)
+        guard abs(y - clip.bounds.origin.y) > 0.5 else { return }
+        clip.setBoundsOrigin(NSPoint(x: clip.bounds.origin.x, y: y))
+        scrollView.reflectScrolledClipView(clip)
+    }
+
+    /// Which row heading is pinned: the last one scrolled above the top
+    /// whose row still reaches into the viewport, pushed up by the next.
+    private func repin() {
+        let now = BoardScrollAnchor.pinned(
+            tops: BoardColumn.allCases.map { anchor.frames[BoardScrollAnchor.rowKey($0)] },
+            end: anchor.frames[BoardScrollAnchor.rowsEndKey]?.minY)
+            .map { PinnedRow(column: BoardColumn.allCases[$0.index], offset: $0.offset) }
+        if now != pinnedRow { pinnedRow = now }
+    }
+
+    /// The pinned copy of a row heading, over the top of the scroll — what
+    /// the lazy stack's pinned section headers used to draw. The same
+    /// heading, press, menu and drop target, without the frame probe: only
+    /// the heading in the stack reports where the row is.
+    @ViewBuilder
+    private var pinnedHeading: some View {
+        if let pinned = pinnedRow {
+            BoardRowRedraw(state: state, feed: feed,
+                           archive: doneArchive, rowDrag: state.drag.row(pinned.column),
+                           refresh: refreshVisible) {
+                rowHeadingStrip(pinned.column)
+            }
+            .offset(y: pinned.offset)
+        }
+    }
+
     /// Read-only in the getter and clearing in the setter, `sheetTarget`'s
     /// shape: dismissing the dialog by any route lands in one place.
     private var unplannedDialogShown: Binding<Bool> {
@@ -337,14 +465,11 @@ struct BoardView: View {
             }
             return
         }
-        state.refusals[card.id] = ""
-        state.starting.insert(card.id)
         Task { @MainActor in
-            let result = await client.boardDispatch(
-                card.id, skipPlanGate: true,
+            let result = await state.dispatchStart(
+                card.id, client: client, skipPlanGate: true,
                 ownTerminal: pending.ownTerminal)
             if !result.ok {
-                state.starting.remove(card.id)
                 state.refusals[card.id] = result.detail
                 await client.refresh()
                 return
@@ -382,27 +507,33 @@ struct BoardView: View {
                    action: BlankslateAction(title: BlankslateCopy.boardEmptyAction) {
                        state.openComposer(defaultProject: defaultProject,
                                           defaultRoot: defaultRoot,
-                                          offeredTools: board.tools)
+                                          offeredTools: board.tools,
+                               preferredTool: board.defaultTool)
                    })
             .background(Theme.well)
     }
 
-    /// The title the `#card` phrase currently names, or nil where the query
-    /// is ordinary text. An empty string means the phrase parses but names no
-    /// card on this board — the chip says so in words.
+    /// The chip's words while a `#card` phrase is up, or nil where the query
+    /// is ordinary text: the one card's title (or that it is gone), or how
+    /// many cards a phrase naming several narrows to.
     ///
     /// Computed from the query each frame; no stored state. Resolution is the
     /// **first** match in snapshot order, which is deterministic.
     private var pinnedCardTitle: String? {
-        guard let token = CardToken.parse(state.query) else { return nil }
-        return board.cards.first { CardToken.matches(token: token, cardId: $0.id) }?.title ?? ""
+        guard let tokens = CardToken.parseAll(state.query) else { return nil }
+        if tokens.count > 1 { return CardToken.chipLabel(count: tokens.count) }
+        let title = board.cards.first {
+            CardToken.matches(token: tokens[0], cardId: $0.id)
+        }?.title ?? ""
+        return CardToken.chipLabel(resolvedTitle: title.isEmpty ? nil : title)
     }
 
     /// Always on once there is a card to find. A board you cannot search
     /// is a pile, and this one is already past that.
     private var searchBar: some View {
         let chrome = BoardSearchBar.chrome(queryEmpty: state.query.isEmpty)
-        return HStack(spacing: 8) {
+        return VStack(spacing: 0) {
+        HStack(spacing: 8) {
             Text(">")
                 .font(Theme.mono(12, weight: .medium))
                 .foregroundStyle(Theme.phosphor)
@@ -415,7 +546,7 @@ struct BoardView: View {
             if let title = pinnedCardTitle {
                 // Non-interactive: it says *why* the board looks narrow. The
                 // clear affordance is the × beside it, unchanged.
-                Text(CardToken.chipLabel(resolvedTitle: title.isEmpty ? nil : title))
+                Text(title)
                     .font(Theme.mono(10))
                     .foregroundStyle(Theme.phosphor)
                     .lineLimit(1)
@@ -437,16 +568,129 @@ struct BoardView: View {
                 .buttonStyle(AlarmOutline(color: Theme.phosphor, size: 10))
                 .clickable()
             }
+            filterMenu
             Spacer(minLength: 16)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
+        filterChips
+        }
         .background(Theme.bar)
         .onChange(of: searchFieldFocused) { _, focused in
             state.searchFocused = focused
         }
         .onChange(of: state.searchFocused) { _, focused in
             if !focused { searchFieldFocused = false }
+        }
+    }
+
+    /// The height the chip row takes under the search bar.
+    private static let chipRowHeight: CGFloat = 30
+
+    /// The Filter beside the search (`BoardFacets`): who added a card, its
+    /// kind, area, assistant and "needs you". The Added-by section is drawn
+    /// only where the daemon composes a source.
+    private var filterMenu: some View {
+        Menu {
+            if board.cardSourceSupported {
+                Section("Added by") {
+                    ForEach(BoardFacets.sources, id: \.self) { value in
+                        facetItem(.source, value, BoardFacets.sourceName(value))
+                    }
+                }
+            }
+            Section("Kind") {
+                ForEach(BoardFacets.kinds, id: \.self) { value in
+                    facetItem(.kind, value,
+                              BoardFacets.chipLabel(.kind, value))
+                }
+            }
+            Section("Area") {
+                ForEach(BoardFacets.areaSlugs, id: \.self) { slug in
+                    facetItem(.area, slug, Areas.name(slug))
+                }
+            }
+            if !board.tools.isEmpty {
+                Section("Assistant") {
+                    ForEach(board.tools, id: \.self) { tool in
+                        facetItem(.tool, tool,
+                                  BoardFacets.chipLabel(.tool, tool))
+                    }
+                }
+            }
+            Section("Needs you") {
+                facetItem(.needsYou, "needs_you", "Needs you")
+            }
+            if !state.facets.isEmpty {
+                Divider()
+                Button("Clear filters") { state.clearFacets() }
+            }
+        } label: {
+            Text(state.facets.isEmpty
+                 ? "FILTER" : "FILTER \(state.facets.activeCount)")
+                .font(Theme.mono(10, weight: .medium))
+                .foregroundStyle(Theme.phosphor)
+                .padding(.horizontal, AlarmOutline.hPad)
+                .padding(.vertical, AlarmOutline.vPad / 2)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 3)
+                        .stroke(Theme.phosphor.opacity(0.5),
+                                lineWidth: AlarmOutline.stroke)
+                }
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .clickable()
+        .accessibilityLabel("Filter the board")
+        .accessibilityHint("Narrow the board by who added a card, its kind, area or assistant, or whether it needs you")
+    }
+
+    @ViewBuilder
+    private func facetItem(_ facet: BoardFacets.Facet, _ value: String,
+                           _ title: String) -> some View {
+        Button {
+            state.toggleFacet(facet, value)
+        } label: {
+            if state.facets.has(facet: facet, value: value) {
+                Label(title, systemImage: "checkmark")
+            } else {
+                Text(title)
+            }
+        }
+    }
+
+    /// One removable chip per active choice. A row that scrolls sideways
+    /// rather than clipping or overlapping the search box.
+    @ViewBuilder
+    private var filterChips: some View {
+        let chips = BoardFacets.chips(state.facets, areaName: Areas.name)
+        if !chips.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(chips, id: \.self) { chip in
+                        Button {
+                            state.toggleFacet(chip.facet, chip.value)
+                        } label: {
+                            Text("× \(chip.label)")
+                                .font(Theme.mono(10))
+                                .foregroundStyle(Theme.phosphor)
+                                .padding(.horizontal, AlarmOutline.hPad)
+                                .padding(.vertical, 3)
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 3)
+                                        .stroke(Theme.phosphor.opacity(0.5),
+                                                lineWidth: AlarmOutline.stroke)
+                                }
+                        }
+                        .buttonStyle(.plain)
+                        .clickable()
+                        .accessibilityLabel("Remove the \(chip.label) filter")
+                    }
+                }
+                .padding(.horizontal, 14)
+            }
+            .frame(height: Self.chipRowHeight)
         }
     }
 
@@ -457,7 +701,8 @@ struct BoardView: View {
             Button {
                 state.openComposer(defaultProject: defaultProject,
                                    defaultRoot: defaultRoot,
-                                   offeredTools: board.tools)
+                                   offeredTools: board.tools,
+                               preferredTool: board.defaultTool)
             } label: {
                 Text("+ New card")
             }
@@ -498,9 +743,14 @@ struct BoardView: View {
             Text("no cards match")
                 .font(Theme.prose(15, weight: .semibold))
                 .foregroundStyle(Theme.phosphor)
-            Text(CardToken.parse(state.query) != nil
-                 ? "that card is no longer on the board."
-                 : "“\(state.query)” is not in a title or a summary.")
+            Text(CardToken.parseAll(state.query).map {
+                    $0.count > 1 ? "those cards are no longer on the board."
+                                 : "that card is no longer on the board."
+                 }
+                 ?? (state.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                     && !state.facets.isEmpty
+                     ? BoardFacets.noMatchLine(state.facets)
+                     : "“\(state.query)” is not in a title or a summary."))
                 .font(Theme.mono(11))
                 .foregroundStyle(Theme.faint)
         }
@@ -514,10 +764,6 @@ struct BoardView: View {
 
     /// Which rows are drawn folded right now, search overrides included —
     /// the same list the row stack's identity is built from.
-    private var rowFoldSet: [Bool] {
-        BoardColumn.allCases.map { state.rowFolded($0) }
-    }
-
     private var doneScope: BulkClearDoneScope {
         BulkClearDoneScope(board: board)
     }
@@ -534,30 +780,36 @@ struct BoardView: View {
     /// draws every row open — `BoardState.rowFolded` states the rule.
     private var rows: some View {
         ScrollView(.vertical) {
-            LazyVStack(alignment: .leading, spacing: 0,
-                       pinnedViews: [.sectionHeaders]) {
+            // **Eager, not lazy** (13 Dec 2026). A `LazyVStack` guesses the
+            // height of every child it has not drawn, and each row here is one
+            // tall child: a row above the viewport, re-guessed whenever the
+            // rows below changed height — an epic opening, a started card
+            // leaving Backlog — moved everything under the reader, and a fold
+            // that rebuilt the stack threw every measured height away. A plain
+            // stack measures what it draws, so a change can only move what is
+            // below it, and the place the person pressed stays put. The row
+            // headings still pin (`pinnedHeading`), drawn over the scroll.
+            VStack(alignment: .leading, spacing: 0) {
                 ForEach(BoardColumn.allCases) { column in
-                    // Each piece in a `BoardRowRedraw`: the lazy stack keeps
-                    // a row it already built and does not rebuild it when
-                    // this body re-runs, so without its own subscription a
-                    // project tick or an armed Clear Done reached the row
-                    // only when a fold changed the stack's `.id` (23 Sep 2026).
-                    Section {
-                        BoardRowRedraw(state: state, feed: feed,
-                                       archive: doneArchive, rowDrag: state.drag.row(column),
-                                       refresh: refreshVisible) {
-                            if !state.rowFolded(column) {
-                                rowTiles(column)
-                            }
-                        }
-                    } header: {
-                        BoardRowRedraw(state: state, feed: feed,
-                                       archive: doneArchive, rowDrag: state.drag.row(column),
-                                       refresh: refreshVisible) {
-                            rowHeading(column)
+                    // Each piece in a `BoardRowRedraw`: a row re-runs its own
+                    // content when the board state, the feed or the archive
+                    // publishes, without waiting for this body (23 Sep 2026).
+                    BoardRowRedraw(state: state, feed: feed,
+                                   archive: doneArchive, rowDrag: state.drag.row(column),
+                                   refresh: refreshVisible) {
+                        rowHeading(column)
+                    }
+                    BoardRowRedraw(state: state, feed: feed,
+                                   archive: doneArchive, rowDrag: state.drag.row(column),
+                                   refresh: refreshVisible) {
+                        if !state.rowFolded(column) {
+                            rowTiles(column)
                         }
                     }
                 }
+                // Where the last row ends: the Done heading stops pinning here.
+                Color.clear.frame(height: 0)
+                    .modifier(anchorProbe(BoardScrollAnchor.rowsEndKey))
                 // The Deploy group under Done (docs/deploy.md): what is
                 // merged but not yet on each project's remote. Not a
                 // column — no card moves into it; it draws the daemon's
@@ -578,22 +830,18 @@ struct BoardView: View {
                                   }
                               })
             }
-            // A scrolled lazy stack retains offscreen section heights when
-            // their bodies disappear. Recreate its layout on effective fold
-            // changes (including search overrides), keeping the scroll view
-            // itself and the board's state alive. A reveal forces the same
-            // rebuild (`revealEpoch`), whatever the search held before it.
-            // So does a project choice (`projects`): one press on the project
-            // rail swaps a long board for a short one with no fold changing,
-            // and the retained heights and offset left the pane blank — not
-            // even a heading — until something else rebuilt it (1 Dec 2026).
-            .id(RowStackIdentity(folds: BoardColumn.allCases.map { state.rowFolded($0) },
-                                 revealEpoch: revealEpoch,
-                                 projects: state.projectFilter.sorted(),
-                                 epicFolds: state.epicFolds.sorted()))
+            // A reveal lays the board out afresh (`revealEpoch`) so the
+            // revealed card reports a frame to scroll to even when the search
+            // was already up; a project choice does too, starting the new
+            // board at its top. A fold does **not**: rebuilding on a fold was
+            // what threw the measured heights away and moved the reader.
+            .id(RowStackIdentity(revealEpoch: revealEpoch,
+                                 projects: state.projectFilter.sorted()))
             .background(ScrollViewFinder { scroller = $0 })
         }
         .coordinateSpace(name: Self.scrollSpace)
+        .overlay(alignment: .top) { pinnedHeading }
+        .clipped()
         // Another project's board starts at its top: the old offset can lie
         // past the end of the new, shorter document.
         .onChange(of: state.projectFilter) { _, _ in
@@ -601,27 +849,6 @@ struct BoardView: View {
             let clip = scrollView.contentView
             clip.setBoundsOrigin(NSPoint(x: clip.bounds.origin.x, y: 0))
             scrollView.reflectScrolledClipView(clip)
-        }
-        // A fold that shortens the board while it is scrolled: the scroll
-        // view keeps its old offset, and with it the old document height —
-        // the folded headings sat at the top of a tall empty page. Step to
-        // the top so the document can shrink, then back to where the person
-        // was, as far as the new, shorter document allows (5 Dec 2026).
-        .onChange(of: rowFoldSet) { _, _ in
-            guard let scrollView = scroller else { return }
-            let clip = scrollView.contentView
-            let was = clip.bounds.origin.y
-            guard was > 0 else { return }
-            clip.setBoundsOrigin(NSPoint(x: clip.bounds.origin.x, y: 0))
-            scrollView.reflectScrolledClipView(clip)
-            DispatchQueue.main.async {
-                guard let doc = scrollView.documentView else { return }
-                let room = max(0, doc.frame.height - clip.bounds.height)
-                let back = min(was, room)
-                guard back > 0 else { return }
-                clip.setBoundsOrigin(NSPoint(x: clip.bounds.origin.x, y: back))
-                scrollView.reflectScrolledClipView(clip)
-            }
         }
         .background(Theme.well)
         .overlay { ScanlineOverlay() }
@@ -676,6 +903,13 @@ struct BoardView: View {
     /// empty line while the row is open — row chrome, not card content —
     /// and drops both when folded: the reader folded it away.
     private func rowHeading(_ column: BoardColumn) -> some View {
+        rowHeadingStrip(column)
+            .modifier(anchorProbe(BoardScrollAnchor.rowKey(column)))
+    }
+
+    /// The heading itself, shared by the row's own heading and its pinned
+    /// copy (`pinnedHeading`).
+    private func rowHeadingStrip(_ column: BoardColumn) -> some View {
         let folded = state.rowFolded(column)
         // `BoardVisible.headingCount`: the row's visible cards, and the
         // store-wide Done count only while nothing narrows the board.
@@ -764,7 +998,7 @@ struct BoardView: View {
         }
         // The whole strip is the hit area, not just the text.
         .contentShape(Rectangle())
-        .onTapGesture { state.toggleRowFold(column) }
+        .onTapGesture { keepInPlace(BoardScrollAnchor.rowKey(column)) { state.toggleRowFold(column) } }
         .clickable()
         // The strip is one element to VoiceOver — a button that says the
         // pile, its count and whether it is folded, and folds on activate —
@@ -775,7 +1009,7 @@ struct BoardView: View {
             + (folded ? "folded" : "open"))
         .accessibilityHint(folded ? "Shows the cards" : "Hides the cards")
         .accessibilityAddTraits([.isHeader, .isButton])
-        .accessibilityAction { state.toggleRowFold(column) }
+        .accessibilityAction { keepInPlace(BoardScrollAnchor.rowKey(column)) { state.toggleRowFold(column) } }
         .dropDestination(for: String.self) { ids, _ in
             handleDrop(ids, fallback: .heading(column))
             return true
@@ -789,7 +1023,8 @@ struct BoardView: View {
         Button {
             state.openComposer(defaultProject: defaultProject,
                                defaultRoot: defaultRoot,
-                               offeredTools: board.tools)
+                               offeredTools: board.tools,
+                               preferredTool: board.defaultTool)
         } label: {
             Image(systemName: "plus")
                 .font(.system(size: 12, weight: .semibold))
@@ -1089,21 +1324,23 @@ struct BoardView: View {
     @ViewBuilder
     private func looseSection(_ column: BoardColumn, all: [BoardCard],
                               mine: [BoardTileItem], compact: Bool,
-                              known: Set<String>) -> some View {
+                              known: Set<String>,
+                              title: String = BoardEpics.looseTitle) -> some View {
         let key = BoardEpics.looseKey(column.rawValue)
         let folded = BoardEpics.drawnFolded(key, folds: state.epicFolds,
                                             searching: !state.query.isEmpty)
         EpicHeading(
-            epicId: key, title: "No epic", count: mine.count, folded: folded,
+            epicId: key, title: title, count: mine.count, folded: folded,
             showsStart: false, startArmed: false, inPrep: 0, renaming: false,
             showsMenu: false, report: "",
-            onToggle: { state.toggleEpicFold(key, known: known) },
+            onToggle: { keepInPlace(key) { state.toggleEpicFold(key, known: known) } },
             onStart: {}, onRename: { _ in }, onBeginRename: {}, onDelete: {},
             onDropCards: { ids in
                 for id in ids where all.contains(where: { $0.id == id }) {
                     state.moveCardToEpic(id, epicId: "", client: client)
                 }
             })
+            .modifier(anchorProbe(key))
         if !folded {
             RowCardStack(compact: compact, items: mine) {
                 ForEach(mine) { item in
@@ -1113,47 +1350,108 @@ struct BoardView: View {
         }
     }
 
+    /// One goal's autopilot band in a row: a tray headed
+    /// `Autopilot · <goal>`, with the goal's stage bar across the whole
+    /// board, folding per goal and per row (`BoardAutopilot.foldKey`). No
+    /// START, no menu and no drop: the pilot decides what belongs to a goal.
+    @ViewBuilder
+    private func autopilotSection(_ goalId: String, column: BoardColumn,
+                                  mine: [BoardTileItem], compact: Bool,
+                                  known: Set<String>) -> some View {
+        let key = BoardAutopilot.foldKey(goal: goalId, row: column.rawValue)
+        let goal = board.cards.first { $0.id == goalId }
+        let slot = Dictionary(uniqueKeysWithValues:
+            BoardEpics.stageRows.enumerated().map { ($0.element, $0.offset) })
+        let stages = board.cards
+            .filter { $0.goalId == goalId && $0.id != goalId }
+            .reduce(into: BoardEpics.stageRows.map { _ in 0 }) { acc, card in
+                if let at = slot[card.column] { acc[at] += 1 }
+            }
+        let folded = BoardEpics.drawnFolded(key, folds: state.epicFolds,
+                                            searching: !state.query.isEmpty)
+        VStack(alignment: .leading, spacing: 8) {
+            EpicHeading(
+                epicId: key,
+                title: BoardAutopilot.title(goalTitle: goal?.title ?? ""),
+                count: mine.count, folded: folded,
+                showsStart: false, startArmed: false, inPrep: 0, renaming: false,
+                showsMenu: false, stages: stages, report: "",
+                onToggle: { keepInPlace(key) { state.toggleEpicFold(key, known: known) } },
+                onStart: {}, onRename: { _ in }, onBeginRename: {}, onDelete: {},
+                onDropCards: { _ in })
+                .modifier(anchorProbe(key))
+            if !folded {
+                RowCardStack(compact: compact, items: mine) {
+                    ForEach(mine) { item in
+                        tileCell(item, column: column, compact: compact)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.surface))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.phosphor.opacity(0.35),
+                                                         lineWidth: 1))
+        .padding(.vertical, 4)
+    }
+
     /// One epic's heading and, unless folded, its tiles.
     @ViewBuilder
     private func epicSection(_ epicId: String, column: BoardColumn,
                              all: [BoardCard], mine: [BoardTileItem],
-                             compact: Bool, known: Set<String>) -> some View {
+                             compact: Bool, known: Set<String>,
+                             tally: EpicTally) -> some View {
         let epic = board.epics.first { $0.id == epicId }
-        let members = all.filter { $0.epicId == epicId }
-        let planned = column == .backlog
-            && members.contains { !$0.planPath.isEmpty && $0.batchRank.isEmpty }
-        let others = board.cards.filter {
-            $0.epicId == epicId && $0.column == BoardColumn.prep.rawValue
-        }.count
+        let members = tally.members[epicId] ?? []
+        let plannedCount = column == .backlog
+            ? members.filter { !$0.planPath.isEmpty && $0.batchRank.isEmpty }.count : 0
+        let stages = tally.stages[epicId] ?? BoardEpics.stageRows.map { _ in 0 }
+        // Cards of this epic in Prep: the first stage.
+        let others = stages.first ?? 0
         let folded = BoardEpics.drawnFolded(epicId, folds: state.epicFolds,
                                             searching: !state.query.isEmpty)
-        EpicHeading(
-            epicId: epicId,
-            title: epic?.title ?? "",
-            count: members.count,
-            folded: folded,
-            showsStart: planned && board.dispatchEnabled && board.startEpicSupported,
-            startArmed: state.epicStartArmed == epicId,
-            inPrep: column == .backlog ? others : 0,
-            renaming: state.renamingEpic == epicId,
-            report: state.refusals[epicId] ?? "",
-            onToggle: { state.toggleEpicFold(epicId, known: known) },
-            onStart: { state.pressStartEpic(epicId, client: client) },
-            onRename: { state.renameEpic(epicId, to: $0, client: client) },
-            onBeginRename: { state.renamingEpic = epicId },
-            onDelete: { state.deleteEpic(epicId, client: client) },
-            onDropCards: { ids in
-                for id in ids where all.contains(where: { $0.id == id }) {
-                    state.moveCardToEpic(id, epicId: epicId, client: client)
-                }
-            })
-        if !folded {
-            RowCardStack(compact: compact, items: mine) {
-                ForEach(mine) { item in
-                    tileCell(item, column: column, compact: compact)
+        // This row's copy of the heading, the one a press anchors on.
+        let probe = BoardScrollAnchor.epicKey(epicId, row: column)
+        // The epic's tray: one step lighter than the row, holding its heading,
+        // its stage bar and, unless folded, its tiles reflowing as before.
+        VStack(alignment: .leading, spacing: 8) {
+            EpicHeading(
+                epicId: epicId,
+                title: epic?.title ?? "",
+                count: members.count,
+                folded: folded,
+                showsStart: plannedCount > 0 && board.dispatchEnabled && board.startEpicSupported,
+                startArmed: state.epicStartArmed == epicId,
+                inPrep: column == .backlog ? others : 0,
+                renaming: state.renamingEpic == epicId,
+                stages: stages,
+                planned: plannedCount,
+                report: state.refusals[epicId] ?? "",
+                onToggle: { keepInPlace(probe) { state.toggleEpicFold(epicId, known: known) } },
+                onStart: { state.pressStartEpic(epicId, client: client) },
+                onRename: { state.renameEpic(epicId, to: $0, client: client) },
+                onBeginRename: { state.renamingEpic = epicId },
+                onDelete: { state.deleteEpic(epicId, client: client) },
+                onDropCards: { ids in
+                    for id in ids where all.contains(where: { $0.id == id }) {
+                        state.moveCardToEpic(id, epicId: epicId, client: client)
+                    }
+                })
+                .modifier(anchorProbe(probe))
+            if !folded {
+                RowCardStack(compact: compact, items: mine) {
+                    ForEach(mine) { item in
+                        tileCell(item, column: column, compact: compact)
+                    }
                 }
             }
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.surface))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.hair, lineWidth: 1))
+        .padding(.vertical, 4)
     }
 
     /// One row's cards, as tiles that wrap to the pane: an adaptive grid
@@ -1198,22 +1496,49 @@ struct BoardView: View {
                               opened: state.openedLine,
                               revealed: state.revealedCard))
         }
-        let known = Set(board.epics.map(\.id))
-        let grouped = BoardEpics.groups(column.rawValue) && !known.isEmpty
+        // Autopilot cards first, one band per goal (`BoardAutopilot`); the
+        // person's own cards keep the row's usual layout below them.
+        let auto = BoardAutopilot.split(cards.map {
+            BoardAutopilot.Member(id: $0.id, kind: $0.kind, goalId: $0.goalId)
+        })
+        let autoIds = Set(auto.bands.flatMap(\.ids))
+        let ownCards = cards.filter { !autoIds.contains($0.id) }
+        let epicIds = Set(board.epics.map(\.id))
+        // The fold store is shared with the epics and pruned to what is
+        // known, so every autopilot band on the board counts as known.
+        let goalsOnBoard = Set(board.cards.map {
+            BoardAutopilot.goal(of: BoardAutopilot.Member(id: $0.id, kind: $0.kind,
+                                                          goalId: $0.goalId))
+        }.filter { !$0.isEmpty })
+        let known = epicIds.union(goalsOnBoard.flatMap { goal in
+            BoardColumn.allCases.map { BoardAutopilot.foldKey(goal: goal, row: $0.rawValue) }
+        })
+        let grouped = BoardEpics.groups(column.rawValue) && !epicIds.isEmpty
         let sections: [BoardEpics.Section] = grouped
-            ? BoardEpics.sections(cards.map {
+            ? BoardEpics.sections(ownCards.map {
                 BoardEpics.Member(id: $0.id, epic: $0.epicId,
                                   rank: BoardEpics.rank($0.epicRank))
-            }, known: known)
-            : [.loose(cards.map(\.id))]
+            }, known: epicIds)
+            : [.loose(ownCards.map(\.id))]
         let byId = Dictionary(items.map { ($0.card.id, $0) },
                               uniquingKeysWith: { first, _ in first })
+        let tally = grouped ? EpicTally(row: all, board: board.cards) : EpicTally()
         return VStack(alignment: .leading, spacing: 0) {
+            ForEach(auto.bands, id: \.goal) { band in
+                autopilotSection(band.goal, column: column,
+                                 mine: band.ids.compactMap { byId[$0] },
+                                 compact: compact, known: known)
+            }
             ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
                 switch section {
                 case .loose(let ids):
                     let mine = ids.compactMap { byId[$0] }
-                    if BoardEpics.hasEpics(sections) {
+                    if !auto.bands.isEmpty && !BoardEpics.hasEpics(sections) {
+                        if !mine.isEmpty {
+                            looseSection(column, all: all, mine: mine, compact: compact,
+                                         known: known, title: BoardAutopilot.ownTitle)
+                        }
+                    } else if BoardEpics.hasEpics(sections) {
                         looseSection(column, all: all, mine: mine, compact: compact,
                                      known: known)
                     } else {
@@ -1226,7 +1551,7 @@ struct BoardView: View {
                 case .epic(let epicId, let ids):
                     let mine = ids.compactMap { byId[$0] }
                     epicSection(epicId, column: column, all: all, mine: mine,
-                                compact: compact, known: known)
+                                compact: compact, known: known, tally: tally)
                 }
             }
             gapView(column, beforeId: tailBefore, axis: .horizontal)
@@ -1353,6 +1678,7 @@ struct BoardView: View {
     }
 
     private func reviewMergeAll(_ ids: [String]) {
+        PanelUsage.shared.cardVerb(.reviewMergeAll, via: .row, column: BoardColumn.done.rawValue)
         state.reviewMergeAllArmed = false
         state.reviewMergeAllSending = true
         state.reviewMergeAllRefusals = []
@@ -1466,6 +1792,7 @@ struct BoardView: View {
     private func clearAllDone(currentScope: BulkClearDoneScope) {
         guard let expected = state.beginClearDone(currentScope: currentScope)
         else { return }
+        PanelUsage.shared.cardVerb(.clearDone, via: .row, column: BoardColumn.done.rawValue)
         Task { @MainActor in
             let result = await client.boardClearDone(
                 expectedCount: expected.count, doneToken: expected.token)
@@ -1614,12 +1941,9 @@ struct BoardView: View {
                 }
                 return
             }
-            state.refusals[card.id] = ""
-            state.starting.insert(card.id)
             Task { @MainActor in
-                let result = await client.boardDispatch(card.id)
+                let result = await state.dispatchStart(card.id, client: client)
                 if !result.ok {
-                    state.starting.remove(card.id)
                     if result.isPlanConfirmable {
                         // Same fallback as the launcher-off branch, on the
                         // dispatch route.
@@ -1734,6 +2058,12 @@ struct BoardView: View {
     }
 
     private func move(_ card: BoardCard, to column: BoardColumn) {
+        switch column {
+        case .backlog: PanelUsage.shared.cardVerb(.moveBacklog, via: .drop, column: card.column, source: card.source)
+        case .inProgress: PanelUsage.shared.cardVerb(.moveInProgress, via: .drop, column: card.column, source: card.source)
+        case .done: PanelUsage.shared.cardVerb(.done, via: .drop, column: card.column, source: card.source)
+        case .prep: break
+        }
         Task { @MainActor in
             let fields = ["column_name": column.rawValue]
             let result = column.clearsSessionLink
@@ -1759,12 +2089,10 @@ struct BoardView: View {
     /// Shared with the card's own Start button so there is one launch path.
     /// Optimistic only about the *spinner*, never about the outcome.
     private func start(_ card: BoardCard) {
-        state.refusals[card.id] = ""
-        state.starting.insert(card.id)
+        PanelUsage.shared.cardVerb(.start, via: .drop, column: card.column, source: card.source)
         Task { @MainActor in
-            let result = await client.boardDispatch(card.id)
+            let result = await state.dispatchStart(card.id, client: client)
             if !result.ok {
-                state.starting.remove(card.id)
                 if result.isPlanConfirmable {
                     // The plan-gate fallback (`place` states it): this send
                     // carried no flag, so the daemon's refusal is answered
@@ -1871,23 +2199,30 @@ extension BoardView: Equatable {
     }
 }
 
-/// What the board's row stack is keyed on: the drawn folds, and the reveal
-/// count, so either one changing lays the rows out from scratch.
 /// What holds one row's cards: the adaptive tile grid, or — for a compact
 /// row — a stack of lines.
 ///
-/// **Lazy either way.** A compact row is not held back at the tile cap,
-/// and Done is the whole finished column: a plain stack built every line
-/// of it at once, each with its drag, drop, hover and focus, the moment
-/// the row unfolded. Every line is `BoardCardView.lineHeight` tall, so
-/// what a lazy stack guesses for the lines it has not drawn is exact but
-/// for the one opened card.
+/// **A compact row is lazy.** It is not held back at the tile cap, and Done
+/// is the whole finished column: a plain stack built every line of it at
+/// once, each with its drag, drop, hover and focus, the moment the row
+/// unfolded. Every line is `BoardCardView.lineHeight` tall, so what a lazy
+/// stack guesses for the lines it has not drawn is exact but for the one
+/// opened card.
+///
+/// **A tile row is eager** up to `eagerTileLimit` (13 Dec 2026). Tiles are
+/// of every height, and a lazy grid's guess for the ones it had not drawn
+/// changed whenever a card came or went — a Start moved the board under
+/// the reader. Rows are held at `BoardVisible.rowTileCap` unless opened
+/// past it, so an eager grid draws a few dozen tiles; a row opened past
+/// the limit falls back to the lazy grid rather than build hundreds.
 ///
 /// **It holds the items it draws**, though only `content` reads them: a
 /// view whose one moving input is a closure is a view SwiftUI may judge
 /// unchanged, and then an opened line never draws its tile
 /// (`BoardRowDensityTests`, 13 Nov 2026).
 private struct RowCardStack<Content: View>: View {
+    static var eagerTileLimit: Int { 60 }
+
     let compact: Bool
     let items: [BoardTileItem]
     @ViewBuilder let content: () -> Content
@@ -1895,6 +2230,10 @@ private struct RowCardStack<Content: View>: View {
     var body: some View {
         if compact {
             LazyVStack(alignment: .leading, spacing: 0) { content() }
+        } else if items.count <= Self.eagerTileLimit {
+            TileFlow(minimum: PanelMetrics.boardTileMin,
+                     maximum: PanelMetrics.boardColumn,
+                     hSpacing: 12, vSpacing: 8) { content() }
         } else {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: PanelMetrics.boardTileMin,
                                                    maximum: PanelMetrics.boardColumn),
@@ -1904,14 +2243,100 @@ private struct RowCardStack<Content: View>: View {
     }
 }
 
+/// The eager twin of `GridItem.adaptive(minimum:maximum:)`: as many columns
+/// of at least `minimum` as the width holds, each widened up to `maximum`,
+/// tiles top-aligned in rows as tall as their tallest. Every tile is
+/// measured, so the row's height is never a guess.
+struct TileFlow: Layout {
+    let minimum: CGFloat
+    let maximum: CGFloat
+    let hSpacing: CGFloat
+    let vSpacing: CGFloat
+
+    /// Columns and column width for `width`.
+    func columns(for width: CGFloat) -> (count: Int, width: CGFloat) {
+        guard width.isFinite, width > 0 else { return (1, max(0, min(maximum, minimum))) }
+        let count = max(1, Int(((width + hSpacing) / (minimum + hSpacing)).rounded(.down)))
+        let fill = (width - hSpacing * CGFloat(count - 1)) / CGFloat(count)
+        return (count, max(0, min(maximum, fill)))
+    }
+
+    /// Each row's height, tiles proposed at `columnWidth`.
+    func rowHeights(_ subviews: Subviews, count: Int, columnWidth: CGFloat) -> [CGFloat] {
+        stride(from: 0, to: subviews.count, by: count).map { first in
+            subviews[first..<min(first + count, subviews.count)]
+                .map { $0.sizeThatFits(ProposedViewSize(width: columnWidth, height: nil)).height }
+                .max() ?? 0
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews,
+                      cache: inout ()) -> CGSize {
+        // An ideal-size pass proposes no width, or an infinite one: one
+        // column at its narrowest, as the adaptive grid answers.
+        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? minimum
+        let (count, columnWidth) = columns(for: width)
+        let heights = rowHeights(subviews, count: count, columnWidth: columnWidth)
+        let total = heights.reduce(0, +) + vSpacing * CGFloat(max(0, heights.count - 1))
+        return CGSize(width: width, height: total)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize,
+                       subviews: Subviews, cache: inout ()) {
+        let (count, columnWidth) = columns(for: bounds.width)
+        let heights = rowHeights(subviews, count: count, columnWidth: columnWidth)
+        var y = bounds.minY
+        for (row, height) in heights.enumerated() {
+            for col in 0..<count {
+                let index = row * count + col
+                guard index < subviews.count else { break }
+                subviews[index].place(
+                    at: CGPoint(x: bounds.minX + CGFloat(col) * (columnWidth + hSpacing), y: y),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(width: columnWidth, height: nil))
+            }
+            y += height + vSpacing
+        }
+    }
+}
+
+/// Every epic's members in one row and its cards per stage across the board,
+/// counted in **one pass** per row draw. Each epic heading used to filter the
+/// whole board five times over (`BoardEpics.stageCounts` plus the Prep count)
+/// and the row once more — epics × cards work on every row redraw, which
+/// re-runs on each feed tick and drag-hover step, and made the board lag once
+/// the epic trays landed (12 Dec 2026). `stages[epic]` is exactly
+/// `BoardEpics.stageCounts(epic, …)`; `EpicTallyTests` holds the two equal.
+struct EpicTally {
+    var members: [String: [BoardCard]] = [:]
+    var stages: [String: [Int]] = [:]
+
+    init() {}
+
+    init(row: [BoardCard], board: [BoardCard]) {
+        for card in row where !card.epicId.isEmpty {
+            members[card.epicId, default: []].append(card)
+        }
+        let slot = Dictionary(uniqueKeysWithValues:
+            BoardEpics.stageRows.enumerated().map { ($0.element, $0.offset) })
+        let empty = BoardEpics.stageRows.map { _ in 0 }
+        for card in board where !card.epicId.isEmpty {
+            guard let at = slot[card.column] else { continue }
+            stages[card.epicId, default: empty][at] += 1
+        }
+    }
+}
+
 private struct RowStackIdentity: Hashable {
-    let folds: [Bool]
     let revealEpoch: Int
     /// The project filter, sorted: a project choice lays the stack out afresh.
     let projects: [String]
-    /// The folded epics, sorted: a fold changes the stack's height as a row
-    /// fold does, and left a blank pane on 1 Dec 2026 without this.
-    let epicFolds: [String]
+}
+
+/// The row heading pinned over the board and its push-up offset (`repin`).
+private struct PinnedRow: Equatable {
+    let column: BoardColumn
+    let offset: CGFloat
 }
 
 /// Hands back the `NSScrollView` a SwiftUI `ScrollView` is built on, found

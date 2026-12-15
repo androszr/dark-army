@@ -127,8 +127,8 @@ line — `AgentSheetLead.statusLine` over `PhoneAgentFacts.head`, the fleet
 row's age (`FleetAge.text` at the snapshot's own stamp) and its context
 figure: "Working — running Bash · 1h · ctx 20%↑" — wrapping, never capped.
 A waiting agent's question (`AgentSheetLead.questionText`, the words Details
-draws too) sits right above its answer controls on the Conversation screen,
-where every open lands, handed in as `ConversationScreen`'s `ask:`, inside
+draws too) sits right above its answer controls on the chat (the Terminal chip),
+handed in as `ConversationScreen`'s `ask:`, inside
 the answer's bounded share. The conversation draws no tool-result rows — a
 result stays one tap away behind its call — and two or more consecutive tool
 calls fold into one dim line, `⚙ 5 tool calls · Bash ×3, Read, Grep`, a tap
@@ -385,9 +385,13 @@ Every row draws its cards as lines (14 Nov 2026, `PhoneCardLine` in
 measure): the importance number, the title **in full** — it wraps, the
 line grows — and the first of the card's marks with a count of the rest
 (DELETING; on a Done card its merge word, `CardMerge.statusWord` — MERGED,
-CONFLICT, FIXING…; then MANUAL CHECK, REVIEW,
+CONFLICT, FIXING…; then DECISION, MANUAL CHECK, REVIEW,
 NEEDS YOU, REFUSED, ATTENTION, NOTICE, STARTING, REFINING,
-WORKING, QUEUED, WAITS). NEEDS YOU and WORKING read the bucket
+WORKING, AUTOPILOT, QUEUED, WAITS). AUTOPILOT is a running goal
+(`goal_on`) whose pilot is neither working nor waiting, or a goal's Done
+card Dark Army is merging (`goal_merging`, which also drops REVIEW).
+NEEDS YOU and WORKING are drawn with the state
+mark's glyph before the word (`! NEEDS YOU`, `▸ WORKING`; `AgentStateMark`). They read the bucket
 `Agents.row(session:)` returns for `card.sessionId` (`waiting` / `running`;
 empty for a Done card or a row the fleet no longer lists), the Mac's
 `BoardCardView.lineMarks` rule, never `needs_you` (the lost-session bit); so
@@ -508,10 +512,10 @@ and `ios/BobPhoneTests/RowSelectionTests.swift`.
 
 ## Prep and Backlog draw epics, and Backlog starts one
 
-`docs/epics.md`. Epic headings (fold, name, count) group Prep and Backlog by
+`docs/epics.md`. Epic trays (fold, name, fact line, stage bar) group Prep and Backlog by
 `BoardEpics`, byte-pinned with the Mac (`test_board_epics_pin.py`); folds are
 `@AppStorage("board.epicFolds")`. Backlog's heading carries an armed-then-
-confirmed **START EPIC** behind `start_epic_supported` and `dispatch_enabled`,
+confirmed **START** worded `START n PLANNED` behind `start_epic_supported` and `dispatch_enabled`,
 sent synchronously through `PhoneActions.boardStartEpic`, never banked. The
 phone does not rename, move or regroup epics.
 
@@ -657,7 +661,17 @@ the detail in full — the ask, the question, the agent's own one-line
 summary or the tool it stopped on, a card's summary or steps — and Dark Army's
 own line only where it has one (a card's `dispatchError`, then
 `queueReason`; the orphan line for a permission with no row). The kind's
-word is spelled next to the red accent, never colour alone.
+word is spelled next to the red accent, never colour alone. A session entry
+also draws the agent's state mark (`AgentStateMark`) beside the kind's word,
+from the same fleet row as its face; the red accent stays, because it marks
+the list and not one agent's state.
+
+**The Fleet row wears the state mark** (`PhoneProcessRow`): `!`, `▸` or `◦` in
+its own slot before the STATE word (and before the value on the stacked
+accessibility layout), and the 2pt red edge on a waiting row is gone, because
+the mark says it. The mark is hidden from VoiceOver; the row's one sentence
+already names the state. The long form is `docs/panel-window-contract.md`,
+*One state mark*.
 
 **The tab routes, and answers one thing: a permission ask** (14 Nov 2026,
 `plans/2026-11-14-phone-permission-from-needs-you-row.md`). A permission row
@@ -764,8 +778,8 @@ puts the keys back in front, in order, and retries — no key is dropped for
 the rate, and the pane removes that refusal's receipt, so no REFUSED line or
 agent-screen note stands for keys that land seconds later. Held keys belong
 to the session they were typed into (`pendingFor`): a pane re-aimed at
-another agent drops them with a note rather than type one agent's line into
-another; coming home sends them up the stream only after any batch still on
+another agent first sends them to the session they were typed into, as Done
+does, so one agent's line is never typed into another; coming home sends them up the stream only after any batch still on
 the relay has answered, so nothing overtakes it; Done sends what is held in
 one last write. The unsent text is drawn under the grid as it is typed
 (`showPending`), with what it waits for. The pane fills its full-screen cover under one
@@ -778,6 +792,28 @@ SwiftTerm's own scroll view owns the drag. Folded by default because with
 the emulator's keyboard up an always-open strip left the terminal a
 sliver. An older Mac
 (`terminal_stream_supported` absent) gets one sentence and no emulator.
+
+**The raw terminal swipes between terminals.** Above the full-screen terminal
+the header band (`TerminalPagesHeader`, `TerminalsView.swift`) draws the
+agent's face and name, then the shown terminal's state dot and name, then one
+dot per open terminal with the shown one bright; past `TerminalPages.dotCap`
+(5) the dots give way to "n of m", and with one terminal the band is the name
+alone. The order is `TerminalSwitcher.entries(client.snapshot)`, the Terminals
+screen's. A tap on a dot, a sideways swipe on the band (leftward is next, no
+wrap; `AgentSheetSwipe.direction`'s threshold, a `.simultaneousGesture` on the
+band alone) and VoiceOver's step on the one "terminal <name>, n of m" heading
+all call `AgentDetailView.showTerminal`, which changes the terminal **in
+place**: the cover stays up, the emulator re-attaches to the other session on
+the one watched stream and no neighbour emulator is mounted. The terminal
+screen below is a sibling of the band, so its own scrolling and selection are
+untouched. Everything above the terminal follows the shown agent (`agent`,
+`rowPresent` and `liveCategory` read `shownSession`): the face, the fold, the
+permission buttons and verbs, with a half-pressed button put down and a
+waiting ask opening the fold on arrival. Paging is refused while a confirmed
+Stop, Close or Delete settles. When the cover comes down, Done on a terminal
+swiped to lands on that agent's own rung (`TerminalPages.rungAfterCover`,
+swapped after the cover has gone, never while it is up). The rules are
+`TerminalPages` (`TerminalPagesTests`).
 
 **A picture an agent names opens in a sheet.** `ImageLinks.paths` finds each picture path in an agent's message (a bare name right after a path takes that folder; web addresses and hidden folders never match; at most twelve) and `ConversationImageChips` draws them as chips under the message, outside its combined accessibility element. A tap opens **that one picture** in its own sheet (`PicturePopup`, `.picturePopup` on `ConversationScreen` and `HelperConversationPane`) presented over the conversation, never a rung on the sheet trail — a rung replaced the agent screen, which came back rebuilt on Main at the top — so Close or a drag down returns to the same tab at the same scroll position; and only a tapped picture is ever asked of the Mac, which serves it only from Dark Army's own checkout or an onboarded project, never Documents, Desktop or elsewhere at home (the sealed `image` read, `docs/sealed-reads-contract.md`) — no prefetch, no neighbours, no filmstrip. The sheet draws it with pinch and double-tap zoom (`ZoomablePicture`, a `UIScrollView`, so a GIF still moves), the Mac's facts about the file and what was shrunk, and offers **no way to save it**: no Share, no Photos. The phone's only copy is `ImageMemo` — memory only, never disk, sixteen at most, each dropped a day after it arrived (pruned on every applied state) and all of them with the pairing.
 
@@ -816,8 +852,8 @@ may be turned down, and the Mac's refusal is the note. The whole box on
 Main and Needs you keeps its stopped-and-channel gate. `DetailTab` still
 decides the stream. Turns are
 oldest-first, newest at the bottom: a right-hand bubble for the person,
-`MarkdownText` for the agent under its name once per run (a new reply types
-itself in, `CommPhoneTyping`), one dim `⚙` line per tool (tap for brief and a one-line result,
+`MarkdownText` for the agent under its name once per run (a new reply fades
+in whole, `CommPhoneArrival`), one dim `⚙` line per tool (tap for brief and a one-line result,
 never the bytes). Follows new turns only at the bottom; scrolled up, a
 `↓ n new` row above the composer goes to the foot, and never paints over
 the page. **The tab is live while it is watched (26 Sep 2026,
@@ -848,19 +884,34 @@ never minutes of paging from turn 0. Pages persist once per catch-up, in
 order. Absent
 `conversation_supported`, Conversation draws one sentence.
 
-**The terminal is the second of two tabs, and the stream follows the tab.**
-A hosted row draws `PhoneDetailTabBar` under its identity line —
-**Details** and **Terminal**, the phone's copy of the Mac's `DetailTab`,
-written byte-equal and pinned so (`host/tests/test_detail_tabs.py`). A row
-running in an editor draws no tabs and is untouched. **Details is where
-every open lands** — no persistence and no per-session memory — and it is
-the ladder above: the last message, the facts, the answer buttons and the
-card verbs, in `hostedDetails`. The Terminal tab opens the live screen and the
-bounded strip in a full-screen cover. The phone asks for the terminal only while that tab is
-showing (`syncWatch`, called from `.onAppear`, a changed `ownTerminal` and
-a changed tab), so on Details it stops watching, and the Mac may take the
-pty's width back. `AnswerBox`'s free-text reply yields to the emulator
-(`terminalWins`) only on the Terminal tab; its buttons always stay.
+**The agent sheet has three pages, and each agent reopens on the one it was
+left on.** `PhoneAgentScreenBar` draws **Main**, **Terminal** (the chat,
+`AgentScreen.conversation`) and **Details** (`AgentScreen.chips`) on every
+row; on a hosted row the chat offers the raw emulator as a full-screen cover
+(`AgentScreen.offersRaw`). `DetailTab` — the Mac's copy, written byte-equal and
+pinned so (`host/tests/test_detail_tabs.py`) — still decides the stream, and
+only the cover is `.terminal` (`AgentScreen.detailTab`), so the phone asks for
+the terminal only while the cover is up (`syncWatch`, called from
+`.onAppear`, a changed `ownTerminal` and a changed tab); everywhere else it
+stops watching and the Mac may take the pty's width back. `AnswerBox`'s
+free-text reply yields to the emulator (`terminalWins`) only there; its
+buttons always stay. **The page is remembered per agent**: per session id,
+memory only for this app run (`AgentPageMemory` on `PhonePlaceStore.shared`,
+never a field of `place.json`), written whenever the page changes and
+consulted once, by a new agent rung (`PhoneSheetEntryState.opensFromMemory`,
+set by `PhoneSheetRouter.freshState(for:)`). The raw cover is remembered as
+the chat (`PhonePlaceRules.restoredScreen`) because it is a live socket
+claiming the pty's width and must only open when asked; a remembered Details
+yields to Main while a permission ask or notification card is open
+(`PhonePlaceRules.rememberedLanding`), because Details draws no Allow / Deny.
+Terminals' request and a Back or restored rung's own page win over the
+memory; a Catch up decision or a notification's held page never consults it.
+Swiping to another agent in Needs you is a fresh rung and lands on that
+agent's remembered page. Entries are pruned against all five buckets on each
+live picture (`pruneAgentPages`, never on the empty placeholder) and dropped
+on un-pair and on a pairing change; an agent never opened lands on Main. The
+Mac's memory (`docs/panel-window-contract.md`) is separate and shares
+nothing.
 
 **And it is the one named exception to two rules above.** The terminal
 has its own text size — a grid of cells at the terminal's own size, not
@@ -888,7 +939,30 @@ next size may be ignored for up to `FRONTMOST_TRUST_SECONDS` (15 s).
 Pinned by `host/tests/test_phone_terminal.py` and
 `test_phone_terminal_stream_drift.py`.
 
+## The Menu tab's Accounts page
+
+Menu ▸ Accounts (`AccountsView.swift`, the last `MenuSection`, symbol
+`person.2.circle`) is lit only when `AccountsScreen.published` holds: the Mac
+publishes the `accounts` section, the master switch is on and more than Main
+is registered; against an older Mac the section's absence decodes
+`available == false` and the tile is absent (a deep link lands on
+`MenuNotYet`). The page is three `Theme.card` rounded blocks — Sessions start
+on (Automatic, Main, each account by name), Switch accounts at (the two
+limits as outlined chips from the section's own `five_hour_choices` /
+`seven_day_choices`, and the hand-off switch) and one tile per account with
+an outlined badge, both readings and the sessions line. Every word is the
+Mac's (`accounts_section`), drawn verbatim; text follows Dynamic Type with
+no ceiling and no prose is clipped. A press posts `set_launch_account_choice`,
+`set_account_thresholds` or `set_account_handoff` and the control holds its
+value until a snapshot carries it (`PhoneClient.beginSettlingPreference`).
+It never shows or sends a folder, an email or a reset clock, and there is no
+"Hand off now" on the phone. A row that a hand-off touched draws the Mac's
+`handoff_line` under its `originLine`. Tests: `AccountsRulesTests`,
+`DecodeToleranceTests`, `test_phone_accounts.py`.
+
 ## The Menu tab gathers Usage, Scouting and Manual checks
+
+Its grid also lights Accounts (*The Menu tab's Accounts page*).
 
 The Menu has no Review and no Worktrees tile. A `review_picks` Needs you entry opens the run's agent sheet (or nothing, when its terminal is not in the fleet) and posts nothing (`docs/review-runs.md`). The words `review` and `worktrees` still arrive in links and buzzes; `PhoneTab.retired` lands them on the Dashboard and the Board tab, never on a Menu page (`test_phone_menu.py`); `needs` — an old draft, a saved place, `bobphone://needs` — lands on the Dashboard too.
 
@@ -909,14 +983,17 @@ limits box opens the usage sheet over its own tab (`PhoneRouter.openUsage(on:)`)
 With two Claude accounts connected the limits box lists each account's bars,
 every line ending with the account's name (`UsageChipText.accountCaption`,
 byte-equal with the panel's) — never an email, which the phone is never
-sent; the top bar's ring, the composer's figures and the widget stay Main's
+sent. The top bar draws **two rings** then, as the Mac's strip does: Main's
+headline ring, then the first other account's live five-hour ring
+(`UsageWords.otherAccountRing`), spoken with that account's name; the
+composer's figures and the widget stay Main's
 (`ComposerUsageRule.isMainAccount`; `docs/transport-contract.md`, *Usage
 bars name their account, never its email*).
 
 Five tabs (1 Dec 2026; Dashboard first since 6 Dec): Dashboard, Fleet, Board, **Comm** (`CommView.swift`,
 below), **Menu** (`MenuView.swift`), a grid **two across at every size** of
 `MenuSection` tiles — History, Scouting, Manual checks, Plans, Rebuild &
-restart, Terminals, Files — with no Comm, Usage or Design system tile (the
+restart, Terminals, Files, Flags — with no Comm, Usage or Design system tile (the
 bundled Design system opens from Profile's ABOUT row), each pushed on the
 Menu's own stack with a back button. **A tile the Mac does not light is
 hidden, never dimmed** (`MenuView.visible`, 6 Dec 2026); a link naming one
@@ -927,6 +1004,20 @@ saved place with `tab: "menu"` and `menuSection: "comm"` lands on the grid,
 the section being gone. Five is the tab bar's ceiling; a sixth would fold into
 More (`PhoneTab.allCases.count == 5` is pinned). Pinned by
 `host/tests/test_phone_menu.py`.
+
+**Feature flags open from the Menu's Flags tile.** `MenuSection.flags` (appended
+last in the case list) is lit by `FlagsScreen.published`: the Mac's `flags`
+section says `available` or carries a reason, so Dark Army starting and a
+damaged store still show the tile and an older Mac with no section hides it,
+here and in the Dashboard's jump grid (`bobphone://flags` lands on a page
+saying what the Mac lacks). `FlagsView` reads `client.snapshot.flags`, which
+the check-in already carries at the 4 s home and 8 s mailbox cadence, and
+pulling asks `client.refreshNow()`. It draws each switch's `summary`, notes and
+one row per project with the daemon's own `on` and `why`, verbatim
+(`FlagsScreen.places`; the phone computes no flag state), and an unavailable
+store's reason in place of the list. It is read-only: no verb, no
+`NavigationLink`, no timer, no `client.clock`. Pinned by
+`host/tests/test_phone_flags_screen.py`; the rule is `docs/feature-flags.md`.
 
 **Rebuild & restart opens from the Menu's Rebuild tile.** `MenuSection.rebuild`
 is lit once the Mac's `rebuild` section says `available` and the phone is home
@@ -991,6 +1082,16 @@ Failed (`PhoneCardAck.showsManualOutcome`); Mark checked is hidden there
 (`showsManualClear` requires an empty `manualCheckPath`) and stays for a
 card flagged with steps alone.
 
+**Autopilot opens from the Menu's Autopilot tile** (13 Dec 2026). Against a
+Mac that publishes `autopilot_supported` the tile is lit (`MenuSection.lit`)
+and pushes `AutopilotView`: every goal, newest first, each with its state and
+progress bar; a goal pushes `AutopilotGoalView` — progress, Needs you, Cards,
+Trouble and the charter, with buttons that open the phone's existing card
+sheet (`PhoneSheetRouter.show(.card)`). The words are the Mac's, drawn
+verbatim (`AutopilotModels.swift`, a copy of the panel's); the read is the
+sealed `autopilot` kind (`goal` in the body), re-read while the screen shows,
+never on the poll. No path, token or raw rubric reaches the phone.
+
 **Scout reports open from the Menu's Scouting tile.** Against a Mac that
 publishes `scout_reports_supported` the tile is lit (`MenuSection.lit`) and
 pushes `ScoutReportsView` (`.navigationTitle("scout reports")`): a `>`
@@ -1050,16 +1151,29 @@ Mission Control on the left, tool runs folded into one `⚙ n steps` line, from
 the session's **journal** on the one watched conversation, followed about
 every second while it is `running` or a send waits (at home
 `followConversationOnce`, away `tookPush`) and released off the front. A
-**new** answer types itself in with the cyber cursor's green decrypt tail and
-caret (`CommChat.frame`, pure in time, ≤ 2.4 s, still under Reduce Motion);
-history is simply there. A question or permission ask gets `AnswerBox`'s
+**new** answer arrives whole (13 Dec 2026): the finished text fades in over
+150 ms (`CommPhoneArrival`, cut under Reduce Motion), selectable from its
+first frame, and the newest reply wears a 2 pt cyber-green left edge for 2 s
+that then fades (`CommChat.edgeOpacity` / `edged`); history is simply there.
+Replies are drawn in **prose** (system sans 15, 4 pt line spacing; code blocks
+stay mono). The page is read every second for 30 s after a send or the tab's
+focus even when idle. **No welcome flash:** the empty-chat welcome and its
+rain draw only once the cursor has caught up with the Mac's last turn (or the
+Mac has said why there is none); until then one quiet "loading the
+conversation…" row. A question or permission ask gets `AnswerBox`'s
 buttons under the turns. The phone **never mounts the emulator on Comm or
 takes the terminal watch**.
+**Reading (13 Dec 2026, `docs/comm-composer.md`, *Reading and history*):** a
+long press on a reply raises Copy / Copy markdown / Share; a code block carries
+a 22 pt header with a copy button (44 pt target); a tapped bubble shows its time
+for 3 s; day dividers (`CommChat.startsDay`) and earlier messages loading at
+the top. A phone copy is counted nowhere.
 
 The **composer** is the foot: the cyber composer (`test_cyber_field.py`;
 also `AnswerBox`'s `.composer`), `MicButton(id: "comm.ask")`, a send arrow;
 no *thinking* row. A send is `terminal_input`'s **text** route through
-`CommRules.line`. The sent words show at once, `sending…` then `sent` —
+`CommRules.message` (line breaks kept, as the Mac sends; the daemon fences them as
+one bracketed paste for both doors, `test_terminal_stream.py`). The sent words show at once, `sending…` then `sent` —
 **never "delivered"** — until the journal's person turn replaces them
 (`CommChat.landed`); a refusal is orange in the Mac's words. The empty chat
 offers the four **chips**; the header carries the status
@@ -1096,11 +1210,15 @@ that button rather than under a second Try again.
 
 **Mission Control is not fleet work.** Its session lives in Dark Army's
 own checkout, so without a rule the Fleet tab listed it under that
-project. `FleetView.allRows` drops every row `CommRules.isMissionRow`
-names — the snapshot's `mission.session_id`, or the `mission` origin
-stamp — and the needs-you chip reads the same filtered rows; the Comm
-tab still draws it by id. `test_comm_rules.py` runs the rule and pins
-the fleet's use of it.
+project. `FleetView.allRows` drops every row `CommRules.staysOffFleet`
+names — a row `CommRules.isMissionRow` matches (the snapshot's
+`mission.session_id`, or the `mission` origin stamp) **unless it has
+live helpers and is not waiting** (10 Dec 2026): then it is kept, so the
+helpers Mission Control spawns show on Fleet as its brief promises, and
+a waiting Mission Control still never reaches the needs-you chip, which
+reads the same filtered rows. The Mac's `FleetFold.build` applies the
+same rule; the Comm tab still draws it by id. `test_comm_rules.py` runs
+the rule and pins the fleet's use of it.
 
 **Open-on-appear, once per visit** (a visit: the tab coming to the front). Where
 `mission.available && !mission.alive`, the screen posts `mission_open` once per appearance
@@ -1125,6 +1243,13 @@ on `_pipeline_writable()`; absent decodes false). `ParityVerbs.swift` holds
 the pure rules and `ParityVerbsTests.swift` and `test_phone_parity_verbs.py`
 pin them.
 
+- **`autopilot_fix`** — **Fix with an agent** in the Trouble section of an
+  Autopilot goal's page (`AutopilotGoalView`), drawn only while the list is not
+  empty and `parity_verbs_writable`; armed then confirmed (`Arm.Slot.autopilotFix`,
+  armed on the goal id), sent by `post` with the goal's id only, never banked
+  and never replayed. The Mac opens a Claude terminal in the goal's project
+  and answers `started` or a refusal in words, drawn verbatim. Counted as
+  `phone_action_sent`.
 - **`spawn_terminal`** — **+ Terminal** on the Terminals screen
   (`NewTerminalSheet`): a project (the shared choice is the default), an
   assistant (the Mac's `board.tools`, as the panel offers them), an optional
@@ -1171,7 +1296,7 @@ starts nothing.
 copied byte-for-byte into `ios/BobPhone/CardActionWeight.swift` and pinned
 equal to the panel's by `test_phone_parity_verbs.py`; the card screen's
 `weighted(_:)` outlines the one verb the rule names (Refine in Prep, Start in
-Backlog, Done in In progress, Review & merge or Fix in Done) and every other
+Backlog, Done in In progress or Answer while a decision waits and the Mac takes it, Review & merge or Fix in Done) and every other
 verb draws dim.
 
 **Comm keeps history.** The Comm tab's chat is the conversation the Mac
@@ -1491,13 +1616,13 @@ nothing is fetched to resolve one. The rungs are rebuilt in one assignment
 (`PhoneSheetRouter.restore`), each with its own entry state. **A tap, a
 widget link or a banked composer draft wins** (`PhonePlaceRules.wins`): the
 place is set aside and only its typed text is kept, memory only, handed to
-the next fresh open of that same agent or card (`takeOrphanDraft`, on Main);
-a tap arriving after a restore still wins. **The Terminal page comes back
-as Details**: the cover is a live socket claiming the pty's width and is
-never re-attached by an unlock. A fresh open still lands on Main; the rung
-remembers its page for Back and for the place. That memory is the phone's
-own and separate from the Mac's per-session tab memory, which it does not
-share. Scroll positions are not kept. The
+the next fresh open of that same agent or card (`takeOrphanDraft`, on that agent's remembered page, else Main);
+a tap arriving after a restore still wins. **The raw terminal comes back
+as the chat**: the cover is a live socket claiming the pty's width and is
+never re-attached by an unlock. A fresh open lands on the agent's remembered
+page, else Main (*The agent sheet has three pages*, above); the rung
+remembers its own page for Back and for the place, and that wins. Neither
+is shared with the Mac's per-session tab memory. Scroll positions are not kept. The
 widget and `BackgroundRefresh` never name the store. Pinned by
 `test_phone_place.py` and `PhonePlaceTests.swift`.
 
@@ -1643,8 +1768,11 @@ last successful poll travelled by relay (`PhoneClient.knowsItIsAway`,
 `via == .relay`, the same field `BrandBar` draws as AWAY, never a second
 derivation): `post`, `quietPost` and `prepareCard` run the sealed leg
 *before* the home walk, `upload` refuses in `photosNeedHome`'s words at
-once, and the away `poll` asks the relay first and then probes home,
-which is what turns AWAY off again by itself. **PREPARE's reply can go
+once, and the away `poll` probes the address on file first for
+`awayHomeFirstProbe` (2 s) and asks the relay only on a miss, walking
+every address behind it once a minute — which is what turns AWAY off
+again by itself, within one poll of coming home rather than after a
+whole relay round (8 Dec 2026). **PREPARE's reply can go
 missing and is asked for again** (21 Sep 2026): the press carries a
 `command_token` of its own (`PhoneClient.prepareMark`, minted for this
 verb and never through `receipts.open` — a draft is not a pending press,
@@ -2352,7 +2480,7 @@ Six comfort rules, pinned by `host/tests/test_phone_usability_pass.py` and
 
 - **44pt floor.** Every tappable control declares at least 44pt: the project
   chips and the strip's `+`, the Details/Terminal switch, the Pipeline link,
-  the terminal switcher tabs and the search lines. A declared minimum between
+  the raw terminal's page dots and the search lines. A declared minimum between
   30 and 43pt on a control is a test failure; non-interactive frames are not
   counted.
 - **Haptics from the central places** (`Haptics.swift`, never per screen):
@@ -2365,7 +2493,7 @@ Six comfort rules, pinned by `host/tests/test_phone_usability_pass.py` and
   `Haptics` is a no-op where UIKit is absent, because the host suite compiles
   `Arm.swift` and `Receipts.swift` alone with `swiftc`.
 - **Pull to refresh and RETRY.** Comm, Terminals,
-  Checks, Plans, Scout reports, Knowledge, Rebuild, the card screen, both
+  Checks, Plans, Scout reports, Knowledge, Rebuild, Flags, the card screen, both
   agent pages and the project screen pull. A screen whose content is the poll's
   state asks the client to poll now; Plans, Scouting and Knowledge re-ask
   their read; the project screen reloads the poll *and* its worktrees; the card
@@ -2495,3 +2623,114 @@ Pinned by `test_cyber_field.py`, `test_phone_top_bar.py`,
   (`Theme.increasedContrast`): under Increase Contrast `line → control` and
   `muted → text`, so `hair`, `rule` and `dim` follow; the token values the
   drift test compares never move.
+
+## A card waiting on a decision
+
+(6 Dec 2026, `plans/2026-12-06-door-cleanup-one-way-park.md`.) A session
+that reached a one-way choice (`dark_army_needs_decision`) parks its question
+on its card. The tile wears an amber `DECISION NEEDED` line above the title
+(the title is never rewritten), the line tag `DECISION` and the spoken part
+"decision needed", and the pipeline list the same line; all three read
+`decision_due`, composed once by the Mac and decoded tolerantly (absent keys
+mean no decision). The card screen draws a `DECISION` section directly after
+STATUS (`CardSections.Section.decision`, pinned, byte-copied from the Mac):
+the question verbatim, a field and **Answer**, armed then confirmed and sent
+through the queue as `board_decision_answer` with `expected_decision_question`,
+so a late replay against a replaced question is refused, not misapplied.
+**Answer is drawn absent** unless the board says `decision_answer_writable`;
+once answered the section reads "You answered: …". Where Answer is offered
+on an In progress card it is the card screen's outlined verb
+(`weighted(.answer)`, `CardActionWeight`'s `answerOffered`; `CardSections`'
+`.answer` draws nothing in the bar), and "Done & close" draws dim. Answering starts nothing;
+the bot paired on the phone link is refused the verb.
+
+## The phone counts its own use, and the Mac decides
+
+(13 Dec 2026, `plans/2026-12-13-phone-app-usage-analytics.md`.) The phone
+holds no analytics key and talks to no outside service. `PhoneAnalytics`
+(`PhoneAnalytics.swift`, rules in `PhoneAnalyticsRules.swift`, Foundation
+only) keeps short anonymous notes and hands them to the Mac, which passes
+each through its one sender (`docs/transport-contract.md`, *The phone's usage
+rides a sealed kind*; `docs/analytics.md`).
+
+- **Ten events** (`analytics/events.md`, *Phone*): `phone_app_opened`,
+  `phone_screen_viewed`, `phone_card_opened`, `phone_sheet_closed`,
+  `phone_composer_closed`, `phone_refreshed`, `phone_retry_pressed`,
+  `phone_connection_lost`, `phone_connection_restored`,
+  `phone_request_failed`. A property is an enum word, a whole number or a bool.
+  **Never sent:** a card id, title, project, session, prompt, typed text, URL,
+  address, the batch id or any phone identifier.
+- **Screens.** `ContentView` reports its tab, menu section and sheets;
+  overlays (`composer`, `needs_you`, `profile`, `usage`) push and pop on
+  appear / disappear. The screen is the top sheet, else the overlay, else the
+  menu section, else the tab (`PhoneAnalyticsRules.derive`; `PhoneScreen`'s raw
+  values equal `PHONE_SCREENS`). `.inactive` / `.background` close the open
+  screen and write the queue; the unlock reopens it. A lock's teardown is
+  never a sheet close or an overlay pop: notes are made only while the app is
+  in front and unlocked.
+- **How the app was opened.** Every link a producer builds carries a quiet
+  `from=<entry>` (`FleetLinks.tagged`, `Entry`: `direct`, `widget`,
+  `live_activity`, `control`, `notification`, `link`); `.onOpenURL` and
+  `Push.swift` note it, `appOpened()` reads it once per opening from the
+  background or a cold start (a Control Centre glance is not an opening). The
+  widget extension still sends nothing: its only change is its URLs. The label
+  routes nothing; `PhoneRouter.open` ignores it.
+- **The queue** is at most 200 notes, oldest dropped, in
+  `Application Support/analytics-queue.json` (`.completeFileProtection`,
+  stamped with the SHA-256 of the pairing token, deleted on un-pair, dropped
+  on another pairing's adopt). A note is kept only while the last known
+  `collecting` is true; the snapshot's `devices.phone_analytics` and each
+  reply's `collecting` set it, and false empties the queue.
+- **The flush has its own clock** and never touches the poll's (*The poll
+  cadence is 4s at home and 8s through the mailbox*): after a live check-in,
+  when something is queued, nothing is in flight and 120 s have passed since
+  the last attempt (50 queued: 30 s), as its own `Task` on the channel the
+  poll last used, at most 50 notes. Failures double the gap up to 15 minutes;
+  200 removes what was sent, 413 drops it, 404 (an older Mac), 429 or silence
+  keeps it. Not while departed (*A glance is not a reconnect*) and never from
+  `backgroundRefresh` or a Lock Screen write, which record nothing.
+- **Failures** are noted once per kind and reason per ten minutes, never for
+  `state` (the lost / restored pair covers it), 404 or the usage request.
+- The panel is untouched. A TestFlight build carries this; it is not part of
+  the change that added it.
+
+### Comm's Stop and counter (13 Dec 2026)
+
+The Comm dock's send circle becomes a 44pt amber-outlined stop square while
+the page is `thinking` and the field and photos are empty; it sends Escape as
+raw bytes (`CommRules.stopKey`). Past 80% of the cap the dock shows
+"n / 2,000"; over it the send is refused with `CommRules.overCapLine` on the
+page's note. The Mac counts both at the sealed door as `comm_message_sent`
+and `comm_stop_pressed` (`surface: phone`), never the words.
+
+The same day the chips fold into a **"…" menu** once the page has any bubble
+or pending send (`CommRules.showsChips`, byte-pinned with the Mac): a 44pt
+hairline "…" at the dock's left, Needs me and Continue, a divider and *Clear
+chat…* (danger), which asks through a confirmation dialog before `/clear` is
+sent. An empty chat keeps the chip row. The phone has no `/` and `@`
+completion: the route is loopback-only and off both sealed doors.
+
+## The Board tab filters beside its search
+
+(13 Dec 2026, `plans/2026-12-13-analytics-review-and-card-sources.md`; the
+whole contract and the Mac's half are in `docs/card-sources.md`.)
+
+- A `FILTER` menu ends the search line (`BoardView.searchField`), with a chip
+  per active choice wrapping under it (`BoardFilterFlow`, no `.lineLimit(`).
+  Sections: Added by (only where `board.cardSourceSupported`), Kind, Area,
+  Assistant (`board.tools`) and Needs you; `Clear filters` at the foot.
+- `BoardFacets` is a **byte-equal copy** of the panel's
+  `panel/Sources/BobPanel/BoardFacets.swift` from the `enum BoardFacets {` line
+  down (`host/tests/test_board_facets.py`; edit both). Registered in
+  `project.pbxproj` with its `BoardFacetsTests`.
+- `visibleCards` keeps `BoardSearch.matches(...)` **verbatim** and adds
+  `&& keepsFacets($0)` to `keepSearch`; the project rule still runs first. An
+  id search (`#4c78…`) bypasses the Filter. A board emptied by the Filter alone
+  says `BoardFacets.noMatchLine`, after the two pinned lines.
+- The source badge (FOLLOW-UP, ANALYTICS) is drawn on the closed line beside
+  the area and the project, never as a mark, and read out in `spoken`; the
+  card sheet states `BoardFacets.addedLine(card.source)`. An older Mac sends no
+  `source` and nothing is drawn.
+- Each choice is counted as `phone_board_filter_changed` (facet, value, on,
+  active: closed lists only), forwarded by the Mac like the phone's other events.
+- The choice is view state, never sent; the phone writes nothing for it.

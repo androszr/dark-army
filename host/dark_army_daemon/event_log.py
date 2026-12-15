@@ -73,6 +73,10 @@ KINDS = (
     # A person recording Passed or Failed on a manual check file — the
     # outcome, never the file's path.
     "card_manual_outcome",
+    # A one-way question parked on a card, and the person's answer — the
+    # card only, never the question or the answer.
+    "card_decision",
+    "card_decision_answered",
     "card_dispatch_failed",
     "card_plan_attached",
     "card_plan_approved",
@@ -94,6 +98,38 @@ KINDS = (
     # Words are never in the entry.
     "steer_not_delivered",
     "steer_replayed",
+    # Autopilot's own trouble and acts (`autopilot_view.py`): a pilot swapped
+    # for a fresh one, a Review & merge it pressed and was refused, one it
+    # started. The goal's card or the goal card itself; words only.
+    "autopilot_pilot_swapped",
+    "autopilot_merge_refused",
+    "autopilot_merge_started",
+    # An older card a goal's merged card replaced, closed by autopilot
+    # (`daemon_board._close_superseded`).
+    "autopilot_card_superseded",
+    # An account hand-off (`account_handoff.py`): a session replaced by one
+    # on another Claude account, and one that gave up. Words only.
+    "session_handed_off",
+    "session_handoff_failed",
+    # The daily analytics review (`analytics_review.py`): the day's review
+    # sent, closed or missed, and each card Mission Control proposed with its
+    # outcome. Counts and fixed words only, never an event name or a title.
+    "analytics_review",
+    "analytics_proposal",
+    # An agent's papercut (`papercut.py`): a fixed status and subject kind
+    # only, never the words.
+    "papercut_report",
+    # Review notes sent from a card's changes (`card_line_notes.py`): a count,
+    # a file count and `typed` or `held`. The notes' words are never in it.
+    "card_diff_notes",
+    # A new card folder that received the person's copy list's items
+    # (`docs/card-worktrees.md`, *The copy-on-write copies*). Counts and a
+    # fixed word only.
+    "card_seeded",
+    # A card run's work record shows a taste canvas added or changed
+    # (`taste_canvas.made_in`, `docs/agent-pack.md`). Counts and a fixed
+    # word only; no path or slug.
+    "card_taste_canvas",
 )
 
 #: Every key an entry may carry. The phone's `LogEntry` decodes exactly these
@@ -156,6 +192,28 @@ def _in(project: str) -> str:
     return f" in {project}" if project else ""
 
 
+def _autopilot_sentence(kind: str, merged: dict, title: str) -> str:
+    """The autopilot kinds' lines. Free text (a refusal's words) has any
+    path-shaped token made an ellipsis and is clipped: the diary reaches the
+    phone and holds no path."""
+    import re
+    what = ("merge of the one-way SHIP" if merged.get("one_way")
+            else "Review & merge")
+    name = title or "a card"
+    if kind == "autopilot_pilot_swapped":
+        return f"Autopilot swapped the unreachable pilot of {name} for a fresh one"
+    if kind == "autopilot_merge_started":
+        return f"Autopilot started the {what} of {name}"
+    if kind == "autopilot_card_superseded":
+        return f"Autopilot closed {name}: a goal card replaced it"
+    reason = " ".join(str(merged.get("reason") or "").split())
+    reason = re.sub(r"(?<![\w.:])(?:~|\.\.?)?/[^\s,;)\]]+", "…", reason)
+    if len(reason) > 120:
+        reason = reason[:119].rstrip() + "…"
+    head = f"Autopilot's {what} of {name} was refused"
+    return f"{head} — {reason}" if reason else head
+
+
 def sentence(kind: str, **fields) -> str:
     """The one human line about an event. Detail keys may ride either at the
     top level or inside ``detail``; the top level wins on a clash."""
@@ -214,9 +272,17 @@ def sentence(kind: str, **fields) -> str:
         return f"{_who(merged, use_title=False)} finished the card {title or ''}".rstrip()
     if kind == "card_manual":
         return f"{title or 'a card'} needs a manual check"
+    if kind == "card_decision":
+        return f"{title or 'a card'} is waiting on your decision"
+    if kind == "card_decision_answered":
+        return f"you answered the decision on {title or 'a card'}"
     if kind == "card_manual_outcome":
         outcome = str(merged.get("status") or "").strip().lower()
         word = outcome if outcome in ("passed", "failed") else "recorded"
+        if outcome == "unchecked":
+            # Settled when Review & merge starts, before any merge: the
+            # sentence never claims the card merged.
+            word = "not checked"
         text = f"{title or 'a card'}: manual check {word}"
         note = " ".join(str(merged.get("note") or "").split())
         if note and note.lower() != "none":
@@ -265,7 +331,7 @@ def sentence(kind: str, **fields) -> str:
                     f"out {gaps}, so nothing merged")
         if verdict == "SHIP" and str(merged.get("door") or "") == "one-way":
             return (f"The review of {title or 'a card'} says ship it — a "
-                    "one-way change, so the merge waits for you")
+                    "one-way change, merging as you pressed")
         return f"The review of {title or 'a card'} says {word}"
     if kind == "action_interrupted":
         from .action_journal import INTERRUPTED_WORDS
@@ -287,6 +353,83 @@ def sentence(kind: str, **fields) -> str:
                 "Army restarted before typing it")
         why = str(merged.get("why") or "").strip()
         return f"{text} ({why})" if why else text
+    if kind in ("autopilot_pilot_swapped", "autopilot_merge_refused",
+                "autopilot_merge_started", "autopilot_card_superseded"):
+        return _autopilot_sentence(kind, merged, title)
+    if kind == "card_seeded":
+        try:
+            count = int(merged.get("count") or 0)
+        except (TypeError, ValueError):
+            count = 0
+        if str(merged.get("status") or "") == "unsupported_disk":
+            return ("A new card folder got no copied packages \u2014 its "
+                    "project is not on an APFS disk")
+        plural = "" if count == 1 else "s"
+        return f"A new card folder received {count} copied item{plural}"
+    if kind == "card_taste_canvas":
+        who = _who(merged, use_title=False)
+        if str(merged.get("status") or "") == "new":
+            return f"{who} made a taste canvas{_in(project)}"
+        return f"{who} updated the taste canvas{_in(project)}"
+    if kind == "analytics_review":
+        status = str(merged.get("status") or "")
+        reason = str(merged.get("reason") or "").replace("_", " ")
+        try:
+            count = int(merged.get("count") or 0)
+        except (TypeError, ValueError):
+            count = 0
+        if status == "sent":
+            return "The daily analytics review was sent to Mission Control"
+        if status == "closed":
+            plural = "" if count == 1 else "s"
+            return (f"The daily analytics review closed with {count} "
+                    f"suggested card{plural}")
+        text = ("The daily analytics review failed"
+                if status == "failed" else "The daily analytics review was missed")
+        return f"{text} ({reason})" if reason else text
+    if kind == "analytics_proposal":
+        status = str(merged.get("status") or "")
+        kind_word = str(merged.get("kind") or "")
+        what = f"a {kind_word} card" if kind_word else "a card"
+        return {
+            "filed": f"The daily analytics review filed {what} in Prep",
+            "duplicate": f"The daily analytics review's {kind_word or 'card'} "
+                         "suggestion repeated one already on the board",
+            "capped": "The daily analytics review hit its three-card limit "
+                      "for a project",
+        }.get(status, f"The daily analytics review's {kind_word or 'card'} "
+                      "suggestion was refused")
+    if kind == "papercut_report":
+        status = str(merged.get("status") or "")
+        kind_word = str(merged.get("kind") or "")
+        about = ("something else" if kind_word in ("", "other")
+                 else f"a {kind_word}")
+        return {
+            "filed": f"An agent filed a papercut about {about}",
+            "folded": "An agent's papercut was added to the card already "
+                      "on the board",
+            "capped": "An agent's papercut was over its limit",
+        }.get(status, "An agent's papercut was turned down")
+    if kind == "card_diff_notes":
+        try:
+            count = int(merged.get("count") or 0)
+        except (TypeError, ValueError):
+            count = 0
+        plural = "" if count == 1 else "s"
+        what = f"{count} review note{plural} on {title or 'a card'}"
+        if str(merged.get("status") or "") == "held":
+            return f"{what} {'is' if count == 1 else 'are'} waiting for its next run"
+        return f"{what} {'was' if count == 1 else 'were'} sent to its agent"
+    if kind in ("session_handed_off", "session_handoff_failed"):
+        mode = str(merged.get("mode") or "")
+        why = {"five_hour": "its five-hour limit",
+               "seven_day": "its seven-day limit",
+               "rate_limit": "its usage limit"}.get(mode, "a hand-off by hand")
+        if kind == "session_handed_off":
+            return f"{_who(merged)} was handed to another account at {why}"
+        reason = str(merged.get("reason") or "").replace("_", " ")
+        text = f"The hand-off of {_who(merged)} to another account stopped"
+        return f"{text} ({reason})" if reason else text
     if kind == "access_burst":
         # `door` is the label (`access_log.door_label`, "Wi-Fi") and the
         # sentence supplies the noun; `peer` is an address or a paired

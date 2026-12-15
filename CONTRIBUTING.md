@@ -53,7 +53,10 @@ cd host && .venv/bin/pytest -q      # the host suite
 cd panel && swift test              # the panel's own unit tests
 ruff check .                        # from the repo root; error-class rules only
 
-# the phone's own tests — both bundles, on a simulator you have
+# the phone's own tests — both bundles, on a simulator you have; only when you
+# changed something under `ios/`, otherwise the path-gated `Phone (xcodebuild test)` job covers it;
+# boot the simulator first and leave it up (a cold boot xcodebuild cuts short crashes SpringBoard)
+xcrun simctl bootstatus '<a device you have>' -b
 xcodebuild test -project ios/BobPhone.xcodeproj -scheme BobPhone \
   -destination 'platform=iOS Simulator,name=<a device you have>' \
   -skipPackagePluginValidation

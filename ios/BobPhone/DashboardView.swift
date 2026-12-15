@@ -99,6 +99,18 @@ enum DashboardRules {
         return (helpers == 1 ? "incl. 1 helper" : "incl. \(helpers) helpers") + " · \(idle) idle"
     }
 
+    /// The working tile's line with Mission Control in it: "incl. 1 MC ·
+    /// 3 helpers · 1 idle". `missions` is Mission Control's working sessions,
+    /// `helpers` every counted row's live subagents (the fleet's and
+    /// Mission Control's); a zero half is left out.
+    static func workingLine(missions: Int, helpers: Int, idle: Int) -> String {
+        var parts: [String] = []
+        if missions > 0 { parts.append("\(missions) MC") }
+        if helpers > 0 { parts.append(helpers == 1 ? "1 helper" : "\(helpers) helpers") }
+        let lead = parts.isEmpty ? "" : "incl. " + parts.joined(separator: " · ") + " · "
+        return lead + "\(max(0, idle)) idle"
+    }
+
     /// The spend tile: the live fleet's cost, its burn rate when said.
     static func spend(_ figures: FleetFigures) -> (value: String, line: String) {
         let value = figures.costUsd.map { String(format: "$%.2f", $0) } ?? "—"
@@ -167,6 +179,8 @@ struct DashboardView: View {
 
     /// The full Needs you list, pushed on this tab.
     @State private var showingInbox = false
+    /// "show all" pressed on the resources box.
+    @State private var resourcesExpanded = false
 
     private var snapshot: Snapshot { client.snapshot }
     private var connected: Bool { client.status == .live }
@@ -186,9 +200,15 @@ struct DashboardView: View {
         let shownLive = live.filter { DashboardRules.inScope($0.agent.project, chosen: chosen) }
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                if client.refreshing {
+                    AgentChatterView(.line, wait: .refreshing, seed: "refresh",
+                                     spoken: "Checking with the Mac")
+                        .id("refresh")
+                }
                 PromptLine(path: narrowed ? "~/dashboard/\(chosen)" : "~/dashboard")
-                headline(working: workingCount(live))
+                headline(working: workingCount(withMission(live)))
                 machine
+                resources
                 tiles(inbox: inbox, shownInbox: shownInbox, shownLive: shownLive)
                 decisions(inbox: inbox, shown: shownInbox)
                 fleet(all: live, shown: shownLive)
@@ -198,7 +218,17 @@ struct DashboardView: View {
                 jumps
             }
             .padding(14)
+            // The column is the screen's width, never its widest row's: a
+            // vertical ScrollView sizes a VStack to its widest child and
+            // centres it, so one row too wide for the phone pushed the whole
+            // page off the left edge and left a gap on the right.
+            .containerRelativeFrame(.horizontal, alignment: .leading)
         }
+        // A wider frame once must not leave a sideways offset behind.
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        // The pull every other tab has: one fresh poll of the Mac.
+        .refreshable { PhoneAnalytics.shared.pulled(); await client.refreshNow() }
+        .tint(Theme.phosphor)
         .background(Theme.bg)
         .navigationDestination(isPresented: $showingInbox) {
             NeedsYouView(client: client)
@@ -242,6 +272,14 @@ struct DashboardView: View {
     private func workingCount(_ rows: [FleetView.Row]) -> Int {
         rows.filter { $0.category == .running }.count
             + rows.reduce(0) { $0 + max(0, $1.agent.subagents) }
+    }
+
+    /// The fleet rows plus Mission Control's own, each session once: a
+    /// Mission Control with live helpers is on both lists. The working
+    /// count reads this, so Mission Control and its helpers are working too.
+    private func withMission(_ rows: [FleetView.Row]) -> [FleetView.Row] {
+        let seen = Set(rows.map(\.agent.sessionId))
+        return rows + missionRows.filter { !seen.contains($0.agent.sessionId) }
     }
 
     // MARK: - headline
@@ -296,13 +334,117 @@ struct DashboardView: View {
         }
     }
 
+    // MARK: - resources: who is using the Mac
+
+    /// Each session's share of the Mac's processor and its memory, heaviest
+    /// first, named by its agent and card (`vitals.top`,
+    /// `fleet_load.owner_rows`) — the Mac dashboard's resources box.
+    @ViewBuilder
+    private var resources: some View {
+        let owners = snapshot.vitals.top
+        if snapshot.vitals.available, !owners.isEmpty {
+            let shown = Array(owners.prefix(resourcesExpanded ? owners.count : 5))
+            let peak = max(1.0, owners.compactMap(\.rowPct).max() ?? 1.0)
+            let cpu = owners.allSatisfy { $0.cpuPct == nil } ? nil
+                : owners.compactMap(\.cpuPct).reduce(0, +)
+            let ram = owners.map(\.ramMb).reduce(0, +)
+            DashBox(title: "resources", symbol: "cpu", warn: false,
+                    tag: "\(VitalsOwner.cpuText(cpu)) of all cpu · \(VitalsOwner.ramText(ram))") {
+                ForEach(shown) { owner in
+                    resourceRow(owner, peak: peak)
+                }
+                if owners.count > 5 {
+                    DashFoot(text: resourcesExpanded ? "show fewer" : "show all \(owners.count)",
+                             action: { resourcesExpanded.toggle() })
+                }
+            }
+        }
+    }
+
+    /// A Mission Control row on the resources list says which tab it is
+    /// and what that tab is on — the Mission Control box's own words.
+    private func missionWhat(_ session: String) -> String {
+        let mission = snapshot.mission
+        let tab = DashboardRules.missionTab(
+            sessionId: session, mainSessionId: mission.sessionId,
+            mainName: mission.mainName, tabs: mission.tabs)
+        let row = missionRows.first { $0.agent.sessionId == session }
+        let line = row.map { DashboardRules.missionLine(title: $0.agent.name,
+                                                        running: $0.category == .running) }
+        return ["Mission Control", tab, line].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private func resourceRow(_ owner: VitalsOwner, peak: Double) -> some View {
+        let found = owner.isDarkArmy ? nil : snapshot.agents.row(session: owner.sessionId)
+        let agent = found?.0
+        let isMission = missionRows.contains { $0.agent.sessionId == owner.sessionId }
+        let who = owner.isDarkArmy ? "Dark Army"
+            : agent.map(name) ?? String(owner.sessionId.prefix(6))
+        // A review run is no card's own session: it is named by the card it
+        // reviews (`review_session_id`), never by its long prompt.
+        let card = owner.isDarkArmy ? nil
+            : snapshot.board.card(forSession: owner.sessionId)
+                ?? snapshot.board.cards.first { $0.reviewSessionId == owner.sessionId }
+        let what = owner.isDarkArmy ? "itself · daemon, menu bar, panel"
+            : isMission ? missionWhat(owner.sessionId)
+            : [agent?.project ?? "", card?.title ?? agent.map(doing) ?? "session ended"]
+                .filter { !$0.isEmpty }.joined(separator: " · ")
+        let heavy = (owner.cpuPct ?? 0) >= 25
+        let category = (liveRows + missionRows)
+            .first { $0.agent.sessionId == owner.sessionId }?.category
+        return DecryptButton(action: {
+            if let agent, let category { sheets.show(.agent(agent, category)) }
+        }) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Text(who)
+                        .font(Theme.mono(12, weight: .bold))
+                        .foregroundStyle(Theme.phosphorBright)
+                    Spacer(minLength: 4)
+                    Text(VitalsOwner.cpuText(owner.rowPct))
+                        .font(Theme.mono(12).monospacedDigit())
+                        .foregroundStyle(heavy ? Theme.amber : Theme.phosphorBright)
+                    Text(VitalsOwner.ramText(owner.ramMb))
+                        .font(Theme.mono(11).monospacedDigit())
+                        .foregroundStyle(Theme.dim)
+                        .frame(minWidth: 58, alignment: .trailing)
+                }
+                Text(what)
+                    .font(Theme.mono(11)).foregroundStyle(Theme.dim)
+                // Against the heaviest row: the biggest user is the full bar.
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Theme.rule)
+                        Capsule().fill(heavy ? Theme.amber : Theme.phosphor)
+                            .frame(width: geo.size.width
+                                   * CGFloat(min(1, (owner.rowPct ?? 0) / peak)))
+                    }
+                }
+                .frame(height: 4)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(who), \(what): \(VitalsOwner.cpuText(owner.rowPct)) of one core, "
+                            + "\(VitalsOwner.ramText(owner.ramMb)) of memory")
+    }
+
     // MARK: - tiles
 
     private func tiles(inbox: [PhoneInboxItem], shownInbox: [PhoneInboxItem],
                        shownLive: [FleetView.Row]) -> some View {
         let waiting = shownInbox.count
-        let working = workingCount(shownLive)
+        // Mission Control is nobody's project: it counts under All only.
+        let counted = narrowed ? shownLive : withMission(shownLive)
+        let working = workingCount(counted)
         let idle = shownLive.filter { $0.category == .sleeping }.count
+        let missionIds = Set(missionRows.map(\.agent.sessionId))
+        let missionsWorking = counted.filter {
+            $0.category == .running && missionIds.contains($0.agent.sessionId)
+        }.count
+        let helpers = counted.reduce(0) { $0 + max(0, $1.agent.subagents) }
         let done = stages(shownLive: shownLive).first { $0.column == "done" }?.count ?? 0
         let spend = DashboardRules.spend(snapshot.fleetFigures)
         return LazyVGrid(columns: columns, spacing: 10) {
@@ -313,7 +455,7 @@ struct DashboardView: View {
                      action: { showingInbox = true })
             DashTile(label: "working", value: "\(working)",
                      line: DashboardRules.workingLine(
-                        helpers: narrowed ? nil : snapshot.counts.subagents, idle: idle),
+                        missions: missionsWorking, helpers: helpers, idle: idle),
                      symbol: "sparkles", warn: false,
                      action: { PhoneRouter.shared.go(.fleet) })
             DashTile(label: "to review", value: "\(done)", line: "finished cards in Done",
@@ -636,7 +778,9 @@ struct DashboardView: View {
                 section: snapshot.rebuild,
                 away: client.via == .relay,
                 awayAllowed: snapshot.board.rebuildAwaySupported),
-            files: snapshot.board.projectGitSupported)
+            files: snapshot.board.projectGitSupported,
+            flags: FlagsScreen.published(snapshot.flags),
+            autopilot: snapshot.board.autopilotSupported)
     }
 }
 

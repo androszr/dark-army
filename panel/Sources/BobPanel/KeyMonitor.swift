@@ -63,6 +63,12 @@ extension AppDelegate {
                 || self.knowledgeWindow?.isKey == true {
                 return event
             }
+            // **And the Flags window**, same two-test shape: its key, version
+            // and commit fields are editors with no caret guard of their own.
+            if self.flagsWindow?.owns(event.window) == true
+                || self.flagsWindow?.isKey == true {
+                return event
+            }
             // **And the Checks window**, same two-test shape: its search and
             // note fields are editors with no caret guard of their own.
             if self.manualChecksWindow?.owns(event.window) == true
@@ -232,6 +238,14 @@ extension AppDelegate {
                 // read that as prose — but do not delete the top guard on the
                 // strength of it: this one covers Escape only.
                 if self.panel?.attachedSheet != nil { return event }
+                // **The chat composer gets Escape first** (13 Dec 2026): with
+                // the caret in it, Escape puts a completion popover away or
+                // stops a running turn, and only otherwise falls to the
+                // ladder below, whose first rung gives the caret up. This
+                // monitor sees the key before the view's own
+                // `.keyboardShortcut(.escape)`, which therefore never fired.
+                if let field = self.panel?.firstResponder as? CyberNSTextView,
+                   field.onEscape() { return nil }
                 // The rank is `RailLayout.escapeRung`'s, table-tested: a
                 // text box is given up first, then an open History run,
                 // then a chosen History day, then History itself, then an
@@ -247,6 +261,7 @@ extension AppDelegate {
                                              historyOpen: self.keys.historyOpen,
                                              reportOpen: self.keys.reportOpen,
                                              reportsOpen: self.keys.reportsOpen,
+                                             autopilotOpen: self.keys.autopilotOpen,
                                              terminalsOpen: self.keys.terminalsOpen) {
                 case .endEditing:
                     // A filter is a thing you back out of before the panel is,
@@ -273,6 +288,8 @@ extension AppDelegate {
                     self.keys.send(.closeReport)
                 case .leaveReports:
                     self.keys.send(.leaveReports)
+                case .leaveAutopilot:
+                    self.keys.send(.leaveAutopilot)
                 case .closeTerminals:
                     self.keys.send(.closeTerminals)
                 case .deselect:
@@ -280,6 +297,7 @@ extension AppDelegate {
                 case .back:
                     self.keys.send(.back)
                 case .hide:
+                    PanelUsage.shared.stampHidden(.escape)
                     self.hide()
                 }
                 return nil

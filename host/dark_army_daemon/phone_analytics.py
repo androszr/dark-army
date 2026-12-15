@@ -1,0 +1,222 @@
+"""The intake rules for the iPhone app's own usage notes.
+
+The phone keeps short anonymous notes about how its app is used and hands
+them to the Mac in a bundle over the paired sealed door (the ``analytics``
+kind, ``docs/transport-contract.md``). The Mac checks each note against the
+closed lists here and passes it to the one sender
+(``BobDaemon.track_event`` → ``Analytics.track``) with source
+``phone_home`` / ``phone_away``. The allow-list, not ``clean_props``, is the
+boundary: a phone can never pose as the Mac or the desk window, and a
+valid-looking string outside an event's set is dropped.
+
+Pure rules: no I/O, no import of ``daemon``. The per-device counters and
+the recent batch ids are memory only.
+"""
+from __future__ import annotations
+
+import collections
+import json
+import math
+import re
+import time
+from typing import Callable, Optional
+
+from .analytics import clean_props
+
+MAX_BATCH_EVENTS = 50
+MAX_BATCH_BYTES = 16_384
+MAX_EVENT_AGE_SECONDS = 7 * 86400
+MAX_BATCHES_PER_HOUR = 60
+MAX_EVENTS_PER_DAY = 3000
+SEEN_BATCHES = 32
+
+#: The phone's screens (`PhoneScreen` raw values, byte for byte).
+PHONE_SCREENS = (
+    "dashboard", "fleet", "board", "comm", "menu", "menu_history",
+    "menu_scouting", "menu_checks", "menu_plans", "menu_rebuild",
+    "menu_design_system", "menu_terminals", "menu_files", "menu_flags",
+    "menu_autopilot", "usage", "profile", "needs_you", "composer",
+    "sheet_agent", "sheet_card", "sheet_catch_up", "sheet_decision",
+    "sheet_work_file", "sheet_notification", "other",
+)
+
+#: How the app was opened (`FleetLinks.Entry` raw values).
+ENTRIES = ("direct", "widget", "live_activity", "control", "notification", "link")
+
+#: The request kinds a failure may name; anything else is `other`.
+REQUEST_KINDS = (
+    "state", "usage", "action", "log", "card", "card_sync", "catch_up",
+    "outcomes", "work_record", "agent_report", "lifecycle", "terminal",
+    "conversation", "done", "knowledge", "access_log", "bearings",
+    "scout_reports", "scout_report", "autopilot", "manual_checks", "plans",
+    "plan", "image", "history_week", "card_changes", "review_offer",
+    "worktrees", "project_git", "other",
+)
+
+#: The board filter's facets and values: the panel's set, byte for byte
+#: (`panel_analytics.FILTER_FACETS`, `FILTER_VALUES`).
+FILTER_FACETS = ("source", "kind", "area", "tool", "needs_you", "clear")
+FILTER_VALUES = (
+    "owner", "workflow", "analytics", "build", "scout", "goal",
+    "backbone", "desk", "pocket", "ledger", "play", "conductor", "gate",
+    "universal", "claude", "codex", "grok", "other", "none",
+)
+
+_DOORS = frozenset({"home", "away"})
+_SCREENS = frozenset(PHONE_SCREENS)
+_VIA = frozenset({"tap", "link", "notification", "restore"})
+_REASONS = frozenset({"refused", "conflict", "too_large", "rate", "server",
+                      "no_answer", "other"})
+
+# A property rule is a frozenset of allowed strings, the type `bool`, or an
+# inclusive integer range `(low, high)` the value is clamped into.
+PHONE_EVENTS: dict = {
+    "phone_app_opened": {"entry": frozenset(ENTRIES), "cold": bool},
+    "phone_screen_viewed": {"screen": _SCREENS, "previous": _SCREENS,
+                            "via": _VIA, "duration_seconds": (0, 3600)},
+    "phone_card_opened": {
+        "column": frozenset({"prep", "backlog", "in_progress", "done", "other"}),
+        "via": frozenset({"tap", "swipe", "restore", "notification"})},
+    "phone_sheet_closed": {
+        "kind": frozenset({"agent", "card", "catch_up", "decision",
+                           "work_file", "notification"}),
+        "acted": bool, "duration_seconds": (0, 3600)},
+    "phone_composer_closed": {
+        "outcome": frozenset({"saved", "kept_draft", "discarded", "left"}),
+        "prepared": bool, "duration_seconds": (0, 3600)},
+    "phone_refreshed": {"screen": _SCREENS},
+    "phone_retry_pressed": {"screen": _SCREENS},
+    "phone_connection_lost": {"door": _DOORS},
+    "phone_connection_restored": {"door": _DOORS,
+                                  "duration_seconds": (0, 86400),
+                                  "attempts": (0, 10000)},
+    "phone_request_failed": {"kind": frozenset(REQUEST_KINDS), "door": _DOORS,
+                             "reason": _REASONS},
+    "phone_board_filter_changed": {"facet": frozenset(FILTER_FACETS),
+                                   "value": frozenset(FILTER_VALUES),
+                                   "on": bool, "active": (0, 20)},
+}
+
+_BATCH_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+
+def _clean_value(rule, value):
+    """The value when it satisfies ``rule``, else ``None`` (dropped)."""
+    if rule is bool:
+        return value if isinstance(value, bool) else None
+    if isinstance(rule, tuple):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        if isinstance(value, float) and not math.isfinite(value):
+            return None
+        low, high = rule
+        if value >= high:
+            return high
+        if value <= low:
+            return low
+        return max(low, min(high, int(value)))
+    if isinstance(value, str) and value in rule:
+        return value
+    return None
+
+
+def clean_event(name, props) -> Optional[dict]:
+    """The allowed properties of one phone event, or ``None`` when the name
+    is not on the list."""
+    rules = PHONE_EVENTS.get(name) if isinstance(name, str) else None
+    if rules is None:
+        return None
+    out: dict = {}
+    if isinstance(props, dict):
+        for key, value in props.items():
+            rule = rules.get(key) if isinstance(key, str) else None
+            if rule is None:
+                continue
+            kept = _clean_value(rule, value)
+            if kept is not None:
+                out[key] = kept
+    return clean_props(out)
+
+
+class Intake:
+    """Per-device bookkeeping and the one ``accept`` verb. Memory only."""
+
+    def __init__(self) -> None:
+        self._hours: dict = {}
+        self._days: dict = {}
+        self._seen: dict = {}
+
+    def _count(self, table: dict, device: str, window: float, now: float,
+               add: int) -> int:
+        start, count = table.get(device, (now, 0))
+        if now - start >= window or now < start:
+            start, count = now, 0
+        count += add
+        table[device] = (start, count)
+        return count
+
+    def _peek(self, table: dict, device: str, window: float, now: float) -> int:
+        start, count = table.get(device, (now, 0))
+        if now - start >= window or now < start:
+            return 0
+        return count
+
+    def accept(self, payload, *, device_id: str, source: str, collecting: bool,
+               track: Callable, now: Optional[float] = None) -> tuple:
+        """``(status, reply)`` for one bundle. Never raises, never echoes a
+        value the phone sent."""
+        now = time.time() if now is None else float(now)
+        if not collecting:
+            return 200, {"ok": True, "accepted": 0, "collecting": False}
+        payload = payload if isinstance(payload, dict) else {}
+        events = payload.get("events")
+        too_large = {"error": "batch too large", "collecting": True}
+        if not isinstance(events, list) or len(events) > MAX_BATCH_EVENTS:
+            return 413, too_large
+        try:
+            size = len(json.dumps(payload))
+        except (TypeError, ValueError):
+            return 413, too_large
+        if size > MAX_BATCH_BYTES:
+            return 413, too_large
+        batch = payload.get("batch")
+        batch = batch if isinstance(batch, str) and _BATCH_ID.match(batch) else None
+        seen = self._seen.setdefault(device_id, collections.deque(maxlen=SEEN_BATCHES))
+        if batch is not None and batch in seen:
+            return 200, {"ok": True, "accepted": 0, "duplicate": True,
+                         "collecting": True}
+        if (self._peek(self._hours, device_id, 3600.0, now) >= MAX_BATCHES_PER_HOUR
+                or self._peek(self._days, device_id, 86400.0, now) + len(events)
+                > MAX_EVENTS_PER_DAY):
+            return 429, {"error": "too many usage reports", "collecting": True}
+        self._count(self._hours, device_id, 3600.0, now, 1)
+        self._count(self._days, device_id, 86400.0, now, len(events))
+        if batch is not None:
+            seen.append(batch)
+        accepted = dropped = 0
+        for item in events:
+            if not isinstance(item, dict):
+                dropped += 1
+                continue
+            props = clean_event(item.get("event"), item.get("props"))
+            if props is None:
+                dropped += 1
+                continue
+            age = item.get("age_ms")
+            if isinstance(age, bool) or not isinstance(age, (int, float)) \
+                    or (isinstance(age, float) and not math.isfinite(age)) or age < 0:
+                age = 0
+            if age > MAX_EVENT_AGE_SECONDS * 1000:
+                dropped += 1
+                continue
+            at = now - float(age) / 1000.0
+            try:
+                ok = track(item["event"], props, source=source, at=at)
+            except Exception:  # noqa: BLE001 - one bad note never fails the bundle
+                ok = False
+            if ok:
+                accepted += 1
+            else:
+                dropped += 1
+        return 200, {"ok": True, "accepted": accepted, "dropped": dropped,
+                     "collecting": True}

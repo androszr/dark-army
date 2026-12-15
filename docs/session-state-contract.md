@@ -2,9 +2,10 @@
 
 This is the full statement of the per-session state the daemon tracks: the
 categories every surface reads, what parks a turn, when a session is evicted,
-what a finished session leaves behind, and the three things the daemon does to
-a session on its own — auto-compact, alerts, and typing an answer into a
-dialog. `CLAUDE.md` restates the invariants and names the tests; the detail
+what a finished session leaves behind, and the five things the daemon does to
+a session on its own — auto-compact, alerts, typing an answer into a
+dialog, handing a running session to another Claude account, and the
+stuck-turn nudge. `CLAUDE.md` restates the invariants and names the tests; the detail
 lives here.
 
 The display-state machinery that fed the pixel-art window has been
@@ -57,6 +58,8 @@ Three bounds. `STALE_SECONDS` (15 min) is the ceiling on being wrong — over th
 
 **A parked parent is exempt from staleness eviction while it is parked.** Parking leaves the state at `working` and raises no card, so `_waiting_on_human` says False and the 300-second evictor would take it — a session sitting out one silent seven-minute child would go to *Recently finished* with its ask still to come. `_parked_on_async_child` stamps `async_park_at` where the rung actually parked, and the exemption expires on `subagent_watch.STALE_SECONDS`, the same ceiling that releases the park itself. The two constants are coupled and this is where that is written down.
 
+**A session running in a terminal Dark Army hosts is exempt from staleness eviction** (`_hosted_and_running`, 14 Dec 2026). The evictor relied on a forgotten live session coming back through Claude Code's roster, and a `--remote-control` session is never in it: an idle card run was forgotten five minutes after it closed its card, its card read `ended`, and Done, Review & merge and Clear found no terminal to close. While the hosted terminal runs the row stays; once it exits, `_hostless_hosted_ids` and the liveness pass forget it. Read only while the broker link is `connected`.
+
 **The reading is a liveness test, not a latch, and the stamp is what makes it one.** "Has it written past its stop hook" is true for ever once it is true, so a child that worked for two minutes and then finished — with no terminal marker, which 42% of them have — would have gone on holding its parent until `STALE_SECONDS`: the very bug this rung exists to fix, moved to the other end of the run, and failing **closed** where everything else here fails open. So each park stores back the mtime it just observed as the child's next `since` (`running_ids` returns `{id: mtime}` for exactly this), and the next card decision asks for movement past *that*. The cost, stated plainly: a session whose async child is still writing has its genuine ask held back until the next card decision at which the file has not moved. Ids proven finished are dropped as they are read, which is also what bounds the file reading — only the first Stop after a burst of spawns walks more than a handful of names. **What re-asks it is the `idle_prompt` Notification**, not the parent's next Stop: `PARKED_CARD_HOOKS` is `("Stop", "Notification")` and that one fires ~60s into any quiet spell, so a child that finishes releases its parent within about a minute. That cadence is also why the 2s guard is safe rather than merely unlikely to bite — two decisions closer together than `WROTE_AFTER_STOP_SECONDS` would release a genuinely running child, and they are thirty times further apart than that; it is the fail-open direction in any case. Pinned by `test_async_subagent_parking.py`.
 
 ## A turn that ends on a work report is waiting on nobody
@@ -78,7 +81,7 @@ checkout), while the Mac can rebuild, and until a successful rebuild that
 *started at or after* the marker's clock (`rebuild-stamp.json`). Claude only.
 Pinned by `test_rebuild_marker.py`.
 
-**The report is structured for drawing, never for state.** `work_report.parse` (pure, no file) splits `last_report` into Asked / Changed / Verified / Unchecked / Card, `nothing_unchecked`, `why_not_automated`, `labelled` (False, headline empty, for an unlabelled report), `cut` and a one-line `headline` (`Changed: … · 2 verified · nothing unchecked`); `_enrich_agent_stubs` publishes it as `work_report` beside `last_report`, absent where there is none, and both clients draw it through `WorkReport`. `alerts.py` uses the headline as a Stop card's body when no summary was left, and in the `report` rule: one silent Mac banner "<who> finished" (`kind` `finished`) for a `sleeping` row whose report is fresh (quiet within `FINISHED_IDLE_GRACE_SECONDS`) with no card or prompt, once per report (one seen while muted, frontmost or carried by a card counts as delivered), re-armed when the report clears, outside the per-session cooldown both ways; `notifier.post` sounds no `finished` kind. No card, no chime, no inbox entry, no bucket, no buzz (`withheld:finished`). Pinned by `test_work_report_parse.py` and `test_alerts.py`.
+**The report is structured for drawing, never for state.** `work_report.parse` (pure, no file) splits `last_report` into Asked / Changed / Verified / Unchecked / Card, `nothing_unchecked`, `why_not_automated`, `labelled` (False, headline empty, for an unlabelled report), `cut` and a one-line `headline` (`Changed: … · 2 verified · nothing unchecked`); `_enrich_agent_stubs` publishes it as `work_report` beside `last_report`, absent where there is none, and both clients draw it through `WorkReport`. `alerts.py` uses the headline as a Stop card's body when no summary was left, and in the `report` rule: one silent Mac banner "<who> finished" (`kind` `finished`) for a `sleeping` row whose report is fresh (quiet within `FINISHED_IDLE_GRACE_SECONDS`) with no card or prompt, once per report (one seen while muted, drawn in the panel's terminal pane or carried by a card counts as delivered), re-armed when the report clears, outside the per-session cooldown both ways; `notifier.post` sounds no `finished` kind. No card, no chime, no inbox entry, no bucket, no buzz (`withheld:finished`). Pinned by `test_work_report_parse.py` and `test_alerts.py`.
 
 **Mission Control's every reply is quiet, by origin rather than by transcript.** The standing chief-of-staff session (`mission.py`, `docs/context-host.md`) answers the question a person typed at it and waits for the next; that wait is not a request for the human. `_handle_message`'s `add` path asks `_mission_reply` **before** `_finished_quietly`, on the same site and with the same outcome: when the session's origin stamp — off `_session_states[sid]["origin"]`, else the stamp the message itself carries, since the state may not hold it on the very first Stop — parses to the kind `mission`, the Stop or Notification raises no card, chimes nothing, drops an earlier card, and `_update_session_state(quiet=True)` writes `idle`. The row sleeps under *Idle*, counts nowhere on the strip's attention figure, buys no push and no Live Activity, and is evicted on the ordinary 300-second clock like any quiet row (a card would have exempted it). Reads no file. **This is not a fourth place the daemon acts on a session**: like the parking rungs and the work-report rung it *withholds* a card and performs nothing — no keystroke, no banner, no eviction. `StopFailure` is never quiet here either. Pinned by `test_mission_control.py`.
 
@@ -110,9 +113,19 @@ Agents fill each Claude session's scratch folder under `/private/tmp/claude-<uid
 
 **The guard is ownership plus disuse, re-checked at the moment of deletion.** (1) The target resolves strictly inside one of the shapes, is no symlink and is this user's (`/private/tmp` is world-writable); it is emptied through an `O_NOFOLLOW` handle, children by `dir_fd`, never by name again. (2) No live session owns it — its uuid is not a live id and it is not the scratchpad a live session's transcript names — asked of the loop before each deletion (`live_ids()`, `run_coroutine_threadsafe(...).result(timeout=5)`), never taken from an earlier snapshot; a timeout or an exception keeps the folder. Live is `_session_states` ∪ `_agent_records`, the records the buckets come from. (3) No process of this user has a cwd or an open file inside it, from one `psutil` scan per pass taken only when there is a candidate; a failed scan deletes nothing. (4) It has been quiet long enough: `SETTLE_SECONDS` (5 min) after a real end, `IDLE_SECONDS` for an orphan, by an `lstat` walk that stops at the first newer entry (`_next_look` keeps a young tree from being re-walked every pass). (5) On the end path, the session's recorded pid is no longer its harness (`_still_our_process`, which errs toward alive; no pid reads as gone).
 
-**This is not a fourth place the daemon acts on a session.** It types nothing, delivers nothing and evicts nothing, never adds, removes or re-buckets a row, and runs only after `_forget_session` has already let the session go, on files Claude Code made for that session; the orphan sweep reads nothing of session state beyond the set of live ids.
+**This is not a sixth place the daemon acts on a session.** It types nothing, delivers nothing and evicts nothing, never adds, removes or re-buckets a row, and runs only after `_forget_session` has already let the session go, on files Claude Code made for that session; the orphan sweep reads nothing of session state beyond the set of live ids.
 
 **Where it runs.** `_scratch_sweeper` wakes every `SCRATCH_SWEEP_SECONDS` (300 s) and awaits one `run_pass` on its own one-worker executor (`thread_name_prefix="scratch"`, made on first use) — never the loop and never the default executor, where a multi-gigabyte delete would stall snapshot and transcript reads. `_shutdown` sets the sweeper's stop flag first (checked between folders and between a folder's children; nothing joins the worker, so a delete under way, which can be a whole scratchpad tree, ends with the process), cancels `_scratch_task` with the other `_BACKGROUND_TASKS` and shuts the executor down without waiting. **Nothing is persisted**: a restart loses the queue, and the 12-hour sweep is the backstop. **Under pytest it is inert**: `default_roots()` answers None when `pytest` is loaded, as `paths._home()` moves, so a test-built daemon never touches the real folders; the tests pass explicit `Roots` under `tmp_path`.
+
+### On a person's press
+
+Settings ▸ Advanced ▸ Temporary folders reads and frees the same folders (`BobDaemon.scratch_space_report`, `free_scratch_space`). **One verdict, two callers**: `ScratchSweeper._verdict` holds every condition (live owner, owner process still alive, `.worktrees`, whitelisted target, quiet, held), and the pass and `report()` both ask it; the report is the pass's own enumeration (orphans, plus the folders of the pending queue read without draining it) with `survey(..., measure=True)` walking every tree whole so a kept folder's size is complete. There is no second classifier, so the figure the button names is the figure the press frees when nothing changes in between (`test_the_figure_offered_is_the_figure_freed`).
+
+**The threshold is a parameter.** The timer calls `run_pass()` and an orphan must be quiet for `IDLE_SECONDS`; a press calls `run_pass(idle_seconds=SETTLE_SECONDS, recent_owners=...)` and it must be quiet for five minutes. Below `IDLE_SECONDS` the pass neither reads nor writes `_next_look` or `_deferred`, which memoise the 12-hour answer. The folders of an ended session whose own pid is still its harness are protected at any quiet, so the orphan step never takes one at five minutes.
+
+**`recent_owners` extends guard 5 to recent tombstones.** A session forgotten as `evicted` is wall-clock staleness, not an end, and its process can still be running; at 12 hours that hardly matters, at five minutes it does. The daemon hands the worker `(sid, pid, provider)` from `_finished` (30 minutes of tombstones, copied on the loop, no `psutil` there) and the worker keeps every folder of a sid whose `owner_alive` is true, in the report and the press alike. The residual risk is stated, not hidden: a session evicted more than 30 minutes ago, still alive, quiet for five minutes and holding nothing open in its scratch can lose its scratch to a press, which is the person's deliberate gesture.
+
+**The door.** `GET /api/scratch-space[?fresh=1]` and the verb `scratch_free` are desk-token only (`_authorised`: token and Origin), absent from `SESSION_READS`, `SESSION_ACTIONS`, `LAN_ACTIONS` and `REMOTE_ACTIONS`: neither the phone nor an agent can measure or free. The reply is figures only (`SpaceReport.as_dict()`; no path, session id or folder name). A report is cached `SCRATCH_REPORT_MAX_AGE_SECONDS` (300 s), concurrent asks share one walk and a measure happens only when the panel asks (the Advanced page shown, or Measure again). The press is one job on the sweeper's one worker (a press, a measure and the timer's pass are serialised), refused with `SCRATCH_BUSY_REFUSAL` while one runs; a failed process scan removes nothing and says so in words (`SCRATCH_UNCHECKED_REFUSAL`). The press re-asks the live ids per candidate while the report asks once, so a press can free less than the button named, never more; the reply carries the real figure. Like the timer's pass it is **not a fourth act**: it types, delivers and evicts nothing. Pinned by `host/tests/test_scratch_space.py`, `ScratchSpaceTests.swift` and the desk-only entry in `test_api_server.py`.
 
 Agents are told to keep build output in their own scratch `build/` folder (`BUILD_SCRATCH_HINT`, `docs/agent-pack.md`, *Build output*), and the `/buildidea` close-out empties `$SCRATCH/build` once the folder resolves inside `claude-<uid>`. Pinned by `host/tests/test_scratch_sweep.py`.
 
@@ -124,11 +137,63 @@ So the rung asks one more thing: that the last state Dark Army saw was the **end
 
 ## Auto-compact
 
-`autocompact.py` decides, the daemon types. `ctx-full` fires at `signals.CTX_CRIT_PCT` — 85%, from 90% on 25 Sep 2026, the Strands Harness default (`docs/harness-token-policy.md`), which the clients' red context figure and the card's health line (`run_health.CTX_WORRY_PCT`) match, pinned by `test_signals.py`. A session whose `ctx-full` signal is up — or `ctx-runway` at `crit` — in a terminal Dark Army hosts gets `/compact` typed onto its **input line** (`session_io`'s pty write), and the signal is marked `handled`. **The channel cannot carry this**: Claude Code and Grok expand `/compact` on the input line. **Codex is excluded before reachability probing and policy consideration**, and delivery re-resolves the provider and refuses known Codex records/ids. **One attempt per episode**: after `SETTLE_SECONDS` (180s) the warning has gone or the session is handed back to the alert path; a send that matches no terminal re-arms at once (`note_failed`); an episode is popped after `CLEAR_SECONDS` (30s) of absence. Decided on the executor (`_decide_auto_compacts`), typed on the loop (`_flush_auto_compacts`) in a steering lane (`docs/steering-queue.md`). Preference `auto_compact`, default on, inert without a 0.1.6+ window.
+`autocompact.py` decides, the daemon types. `ctx-full` fires at `signals.CTX_CRIT_PCT` — 85%, from 90% on 25 Sep 2026, the Strands Harness default (`docs/harness-token-policy.md`), which the clients' red context figure and the card's health line (`run_health.CTX_WORRY_PCT`) match, pinned by `test_signals.py`. A session whose `ctx-full` signal is up — or `ctx-runway` at `crit` — in a terminal Dark Army hosts gets `/compact` typed onto its **input line** (`session_io`'s pty write), and the signal is marked `handled`. **The channel cannot carry this**: Claude Code and Grok expand `/compact` on the input line. **Codex is excluded before reachability probing and policy consideration**, and delivery re-resolves the provider and refuses known Codex records/ids. **One attempt per episode**: after `SETTLE_SECONDS` (180s) the warning has gone or the session is handed back to the alert path; a send that matches no terminal re-arms at once (`note_failed`); an episode is popped after `CLEAR_SECONDS` (30s) of absence. Decided on the executor (`_decide_auto_compacts`), typed on the loop (`_flush_auto_compacts`) in a steering lane (`docs/steering-queue.md`). Preference `auto_compact`, default on; a session outside a terminal Dark Army hosts is never reachable (`session_io.can_send_text`, which asks `ptyhost.owns`), so it is left to the alert path.
+
+## Account handoff
+
+The fourth place the daemon acts on a session, beside auto-compact (and
+`limit_resume`, by its rules), alerts and the question burst. With
+`account_handoff_enabled` and the master accounts switch on, a Claude session
+in a terminal Dark Army hosts — a card run, Mission Control's main terminal or
+a tab, an ad-hoc terminal — whose account passes the five-hour or seven-day
+limit while it works, or that stops on the usage limit, is replaced by a fresh
+session on another account. The policy is pure (`account_handoff.py`, imports
+nothing from the menu bar, spawns nothing, reads no file); the daemon half is
+`daemon_handoff.HandoffMixin`. Long form: `docs/launch-accounts.md`,
+*Handing a running session over*.
+
+- **Decided on the executor, performed on the loop.** `_decide_account_handoffs`
+  runs immediately before `_decide_limit_resumes` and reads the rows the
+  buckets already sorted (never re-deriving them); it opens an episode only
+  when `trigger` fires (or a manual request is pending), `target` finds an
+  account and `launch_guard` passes. `_flush_account_handoffs` runs right
+  before `_flush_limit_resumes`.
+- **The steps.** `armed → asked → launching → bound → done | gave_up`. A
+  threshold trigger waits for a turn boundary, then types one ask (kill-line
+  first, through the steering lane, kind `account_handoff`, journalled
+  `ask`). A reply carrying `MARKER` and at least five of the nine headings is
+  the old session's own brief; none within `BRIEF_TIMEOUT_SECONDS`, or a
+  usage-limit stop, and Dark Army composes one. The launch, bind and close
+  are one detached task per episode: `spawn` under `_dispatch_lock`, wait
+  for the new session's first hook (`NEW_SESSION_TIMEOUT_SECONDS`), bind by
+  `board.hand_over_run` (or Mission Control's record), then `close` by
+  identity — the recorded handle, not exited, same pid; never as a person, so
+  no card is finished. Rebind first, close second.
+- **Precedence with `limit_resume`.** While the hand-off owns a sid
+  (`HandoffPolicy.owns`) `_decide_limit_resumes` opens no episode and the row
+  carries no `limit_resume_at`. When the hand-off gives up, `owns` turns False
+  and the limit card, still up, gets its `continue` on the next tick. With no
+  account with room it never opens.
+- **The person outranks it.** Nothing advances while a permission prompt, a
+  question or a reply the person has not read is up; a second
+  `UserPromptSubmit` after the ask (`_prompt_submits`, in memory) ends the
+  episode as `person_typed`. One episode per session; a lineage is not moved
+  again for 30 minutes; one hand-off at a time.
+- **The quiet reply rung.** The ask's own `Stop` would raise a Needs-you card
+  and a push; `_handoff_reply(sid)` — beside `_mission_reply` — withholds it
+  while an episode is `asked`. Like `_mission_reply` it raises nothing, types
+  nothing and delivers nothing, so it is not a sixth place.
+- **Why a fourth place** (since then the stuck-turn nudge made five). It types (the ask) and opens and closes terminals,
+  which only the first three did, so it is named. It starts no card, moves no
+  column and never finishes one.
+- **Crash scenario.** Journal action `account_handoff` with steps `ask`,
+  `spawn`, `close`, all `NEVER`: a restart in the middle logs
+  `action_interrupted` and recovery never repeats a step; the person may see
+  two rows and closes one (`test_crash_points.py`).
 
 ## Alerts
 
-`alerts.py` decides, `dark_army_menubar/notifier.py` delivers. Alerts type nothing and ride no lane; the lane orders acts and decides none, so it is not a fourth. A signal is evaluated every few seconds to be *shown*; an alert fires once, on a transition, to be *delivered*. The policy is pure — transitions only, `waiting` and `crit` only, one per agent per `PER_SESSION_COOLDOWN`, per-session mute, and per-project quiet (`alerts_quiet_by_root`, `AlertPolicy.set_project_quiet`, resolved by enrolled root and failing open to sound), which also gates the chime and changes no bucket. **A relayed permission prompt rides the same evaluation** (`_prompts_by_session()` feeds `AlertPolicy.evaluate`) under harder rules: no cooldown, no waiting-category gate, dedupe on the request id once ever (`clear_resolved` skips `permission:` keys); the banner is "\<nickname\> wants to run \<tool\>" with actions `reveal`/`mute` only. Suppression works because the extension answers it — `vscode_reveal.frontmost_session_pids()` is a `frontmost` op (extension 0.1.4+), polled on its own 4s timer, trusted for 15s, every failure path returning the empty set. `_alerts` is a bounded record of what was decided; `_undelivered` is a **debt** drained by `_deliver_alerts()` *after* the agents snapshot is pushed — drained once; the banner leg posts at once, and the phone leg of a `card`-rule alert may wait `PUSH_GRACE_SECONDS` on the loop and re-check `_active_notifications[sid]` before its POST, dropping when the card is gone — the one place a drained alert is looked at again, stated in `docs/transport-contract.md`, *The phone leg is filtered, gated and held*.
+`alerts.py` decides, `dark_army_menubar/notifier.py` delivers. Alerts type nothing and ride no lane; the lane orders acts and decides none, so it is not a fourth. A signal is evaluated every few seconds to be *shown*; an alert fires once, on a transition, to be *delivered*. The policy is pure — transitions only, `waiting` and `crit` only, one per agent per `PER_SESSION_COOLDOWN`, per-session mute, and per-project quiet (`alerts_quiet_by_root`, `AlertPolicy.set_project_quiet`, resolved by enrolled root and failing open to sound), which also gates the chime and changes no bucket. **A relayed permission prompt rides the same evaluation** (`_prompts_by_session()` feeds `AlertPolicy.evaluate`) under harder rules: no cooldown, no waiting-category gate, dedupe on the request id once ever (`clear_resolved` skips `permission:` keys); the banner is "\<nickname\> wants to run \<tool\>" with actions `reveal`/`mute` only. **What keeps an alert quiet is the person or the panel's own terminal pane, never another window's focus.** Muting is the banner's **Mute** button (`notifier.ACTION_MUTE` → `mute_session_alerts` → `AlertPolicy.mute`), held in memory for that run and forgotten when the session leaves the snapshot. A quiet project is the Settings switch above. The one automatic suppression is the session whose Dark Army-owned terminal the panel's pane is drawing: `TerminalPane.swift` sends `panel_terminal` with its session id only while `client.visible` (and `""` on disappear), `note_panel_terminal` keeps it, and `_panel_focused_sessions()` trusts it for `FRONTMOST_TRUST_SECONDS` (15 s), empty on every failure path. That set is handed to `AlertPolicy.evaluate` as `panel_focused` and unioned with `suppressed`, so it withholds the Mac banner and the phone leg alike. `_alert_suppressed()`, the `suppressed` set, is inert in production: both its halves wait on `_panel_on_screen()`, which needs a `panel_visibility: True` that nothing has sent since the panel's own visibility heartbeat went. Nothing reads which app or Terminal window is in front: the editor extension's focus poll went with the extension (`c4499fe`), and a plain Terminal.app window in front of you suppresses nothing (`test_the_panel_pane_suppression_is_not_driven_by_a_reading_of_any_editor`). `_alerts` is a bounded record of what was decided; `_undelivered` is a **debt** drained by `_deliver_alerts()` *after* the agents snapshot is pushed — drained once; the banner leg posts at once, and the phone leg of a `card`-rule alert may wait `PUSH_GRACE_SECONDS` on the loop and re-check `_active_notifications[sid]` before its POST, dropping when the card is gone — the one place a drained alert is looked at again, stated in `docs/transport-contract.md`, *The phone leg is filtered, gated and held*.
 
 ## Where a session came from
 
@@ -137,3 +202,30 @@ So the rung asks one more thing: that the last state Dark Army saw was the **end
 ## Session persistence
 
 State is saved atomically to `~/.dark-army/sessions.json` on structural changes and loaded at startup with immediate stale eviction. **The question a session is stopped on rides in the same envelope**, under its own `pending_questions` key, outside the state machine: an `AskUserQuestion`'s text reaches the transcript only alongside its *answer*, so the `PreToolUse` hook is the sole reader while the dialog is up. `_restore_pending_questions` takes one back only if its session survived the startup prune **and** came back `waiting`; the slot self-corrects on the next event (`QUESTION_CLEARING_EVENTS`), and `_track_pending_question` writes through on any change. **Dark Army answers a dialog by keystroke, and the burst follows the client's widgets, read out of the installed CLI** (`answer_question` / `answer_questions` → `_type_answer_burst`): a pick-one question is its digit alone (`PICK_ONE_SUBMIT_KEYS`, empty — the digit selects and advances), a `has_preview` pick-one is digit then Enter (`PREVIEW_PICK_ONE_SUBMIT_KEYS`), a `multi_select` question is its digits then `MULTI_SELECT_SUBMIT_KEYS`, and the burst ends with one Enter wherever the client shows its "Review your answers" screen — `_dialog_has_summary`: every shape but a single pick-one question. Both flags are strict bools carried per question by the hook script and `session_stats`, defaulting to False. A CLI bump re-reads the dialog before trusting any of the tuples. Typed in its steering lane, never replayed (`docs/steering-queue.md`).
+
+## Stuck turns and the nudge
+
+The fifth place the daemon acts on a session, opt-in twice over, after three
+read-only layers.
+
+- **Counter (loop).** `daemon_repo_economy.py` reads a Claude session's
+  transcript (`tool_trail.py`) after its hook events and applies it on the
+  loop: `stuck_turn.TurnCounter` keeps the turn's highest repeat count of one
+  failing call. At three it sets `stuck_repeats` (a `run_health.COUNTER_KEYS`
+  member; absent reads 0); a UserPromptSubmit clears it. Subagents are not read.
+- **Row.** `signals.py`'s `stuck-turn` WARN and `run_health`'s `attention` and
+  `stuck` (omitted below three), never `class`; the bucket is unchanged.
+- **Nudge (executor decides, loop performs).** `_decide_stuck_nudges` (beside
+  `_decide_auto_compacts`) asks `NudgePolicy.consider` for running Claude rows
+  at three repeats with nothing up, a live channel and no judge yet this turn.
+  `_flush_stuck_nudges` **marks the turn first**, runs one cheap-model judge
+  (its only output a number) and at 70 or more queues kind `stuck_nudge`
+  (memory-only, never replayed) in the steering lane. At its turn the work
+  re-checks turn, state, prompts and channel, then pushes the fixed
+  `NUDGE_TEXT` with `push_channel_event(sid, …, {"kind": "fleet"})`.
+- **Channel only.** Typing refuses a working session and a started card has no
+  channel, so a session without one reads `no_channel` and is never typed at.
+  The nudge never stops a turn, answers a prompt or starts, moves, merges or
+  pushes anything.
+- **Evictions** go through `_forget_session` (`_economy_forget` clears the
+  counter, policy, trail offset and used-tool set).

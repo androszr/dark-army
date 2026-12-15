@@ -130,11 +130,10 @@ def test_a_damaged_or_newer_file_restores_nothing(daemon, raw):
 
 
 @pytest.mark.asyncio
-async def test_a_one_way_ship_survives_a_restart_through_the_store_alone(
+async def test_a_one_way_ship_pending_merge_survives_a_restart(
         daemon, repo, tmp_path, monkeypatch):
-    """A one-way SHIP has no in-memory piece: the store carries it, so a
-    fresh daemon on the same file still reads the one-way line, offers no
-    Review & merge and restores nothing into the pending merges."""
+    """A one-way SHIP arms its merge like any SHIP, and the pending merge
+    survives a restart through the saved state."""
     from dark_army_daemon import merges
     from dark_army_daemon.board import BoardStore
     from dark_army_daemon.daemon import BobDaemon
@@ -150,7 +149,7 @@ async def test_a_one_way_ship_survives_a_restart_through_the_store_alone(
     saved = json.loads(paths.REVIEW_MERGE_STATE_PATH.read_text())
     assert saved["consults"][card["id"]]["plan_door"] == ""
     await d.answer_card_by_session("rm-1", _SHIP_ONE_WAY)
-    assert d._review_merge_pending == {}
+    assert card["id"] in d._review_merge_pending
     await d._save_review_merge_state()
     store.close()
 
@@ -160,12 +159,11 @@ async def test_a_one_way_ship_survives_a_restart_through_the_store_alone(
     fresh._board = reopened
     try:
         fresh._restore_review_merge_state()
-        assert fresh._review_merge_pending == {}
+        assert card["id"] in fresh._review_merge_pending
         row = reopened.get(card["id"])
         snap = fresh._decorate_card_for_snapshot(
             fresh._trim_card_for_snapshot(row), {})
-        assert snap["merge_line"] == merges.REVIEW_ONE_WAY_LINE
-        assert snap["review_merge_offered"] is False
+        assert snap["merge_line"] == merges.REVIEW_MERGE_WAITING_LINE
         assert "review_rubric" not in snap
     finally:
         reopened.close()

@@ -27,6 +27,10 @@ extension Foundation.Notification.Name {
     /// reason: the window is this process's and a view has no handle on
     /// `AppDelegate`.
     static let panelOpenAccessLog = Foundation.Notification.Name("bob.panelOpenAccessLog")
+    /// The top bar's Flags press asking for the Flags window
+    /// (`FlagsWindow.swift`), `panelOpenAccessLog`'s copy and for its reason:
+    /// the window is this process's and a view has no handle on `AppDelegate`.
+    static let panelOpenFlags = Foundation.Notification.Name("bob.panelOpenFlags")
 }
 
 /// Ask the main panel to put this session's row in front, on the Agents tab,
@@ -261,6 +265,7 @@ final class BoardState: ObservableObject {
     /// One `board_start_epic`; the daemon's words, including what it left
     /// behind, are drawn under the heading whether or not the press landed.
     func startEpic(_ epicId: String, client: DaemonClient) {
+        PanelUsage.shared.cardVerb(.startEpic, via: .menu, column: nil)
         epicStartArmed = nil
         refusals[epicId] = ""
         Task { @MainActor in
@@ -331,6 +336,50 @@ final class BoardState: ObservableObject {
     @Published var query = "" {
         didSet { if query != oldValue { rowBatchArmed = false } }
     }
+    /// What the board's Filter (beside the search) keeps (`BoardFacets`).
+    /// Memory only: a launch starts unfiltered. Changing it keeps a row's
+    /// select mode and disarms, `query`'s rule.
+    @Published var facets = BoardFacets.Selection() {
+        didSet { if facets != oldValue { rowBatchArmed = false } }
+    }
+
+    /// Whether the Filter keeps this card. A `#card` search names exactly the
+    /// cards it names, so it **bypasses** the Filter: a banner's reveal must
+    /// never land on an emptied board.
+    func keepsFacets(_ card: BoardCard) -> Bool {
+        if facets.isEmpty || CardToken.parseAll(query) != nil { return true }
+        return BoardFacets.keeps(
+            facets, source: card.source, kind: card.kind, area: card.area,
+            tool: card.tool,
+            needsYou: BoardFacets.needsYou(
+                decisionDue: card.decisionDue,
+                manualCheckDue: card.manualCheckDue,
+                awaitsReview: card.awaitsReview,
+                refused: !card.dispatchError.isEmpty,
+                startAsked: !card.startAskId.isEmpty))
+    }
+
+    /// One choice in the Filter's menu or its chip's ×. Counted, by facet
+    /// and closed-list value only (`board_filter_changed`).
+    func toggleFacet(_ facet: BoardFacets.Facet, _ value: String) {
+        let on = facets.toggle(facet: facet, value: value)
+        PanelAnalytics.track("board_filter_changed", [
+            "facet": BoardFacets.eventFacet(facet),
+            "value": BoardFacets.eventValue(facet, value),
+            "on": on,
+            "active": facets.activeCount,
+        ])
+    }
+
+    /// Clear Filters.
+    func clearFacets() {
+        guard !facets.isEmpty else { return }
+        facets.clear()
+        PanelAnalytics.track("board_filter_changed", [
+            "facet": "clear", "value": "none", "on": false, "active": 0,
+        ])
+    }
+
     /// Whether the board search field has the caret. PanelView folds this
     /// into `keys.editing` so letters typed here are not S/D/R on a row.
     @Published var searchFocused = false
@@ -392,6 +441,20 @@ final class BoardState: ObservableObject {
     func requestReveal(_ cardId: String) {
         revealSeq += 1
         revealRequest = CardRevealRequest(id: cardId, seq: revealSeq)
+    }
+
+    /// A line's WAITS mark: narrow the board to the cards this one waits
+    /// on. One card is an ordinary reveal (narrow, scroll, glow); several
+    /// ride the same `#card` phrase with every id in it, applied by
+    /// `BoardView` like a reveal so the narrowing has one writer.
+    @Published var filterRequest: CardFilterRequest?
+
+    func requestFilter(_ cardIds: [String]) {
+        let ids = cardIds.filter { !$0.isEmpty }
+        guard !ids.isEmpty else { return }
+        if ids.count == 1 { requestReveal(ids[0]); return }
+        revealSeq += 1
+        filterRequest = CardFilterRequest(ids: ids, seq: revealSeq)
     }
 
     /// The card a reveal has just scrolled into view, if
@@ -476,6 +539,12 @@ final class BoardState: ObservableObject {
     /// daemon accepted the verb, and the session takes seconds to arrive. That
     /// is `RowActions.stopping`'s reasoning, and it applies here for longer.
     @Published var starting: Set<String> = []
+    /// Cards whose Start request is still on the wire. `reconcile` never
+    /// takes a card out of `starting` while it is here: a stream frame that
+    /// lands before the daemon has answered does not show `dispatching` yet,
+    /// and clearing on it re-enabled Start a second after the press, so the
+    /// person could not tell whether the click had registered.
+    private(set) var startRequests: Set<String> = []
     /// Cards whose **Delete** was confirmed and whose removal has not reached a
     /// snapshot yet. `starting`'s sibling and cleared the same way — by the
     /// board, never by the HTTP 200, which only says the daemon took the verb.
@@ -751,6 +820,7 @@ final class BoardState: ObservableObject {
 
     /// The Undo press: run the reversal (or the cancel) once, and drop the offer.
     func pressUndo() {
+        PanelUsage.shared.cardVerb(.undo, via: .tile, column: nil)
         let action = undoAction
         undoOffer = nil
         undoAction = nil
@@ -771,14 +841,11 @@ final class BoardState: ObservableObject {
     /// the snapshot stops calling the card `dispatching`.
     func startCard(_ card: BoardCard, client: DaemonClient,
                    skipPlanGate: Bool = false, ownTerminal: Bool = false) {
-        refusals[card.id] = ""
-        starting.insert(card.id)
         Task { @MainActor in
-            let result = await client.boardDispatch(
-                card.id, skipPlanGate: skipPlanGate,
+            let result = await dispatchStart(
+                card.id, client: client, skipPlanGate: skipPlanGate,
                 ownTerminal: ownTerminal)
             if !result.ok {
-                starting.remove(card.id)
                 if result.isPlanConfirmable && !skipPlanGate {
                     // The daemon gated what `startsUnplanned` could not see:
                     // `planPath` is set but the *file* is gone (a branch
@@ -806,6 +873,30 @@ final class BoardState: ObservableObject {
             }
             await client.refresh()
         }
+    }
+
+    /// Every Start press's one send: Start goes disabled the moment it is
+    /// pressed and stays so until the daemon has answered and the board has
+    /// been read again. A refusal takes it back at once; an acceptance
+    /// leaves it to `reconcile`, against the snapshot read after the answer,
+    /// so a card the daemon queued instead of launching shows QUEUED (and a
+    /// disabled Start) rather than an enabled Start that looks unpressed.
+    func dispatchStart(_ cardId: String, client: DaemonClient,
+                       skipPlanGate: Bool = false,
+                       ownTerminal: Bool = false) async -> ActionResult {
+        refusals[cardId] = ""
+        starting.insert(cardId)
+        startRequests.insert(cardId)
+        let result = await client.boardDispatch(
+            cardId, skipPlanGate: skipPlanGate, ownTerminal: ownTerminal)
+        startRequests.remove(cardId)
+        if result.ok {
+            await client.refresh()
+            reconcile(with: client.snapshot.board)
+        } else {
+            starting.remove(cardId)
+        }
+        return result
     }
 
     /// `startCard`'s optimism, `startCard`'s take-back: the spinner is
@@ -874,6 +965,7 @@ final class BoardState: ObservableObject {
         let ids = picked.map(\.id)
         rowBatchArmed = false
         guard ids.count >= RowSelection.minimum else { return }
+        PanelUsage.shared.cardVerb(.startBatch, via: .batch, column: BoardColumn.backlog.rawValue)
         rowBatchRefusal = ""
         for id in ids { refusals[id] = "" }
         starting.formUnion(ids)
@@ -912,6 +1004,7 @@ final class BoardState: ObservableObject {
     func refineSelected(board: Board, client: DaemonClient) {
         let ids = board.cards.filter { rowSelection.contains($0.id) }.map(\.id)
         guard ids.count >= RowSelection.minimum else { return }
+        PanelUsage.shared.cardVerb(.refineBatch, via: .batch, column: BoardColumn.prep.rawValue)
         rowBatchRefusal = ""
         for id in ids { refusals[id] = "" }
         refining.formUnion(ids)
@@ -1035,8 +1128,8 @@ final class BoardState: ObservableObject {
     /// id (`CardToken`). It **skips the text scan entirely**, so a card whose
     /// title happens to carry the literal phrase is not a match.
     func matches(_ card: BoardCard) -> Bool {
-        if let token = CardToken.parse(query) {
-            return CardToken.matches(token: token, cardId: card.id)
+        if let tokens = CardToken.parseAll(query) {
+            return tokens.contains { CardToken.matches(token: $0, cardId: card.id) }
         }
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !needle.isEmpty else { return true }
@@ -1071,6 +1164,7 @@ final class BoardState: ObservableObject {
         // another card would skip keep on a successful create, then
         // discard the copies the new card now owns.
         if composerSaving { return }
+        noteEditorLeaving()
         // A composer displaced by an existing card used to leave its staging
         // to die at the next close. It banks instead — the fork lives inside
         // `bankComposerDraft()` so no route can pick wrong.
@@ -1080,6 +1174,8 @@ final class BoardState: ObservableObject {
         prepareGeneration += 1
         editor.draft = BoardDraft(card)
         editing = card.id
+        PanelAnalytics.track("card_window_opened", ["column": PanelUsageRules.column(card.column)])
+        PanelUsage.shared.cardWindowOpened(column: card.column)
         if card.promptTruncated || card.summaryTruncated {
             fetchFullCard(card.id, client: client)
         }
@@ -1088,12 +1184,13 @@ final class BoardState: ObservableObject {
     /// Open the composer — the same sheet with no card behind it. Needs no
     /// client: there is nothing to fetch, because there is nothing there yet.
     func openComposer(defaultProject: String, defaultRoot: String,
-                      offeredTools: [String]) {
+                      offeredTools: [String], preferredTool: String = BoardDraft.preferredTool) {
         // An in-flight create still names the current folder. Minting a
         // new one would discard copies the daemon is about to record.
         if composerSaving { return }
         disarm()
         prepareGeneration += 1
+        noteEditorLeaving()
         // A contentful composer displaced by a fresh New card banks rather
         // than burns; an empty one still discards its folder.
         bankComposerDraft()
@@ -1101,14 +1198,29 @@ final class BoardState: ObservableObject {
         editor.stagedAttachments = []
         refusals[BoardState.newCard] = ""
         editor.draft = BoardDraft()
+        PanelAnalytics.track("composer_opened")
+        PanelUsage.shared.composerOpened(resumed: false)
         editor.draft.project = defaultProject
         editor.draft.root = defaultRoot
         // Pre-select Claude only where the daemon says it can start it. The
         // field's own default stays "" so `resumeDraft` and `init(_ card:)`
         // never inherit a choice nobody made. `model` stays "" from `init()`.
-        editor.draft.tool = BoardDraft.defaultTool(offered: offeredTools)
+        editor.draft.tool = BoardDraft.defaultTool(offered: offeredTools, preferred: preferredTool)
         editing = BoardState.newCard
         startDraftAutosave()
+    }
+
+    /// Product analytics (`PanelUsage`): the editor on screen is about to
+    /// be left or replaced. Before `bankComposerDraft()`, which decides what
+    /// the composer's end was (kept or left). A card window's close, or a
+    /// composer's end; the composer's clock stops a save's own
+    /// `closeEditor()` from counting twice.
+    private func noteEditorLeaving() {
+        if editing == BoardState.newCard {
+            PanelUsage.shared.composerClosed(kept: composerDraftRecord() != nil)
+        } else if editing != nil {
+            PanelUsage.shared.cardWindowClosed()
+        }
     }
 
     /// Project a new card is filed under: the single tick if there is one;
@@ -1177,6 +1289,7 @@ final class BoardState: ObservableObject {
         // the red button, `hide()`, `CardWindowController.close()` — and the
         // bank-or-discard fork lives inside `bankComposerDraft()` so not one
         // of them can pick wrong.
+        noteEditorLeaving()
         bankComposerDraft()
         stopDraftAutosave()
         editing = nil
@@ -1275,6 +1388,7 @@ final class BoardState: ObservableObject {
     /// as a phantom the save would record.
     func resumeDraft(_ d: CardDraft) {
         guard !composerSaving else { return }
+        noteEditorLeaving()
         bankComposerDraft()
         disarm()
         prepareGeneration += 1
@@ -1306,6 +1420,7 @@ final class BoardState: ObservableObject {
         editing = BoardState.newCard
         startDraftAutosave()
         reloadDrafts()
+        PanelUsage.shared.composerOpened(resumed: true)
     }
 
     private func startDraftAutosave() {
@@ -1427,6 +1542,7 @@ final class BoardState: ObservableObject {
                               stillComposer: Bool = true) {
         composerSaving = false
         if ok {
+            PanelUsage.shared.composerSaved()
             // **Before** `keepStagedAttachments()` clears `stagingId`, or the
             // row survives its own card. The row only — the card owns the
             // folder now. And because the id is then empty, the `closeEditor`
@@ -1443,6 +1559,7 @@ final class BoardState: ObservableObject {
                 closeEditor()
             }
         } else if stillComposer {
+            PanelUsage.shared.composerSaveRefused()
             refusals[BoardState.newCard] = detail
         }
     }
@@ -1497,8 +1614,13 @@ final class BoardState: ObservableObject {
     func reconcile(with board: Board) {
         reconcileClearDone(with: board)
         if !starting.isEmpty {
-            let stillWaiting = Set(board.cards.filter { $0.isDispatching }.map(\.id))
-            starting.formIntersection(stillWaiting)
+            // Preparing the card's folder is part of starting it: clearing
+            // there re-enabled Start for the seconds the folder took, and
+            // then the card jumped to In progress.
+            let stillWaiting = Set(board.cards.filter {
+                $0.isDispatching || $0.isPreparingFolder
+            }.map(\.id))
+            starting.formIntersection(stillWaiting.union(startRequests))
         }
         // A card the board no longer lists is gone: that is the snapshot
         // agreeing, and the spinner has nothing left to wait for. A delete the
@@ -1583,8 +1705,9 @@ struct BoardDraft {
     /// list is empty and pre-selecting a name it lacks would put the word
     /// `Picker`'s selection outside its rows — a form claiming an assistant
     /// Dark Army cannot start. `""` there means "Nobody yet", exactly as before.
-    static func defaultTool(offered: [String]) -> String {
-        offered.contains(preferredTool) ? preferredTool : ""
+    static func defaultTool(offered: [String], preferred: String = preferredTool) -> String {
+        if offered.contains(preferred) { return preferred }
+        return offered.contains(preferredTool) ? preferredTool : ""
     }
 
     var title = ""
@@ -1684,5 +1807,11 @@ struct BoardDraft {
 /// it; the sequence number is what makes a repeat press a change.
 struct CardRevealRequest: Equatable {
     let id: String
+    let seq: Int
+}
+
+/// One ask to narrow the board to several cards (a WAITS mark's press).
+struct CardFilterRequest: Equatable {
+    let ids: [String]
     let seq: Int
 }

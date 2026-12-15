@@ -1,0 +1,217 @@
+"""Product analytics (`docs/analytics.md`): safe properties, the diary
+mapping, the key gate, the switch, and the loopback-only door."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from dark_army_daemon import analytics, paths
+from dark_army_daemon import api_server as api_mod
+from dark_army_daemon.api_server import ApiServer, _Request
+from dark_army_menubar import preferences
+
+
+def _tracker(tmp_path: Path, key: str | None = "phc_test", enabled: bool = True):
+    cfg = tmp_path / "analytics.json"
+    if key is not None:
+        cfg.write_text(json.dumps({"project_api_key": key, "host": "https://eu.i.posthog.com"}))
+    sent: list = []
+    tracker = analytics.Analytics(cfg, tmp_path / "analytics-id", enabled=enabled,
+                                  sender=lambda url, payload: sent.append((url, payload)),
+                                  version="9.9.9")
+    return tracker, sent
+
+
+def test_only_enums_numbers_and_bools_survive():
+    out = analytics.clean_props({
+        "tool": "claude", "title": "Fix the login page", "path": "/Users/me/x",
+        "count": 3, "ratio": 0.12345, "ok": True, "nested": {"a": 1},
+        "Bad Key": "x", "long": "a" * 65, "nan": float("nan"),
+    })
+    assert out == {"tool": "claude", "count": 3, "ratio": 0.123, "ok": True}
+
+
+def test_diary_lines_map_to_named_events_with_named_details_only():
+    event, props = analytics.event_from_diary("session_end", {
+        "project": "secret-project", "title": "My task", "session_id": "abc",
+        "detail": {"end_reason": "stop", "duration_seconds": 61.7, "cost": 1.23,
+                   "provider": "claude"}})
+    assert event == "session_ended"
+    assert props == {"end_reason": "stop", "duration_seconds": 61, "provider": "claude"}
+    assert analytics.event_from_diary("not_a_kind", {}) is None
+    event, props = analytics.event_from_diary("card_dispatch_failed", {
+        "detail": {"error": "another card in this project is already starting"}})
+    assert event == "card_start_failed" and props == {"reason": "project_busy"}
+
+
+def test_the_taste_canvas_signals_pass_the_property_rules():
+    event, props = analytics.event_from_diary("card_taste_canvas", {
+        "detail": {"status": "new", "count": 1, "path": "taste/acme/index.html"}})
+    assert event == "taste_canvas_made"
+    assert props == {"status": "new", "count": 1}
+    event, props = analytics.event_from_diary("card_dispatched", {
+        "detail": {"tool": "claude", "taste": True}})
+    assert event == "card_started" and props["taste"] is True
+
+
+def test_every_diary_kind_maps_to_a_well_formed_event():
+    from dark_army_daemon import event_log
+    for kind in event_log.KINDS:
+        name = analytics.DIARY_EVENTS.get(kind)
+        assert name is not None, f"diary kind {kind} has no analytics event"
+        assert analytics.EVENT_NAME.match(name)
+
+
+def test_nothing_is_queued_without_a_key(tmp_path):
+    tracker, sent = _tracker(tmp_path, key=None)
+    assert tracker.track("card_started") is False
+    assert tracker.flush() == 0 and sent == []
+    assert not (tmp_path / "analytics-id").exists()
+
+
+def test_a_key_sends_one_batch_with_super_properties(tmp_path):
+    tracker, sent = _tracker(tmp_path)
+    assert tracker.track("card_started", {"tool": "codex", "title": "words here"})
+    assert tracker.track("Not An Event") is False
+    assert tracker.flush() == 1
+    url, payload = sent[0]
+    assert url == "https://eu.i.posthog.com/batch/"
+    assert payload["api_key"] == "phc_test"
+    props = payload["batch"][0]["properties"]
+    assert props["tool"] == "codex" and "title" not in props
+    assert props["app"] == "dark-army" and props["app_version"] == "9.9.9"
+    assert props["source"] == "daemon" and props["platform"] == "macos"
+    distinct = props["distinct_id"]
+    assert (tmp_path / "analytics-id").read_text().strip() == distinct
+    assert oct((tmp_path / "analytics-id").stat().st_mode & 0o777) == "0o600"
+
+
+def test_switching_off_drops_the_queue_and_stops_tracking(tmp_path):
+    tracker, sent = _tracker(tmp_path)
+    tracker.track("card_started")
+    tracker.set_enabled(False)
+    assert tracker.track("card_started") is False
+    assert tracker.flush() == 0 and sent == []
+
+
+def test_the_environment_kill_switch(tmp_path, monkeypatch):
+    tracker, _sent = _tracker(tmp_path)
+    monkeypatch.setenv("DARK_ARMY_ANALYTICS", "0")
+    assert tracker.track("card_started") is False
+
+
+def test_a_plain_http_host_is_refused(tmp_path):
+    tracker, sent = _tracker(tmp_path)
+    (tmp_path / "analytics.json").write_text(json.dumps(
+        {"project_api_key": "phc_x", "host": "http://evil.example"}))
+    tracker.reload()
+    tracker.track("card_started")
+    assert tracker.flush() == 0 and sent == []
+
+
+def test_a_failing_send_never_raises(tmp_path):
+    cfg = tmp_path / "analytics.json"
+    cfg.write_text(json.dumps({"project_api_key": "phc_test"}))
+
+    def boom(url, payload):
+        raise OSError("offline")
+
+    tracker = analytics.Analytics(cfg, tmp_path / "id", sender=boom)
+    tracker.track("card_started")
+    assert tracker.flush() == 0
+
+
+def test_the_worker_starts_and_stops(tmp_path):
+    tracker, sent = _tracker(tmp_path)
+    tracker.start()
+    tracker.track("daemon_started")
+    tracker.stop(flush=True)
+    assert sent and sent[-1][1]["batch"][0]["event"] == "daemon_started"
+
+
+def test_the_files_are_private_and_the_preference_has_a_default():
+    assert paths.ANALYTICS_NAME in paths._PRIVATE_FILES
+    assert paths.ANALYTICS_ID_NAME in paths._PRIVATE_FILES
+    assert preferences.DEFAULTS["analytics_enabled"] is True
+
+
+class _Daemon:
+    def __init__(self):
+        self.calls: list = []
+
+    def track_event(self, event, props=None, source="daemon", at=None):
+        self.calls.append((event, props, source))
+        return True
+
+
+def _post(token, body):
+    headers = {"content-type": "application/json"}
+    if token:
+        headers["x-bob-token"] = token
+    return _Request("POST", "/api/action", {}, headers, json.dumps(body).encode())
+
+
+def _server(daemon):
+    server = ApiServer(daemon)
+    server.token = "desk-secret"
+    server.session_token = "session-secret"
+    return server
+
+
+def test_the_panel_posts_with_the_desk_token_only():
+    daemon = _Daemon()
+    server = _server(daemon)
+    body = {"action": "track_event", "event": "settings_opened", "props": {"open": True}}  # `open` is not listed
+    status, _ctype, raw = server._route(_post("desk-secret", body))
+    assert status == 200 and json.loads(raw)["queued"] is True
+    # The panel's allow-list drops `open`: settings_opened takes no properties.
+    assert daemon.calls == [("settings_opened", {}, "panel")]
+    status, _ctype, _raw = server._route(_post("session-secret", body))
+    assert status == 403
+    assert len(daemon.calls) == 1
+
+
+def test_track_event_is_on_no_phone_or_session_door():
+    assert "track_event" not in ApiServer.LAN_ACTIONS
+    assert "track_event" not in ApiServer.REMOTE_ACTIONS
+    assert "track_event" not in api_mod.SESSION_ACTIONS
+
+
+def test_a_phone_press_is_counted_by_name_and_door():
+    daemon = _Daemon()
+    server = _server(daemon)
+    server._track_phone_action("board_dispatch", 200, ApiServer.LAN_ACTIONS)
+    server._track_phone_action("board_dispatch", 409, ApiServer.REMOTE_ACTIONS)
+    assert daemon.calls == [
+        ("phone_action_sent", {"action": "board_dispatch", "ok": True, "status": 200}, "phone_home"),
+        ("phone_action_sent", {"action": "board_dispatch", "ok": False, "status": 409}, "phone_away"),
+    ]
+
+
+def test_at_stamps_a_millisecond_timestamp_and_none_keeps_the_old_format(tmp_path):
+    tracker, _sent = _tracker(tmp_path)
+    tracker.track("card_started")
+    tracker.track("phone_refreshed", {"screen": "board"}, source="phone_home", at=1_800_000_000.25)
+    tracker.flush()
+    rows = _sent[0][1]["batch"]
+    import re
+    assert re.match(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$", rows[0]["timestamp"])
+    assert rows[1]["timestamp"] == "2027-01-15T08:00:00.250Z"
+
+
+def test_a_phone_chat_press_is_counted_without_its_words():
+    import base64
+    daemon = _Daemon()
+    daemon.mission_snapshot = lambda: {"session_id": "mc"}
+    server = _server(daemon)
+    server._track_phone_action("terminal_input", 200, ApiServer.LAN_ACTIONS,
+                               {"session_id": "mc", "text": "hello there"})
+    server._track_phone_action("terminal_input", 200, ApiServer.REMOTE_ACTIONS,
+                               {"session_id": "x", "bytes": base64.b64encode(b"\x1b").decode()})
+    server._track_phone_action("terminal_input", 409, ApiServer.LAN_ACTIONS,
+                               {"session_id": "x", "text": "refused"})
+    names = [(c[0], c[1], c[2]) for c in daemon.calls if c[0].startswith("comm_")]
+    assert names == [
+        ("comm_message_sent", {"surface": "phone", "target": "mission", "chars_bucket": "lt_50"}, "phone_home"),
+        ("comm_stop_pressed", {"surface": "phone"}, "phone_away"),
+    ]

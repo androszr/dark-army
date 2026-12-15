@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 import urllib.request
 
@@ -162,7 +163,9 @@ async def test_no_secret_rides_the_wire(server, monkeypatch):
         for section in payload["sections"]:
             assert _has_forbidden(section["items"]) is None
         assert "port" not in dumped
-        assert "9999" not in dumped
+        # The fixture's port as a number of its own: a float such as a
+        # timestamp (`172362.5379999`) may hold the digits by chance.
+        assert re.search(r"(?<![\d.])9999(?![\d.])", dumped) is None
         assert "claim" not in dumped
         assert "cl41m" not in dumped
         assert home_key not in dumped

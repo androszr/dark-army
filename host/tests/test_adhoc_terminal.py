@@ -495,3 +495,65 @@ def test_the_menu_bar_app_knows_nothing_about_this():
     pkg = Path(__file__).resolve().parents[1] / "dark_army_menubar"
     for path in pkg.glob("*.py"):
         assert "adhoc" not in path.read_text(), path.name
+
+
+# --- Fix with an agent: the same terminal with a prompt ---------------------
+
+
+@pytest.mark.asyncio
+async def test_a_prompt_rides_the_argv_last_and_keeps_every_guard(
+        daemon, project, monkeypatch):
+    d, _store = daemon
+    opened: list = []
+    _enrol(monkeypatch, project)
+    _stub_spawn(monkeypatch, opened)
+    ok, detail = await d.open_adhoc_terminal(
+        str(project), "claude", prompt="Work out the root cause")
+    assert ok, detail
+    assert opened[0]["argv"][0] == "/usr/local/bin/claude"
+    assert opened[0]["argv"][-1] == "Work out the root cause"
+    # a refused prompt, an unenrolled folder and the switch all still refuse
+    ok, detail = await d.open_adhoc_terminal(
+        str(project), "claude", prompt="- sneaky")
+    assert not ok and "'-'" in detail
+    _enrol(monkeypatch)
+    ok, _ = await d.open_adhoc_terminal(str(project), "claude", prompt="Fine")
+    assert not ok
+    d.board_dispatch_enabled = False
+    ok, _ = await d.open_adhoc_terminal(str(project), "claude", prompt="Fine")
+    assert not ok
+    assert len(opened) == 1
+
+
+@pytest.mark.asyncio
+async def test_open_autopilot_fix_composes_the_prompt_from_the_goals_trouble(
+        daemon, project, monkeypatch):
+    d, store = daemon
+    goal, _ = store.create({"title": "Goal: Trains", "kind": "goal",
+                            "root": str(project), "column_name": "in_progress"})
+    seen: list = []
+
+    async def fake_open(root, tool, *, prompt=""):
+        seen.append((root, tool, prompt))
+        return True, "started"
+
+    monkeypatch.setattr(d, "open_adhoc_terminal", fake_open)
+    monkeypatch.setattr(d, "_autopilot_view_sync", lambda gid="": {
+        "detail": {"header": {"title": "Goal: Trains", "project": "proj"},
+                   "trouble": []}})
+    ok, detail = await d.open_autopilot_fix(goal["id"])
+    assert not ok and "no trouble" in detail and seen == []
+
+    monkeypatch.setattr(d, "_autopilot_view_sync", lambda gid="": {
+        "detail": {"header": {"title": "Goal: Trains", "project": "proj"},
+                   "trouble": [{"words": "#1 stopped on failed checks"}]}})
+    ok, detail = await d.open_autopilot_fix(goal["id"])
+    assert ok, detail
+    assert seen[0][0] == str(project) and seen[0][1] == "claude"
+    assert "#1 stopped on failed checks" in seen[0][2]
+
+    plain, _ = store.create({"title": "Card", "root": str(project)})
+    for bad in (plain["id"], "nope", ""):
+        ok, detail = await d.open_autopilot_fix(bad)
+        assert not ok and "no goal" in detail
+    assert len(seen) == 1

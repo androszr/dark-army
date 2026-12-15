@@ -49,7 +49,7 @@ struct ConversationScreen<Header: View>: View {
     /// Stepped to ask the page to go to its foot.
     @State private var jump: Int
     /// The highest turn held when the chat first caught up, -1 before; a
-    /// reply past it arrived while the chat was open and types itself in.
+    /// reply past it arrived while the chat was open and fades in whole.
     @State private var baseline = -1
     @State private var arrived: [Int: Date] = [:]
     // Computed, not stored: a generic type cannot hold a static stored
@@ -353,7 +353,32 @@ struct ConversationScreen<Header: View>: View {
         .accessibilityLabel("Show \(min(hidden, Self.windowStep)) earlier turns")
     }
 
+    /// Nothing from the Mac yet: no page held for this agent, no reason it
+    /// has none, and the Mac can serve conversations. Away, the first page
+    /// queues behind the relay's one-at-a-time requests, and until it lands
+    /// `catchingUp` cannot be true (it needs a total), so without this the
+    /// page was simply blank.
+    private var awaitingFirstPage: Bool {
+        turns.isEmpty
+            && client.conversationCache.conversations[agent.sessionId] == nil
+            && client.snapshot.board.conversationSupported
+            && (client.conversationUnavailable[agent.sessionId] ?? "").isEmpty
+    }
+
     @ViewBuilder private var statusLines: some View {
+        if awaitingFirstPage {
+            HStack(spacing: 8) {
+                Text("// fetching the conversation from the Mac")
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+                AgentChatterView(.caret, wait: .readingHistory, seed: agent.sessionId,
+                                 spoken: "Fetching the conversation from the Mac")
+                    .id(agent.sessionId)
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 6)
+        }
         if catchingUp {
             HStack(spacing: 8) {
                 Text(catchingLine)
@@ -712,13 +737,12 @@ struct ConversationTurnRow: View {
         case "agent":
             VStack(alignment: .leading, spacing: 6) {
                 if !header.isEmpty { ChatAgentHeader(name: header).padding(.top, 6) }
-                if let typingSince {
-                    CommPhoneTyping(text: turn.text, arrived: typingSince, seed: turn.seq)
-                } else {
-                    MarkdownText(source: turn.text, base: 13, mono: true)
-                        .equatable()
-                        .foregroundStyle(Theme.text)
-                }
+                // A reply that arrived while open fades in whole
+                // (`CommPhoneArrival`); history is simply there.
+                MarkdownText(source: turn.text, base: 13, mono: true)
+                    .equatable()
+                    .foregroundStyle(Theme.text)
+                    .modifier(CommPhoneArrival(arrived: typingSince, edged: false))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         case "tool":

@@ -146,7 +146,10 @@ def needs_your_call(snapshot, prompts, notified, cards, acks,
                 text = f"{title} finished and wants a look"
             else:
                 text = f"{title} needs a manual check"
-        elif _awaits_review(card):
+        elif _awaits_review(card) and not card.get("goal_merging"):
+            # A running goal's finished card is Dark Army's to Review &
+            # merge (`goal_merging`); it is the person's only once that
+            # merge stops, which clears the flag.
             closer = str(card.get("closed_by_name") or "").strip() or "its assistant"
             # A merged close is stamped reviewed by the merge itself
             # (`BoardStore.record_merge`), so what reaches here is finished
@@ -223,6 +226,10 @@ def underway(snapshot, cards, skip_sessions=()) -> list[dict]:
         link = str(card.get("link_state") or "")
         if link == "dispatching":
             state = "starting"
+        elif card.get("goal_on") and bucket and bucket not in ("running", "waiting"):
+            # A running goal's pilot idles between wakes by design: the goal
+            # is on, whatever its session is doing right now.
+            state = "autopilot on, between cards"
         elif bucket in _BUCKET_STATE:
             state = _BUCKET_STATE[bucket]
         else:

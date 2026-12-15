@@ -134,6 +134,7 @@ struct DeskPicture: Equatable {
     var projects: [DeskBar] = []
     var models: [DeskBar] = []
     var helpers: [DeskBar] = []
+    var skills: [DeskBar] = []
     var helperScope = ""
     /// Turns per hour of day, 24 slots, and the busiest hour (nil when none).
     var hours: [Int] = Array(repeating: 0, count: 24)
@@ -314,6 +315,7 @@ enum HistoryDesk {
         desk.helperScope = scoped ? "every project on this Mac"
             : "this project's sessions"
         desk.helpers = helpers(helperList)
+        desk.skills = skills(report.bySkill)
         desk.insights = insights(days: desk.days, cards: ranked,
                                  helpers: helperList, report: report)
         desk.projects = projectBars(projects: projects, report: report, calendar: calendar,
@@ -594,6 +596,33 @@ enum HistoryDesk {
                 row.detail = "\(agent.dispatches) run\(agent.dispatches == 1 ? "" : "s")"
                     + (agent.costUsd == nil ? "" : " · \(Format.usd(per(agent))) per run")
                 return row
+            }
+    }
+
+    /// The Skills box: the dearest skills first, each as an estimated cost per
+    /// run. Dollars are estimated from tokens, so the caption says so; a skill
+    /// with nothing priced shows a dash, never $0. When the text changed, the
+    /// newest version's change against the one before is words, not tint.
+    static func skills(_ rows: [HistorySkill]) -> [DeskBar] {
+        rows
+            .sorted { ($0.estimatedCostUsd ?? -1) > ($1.estimatedCostUsd ?? -1) }
+            .prefix(7)
+            .map { row in
+                var bar = DeskBar(id: row.skill)
+                bar.name = row.skill
+                bar.value = row.meanCostUsd.map { "\(Format.usd($0)) per run" } ?? dash
+                var detail = "\(row.invocations) run\(row.invocations == 1 ? "" : "s")"
+                    + " · \(row.agent) by agent · \(row.typed) typed"
+                if row.versions.count > 1 {
+                    if let change = row.changePct {
+                        let sign = change < 0 ? "−" : "+"
+                        detail += " · newest \(sign)\(abs(change))% vs before"
+                    } else {
+                        detail += " · \(row.versions.count) versions"
+                    }
+                }
+                bar.detail = detail
+                return bar
             }
     }
 

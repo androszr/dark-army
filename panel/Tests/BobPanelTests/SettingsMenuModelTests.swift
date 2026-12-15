@@ -111,6 +111,27 @@ final class SettingsMenuModelTests: XCTestCase {
 
     // MARK: - Inventory
 
+    func testTheRepoEconomySwitchesDefaultAsDecidedAndDecode() {
+        let s = DaemonClient.Settings()
+        XCTAssertTrue(s.repoFactsEnabled)
+        XCTAssertTrue(s.stuckTurnEnabled)
+        XCTAssertTrue(s.toolSuggestionsEnabled)
+        XCTAssertFalse(s.stuckNudgeEnabled)
+        let decoded = DaemonClient.Settings(
+            ["stuck_nudge_enabled": true, "repo_facts_enabled": false],
+            base: DaemonClient.Settings())
+        XCTAssertTrue(decoded.stuckNudgeEnabled)
+        XCTAssertFalse(decoded.repoFactsEnabled)
+        let flat = SettingsMenuModel.flattened(rows(settings: s))
+        for title in ["Learn working commands per project",
+                      "Mark sessions stuck on the same failure",
+                      "Suggest turning off unused tool servers",
+                      "Nudge a stuck session (needs the session channel)"] {
+            XCTAssertFalse(flat.first { $0.title == title }?.tooltip.isEmpty ?? true,
+                           "\(title) must carry its help text")
+        }
+    }
+
     func testDefaultTopLevelInventory() {
         // A menu bar that sends the Agent models table: the full inventory.
         let labels = SettingsMenuModel.topLevelLabels(rows(settings: modelSettings()))
@@ -122,10 +143,15 @@ final class SettingsMenuModelTests: XCTestCase {
             "Session channel (new sessions)",
             "Compact full sessions",
             "Resume after usage limit",
+            "Learn working commands per project",
+            "Mark sessions stuck on the same failure",
+            "Suggest turning off unused tool servers",
+            "Nudge a stuck session (needs the session channel)",
             "—",
             "Dark Army may start sessions",
             "Pipeline",
             "Accounts",
+            "Maintenance",
             "Agent models",
             "Close the terminal when a card is done",
             "Compact cards",
@@ -134,6 +160,7 @@ final class SettingsMenuModelTests: XCTestCase {
             "Not regrouped yet",
             "Panel size",
             "Hosted terminal",
+            "Analytics",
             "Dictation",
             "—",
             "Projects",
@@ -143,6 +170,7 @@ final class SettingsMenuModelTests: XCTestCase {
             "Design system",
             "—",
             "Advanced",
+            "Temporary folders",
             "—",
             "Restart",
             "—",
@@ -153,8 +181,10 @@ final class SettingsMenuModelTests: XCTestCase {
             return nil
         }
         XCTAssertEqual(submenus, [
-            "Notifications", "Pipeline", "Accounts", "Agent models", "Panel size", "Hosted terminal", "Dictation",
+            "Notifications", "Pipeline", "Accounts", "Maintenance", "Agent models", "Panel size", "Hosted terminal", "Analytics",
+            "Dictation",
             "Projects", "Devices", "Security", "Design system", "Advanced",
+            "Temporary folders",
         ])
         let removed = [
             "Agent name on tab",
@@ -218,7 +248,11 @@ final class SettingsMenuModelTests: XCTestCase {
             return nil
         })
         XCTAssertEqual(pickActions, ["set_board_parallel", "set_board_launcher",
+                                      "set_board_load_ceiling", "set_default_tool",
+                                      "set_deploy_ci_reruns",
                                       "set_launch_account_choice",
+                                      "set_account_thresholds",
+                                      "set_maintenance_hour",
                                       "set_panel_scale", "set_battery_buzz_percent"])
     }
 
@@ -1041,6 +1075,86 @@ final class SettingsMenuModelTests: XCTestCase {
         XCTAssertEqual(choices.map(\.title).last, "Work")
     }
 
+    func testTheLimitsReadTheirDefaultsAndFollowTheStoredValues() {
+        let s = DaemonClient.Settings()
+        XCTAssertEqual(s.launchAccountFiveHourPercent, 90)
+        XCTAssertEqual(s.launchAccountSevenDayPercent, 97)
+        XCTAssertFalse(s.accountHandoffEnabled)
+        let custom = DaemonClient.Settings([
+            "launch_account_five_hour_percent": 85,
+            "launch_account_seven_day_percent": 99,
+            "account_handoff_enabled": true,
+        ], base: DaemonClient.Settings())
+        XCTAssertEqual(custom.launchAccountFiveHourPercent, 85)
+        XCTAssertEqual(custom.launchAccountSevenDayPercent, 99)
+        XCTAssertTrue(custom.accountHandoffEnabled)
+    }
+
+    func testTheAutomaticLabelFollowsTheLimits() {
+        let custom = DaemonClient.Settings([
+            "launch_accounts_enabled": true,
+            "launch_account_five_hour_percent": 80,
+            "launch_account_seven_day_percent": 93,
+        ], base: DaemonClient.Settings())
+        let choices = submenuRows(rows(settings: custom),
+                                  id: "submenu:new-sessions-use") ?? []
+        XCTAssertEqual(choices.first?.title,
+                       "Automatic: Main, then an account with room (5h 80% · 7d 93%)")
+    }
+
+    func testTheLimitPicksSendTheirOwnWindowAndMarkTheCurrentOnes() {
+        let five = submenuRows(rows(settings: accountSettings()),
+                               id: "submenu:account-five-hour") ?? []
+        XCTAssertEqual(five.count, 4)
+        var selected: [String] = []
+        for row in five {
+            guard case .pick(let action, let value, let isSelected) = row.kind,
+                  case .map(let record) = value else { return XCTFail("not a pick") }
+            XCTAssertEqual(action, "set_account_thresholds")
+            XCTAssertNil(record["seven_day"])
+            if isSelected { selected.append(record["five_hour"] ?? "") }
+        }
+        XCTAssertEqual(selected, ["90"])
+        let seven = submenuRows(rows(settings: accountSettings()),
+                                id: "submenu:account-seven-day") ?? []
+        XCTAssertEqual(seven.count, 5)
+    }
+
+    func testTheHandoffSwitchAndTheHandOffNowRowAreInTheAccountsGroup() {
+        XCTAssertTrue(SettingsMenuModel.toggleActions.contains("set_account_handoff_enabled"))
+        let group = submenuRows(rows(settings: accountSettings()), id: "submenu:accounts") ?? []
+        let toggle = group.first { $0.id == "toggle:set_account_handoff_enabled" }
+        XCTAssertEqual(toggle?.title,
+                       "Hand off running sessions when their account reaches its limit")
+        XCTAssertEqual(toggle.flatMap(toggleIsOn), false)
+        let now = group.first { $0.id == "custom:accountHandoffNow" }
+        XCTAssertEqual(now?.title, "Hand off running sessions now")
+        XCTAssertEqual(now?.disabled, true)
+        let armed = SettingsMenuModel.accountRows(
+            DaemonClient.Settings(["account_handoff_enabled": true],
+                                  base: DaemonClient.Settings()),
+            handoffNowArmed: true)
+        let armedRow = armed.first { $0.id == "custom:accountHandoffNow" }
+        XCTAssertEqual(armedRow?.title, "Press again: hand off running sessions now")
+        XCTAssertEqual(armedRow?.disabled, false)
+    }
+
+    func testTheNewRowsDimWithTheMasterSwitch() {
+        // They sit between the choice and the list, which the master governs:
+        // `accountDependentLines` runs from the first dependent heading to
+        // Add an account, so everything between is indented and dimmed.
+        let group = SettingsSearch.groups(rows(settings: accountSettings()))
+            .first { $0.id == "submenu:accounts" }!
+        let governed = SettingsPageView.accountDependentLines(
+            SettingsControls.lines(group.entries))
+        XCTAssertTrue(governed.contains("submenu:account-limits")
+                      || governed.contains("heading:submenu:account-limits"))
+        for id in ["toggle:set_account_handoff_enabled", "custom:accountHandoffNow"] {
+            XCTAssertTrue(governed.contains(id), id)
+        }
+        XCTAssertFalse(governed.contains("toggle:set_launch_accounts_enabled"))
+    }
+
     func testAStaleAccountOffersRepairAndACurrentOneDoesNot() {
         let stale = submenuRows(rows(settings: accountSettings(status: "stale")),
                                 id: "submenu:account:a1b2c3d4") ?? []
@@ -1120,5 +1234,98 @@ final class BoardLauncherRowsTests: XCTestCase {
         XCTAssertEqual(s.effectiveBoardLauncher, "terminal")
         s.boardLauncher = "nonsense"
         XCTAssertEqual(s.effectiveBoardLauncher, "own")
+    }
+
+    // MARK: - Maintenance (docs/maintenance-runs.md)
+
+    func testMaintenanceGroupHoldsTheSwitchesTheLinesAndTheHour() {
+        var settings = DaemonClient.Settings()
+        XCTAssertFalse(settings.maintenanceEnabled, "off until the person turns it on")
+        settings.maintenanceHour = 2
+        let section = MaintenanceSection(
+            available: true, enabled: false, hour: 2, windowHours: 4,
+            chores: [MaintenanceChore(id: "docs", title: "Docs check", enabled: true,
+                                      line: "Has not run yet. Ready")])
+        let group = SettingsMenuModel.rows(
+            settings: settings, context: DaemonClient.PanelContext(),
+            enrollment: Enrollment(), recordingShortcut: false, unenrolArmed: nil,
+            maintenance: section)
+            .first { $0.id == "submenu:maintenance" }!
+        guard case .submenu(_, let children) = group.kind else {
+            return XCTFail("Maintenance is a group")
+        }
+        let toggles: [String] = children.compactMap {
+            if case .toggle(let action, _) = $0.kind { return action }
+            return nil
+        }
+        XCTAssertEqual(toggles, ["set_maintenance", "set_maintenance_docs",
+                                 "set_maintenance_sweep"])
+        for action in toggles {
+            XCTAssertTrue(SettingsMenuModel.toggleActions.contains(action), action)
+        }
+        // The daemon's line is drawn verbatim; a chore it does not list says so.
+        XCTAssertEqual(children.first { $0.id == "info:maintenance-docs" }?.title,
+                       "Has not run yet. Ready")
+        XCTAssertEqual(children.first { $0.id == "info:maintenance-sweep" }?.title,
+                       "No report from this Mac yet")
+        guard let hour = children.first(where: { $0.id == "submenu:maintenance-hour" }),
+              case .submenu(_, let picks) = hour.kind else {
+            return XCTFail("the start hour is a pick")
+        }
+        XCTAssertEqual(picks.count, 7)
+        let selected = picks.filter {
+            if case .pick(_, _, let on) = $0.kind { return on }
+            return false
+        }
+        XCTAssertEqual(selected.map(\.title), ["02:00"])
+    }
+}
+
+extension SettingsMenuModelTests {
+    // MARK: - Readiness rows
+
+    private func readinessEnrollment() throws -> Enrollment {
+        let json = """
+        {"available": true,
+         "enrolled": [{"root": "/a/one", "label": "one"}, {"root": "/a/two", "label": "two"}],
+         "readiness": {"available": true, "roots": [
+           {"root": "/a/one", "score": 5, "total": 7, "warn": true,
+            "line": "READY 5 of 7 · missing: merge check, knowledge notes",
+            "items": [
+              {"key": "git", "label": "Clean starting point", "state": "pass", "detail": "Nothing unsaved"},
+              {"key": "remote", "label": "A remote", "state": "pass"},
+              {"key": "setup", "label": "Worktree setup script", "state": "pass"},
+              {"key": "tests", "label": "Test command", "state": "pass"},
+              {"key": "merge_check", "label": "Merge check", "state": "missing", "fix": "Add the merge check"},
+              {"key": "knowledge", "label": "Knowledge notes", "state": "missing", "fix": "Save a note"},
+              {"key": "pack", "label": "Agent pack", "state": "pass"}]}]}}
+        """
+        return try JSONDecoder().decode(Enrollment.self, from: Data(json.utf8))
+    }
+
+    func testTheReadinessSubmenuHoldsOneRowPerItem() throws {
+        let enrollment = try readinessEnrollment()
+        let rows = SettingsMenuModel.projectRows(
+            enrollment, unenrolArmed: nil, pack: DaemonClient.AgentPack(),
+            packArmed: nil, stopSyncArmed: nil)
+        let flat = SettingsMenuModel.flattened(rows)
+        let menu = try XCTUnwrap(flat.first { $0.id == "submenu:readiness:/a/one" })
+        XCTAssertEqual(menu.title, "Readiness · 5 of 7")
+        let itemRows = flat.filter {
+            $0.id.hasPrefix("info:readiness:/a/one:") && !$0.id.hasSuffix(":fix")
+        }
+        XCTAssertEqual(itemRows.count, 7)
+        let fixes = flat.filter { $0.id.hasSuffix(":fix") }
+        XCTAssertEqual(fixes.count, 2)
+    }
+
+    func testAnUnmeasuredRootSaysSo() throws {
+        let enrollment = try readinessEnrollment()
+        let rows = SettingsMenuModel.projectRows(
+            enrollment, unenrolArmed: nil, pack: DaemonClient.AgentPack(),
+            packArmed: nil, stopSyncArmed: nil)
+        let flat = SettingsMenuModel.flattened(rows)
+        let menu = try XCTUnwrap(flat.first { $0.id == "submenu:readiness:/a/two" })
+        XCTAssertEqual(menu.title, "Readiness · not measured yet")
     }
 }

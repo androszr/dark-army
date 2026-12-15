@@ -4,7 +4,7 @@
   "src_dir": "ios/",
   "gates": [
     ["ios_build_gate", "xcodebuild build -project ios/{{APP}}.xcodeproj -scheme {{APP}} -destination 'generic/platform=iOS Simulator' -quiet"],
-    ["ios_test_gate", "xcodebuild test -project ios/{{APP}}.xcodeproj -scheme {{APP}} -destination 'platform=iOS Simulator,name=iPhone 16' -quiet"],
+    ["ios_test_gate", "xcrun simctl bootstatus 'iPhone 16' -b && xcodebuild test-project ios/{{APP}}.xcodeproj -scheme {{APP}} -destination 'platform=iOS Simulator,name=iPhone 16' -quiet"],
     ["entitlements_gate", "python3 scripts/check-entitlements.py"],
     ["privacy_gate", "python3 scripts/check-privacy-strings.py"],
     ["guards_test_gate", "python3 -m unittest discover -s scripts/tests -p 'test_*.py'"]
@@ -34,7 +34,13 @@
     "Bash(python3 scripts/check-keychain-group.py)",
     "Bash(python3 -m unittest discover -s scripts/tests -p 'test_*.py')",
     "Bash(plutil:*)",
-    "Bash(codesign -d:*)"
+    "Bash(codesign -d:*)",
+    "Bash(xcrun simctl list:*)",
+    "Bash(xcrun simctl boot:*)",
+    "Bash(xcrun simctl bootstatus:*)",
+    "Bash(xcrun simctl install:*)",
+    "Bash(xcrun simctl launch:*)",
+    "Bash(xcrun simctl io:*)"
   ],
   "one_time_steps": [
     "App Store Connect: create an API key (Users and Access → Integrations → App Store Connect API) with App Manager access; store its .p8 as the ASC_PRIVATE_KEY repo secret, plus ASC_KEY_ID and ASC_ISSUER_ID; store the 10-character team id as APPLE_TEAM_ID (the archive step refuses to run without it).",

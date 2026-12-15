@@ -59,8 +59,8 @@ cd panel && swift build -c release
 cd ../host && .venv/bin/python -m dark_army_menubar
 ```
 
-Tests: `cd host && .venv/bin/pytest -q` (add `-n auto` for the whole suite
-across workers) and `cd panel && swift test`.
+Tests: `cd host && .venv/bin/pytest -q` (the whole suite across eight workers, through the suite lock:
+`cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider`) and `cd panel && swift test`.
 
 ## How it works
 

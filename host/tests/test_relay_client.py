@@ -39,12 +39,31 @@ def store(tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "DEVICES_PATH", tmp_path / "devices.json")
     monkeypatch.setattr(paths, "STATE_DIR", tmp_path / "state")
     relay.reset()
+    # `relay.reset()` leaves the phone-arrival memory alone, and its waiters are
+    # asyncio.Events bound to the loop of the first test that used them. A
+    # later test's channel task then raised "bound to a different event loop"
+    # on its first idle sleep, ended at once and waited one supervisor tick to
+    # restart (5 s). Production has one loop, so this is test state only.
+    relay._peer_mem.clear()
+    relay._peer_waiters.clear()
+    relay._peer_left_mem.clear()
     devices.invalidate()
     # The mailbox asks every request for a pass made from the push password.
     relay_pass_fake.store_secret()
     yield
     relay.reset()
+    relay._peer_mem.clear()
+    relay._peer_waiters.clear()
+    relay._peer_left_mem.clear()
     devices.invalidate()
+
+
+@pytest.fixture
+def brisk_supervisor(monkeypatch):
+    """The supervisor's tick, 0.05 s for these tests (5.0 s in production,
+    pinned by test_production_timings.py), so a channel task that has to
+    restart does not wait five seconds."""
+    monkeypatch.setattr(relay_client, "SUPERVISE_SECONDS", 0.05)
 
 
 class _Mailbox(BaseHTTPRequestHandler):
@@ -62,6 +81,8 @@ class _Mailbox(BaseHTTPRequestHandler):
     unconfigured: bool = False
     #: Every pass header seen, ``(verb, dir, header)``; None when absent.
     passes: list = []
+    #: How long a held (`wait=1`) GET waits before answering 204.
+    hold_seconds: float = 1.0
 
     def log_message(self, *args):  # quiet
         pass
@@ -143,7 +164,7 @@ class _Mailbox(BaseHTTPRequestHandler):
         # GET is one RPOP and an immediate answer — which is exactly the
         # cheap shape the connector's idle mode is buying.
         held = "wait=1" in self.path
-        deadline = time.monotonic() + (1.0 if held else 0.0)
+        deadline = time.monotonic() + (_Mailbox.hold_seconds if held else 0.0)
         while True:
             with _Mailbox.lock:
                 queue = _Mailbox.boxes[key]
@@ -168,8 +189,10 @@ def mailbox():
     _Mailbox.refuse = 0
     _Mailbox.unconfigured = False
     _Mailbox.passes = []
+    _Mailbox.hold_seconds = 1.0
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Mailbox)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever,
+                              kwargs={"poll_interval": 0.05}, daemon=True)
     thread.start()
     url = f"http://127.0.0.1:{server.server_port}"
     yield url
@@ -178,7 +201,7 @@ def mailbox():
 
 
 @pytest_asyncio.fixture
-async def connector(mailbox):
+async def connector(mailbox, brisk_supervisor):
     """A running connector wired to a real `_remote_run`, plus phone hands."""
     data = relay.load()
     data["url"] = mailbox  # loopback http: the stated test seam
@@ -195,6 +218,21 @@ async def connector(mailbox):
         yield conn, srv, key, mailbox
     finally:
         await conn.stop()
+
+
+def _to_mac_gets() -> int:
+    with _Mailbox.lock:
+        return len([g for g in _Mailbox.gets if "dir=to-mac" in g[1]])
+
+
+async def _until(predicate, timeout: float = 5.0) -> None:
+    """Wait (bounded) for `predicate()`; fail naming the wait if it never holds."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return
+        await asyncio.sleep(0.01)
+    assert predicate(), "the awaited condition never held"
 
 
 def _build_connector(mailbox_url: str):
@@ -305,7 +343,8 @@ async def test_full_loop_for_one_write(connector, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_key_removed_mid_run_goes_silent(connector):
-    _conn, _srv, key, url = connector
+    conn, _srv, key, url = connector
+    _Mailbox.hold_seconds = 0.2
     # Prove the channel is alive first.
     await _phone_send(key, url, 1, "state", {})
     frame = await _phone_receive(key, url, 0)
@@ -313,8 +352,19 @@ async def test_key_removed_mid_run_goes_silent(connector):
     # Un-pair: the key is deleted; the connector re-reads it per frame.
     relay.forget("dev-1")
     await _phone_send(key, url, 2, "state", {})
-    silent = await _phone_receive(key, url, frame["ctr"], timeout=2.5)
-    assert silent is None
+    # Wait until the connector can no longer produce a reply: the channel task
+    # has ended (it finds no key) and every handler it spawned has finished.
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline:
+        task = conn._tasks.get("dev-1")
+        if task is None or task.done():
+            break
+        await asyncio.sleep(0.02)
+    task = conn._tasks.get("dev-1")
+    assert task is None or task.done(), "the channel task never ended"
+    await asyncio.gather(*conn._handlers, return_exceptions=True)
+    chan = relay.channel_id(key)
+    assert await asyncio.to_thread(_pop_box, url, chan, "to-phone") in (None, b"", "")
 
 
 @pytest.mark.asyncio
@@ -428,7 +478,7 @@ async def test_stale_counter_answers_ctr_expected(connector):
 
 @pytest.mark.asyncio
 async def test_a_refusing_mailbox_is_logged_once_then_recovers(
-        mailbox, monkeypatch, caplog):
+        mailbox, brisk_supervisor, monkeypatch, caplog):
     """The bug this replaces: a 429, 503, 500 or 403 fell into `if status not
     in (200, 204): sleep(RETRY); continue` and was retried every five seconds
     **forever with no log line at any level**. The away path died and the
@@ -436,14 +486,19 @@ async def test_a_refusing_mailbox_is_logged_once_then_recovers(
     transition, and say it again only on a slow heartbeat — a permanently
     dead mailbox cannot be allowed to flood the log either.
     """
-    monkeypatch.setattr(relay_client, "RETRY_SECONDS", 0.05)
+    monkeypatch.setattr(relay_client, "RETRY_SECONDS", 0.01)
     monkeypatch.setattr(relay_client, "HEALTH_REPORT_SECONDS", 600.0)
+    # A held poll answered empty in under the floor sleeps the floor (1.0 s in
+    # production, pinned by test_production_timings.py); shortened here so the
+    # three post-recovery polls do not each cost a second.
+    monkeypatch.setattr(relay_client, "EMPTY_POLL_FLOOR_SECONDS", 0.01)
     _Mailbox.refuse = 429
+    _Mailbox.hold_seconds = 0.2
     conn, _srv, _daemon, _key = _build_connector(mailbox)
     caplog.set_level("INFO", logger="dark-army")
     conn.start()
     try:
-        await asyncio.sleep(1.0)  # ~20 retries at 0.05s
+        await _until(lambda: _to_mac_gets() >= 20)  # ~20 retries at 0.01s
         failing = [r for r in caplog.records
                    if "relay channel failing" in r.getMessage()]
         assert len(failing) == 1, [r.getMessage() for r in caplog.records]
@@ -454,8 +509,11 @@ async def test_a_refusing_mailbox_is_logged_once_then_recovers(
         # And it recovers, once, when the mailbox does.
         _Mailbox.refuse = 0
         # The channel is active, so its next poll is a held one — the fake
-        # mailbox holds it a second before answering 204.
-        await asyncio.sleep(2.0)
+        # mailbox holds it before answering 204.
+        await _until(lambda: any("relay channel recovered" in r.getMessage()
+                                 for r in caplog.records))
+        seen = _to_mac_gets()
+        await _until(lambda: _to_mac_gets() >= seen + 3)
         recovered = [r for r in caplog.records
                      if "relay channel recovered" in r.getMessage()]
         assert len(recovered) == 1
@@ -466,7 +524,7 @@ async def test_a_refusing_mailbox_is_logged_once_then_recovers(
 
 @pytest.mark.asyncio
 async def test_the_reminder_line_is_time_gated_not_per_retry(
-        mailbox, monkeypatch, caplog):
+        mailbox, brisk_supervisor, monkeypatch, caplog):
     """With the heartbeat interval short, a long outage says something more
     than once — but on the heartbeat, never on the retry."""
     monkeypatch.setattr(relay_client, "RETRY_SECONDS", 0.05)
@@ -488,7 +546,7 @@ async def test_the_reminder_line_is_time_gated_not_per_retry(
 
 @pytest.mark.asyncio
 async def test_a_quiet_channel_polls_cheaply_and_backs_off(
-        mailbox, monkeypatch):
+        mailbox, brisk_supervisor, monkeypatch):
     """The idle burn: a held 20-second poll costs the mailbox ~52 storage
     commands, and the Mac held one continuously whether or not anybody was
     away. A quiet channel must ask *without* the held-poll flag and space its
@@ -515,7 +573,7 @@ async def test_a_quiet_channel_polls_cheaply_and_backs_off(
 
 @pytest.mark.asyncio
 async def test_a_carried_frame_snaps_the_channel_back_to_held_polls(
-        mailbox, monkeypatch):
+        mailbox, brisk_supervisor, monkeypatch):
     """One frame flips the channel active, and everything after it is fast
     again — the whole cost of the idle backoff is the *first* request."""
     monkeypatch.setattr(relay_client, "IDLE_GAP_START", 0.1)
@@ -583,7 +641,7 @@ def test_next_gap_table(monkeypatch, now, last_frame_at, last_push_at,
 
 
 @pytest.mark.asyncio
-async def test_a_push_that_went_through_arms_a_held_poll(mailbox, monkeypatch):
+async def test_a_push_that_went_through_arms_a_held_poll(mailbox, brisk_supervisor, monkeypatch):
     """A buzz the mailbox took is enough to hold the next poll — the frame
     stamp can stay stale. The stamp is written by `push_alert` before the
     channel task starts, so the first poll it makes is the held one; the
@@ -627,7 +685,7 @@ def test_the_phone_opening_its_socket_arms_the_held_polls(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_the_phone_waking_cuts_the_idle_sleep_short(mailbox, monkeypatch):
+async def test_the_phone_waking_cuts_the_idle_sleep_short(mailbox, brisk_supervisor, monkeypatch):
     """An idle channel sleeps its gap between plain polls; the socket
     relay's `peer:1` wakes it at once and its next poll is a held one. The
     gap is set far past the test's deadline, so only the wake can pass."""
@@ -723,7 +781,7 @@ async def test_a_reply_carries_the_macs_hops(connector):
 
 @pytest.mark.asyncio
 async def test_the_timing_rollup_lands_on_the_access_log_and_never_alerts(
-        mailbox, monkeypatch, tmp_path):
+        mailbox, brisk_supervisor, monkeypatch, tmp_path):
     """Two requests inside a window shortened to 0.2 s: the second closes
     the first window, and one `timing` line with `count` ≥ 2 lands on the
     access log — through `note_link_timing` alone. The detector is never

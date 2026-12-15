@@ -343,7 +343,7 @@ def test_the_phone_draws_a_table_as_a_grid_and_a_card_prompt_as_markdown():
     use of it — Prepare writes a prompt as Markdown."""
     phone = _markdown_code(PHONE_MARKDOWN)
     assert "static func tableRows(_ text: String) -> [[String]]" in phone
-    assert "case .table:" in phone and "Grid(alignment: .topLeading" in phone
+    assert "case .table:" in phone and "MarkdownTableLayout(columnSpacing:" in phone
     assert "case .code, .table:" not in phone
     assert "run.inlinePresentationIntent?.contains(.code) == true" in phone
     card = _read(ROOT / "ios" / "BobPhone" / "CardDetailView.swift")

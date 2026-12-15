@@ -489,11 +489,15 @@ struct ComposerView: View {
         // "a form is on screen filling this staging folder", so Discard in a
         // second tab's composer cannot delete the photos out from under this
         // one. `open` is about the draft; this is about the folder.
-        .onAppear { outbox.holdComposer(stagingId) }
+        .onAppear {
+            outbox.holdComposer(stagingId)
+            PhoneAnalytics.shared.pushOverlay("composer")
+        }
         .onDisappear {
             dictation.stop()
             arm.disarm()
             outbox.releaseComposer(stagingId)
+            PhoneAnalytics.shared.popOverlay("composer")
         }
         .navigationBarBackButtonHidden(true)
         .toolbar { backItem }
@@ -554,11 +558,13 @@ struct ComposerView: View {
     @ViewBuilder
     private var leaveAnswers: some View {
         DecryptButton("Keep draft") {
+            PhoneAnalytics.shared.composerClosed("kept_draft", prepared: preparedVia != nil)
             outbox.stashDraft(currentDraft(open: false))
             outbox.flushDraftNow()
             leave()
         }
         DecryptButton("Discard", role: .destructive) {
+            PhoneAnalytics.shared.composerClosed("discarded", prepared: preparedVia != nil)
             outbox.clearDraft(deletingPhotos: true)
             leave()
         }
@@ -605,6 +611,7 @@ struct ComposerView: View {
             leaving = true
             return
         }
+        PhoneAnalytics.shared.composerClosed("left", prepared: preparedVia != nil)
         outbox.clearDraft(deletingPhotos: false)
         leave()
     }
@@ -1242,6 +1249,7 @@ struct ComposerView: View {
         if result.ok {
             // The Mac owns the card now. The phone-side folder, if any,
             // becomes an orphan and the next `load()` sweep takes it.
+            PhoneAnalytics.shared.composerClosed("saved", prepared: preparedVia != nil)
             outbox.clearDraft(deletingPhotos: false)
             dismiss()
         } else if result.detail == "Could not reach the Mac." {
@@ -1282,6 +1290,7 @@ struct ComposerView: View {
                        priority: draftPriority, area: area, kind: kind)
         // `enqueue` first: the entry now owns the folder and the id, and
         // `load()`'s entry-wins rule covers a crash between the two.
+        PhoneAnalytics.shared.composerClosed("saved", prepared: preparedVia != nil)
         outbox.clearDraft(deletingPhotos: false)
         dismiss()
         // A race where reach returned mid-compose resolves itself.

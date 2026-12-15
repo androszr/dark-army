@@ -1,0 +1,1451 @@
+{
+ "files": {
+  "AGENTS.md": {
+   "source": "AGENTS.md at the trim-helper-fixed-load run's baseline",
+   "bytes": 7927,
+   "paragraphs": [
+    {
+     "digest": "4dacddb40d29",
+     "section": "# AGENTS.md",
+     "head": "Read this file and [CLAUDE.md](CLAUDE.md) completely once per context.",
+     "words": 24
+    },
+    {
+     "digest": "3a7c2042778f",
+     "section": "## What this is",
+     "head": "Dark Army is a **macOS-only menu-bar monitor** for Claude Code session",
+     "words": 56
+    },
+    {
+     "digest": "2153ff8ce00e",
+     "section": "## What this is",
+     "head": "`host/` is Python, `panel/` and `ios/` are Swift, `relay/` is JavaScri",
+     "words": 25
+    },
+    {
+     "digest": "e2aedf8cce55",
+     "section": "## Setup",
+     "head": "```bash cd panel && swift build --build-tests cd ../host && python3 -m",
+     "words": 20
+    },
+    {
+     "digest": "2d46c2adca2e",
+     "section": "## Setup",
+     "head": "Python **3.11+**. The system 3.9 cannot install `pyobjc-core`.",
+     "words": 8
+    },
+    {
+     "digest": "5a0e92fa920b",
+     "section": "## Codex setup",
+     "head": "An explicit request to work directly or avoid skills overrides the def",
+     "words": 37
+    },
+    {
+     "digest": "6ce4e7be1102",
+     "section": "## Codex setup",
+     "head": "Codex skills live in `.agents/skills`; ship shares `.claude/skills/bui",
+     "words": 17
+    },
+    {
+     "digest": "b01e2cd9307f",
+     "section": "## What to read",
+     "head": "- **The root, whole.** Read `CLAUDE.md` and this file completely once ",
+     "words": 13
+    },
+    {
+     "digest": "e38cf2bf7372",
+     "section": "## What to read",
+     "head": "- **Subject documents, by scope.** `docs/agent-context.json` maps a ro",
+     "words": 56
+    },
+    {
+     "digest": "fb3308242e0a",
+     "section": "## What to read",
+     "head": "- **Uncertainty never selects less.** A path no pattern maps, a surfac",
+     "words": 51
+    },
+    {
+     "digest": "0bbb7095afa3",
+     "section": "## What to read",
+     "head": "- **Reviewers derive their own set.** A verifier, auditor or reviewer ",
+     "words": 48
+    },
+    {
+     "digest": "8cc9fef6ac94",
+     "section": "## What to read",
+     "head": "- **Every read is bounded**: a truncated output is an incomplete read.",
+     "words": 12
+    },
+    {
+     "digest": "b262d7c259c3",
+     "section": "## Tests",
+     "head": "```bash cd host && .venv/bin/pytest -q cd panel && swift test ```",
+     "words": 12
+    },
+    {
+     "digest": "74e6adf690df",
+     "section": "## Tests",
+     "head": "The suite is expected green. If a test fails and you did not cause it,",
+     "words": 35
+    },
+    {
+     "digest": "92675ff8f793",
+     "section": "## Conventions",
+     "head": "- **macOS only.** Windows support was explored and fully reverted (`71",
+     "words": 20
+    },
+    {
+     "digest": "4e3c4fa21e4b",
+     "section": "## Conventions",
+     "head": "- Cast art is generated, not hand-edited — `tools/pixelgrid_ingest.py`",
+     "words": 30
+    },
+    {
+     "digest": "2ae853faf36a",
+     "section": "## Conventions",
+     "head": "- Keep the cast in step across `identity.NAMES` (Python) and `Cast.nam",
+     "words": 12
+    },
+    {
+     "digest": "997c00a5c793",
+     "section": "## Conventions",
+     "head": "- What you found goes where the next person will look: the plan's repo",
+     "words": 36
+    },
+    {
+     "digest": "4ad1a874ef76",
+     "section": "## Conventions",
+     "head": "- **A request for a change goes through the planning route first.** Wr",
+     "words": 54
+    },
+    {
+     "digest": "f3a3dea1c15b",
+     "section": "## Where to search",
+     "head": "Never walk (`find`, `grep -r`, `rg`, `fd`, `ls -R`, `du`, `tree`, bare",
+     "words": 54
+    },
+    {
+     "digest": "cf994d2145e0",
+     "section": "## Where to search",
+     "head": "<!-- gitnexus:start --> # GitNexus — Code Intelligence",
+     "words": 8
+    },
+    {
+     "digest": "f33ed3bdc7f3",
+     "section": "# GitNexus — Code Intelligence",
+     "head": "This project is indexed by GitNexus as **dark-army** (38309 symbols, 1",
+     "words": 15
+    },
+    {
+     "digest": "4f68d53deb5e",
+     "section": "# GitNexus — Code Intelligence",
+     "head": "> Index stale? Run `node .gitnexus/run.cjs analyze --index-only` from ",
+     "words": 38
+    },
+    {
+     "digest": "55b6a74fa169",
+     "section": "## Always Do",
+     "head": "- **MUST run impact before editing.** Use `impact({target: \"symbolName",
+     "words": 31
+    },
+    {
+     "digest": "beca796bc978",
+     "section": "## Always Do",
+     "head": "- **MUST analyze graph changes before committing.** Use `detect_change",
+     "words": 57
+    },
+    {
+     "digest": "24efa1cfad19",
+     "section": "## Always Do",
+     "head": "- MUST warn on HIGH/CRITICAL `risk` pre-edit; never use `riskSharedAxe",
+     "words": 25
+    },
+    {
+     "digest": "e90c55a520e5",
+     "section": "## Always Do",
+     "head": "- **MUST treat `risk: UNKNOWN` as unresolved, not as low.** An empty c",
+     "words": 73
+    },
+    {
+     "digest": "7abbb86d7b6e",
+     "section": "## Always Do",
+     "head": "- **MUST use `query({search_query: \"concept\"})` for concepts/flows, `c",
+     "words": 33
+    },
+    {
+     "digest": "ef0ca6e23b55",
+     "section": "## Always Do",
+     "head": "- For security review, `explain({target: \"fileOrSymbol\"})` lists taint",
+     "words": 14
+    },
+    {
+     "digest": "fdb55632ccb4",
+     "section": "## Never Do",
+     "head": "- NEVER edit a function, class, or method before MCP/CLI impact analys",
+     "words": 12
+    },
+    {
+     "digest": "1b5d259b2d60",
+     "section": "## Never Do",
+     "head": "- NEVER ignore HIGH or CRITICAL risk warnings from impact analysis, an",
+     "words": 37
+    },
+    {
+     "digest": "7be4bd66b770",
+     "section": "## Never Do",
+     "head": "- NEVER rename symbols with find-and-replace — use `rename` which unde",
+     "words": 14
+    },
+    {
+     "digest": "96146118dfc3",
+     "section": "## Never Do",
+     "head": "- NEVER commit before MCP/CLI graph change analysis.",
+     "words": 8
+    },
+    {
+     "digest": "7a31448ed805",
+     "section": "## Resources",
+     "head": "| Resource | Use for | | --- | --- | | `gitnexus://repo/dark-army/cont",
+     "words": 41
+    },
+    {
+     "digest": "d90352092611",
+     "section": "## CLI",
+     "head": "| Task | Read this skill file | | --- | --- | | Understand architectur",
+     "words": 77
+    },
+    {
+     "digest": "7cf9f4c3c667",
+     "section": "## CLI",
+     "head": "<!-- gitnexus:end -->",
+     "words": 3
+    }
+   ]
+  },
+  ".claude/skills/buildidea/references/common.md": {
+   "source": ".claude/skills/buildidea/references/common.md at the trim-helper-fixed-load run's baseline",
+   "bytes": 15418,
+   "paragraphs": [
+    {
+     "digest": "a5c0143a99dd",
+     "section": "# ship — the common contract",
+     "head": "The one authoritative statement of what every `/buildidea` run does re",
+     "words": 110
+    },
+    {
+     "digest": "f795af2a77dc",
+     "section": "## Spawning an agent",
+     "head": "Each assistant spawns a sub-agent its own way. The role text is always",
+     "words": 38
+    },
+    {
+     "digest": "820051c1ed7a",
+     "section": "## Spawning an agent",
+     "head": "- **Claude** — `Agent({ subagent_type: \"<role>\", description: \"...\", p",
+     "words": 11
+    },
+    {
+     "digest": "d63b6f147c87",
+     "section": "## Spawning an agent",
+     "head": "- **Codex** — the project custom agent of the same name (`.codex/agent",
+     "words": 32
+    },
+    {
+     "digest": "ba15483286cd",
+     "section": "## Spawning an agent",
+     "head": "- **Grok** — `spawn_subagent({ subagent_type: \"<role>\", description: \"",
+     "words": 21
+    },
+    {
+     "digest": "9d38945037b8",
+     "section": "## Spawning an agent",
+     "head": "If the assistant cannot spawn a sub-agent at all, that role is **missi",
+     "words": 46
+    },
+    {
+     "digest": "b07879f4d228",
+     "section": "## Progress and role identity",
+     "head": "Announce interview, planning, preflight, attachment, implementation, v",
+     "words": 161
+    },
+    {
+     "digest": "61b8e60da6f3",
+     "section": "## Codex execution",
+     "head": "Use the callable tool schema, not Claude tool names or guessed wrapper",
+     "words": 12
+    },
+    {
+     "digest": "5a519f548efb",
+     "section": "## Codex execution",
+     "head": "- Spawn with `agent_type=\"<canonical role>\"`, a unique `task_name`, `f",
+     "words": 55
+    },
+    {
+     "digest": "75b7c27b2d51",
+     "section": "## Codex execution",
+     "head": "- Call native collaboration tools directly when exposed in that namesp",
+     "words": 54
+    },
+    {
+     "digest": "e21a0f2d5116",
+     "section": "## Codex execution",
+     "head": "- Every reviewer starts fresh. Never use the default full-history fork",
+     "words": 44
+    },
+    {
+     "digest": "fbbd56942550",
+     "section": "## Codex execution",
+     "head": "- A resumed helper reads changed inputs and missing ranges only. Compl",
+     "words": 43
+    },
+    {
+     "digest": "3ce9f4c0adf9",
+     "section": "## Codex execution",
+     "head": "- Batch independent bounded reads and queries, with output sized to av",
+     "words": 44
+    },
+    {
+     "digest": "0be5b8103eaf",
+     "section": "## Codex execution",
+     "head": "- Use the question tool actually available in the current mode. An asy",
+     "words": 45
+    },
+    {
+     "digest": "87ead5412444",
+     "section": "## Required capabilities",
+     "head": "Before dependent work, inspect the actual callable agent roster in thi",
+     "words": 82
+    },
+    {
+     "digest": "365979d9bb6d",
+     "section": "## Required capabilities",
+     "head": "If a required role is missing, name the role and affected stage, prese",
+     "words": 74
+    },
+    {
+     "digest": "a091316543c6",
+     "section": "## Required capabilities",
+     "head": "The plan template's `- **Area:**` header names one of the eight area s",
+     "words": 24
+    },
+    {
+     "digest": "f9cb7a33baa3",
+     "section": "## What every agent reads, and how much",
+     "head": "`CLAUDE.md` and `AGENTS.md` are the compact root contract and are read",
+     "words": 159
+    },
+    {
+     "digest": "b044a63250dd",
+     "section": "## What every agent reads, and how much",
+     "head": "The orchestrator does **not** pre-read the subject documents. It puts ",
+     "words": 20
+    },
+    {
+     "digest": "f5fdb7654b6c",
+     "section": "## What every agent reads, and how much",
+     "head": "Keep every full-file read bounded, record the path, digest and ranges ",
+     "words": 39
+    },
+    {
+     "digest": "5d966bceb17f",
+     "section": "## What every agent reads, and how much",
+     "head": "Pass the same rule to every helper you spawn, in the packet.",
+     "words": 12
+    },
+    {
+     "digest": "68b1936b4e4c",
+     "section": "## Phase 0: preconditions",
+     "head": "0. Announce the mode. Codex uses one line; other assistants may show `",
+     "words": 13
+    },
+    {
+     "digest": "9dd0b62a4d65",
+     "section": "## Phase 0: preconditions",
+     "head": "1. `git rev-parse --abbrev-ref HEAD`. If `main`: **this user works dir",
+     "words": 96
+    },
+    {
+     "digest": "cb170294b45b",
+     "section": "## Phase 0: preconditions",
+     "head": "2. **Snapshot the tree as a baseline patch, not as a path list.** This",
+     "words": 52
+    },
+    {
+     "digest": "6c73914a94cd",
+     "section": "## Phase 0: preconditions",
+     "head": "```bash SCRATCH=\"$SCRATCH\" bash .claude/skills/buildidea/gate.sh snaps",
+     "words": 6
+    },
+    {
+     "digest": "8603f4b4a586",
+     "section": "## Phase 0: preconditions",
+     "head": "That writes `pre-ship.patch`, `pre-ship-staged.patch`, `pre-ship-statu",
+     "words": 41
+    },
+    {
+     "digest": "67881d2d8a17",
+     "section": "## Phase 0: preconditions",
+     "head": "A **path** list cannot express \"this file, but only those hunks\", so a",
+     "words": 117
+    },
+    {
+     "digest": "aae1051ce198",
+     "section": "## Phase 0: preconditions",
+     "head": "3. Confirm `CLAUDE.md` exists — it is the agents' ground truth. If not",
+     "words": 14
+    },
+    {
+     "digest": "575e39fbc73f",
+     "section": "## Phase 0: preconditions",
+     "head": "4. Confirm `host/.venv/bin/pytest` exists. If not, say so and offer th",
+     "words": 21
+    },
+    {
+     "digest": "63c3d4cc6f06",
+     "section": "## Phase 0: preconditions",
+     "head": "5. Note whether `swift` is on PATH. Without a toolchain the panel gate",
+     "words": 23
+    },
+    {
+     "digest": "dafa874233b8",
+     "section": "## Phase 0: preconditions",
+     "head": "6. If a task modifies a symbol, obey the GitNexus impact requirement i",
+     "words": 81
+    },
+    {
+     "digest": "1b97c51848e6",
+     "section": "## Phase 0: preconditions",
+     "head": "**Working on `main` changes what the review agents can see.** There is",
+     "words": 49
+    },
+    {
+     "digest": "8d741929e3eb",
+     "section": "## The handoff packet",
+     "head": "Every stage is spawned with a **small, neutral packet** — paths, never",
+     "words": 21
+    },
+    {
+     "digest": "b74dd44d375f",
+     "section": "## The handoff packet",
+     "head": "- `role` — the canonical role, and `task` — `\"<stage>: <card title or ",
+     "words": 15
+    },
+    {
+     "digest": "5dddb466caa8",
+     "section": "## The handoff packet",
+     "head": "- `plan_path` and the plan's digest (`shasum -a 256`), so a plan edite",
+     "words": 19
+    },
+    {
+     "digest": "88d2767b6282",
+     "section": "## The handoff packet",
+     "head": "- `baseline_patch`, `baseline_staged`, `baseline_status`, `baseline_fi",
+     "words": 16
+    },
+    {
+     "digest": "419399e8848d",
+     "section": "## The handoff packet",
+     "head": "- the **current delta identity**: `$SCRATCH/ship-delta-paths.txt` and ",
+     "words": 18
+    },
+    {
+     "digest": "b50aeb3405f9",
+     "section": "## The handoff packet",
+     "head": "- `context_path` (`CLAUDE.md`) and the reference **paths** the map sel",
+     "words": 24
+    },
+    {
+     "digest": "338e4e4535d5",
+     "section": "## The handoff packet",
+     "head": "- unresolved scope questions, in one line each, or `none`",
+     "words": 10
+    },
+    {
+     "digest": "c198f5954f2d",
+     "section": "## The handoff packet",
+     "head": "- the role's own inputs: `ledger` and `dispatch` for the implementer, ",
+     "words": 29
+    },
+    {
+     "digest": "59eb9bdf37a5",
+     "section": "## The handoff packet",
+     "head": "**The blind verifier's packet omits the implementer's report, every cl",
+     "words": 99
+    },
+    {
+     "digest": "0f28a98eb557",
+     "section": "## The handoff packet",
+     "head": "**Big reads go to the shunt helper; reviewers are exempt.** The shunt ",
+     "words": 115
+    },
+    {
+     "digest": "7ddb3d24200a",
+     "section": "## The handoff packet",
+     "head": "**Repairs reuse the implementer** where the harness supports it, passi",
+     "words": 78
+    },
+    {
+     "digest": "72108a2f4d7f",
+     "section": "## Review delta",
+     "head": "Capture tracked working-tree bytes, index changes and untracked file b",
+     "words": 66
+    },
+    {
+     "digest": "4a6fd7a3d281",
+     "section": "## Review delta",
+     "head": "Prepare `$SCRATCH/ship-delta-paths.txt` (one changed path per line) an",
+     "words": 82
+    },
+    {
+     "digest": "67536be23fee",
+     "section": "## Review delta",
+     "head": "Independent read-heavy review agents may run in parallel only when the",
+     "words": 25
+    }
+   ]
+  },
+  ".claude/skills/buildidea/references/implement.md": {
+   "source": ".claude/skills/buildidea/references/implement.md at the trim-helper-fixed-load run's baseline",
+   "bytes": 35830,
+   "paragraphs": [
+    {
+     "digest": "e768379b06da",
+     "section": "# ship — implement mode",
+     "head": "Loaded after `references/common.md` by every adapter in implement mode",
+     "words": 76
+    },
+    {
+     "digest": "402645186d4b",
+     "section": "## Phase 6: implement",
+     "head": "*Implement mode only.* In plan mode the skill ended at Phase 5b, and t",
+     "words": 93
+    },
+    {
+     "digest": "20c02b1bc95a",
+     "section": "## Phase 6: implement",
+     "head": "Show the **bc-implementer** banner (`banners/implementer.txt`), then s",
+     "words": 24
+    },
+    {
+     "digest": "fed052ed3048",
+     "section": "## Phase 6: implement",
+     "head": "``` plan_path: <abs> context_path: <abs to CLAUDE.md> references: <the",
+     "words": 116
+    },
+    {
+     "digest": "203abf5a4f83",
+     "section": "## Phase 6: implement",
+     "head": "Require it to read `.claude/agents/bc-implementer.md` and preserve the",
+     "words": 29
+    },
+    {
+     "digest": "86c3cdd6b288",
+     "section": "### Phase 6.5: the run budget and the question",
+     "head": "At every implementer spawn — the first, a verify re-dispatch, an audit",
+     "words": 36
+    },
+    {
+     "digest": "b726514013a6",
+     "section": "### Phase 6.5: the run budget and the question",
+     "head": "```bash SCRATCH=\"$SCRATCH\" bash .claude/skills/buildidea/gate.sh dispa",
+     "words": 8
+    },
+    {
+     "digest": "de7f5f6e69be",
+     "section": "### Phase 6.5: the run budget and the question",
+     "head": "That appends the row to `$SCRATCH/ship-attempts.json`, the one ledger ",
+     "words": 14
+    },
+    {
+     "digest": "221df0cf0cae",
+     "section": "### Phase 6.5: the run budget and the question",
+     "head": "That row carries the ordinal in `dispatch`, the same field every imple",
+     "words": 90
+    },
+    {
+     "digest": "1f97894298a7",
+     "section": "### Phase 6.5: the run budget and the question",
+     "head": "When the implementer reports `partial` with a spent gate budget (three",
+     "words": 99
+    },
+    {
+     "digest": "e9d290e6145b",
+     "section": "### Phase 6.5: the run budget and the question",
+     "head": "- **continue** — one more dispatch and a fresh budget on the spent gat",
+     "words": 20
+    },
+    {
+     "digest": "168628b58c95",
+     "section": "### Phase 6.5: the run budget and the question",
+     "head": "- **stop** — hand off now with `STATUS: partial`, the card left open, ",
+     "words": 15
+    },
+    {
+     "digest": "8366fd185f42",
+     "section": "### Phase 6.5: the run budget and the question",
+     "head": "- **hand back** — stop, and `dark_army_needs_manual_check` with the fa",
+     "words": 18
+    },
+    {
+     "digest": "0cc89dd4271a",
+     "section": "### Phase 6.5: the run budget and the question",
+     "head": "The message summarises the ledger in plain words — which gate, how man",
+     "words": 56
+    },
+    {
+     "digest": "62676e5f6109",
+     "section": "### Phase 6f: blind verify",
+     "head": "Show the **bc-verifier** banner (`banners/verifier.txt`), then spawn `",
+     "words": 79
+    },
+    {
+     "digest": "19b73f2bbd57",
+     "section": "### Phase 6f: blind verify",
+     "head": "- `FAIL` → close the window (`python3 .claude/skills/shunt/exempt.py o",
+     "words": 35
+    },
+    {
+     "digest": "7900d728afc0",
+     "section": "### Phase 6f: blind verify",
+     "head": "- `PASS` / `PASS-WITH-MANUAL` → Phase 6.6 (the lane), then the 6.7–6.9",
+     "words": 30
+    },
+    {
+     "digest": "0410545b9cb0",
+     "section": "### Phase 6f: blind verify",
+     "head": "**Before surfacing a MANUAL item, drive it first.** Try it with the dr",
+     "words": 81
+    },
+    {
+     "digest": "ca8961a412b1",
+     "section": "### Phase 6f: blind verify",
+     "head": "**The `Success criterion` row is reported, never gated.** When the pla",
+     "words": 86
+    },
+    {
+     "digest": "58852f42cb0e",
+     "section": "### Phase 6f: blind verify",
+     "head": "Independent `bc-verifier` is required even when every criterion is an ",
+     "words": 20
+    },
+    {
+     "digest": "1b35c0a47aa7",
+     "section": "### Phase 6f: blind verify",
+     "head": "**One execution table per verifier pass, and no report crosses a role.",
+     "words": 314
+    },
+    {
+     "digest": "6a027883b0a9",
+     "section": "### Phase 6.6: the lane",
+     "head": "After the verifier's `PASS`, run `SCRATCH=\"$SCRATCH\" bash .claude/skil",
+     "words": 48
+    },
+    {
+     "digest": "9ee2b7d85059",
+     "section": "### Phase 6.6: the lane",
+     "head": "- **fast** → skip Phase 6.7, 6.8 and 6.9 and go to Phase 7; the handof",
+     "words": 81
+    },
+    {
+     "digest": "ee49030d0db0",
+     "section": "### Phase 6.6: the lane",
+     "head": "- **full** → Phases 6.7, 6.8 and 6.9 **together**, next heading.",
+     "words": 11
+    },
+    {
+     "digest": "f1e5a3d0abda",
+     "section": "### Phases 6.7–6.9: one parallel panel",
+     "head": "After verifier `PASS` / `PASS-WITH-MANUAL` and `LANE: full`, open the ",
+     "words": 33
+    },
+    {
+     "digest": "71d1887b6a59",
+     "section": "### Phases 6.7–6.9: one parallel panel",
+     "head": "- always `bc-bug-auditor` (Phase 6.7 below)",
+     "words": 6
+    },
+    {
+     "digest": "a2802129344c",
+     "section": "### Phases 6.7–6.9: one parallel panel",
+     "head": "- `bc-integration-reviewer` when the integration floor or its judgment",
+     "words": 13
+    },
+    {
+     "digest": "6b4ee8c8aa12",
+     "section": "### Phases 6.7–6.9: one parallel panel",
+     "head": "- `bc-security-reviewer` when either security floor or its judgment pa",
+     "words": 13
+    },
+    {
+     "digest": "3640b195c010",
+     "section": "### Phases 6.7–6.9: one parallel panel",
+     "head": "Wait for all. Then apply the `ITERATE` / `BLOCK` / out-of-scope filing",
+     "words": 79
+    },
+    {
+     "digest": "3456c3e73ef8",
+     "section": "### Phase 6.7: bug scan",
+     "head": "Show the **bc-bug-auditor** banner (`banners/bugauditor.txt`), then sp",
+     "words": 25
+    },
+    {
+     "digest": "c4f6ede25063",
+     "section": "### Phase 6.7: bug scan",
+     "head": "- `ITERATE` → close the window (`python3 .claude/skills/shunt/exempt.p",
+     "words": 36
+    },
+    {
+     "digest": "90798bc621d2",
+     "section": "### Phase 6.7: bug scan",
+     "head": "- `SHIP` → consume the door reviewers' results from the same panel (al",
+     "words": 22
+    },
+    {
+     "digest": "16f0401a6368",
+     "section": "### Phase 6.7: bug scan",
+     "head": "**Out-of-scope rows never drive an iteration.** Before any re-dispatch",
+     "words": 136
+    },
+    {
+     "digest": "173d1d7198de",
+     "section": "### Phase 6.7: bug scan",
+     "head": "**Never file what the plan names.** The planning run filed every `## O",
+     "words": 49
+    },
+    {
+     "digest": "0e085271a616",
+     "section": "### Phase 6.7: bug scan",
+     "head": "**When `dark_army_add_card` is not among this session's callable tools",
+     "words": 77
+    },
+    {
+     "digest": "c92daf598536",
+     "section": "### Phase 6.7: bug scan",
+     "head": "**An out-of-scope row marked `ESCALATE`** — a FUNC blocker the auditor",
+     "words": 200
+    },
+    {
+     "digest": "d5c840abd7ae",
+     "section": "### Phase 6.7: bug scan",
+     "head": "Both conditional review stages below run independently, each reviewer ",
+     "words": 38
+    },
+    {
+     "digest": "80fdebf23106",
+     "section": "### Phase 6.8: conditional integration review",
+     "head": "Run against this run's baseline delta, including staged and new conten",
+     "words": 71
+    },
+    {
+     "digest": "e85e1d6b34e2",
+     "section": "### Phase 6.8: conditional integration review",
+     "head": "If it names a path, show the **bc-integration-reviewer** banner (`bann",
+     "words": 23
+    },
+    {
+     "digest": "f3773f0cb765",
+     "section": "### Phase 6.8: conditional integration review",
+     "head": "**This path grep is a floor, not a ceiling.** It is file-path based an",
+     "words": 206
+    },
+    {
+     "digest": "71bfc7ffcf9d",
+     "section": "### Phase 6.9: conditional security review",
+     "head": "Evaluate independently, whether or not integration review ran. Two flo",
+     "words": 121
+    },
+    {
+     "digest": "a0d687024909",
+     "section": "### Phase 6.9: conditional security review",
+     "head": "If either names a match, show the **bc-security-reviewer** banner (`ba",
+     "words": 23
+    },
+    {
+     "digest": "99c07b3a4286",
+     "section": "### Phase 6.9: conditional security review",
+     "head": "**This path grep is a floor, not a ceiling.** Both greps are mechanica",
+     "words": 165
+    },
+    {
+     "digest": "e01e7ab0824f",
+     "section": "### Phase 6.9: conditional security review",
+     "head": "**The exemption window is closed before any repair and at the handoff.",
+     "words": 67
+    },
+    {
+     "digest": "5da37a570da5",
+     "section": "## Gates",
+     "head": "Run gates reached by the final delta:",
+     "words": 7
+    },
+    {
+     "digest": "14cc54baa9b3",
+     "section": "## Gates",
+     "head": "- Always: `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pyte",
+     "words": 39
+    },
+    {
+     "digest": "e4653bf1c6b4",
+     "section": "## Gates",
+     "head": "- Fix loop only, after a red full run: `cd host && python3 ../tools/su",
+     "words": 36
+    },
+    {
+     "digest": "707f8c406ca2",
+     "section": "## Gates",
+     "head": "- Python: `cd host && .venv/bin/python -m compileall -q dark_army_daem",
+     "words": 11
+    },
+    {
+     "digest": "9b79e347413a",
+     "section": "## Gates",
+     "head": "- Swift: `cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift b",
+     "words": 17
+    },
+    {
+     "digest": "a9557bb5ce7c",
+     "section": "## Gates",
+     "head": "- Packaging/hooks: `cd host && ./build.sh --allow-untagged`",
+     "words": 7
+    },
+    {
+     "digest": "5ee91ff881fe",
+     "section": "## Gates",
+     "head": "- Phone, only when `gate.sh phone` prints `PHONE: run` (an `ios/` path",
+     "words": 76
+    },
+    {
+     "digest": "23b969f269ad",
+     "section": "## Gates",
+     "head": "`gate.sh run` runs every gate at low priority through `.claude/skills/",
+     "words": 35
+    },
+    {
+     "digest": "8d04ef656f93",
+     "section": "## Gates",
+     "head": "Development packaging uses `--allow-untagged` for the version gate alo",
+     "words": 32
+    },
+    {
+     "digest": "0146c1cdac4f",
+     "section": "## Gates",
+     "head": "Whole-suite gates queue on the machine-wide suite lock (`tools/suite_l",
+     "words": 27
+    },
+    {
+     "digest": "98acba243427",
+     "section": "## Gates",
+     "head": "The implementer runs these in order, every one through `gate.sh run`: ",
+     "words": 247
+    },
+    {
+     "digest": "d3c78fe0a3ce",
+     "section": "## Gates",
+     "head": "Before any explicitly authorized commit, run GitNexus `detect_changes(",
+     "words": 87
+    },
+    {
+     "digest": "a316c1618ff0",
+     "section": "## Phase 7: handoff",
+     "head": "Close the shunt exemption window first: `python3 .claude/skills/shunt/",
+     "words": 9
+    },
+    {
+     "digest": "2f8d7dbdfb72",
+     "section": "## Phase 7: handoff",
+     "head": "Same principle as Phase 5: lead with plain language, reference technic",
+     "words": 40
+    },
+    {
+     "digest": "22ce8413dc07",
+     "section": "## Phase 7: handoff",
+     "head": "- plan path and verifier verdicts; never rewrite the accepted acceptan",
+     "words": 12
+    },
+    {
+     "digest": "bfe852925189",
+     "section": "## Phase 7: handoff",
+     "head": "- the lane (`Lane: fast|full`, with the line count) and which phases i",
+     "words": 14
+    },
+    {
+     "digest": "457e28c159ee",
+     "section": "## Phase 7: handoff",
+     "head": "- the `PRE-EXISTING:` and `IN-FLIGHT:` ids with the helper's line for ",
+     "words": 27
+    },
+    {
+     "digest": "4b089ae5f413",
+     "section": "## Phase 7: handoff",
+     "head": "- files changed (`git diff --stat`), with the Phase 0 out-of-scope pat",
+     "words": 21
+    },
+    {
+     "digest": "73202e22dc5f",
+     "section": "## Phase 7: handoff",
+     "head": "- gate results, one plain line (\"the whole test suite passes\") with th",
+     "words": 32
+    },
+    {
+     "digest": "02129e9c50b3",
+     "section": "## Phase 7: handoff",
+     "head": "- outstanding MANUAL items as a **numbered checklist somebody can foll",
+     "words": 64
+    },
+    {
+     "digest": "ae11ecf53ec9",
+     "section": "## Phase 7: handoff",
+     "head": "- any WARN or NOTE the integration or security reviewer left — one pla",
+     "words": 22
+    },
+    {
+     "digest": "a54ddf0c55ad",
+     "section": "## Phase 7: handoff",
+     "head": "- follow-ups filed as Prep cards, by title; those that could not be fi",
+     "words": 25
+    },
+    {
+     "digest": "4cb07958f625",
+     "section": "## Phase 7: handoff",
+     "head": "Discoveries go to the plan's report, a knowledge note (`dark_army_know",
+     "words": 25
+    },
+    {
+     "digest": "3056218e6b38",
+     "section": "## Phase 7: handoff",
+     "head": "**A card that closes to Done commits its work, manual check or not.** ",
+     "words": 110
+    },
+    {
+     "digest": "e2baf41fe4ce",
+     "section": "## Phase 7: handoff",
+     "head": "Run `SCRATCH=\"$SCRATCH\" bash .claude/skills/buildidea/close-out.sh` to",
+     "words": 13
+    },
+    {
+     "digest": "802a6fc4344e",
+     "section": "## Phase 7: handoff",
+     "head": "**End the handoff message with the standard completion report** — the ",
+     "words": 51
+    },
+    {
+     "digest": "621435790c4f",
+     "section": "## Phase 7: handoff",
+     "head": "``` ## Work done **Asked:** <the request, one or two sentences, in the",
+     "words": 105
+    },
+    {
+     "digest": "0b17566e6896",
+     "section": "## Work done",
+     "head": "The four labelled lines always appear in that order; an empty section ",
+     "words": 56
+    },
+    {
+     "digest": "d39e1a6a269a",
+     "section": "### Phase 7b: close the card once every check ran or is written down as a check file",
+     "head": "A freshly initialized Codex board MCP can expose `dark_army_close_card",
+     "words": 169
+    },
+    {
+     "digest": "ab05391f550e",
+     "section": "### Phase 7b: close the card once every check ran or is written down as a check file",
+     "head": "Born before the rename: `bob_*`.",
+     "words": 5
+    },
+    {
+     "digest": "f4b0ba28cd8e",
+     "section": "### Phase 7b: close the card once every check ran or is written down as a check file",
+     "head": "If this session was started from a Dark Army board card and the tool `",
+     "words": 138
+    },
+    {
+     "digest": "1e786bc6f509",
+     "section": "### Phase 7b: close the card once every check ran or is written down as a check file",
+     "head": "**Only when every one of these holds:**",
+     "words": 7
+    },
+    {
+     "digest": "458c1d0afd82",
+     "section": "### Phase 7b: close the card once every check ran or is written down as a check file",
+     "head": "- Phase 6f returned `PASS`, or `PASS-WITH-MANUAL` with every MANUAL it",
+     "words": 22
+    },
+    {
+     "digest": "935aa0a897ee",
+     "section": "### Phase 7b: close the card once every check ran or is written down as a check file",
+     "head": "- Phase 6.7 returned `SHIP`, or Phase 6.6 explicitly skipped it on the",
+     "words": 22
+    },
+    {
+     "digest": "192ea9cca342",
+     "section": "### Phase 7b: close the card once every check ran or is written down as a check file",
+     "head": "- no integration or security reviewer returned `BLOCK`",
+     "words": 8
+    },
+    {
+     "digest": "836de651d13d",
+     "section": "### Phase 7b: close the card once every check ran or is written down as a check file",
+     "head": "- no required capability or review remains incomplete",
+     "words": 8
+    },
+    {
+     "digest": "779324c28f2e",
+     "section": "### Phase 7b: close the card once every check ran or is written down as a check file",
+     "head": "A finding marked `In scope: no` — filed or listed — never blocks the c",
+     "words": 30
+    },
+    {
+     "digest": "eeea972ff3ad",
+     "section": "### Phase 7b: close the card once every check ran or is written down as a check file",
+     "head": "**What you ran is evidence; a leftover check is a file.** What you dro",
+     "words": 216
+    },
+    {
+     "digest": "0f56bab6dd68",
+     "section": "### Phase 7b: close the card once every check ran or is written down as a check file",
+     "head": "A MANUAL item that is only a sentence in the terminal does not qualify",
+     "words": 44
+    },
+    {
+     "digest": "49f80e7fb01b",
+     "section": "### Phase 7b: close the card once every check ran or is written down as a check file",
+     "head": "**The `## Work done` report prints either way.** The gate decides what",
+     "words": 65
+    },
+    {
+     "digest": "6384b2e4388c",
+     "section": "### Phase 7b: close the card once every check ran or is written down as a check file",
+     "head": "Either tool may simply not exist — a session that was already open whe",
+     "words": 36
+    },
+    {
+     "digest": "1c41264bd8c6",
+     "section": "### Phase 7b: close the card once every check ran or is written down as a check file",
+     "head": "Closing a card is not authorization to push or release. The rule below",
+     "words": 20
+    },
+    {
+     "digest": "fd81999c5eaf",
+     "section": "### Phase 7b: close the card once every check ran or is written down as a check file",
+     "head": "**Commit only a card closed to Done; never push.** Pressing Start on a",
+     "words": 66
+    },
+    {
+     "digest": "3a5490c38e53",
+     "section": "## Phase 8: install and release (only when the user explicitly asks)",
+     "head": "There is **no CI runner for macOS**; everything is built locally.",
+     "words": 11
+    },
+    {
+     "digest": "6e09a78d622d",
+     "section": "## Phase 8: install and release (only when the user explicitly asks)",
+     "head": "- **Try it live** — `cd host && ./build.sh --install` builds the panel",
+     "words": 35
+    },
+    {
+     "digest": "7a230e8cc524",
+     "section": "## Phase 8: install and release (only when the user explicitly asks)",
+     "head": "- Hooks are read at Claude Code **session start**. After changing the ",
+     "words": 32
+    },
+    {
+     "digest": "6576657d3d90",
+     "section": "## Phase 8: install and release (only when the user explicitly asks)",
+     "head": "- **Cutting a version is a different skill.** Tagging and the GitHub r",
+     "words": 22
+    },
+    {
+     "digest": "0652ff4b8e98",
+     "section": "## Phase 8: install and release (only when the user explicitly asks)",
+     "head": "Prefer several small conventional commits with real reasoning in the m",
+     "words": 28
+    },
+    {
+     "digest": "8df9cddeb0a0",
+     "section": "## Batch: several cards in one session",
+     "head": "Entered when the prompt's first line begins `/buildidea batch: impleme",
+     "words": 73
+    },
+    {
+     "digest": "64ee2d118e79",
+     "section": "## Batch: several cards in one session",
+     "head": "1. `SCRATCH=<run scratch>/card-<k>`, then Phase 6 → 7b on that card's ",
+     "words": 41
+    },
+    {
+     "digest": "a56f8a39c972",
+     "section": "## Batch: several cards in one session",
+     "head": "2. Print that card's `## Work done` **first** — Dark Army records it a",
+     "words": 62
+    },
+    {
+     "digest": "9213933414a8",
+     "section": "## Batch: several cards in one session",
+     "head": "3. A run that stops short (a spent budget answered `stop`, `hand back`",
+     "words": 56
+    },
+    {
+     "digest": "7254854828dc",
+     "section": "## Batch: several cards in one session",
+     "head": "4. Run `close-out.sh` bare with that card's scratch. Never start card ",
+     "words": 20
+    },
+    {
+     "digest": "24cd99170d01",
+     "section": "## Batch: several cards in one session",
+     "head": "`dark_army_next_card` answers with the next card's title and plan, or ",
+     "words": 65
+    }
+   ]
+  },
+  ".agents/skills/buildidea/SKILL.md": {
+   "source": ".agents/skills/buildidea/SKILL.md at the trim-helper-fixed-load run's baseline",
+   "bytes": 7079,
+   "paragraphs": [
+    {
+     "digest": "03b11eb23179",
+     "section": "",
+     "head": "--- name: buildidea description: >- Plan, implement, verify, and audit",
+     "words": 44
+    },
+    {
+     "digest": "ec4822348b45",
+     "section": "# Ship",
+     "head": "Run the repository's guarded delivery pipeline. Preserve the user's ex",
+     "words": 22
+    },
+    {
+     "digest": "d93e3c34e9e6",
+     "section": "# Ship",
+     "head": "**This file is the Codex and Grok adapter.** The workflow itself is wr",
+     "words": 42
+    },
+    {
+     "digest": "a0627ac6a51c",
+     "section": "# Ship",
+     "head": "| Mode | Read, in this order | |---|---| | Plan (the default) | `.clau",
+     "words": 132
+    },
+    {
+     "digest": "3e86d693f71b",
+     "section": "# Ship",
+     "head": "Nothing here repeats a rule the references state; where this file and ",
+     "words": 69
+    },
+    {
+     "digest": "d394048bd78e",
+     "section": "## Modes",
+     "head": "Two entry points, and they do not overlap.",
+     "words": 8
+    },
+    {
+     "digest": "0546387618b5",
+     "section": "## Modes",
+     "head": "**Plan mode — the default** for a bare idea. Writes a plan, files it o",
+     "words": 53
+    },
+    {
+     "digest": "25dffd21d981",
+     "section": "## Modes",
+     "head": "**Implement mode — `/buildidea implement <plan path>`, or a prompt who",
+     "words": 75
+    },
+    {
+     "digest": "fd33148ce431",
+     "section": "## Modes",
+     "head": "A card's leftover idea is not a brief to re-plan. If the prompt names ",
+     "words": 34
+    },
+    {
+     "digest": "b3621b6ed6a9",
+     "section": "## Modes",
+     "head": "`/buildidea scout <brief>` is an alias: load and follow the scout skil",
+     "words": 13
+    },
+    {
+     "digest": "207c3ef1a7a6",
+     "section": "## Agent spawn visual convention",
+     "head": "1. In Codex, announce each spawn in one line: `<role>: <task>`. ASCII ",
+     "words": 95
+    },
+    {
+     "digest": "a21c1a53d480",
+     "section": "## Agent spawn visual convention",
+     "head": "2. Map each spawn to its banner file:",
+     "words": 8
+    },
+    {
+     "digest": "b86cbbe81775",
+     "section": "## Agent spawn visual convention",
+     "head": "| Agent | Character | Banner file | When | |---|---|---|---| | — (skil",
+     "words": 90
+    },
+    {
+     "digest": "a4a545cc6410",
+     "section": "## Agent spawn visual convention",
+     "head": "3. Re-dispatches announce the role and repair. Cache an unchanged bann",
+     "words": 23
+    },
+    {
+     "digest": "70c75c42488b",
+     "section": "## What is Codex's and Grok's here",
+     "head": "- **Spawning:** Codex spawns the project custom agent of the canonical",
+     "words": 78
+    },
+    {
+     "digest": "6f16d94aaf5c",
+     "section": "## What is Codex's and Grok's here",
+     "head": "- **Questions:** Codex uses `request_user_input` only when its current",
+     "words": 46
+    },
+    {
+     "digest": "6d1e90f4d863",
+     "section": "## What is Codex's and Grok's here",
+     "head": "- **The board:** Codex's restricted board MCP exposes `dark_army_add_c",
+     "words": 69
+    },
+    {
+     "digest": "0f99aeb946ac",
+     "section": "## What is Codex's and Grok's here",
+     "head": "- **Closing out:** `bash .claude/skills/buildidea/close-out.sh` is the",
+     "words": 68
+    },
+    {
+     "digest": "24e91d57d27c",
+     "section": "## What is Codex's and Grok's here",
+     "head": "- **Bounded reading on a sandbox that cannot write `.agents`:** the re",
+     "words": 39
+    }
+   ]
+  }
+ },
+ "homes": {
+  "cf994d2145e0": {
+   "home": "CLAUDE.md"
+  },
+  "f33ed3bdc7f3": {
+   "home": "CLAUDE.md"
+  },
+  "4f68d53deb5e": {
+   "home": "CLAUDE.md"
+  },
+  "55b6a74fa169": {
+   "home": "CLAUDE.md"
+  },
+  "beca796bc978": {
+   "home": "CLAUDE.md"
+  },
+  "24efa1cfad19": {
+   "home": "CLAUDE.md"
+  },
+  "e90c55a520e5": {
+   "home": "CLAUDE.md"
+  },
+  "7abbb86d7b6e": {
+   "home": "CLAUDE.md"
+  },
+  "ef0ca6e23b55": {
+   "home": "CLAUDE.md"
+  },
+  "fdb55632ccb4": {
+   "home": "CLAUDE.md"
+  },
+  "1b5d259b2d60": {
+   "home": "CLAUDE.md"
+  },
+  "7be4bd66b770": {
+   "home": "CLAUDE.md"
+  },
+  "96146118dfc3": {
+   "home": "CLAUDE.md"
+  },
+  "7a31448ed805": {
+   "home": "CLAUDE.md"
+  },
+  "d90352092611": {
+   "home": "CLAUDE.md"
+  },
+  "a5c0143a99dd": {
+   "home": ".claude/skills/buildidea/references/common.md",
+   "anchor": "the adapter carries only what differs by assistant (tool names, the spawn shape, its banner directory, its execution notes)",
+   "why": "the intro lists what an adapter carries; Codex execution notes now live in the Codex adapter"
+  },
+  "820051c1ed7a": {
+   "home": ".claude/skills/buildidea/references/common.md",
+   "anchor": "states its assistant's spawn call — Claude's `Agent`, Codex's project custom agent (`.codex/agents/<role>.toml`), Grok's `spawn_subagent` against `.grok/agents/<role>.md`",
+   "why": "the three per-assistant spawn bullets are one sentence naming each adapter's own section"
+  },
+  "d63b6f147c87": {
+   "home": ".claude/skills/buildidea/references/common.md",
+   "anchor": "states its assistant's spawn call — Claude's `Agent`, Codex's project custom agent (`.codex/agents/<role>.toml`), Grok's `spawn_subagent` against `.grok/agents/<role>.md`",
+   "why": "the three per-assistant spawn bullets are one sentence naming each adapter's own section"
+  },
+  "ba15483286cd": {
+   "home": ".claude/skills/buildidea/references/common.md",
+   "anchor": "states its assistant's spawn call — Claude's `Agent`, Codex's project custom agent (`.codex/agents/<role>.toml`), Grok's `spawn_subagent` against `.grok/agents/<role>.md`",
+   "why": "the three per-assistant spawn bullets are one sentence naming each adapter's own section"
+  },
+  "61b8e60da6f3": {
+   "home": ".agents/skills/buildidea/SKILL.md"
+  },
+  "5a519f548efb": {
+   "home": ".agents/skills/buildidea/SKILL.md"
+  },
+  "75b7c27b2d51": {
+   "home": ".agents/skills/buildidea/SKILL.md"
+  },
+  "e21a0f2d5116": {
+   "home": ".agents/skills/buildidea/SKILL.md"
+  },
+  "fbbd56942550": {
+   "home": ".agents/skills/buildidea/SKILL.md"
+  },
+  "3ce9f4c0adf9": {
+   "home": ".agents/skills/buildidea/SKILL.md"
+  },
+  "0be5b8103eaf": {
+   "home": ".agents/skills/buildidea/SKILL.md",
+   "anchor": "- Use the question tool actually available in the current mode.",
+   "why": "bullet 6's first sentence moved to the Codex adapter; its last three sentences are one paragraph in common.md"
+  },
+  "dafa874233b8": {
+   "home": ".claude/skills/buildidea/references/common.md",
+   "anchor": "obey the GitNexus impact requirement in `CLAUDE.md` before editing it",
+   "why": "the impact requirement is the GitNexus block in CLAUDE.md, no longer a second copy in AGENTS.md"
+  },
+  "1f97894298a7": {
+   "home": ".claude/skills/buildidea/references/implement-questions.md"
+  },
+  "e9d290e6145b": {
+   "home": ".claude/skills/buildidea/references/implement-questions.md"
+  },
+  "168628b58c95": {
+   "home": ".claude/skills/buildidea/references/implement-questions.md"
+  },
+  "8366fd185f42": {
+   "home": ".claude/skills/buildidea/references/implement-questions.md"
+  },
+  "0cc89dd4271a": {
+   "home": ".claude/skills/buildidea/references/implement-questions.md"
+  },
+  "62676e5f6109": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "verify the plan blindly. Window open first (`exempt.py on`).",
+   "why": "the exemption-window sentence takes its short form"
+  },
+  "19b73f2bbd57": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "close the window (`exempt.py off`), then re-dispatch `bc-implementer` with the FAIL list as `gaps`",
+   "why": "the exemption-window sentence takes its short form"
+  },
+  "3456c3e73ef8": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "`.claude/agents/bc-bug-auditor.md`. Window open first (`exempt.py on`).",
+   "why": "the exemption-window sentence takes its short form"
+  },
+  "c4f6ede25063": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "close the window (`exempt.py off`), then re-dispatch `bc-implementer` with the **in-scope findings only** as `gaps`",
+   "why": "the exemption-window sentence takes its short form"
+  },
+  "c92daf598536": {
+   "home": ".claude/skills/buildidea/references/implement-questions.md",
+   "anchor": "**file it** — the Prep card `references/implement.md` (Phase 6.7) describes, and the run continues",
+   "why": "moved verbatim except that its dangling 'above' now names the file holding the Prep-card rule"
+  },
+  "e85e1d6b34e2": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "spawn `bc-integration-reviewer`. Window open first (`exempt.py on`).",
+   "why": "the exemption-window sentence takes its short form"
+  },
+  "f3773f0cb765": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "A `BLOCK` returns to `bc-implementer` from either door review; rerun affected verification and the blocking review after repair",
+   "why": "the BLOCK tail is one Door verdicts paragraph under Phases 6.7-6.9"
+  },
+  "a0d687024909": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "spawn `bc-security-reviewer`. Window open first (`exempt.py on`).",
+   "why": "the exemption-window sentence takes its short form"
+  },
+  "99c07b3a4286": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "A `BLOCK` returns to `bc-implementer` from either door review; rerun affected verification and the blocking review after repair",
+   "why": "the BLOCK tail is one Door verdicts paragraph under Phases 6.7-6.9"
+  },
+  "98acba243427": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "The full suite runs once per clean run when the verifier's own `gate.sh reuse` re-proves the implementer's green log for an unchanged tree",
+   "why": "the run-order and classify paragraph restated bc-implementer.md's Gates; the reuse rule stays here and the rest is a pointer"
+  },
+  "eeea972ff3ad": {
+   "home": ".claude/skills/buildidea/references/implement-check-file.md"
+  },
+  "0f56bab6dd68": {
+   "home": ".claude/skills/buildidea/references/implement-check-file.md"
+  },
+  "3a5490c38e53": {
+   "home": ".claude/skills/buildidea/references/implement-release.md"
+  },
+  "6e09a78d622d": {
+   "home": ".claude/skills/buildidea/references/implement-release.md"
+  },
+  "7a230e8cc524": {
+   "home": ".claude/skills/buildidea/references/implement-release.md"
+  },
+  "6576657d3d90": {
+   "home": ".claude/skills/buildidea/references/implement-release.md"
+  },
+  "0652ff4b8e98": {
+   "home": ".claude/skills/buildidea/references/implement-release.md"
+  },
+  "8df9cddeb0a0": {
+   "home": ".claude/skills/buildidea/references/implement-batch.md"
+  },
+  "64ee2d118e79": {
+   "home": ".claude/skills/buildidea/references/implement-batch.md"
+  },
+  "a56f8a39c972": {
+   "home": ".claude/skills/buildidea/references/implement-batch.md"
+  },
+  "9213933414a8": {
+   "home": ".claude/skills/buildidea/references/implement-batch.md"
+  },
+  "7254854828dc": {
+   "home": ".claude/skills/buildidea/references/implement-batch.md"
+  },
+  "24cd99170d01": {
+   "home": ".claude/skills/buildidea/references/implement-batch.md"
+  },
+  "458c1d0afd82": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "disk as a check file that passes the checker (`references/implement-check-file.md`)",
+   "why": "the dangling 'checker (below)' now names the on-demand file that holds the checker"
+  },
+  "9dd0b62a4d65": {
+   "home": ".claude/skills/buildidea/references/common.md",
+   "anchor": "worktree for the card: this run owns that branch and commits there once, at Phase 7 — never to `main`, never a push.",
+   "why": "a card branch commits once at Phase 7, not as it goes, and an earlier run's commits may already be there"
+  },
+  "1b97c51848e6": {
+   "home": ".claude/skills/buildidea/references/common.md",
+   "anchor": "**Point every reviewer at the delta identity, never a branch range.** On `main` there is no `main...HEAD`; on a card branch nothing is committed until Phase 7.",
+   "why": "reviewers read the delta identity on main and on a card branch alike, so the main-only working-tree rule became one rule for both"
+  },
+  "14cc54baa9b3": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "across workers, eight (never one per core); single-process under fleet load is where the two-hour runs went",
+   "why": "the full-suite gate stays in place; its stale timing figures were removed so the text cannot go stale again"
+  },
+  "3640b195c010": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "rules already written on those phases. An auditor `ITERATE` or a door `BLOCK` still returns to the implementer.",
+   "why": "The paragraph gained the RULE guarding-test sentence in the improvement-loop merge; the rule it stated is unchanged."
+  },
+  "0e085271a616": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "the rows go under **`Follow-ups not filed`** in the Phase 7 handoff",
+   "why": "Reworded in the bug-report merge; the Grok fallback rule is unchanged."
+  }
+ }
+}

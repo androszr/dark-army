@@ -51,6 +51,15 @@ REAL_PID_IS_SESSION_NOW = _daemon_mod._pid_is_session_now
 
 
 @pytest.fixture(autouse=True)
+def _no_real_fleet_load(monkeypatch):
+    """The load ceiling reads this machine's processes; a test's daemon
+    never does, so the gate stays unknown (and open) unless a test hands
+    `fleet_load` a stand-in psutil (test_load_ceiling.py)."""
+    from dark_army_daemon import fleet_load
+    monkeypatch.setattr(fleet_load, "psutil", None)
+
+
+@pytest.fixture(autouse=True)
 def _never_signal_a_real_terminal(monkeypatch):
     """Close ends every process on a tab's tty before closing it; a test tty
     such as `/dev/ttys007` may be a real tab on this Mac. No test signals a
@@ -163,6 +172,13 @@ def _isolate_sessions(tmp_path, monkeypatch):
                         tmp_path / "account-readings.json")
     monkeypatch.setattr(paths, "CHANNEL_ACCOUNTS_MARKER",
                         tmp_path / "channel-install-accounts.json")
+    # Learned command facts, their hook-script hint file and the per-project
+    # tool usage (repo_facts.py, tool_usage.py): a daemon built in a test
+    # must never write the machine's own.
+    monkeypatch.setattr(paths, "REPO_FACTS_PATH", tmp_path / "repo-facts.json")
+    monkeypatch.setattr(paths, "REPO_FACTS_HINT_PATH",
+                        tmp_path / "repo-facts-hint.json")
+    monkeypatch.setattr(paths, "TOOL_USAGE_PATH", tmp_path / "tool-usage.json")
 
 
 @pytest.fixture(autouse=True)
@@ -350,3 +366,12 @@ def pytest_collection_modifyitems(config, items):
             _SWIFT_READERS[key] = reads
         if reads:
             item.add_marker(marker)
+
+
+@pytest.fixture(autouse=True)
+def _manual_checks_taken(monkeypatch):
+    """Manual checks are off in the product (`BoardVerbsMixin.MANUAL_CHECKS_TAKEN`);
+    the suite keeps testing the flag's machinery with them on.
+    `test_manual_checks_off.py` turns them off again."""
+    from dark_army_daemon.daemon_board import BoardVerbsMixin
+    monkeypatch.setattr(BoardVerbsMixin, "MANUAL_CHECKS_TAKEN", True)

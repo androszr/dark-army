@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_relay_client import connector, mailbox  # noqa: F401 — fixtures
+from tests.test_relay_client import brisk_supervisor, connector, mailbox  # noqa: F401 — fixtures
 from dark_army_daemon import relay
 from dark_army_daemon.daemon import BobDaemon, _ACTIVE_CARD_LINKS
 

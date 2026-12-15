@@ -13,22 +13,45 @@ def _strip() -> str:
     return code[start:code.index("private func addTab()", start)]
 
 
-def test_plus_sits_right_of_the_spacer_in_close_style():
+def test_plus_sits_right_of_the_spacer_in_an_outline():
     strip = _strip()
     spacer = strip.index("Spacer(minLength: 4)")
     plus = strip.index("MissionTabRules.addLabel")
-    close = strip.index('"Close"')
-    assert spacer < plus < close, "+ is on the right, just before close"
-    plus_block = strip[plus:close]
-    assert "AlarmOutline(" in plus_block, "+ wears close's outline"
+    assert spacer < plus, "+ is on the right"
+    plus_block = strip[plus:]
+    assert "AlarmOutline(" in plus_block, "+ wears the outline"
     assert ".buttonStyle(.plain)" not in plus_block
+
+
+def test_no_strip_level_close_under_the_panes_way_back():
+    """13 Dec 2026: the strip's own "Close" sat under the pane's "close"
+    (back to the board) and read as the same verb twice. Each extra tab
+    closes from its own × or right-click; the pane's way back reads
+    "‹ board"; the tab being closed says so itself."""
+    strip = _strip()
+    assert '"Close"' not in strip and '"closing…" : "Close"' not in strip
+    code = RAIL.read_text()
+    assert 'if !id.isEmpty, closing == id { return "closing…" }' in code
+    pane = (RAIL.parent / "TerminalsPane.swift").read_text()
+    assert 'Button("close", action: onClose)' not in pane
+    assert 'Button("\\u{2039} board", action: onClose)' in pane
+
+
+def test_chat_and_terminal_is_a_switch_with_both_sides_drawn():
+    """13 Dec 2026: one button naming the *other* view hid which was on —
+    the terminals | git lesson. Both sides are drawn, the shown one lit."""
+    code = RAIL.read_text()
+    assert 'Button(showsChat ? "terminal" : "chat")' not in code
+    assert 'viewSegment("chat", on: showsChat' in code
+    assert 'viewSegment("terminal", on: !showsChat' in code
+    assert ".accessibilityAddTraits(on ? .isSelected : [])" in code
 
 
 def test_both_verbs_stay_disabled_until_the_snapshot_agrees():
     code = RAIL.read_text()
     assert "private var busy: Bool { adding || closing != nil }" in code
-    # +, Close, each extra tab's × and its right-click Close terminal.
-    assert _strip().count(".disabled(busy)") == 4
+    # +, each extra tab's × and its right-click Close terminal.
+    assert _strip().count(".disabled(busy)") == 3
     add = code[code.index("private func addTab()"):code.index("private func closeTab()")]
     assert "await settle { mission.tabs.contains" in add
     assert add.index("await settle") < add.index("adding = false"), \
@@ -58,13 +81,12 @@ def test_end_and_close_confirm_with_an_inline_pair_away_from_the_arming_spot():
     """UI audit B2 (6 Dec 2026): End and an extra tab's Close cannot be
     undone, so each arms on its press and the confirm is `[Cancel] [Verb]`
     on its own leading line (`ArmedVerbStrip`, `StopBar`'s strip) — never a
-    second press on the same button ("Really end?", "close? yes"). The tab
-    verb reads "Close"."""
+    second press on the same button ("Really end?", "close? yes"). The
+    tab's × and right-click arm it (`armClose`)."""
     code = RAIL.read_text()
     assert "Really end?" not in code and "close? yes" not in code
     assert '"close"' not in code
     strip = _strip()
-    assert 'Button(closing != nil ? "closing…" : "Close") { closeArmed = true }' in strip
     assert "closeTab()" not in strip
     confirm = code[code.index("private var closeConfirm: some View {"):
                    code.index("private func closeTab()")]

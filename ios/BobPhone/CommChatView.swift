@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// The Comm tab's chat (5 Dec 2026, `CommChat`): Mission Control's
 /// conversation as bubbles — the person on the right, Mission Control on the
@@ -8,8 +9,9 @@ import SwiftUI
 /// `catchUpConversation`), followed about every second while Mission Control
 /// works or a sent message waits — at home through `followConversationOnce`,
 /// away through the Mac's pushed picture (`tookPush`), never a faster relay
-/// loop. A new answer types itself in with the desktop's green decrypt tail
-/// and block caret; the history the tab opens onto is simply there. A
+/// loop. A new answer arrives whole — a 150 ms fade, selectable from the
+/// first frame, a green edge on the newest for two seconds; the history the
+/// tab opens onto is simply there. A
 /// question or a permission ask is answered with `AnswerBox`'s buttons right
 /// under the turns. The composer and every write stay `CommView`'s.
 struct CommChatView: View {
@@ -25,6 +27,12 @@ struct CommChatView: View {
 
     @State private var baseline = -1
     @State private var arrived: [Int: Date] = [:]
+    /// A send or the tab's focus read the page every second for
+    /// `CommChat.burstWindow` seconds even when nothing runs.
+    @State private var burst = false
+    /// Stepped by every send and every take: the window's timer restarts on
+    /// each, so a send during a burst gets its own full window.
+    @State private var burstToken = 0
     @State private var openHelpers: Set<String> = []
     @State private var atBottom = true
     @State private var unseen = 0
@@ -32,6 +40,15 @@ struct CommChatView: View {
     /// How many of the newest bubbles are drawn (`CommChat.shownAtFirst`);
     /// *Show earlier* adds `CommChat.shownPerPress`.
     @State private var shown = CommChat.shownAtFirst
+    /// The bubble whose time a tap is showing, for `CommChat.timeHold` seconds.
+    @State private var timeShown: Int?
+    @State private var timeStamp = 0
+    /// An earlier page was drawn by scrolling and the place-keeping scroll
+    /// has not yet settled: no second page loads until it has.
+    @State private var loadingEarlier = false
+    /// The first read has not landed in `loadStallSeconds`.
+    @State private var loadStalled = false
+    private static let loadStallSeconds: UInt64 = 20
     /// A thumbnail's picture, full screen over the chat (`PicturePopup`).
     @State private var picture: PicturePick?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -60,7 +77,19 @@ struct CommChatView: View {
 
     private var waiting: Int { echoes.filter { $0.refusal.isEmpty }.count }
 
-    private var following: Bool { selected && (running || waiting > 0) }
+    private var following: Bool { selected && (running || waiting > 0 || burst) }
+
+    /// The welcome waits for the journal: until the cursor has reached the
+    /// Mac's last turn (or the Mac says why there is none) an empty page is
+    /// "not read yet", never "nothing said".
+    private var settled: Bool {
+        caughtUp || conversationUnsupportedOrUnavailable
+    }
+
+    private var conversationUnsupportedOrUnavailable: Bool {
+        client.conversationUnsupported
+            || !(client.conversationUnavailable[session] ?? "").isEmpty
+    }
 
     /// Caught up: the cursor reached the Mac's last turn.
     private var caughtUp: Bool {
@@ -86,20 +115,27 @@ struct CommChatView: View {
                             .id("refresh")
                     }
                     if bubbles.isEmpty, echoes.isEmpty {
-                        empty
+                        if settled { empty } else { loadingRow }
                     }
                     // Only the newest bubbles are drawn: a long chat held
                     // whole made the phone slow and hungry.
                     let all = bubbles
                     let start = CommChat.firstShown(count: all.count, shown: shown)
+                    let edgedId = CommChat.edged(all, baseline: baseline)
                     if start > 0 {
-                        earlierButton(hidden: start) {
-                            let keep = all[start].id
-                            shown = all.count - start + CommChat.shownPerPress
-                            // Hold the reader's place: the bubble that was on
-                            // top stays on top, the earlier ones above it.
-                            DispatchQueue.main.async { proxy.scrollTo(keep, anchor: .top) }
-                        }
+                        // The button is the manual way; it also loads by
+                        // itself when the reader scrolls up to it (the lazy
+                        // stack builds it only then — never at the foot).
+                        earlierButton(hidden: start) { showEarlier(all, proxy) }
+                            .onAppear {
+                                // One page per scroll: the next button is
+                                // built the moment this page lands, and the
+                                // place-keeping scroll has not yet moved.
+                                if !atBottom, !loadingEarlier {
+                                    loadingEarlier = true
+                                    showEarlier(all, proxy)
+                                }
+                            }
                     } else if let first = turns.first, first.seq > 0 {
                         Text("— earlier messages are not kept on this phone —")
                             .font(Theme.Text.micro.mono())
@@ -109,8 +145,14 @@ struct CommChatView: View {
                             .frame(maxWidth: .infinity)
                     }
                     ForEach(Array(all[start...].enumerated()), id: \.element.id) { offset, bubble in
+                        if CommChat.startsDay(all, at: start + offset) {
+                            CommPhoneDayDivider(label: CommChat.dayLabel(
+                                bubble.ts, now: Date().timeIntervalSince1970))
+                        }
                         bubbleView(bubble, opens: CommChat.opensRun(all, at: start + offset,
-                                                                    firstShown: start))
+                                                                    firstShown: start),
+                                   edgedId: edgedId,
+                                   run: (all, start + offset))
                             .id(bubble.id)
                     }
                     ForEach(echoes) { echo in echoView(echo) }
@@ -135,13 +177,14 @@ struct CommChatView: View {
             .scrollDismissesKeyboard(.interactively)
             .defaultScrollAnchor(.bottom)
             .refreshable {
+                PhoneAnalytics.shared.pulled()
                 await client.refreshNow()
                 await client.catchUpConversation(session)
             }
             .tint(Theme.phosphor)
             .background {
                 // The empty chat: a quiet matrix rain behind the welcome.
-                if bubbles.isEmpty, echoes.isEmpty {
+                if settled, bubbles.isEmpty, echoes.isEmpty {
                     CommMatrixRainPhone(paused: !selected)
                 }
             }
@@ -161,7 +204,10 @@ struct CommChatView: View {
                 if old < 0, new >= 0 { proxy.scrollTo(Self.foot, anchor: .bottom) }
             }
             .onChange(of: echoes.count) { old, new in
-                if new > old { scrollDown(proxy) }
+                if new > old {
+                    startBurst()
+                    scrollDown(proxy)
+                }
             }
             .onChange(of: running) { _, _ in
                 if atBottom { scrollDown(proxy) }
@@ -200,6 +246,17 @@ struct CommChatView: View {
             shown = CommChat.shownAtFirst
             take()
         }
+        .task(id: "\(session)|\(settled)") {
+            loadStalled = false
+            guard !settled else { return }
+            try? await Task.sleep(nanoseconds: Self.loadStallSeconds * 1_000_000_000)
+            if !Task.isCancelled { loadStalled = true }
+        }
+        .task(id: burstToken) {
+            guard burst else { return }
+            try? await Task.sleep(nanoseconds: UInt64(CommChat.burstWindow * 1_000_000_000))
+            if !Task.isCancelled { burst = false }
+        }
         .onChange(of: turns.count) { _, _ in noteArrivals() }
         .onChange(of: caughtUp) { _, _ in noteArrivals() }
         .task(id: "\(session)|\(following)") {
@@ -226,8 +283,14 @@ struct CommChatView: View {
         client.followConversation(on)
     }
 
+    private func startBurst() {
+        burst = true
+        burstToken += 1
+    }
+
     private func take() {
         guard selected, !session.isEmpty else { return }
+        startBurst()
         client.watchConversation(session)
         // The watch is this page's now, and so is the follow flag: a page
         // that let go after this one took over could not switch it off.
@@ -237,7 +300,7 @@ struct CommChatView: View {
     }
 
     /// The first time the page is caught up, everything held is history;
-    /// every agent turn after that types itself in.
+    /// every agent turn after that fades in whole.
     private func noteArrivals() {
         let top = turns.map(\.seq).max() ?? -1
         if baseline < 0 {
@@ -278,6 +341,47 @@ struct CommChatView: View {
         .frame(maxWidth: .infinity)
     }
 
+    /// One quiet row until the first read has landed: no welcome flash. When
+    /// the phone knows the Mac is unreachable, or the read has not landed in
+    /// `loadStallSeconds`, it says so and offers Retry instead of waiting
+    /// for ever.
+    @ViewBuilder
+    private var loadingRow: some View {
+        if client.status == .unreachable || loadStalled {
+            VStack(spacing: 6) {
+                Text("Can't reach the Mac")
+                    .font(Theme.Text.meta.mono())
+                    .foregroundStyle(Theme.dim)
+                DecryptButton("Retry") {
+                    loadStalled = false
+                    let own = session
+                    // The conversation's own read, not a poll: the phone has
+                    // no Sync button (`test_phone_top_bar.py`).
+                    Task { await client.catchUpConversation(own) }
+                }
+                .font(Theme.Text.meta.mono(.semibold))
+                .foregroundStyle(Theme.phosphor)
+                .frame(minWidth: 44, minHeight: 44)
+            }
+            .padding(.top, 20)
+            .frame(maxWidth: .infinity)
+        } else {
+            waitingRow
+        }
+    }
+
+    private var waitingRow: some View {
+        HStack(spacing: 8) {
+            CommPhoneCaret()
+            Text("loading the conversation…")
+                .font(Theme.Text.meta.mono())
+                .foregroundStyle(Theme.dim)
+        }
+        .padding(.top, 20)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+
     private var emptyHint: String {
         if let reason = client.conversationUnavailable[session], !reason.isEmpty { return reason }
         return CommChat.emptyHint
@@ -287,11 +391,15 @@ struct CommChatView: View {
     /// right, the agent's as plain text across the page under its name,
     /// drawn once per run of its turns.
     @ViewBuilder
-    private func bubbleView(_ bubble: CommChat.Bubble, opens: Bool) -> some View {
+    private func bubbleView(_ bubble: CommChat.Bubble, opens: Bool, edgedId: Int?,
+                            run: (bubbles: [CommChat.Bubble], at: Int)? = nil) -> some View {
         switch bubble.role {
         case .person:
             VStack(alignment: .trailing, spacing: 6) {
                 ChatPersonBubble(text: ImageLinks.withoutAttachedTail(bubble.text))
+                    .contentShape(Rectangle())
+                    .onTapGesture { revealTime(bubble.id) }
+                timeFoot(bubble, trailing: true)
                 thumbnails(bubble.text, trailing: true)
             }
         case .agent:
@@ -300,12 +408,28 @@ struct CommChatView: View {
             VStack(alignment: .leading, spacing: 6) {
                 VStack(alignment: .leading, spacing: 6) {
                     if opens { ChatAgentHeader(name: CommChat.title) }
-                    agentText(bubble)
+                    agentText(bubble, edged: bubble.id == edgedId)
                         .foregroundStyle(Theme.text)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Mission Control: \(bubble.text)")
+                .contentShape(Rectangle())
+                .onTapGesture { revealTime(bubble.id) }
+                .contextMenu {
+                    // A reply is its whole run of replies
+                    // (`CommChat.runMarkdown`), whichever of them is pressed.
+                    let markdown = run.map { Self.runMarkdown($0.bubbles, containing: $0.at) }
+                        ?? bubble.text
+                    DecryptButton(action: {
+                        CommClipboard.copy(CommChat.plainText(markdown))
+                    }) { Label("Copy", systemImage: "doc.on.doc") }
+                    DecryptButton(action: { CommClipboard.copy(markdown) }) {
+                        Label("Copy markdown", systemImage: "number")
+                    }
+                    ShareLink(item: markdown) { Label("Share", systemImage: "square.and.arrow.up") }
+                }
+                timeFoot(bubble, trailing: false)
                 thumbnails(bubble.text, trailing: false)
             }
             .padding(.top, opens ? 6 : 0)
@@ -322,6 +446,55 @@ struct CommChatView: View {
         }
     }
 
+    /// The whole run of the agent's replies the bubble at `index` belongs to:
+    /// from its first reply to the last, joined as `CommChat.runMarkdown` joins them.
+    static func runMarkdown(_ bubbles: [CommChat.Bubble], containing index: Int) -> String {
+        guard bubbles.indices.contains(index), bubbles[index].role == .agent else {
+            return bubbles.indices.contains(index) ? bubbles[index].text : ""
+        }
+        var last = index
+        while bubbles.indices.contains(last + 1), bubbles[last + 1].role == .agent { last += 1 }
+        return CommChat.runMarkdown(bubbles, endingAt: last)
+    }
+
+    /// Draws `CommChat.shownPerPress` more of the history, keeping the
+    /// reader's place: the bubble that was on top stays on top, the earlier
+    /// ones above it.
+    private func showEarlier(_ all: [CommChat.Bubble], _ proxy: ScrollViewProxy) {
+        let start = CommChat.firstShown(count: all.count, shown: shown)
+        guard start > 0 else { loadingEarlier = false; return }
+        let keep = all[start].id
+        shown = all.count - start + CommChat.shownPerPress
+        DispatchQueue.main.async {
+            proxy.scrollTo(keep, anchor: .top)
+            // After the scroll has landed, one more beat for its layout.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { loadingEarlier = false }
+        }
+    }
+
+    /// A tap shows the bubble's time under it for `CommChat.timeHold`
+    /// seconds; a later tap elsewhere moves it.
+    private func revealTime(_ id: Int) {
+        timeStamp += 1
+        let mine = timeStamp
+        timeShown = id
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(CommChat.timeHold * 1_000_000_000))
+            if timeStamp == mine { timeShown = nil }
+        }
+    }
+
+    @ViewBuilder
+    private func timeFoot(_ bubble: CommChat.Bubble, trailing: Bool) -> some View {
+        if timeShown == bubble.id, bubble.ts > 0 {
+            Text(CommChat.clock(bubble.ts))
+                .font(Theme.Text.micro.mono())
+                .foregroundStyle(Theme.subtle)
+                .frame(maxWidth: .infinity, alignment: trailing ? .trailing : .leading)
+                .padding(.horizontal, 6)
+        }
+    }
+
     /// The pictures a message names — the photos the person sent, and any
     /// the agent points at — small under it; a tap opens one full screen.
     @ViewBuilder
@@ -334,15 +507,17 @@ struct CommChatView: View {
         }
     }
 
-    @ViewBuilder
-    private func agentText(_ bubble: CommChat.Bubble) -> some View {
-        if CommChat.animates(bubble, baseline: baseline), let began = arrived[bubble.id] {
-            CommPhoneTyping(text: bubble.text, arrived: began, seed: bubble.id)
-        } else {
-            MarkdownText(source: bubble.text, base: 13, mono: true).equatable()
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-        }
+    /// The reply in prose — system sans 15, four points between lines, code
+    /// blocks still mono — whole and selectable from its first frame; a new
+    /// one fades in (`CommPhoneArrival`).
+    private func agentText(_ bubble: CommChat.Bubble, edged: Bool) -> some View {
+        MarkdownText(source: bubble.text, base: 15).equatable()
+            .lineSpacing(4)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .modifier(CommPhoneArrival(
+                arrived: CommChat.animates(bubble, baseline: baseline) ? arrived[bubble.id] : nil,
+                edged: edged))
     }
 
     private func echoView(_ echo: CommChat.Echo) -> some View {
@@ -458,44 +633,45 @@ struct CommPhoneCaret: View {
     }
 }
 
-/// An answer typing itself in: settled words, the green decrypt tail and the
-/// caret, redrawn from the time since it arrived; then markdown, and the
-/// timeline stops — `done` flips once the reveal's own duration has passed.
-struct CommPhoneTyping: View {
-    let text: String
-    let arrived: Date
-    let seed: Int
+/// A reply arriving whole (13 Dec 2026): a `CommChat.fadeIn` fade of the
+/// finished text and, on the newest reply, a 2 pt green left edge held
+/// `CommChat.edgeHold` seconds, then faded. `arrived` nil is history. Pure
+/// functions of the arrival time, so a redraw never restarts them; reduced
+/// motion cuts, never fades.
+struct CommPhoneArrival: ViewModifier {
+    let arrived: Date?
+    let edged: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var done = false
+    @State private var shown = false
+    @State private var edge: Double?
 
-    private var settled: Bool {
-        done || reduceMotion
-            || Date().timeIntervalSince(arrived) >= CommChat.revealDuration(chars: text.count)
-    }
+    private var elapsed: Double { arrived.map { Date().timeIntervalSince($0) } ?? .infinity }
 
-    var body: some View {
-        if settled {
-            MarkdownText(source: text, base: 13, mono: true).equatable()
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-        } else {
-            TimelineView(AnimationTimelineSchedule(minimumInterval: 1.0 / 60)) { context in
-                let frame = CommChat.frame(text, elapsed: context.date.timeIntervalSince(arrived),
-                                           seed: seed)
-                (Text(frame.shown).foregroundStyle(Theme.text)
-                    + Text(frame.tail).foregroundStyle(CommPhoneLook.cyber)
-                    + Text("▍").foregroundStyle(CommPhoneLook.cyber))
-                    .font(Theme.Text.meta.mono())
-                    .fixedSize(horizontal: false, vertical: true)
+    func body(content: Content) -> some View {
+        content
+            .opacity(arrived == nil || shown || elapsed >= CommChat.fadeIn ? 1 : 0)
+            .overlay(alignment: .leading) {
+                if edged {
+                    Rectangle()
+                        .fill(CommPhoneLook.cyber)
+                        .frame(width: CommChat.edgeWidth)
+                        .opacity(edge ?? CommChat.edgeOpacity(elapsed: elapsed))
+                        .offset(x: -6)
+                        .accessibilityHidden(true)
+                }
             }
-            .accessibilityLabel(text)
-            .task {
-                let left = CommChat.revealDuration(chars: text.count)
-                    - Date().timeIntervalSince(arrived)
-                if left > 0 { try? await Task.sleep(nanoseconds: UInt64(left * 1_000_000_000)) }
-                done = true
+            .onAppear {
+                guard arrived != nil, !shown else { return }
+                Motion.animate(.easeOut(duration: CommChat.fadeIn), reduced: reduceMotion) { shown = true }
             }
-        }
+            .task(id: edged) {
+                guard edged, arrived != nil else { return }
+                let wait = CommChat.edgeHold - elapsed
+                if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+                guard !Task.isCancelled else { return }
+                edge = 1
+                Motion.animate(.linear(duration: CommChat.edgeFade), reduced: reduceMotion) { edge = 0 }
+            }
     }
 }
 
@@ -822,5 +998,28 @@ enum CommMatrixRain {
                                    y: CGFloat(row) * cell.height + cell.height / 2))
             }
         }
+    }
+}
+
+/// Where a copy goes: the general pasteboard, as plain text.
+enum CommClipboard {
+    static func copy(_ text: String) { UIPasteboard.general.string = text }
+}
+
+/// A centred day mark between hairlines: "Today", "Yesterday", "Fri 11 Dec"
+/// (`CommChat.dayLabel`), the Mac's divider drawn for the phone.
+struct CommPhoneDayDivider: View {
+    let label: String
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Rectangle().fill(Theme.line).frame(height: 1)
+            Text(label)
+                .font(Theme.Text.micro.mono())
+                .foregroundStyle(Theme.subtle)
+            Rectangle().fill(Theme.line).frame(height: 1)
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
     }
 }

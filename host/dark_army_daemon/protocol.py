@@ -217,6 +217,10 @@ _TOOL_EVENTS = {
 
 
 def _stamped(seen: dict, body: dict, project=None) -> dict:
+    # The journal's path on every message, as the notify script does: a
+    # fresh session's first hooks tell the daemon where its conversation is.
+    if seen.get("transcript_path") and "transcript_path" not in body:
+        body["transcript_path"] = seen["transcript_path"]
     return _with_common(
         body, session_id=seen["session_id"],
         project=seen["project"] if project is None else project,
@@ -257,6 +261,12 @@ def _on_session_start(hook: dict, seen: dict) -> dict:
 def _on_tool_start(hook: dict, seen: dict) -> dict:
     tool = seen["tool_name"]
     msg = _stamped(seen, {"event": "tool_use", "tool_name": tool})
+    # A tool call made inside a subagent carries its `agent_id` (the main
+    # thread's never does): the daemon keeps a parent waiting on a person
+    # waiting while its helper works (`BobDaemon._step_tool_use`).
+    helper = _hook_get(hook, "agent_id", "agentId")
+    if helper:
+        msg["agent_id"] = str(helper)
     if not is_ask_user_question(tool):
         return msg
     # A dialog's words exist nowhere else in time: the transcript records the
