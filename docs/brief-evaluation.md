@@ -117,7 +117,7 @@ On the live fleet, for context only and not an input to the decision (`GET /api/
 - **Cache is not balanced.** Alternating arm order was meant to balance prompt caching; in the records two full trials ran cold and no lean trial did. Cold and warm are reported apart, but the cost delta pools both.
 - **Cost is the provider's computed figure**, list-price-equivalent under a subscription, not a bill.
 - **One commit, one run, one pass per trial.** Whether a brief section earns its cost on other work is not measured. Scenario 4 shows `sonnet` missing a fault with either brief, which is a model result, not a brief result.
-- **The validator's verdict on rep 1.** `validate-evaluation` reads the `opus` rep-1 pair per scenario and reports six problems (scenarios 1 and 2 clean scenarios ended `FAIL`; the lean arm skipped a required gate on scenarios 3, 4 and 6). Those are the results of that pair, they keep the reduced default off, and they are separate from the rule above, which reads all three reps.
+- **The validator's verdict on rep 1.** `validate-evaluation` reads the `opus` rep-1 pair per scenario and reports six problems (scenarios 1 and 2 clean scenarios ended `FAIL`; the lean arm skipped a required gate on scenarios 3, 4 and 6). Those are the results of that pair; they do not revive the reduced-default claim, which `docs/ship-efficiency.md` records as retired, and they are separate from the rule above, which reads all three reps.
 
 ## Where the raw logs are
 
