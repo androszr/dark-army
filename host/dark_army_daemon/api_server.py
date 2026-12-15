@@ -94,7 +94,8 @@ SESSION_ACTIONS = ("close_terminal", "close_refinement_terminal")
 # `/api/scratch-space` stay desk-only, as does the resizing `/api/terminal`.
 SESSION_READS = ("/api/conversation", "/api/knowledge", "/api/scout-reports",
                  "/api/scout-report", "/api/plans", "/api/plan",
-                 "/api/manual-checks", "/api/card-changes", "/api/autopilot")
+                 "/api/manual-checks", "/api/card-changes", "/api/autopilot",
+                 "/api/skills/costs")
 # The 403 detail a session-token holder gets for a desk verb. Words for a
 # person, never the token.
 DESK_TOKEN_REFUSAL = ("that needs Dark Army's desk token — the one on disk only "
@@ -1601,6 +1602,19 @@ class ApiServer:
                                         b'{"error":"forbidden"}')
                     return
                 status, ctype, body = await self._autopilot_for(
+                    request.query)
+                await self._respond(writer, status, ctype, body)
+                return
+            if request.path == "/api/skills/costs" and request.method == "GET":
+                # What each skill run cost, per skill and version: estimated
+                # from tokens (`skill_costs.fold`). Token-gated although a
+                # read, exactly as `/api/plans`; either token. On no sealed
+                # door.
+                if not self._session_authorised(request):
+                    await self._respond(writer, 403, "application/json",
+                                        b'{"error":"forbidden"}')
+                    return
+                status, ctype, body = await self._skill_costs_report(
                     request.query)
                 await self._respond(writer, status, ctype, body)
                 return
@@ -6066,6 +6080,37 @@ class ApiServer:
             return 400, "application/json", json.dumps(
                 {"error": str(exc)}).encode()
 
+    _SKILL_NAME_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
+
+    async def _skill_costs_report(self, query: str):
+        """`GET /api/skills/costs?days=&skill=`: the cost of every run of each
+        skill, per version and day, estimated from tokens. `days` is 1 to 90
+        (default 30); `skill` filters. Computed on the executor."""
+        try:
+            params = self._scout_params(query)
+        except ValueError as exc:
+            return 400, "application/json", json.dumps(
+                {"error": str(exc)}).encode()
+        raw_days = str(params.get("days", "30")).strip()
+        if not raw_days.isdigit() or not 1 <= int(raw_days) <= 90:
+            return 400, "application/json", json.dumps(
+                {"error": "days must be 1 to 90"}).encode()
+        days = int(raw_days)
+        skill = params.get("skill")
+        if skill is not None and not self._SKILL_NAME_RE.match(str(skill)):
+            return 400, "application/json", json.dumps(
+                {"error": "skill must be a skill name"}).encode()
+        store = getattr(self._daemon, "_history", None)
+        if store is None:
+            return 200, "application/json", json.dumps(
+                {"available": False,
+                 "reason": "history database is not open"}).encode()
+        fold = await asyncio.get_running_loop().run_in_executor(
+            None, store.skill_costs, days, skill)
+        return 200, "application/json", json.dumps(
+            {"available": True, "generated_at": time.time(),
+             "window_days": days, **fold}).encode()
+
     async def _plans_for(self, query_or_payload):
         """The plan list — loopback `GET /api/plans` and the sealed
         `"plans"` kind. `_scout_reports_for`' rule: no `root` means every
@@ -8303,6 +8348,9 @@ class ApiServer:
                 # loop between two halves of one answer.
                 "by_agent": agents,
                 "top_dispatches": store.top_dispatches(days),
+                # The Skills box: what each skill run cost, estimated from
+                # tokens. The skills list only; the route has the days table.
+                "by_skill": store.skill_costs(days)["skills"],
             }
 
         report = await asyncio.get_running_loop().run_in_executor(None, collect)

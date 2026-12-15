@@ -26,6 +26,9 @@ class FakeStore:
     def by_agent(self, days):
         return []
 
+    def skill_costs(self, days, skill=None):
+        return {"skills": []}
+
     def daily_report(self, days):
         return []
 

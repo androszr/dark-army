@@ -331,7 +331,8 @@ def test_prune_ages_every_ts_table_at_one_horizon(store):
 
     removed = store.prune(days=90)
     assert removed == {"turns": 1, "metric_samples": 1, "state_events": 1,
-                       "compactions": 1, "scan_state": 0, "sessions": 0,
+                       "compactions": 1, "skill_invocations": 0,
+                       "scan_state": 0, "sessions": 0,
                        "session_digests": 0, "themes_retired": 0}
     assert store._scalar("SELECT COUNT(*) FROM turns") == 1
     assert store._scalar("SELECT COUNT(*) FROM state_events") == 1
@@ -386,6 +387,7 @@ def test_prune_disabled_by_zero(store):
     store.add_turn("s1", time.time() - 999 * 86400, message_id="ancient")
     assert store.prune(days=0) == {"turns": 0, "metric_samples": 0,
                                    "state_events": 0, "compactions": 0,
+                                   "skill_invocations": 0,
                                    "scan_state": 0, "sessions": 0,
                                    "session_digests": 0, "themes_retired": 0}
     assert store._scalar("SELECT COUNT(*) FROM turns") == 1
@@ -1924,3 +1926,71 @@ def test_other_daily_names_the_unpriced_sessions_so_a_range_counts_each_once(sto
     assert [r["claude_token_unpriced_session_ids"] for r in rows] == [["u"], ["u"]]
     assert {sid for r in rows for sid in r["claude_token_unpriced_session_ids"]} == {"u"}
     assert all(r["codex_token_unpriced_session_ids"] == [] for r in rows)
+
+
+# --- schema 8: skill_invocations ---------------------------------------------
+
+
+def _skill_run(**over):
+    run = {"invocation_id": "toolu_1", "session_id": "s1", "ts": time.time(),
+           "skill": "alpha", "version": "", "origin": "agent"}
+    run.update(over)
+    return run
+
+
+def test_skill_invocations_table_exists_at_schema_8(store):
+    assert SCHEMA_VERSION == 8
+    assert store._query("SELECT COUNT(*) FROM skill_invocations")[0][0] == 0
+
+
+def test_skill_upgrade_from_7_forgets_claude_positions_only(tmp_path):
+    path = tmp_path / "history.db"
+    first = HistoryStore(path)
+    first.connect()
+    first.set_scan_position("/x/a.jsonl", 123.0, 10)
+    first.set_scan_position("/g/s/updates.jsonl", 124.0, -50)
+    first._conn.execute("UPDATE schema_meta SET value = '7' WHERE key = 'version'")
+    first._conn.commit()
+    first.close()
+
+    second = HistoryStore(path)
+    second.connect()
+    try:
+        assert second.scan_position("/x/a.jsonl") == (0.0, 0)
+        assert second.scan_position("/g/s/updates.jsonl") == (124.0, -50)
+    finally:
+        second.close()
+
+
+def test_skill_invocation_upsert_is_idempotent_and_fills_only_the_version(store):
+    now = time.time()
+    # Seen first as a bare Skill call (no version), then as its load record.
+    assert store.add_skill_invocation(**_skill_run(ts=now)) == (True, False)
+    assert store.add_skill_invocation(**_skill_run(
+        ts=now + 5, version="abc123", origin="typed")) == (False, True)
+    assert store.add_skill_invocation(**_skill_run(
+        ts=now + 9, version="abc123")) == (False, False)
+    rows = store._query("SELECT * FROM skill_invocations")
+    assert len(rows) == 1
+    assert rows[0]["version"] == "abc123"
+    assert rows[0]["origin"] == "agent" and rows[0]["ts"] == now
+
+
+def test_skill_invocation_new_version_is_per_skill(store):
+    now = time.time()
+    assert store.add_skill_invocation(**_skill_run(
+        invocation_id="a", ts=now, version="v1")) == (True, True)
+    assert store.add_skill_invocation(**_skill_run(
+        invocation_id="b", ts=now + 1, version="v1")) == (True, False)
+    assert store.add_skill_invocation(**_skill_run(
+        invocation_id="c", ts=now + 2, version="v2")) == (True, True)
+
+
+def test_prune_removes_an_old_skill_invocation(store):
+    now = time.time()
+    store.add_skill_invocation(**_skill_run(invocation_id="old", ts=now - 5 * 86400))
+    store.add_skill_invocation(**_skill_run(invocation_id="new", ts=now))
+    removed = store.prune(days=1)
+    assert removed["skill_invocations"] == 1
+    left = store._query("SELECT invocation_id FROM skill_invocations")
+    assert [r[0] for r in left] == ["new"]

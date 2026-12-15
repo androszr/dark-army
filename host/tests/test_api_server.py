@@ -4537,3 +4537,74 @@ def test_board_open_issue_is_a_loopback_only_board_verb():
     assert "board_open_issue" not in ApiServer.LAN_ACTIONS
     assert "board_open_issue" not in ApiServer.REMOTE_ACTIONS
     assert "board_open_issue" not in ApiServer._LAN_BOARD
+
+
+# --- skill costs ---------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_skill_costs_is_gated_and_either_token_reads_it(server, token_path):
+    srv, daemon = server
+    status, _ = await fetch("/api/skills/costs")
+    assert status == 403
+    session = token_path.read_text().strip()
+    for token in (session, srv.token):
+        status, body = await fetch("/api/skills/costs",
+                                   headers={"X-Bob-Token": token})
+        assert status == 200
+        assert json.loads(body)["available"] is False      # no store open
+    assert "/api/skills/costs" in api_mod.SESSION_READS
+    # On no sealed door and no phone verb.
+    assert not any("skill" in str(a) for a in srv.LAN_ACTIONS)
+    assert not any("skill" in str(a) for a in srv.REMOTE_ACTIONS)
+
+
+@pytest.mark.asyncio
+async def test_skill_costs_rejects_bad_parameters(server):
+    srv, _ = server
+    headers = {"X-Bob-Token": srv.token}
+    for query in ("days=0", "days=91", "days=x", "skill=a/b"):
+        status, _ = await fetch("/api/skills/costs?" + query, headers=headers)
+        assert status == 400, query
+
+
+@pytest.mark.asyncio
+async def test_skill_costs_report_and_history_by_skill(server, tmp_path):
+    from dark_army_daemon.history import HistoryStore
+    import time as _time
+
+    srv, daemon = server
+    daemon._history = HistoryStore(tmp_path / "h.db")
+    daemon._history.connect()
+    now = _time.time()
+    daemon._history.add_skill_invocation(
+        invocation_id="i1", session_id="s1", ts=now - 10, skill="alpha",
+        version="v1", origin="typed")
+    daemon._history.add_turn("s1", now - 5, message_id="m1",
+                             model="claude-opus-4-8", output_tokens=1_000_000,
+                             attr_skill="alpha")
+    headers = {"X-Bob-Token": srv.token}
+    status, body = await fetch("/api/skills/costs?days=7&skill=alpha",
+                               headers=headers)
+    report = json.loads(body)
+    assert status == 200 and report["available"] is True
+    assert report["window_days"] == 7
+    assert report["measurement"] == "estimated_from_tokens"
+    assert report["skills"][0]["skill"] == "alpha"
+    assert report["skills"][0]["mean_cost_usd"] == pytest.approx(25.0)
+    # Rows parsed from the canary fixture never leak the arguments.
+    from pathlib import Path
+    from dark_army_daemon import skill_costs
+    fixture = (Path(__file__).parent / "fixtures" / "skill_costs"
+               / "transcript.jsonl").read_text().replace("@DAY@", "2026-12-01")
+    assert "CANARY-ARGS-7731" in fixture
+    for run in skill_costs.parse_invocations(fixture.splitlines(True)):
+        daemon._history.add_skill_invocation(**{**run, "ts": now - 20})
+    status, body = await fetch("/api/skills/costs?days=7", headers=headers)
+    assert status == 200 and b"CANARY-ARGS-7731" not in body
+
+    status, body = await fetch("/api/history?range=7d")
+    history = json.loads(body)
+    assert status == 200
+    assert history["by_skill"][0]["skill"] == "alpha"
+    daemon._history.close()
