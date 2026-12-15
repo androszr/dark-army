@@ -1206,7 +1206,90 @@ def _read_only(path: Path):
     path = Path(path)
     if not path.is_file():
         raise ShipEfficiencyError(f"{path}: no such database")
-    return sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+    uri = path.resolve().as_uri()
+    conn = None
+    try:
+        conn = sqlite3.connect(f"{uri}?mode=ro", uri=True)
+        conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchall()
+        return conn
+    except sqlite3.OperationalError:
+        # A cleanly closed WAL database has no -shm beside it and a read-only
+        # open cannot create one. Nothing writes while a reading is taken from
+        # a closed file, so read it as immutable (still never written).
+        if conn is not None:
+            conn.close()
+        return sqlite3.connect(f"{uri}?mode=ro&immutable=1", uri=True)
+
+
+def _skill_costs_module():
+    """`dark_army_daemon.skill_costs`, imported on first use so `inventory` and
+    the other commands never load the daemon package."""
+    host = Path(__file__).resolve().parents[1] / "host"
+    if str(host) not in sys.path:
+        sys.path.insert(0, str(host))
+    from dark_army_daemon import skill_costs  # noqa: PLC0415  (path set just above)
+    return skill_costs
+
+
+def skills_report(history: Path, days: int, skill: str | None = None) -> dict:
+    """The skill-cost fold over ``history.db`` read-only: the same adding-up
+    (``skill_costs.fold``) the daemon serves, never a second one."""
+    import time
+    costs = _skill_costs_module()
+    since = time.time() - days * 86400
+    conn = _read_only(history)
+    try:
+        conn.row_factory = sqlite3.Row
+        runs = conn.execute(costs.INVOCATIONS_SQL,
+                            (max(0.0, since - costs.LOOKBACK_SECONDS),)).fetchall()
+        turns = conn.execute(costs.TURNS_SQL, (since,)).fetchall()
+    finally:
+        conn.close()
+    result = costs.fold(runs, turns, since)
+    if skill:
+        result["skills"] = [r for r in result["skills"] if r["skill"] == skill]
+        result["days"] = [r for r in result["days"] if r["skill"] == skill]
+    return result
+
+
+def skills_on_disk(project: Path, names) -> dict:
+    """Skill name -> the version digest of the ``SKILL.md`` on disk now."""
+    costs = _skill_costs_module()
+    found = {}
+    for name in names:
+        path = Path(project) / ".claude" / "skills" / name / "SKILL.md"
+        if path.is_file():
+            found[name] = costs.file_version(path.read_text(encoding="utf-8"))
+    return found
+
+
+def _usd(value) -> str:
+    return "-" if value is None else f"${value:,.2f}"
+
+
+def skills_lines(result: dict, on_disk: dict) -> list[str]:
+    """One block per skill: runs, typed and agent, tokens and estimated dollars
+    per run, then a line per version with its change."""
+    lines = ["skill cost per run (estimated from tokens; tokens are counted)"]
+    for row in result["skills"]:
+        lines.append(
+            f"{row['skill']}: {row['invocations']} runs "
+            f"({row['typed']} typed, {row['agent']} agent), "
+            f"mean {row['mean_output_tokens']:,.0f} output tokens, "
+            f"mean {_usd(row['mean_cost_usd'])} per run")
+        for ver in row["versions"]:
+            mark = " (on disk now)" if on_disk.get(row["skill"]) == ver["version"] else ""
+            lines.append(
+                f"  version {ver['version']}{mark}: {ver['invocations']} runs, "
+                f"mean {_usd(ver['mean_cost_usd'])} per run")
+        change = row["change_pct"]
+        if len(row["versions"]) > 1:
+            lines.append("  change_pct: " + (
+                f"{change:+d}% newest vs before" if change is not None
+                else "n/a (needs 3 runs on each of the two newest versions)"))
+    if result["unmatched_turns"]:
+        lines.append(f"{result['unmatched_turns']} stamped turns had no skill run before them")
+    return lines
 
 
 def observed_runs(board: Path, project: str, since: float) -> list[dict]:
@@ -1695,6 +1778,13 @@ def main(argv: list[str] | None = None) -> int:
     ob.add_argument("--days", type=int, default=30)
     ob.add_argument("--output")
 
+    sk = sub.add_parser("skills", help="what each skill run cost, per version of its text (estimated from tokens)")
+    sk.add_argument("--history", default="~/.dark-army/history.db")
+    sk.add_argument("--days", type=int, default=30)
+    sk.add_argument("--skill", help="one skill's name")
+    sk.add_argument("--project", default=".", help="the project folder whose .claude/skills/<skill>/SKILL.md marks the version on disk")
+    sk.add_argument("--output")
+
     bp = sub.add_parser("baseline-paragraphs", help="record an old root's paragraph digests")
     bp.add_argument("file")
     bp.add_argument("--output", required=True)
@@ -1787,12 +1877,28 @@ def main(argv: list[str] | None = None) -> int:
                                              encoding="utf-8")
                 print(f"observed report written to {args.output}")
             return 0
+        if args.command == "skills":
+            if args.days <= 0:
+                raise ShipEfficiencyError(f"--days must be a positive number of days, got {args.days}")
+            result = skills_report(Path(args.history).expanduser(), args.days, args.skill)
+            on_disk = skills_on_disk(Path(args.project), [row["skill"] for row in result["skills"]])
+            for line in skills_lines(result, on_disk):
+                print(line)
+            if not result["skills"]:
+                print(f"no skill runs in the last {args.days} days")
+            if args.output:
+                Path(args.output).write_text(json.dumps(result, indent=2, sort_keys=True) + "\n",
+                                             encoding="utf-8")
+                print(f"skills report written to {args.output}")
+            return 0
         if args.command == "baseline-paragraphs":
             result = baseline_paragraphs(Path(args.file).read_text(encoding="utf-8"), args.source)
             Path(args.output).write_text(json.dumps(result, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
             print(f"{len(result['paragraphs'])} paragraphs ({result['bytes']:,} bytes) written to {args.output}")
             return 0
     except (ShipEfficiencyError, OSError, json.JSONDecodeError, sqlite3.Error) as exc:
+        if "no such table: skill_invocations" in str(exc):
+            exc = "this history.db has not been upgraded by Dark Army yet"
         print(f"error: {exc}", file=sys.stderr)
         return 2
     except (KeyError, ValueError, TypeError) as exc:

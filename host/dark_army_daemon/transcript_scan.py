@@ -40,11 +40,12 @@ from __future__ import annotations
 import json
 import logging
 import os
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from . import pricing
+from . import pricing, skill_costs
 from .history import HistoryStore, local_day
 from .paths import TITLES_PATH
 from .session_stats import CLAUDE_PROJECTS_DIR
@@ -276,18 +277,22 @@ def parse_compactions(lines) -> list[dict]:
 
 
 def _scan_file(store: HistoryStore, path: Path,
-               positions: Optional[dict] = None) -> tuple[int, int, bool, str, set]:
+               positions: Optional[dict] = None
+               ) -> tuple[int, int, bool, str, set, int, list]:
     """Ingest one transcript.
 
     Returns (turns added, compactions added, file was read, cwd seen, session ids
-    contributed to). The session ids are read out of the records rather than taken
+    contributed to, skill runs added, skill events). A skill event is `{skill, origin,
+    new_version}` for a skill run stored by this read that began within the last
+    day (a backfill yields none): what analytics counts. The session ids are read out of the records rather than taken
     from the filename: a subagent transcript is named `agent-<id>.jsonl` and
     belongs to the session in its directory, so a caller inferring the id from the
     path would file every subagent under a session that does not exist.
 
     ``positions`` is the whole scan_state table, read once by :func:`scan`; pass
     None to look this path up on its own."""
-    empty: tuple[int, int, bool, str, set] = (0, 0, False, "", set())
+    empty: tuple[int, int, bool, str, set, int, list] = (
+        0, 0, False, "", set(), 0, [])
     try:
         stat = path.stat()
     except OSError:
@@ -359,8 +364,20 @@ def _scan_file(store: HistoryStore, path: Path,
             compacted += 1
             sessions.add(event["session_id"])
 
+    runs_added = 0
+    events: list = []
+    recent = time.time() - 86400
+    for run in skill_costs.parse_invocations(tail):
+        inserted, new_version = store.add_skill_invocation(**run)
+        if inserted:
+            runs_added += 1
+            if run["ts"] >= recent:
+                events.append({"skill": skill_costs.analytics_slug(run["skill"]),
+                               "origin": run["origin"],
+                               "new_version": bool(new_version)})
+
     store.set_scan_position(key, stat.st_mtime, total_lines)
-    return added, compacted, True, cwd, sessions
+    return added, compacted, True, cwd, sessions, runs_added, events
 
 
 def _reprice_session(store: HistoryStore, session_id: str) -> Optional[float]:
@@ -481,7 +498,8 @@ def scan(store: HistoryStore, projects_dir: Path = CLAUDE_PROJECTS_DIR) -> dict:
     recorded are ignored rather than duplicated."""
     summary = {"files_seen": 0, "files_read": 0, "turns_added": 0,
                "compactions_added": 0, "sessions_priced": 0,
-               "titles_filled": 0}
+               "titles_filled": 0, "skill_invocations_added": 0,
+               "skill_events": []}
     try:
         paths = _transcript_paths(projects_dir)
     except OSError:
@@ -499,9 +517,12 @@ def scan(store: HistoryStore, projects_dir: Path = CLAUDE_PROJECTS_DIR) -> dict:
     touched: dict[str, tuple[str, str]] = {}
     for path in paths:
         summary["files_seen"] += 1
-        added, compacted, was_read, cwd, sessions = _scan_file(store, path, positions)
+        (added, compacted, was_read, cwd, sessions, runs_added,
+         events) = _scan_file(store, path, positions)
         if was_read:
             summary["files_read"] += 1
+        summary["skill_invocations_added"] += runs_added
+        summary["skill_events"].extend(events)
         summary["compactions_added"] += compacted
         # A compaction on its own is enough to touch the session: it needs a
         # session row for its project to be known, and a transcript can contribute
