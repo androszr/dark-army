@@ -31,9 +31,10 @@ BULK = SKILL / "bulk_read.py"
 WRITE = SKILL / "code_write.py"
 EXEMPT = SKILL / "exempt.py"
 
-#: The flags `card_prepare.argv` adds to carry the preparer's brief and its
-#: attachments; the wrappers have no brief and no attachment rule.
-BRIEF_FLAGS = {"--agents", "--agent", "--allowed-tools"}
+#: The flags `card_prepare.argv` adds to carry the preparer's brief, its
+#: attachments and its tool limit; the wrappers have no brief, no attachment
+#: rule and keep their tools.
+BRIEF_FLAGS = {"--agents", "--agent", "--allowed-tools", "--tools"}
 
 STUB = '''#!/usr/bin/env python3
 import json, os, sys, time

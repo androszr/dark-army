@@ -9,11 +9,14 @@ step. `tools/sync_review_skill.py` repairs both.
 The content contract — the target question in three forms, the four grades,
 the SHIP/STOP verdict, the card rules and the CLI form of every GitNexus call —
 is pinned as text: the dialogs themselves are drawn by three assistant runtimes
-this suite cannot reach.
+this suite cannot reach. The description every session's skill listing carries
+stays under 512 characters with its triggers, in the canonical and in the pack
+template alike.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
@@ -46,6 +49,28 @@ _ACTIONS_LINE = re.compile(r"<!--\s*bob-actions:\s*(.*?)\s*-->")
 def _text() -> str:
     assert CANONICAL.is_file(), f"missing canonical skill: {CANONICAL}"
     return CANONICAL.read_text(encoding="utf-8")
+
+
+# tools/skill_lint.py's LISTING_BUDGET_CHARS (plans/2026-12-13-skill-linter.md).
+# Pinned here too because the linter reads .claude/skills only, never the
+# pack template every enrolled project receives.
+LISTING_BUDGET_CHARS = 512
+TRIGGERS = ("/review", '"review my changes"', '"is this safe to commit/merge"',
+            '"what could this break"', "/code-review",
+            "BLOCK / FIX / WARN / NOTE", "VERDICT: SHIP", "Backlog")
+
+
+def _frontmatter_description(path: Path) -> str:
+    lines = path.read_text(encoding="utf-8").split("\n")
+    assert lines[0] == "---"
+    end = lines.index("---", 1)
+    found = [ln for ln in lines[1:end] if ln.startswith("description: ")]
+    assert len(found) == 1, f"{path}: one description line expected"
+    value = found[0][len("description: "):]
+    assert value.startswith('"') and value.endswith('"'), (
+        "keep the description one double-quoted line: "
+        "pack_render._frontmatter reads no block scalar")
+    return json.loads(value)
 
 
 def test_twin_is_byte_identical():
@@ -252,6 +277,25 @@ def test_check_exit_codes(tmp_path, monkeypatch, capsys):
 # --- the Review section's handoff (docs/review-runs.md) -------------------------
 
 TEMPLATE = ROOT / "host/dark_army_menubar/agent_pack/template/.claude/skills/review/SKILL.md"
+
+
+@pytest.mark.parametrize("path", [CANONICAL, TEMPLATE], ids=["canonical", "template"])
+def test_description_fits_the_listing_budget(path):
+    size = len("review") + len(_frontmatter_description(path))
+    assert size <= LISTING_BUDGET_CHARS, (
+        f"{path}: name + description is {size} characters, "
+        f"over the {LISTING_BUDGET_CHARS} listing budget")
+
+
+@pytest.mark.parametrize("path", [CANONICAL, TEMPLATE], ids=["canonical", "template"])
+def test_description_keeps_its_triggers(path):
+    desc = _frontmatter_description(path)
+    for needle in TRIGGERS:
+        assert needle in desc, f"{path}: description lost {needle!r}"
+
+
+def test_canonical_and_template_share_the_description():
+    assert _frontmatter_description(CANONICAL) == _frontmatter_description(TEMPLATE)
 
 
 @pytest.mark.parametrize("path", [CANONICAL, TEMPLATE], ids=["canonical", "template"])

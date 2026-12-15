@@ -366,3 +366,14 @@ def test_every_on_demand_file_exists_and_is_in_the_resolved_workflow(provider):
         path = ROOT / name
         assert path.is_file(), name
         assert ' '.join(path.read_text().split()) in flat, name
+
+
+def test_codex_goal_shim_points_at_shared_skill_and_no_codex_pilot():
+    shim = (ROOT / '.agents/skills/goal/SKILL.md').read_text()
+    assert '.claude/skills/goal/SKILL.md' in shim
+    assert 'tool: "claude"' in shim
+    assert 'dark_army_add_card' in shim
+    assert (ROOT / '.agents/skills/goal/agents/openai.yaml').is_file()
+    assert not (ROOT / '.agents/skills/autopilot').exists(), (
+        'a Codex pilot is never woken: the wake is a channel message only '
+        'Claude sessions receive, and the budget reads Claude usage')

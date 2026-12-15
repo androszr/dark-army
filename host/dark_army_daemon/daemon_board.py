@@ -8422,12 +8422,10 @@ class BoardVerbsMixin:
         instructions (`card_prepare.HELPER_MODELS`). `(result|None, detail)`.
 
         Cheap field checks first, so a person fixes the form before a model
-        call is spent; then the single-in-flight bound. The helper's cwd is
-        the card's project
-        root — the named departure from `_make_title`, which runs with no tools
-        in an empty scratch folder, `@` mentions neutralised. Prepare
-        should see that project's conventions, bounded by the same known-roots
-        membership `dispatch.guard` already uses.
+        call is spent; then the single-in-flight bound. `root` is bounded by
+        the known-roots membership `dispatch.guard` already uses, and the
+        daemon reads the roster, brief and folders from it; the helper itself
+        runs in an empty scratch folder and sees no project file.
         """
         fields = dict(fields or {})
         # One box or four. A newer client with a blank description puts the
@@ -8534,6 +8532,22 @@ class BoardVerbsMixin:
                 if counts[title.lower()] == 1][
                     :card_prepare.MAX_DEPENDENCY_CHOICES]
 
+    @staticmethod
+    def _open_prepare_scratch() -> str:
+        """A fresh empty `prepare-*` folder for one press (executor)."""
+        base = paths.PREPARE_SCRATCH_DIR
+        base.mkdir(parents=True, exist_ok=True)
+        os.chmod(base, 0o700)
+        # Under `_prepare_lock` no live press owns one: a leftover is a crash's.
+        for entry in base.iterdir():
+            if entry.name.startswith("prepare-"):
+                shutil.rmtree(entry, ignore_errors=True)
+        return tempfile.mkdtemp(prefix="prepare-", dir=str(base))
+
+    @staticmethod
+    def _close_prepare_scratch(path) -> None:
+        shutil.rmtree(path, ignore_errors=True)
+
     async def _prepare_card_text_locked(self, fields: dict, root: str,
                                         roots=(), candidates=()) -> tuple:
         """The body of `prepare_card_text`, under `_prepare_lock`. No other caller.
@@ -8586,53 +8600,63 @@ class BoardVerbsMixin:
         # `HELPER_MODELS`' cheap default.
         prep_model = self._agent_model_for(root, helper, "card-preparer")
         try:
-            proc = await asyncio.create_subprocess_exec(
-                *card_prepare.argv(
-                    executable,
-                    model=prep_model,
-                    # Judged against the model the helper will really run.
-                    effort=self._agent_effort_for(
-                        root, helper, "card-preparer",
-                        model=prep_model or card_prepare.HELPER_MODELS[helper]),
-                    title=str(fields.get("title") or ""),
-                    summary=str(fields.get("summary") or ""),
-                    tool=str(fields.get("tool") or ""),
-                    project=str(fields.get("project") or ""),
-                    roster=roster,
-                    roots=roots,
-                    candidates=candidates,
-                    attachments=attached,
-                    idea=str(fields.get("idea") or ""),
-                    brief=brief.body,
-                    brief_name=brief.name,
-                    brief_description=brief.description,
-                    brief_path=brief_path,
-                ),
-                # Closed rather than inherited: `codex exec` appends a piped
-                # stdin to the prompt and waits for its EOF.
-                stdin=asyncio.subprocess.DEVNULL,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL,
-                # The card's project, not STATE_DIR: Prepare should see that
-                # project's CLAUDE.md. `_make_title` refuses this on purpose.
-                cwd=root,
-                # None for claude (inherit); the hook port pointed at nothing
-                # for the two CLIs that cannot switch Dark Army's hooks off.
-                env=card_prepare.env_for(helper),
-            )
-            out, _ = await asyncio.wait_for(
-                proc.communicate(), timeout=timeout)
-        except asyncio.TimeoutError:
-            if proc is not None and proc.returncode is None:
-                try:
-                    proc.kill()
-                except ProcessLookupError:
-                    pass
-            return None, "Dark Army took too long to write the card text"
-        except (OSError, ValueError):
-            return None, f"could not start {helper}"
-        if proc.returncode:
-            return None, f"{helper} did not write the card text"
+            scratch = await loop.run_in_executor(
+                None, self._open_prepare_scratch)
+        except OSError:
+            return None, "Dark Army could not make the helper's empty folder"
+        try:
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    *card_prepare.argv(
+                        executable,
+                        model=prep_model,
+                        # Judged against the model the helper will really run.
+                        effort=self._agent_effort_for(
+                            root, helper, "card-preparer",
+                            model=prep_model or card_prepare.HELPER_MODELS[helper]),
+                        title=str(fields.get("title") or ""),
+                        summary=str(fields.get("summary") or ""),
+                        tool=str(fields.get("tool") or ""),
+                        project=str(fields.get("project") or ""),
+                        roster=roster,
+                        roots=roots,
+                        candidates=candidates,
+                        attachments=attached,
+                        idea=str(fields.get("idea") or ""),
+                        brief=brief.body,
+                        brief_name=brief.name,
+                        brief_description=brief.description,
+                        brief_path=brief_path,
+                    ),
+                    # Closed rather than inherited: `codex exec` appends a piped
+                    # stdin to the prompt and waits for its EOF.
+                    stdin=asyncio.subprocess.DEVNULL,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL,
+                    # An empty folder under the state directory, never the
+                    # project: Claude Code auto-allows reads in its cwd (measured,
+                    # `dontAsk` included). All three helpers.
+                    cwd=scratch,
+                    # None for claude (inherit); the hook port pointed at nothing
+                    # for the two CLIs that cannot switch Dark Army's hooks off.
+                    env=card_prepare.env_for(helper),
+                )
+                out, _ = await asyncio.wait_for(
+                    proc.communicate(), timeout=timeout)
+            except asyncio.TimeoutError:
+                if proc is not None and proc.returncode is None:
+                    try:
+                        proc.kill()
+                    except ProcessLookupError:
+                        pass
+                return None, "Dark Army took too long to write the card text"
+            except (OSError, ValueError):
+                return None, f"could not start {helper}"
+            if proc.returncode:
+                return None, f"{helper} did not write the card text"
+        finally:
+            await loop.run_in_executor(
+                None, self._close_prepare_scratch, scratch)
         raw = out.decode("utf-8", "replace")
         idea = str(fields.get("idea") or "").strip()
         title = summary = ""
@@ -11380,7 +11404,7 @@ class BoardVerbsMixin:
             return
         proc = None
         # No tools and an empty scratch folder, not the state dir and not
-        # `card_prepare`'s project root: a scorer reads a title and a summary
+        # a project, as Prepare's: a scorer reads a title and a summary
         # and `@` mentions are neutralised. Spawn and wait both stay inside the `with`.
         with tempfile.TemporaryDirectory(prefix="dark-army-priority-") as scratch:
             try:
