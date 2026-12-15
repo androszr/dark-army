@@ -237,6 +237,8 @@ struct ProfileView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(Theme.bg)
+        .onAppear { PhoneAnalytics.shared.pushOverlay("profile") }
+        .onDisappear { PhoneAnalytics.shared.popOverlay("profile") }
         .navigationTitle("profile")
         .decryptSurface("ProfileView")
         .navigationBarTitleDisplayMode(.inline)

@@ -25,6 +25,20 @@ DEFAULTS = {
     # machine, and an upgrade must not re-enable it behind somebody's back.
     "session_title": True,
     "notification_sound": True,
+    # Product analytics (docs/analytics.md): anonymous usage events to the
+    # person's own PostHog project. On by default because nothing is sent
+    # until they write a key into ~/.dark-army/analytics.json themselves;
+    # the Settings switch turns it off and drops anything queued.
+    "analytics_enabled": True,
+    # The daily analytics review (docs/analytics.md, *The daily review*): once
+    # a day Mission Control reads the usage numbers and files up to three Prep
+    # cards per project. On by default because the person asked for a daily
+    # review, and it does nothing until they have written read credentials
+    # (`personal_api_key`) into ~/.dark-army/analytics.json themselves and
+    # opened Mission Control; it never runs while `analytics_enabled` is off,
+    # and it can only produce capped, deduplicated Prep cards, which run
+    # nothing. Never renamed. Desk-only, so not on `PHONE_PREFERENCES`.
+    "analytics_review_enabled": True,
     # macOS banners for alerts that have earned an interruption. On by default
     # like the chime, and safe to default on where the AI-title preference below
     # is not: macOS asks its own permission question before a single banner
@@ -64,6 +78,35 @@ DEFAULTS = {
     # waits for the reset the harness itself named, and it gives up after a
     # few tries — the session then waits for its person as it always did.
     "limit_resume": True,
+    # Learned command facts (repo_facts.py): a spelling that failed "not found"
+    # and then a working variant, seen in three separate sessions, is told to
+    # new sessions in that project at their start. Only the commands agents
+    # typed are kept, never their output.
+    "repo_facts_enabled": True,
+    # Mark a session that runs the same failing call three times in one
+    # turn (stuck_turn.py): a warning on its row and an amber run-health line.
+    # Read-only; nothing is sent to the session.
+    "stuck_turn_enabled": True,
+    # Suggest turning off a tool server a project stopped using
+    # (tool_usage.py): one Prep card a day per project, never the same server
+    # twice, and Dark Army never changes any settings itself.
+    "tool_suggestions_enabled": True,
+    # Send a stuck session one fixed sentence through Dark Army's session
+    # channel, once a turn, after a cheap model is fairly sure it is looping.
+    # **Off until the person turns it on**; it reaches only sessions started
+    # with the channel.
+    "stuck_nudge_enabled": False,
+    # Scheduled maintenance (maintenance.py, docs/maintenance-runs.md): a
+    # nightly docs check and a read-only survey of leftover work folders.
+    # **Off until the person turns it on** and deliberately not in
+    # FIRST_RUN_PREFERENCES: a schedule they switched on is the standing
+    # gesture that lets these chores start themselves. The per-chore keys
+    # are on, under that master switch; the hour is the night window's
+    # start, local time (00 to 06).
+    "maintenance_enabled": False,
+    "maintenance_hour": 3,
+    "maintenance_docs": True,
+    "maintenance_sweep": True,
     # Whether Dark Army may *start* a session from the Kanban board (dispatch.py).
     # On by default, and the argument for that is the arm-then-confirm: a card
     # only ever launches because somebody pressed Start twice on a card they
@@ -156,6 +199,23 @@ DEFAULTS = {
     # not two that can drift). Additive and downgrade-safe: an older build
     # never reads the key and `save_preferences`' read-modify-write keeps it.
     "board_parallel_by_root": {},
+    # The load ceiling (`dark_army_daemon/fleet_load.py`): while Dark Army's
+    # own processes — every session it knows a pid for, their children, and
+    # the app itself — use at least this percent of the processor or the
+    # memory, no further card starts while one is running. 0 is off. Clamped
+    # to 10..95 by the daemon's own setter (one bound). Additive and
+    # downgrade-safe: an older build never reads the key.
+    "board_load_ceiling": 50,
+    # The assistant a card that names none is given, and the one the new-card
+    # composer opens on (Settings → Board → Default assistant). Claude by
+    # default; the daemon's setter reads anything it cannot launch as Claude.
+    # A new key, never renamed: an older build ignores it.
+    "default_tool": "claude",
+    # How many times a deploy's watch of the GitHub checks its push started
+    # (and Dark Army's own TestFlight step) re-runs a run no runner picked
+    # up (`deploys.rerun_rule`). 0 is off; clamped to 0..3 by the daemon's
+    # setter. Additive and downgrade-safe: an older build never reads it.
+    "deploy_ci_reruns": 2,
     # Card isolation, per project (`docs/card-worktrees.md`): `{canonical
     # project root: false}`. On by default for every git project — a Start
     # works on its own branch in its own `.worktrees/` folder — so only the
@@ -172,6 +232,12 @@ DEFAULTS = {
     # downgrade-safe: an older build never reads the key and
     # `save_preferences`' read-modify-write keeps it. **Never renamed.**
     "alerts_quiet_by_root": {},
+    # Which projects let their agents open a GitHub issue without the
+    # person's press (`docs/agent-issues.md`): `{canonical project root:
+    # True}`. Absent means off, and a public repository waits for the person
+    # even when it is on. Only `True` is stored; switching off removes the
+    # row. Additive and downgrade-safe. **Never renamed.**
+    "agent_issues_by_root": {},
     # Where each project deploys to, and whether that remote is public
     # (`docs/deploy.md`): `{canonical project root: {"remote": <git remote
     # name or URL>, "public": bool}}`. Either key may be absent — no remote
@@ -285,6 +351,14 @@ DEFAULTS = {
     "launch_accounts_enabled": False,
     "launch_accounts": [],
     "launch_account_choice": "auto",
+    # The two limits Automatic moves on at (and a hand-off triggers on), each
+    # from a closed list (`launch_accounts.FIVE_HOUR_CHOICES` /
+    # `SEVEN_DAY_CHOICES`), and the opt-in switch that hands a running
+    # session to another account at its limit (`account_handoff.py`). New
+    # keys; an older build ignores all three.
+    "launch_account_five_hour_percent": 90,
+    "launch_account_seven_day_percent": 97,
+    "account_handoff_enabled": False,
 }
 
 
@@ -300,6 +374,16 @@ def _clean_launch_accounts(result: dict) -> None:
         result.get("launch_account_choice"), accounts)
     result["launch_accounts_enabled"] = (
         result.get("launch_accounts_enabled") is True)
+    result["launch_account_five_hour_percent"] = (
+        launch_accounts.normalise_threshold(
+            result.get("launch_account_five_hour_percent"),
+            launch_accounts.FIVE_HOUR_CHOICES, 90))
+    result["launch_account_seven_day_percent"] = (
+        launch_accounts.normalise_threshold(
+            result.get("launch_account_seven_day_percent"),
+            launch_accounts.SEVEN_DAY_CHOICES, 97))
+    result["account_handoff_enabled"] = (
+        result.get("account_handoff_enabled") is True)
 
 
 def load_preferences(path: Path = PREFS_PATH) -> dict:

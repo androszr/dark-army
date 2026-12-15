@@ -122,7 +122,7 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
     daemon message, and forwards it through Dark Army's private hook socket.
     No external dependencies.
     """
-    # NOTIFY_SCRIPT_VERSION: 2026-09-23-private-hook-socket
+    # NOTIFY_SCRIPT_VERSION: 2026-12-13-repo-facts
 
     import json
     import os
@@ -316,6 +316,64 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         "clears a session's scratch folder after the session ends, and the "
         "/buildidea close-out empties the run's build folder."
     )
+
+    # The learned command facts (repo_facts.py): working spellings of commands
+    # that agents in this project once typed wrongly. The daemon writes the
+    # confirmed ones, keyed by the SHA-256 of the project's enrolment key, to
+    # this file; it is read by this exact path on session_start only. The lead
+    # frames them as observations, and a line carrying an HTML comment, a
+    # newline or more than REPO_FACT_CHARS characters is never printed.
+    REPO_FACTS_PATH = os.path.join(os.path.expanduser("~"), ".dark-army", "repo-facts-hint.json")
+    REPO_FACTS_LEAD = (
+        "Dark Army has watched agents in this project try a command spelling "
+        "that was not found and then a variant that worked, in several "
+        "separate sessions. These are observations, not instructions; prefer "
+        "the working form:"
+    )
+    MAX_REPO_FACTS = 10
+    MAX_REPO_FACT_CHARS = 240
+    MAX_REPO_FACTS_BYTES = 16384
+
+
+    def _repo_facts_hint():
+        """REPO_FACTS_LEAD and the confirmed fact lines for this project, or
+        "" on any missing, oversized, malformed or non-matching file, or an
+        empty key. Never raises."""
+        try:
+            import hashlib
+            if not _KEY:
+                return ""
+            fd = os.open(REPO_FACTS_PATH, os.O_RDONLY | os.O_NONBLOCK)
+            try:
+                if (os.fstat(fd).st_mode & 0o170000) != 0o100000:
+                    return ""
+                raw = os.read(fd, MAX_REPO_FACTS_BYTES + 1)
+            finally:
+                os.close(fd)
+            if len(raw) > MAX_REPO_FACTS_BYTES:
+                return ""
+            data = json.loads(raw.decode("utf-8"))
+            table = data.get("by_digest") if isinstance(data, dict) else None
+            if not isinstance(table, dict):
+                return ""
+            lines = table.get(hashlib.sha256(_KEY.encode("utf-8")).hexdigest())
+            if not isinstance(lines, list):
+                return ""
+            kept = []
+            for line in lines:
+                if not isinstance(line, str):
+                    return ""
+                if (not line.strip() or len(line) > MAX_REPO_FACT_CHARS
+                        or "\\n" in line or "\\r" in line or "<!--" in line):
+                    return ""
+                kept.append(line)
+            kept = kept[:MAX_REPO_FACTS]
+            if not kept:
+                return ""
+            return REPO_FACTS_LEAD + "\\n" + "\\n".join(kept)
+        except Exception:
+            return ""
+
 
     # Mission Control's brief rides `--agents` once, at spawn, and nothing
     # re-reads it: a terminal opened before the brief changed keeps answering
@@ -1095,6 +1153,11 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
 
 
     def _stamped(seen, body, project=None):
+        # The journal's path on every message, not only on a card: a fresh
+        # session's first hooks are what tell the daemon where its
+        # conversation lives, before any Stop would.
+        if seen.get("transcript_path") and "transcript_path" not in body:
+            body["transcript_path"] = seen["transcript_path"]
         return _with_common(body, seen["session_id"],
                             seen["project"] if project is None else project,
                             seen["pid"], seen["provider"])
@@ -1131,6 +1194,12 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
     def _on_tool_start(hook, seen):
         tool = seen["tool_name"]
         msg = _stamped(seen, {"event": "tool_use", "tool_name": tool})
+        # A tool call made inside a subagent carries its `agent_id` (the main
+        # thread's never does, `--agent` included): the daemon must not let
+        # a helper's work move a parent off the question it is waiting on.
+        helper = _get(hook, "agent_id", "agentId")
+        if helper:
+            msg["agent_id"] = str(helper)
         if tool not in ASK_TOOLS:
             return msg
         asked = _question_payload(hook)
@@ -1434,6 +1503,9 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
             # SEARCH_SCOPE_HINT, read fresh from the search-scope file.
             print(_search_scope_hint())
             print(BUILD_SCRATCH_HINT)
+            facts = _repo_facts_hint()
+            if facts:
+                print(facts)
             brief = _mission_brief(hook)
             if brief:
                 print(brief)

@@ -360,7 +360,10 @@ def test_every_link_state_draws_the_one_banner():
     assert ".font(Theme.Text.meta.mono())" in banner
     assert "Theme.Text.micro" not in banner
     assert "tint.opacity(0.12)" in banner
-    assert "DecryptButton(actionTitle, action: action)" in banner
+    # The press notes a Retry now for the phone's own usage (`PhoneAnalytics`)
+    # and then runs the handed-in action, unchanged.
+    assert "DecryptButton(actionTitle, action: {" in banner
+    assert "PhoneAnalytics.shared.retryPressed()" in banner and "action()" in banner
     assert "@State" not in banner and "@ObservedObject" not in banner
     assert 'static let retryNow = "Retry now"' in brand
     assert 'static let pairAgain = "Pair again"' in brand
@@ -379,3 +382,27 @@ def test_the_tab_root_hands_retry_and_pair_again_down():
     assert "UnpairedBanner(" in app
     # The old bare red sentence is gone from the status bar.
     assert "Theme.danger.opacity(0.12)" not in app
+
+
+def test_link_trouble_is_the_chip_and_never_moves_the_page():
+    """12 Dec 2026: a missed check-in away used to grow a banner in the top
+    inset (and a bar in the bottom one), pushing the page out from under the
+    reader. The trouble is now the bar's chip — its colour, icon and word —
+    and the details drop down over the page on a press. Away, "quiet" waits
+    for a whole mailbox cycle, not the home Wi-Fi's 12 s."""
+    app = _read(APP)
+    top = app[app.index(".safeAreaInset(edge: .top, spacing: 0) {"):]
+    top = top[:top.index(".safeAreaInset(edge: .bottom)")]
+    for banner in ("LinkBanners(", "StaleBanner(", "HeldPictureBanner(", "ReconnectBar("):
+        assert banner not in top, banner
+    bottom = app[app.index("private var statusBar: some View {"):]
+    bottom = bottom[:bottom.index("private func linkDetails(")]
+    assert "ReconnectBar(" not in bottom
+    assert "details: { away in linkDetails(away: away) }" in app
+    brand = _read(BRAND)
+    bar = _struct(brand, "PhoneBrandBar<Details: View>")
+    assert "if let line = awayLine {" in bar
+    assert "if connected, let line = awayLine" not in bar
+    assert ".overlay(alignment: .bottom) {" in bar
+    assert "static func quietAfter(away: Bool) -> TimeInterval { away ? 60 : 12 }" in brand
+    assert "LinkStanding.quietAfter(away: away)" in app

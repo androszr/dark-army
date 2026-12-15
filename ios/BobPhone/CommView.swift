@@ -76,6 +76,8 @@ struct CommView: View {
     @State private var renamingTab = ""
     @State private var renameText = ""
     @State private var confirmClose = false
+    /// *Clear chat…* from the dock's "…" menu waits for its confirmation.
+    @State private var confirmClear = false
     @StateObject private var arm = Arm()
     /// The cyber composer holds the caret (`CyberTextField`, a UIKit field,
     /// so a plain flag rather than `@FocusState`).
@@ -258,6 +260,11 @@ struct CommView: View {
             DecryptButton("Cancel", role: .cancel) {}
         } message: {
             Text("At most \(PhoneTabRename.maxChars) characters. Empty goes back to the number.")
+        }
+        .confirmationDialog(CommRules.clearQuestion,
+                            isPresented: $confirmClear, titleVisibility: .visible) {
+            DecryptButton(CommRules.clearVerb, role: .destructive) { press(CommRules.clearLine) }
+            DecryptButton("Cancel", role: .cancel) {}
         }
         .confirmationDialog(MissionTabRules.closeQuestion,
                             isPresented: $confirmClose, titleVisibility: .visible) {
@@ -531,8 +538,10 @@ struct CommView: View {
                 .padding(.horizontal, 14)
             stagedStrip
                 .padding(.horizontal, 14)
-            chipRow
-                .padding(.top, 6)
+            if CommRules.showsChips(messageCount: pageHasMessages ? 1 : 0) {
+                chipRow
+                    .padding(.top, 6)
+            }
             composer
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
@@ -620,7 +629,7 @@ struct CommView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollDismissesKeyboard(.interactively)
-        .refreshable { await client.refreshNow() }
+        .refreshable { PhoneAnalytics.shared.pulled(); await client.refreshNow() }
         .tint(Theme.phosphor)
         .background(Theme.bg)
         .overlay(ScanlineOverlay())
@@ -647,7 +656,19 @@ struct CommView: View {
 
     private var sendable: Bool {
         (!CommRules.line(from: draft).isEmpty || !staged.isEmpty)
-            && !uploading && CommRules.canAsk(status: status)
+            && !uploading && !overCap && CommRules.canAsk(status: status)
+    }
+
+    /// The draft as `CommRules.message` would send it, unclamped, in scalars.
+    private var draftLength: Int { CommRules.length(of: draft) }
+    private var overCap: Bool { draftLength > CommRules.maxChars }
+    private var counterText: String {
+        overCap ? "\(CommRules.counter(length: draftLength)) · \(CommRules.overCapLine(length: draftLength))"
+                : CommRules.counter(length: draftLength)
+    }
+    /// The send circle is Stop while the session works and nothing is typed.
+    private var stopShown: Bool {
+        status == "thinking" && CommRules.line(from: draft).isEmpty && staged.isEmpty
     }
 
     /// The photos waiting to go with the next line, each removable.
@@ -720,7 +741,56 @@ struct CommView: View {
     }
 
     private var composer: some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            if !counterText.isEmpty {
+                Text(counterText)
+                    .font(Theme.Text.meta.mono())
+                    .foregroundStyle(overCap || draftLength == CommRules.maxChars
+                                     ? Theme.attention : Theme.faint)
+                    .accessibilityLabel(overCap ? CommRules.overCapLine(length: draftLength)
+                                        : "\(draftLength) of \(CommRules.maxChars) characters")
+            }
+            composerRow
+        }
+    }
+
+    /// Whether the showing page's chat has a bubble or a pending send: the
+    /// chips fold into the "…" menu from then on (`CommRules.showsChips`).
+    private var pageHasMessages: Bool {
+        let sid = pageSession(terminalTab)
+        // Never the bubbles themselves: the dock is asked on every keystroke
+        // (`CommChat.drawsBubble`).
+        return client.conversationCache.turns(sid).contains {
+            CommChat.drawsBubble(kind: $0.kind, text: $0.text)
+        } || !echoes(for: sid).isEmpty
+    }
+
+    /// The dock's "…": what the chips were, plus *Clear chat…*, which asks
+    /// first (a confirmation dialog) before typing `/clear`.
+    private var moreMenu: some View {
+        Menu {
+            ForEach(CommRules.menuLines(mission: true), id: \.label) { line in
+                DecryptButton(line.label) { press(line.question) }
+            }
+            Divider()
+            DecryptButton("Clear chat…", role: .destructive) { confirmClear = true }
+        } label: {
+            Text("…")
+                .font(Theme.Text.body.mono(.bold))
+                .foregroundStyle(Theme.dim)
+                .frame(width: 44, height: 44)
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(Theme.hair, lineWidth: 1))
+                .contentShape(Rectangle())
+        }
+        .disabled(!CommRules.canAsk(status: status))
+        .opacity(CommRules.canAsk(status: status) ? 1 : 0.45)
+        .accessibilityLabel("More for Mission Control")
+    }
+
+    private var composerRow: some View {
         HStack(alignment: .bottom, spacing: 8) {
+            if pageHasMessages { moreMenu }
             CyberTextField(text: $draft,
                            placeholder: CommRules.canAsk(status: status) ? CommChat.placeholder
                                : "Mission Control is \(status)",
@@ -751,17 +821,30 @@ struct CommView: View {
                 MicButton(id: "comm.ask", text: $draft, compact: true)
                 photoButton
             }
-            DecryptButton(action: { send(draft) }) {
-                Image(systemName: "arrow.up")
-                    .font(Theme.Text.body.mono(.bold))
-                    .foregroundStyle(sendable ? Theme.accentInk : Theme.dim)
-                    .frame(width: 44, height: 44)
-                    .background(Circle().fill(sendable ? Theme.accent : Theme.control))
-                    .contentShape(Circle())
+            if stopShown {
+                DecryptButton(action: { press(CommRules.stopKey) }) {
+                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                        .fill(Theme.attention)
+                        .frame(width: 14, height: 14)
+                        .frame(width: 44, height: 44)
+                        .background(Circle().stroke(Theme.attention, lineWidth: 1.5))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Stop Mission Control")
+            } else {
+                DecryptButton(action: { send(draft) }) {
+                    Image(systemName: "arrow.up")
+                        .font(Theme.Text.body.mono(.bold))
+                        .foregroundStyle(sendable ? Theme.accentInk : Theme.dim)
+                        .frame(width: 44, height: 44)
+                        .background(Circle().fill(sendable ? Theme.accent : Theme.control))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!sendable)
+                .accessibilityLabel("Send to Mission Control")
             }
-            .buttonStyle(.plain)
-            .disabled(!sendable)
-            .accessibilityLabel("Send to Mission Control")
         }
         // The terminal's Enter episode over the whole dock on send.
         .overlay(CyberDockRain(sentAt: sentAt, ground: Theme.bg).padding(-6))
@@ -933,9 +1016,13 @@ struct CommView: View {
     /// them, orange with the Mac's words if it refused; a chip is Send with
     /// the chip's question as the line.
     private func send(_ text: String) {
-        let line = CommRules.line(from: text)
+        // Line breaks survive (`message`, as the Mac sends): the daemon's
+        // text route fences them as one bracketed paste for both doors.
+        let line = CommRules.message(from: text)
         let sid = activeSessionId
         let photos = text == draft ? staged : []
+        // Over the cap is refused in words, never clamped.
+        if text == draft, overCap { say(CommRules.overCapLine(length: draftLength), for: terminalTab); return }
         guard !line.isEmpty || !photos.isEmpty, !sid.isEmpty,
               CommRules.canAsk(status: status) else { return }
         note = ""

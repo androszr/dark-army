@@ -15,7 +15,7 @@ enum CommChat {
     static let preferenceAction = "set_comm_chat"
     static let preferenceTitle = "Terminals as a chat"
     static let preferenceTooltip = "Mission Control and every agent's Terminal tab draw the "
-        + "conversation as a chat whose replies type themselves in, answered from the chat. "
+        + "conversation as a chat whose replies arrive whole, answered from the chat. "
         + "Off is the raw terminal. The phone always shows the chat."
 
     /// Whether Comm draws the chat: always on the phone; on the Mac, the
@@ -124,6 +124,17 @@ enum CommChat {
         return names.isEmpty ? "⚙ \(count)" : "⚙ \(count) · \(shown)\(more)"
     }
 
+    /// Whether one journal turn becomes a drawn bubble: words from the
+    /// person, the agent or a note. `chatBubbles(turns)` is non-empty exactly
+    /// when some turn passes (a tool turn only ever folds into `.steps`,
+    /// which the chat leaves out), so a caller that only asks *is there
+    /// anything* need not build them — the phone's dock asked on every
+    /// keystroke.
+    static func drawsBubble(kind: String, text: String) -> Bool {
+        guard kind == "user" || kind == "agent" || kind == "note" else { return false }
+        return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     /// What the chat draws: the words alone, each with its time. A folded
     /// run of tool steps is left out — the detail lives in the terminal —
     /// so an agent's replies either side of one read as one run.
@@ -196,72 +207,38 @@ enum CommChat {
         return facts
     }
 
-    // MARK: the typing reveal
+    // MARK: a reply arriving
 
-    /// How long a message takes to type itself in: a short line in a third
-    /// of a second, a long answer never longer than `maxReveal`.
-    static let minReveal = 0.35
-    static let maxReveal = 2.4
-    static let charsPerSecond = 240.0
+    /// A reply arrives whole (13 Dec 2026): the full text, selectable from
+    /// the first frame, fades in over `fadeIn` seconds. Until then it typed
+    /// itself in for up to 2.4 s with a decrypt tail.
+    static let fadeIn = 0.15
+    /// The newest reply carries a green left edge for `edgeHold` seconds,
+    /// then the edge fades over `edgeFade`; `edgeWidth` is in points.
+    static let edgeHold = 2.0
+    static let edgeFade = 0.5
+    static let edgeWidth = 2.0
 
-    static func revealDuration(chars: Int) -> Double {
-        min(maxReveal, max(minReveal, Double(chars) / charsPerSecond))
+    /// The edge's opacity `elapsed` seconds after the reply arrived: full
+    /// for `edgeHold`, then fading to nothing. A pure function of time, so a
+    /// redraw never restarts it.
+    static func edgeOpacity(elapsed: Double) -> Double {
+        guard elapsed >= 0 else { return 1 }
+        if elapsed < edgeHold { return 1 }
+        let t = (elapsed - edgeHold) / edgeFade
+        return t >= 1 ? 0 : 1 - t
     }
 
-    /// How many characters show `elapsed` seconds after the message
-    /// arrived. A pure function of time, so a redraw never restarts it.
-    static func revealed(chars: Int, elapsed: Double) -> Int {
-        guard chars > 0 else { return 0 }
-        guard elapsed > 0 else { return 0 }
-        let duration = revealDuration(chars: chars)
-        if elapsed >= duration { return chars }
-        // Ease out: fast at first, settling on the last words.
-        let t = elapsed / duration
-        let eased = 1 - (1 - t) * (1 - t)
-        return min(chars, max(0, Int((Double(chars) * eased).rounded(.down))))
+    /// The id of the newest agent reply that arrived while the chat was
+    /// open, the one that wears the edge; nil when none did. `baseline` is
+    /// the highest `seq` held when the chat first drew, -1 for none yet.
+    static func edged(_ bubbles: [Bubble], baseline: Int) -> Int? {
+        guard let last = bubbles.last(where: { $0.role == .agent }) else { return nil }
+        return animates(last, baseline: baseline) ? last.id : nil
     }
 
-    /// The glyphs of the decrypt tail: half-width katakana and digits, the
-    /// desktop's cyber-cursor rain.
-    static let glyphs: [Character] = Array("ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜ0123456789")
-    static let tailLength = 4
-    /// How often the tail's glyphs change, in seconds.
-    static let glyphTick = 0.05
-
-    /// One frame of a message typing itself in: the settled words, the
-    /// scrambled tail running ahead of them (never past the end) and
-    /// whether it has finished. `seed` keeps two bubbles from scrambling in
-    /// step.
-    struct Frame: Equatable {
-        var shown: String
-        var tail: String
-        var done: Bool
-    }
-
-    static func frame(_ text: String, elapsed: Double, seed: Int, reduced: Bool = false) -> Frame {
-        let chars = Array(text)
-        if reduced || chars.isEmpty { return Frame(shown: text, tail: "", done: true) }
-        let count = revealed(chars: chars.count, elapsed: elapsed)
-        if count >= chars.count { return Frame(shown: text, tail: "", done: true) }
-        let tailCount = min(tailLength, chars.count - count)
-        let tick = UInt64(max(0, elapsed) / glyphTick)
-        var tail = ""
-        for i in 0..<tailCount {
-            let real = chars[count + i]
-            if real == "\n" || real == " " {
-                tail.append(real)
-                continue
-            }
-            var v = UInt64(truncatingIfNeeded: seed) &* 6364136223846793005
-                &+ tick &* 1442695040888963407 &+ UInt64(i) &* 2654435761
-            v ^= v >> 29
-            tail.append(glyphs[Int(v % UInt64(glyphs.count))])
-        }
-        return Frame(shown: String(chars[0..<count]), tail: tail, done: false)
-    }
-
-    /// Whether a bubble types itself in: only Mission Control's own words,
-    /// and only ones that arrived while the chat was open — the history a
+    /// Whether a bubble fades in: only Mission Control's own words, and
+    /// only ones that arrived while the chat was open — the history a
     /// person opens onto is simply there. `baseline` is the highest `seq`
     /// held when the chat first drew, -1 for none yet.
     static func animates(_ bubble: Bubble, baseline: Int) -> Bool {
@@ -311,6 +288,110 @@ enum CommChat {
             return role == .agent || role == .steps
         }
         return opensRun(bubbles, at: index)
+    }
+
+    // MARK: days and the foot of a bubble
+
+    /// The calendar day a timestamp falls on, as one comparable number
+    /// (20261213); 0 for no time. `calendar` is the reader's own.
+    static func dayKey(_ ts: Double, calendar: Calendar = .current) -> Int {
+        guard ts > 0 else { return 0 }
+        let c = calendar.dateComponents([.year, .month, .day],
+                                        from: Date(timeIntervalSince1970: ts))
+        return (c.year ?? 0) * 10_000 + (c.month ?? 0) * 100 + (c.day ?? 0)
+    }
+
+    /// Whether a day divider is drawn above the bubble at `index`: it sits
+    /// on a different calendar day from the nearest timed bubble before it.
+    /// The first bubble never has one above it, and a bubble with no time
+    /// neither starts a day nor ends one.
+    static func startsDay(_ bubbles: [Bubble], at index: Int,
+                          calendar: Calendar = .current) -> Bool {
+        guard bubbles.indices.contains(index), index > 0 else { return false }
+        let today = dayKey(bubbles[index].ts, calendar: calendar)
+        guard today > 0 else { return false }
+        var before = index - 1
+        while before >= 0 {
+            let day = dayKey(bubbles[before].ts, calendar: calendar)
+            if day > 0 { return day != today }
+            before -= 1
+        }
+        return false
+    }
+
+    /// The divider's words: "Today", "Yesterday", else "Fri 11 Dec".
+    static func dayLabel(_ ts: Double, now: Double, calendar: Calendar = .current) -> String {
+        let day = dayKey(ts, calendar: calendar)
+        if day == dayKey(now, calendar: calendar) { return "Today" }
+        let before = calendar.date(byAdding: .day, value: -1,
+                                   to: Date(timeIntervalSince1970: now))
+        if let before, day == dayKey(before.timeIntervalSince1970, calendar: calendar) {
+            return "Yesterday"
+        }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.calendar = calendar
+        f.timeZone = calendar.timeZone
+        f.dateFormat = "EEE d MMM"
+        return f.string(from: Date(timeIntervalSince1970: ts))
+    }
+
+    /// A bubble's time of day, "HH:mm", empty for no time.
+    static func clock(_ ts: Double, calendar: Calendar = .current) -> String {
+        guard ts > 0 else { return "" }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.calendar = calendar
+        f.timeZone = calendar.timeZone
+        f.dateFormat = "HH:mm"
+        return f.string(from: Date(timeIntervalSince1970: ts))
+    }
+
+    /// How long a tapped bubble on the phone shows its time.
+    static let timeHold = 3.0
+    /// How long a copy button says "copied".
+    static let copiedHold = 1.0
+
+    /// Whether the agent's bubble at `index` is the last of its run — the
+    /// one that carries the copy row and the time.
+    static func endsRun(_ bubbles: [Bubble], at index: Int) -> Bool {
+        guard bubbles.indices.contains(index), bubbles[index].role == .agent else { return false }
+        return index == bubbles.count - 1 || bubbles[index + 1].role != .agent
+    }
+
+    /// The raw markdown of the whole run of the agent's replies ending at
+    /// `index`, replies joined by a blank line.
+    static func runMarkdown(_ bubbles: [Bubble], endingAt index: Int) -> String {
+        guard bubbles.indices.contains(index), bubbles[index].role == .agent else { return "" }
+        var first = index
+        while first > 0, bubbles[first - 1].role == .agent { first -= 1 }
+        return bubbles[first...index].map(\.text).joined(separator: "\n\n")
+    }
+
+    /// The words an agent run is copied as, plain: the markdown's marks
+    /// taken out, its text kept. A fence line goes; a heading's `#`s, a
+    /// quote's `>` and list stars go; `**`, `__` and backticks go; a link
+    /// `[label](url)` reads as its label.
+    static func plainText(_ markdown: String) -> String {
+        var lines: [String] = []
+        for raw in markdown.components(separatedBy: "\n") {
+            var line = raw
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("```") { continue }
+            if let r = line.range(of: "^\\s{0,3}#{1,6}\\s+", options: .regularExpression) {
+                line.removeSubrange(r)
+            }
+            if let r = line.range(of: "^\\s*>\\s?", options: .regularExpression) {
+                line.removeSubrange(r)
+            }
+            line = line.replacingOccurrences(of: "\\[([^\\]]+)\\]\\([^)]*\\)", with: "$1",
+                                             options: .regularExpression)
+            for mark in ["**", "__", "`"] {
+                line = line.replacingOccurrences(of: mark, with: "")
+            }
+            lines.append(line)
+        }
+        return lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     // MARK: what the person sent
@@ -363,10 +444,35 @@ enum CommChat {
 
     // MARK: the pace and the words
 
+    /// How long after a send or a tab's focus the page is read every second
+    /// even when nothing runs: a reply is about to land.
+    static let burstWindow = 30.0
+
     /// Seconds between two reads of the page: quick while Mission Control
-    /// works or a sent message waits, slow otherwise.
-    static func followPause(running: Bool, waiting: Int) -> Double {
-        running || waiting > 0 ? 1.0 : 4.0
+    /// works, a sent message waits, or `sinceActive` seconds ago a message
+    /// went out or the tab took focus; slow otherwise.
+    static func followPause(running: Bool, waiting: Int, sinceActive: Double = .infinity) -> Double {
+        running || waiting > 0 || sinceActive < burstWindow ? 1.0 : 4.0
+    }
+
+    // MARK: the connection
+
+    /// Failed reads in a row before the chat says the Mac is not answering.
+    static let missesBeforeLost = 2
+    static let linkLostWords = "Dark Army is not answering"
+    static let linkRetryWord = "Retry"
+    static let linkBackWord = "back"
+    /// How long the strip stays, mint, saying "back" before it collapses.
+    static let linkBackHold = 1.0
+    static let sendWaitsPlaceholder = "Dark Army is not answering"
+
+    /// The strip's line: "Dark Army is not answering · last update 14:07",
+    /// the clock left off when no read ever landed.
+    static func linkLostLine(lastGood: Double) -> String {
+        guard lastGood > 0 else { return linkLostWords }
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        return "\(linkLostWords) · last update \(f.string(from: Date(timeIntervalSince1970: lastGood)))"
     }
 
     /// The header's status, from `CommRules.status`'s word.

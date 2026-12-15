@@ -67,6 +67,7 @@ struct BoardVisible: Equatable {
     static func compute(board: Board, state: BoardState) -> BoardVisible {
         var out = BoardVisible()
         out.narrowed = !state.projectFilter.isEmpty
+            || !state.facets.isEmpty
             || !state.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         // A card that reached the remote has moved on to Live
         // (`board.live.off_done`): Done's rows leave it out.
@@ -80,6 +81,7 @@ struct BoardVisible: Equatable {
             let cards = board.cards(in: column.rawValue)
                 .filter { column != .done || !offDone.contains($0.id) }
                 .filter { state.showsProject($0.project) }
+                .filter { state.keepsFacets($0) }
                 .filter { state.matches($0) }
                 .sorted { a, b in cardOrder(a, b, column: column) }
             out.byColumn[column] = cards
@@ -140,6 +142,7 @@ struct BoardVisible: Equatable {
         struct Inputs: Equatable {
             let board: Board
             let projectFilter: Set<String>
+            let facets: BoardFacets.Selection
             let query: String
         }
 
@@ -147,7 +150,7 @@ struct BoardVisible: Equatable {
         /// when its inputs are unchanged.
         func refresh(board: Board, state: BoardState) {
             let now = Inputs(board: board, projectFilter: state.projectFilter,
-                             query: state.query)
+                             facets: state.facets, query: state.query)
             guard now != inputs else { return }
             inputs = now
             value = BoardVisible.compute(board: board, state: state)

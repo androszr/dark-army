@@ -91,6 +91,7 @@ struct ScoutReportReaderView: View {
         // Pull to refresh (R5): the body is read again; a failed read keeps
         // the one on screen.
         .refreshable {
+            PhoneAnalytics.shared.pulled()
             pulling = true
             await load(force: true)
             pulling = false

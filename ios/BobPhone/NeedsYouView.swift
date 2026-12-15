@@ -135,9 +135,11 @@ struct NeedsYouView: View {
         .navigationDestination(isPresented: $quickOpen) {
             QuickDecisionsView(client: client)
         }
-        .refreshable { await client.refreshNow() }
+        .refreshable { PhoneAnalytics.shared.pulled(); await client.refreshNow() }
         // Leaving the tab ends the search, so a return shows the whole list.
+        .onAppear { PhoneAnalytics.shared.pushOverlay("needs_you") }
         .onDisappear { query = "" }
+        .onDisappear { PhoneAnalytics.shared.popOverlay("needs_you") }
         .onChange(of: snapshot.permissions.map(\.requestId)) { _, ids in
             // A changed list drops a held verdict for an ask answered
             // elsewhere and forgets answered asks.
@@ -313,7 +315,7 @@ struct NeedsYouView: View {
                 DecryptButton(action: {
                     PhoneInboxRoute.open(item, snapshot: snapshot, sheets: sheets)
                 }) {
-                    InboxRow(item: item, face: face(item))
+                    InboxRow(item: item, face: face(item), mark: mark(item))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(PhoneInbox.spokenLabel(for: item, card: item.card(in: snapshot)))
@@ -483,6 +485,16 @@ struct NeedsYouView: View {
         return (Cast.character(for: agent), Cast.state(for: agent, category: category))
     }
 
+    /// The state mark of the agent an entry is about — the same unique fleet
+    /// row the face reads, so the two cannot disagree.
+    private func mark(_ item: PhoneInboxItem) -> AgentStateMark? {
+        guard !item.sessionId.isEmpty,
+              let (_, category) = PhoneInbox.uniqueAgent(
+                  session: item.sessionId, agents: snapshot.agents)
+        else { return nil }
+        return AgentStateMark(bucket: category.rawValue)
+    }
+
     /// Dark Army's own words, drawn only where it has some: a refusal in orange,
     /// a queued wait or the orphan line in the quiet tone.
     @ViewBuilder
@@ -574,6 +586,10 @@ struct NeedsYouView: View {
 struct InboxRow: View {
     let item: PhoneInboxItem
     let face: (character: String, state: Cast.State)?
+    /// The agent's state mark, from the same fleet row as the face; nil for
+    /// an entry with no live agent. The red edge below stays — it marks the
+    /// list, not one agent's state.
+    var mark: AgentStateMark? = nil
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
@@ -584,6 +600,7 @@ struct InboxRow: View {
             }
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
+                    StateMarkView(mark: mark, size: 11)
                     Text(item.kind.word)
                         .font(Theme.Text.micro.mono(.semibold))
                         .tracking(0.8)

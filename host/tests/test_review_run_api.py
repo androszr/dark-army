@@ -876,17 +876,51 @@ async def test_continue_is_not_a_success_when_the_run_left_picks_meanwhile(
 
 @pytest.mark.asyncio
 async def test_a_done_run_with_its_terminal_open_still_holds_the_project(
-        daemon, project):
+        daemon, project, monkeypatch):
+    """Only while its session is working or waiting on a person."""
     ok, run_id = await daemon.start_review(str(project), "claude", [])
     daemon._pty.terms["h-1"].session_id = "s-1"   # bound: no launch pending
     daemon._review_set(run_id, state="done")
-    daemon._review_attempt = 0.0
-    ok, detail = await daemon.start_review(str(project), "claude", [])
-    assert not ok and detail == daemon_review.REVIEW_BUSY_REFUSAL
+    for category in ("running", "waiting"):
+        monkeypatch.setattr(daemon, "_reconciled_categories",
+                            lambda c=category: {"s-1": c})
+        daemon._review_attempt = 0.0
+        ok, detail = await daemon.start_review(str(project), "claude", [])
+        assert not ok and detail == daemon_review.REVIEW_BUSY_REFUSAL
     daemon._pty.terms["h-1"].exited = True
     daemon._review_attempt = 0.0
     ok, detail = await daemon.start_review(str(project), "claude", [])
     assert ok, detail
+
+
+@pytest.mark.asyncio
+async def test_a_done_run_with_an_idle_session_is_closed_and_the_press_goes_on(
+        daemon, project, monkeypatch):
+    ok, run_id = await daemon.start_review(str(project), "claude", [])
+    daemon._pty.terms["h-1"].session_id = "s-1"
+    daemon._review_set(run_id, state="done")
+    monkeypatch.setattr(daemon, "_reconciled_categories",
+                        lambda: {"s-1": "sleeping"})
+    daemon._review_attempt = 0.0
+    ok, detail = await daemon.start_review(str(project), "claude", [])
+    assert ok, detail
+    assert _run(daemon, run_id)["state"] == "ended"
+    assert daemon._pty.terms["h-1"].exited or "h-1" in getattr(
+        daemon._pty, "closed", ["h-1"])
+
+
+@pytest.mark.asyncio
+async def test_a_stale_holder_wearing_another_name_refuses_the_press(
+        daemon, project, monkeypatch):
+    ok, run_id = await daemon.start_review(str(project), "claude", [])
+    daemon._pty.terms["h-1"].session_id = "s-1"
+    daemon._review_set(run_id, state="done")
+    monkeypatch.setattr(daemon, "_reconciled_categories", lambda: {})
+    daemon._pty.terms["h-1"].name = "someone else"
+    daemon._review_attempt = 0.0
+    ok, detail = await daemon.start_review(str(project), "claude", [])
+    assert not ok and detail == daemon_review.REVIEW_IDENTITY_REFUSAL
+    assert _run(daemon, run_id)["state"] == "done"
 
 
 @pytest.mark.asyncio

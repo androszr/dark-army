@@ -107,3 +107,24 @@ u=Users; h=home
 grep -nE "/$u/[a-z]|/$h/[a-z]|C:\\\\" "$PLAN" && echo "WARN: absolute machine paths above — make them repo-relative"
 true
 ```
+
+## 8. Analytics section — BLOCK
+
+Every plan says what it will teach us (`.claude/skills/analytics/SKILL.md`):
+the question, the events and the signal, or `None — <reason>` for work nobody
+can observe.
+
+```bash
+if ! grep -qF "## Analytics" "$PLAN"; then
+  echo "BLOCK: missing section ## Analytics (question, events, signal, or None — <reason>)"
+else
+  body=$(awk '/^## Analytics/{f=1;next} /^## /{f=0} f' "$PLAN")
+  if printf '%s\n' "$body" | grep -qF "<what we want to learn"; then
+    echo "BLOCK: ## Analytics still holds the template placeholder"
+  elif ! printf '%s\n' "$body" | grep -qE '\*\*Events:\*\*|^None [—-]'; then
+    echo "BLOCK: ## Analytics names no events and no 'None — <reason>'"
+  fi
+fi
+```
+
+*Fix:* re-spawn the planner with `mode: iterate` to fill `## Analytics`.

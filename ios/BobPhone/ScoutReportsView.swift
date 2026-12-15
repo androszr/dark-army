@@ -124,6 +124,7 @@ struct ScoutReportsView: View {
         .task(id: bodyKey) { await searchText() }
         .rereadWhileShowing { await reload() }
         .refreshable {
+            PhoneAnalytics.shared.pulled()
             pulling = true
             await reload()
             pulling = false

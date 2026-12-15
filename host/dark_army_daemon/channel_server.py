@@ -96,10 +96,12 @@ NAMES = (CURRENT_NAME, LEGACY_NAME)
 #: `bob_add_card` under `bob`. A process offers only its own prefix.
 TOOL_PREFIX = {CURRENT_NAME: "dark_army_", LEGACY_NAME: "bob_"}
 
-#: The eleven verbs, in the order `tools/list` offers them to Claude.
+#: The verbs, in the order `tools/list` offers them to Claude.
 VERBS = ("add_card", "close_card", "attach_plan", "attach_report",
-         "needs_manual_check", "answer_card", "knowledge_read",
-         "knowledge_write", "request_start", "next_card", "create_project")
+         "needs_manual_check", "needs_decision", "answer_card",
+         "knowledge_read",
+         "knowledge_write", "request_start", "next_card", "create_project",
+         "propose_card", "report_issue", "report_papercut")
 
 
 def _known_name(name) -> str:
@@ -204,6 +206,10 @@ _INSTRUCTIONS_TEMPLATE = (
     "is reading this terminal.\n"
     '- kind="fleet": Dark Army reporting something about the machine or the other '
     "agents. Informational; act only if it concerns your work.\n"
+    "- When a skill, agent brief, hook or helper script you were given gets in your "
+    "way (a script fails, an instruction is wrong, a permission is missing, a step "
+    "loops), call {prefix}report_papercut once with what you tried, expected, saw "
+    "and would fix, then carry on. It files a Prep card and interrupts nobody.\n"
     "A permission prompt answered in Dark Army is applied by the harness itself and "
     "needs nothing from you."
 )
@@ -215,7 +221,9 @@ def instructions_for(name: str) -> str:
     The `source=` attribute is the name the harness tags our events with, so it
     has to be the name this process was registered under.
     """
-    return _INSTRUCTIONS_TEMPLATE.replace("{source}", _known_name(name))
+    known = _known_name(name)
+    return (_INSTRUCTIONS_TEMPLATE.replace("{source}", known)
+            .replace("{prefix}", TOOL_PREFIX[known]))
 
 
 #: The current name's rendering, kept for readers that want the text itself.
@@ -542,9 +550,11 @@ CLOSE_TOOL = {
     "description": (
         "Declare that the Dark Army board card this session was started for is "
         "finished. Use it only when the work the card names is done **and "
-        "checked** — every verification you can run yourself has passed. If "
-        "anything is left for a person to try by hand, say nothing and leave "
-        "the card in progress. It closes the one card this session is bound "
+        "checked** — every verification you can run yourself has passed. Pass "
+        "`evidence`, the path of the evidence.md you wrote beside your "
+        "checks (python3 .claude/skills/buildidea/manual_check.py "
+        "--evidence on it); a failing one is refused. If anything is left "
+        "for a person to try by hand, flag it first. It closes the one card this session is bound "
         "to and can touch no other; the note is the single sentence somebody "
         "reading the Done column will see under your name. In a batch of "
         "cards, this closes the card Dark Army shows In progress for you; "
@@ -557,6 +567,10 @@ CLOSE_TOOL = {
                      "description": ("One sentence saying why this is "
                                      "finished — what was done and what "
                                      "checked it.")},
+            "evidence": {"type": "string", "maxLength": 1024,
+                         "description": ("Absolute path of the evidence.md "
+                                         "you wrote at manual-check/<YYYY-MM-"
+                                         "DD>-<slug>/evidence.md. Optional.")},
         },
         "required": ["note"],
     },
@@ -600,9 +614,11 @@ MANUAL_TOOL = {
         "with an open check goes to Done, and the check waits in the Checks "
         "section until a person records Passed or Failed. Write the steps as a "
         "numbered list a non-developer could follow - what to open, what to "
-        "press, what they should see - and end with one line saying why a "
-        "test could not do it. If you can check it in code instead, do that "
-        "and do not call this."
+        "press, what they should see - and end with one line saying why no "
+        "tool could do it, beginning with feel:, device:, judgement:, "
+        "outside: or no-driver: (the last says what you tried). If you can "
+        "check it in code instead, or drive it with a tool, do that and do "
+        "not call this."
     ),
     "inputSchema": {
         "type": "object",
@@ -619,6 +635,44 @@ MANUAL_TOOL = {
                                      ".claude/skills/buildidea/manual_check.py.")},
         },
         "required": ["steps"],
+    },
+}
+
+
+#: The sixth tool: park a one-way question on this session's own card. Named
+#: for what it does to Dark Army, like its siblings.
+DECISION_TOOL_NAME = tool_name("needs_decision")
+
+#: One property, the question, and `MANUAL_TOOL`'s omissions in this verb's
+#: terms. **There is no `card_id`**: the daemon resolves the card from the
+#: calling session and refuses anything else, so what a forger who reaches
+#: the port achieves is a marker and a paragraph on a card that session is
+#: already executing — no column moves, nothing is typed anywhere. **There is
+#: no way to answer**: the answer is a person's, on the Mac panel or the
+#: paired phone (`board_decision_answer`, a desk verb the session token and
+#: the helper bot cannot send).
+DECISION_TOOL = {
+    "name": DECISION_TOOL_NAME,
+    "description": (
+        "Stop and ask the person a one-way question about this session's "
+        "Dark Army board card - a choice that is expensive to undo (a stored "
+        "data shape, a public contract or API, deleting user data) which the "
+        "plan and the card do not already answer. The card shows DECISION "
+        "NEEDED with your question on the Mac and the phone and cannot be "
+        "started or closed until the person answers there; their answer is "
+        "sent to this session if it is still open and opens the card's next "
+        "start. Ask one question, name the options and the one you "
+        "recommend, then stop work without closing the card. Make two-way "
+        "(cheap to reverse) choices yourself."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "question": {"type": "string", "maxLength": 1000,
+                         "description": ("One question, the options and the "
+                                         "one you recommend. Plain words.")},
+        },
+        "required": ["question"],
     },
 }
 
@@ -834,6 +888,166 @@ CREATE_PROJECT_TOOL = {
 }
 
 
+#: The thirteenth tool: Mission Control filing one Prep card during the daily
+#: analytics review (`docs/analytics.md`, *The daily review*).
+PROPOSE_TOOL_NAME = tool_name("propose_card")
+
+#: **Mission Control only, and only inside an open review.** Every bound is
+#: the daemon's, never this description's: the caller must be the Mission
+#: Control session, the review window must be open, the app must be one the
+#: review named, the card lands in Prep, at most three a day per project, and
+#: a finding already on the board or filed in the last thirty days is refused
+#: (`AnalyticsReviewMixin.propose_analytics_card`). No path, project root or
+#: card id crosses the wire. Claude only.
+PROPOSE_TOOL = {
+    "name": PROPOSE_TOOL_NAME,
+    "description": (
+        "File one suggestion card in Prep during the daily analytics review. "
+        "Only Mission Control may call it, only while the review Dark Army "
+        "typed to you is open, at most three per app, and a finding already "
+        "on the board is refused. Say what to do: improve or rebuild an "
+        "existing event's feature, add a feature, or track something not "
+        "measured yet. Name the app and the one event it is about, give a "
+        "short title, a summary a non-developer can read and the numbers "
+        "behind it in the notes."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "app": {"type": "string", "maxLength": 64,
+                    "description": "The app id, as the review names it."},
+            "kind": {"type": "string",
+                     "enum": ["improve", "rebuild", "add", "track"],
+                     "description": "improve, rebuild, add or track."},
+            "event": {"type": "string", "maxLength": 64,
+                      "description": ("The one event in snake case this is "
+                                      "about (for track: the proposed name).")},
+            "title": {"type": "string", "maxLength": 120,
+                      "description": "A short card title."},
+            "summary": {"type": "string", "maxLength": 400,
+                        "description": "One or two plain sentences."},
+            "notes": {"type": "string", "maxLength": 1500,
+                      "description": "The numbers that back it."},
+        },
+        "required": ["app", "kind", "event", "title"],
+    },
+}
+
+
+#: The fourteenth tool: an agent reporting a defect the app already had
+#: (`docs/agent-issues.md`). The schema's omissions are the security
+#: property: **no `project`, `card_id`, `labels`, `url` or `repo`** — the
+#: daemon resolves the project from the calling session, composes "Found by"
+#: and "Cost" itself, picks the labels from a fixed table and runs `gh`. The
+#: worst a forged call achieves is one Prep card (as with `add_card`); the
+#: GitHub leg needs the project's switch, a private repository and this
+#: process's own inbound `secret`. Codex gets it on the add-card argument: it
+#: writes a board row and types nothing. Limits are restated here and again by
+#: the daemon, because this file is copied out and runs with no package.
+ISSUE_TOOL_NAME = tool_name("report_issue")
+ISSUE_FIELD_LIMITS = {"title": 100, "what_happened": 1500,
+                      "what_you_wanted": 800, "how_to_reproduce": 1500,
+                      "evidence": 2000, "cost": 300}
+ISSUE_FOUND_BY = ("coordinator", "bc-implementer", "bc-verifier",
+                  "bc-bug-auditor", "bc-integration-reviewer",
+                  "bc-security-reviewer")
+ISSUE_TOOL = {
+    "name": ISSUE_TOOL_NAME,
+    "description": (
+        "Report a defect the app already had and this run does not fix: "
+        "something broken that you noticed while building or testing "
+        "something else. Never use it for work to do (use "
+        "dark_army_add_card). At most two per run. Dark Army fills in who "
+        "found it and what the run has cost, takes out anything that looks "
+        "like a secret or a private folder, and files one Bug: card in Prep "
+        "in a fixed format. Whether it also reaches the project's GitHub "
+        "issues is the person's setting; a public repository always waits "
+        "for them."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "title": {"type": "string", "maxLength": 100,
+                      "description": "What is broken, without a prefix."},
+            "what_happened": {"type": "string", "maxLength": 1500,
+                              "description": ("The observed behaviour, with "
+                                              "the exact wrong text.")},
+            "what_you_wanted": {"type": "string", "maxLength": 800,
+                                "description": "What should have happened."},
+            "how_to_reproduce": {"type": "string", "maxLength": 1500,
+                                 "description": "Numbered steps."},
+            "evidence": {"type": "string", "maxLength": 2000,
+                         "description": ("The test id, the command and at "
+                                         "most 40 lines of log.")},
+            "cost": {"type": "string", "maxLength": 300,
+                     "description": "What it cost this run, in your words."},
+            "severity": {"type": "string", "enum": ["P1", "P2", "P3"],
+                         "description": "P1 next, P2 soon (default), P3 later."},
+            "found_by": {"type": "string", "enum": list(ISSUE_FOUND_BY),
+                         "description": "Which role saw it."},
+            "reproducible": {"type": "boolean",
+                             "description": ("True when the steps are "
+                                             "concrete enough for an agent "
+                                             "to follow.")},
+        },
+        "required": ["title", "what_happened", "what_you_wanted",
+                     "how_to_reproduce"],
+    },
+}
+
+
+#: `dark_army_report_papercut`: friction in a skill, brief, hook or tool the
+#: agent was given. The daemon files one Prep card per subject or adds a note
+#: to the open one, takes secrets out, caps it and interrupts nobody
+#: (`docs/agent-issues.md`, *Papercuts*). There is no project, card or root
+#: argument: the session alone decides where it lands. Codex gets it on the
+#: add-card argument. Limits are restated here and again by the daemon
+#: (`papercut.py`), because this file is copied out and runs with no package.
+PAPERCUT_TOOL_NAME = tool_name("report_papercut")
+PAPERCUT_FIELD_LIMITS = {"subject": 64, "tried": 600, "expected": 400,
+                         "happened": 800, "fix": 600, "excerpt": 600}
+PAPERCUT_SUBJECT_KINDS = ("skill", "brief", "hook", "tool", "doc", "other")
+PAPERCUT_TOOL = {
+    "name": PAPERCUT_TOOL_NAME,
+    "description": (
+        "Report a papercut: friction in a skill, agent brief, hook, helper "
+        "script or tool you were given (a script that fails, an instruction "
+        "that is wrong, a missing permission, a step that loops). Not for a "
+        "defect in the app you are building (dark_army_report_issue) or for "
+        "work to do (dark_army_add_card). Say what you tried, what you "
+        "expected, what happened and what would fix it, then carry on. It "
+        "files one Prep card for the person to look at later, or adds a note "
+        "to the open card on the same subject. It interrupts nobody and "
+        "starts nothing. At most three per session; anything that looks like "
+        "a secret is taken out."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "subject_kind": {"type": "string",
+                             "enum": list(PAPERCUT_SUBJECT_KINDS),
+                             "description": "What kind of thing it is."},
+            "subject": {"type": "string", "maxLength": 64,
+                        "description": ("The skill, brief, hook or tool by "
+                                        "name, e.g. buildidea, bc-planner, "
+                                        "close-out.sh.")},
+            "tried": {"type": "string", "maxLength": 600,
+                      "description": "What you tried."},
+            "expected": {"type": "string", "maxLength": 400,
+                         "description": "What you expected."},
+            "happened": {"type": "string", "maxLength": 800,
+                         "description": "What actually happened."},
+            "fix": {"type": "string", "maxLength": 600,
+                    "description": "What would fix it."},
+            "excerpt": {"type": "string", "maxLength": 600,
+                        "description": "A few lines of the output."},
+        },
+        "required": ["subject_kind", "subject", "tried", "expected",
+                     "happened"],
+    },
+}
+
+
 #: What one `dark_army_knowledge_read` may put into the calling session's context.
 #: The store's own bounds allow 80 entries × 4000 characters — ~320 KB, order
 #: 80k tokens — and the skill's method calls this **first**, every run, so an
@@ -987,11 +1201,23 @@ def _tools_for_host(host: str) -> list[dict]:
         # moves the calling session on to the next card of the batch the
         # person ticked, writes board rows and types nothing, attributed by
         # the same fresh proof.
+        #
+        # `dark_army_needs_decision` joins after it for the same reason: it
+        # writes a board row on the one card the session is bound to, types
+        # nothing, and is attributed by the same fresh proof.
+        #
+        # `dark_army_report_issue` joins on the add-card argument: it writes
+        # one Prep card and types nothing; the GitHub leg is the daemon's
+        # alone, under the project's switch (`docs/agent-issues.md`).
+        #
+        # `dark_army_report_papercut` joins on the same argument: it writes
+        # one Prep card or note and types nothing.
         return [CARD_TOOL, CLOSE_TOOL, ATTACH_TOOL, REPORT_TOOL, MANUAL_TOOL,
-                NEXT_TOOL]
+                DECISION_TOOL, NEXT_TOOL, ISSUE_TOOL, PAPERCUT_TOOL]
     return [CARD_TOOL, CLOSE_TOOL, ATTACH_TOOL, REPORT_TOOL, MANUAL_TOOL,
-            ANSWER_TOOL, KNOWLEDGE_READ_TOOL, KNOWLEDGE_WRITE_TOOL,
-            START_ASK_TOOL, NEXT_TOOL, CREATE_PROJECT_TOOL]
+            DECISION_TOOL, ANSWER_TOOL, KNOWLEDGE_READ_TOOL, KNOWLEDGE_WRITE_TOOL,
+            START_ASK_TOOL, NEXT_TOOL, CREATE_PROJECT_TOOL, PROPOSE_TOOL,
+            ISSUE_TOOL, PAPERCUT_TOOL]
 
 
 def host_from_argv(argv=None) -> str:
@@ -1622,6 +1848,8 @@ class ChannelServer:
             return self._call_attach_report(args)
         if verb == "needs_manual_check":
             return self._call_needs_manual_check(args)
+        if verb == "needs_decision":
+            return self._call_needs_decision(args)
         if verb == "answer_card":
             return self._call_answer_card(args)
         if verb == "knowledge_read":
@@ -1634,7 +1862,94 @@ class ChannelServer:
             return self._call_next_card(args)
         if verb == "create_project":
             return self._call_create_project(args)
+        if verb == "propose_card":
+            return self._call_propose_card(args)
+        if verb == "report_issue":
+            return self._call_report_issue(args)
+        if verb == "report_papercut":
+            return self._call_report_papercut(args)
         return self._tool_result(f"unknown tool: {name}", is_error=True)
+
+    def _call_propose_card(self, args: dict) -> dict:
+        """`dark_army_propose_card`. See `PROPOSE_TOOL`: the daemon decides
+        who may file and every bound; this only clamps."""
+        reply = self.call_daemon({
+            "type": "board_propose_request",
+            "port": self.port,
+            "pid": os.getppid(),
+            "app": str(args.get("app") or "").strip()[:64],
+            "kind": str(args.get("kind") or "").strip()[:16],
+            "event": str(args.get("event") or "").strip()[:64],
+            "title": str(args.get("title") or "").strip()[:120],
+            "summary": str(args.get("summary") or "").strip()[:400],
+            "notes": str(args.get("notes") or "").strip()[:1500],
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — no card was filed.", is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the card."),
+                is_error=True)
+        return self._tool_result(str(reply.get("detail") or "Filed."))
+
+
+    def _call_report_papercut(self, args: dict) -> dict:
+        """`dark_army_report_papercut`. See `PAPERCUT_TOOL`: this only clamps;
+        the daemon redacts, files or folds, and caps."""
+        out = {}
+        for key, limit in PAPERCUT_FIELD_LIMITS.items():
+            out[key] = str(args.get(key) or "").strip()[:limit]
+        kind = str(args.get("subject_kind") or "").strip().lower()
+        reply = self.call_daemon({
+            "type": "board_papercut_request",
+            "port": self.port,
+            "pid": os.getppid(),
+            **out,
+            "subject_kind": kind if kind in PAPERCUT_SUBJECT_KINDS else "",
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — the papercut was not filed.",
+                is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the papercut."),
+                is_error=True)
+        return self._tool_result(
+            str(reply.get("detail") or "Filed on Dark Army's board."))
+
+    def _call_report_issue(self, args: dict) -> dict:
+        """`dark_army_report_issue`. See `ISSUE_TOOL`: this only clamps; the
+        daemon redacts, composes, caps and files."""
+        out = {}
+        for key, limit in ISSUE_FIELD_LIMITS.items():
+            out[key] = str(args.get(key) or "").strip()[:limit]
+        severity = str(args.get("severity") or "").strip().upper()
+        found = str(args.get("found_by") or "").strip()
+        reply = self.call_daemon({
+            "type": "board_issue_request",
+            # `_call_add_card`'s port, secret and pid, for the same reasons:
+            # the port attributes, the secret is what lets a project's switch
+            # open the issue on GitHub without the person's press.
+            "port": self.port,
+            "secret": self.secret,
+            "pid": os.getppid(),
+            **out,
+            "severity": severity if severity in ("P1", "P2", "P3") else "",
+            "found_by": found if found in ISSUE_FOUND_BY else "",
+            "reproducible": args.get("reproducible") is True,
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — the report was not filed.",
+                is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the report."),
+                is_error=True)
+        return self._tool_result(
+            str(reply.get("detail") or "Filed on Dark Army's board."))
 
     def _call_create_project(self, args: dict) -> dict:
         """`dark_army_create_project`. See `CREATE_PROJECT_TOOL`: the daemon
@@ -1846,6 +2161,11 @@ class ChannelServer:
             return self._tool_result(
                 str(reply.get("detail") or "Dark Army refused to flag the card."),
                 is_error=True)
+        if reply.get("declined"):
+            # Manual checks are off: not an error, just nothing to flag.
+            return self._tool_result(str(reply.get("detail") or (
+                "Dark Army does not take manual checks — close the card as "
+                "usual with dark_army_close_card.")))
         title = str(reply.get("title") or "").strip()
         where = f" ({title})" if title else ""
         return self._tool_result(
@@ -1853,6 +2173,36 @@ class ChannelServer:
             "manual-check badge with your steps on it until a person records "
             "the outcome. Now close the card with dark_army_close_card: a card "
             "with an open check goes to Done.")
+
+    def _call_needs_decision(self, args: dict) -> dict:
+        """`dark_army_needs_decision`. No card id crosses this boundary — see
+        `DECISION_TOOL`. The empty-question refusal is local as well as at the
+        store, `_call_needs_manual_check`'s reasoning."""
+        question = str(args.get("question") or "").strip()[:1000]
+        if not question:
+            return self._tool_result("a decision needs its question",
+                                     is_error=True)
+        reply = self.call_daemon({
+            "type": "board_decision_request",
+            # The port is the whole of the addressing, as for the manual
+            # check: the daemon resolves who is asking.
+            "port": self.port,
+            "pid": os.getppid(),
+            "question": question,
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — the card was not flagged.",
+                is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused to park the card."),
+                is_error=True)
+        title = str(reply.get("title") or "").strip()
+        where = f" ({title})" if title else ""
+        return self._tool_result(
+            f"Parked on Dark Army's board{where} — stop now and leave the "
+            "card open; the person's answer comes back to this session.")
 
     def _call_attach_plan(self, args: dict) -> dict:
         """`dark_army_attach_plan`. No card id crosses this boundary — see
@@ -1925,7 +2275,7 @@ class ChannelServer:
         note = str(args.get("note") or "").strip()[:400]
         if not note:
             return self._tool_result("a close needs a reason", is_error=True)
-        reply = self.call_daemon({
+        message = {
             "type": "board_close_request",
             # The port is the whole of the addressing. There is deliberately no
             # card id: the daemon resolves *who is asking* and closes only the
@@ -1933,7 +2283,13 @@ class ChannelServer:
             "port": self.port,
             "pid": os.getppid(),
             "note": note,
-        })
+        }
+        # The agent's own proof rides only when named: an empty `evidence`
+        # sends exactly the message this verb sent before it existed.
+        evidence = str(args.get("evidence") or "").strip()[:1024]
+        if evidence:
+            message["evidence"] = evidence
+        reply = self.call_daemon(message)
         if reply is None:
             return self._tool_result(
                 "Dark Army did not answer — the card was not closed.", is_error=True)

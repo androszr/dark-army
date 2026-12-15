@@ -13,8 +13,11 @@ and `inkwell` (a notes app), each at `/Users/you/Code/<project>`. Seven agents
 from the cast: Vex, Forge (Claude) and Hex (Codex) working, Cipher waiting on
 a question about temperature units on the card he is building, Ledger and Nyx (Grok) resting, Relay
 finished. Eleven cards across the four rows, one open card with a plan, running
-cards with their cost and time, a Done card waiting on a person's check, and
-usage meters in the middle of their range. Cipher is the one waiting because
+cards with their cost and time, Forge's card carrying a one-way DECISION he
+parked on it (whether `/trails` keeps answering `?page=` while cursors roll
+out), one Prep card a Dark Army workflow filed (its FOLLOW-UP badge; every other
+card is the person's own), a Done card waiting on a person's check, and usage
+meters in the middle of their range. Cipher is the one waiting because
 his is the one face the menu-bar strip has art for.
 
 ## Retake them
@@ -77,6 +80,13 @@ the moment of the run, so "waiting 1m" reads as a minute on any day.
 | Four pictures, each with a description, drawn at 2x | `shots.json`; `test_the_manifest_names_exactly_the_four_pictures` |
 | The running app was left alone | the pid comparison at the end of `all` |
 
+**The strip test under load.** On 8 Dec 2026, with the full host suite
+running at `-n 8` beside it (load average 6.9 to 7.3 on this Mac), the strip
+test was run 20 times in a row alone: 20 of 20 passed, none timed out, none
+hit an AppKit fault. The report that named it red could not be reproduced, so
+nothing in `tools/demo_shots.py` or the test changed. If it goes red, read the
+message before touching the 120 s timeout.
+
 ## Using them
 
 `shots.json` holds each picture's `alt`, `display_width` (half its pixel
@@ -105,11 +115,16 @@ throwaway simulator, deleted afterwards; the folder must be absolute:
 ```bash
 TEST_RUNNER_BOB_DEMO_SHOTS_OUT=/abs/out xcodebuild test -project ios/BobPhone.xcodeproj \
   -scheme BobPhone -destination 'platform=iOS Simulator,id=<throwaway udid>' \
-  -only-testing:BobPhoneTests/DemoShotsTests CODE_SIGNING_ALLOWED=NO
+  -only-testing:BobPhoneTests/DemoShotsTests CODE_SIGNING_ALLOWED=NO \
+  -skipPackagePluginValidation
 ```
 
+`-skipPackagePluginValidation` is required: SwiftTerm's build-tool plugin
+must otherwise be enabled by hand first, and the run fails at the build.
+
 Copy the three PNGs into the deck's `img/`; `phone-fleet-rows.png` is the
-Fleet screen cut from y = 690 px to 1680 px. The README copies come from a second render:
+Fleet screen cut from y = 966 px to 1970 px (an iPhone 17 Pro render: the header
+and the first four tiles). The README copies come from a second render:
 
 ```bash
 host/.venv/bin/python tools/showcase_ingest.py           # needs Chrome and the deck
@@ -129,8 +144,22 @@ above, scale each to the old screen's rectangle (302 x 657 px at x = 88, 449,
 810, y = 298 on `walk-away-from-the-desk.png`; 267 x 580 px at 852, 472 on
 `hero-mission-control.png`), paste it under a rounded mask, keep the old
 status bar strip (the top 7.4 % of the screen) and bake the result with
-`showcase_ingest._bake`. The frame, the type and the Mac half stay as they
-were, so the deck still owns everything else.
+`showcase_ingest._bake`. The app pictures beside them can be refreshed the
+same way, each scaled into the old picture's rectangle on the committed slide:
+
+| Slide | Picture | Rectangle (px) | From |
+|---|---|---|---|
+| `hero-mission-control.png` | the Mac window, inside its 1 px outline, under a 15 px rounded mask | 975 x 620 at 82, 453 | `window-inbox.png` (the 1180 x 748 pt layer from `tools/demo_shots.py --work`) |
+| `hero-mission-control.png` | the phone in front of it, bezel and all, put back from the old slide | rounded 52 px, 838, 458 to 1132, 1064 | the old slide |
+| `hero-mission-control.png` | the menu-bar strip, right end at the old strip's right, 24 px high | old strip 737, 412 to 915, 435 on `#131B18` | `strip.png` (same work folder) |
+| `five-terminals-one-of-you.png` | the menu-bar strip, 25 px high | old strip 646, 352 to 840, 376 on `#151B19` | `strip.png` |
+| `five-terminals-one-of-you.png` | the Fleet rows: the phone's Fleet cut from y = 966 to 1970 px (the header and four tiles), scaled to 408 px high and centred, 9 px rounded mask | 498 x 408 at 629, 407 | `phone-fleet.png` |
+
+The tiles are taller than the old one-line rows, so the box holds four agents
+where it held five. `write-it-once.png` is not refreshed this way: its pictures
+are expanded board cards the panel no longer draws (one click now opens the
+card), so it waits for the deck. The frame and the type stay as they were, so
+the deck still owns everything else.
 
 ## The look a person still takes
 

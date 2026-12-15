@@ -303,6 +303,7 @@ struct PhoneAgentReport: View {
         .decryptSurface("PhoneAgentReport")
         .tint(Theme.phosphor)
         .refreshable {
+            PhoneAnalytics.shared.pulled()
             refreshing = true
             await load()
             refreshing = false

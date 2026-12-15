@@ -94,15 +94,19 @@ def test_plus_sits_left_of_person():
 def test_both_buttons_are_finger_sized():
     # Full 44×44 targets — the fixed frames never compress; the
     # `PromptLine`'s own `.lineLimit(1)` is what gives on a crowded bar.
-    # Three on the bar (plus, usage ring, person) and the usage sheet's close.
+    # Three fixed: plus, person and the usage sheet's close. The usage button
+    # holds one or two rings, so it has a 44-point minimum, not a fixed size.
     text = _read(BRAND_BAR)
-    assert len(re.findall(r"width: 44, height: 44", text)) == 4
+    assert len(re.findall(r"width: 44, height: 44", text)) == 3
+    assert "minWidth: 44, minHeight: 44" in text
 
 
 def test_the_usage_ring_sits_between_plus_and_person():
     text = _read(BRAND_BAR)
-    assert (text.index('systemName: "plus"') < text.index("UsageRing(percent:")
+    assert (text.index('systemName: "plus"')
+            < text.index("ringFace(headline?.percent)")
             < text.index('systemName: "person"'))
+    assert "UsageRing(percent:" in text
     assert "var onUsage: () -> Void" in text
 
 
@@ -243,9 +247,14 @@ def test_no_manual_poll_button_appeared():
     # while the Mac has gone quiet, the picture is held or the link is
     # down — never while polls are landing — so it is the banner's way out
     # of a broken state, not a standing Sync button.
+    # Twenty-one since 12 Dec 2026: the dashboard pulls to refresh, like
+    # every other tab; still no button.
+    # Twenty-two since 8 Dec 2026: the Flags screen pulls to refresh; still no
+    # button.
+    # Twenty-three since 13 Dec 2026: the Accounts page pulls to refresh too.
     count = sum(
         text.count("refreshNow")
         for path in sorted(PHONE_DIR.glob("*.swift"))
         for text in [path.read_text()]
     )
-    assert count == 20, f"refreshNow appears {count} times; the frozen count is 20"
+    assert count == 23, f"refreshNow appears {count} times; the frozen count is 23"

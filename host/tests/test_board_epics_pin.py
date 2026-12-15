@@ -40,6 +40,11 @@ STATICS = (
     "static func countLine(title: String, count: Int) -> String",
     "static func hasEpics(_ sections: [Section]) -> Bool",
     "static func looseKey(_ row: String) -> String",
+    "static let stageRows",
+    "static func stageCounts(_ epic: String, cards: [(epic: String, row: String)]) -> [Int]",
+    "static func tallyLine(stages: [Int], here: Int) -> String",
+    "static func startWord(planned: Int, armed: Bool) -> String",
+    "static let looseTitle",
 )
 
 
@@ -80,8 +85,12 @@ def test_the_epic_folds_have_their_own_habit_key_and_the_phone_its_own_storage()
     assert "boardEpicFolds()" in placement and "saveBoardEpicFolds(" in placement
     phone = _code(_read(PHONE_BOARD))
     assert phone.count('@AppStorage("board.epicFolds")') == 1
-    # A fold rebuilds the lazy stack (the 1 Dec 2026 blank pane).
-    assert "epicFolds: state.epicFolds.sorted()" in _code(_read(BOARD_VIEW))
+    # A fold no longer rebuilds the row stack: the stack is eager, and the
+    # rebuild threw its measured heights away and moved the reader
+    # (13 Dec 2026).
+    view = _code(_read(BOARD_VIEW))
+    assert "epicFolds: state.epicFolds.sorted()" not in view
+    assert "pinnedViews:" not in view
 
 
 def test_the_heading_draws_no_tooltip_and_the_phone_adds_no_file():

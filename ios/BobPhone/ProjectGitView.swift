@@ -106,7 +106,7 @@ struct ProjectGitView: View {
         .background(Theme.bg)
         .overlay(ScanlineOverlay())
         .tint(Theme.phosphor)
-        .refreshable { await load() }
+        .refreshable { PhoneAnalytics.shared.pulled(); await load() }
         .task(id: root) { await load() }
     }
 

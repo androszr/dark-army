@@ -61,6 +61,12 @@ struct DeployProject: Decodable, Equatable, Identifiable {
     /// The finished run whose terminal is still open and so holds DEPLOY
     /// and REVIEW & MERGE off; empty when none does. Ending it frees both.
     var heldRun = ""
+    /// One plain line saying why `heldRun` is named and what ending it
+    /// does; empty from an older Mac or when nothing is held.
+    var heldNote = ""
+    /// True when the held run's session is idle or gone: it holds nothing,
+    /// and the next DEPLOY press closes it first.
+    var heldStale = false
     /// The version the next Deploy of this project will carry
     /// (`releases.next_version`); empty from an older Mac.
     var nextVersion = ""
@@ -76,6 +82,8 @@ struct DeployProject: Decodable, Equatable, Identifiable {
         case mergeReason = "merge_reason"
         case mergeRun = "merge_run"
         case heldRun = "held_run"
+        case heldNote = "held_note"
+        case heldStale = "held_stale"
         case nextVersion = "next_version"
     }
 
@@ -104,6 +112,8 @@ struct DeployProject: Decodable, Equatable, Identifiable {
         mergeReason = c.value(.mergeReason, "")
         mergeRun = c.value(.mergeRun, DeployRun())
         heldRun = c.value(.heldRun, "")
+        heldNote = c.value(.heldNote, "")
+        heldStale = c.value(.heldStale, false)
         nextVersion = c.value(.nextVersion, "")
     }
 }

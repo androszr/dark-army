@@ -422,4 +422,168 @@ extension DecodeToleranceTests {
         XCTAssertEqual(q.items.first?.undelivered, true)
         XCTAssertEqual(q.moreLine, "and 1 more")
     }
+
+    // MARK: - the parked one-way decision
+
+    func testAbsentDecisionKeysDecodeToNoDecision() throws {
+        let card = try decode(BoardCard.self, #"{"id": "a", "title": "t"}"#)
+        XCTAssertEqual(card.decisionQuestion, "")
+        XCTAssertEqual(card.decisionAnswer, "")
+        XCTAssertFalse(card.decisionDue)
+    }
+
+    func testAQuestionWithNoAnswerIsDueAndAnAnsweredOneIsNot() throws {
+        let due = try decode(
+            BoardCard.self,
+            #"{"id": "a", "title": "t", "decision_question": "Drop the column?"}"#)
+        XCTAssertTrue(due.decisionDue)
+        let answered = try decode(
+            BoardCard.self,
+            #"{"id": "a", "title": "t", "decision_question": "Drop it?", "decision_answer": "Yes"}"#)
+        XCTAssertFalse(answered.decisionDue)
+        let held = try decode(
+            BoardCard.self,
+            #"{"id": "a", "title": "t", "decision_question": "Drop it?", "decision_due": false}"#)
+        XCTAssertFalse(held.decisionDue)
+    }
+
+    func testAnAbsentDecisionAnswerWritableDecodesFalse() throws {
+        let board = try decode(Board.self, #"{}"#)
+        XCTAssertFalse(board.decisionAnswerWritable)
+        let newer = try decode(Board.self, #"{"decision_answer_writable": true}"#)
+        XCTAssertTrue(newer.decisionAnswerWritable)
+    }
+}
+
+// MARK: - worktree_prepare (the preparation step line and Retry)
+
+extension DecodeToleranceTests {
+    func testAbsentPrepareKeyDecodesToNothingToDraw() throws {
+        XCTAssertNil(try decode(BoardCard.self, #"{"id":"a","title":"kept"}"#).worktreePrepare)
+    }
+
+    func testRunningPrepareDecodesVerbatim() throws {
+        let card = try decode(BoardCard.self, #"""
+            {"id":"a","title":"kept","worktree_prepare":{"state":"running",
+             "step":2,"steps":3,"label":"copying files in",
+             "line":"Preparing workspace \u2014 step 2 of 3: copying files in"}}
+            """#)
+        let prep = try XCTUnwrap(card.worktreePrepare)
+        XCTAssertFalse(prep.failed)
+        XCTAssertEqual(prep.step, 2)
+        XCTAssertEqual(prep.line, "Preparing workspace \u{2014} step 2 of 3: copying files in")
+        XCTAssertFalse(prep.retry)
+    }
+
+    func testFailedPrepareCarriesRetryAndTheTerminalChoice() throws {
+        let card = try decode(BoardCard.self, #"""
+            {"id":"a","title":"kept","dispatch_error":"the script failed",
+             "worktree_prepare":{"state":"failed","step":3,"steps":3,
+             "line":"Stopped at step 3 of 3: running the project's setup script",
+             "retry":true,"own_terminal":true}}
+            """#)
+        let prep = try XCTUnwrap(card.worktreePrepare)
+        XCTAssertTrue(prep.failed)
+        XCTAssertTrue(prep.retry)
+        XCTAssertTrue(prep.ownTerminal)
+        XCTAssertEqual(card.dispatchError, "the script failed")
+    }
+
+    func testMalformedPrepareNeverBlanksTheCard() throws {
+        for bad in ["[]", "3", "null", #"{"state":7,"step":"x","line":{},"retry":"yes"}"#] {
+            let card = try decode(
+                BoardCard.self,
+                #"{"id":"a","title":"kept","worktree_prepare":"# + bad + "}")
+            XCTAssertEqual(card.title, "kept")
+            if let prep = card.worktreePrepare {
+                XCTAssertEqual(prep.line, "")
+                XCTAssertFalse(prep.retry)
+            }
+        }
+    }
+
+    func testPrepareStartInstantDecodes() throws {
+        let card = try decode(BoardCard.self, #"""
+            {"id":"a","title":"kept","worktree_prepare":{"state":"running",
+             "step":3,"steps":3,"label":"running the project's setup script",
+             "line":"Preparing workspace \u2014 step 3 of 3: running the project's setup script",
+             "step_started_at":1700000000}}
+            """#)
+        let prep = try XCTUnwrap(card.worktreePrepare)
+        XCTAssertEqual(prep.stepStartedAt, 1_700_000_000)
+        XCTAssertEqual(prep.step, 3)
+    }
+
+    func testMalformedPrepareStartInstantKeepsTheLine() throws {
+        for bad in [#""soon""#, "null", "[]", "{}"] {
+            let card = try decode(
+                BoardCard.self,
+                #"{"id":"a","title":"kept","worktree_prepare":{"state":"running","step":3,"steps":3,"line":"the line","step_started_at":"# + bad + "}}")
+            let prep = try XCTUnwrap(card.worktreePrepare)
+            XCTAssertEqual(prep.stepStartedAt, 0)
+            XCTAssertEqual(prep.line, "the line")
+            XCTAssertEqual(prep.step, 3)
+        }
+        let absent = try decode(
+            BoardCard.self,
+            #"{"id":"a","worktree_prepare":{"state":"running","line":"the line"}}"#)
+        XCTAssertEqual(try XCTUnwrap(absent.worktreePrepare).stepStartedAt, 0)
+    }
+
+    // MARK: - a goal card's readiness
+
+    func testAGoalCardWithoutReadinessDecodesAsNil() throws {
+        let card = try decode(BoardCard.self, #"{"id":"g","title":"Goal","kind":"goal"}"#)
+        XCTAssertNil(card.readiness)
+    }
+
+    func testAGoalCardCarriesReadinessVerbatim() throws {
+        let card = try decode(BoardCard.self, """
+        {"id":"g","title":"Goal","kind":"goal","readiness":{"root":"/p","score":5,"total":7,
+         "warn":true,"line":"READY 5 of 7 · missing: merge check, knowledge notes",
+         "items":[{"key":"git","label":"Clean starting point","state":"pass"},
+                  {"key":"merge_check","label":"Merge check","state":"missing",
+                   "detail":"No merge check","fix":"Add the merge check"}]}}
+        """)
+        let ready = try XCTUnwrap(card.readiness)
+        XCTAssertTrue(ready.warn)
+        XCTAssertEqual(ready.line, "READY 5 of 7 · missing: merge check, knowledge notes")
+        XCTAssertEqual(ready.items.map(\.stateWord), ["ready", "missing"])
+        XCTAssertEqual(ready.items[1].fix, "Add the merge check")
+    }
+
+    func testARaggedReadinessItemNeverBlanksTheCard() throws {
+        let card = try decode(BoardCard.self, """
+        {"id":"g","title":"kept","readiness":{"line":"READY 1 of 7","items":[{}]}}
+        """)
+        XCTAssertEqual(card.title, "kept")
+        XCTAssertEqual(card.readiness?.items.count, 1)
+        XCTAssertEqual(card.readiness?.items.first?.label, "")
+        XCTAssertEqual(card.readiness?.total, 0)
+    }
+    // MARK: - the accounts section
+
+    func testASnapshotWithNoAccountsSectionDecodesAndLightsNothing() throws {
+        let snapshot = try decode(Snapshot.self, #"{"counts": {}}"#)
+        XCTAssertFalse(snapshot.accounts.available)
+        XCTAssertTrue(snapshot.accounts.accounts.isEmpty)
+        XCTAssertFalse(AccountsScreen.published(snapshot.accounts))
+    }
+
+    func testARaggedAccountsSectionDecodesWithoutBlankingTheSnapshot() throws {
+        let body = #"""
+        {"agents": {"running": []},
+         "accounts": {"available": true, "enabled": true,
+                      "five_hour_percent": "ninety",
+                      "accounts": [{"id": "main", "label": "Main"},
+                                   {"id": 7},
+                                   {"id": "ab12", "label": "Work"}]}}
+        """#
+        let snapshot = try decode(Snapshot.self, body)
+        XCTAssertTrue(snapshot.accounts.available)
+        XCTAssertEqual(snapshot.accounts.fiveHourPercent, 90)
+        XCTAssertEqual(snapshot.accounts.sevenDayPercent, 97)
+        XCTAssertEqual(snapshot.accounts.accounts.first?.badge, "")
+        XCTAssertTrue(snapshot.accounts.accounts.contains { $0.id == "ab12" })
+    }
 }

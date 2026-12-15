@@ -17,7 +17,8 @@ extension SettingsMenuModel {
                                     stopSyncArmed: String?,
                                     agentModels: DaemonClient.AgentModels = DaemonClient.AgentModels(),
                                     deployRemotes: [String: DeployRemoteSetting] = [:],
-                                    quietRoots: Set<String> = []
+                                    quietRoots: Set<String> = [],
+                                    agentIssueRoots: Set<String> = []
     ) -> [SettingsRow] {
         var rows: [SettingsRow] = []
         if !enrollment.available {
@@ -42,6 +43,7 @@ extension SettingsMenuModel {
                     id: "custom:manualChecks:\(project.root)",
                     title: "Checks",
                     kind: .custom(.manualChecks(root: project.root))))
+                nested.append(readinessRow(enrollment, root: project.root))
                 if agentModels.available {
                     nested.append(submenu(
                         "Agent models",
@@ -62,6 +64,10 @@ extension SettingsMenuModel {
                 nested.append(divider("quiet:\(project.root)"))
                 nested.append(contentsOf: quietRows(
                     root: project.root, quiet: quietRoots.contains(project.root)))
+                nested.append(divider("issues:\(project.root)"))
+                nested.append(contentsOf: issueRows(
+                    root: project.root,
+                    on: agentIssueRoots.contains(project.root)))
                 nested.append(divider("unenrol:\(project.root)"))
                 nested.append(SettingsRow(
                     id: "custom:unenrol:\(project.root)",
@@ -81,6 +87,35 @@ extension SettingsMenuModel {
         return rows
     }
 
+    /// The project's readiness for unattended work: the same rows the goal
+    /// card draws, from `enrollment.readiness`, in the daemon's words. "Not
+    /// measured yet" where the table has no row for the root.
+    static func readinessRow(_ enrollment: Enrollment, root: String) -> SettingsRow {
+        guard let summary = enrollment.readiness?.summary(for: root),
+              !summary.items.isEmpty else {
+            return submenu(
+                "Readiness · not measured yet",
+                id: "submenu:readiness:\(root)",
+                rows: [info("Dark Army has not measured this project yet",
+                            id: "info:readiness:\(root):none")])
+        }
+        var rows: [SettingsRow] = []
+        for item in summary.items {
+            var words = "\(item.passes ? "✓" : "✗") \(item.label) · \(item.stateWord)"
+            if !item.detail.isEmpty { words += " — \(item.detail)" }
+            rows.append(info(words, id: "info:readiness:\(root):\(item.id)"))
+            if !item.passes, !item.fix.isEmpty {
+                rows.append(info("    \(item.fix)",
+                                 id: "info:readiness:\(root):\(item.id):fix"))
+            }
+        }
+        return submenu(
+            "Readiness · \(summary.score) of \(summary.total)",
+            id: "submenu:readiness:\(root)",
+            tooltip: "A warning, never a gate: you can still press Start.",
+            rows: rows)
+    }
+
     /// The project's quiet switch: sound and banners, or quiet — no chime,
     /// no banner, no phone buzz. A quiet project's agents still land in
     /// Needs you and still count on the strip and the Dock.
@@ -93,6 +128,24 @@ extension SettingsMenuModel {
             pick("Quiet — no sound, banner or phone buzz", action: action,
                  value: .map(["root": root, "quiet": "true"]),
                  selected: quiet),
+        ]
+    }
+
+    /// The project's GitHub-issue switch (`docs/agent-issues.md`): a bug
+    /// report an agent filed waits for the person to open it on GitHub, or
+    /// the agents may open it themselves. The daemon still holds a public
+    /// repository's report for the person whatever this says.
+    static func issueRows(root: String, on: Bool) -> [SettingsRow] {
+        let action = "set_agent_issues_root"
+        return [
+            pick("Bug reports wait for you to open them on GitHub",
+                 action: action,
+                 value: .map(["root": root, "on": "false"]),
+                 selected: !on),
+            pick("Agents may open GitHub issues — private repositories only",
+                 action: action,
+                 value: .map(["root": root, "on": "true"]),
+                 selected: on),
         ]
     }
 

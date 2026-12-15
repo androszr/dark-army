@@ -41,6 +41,7 @@ struct DashboardView: View {
     /// "show all" pressed on Decide now / the live fleet.
     @State private var inboxExpanded = false
     @State private var fleetExpanded = false
+    @State private var resourcesExpanded = false
     /// The pipeline and the session → card map, worked out once per change
     /// of the cards and the scope rather than on every body evaluation.
     @State private var cardCache = DashboardCardCache()
@@ -63,6 +64,14 @@ struct DashboardView: View {
         let working: Int
         /// The working tile's count: the scoped rows, so tile and list agree.
         let scopedWorking: Int
+        /// Every working session and helper, Mission Control's included —
+        /// the headline's number.
+        let withMission: Int
+        /// The working tile: its number, Mission Control's working sessions
+        /// and the helpers in it (Mission Control counted under All only).
+        let tileWorking: Int
+        let tileMissions: Int
+        let tileHelpers: Int
         let stages: [DashboardRules.Stage]
     }
 
@@ -77,6 +86,13 @@ struct DashboardView: View {
         let scopedWorking = scope.isEmpty ? working
             : DashboardRules.workingCount(shownLive.map(\.category),
                                           helpers: shownLive.map(\.agent.subagents))
+        // Mission Control and its helpers are working too: the headline and
+        // the tile count them under All (it is nobody's project), each
+        // session once — a Mission Control with helpers is on both lists.
+        let seen = Set(live.map(\.id))
+        let extra = scope.isEmpty ? missions.filter { !seen.contains($0.id) } : []
+        let counted = (scope.isEmpty ? live : shownLive) + extra
+        let missionIds = Set(missions.map(\.id))
         return Figures(
             snapshot: snap,
             shownInbox: shownInbox,
@@ -85,6 +101,16 @@ struct DashboardView: View {
                 != "All projects",
             working: working,
             scopedWorking: scopedWorking,
+            withMission: DashboardRules.workingCount(
+                live.map(\.category) + missions.filter { !seen.contains($0.id) }.map(\.category),
+                helpers: live.map(\.agent.subagents)
+                    + missions.filter { !seen.contains($0.id) }.map(\.agent.subagents)),
+            tileWorking: DashboardRules.workingCount(counted.map(\.category),
+                                                     helpers: counted.map(\.agent.subagents)),
+            tileMissions: counted.filter {
+                $0.category == .running && missionIds.contains($0.id)
+            }.count,
+            tileHelpers: counted.reduce(0) { $0 + max(0, $1.agent.subagents) },
             stages: cardCache.stages(board: snap.board, scope: scope, working: working,
                                      scopedWorking: scopedWorking))
     }
@@ -95,6 +121,7 @@ struct DashboardView: View {
             VStack(alignment: .leading, spacing: 14) {
                 headline(f)
                 machine(f)
+                resources(f)
                 tiles(f)
                 // What needs a person and what is running share the left
                 // column; Mission Control and the limits sit on the right.
@@ -201,10 +228,127 @@ struct DashboardView: View {
         }
     }
 
+    // MARK: - resources: who is using the machine
+
+    /// Each session's share of the processor and its memory, heaviest
+    /// first, named by its agent and card (`vitals.top`,
+    /// `fleet_load.owner_rows`). A row's process tree is everything the
+    /// assistant ran — a build or a test run counts against its session.
+    @ViewBuilder
+    private func resources(_ f: Figures) -> some View {
+        let owners = f.snapshot.vitals.top
+        if f.snapshot.vitals.available, !owners.isEmpty {
+            let shown = Array(owners.prefix(resourcesExpanded ? owners.count : 6))
+            let peak = max(1.0, owners.compactMap(\.rowPct).max() ?? 1.0)
+            let cpu = owners.compactMap(\.cpuPct).reduce(0, +)
+            let ram = owners.map(\.ramMb).reduce(0, +)
+            DashPanel(title: "resources · now", symbol: "cpu", ink: Theme.phosphor,
+                      tag: "agents use \(VitalsOwner.cpuText(owners.allSatisfy { $0.cpuPct == nil } ? nil : cpu)) of all cpu · \(VitalsOwner.ramText(ram))"
+                        + (f.narrowed ? " · all projects" : ""),
+                      trailing: nil, onTrailing: nil) {
+                VStack(spacing: 0) {
+                    ForEach(shown) { owner in
+                        resourceRow(owner, peak: peak)
+                    }
+                    showAll(total: owners.count,
+                            more: resourcesExpanded ? 0 : max(0, owners.count - 6),
+                            expanded: $resourcesExpanded, canFold: owners.count > 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.vertical, 4)
+            }
+        }
+    }
+
+    /// The live row a resources line opens, from the fleet or Mission
+    /// Control's own sessions.
+    private func liveRow(_ session: String) -> SectionRow? {
+        live.first { $0.agent.sessionId == session }
+            ?? missions.first { $0.agent.sessionId == session }
+    }
+
+    /// A Mission Control row on the resources list says which tab it is
+    /// and what that tab is on — the Mission Control box's own words.
+    private func missionWhat(_ session: String, row: SectionRow?) -> String {
+        let mission = client.snapshot.mission
+        let tab = DashboardRules.missionTab(
+            sessionId: session, mainSessionId: mission.sessionId,
+            mainName: mission.mainName, tabs: mission.tabs)
+        let line = row.map { DashboardRules.missionLine(title: $0.agent.name,
+                                                        activity: $0.agent.agentActivity) }
+        return ["Mission Control", tab, line].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private func resourceRow(_ owner: VitalsOwner, peak: Double) -> some View {
+        let agent = owner.isDarkArmy ? nil
+            : client.snapshot.agents.row(session: owner.sessionId)?.0
+        let row = owner.isDarkArmy ? nil : liveRow(owner.sessionId)
+        let isMission = row.map { r in missions.contains { $0.id == r.id } } ?? false
+        let who = owner.isDarkArmy ? "Dark Army"
+            : agent.map(name) ?? String(owner.sessionId.prefix(6))
+        let project = owner.isDarkArmy ? "itself" : agent?.project ?? ""
+        // A review run is no card's own session: it is named by the card it
+        // reviews (`review_session_id`), never by its long prompt.
+        let card = owner.isDarkArmy ? nil
+            : cardCache.card(forSession: owner.sessionId, board: client.snapshot.board)
+                ?? client.snapshot.board.cards.first { $0.reviewSessionId == owner.sessionId }
+        let what = owner.isDarkArmy ? "daemon, menu bar and panel"
+            : isMission ? missionWhat(owner.sessionId, row: row)
+            : card?.title ?? agent.map(doing) ?? "session ended"
+        let heavy = (owner.cpuPct ?? 0) >= 25
+        return Button {
+            guard let row else { return }
+            if isMission { onMission() } else { onOpenAgent(row) }
+        } label: {
+            HStack(spacing: 8) {
+                Text(who)
+                    .font(Theme.mono(11, weight: .bold))
+                    .foregroundStyle(Theme.phosphorBright)
+                    .frame(width: 90, alignment: .leading)
+                    .lineLimit(1)
+                Text(project)
+                    .font(Theme.mono(10)).foregroundStyle(Theme.dim)
+                    .frame(width: 90, alignment: .leading)
+                    .lineLimit(1)
+                Text(what)
+                    .font(Theme.mono(10)).foregroundStyle(Theme.phosphorBright)
+                    .lineLimit(1)
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                // The bar is the share against the heaviest row, so the
+                // biggest user always reads as the full bar.
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Theme.rule)
+                        Capsule().fill(heavy ? Theme.amber : Theme.phosphor)
+                            .frame(width: geo.size.width
+                                   * CGFloat(min(1, (owner.rowPct ?? 0) / peak)))
+                    }
+                }
+                .frame(width: 110, height: 5)
+                Text(VitalsOwner.cpuText(owner.rowPct))
+                    .font(Theme.mono(10).monospacedDigit())
+                    .foregroundStyle(heavy ? Theme.amber : Theme.phosphorBright)
+                    .frame(width: 48, alignment: .trailing)
+                Text(VitalsOwner.ramText(owner.ramMb))
+                    .font(Theme.mono(10).monospacedDigit())
+                    .foregroundStyle(Theme.dim)
+                    .frame(width: 64, alignment: .trailing)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 5)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .clickable()
+        .disabled(row == nil)
+        .accessibilityLabel("\(who), \(what): \(VitalsOwner.cpuText(owner.rowPct)) of one core, "
+                            + "\(VitalsOwner.ramText(owner.ramMb)) of memory, "
+                            + "\(owner.processes) process\(owner.processes == 1 ? "" : "es")")
+    }
+
     private func pulseWords(_ f: Figures) -> String {
         guard client.connected else { return "offline — Dark Army is not answering" }
         let across = f.narrowed ? " across all projects" : ""
-        return f.working > 0 ? "live · \(f.working) working" + across : "live · quiet" + across
+        return f.withMission > 0 ? "live · \(f.withMission) working" + across : "live · quiet" + across
     }
 
     // MARK: - headline figures
@@ -213,7 +357,6 @@ struct DashboardView: View {
 
     private func tiles(_ f: Figures) -> some View {
         let snapshot = f.snapshot
-        let scopedWorking = f.scopedWorking
         let narrowed = f.narrowed
         let spend = DashboardRules.spend(snapshot.fleetFigures, section: snapshot.spend)
         let done = f.stages.first { $0.column == "done" }?.count ?? 0
@@ -229,11 +372,11 @@ struct DashboardView: View {
                  // a waiting person look calm.
                  tone: DashboardRules.tone(warn: !inbox.isEmpty, empty: inbox.isEmpty),
                  action: onInbox)
-            Tile(label: "working", value: "\(scopedWorking)",
+            Tile(label: "working", value: "\(f.tileWorking)",
                  line: DashboardRules.workingLine(
-                    helpers: scope.isEmpty ? snapshot.counts.subagents : nil, idle: idle),
+                    missions: f.tileMissions, helpers: f.tileHelpers, idle: idle),
                  symbol: "sparkles",
-                 tone: DashboardRules.tone(warn: false, empty: scopedWorking == 0),
+                 tone: DashboardRules.tone(warn: false, empty: f.tileWorking == 0),
                  action: { onPage(.agents) })
             Tile(label: "to review", value: "\(done)",
                  line: "finished cards in Done", symbol: "checklist",

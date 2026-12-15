@@ -9,7 +9,7 @@ import XCTest
 final class CardActionWeightTests: XCTestCase {
 
     private let columns = ["prep", "backlog", "in_progress", "done"]
-    private let verbs: [CardActionWeight.Verb] = [.refine, .start, .startHere, .done, .reviewMerge]
+    private let verbs: [CardActionWeight.Verb] = [.refine, .start, .startHere, .done, .reviewMerge, .fix, .answer]
 
     /// Refine in Prep, START in Backlog, Done in In progress, none in Done.
     func testFixLeadsADoneCardWhoseMergeStandsStopped() {
@@ -33,6 +33,24 @@ final class CardActionWeightTests: XCTestCase {
         XCTAssertEqual(CardMerge.branchLine(branch: "card/ab", mergeState: ""),
                        "Branch card/ab — not on main yet")
         XCTAssertNil(CardMerge.branchLine(branch: "", mergeState: ""))
+    }
+
+    /// A card waiting on a decision outlines Answer in In progress only,
+    /// where the screen offers it; Done then draws dim, and no other column moves.
+    func testAnswerLeadsAnInProgressCardWaitingOnADecision() {
+        XCTAssertEqual(CardActionWeight.primary(column: "in_progress", answerOffered: true), .answer)
+        XCTAssertEqual(CardActionWeight.primary(column: "in_progress"), .done)
+        XCTAssertFalse(CardActionWeight.isPrimary(.done, column: "in_progress", answerOffered: true))
+        XCTAssertTrue(CardActionWeight.isPrimary(.answer, column: "in_progress", answerOffered: true))
+        XCTAssertFalse(CardActionWeight.isPrimary(.answer, column: "in_progress"))
+        XCTAssertEqual(CardActionWeight.primary(column: "prep", answerOffered: true), .refine)
+        XCTAssertEqual(CardActionWeight.primary(column: "prep", kind: "scout", answerOffered: true), .start)
+        XCTAssertEqual(CardActionWeight.primary(column: "backlog", answerOffered: true), .start)
+        XCTAssertNil(CardActionWeight.primary(column: "done", answerOffered: true))
+        XCTAssertEqual(CardActionWeight.primary(column: "done", reviewMergeOffered: true,
+                                                answerOffered: true), .reviewMerge)
+        XCTAssertEqual(CardActionWeight.primary(column: "done", fixOffered: true,
+                                                answerOffered: true), .fix)
     }
 
     func testTheTable() {

@@ -75,6 +75,15 @@ UNSAFE_NAME_REFUSAL = ("the remote or branch name is not one Dark Army will "
                        "put in a git command")
 TERMINAL_OPEN_REFUSAL = ("the last deploy or review of this project still "
                          "has its terminal open — End that run to start again")
+# What the group says beside End that run (`held_note`), by what holds it.
+HELD_NOTES = {
+    "stale": ("The last review/deploy finished but its terminal is still "
+              "open \u2014 End it to deploy again."),
+    "running": ("The last review/deploy finished but its session is still "
+                "working \u2014 End it to deploy again."),
+    "waiting": ("The last review/deploy finished but its session is still "
+                "waiting on you \u2014 End it to deploy again."),
+}
 NO_PUSH_STEP_REFUSAL = ("this project's review steps leave the push out, so "
                         "Dark Army will not push it")
 
@@ -374,9 +383,94 @@ _SECURITY_TAIL = (
 )
 
 
+#: The watch after the push: a workflow GitHub never gave a runner (a
+#: TestFlight build that "was not acquired by Runner") is infrastructure,
+#: not the code, so it is re-run a bounded number of times; a workflow that
+#: failed in its own steps is reported, never re-run. How many times is the
+#: `deploy_ci_reruns` preference (Settings → Pipeline), 0 to `CI_RERUNS_MAX`.
+CI_RERUNS = 2
+CI_RERUNS_MAX = 3
+
+
+def clamp_ci_reruns(value) -> int:
+    """A stored or chosen re-run count as an int in 0..`CI_RERUNS_MAX`;
+    anything unparseable is the default, `CI_RERUNS`."""
+    if isinstance(value, bool):
+        return CI_RERUNS
+    try:
+        return max(0, min(CI_RERUNS_MAX, int(value)))
+    except (TypeError, ValueError, OverflowError):
+        return CI_RERUNS
+
+
+def rerun_rule(reruns=CI_RERUNS) -> str:
+    """The one sentence on re-running a run no runner picked up, shared by
+    the deploy's `ci` step and Dark Army's own TestFlight step."""
+    reruns = clamp_ci_reruns(reruns)
+    first = ("A run that failed before any of its own steps ran — no runner "
+             "picked it up (\"was not acquired by Runner\"), the runner was "
+             "lost, or it was cancelled or timed out while queued — ")
+    if reruns:
+        first += (f"is tried again, at most {reruns} times per run, and "
+                  "followed again: when the workflow file has "
+                  "workflow_dispatch, start a fresh run of that same "
+                  "workflow on the pushed branch (gh workflow run <its file> "
+                  "--ref <branch>), because a workflow may refuse a re-run "
+                  "(a TestFlight build number refuses run_attempt above 1); "
+                  "otherwise gh run rerun <id> --failed. ")
+    else:
+        first += "is not re-run (re-runs are off in Settings): report it. "
+    return (first + "A run that failed in its own steps (a build, a test, an "
+            "upload) is not re-run: name the workflow and the failing step. "
+            "Never edit a workflow, never start any other workflow, never "
+            "cancel a run.")
+
+
+def ci_how(reruns=CI_RERUNS) -> str:
+    """The deploy's fourth step, `ci`."""
+    return (
+        "only after STEP push is done: when the project has "
+        ".github/workflows and gh answers gh auth status, list the runs the "
+        "pushed commit started (gh run list --commit <the pushed HEAD sha> "
+        "--json databaseId,name,status,conclusion; ask again for up to two "
+        "minutes until they appear) and follow each to its end (gh run watch "
+        "<id> --exit-status, in a background shell or repeated short waits, "
+        "since a build can take 20 minutes). " + rerun_rule(reruns) + " "
+        + CI_REPAIR + " Write "
+        "STEP ci: done — <each workflow and how it ended, with any re-runs "
+        "and the repair> when every run passed, STEP ci: failed — <the "
+        "workflow, the step, the root cause and the run URL> otherwise, and "
+        "STEP ci: skipped — <why> with no push, no workflows or no working gh"
+    )
+
+
+#: The deploy's one repair round after the push: a run that failed in its
+#: own steps is read, its root cause named and fixed once, and pushed again.
+#: Added 14 Dec 2026: three releases in a row went red on CI with tests that
+#: held on the Mac and not on GitHub's runner, each left for a person to fix.
+CI_REPAIR = (
+    "When a run failed in its own steps, read why (gh run view <id> "
+    "--log-failed) and repair it once: write STEP ci: started — <the root "
+    "cause in one line>, make the smallest fix to the code or the test (a "
+    "test that holds only on this Mac — it reads the screen with OCR, "
+    "follows Reduce Motion or another accessibility setting, needs a key "
+    "window or a real display, or times the wall clock — adapts to the "
+    "runner or skips there with its reason, and still proves what it proved "
+    "on a Mac where it can run), run the tests that cover it, commit exactly "
+    "those files by name, push again the same way (never --force) and "
+    "follow the runs the new commit starts. One repair round only; a second "
+    "failure is reported. A failure you cannot reproduce or explain from "
+    "the log is reported, not guessed at."
+)
+
+
+_CI_HOW = ci_how(CI_RERUNS)
+
+
 def steps_for(*, remote: str, branch: str, vis: str, tracked: bool = True,
-              card_titles=None) -> list:
-    """The deploy run's three steps, in order: security, commit, push.
+              card_titles=None, ci_reruns=CI_RERUNS) -> list:
+    """The deploy run's four steps, in order: security, commit, push and
+    the watch of the checks the push started (`ci`).
     `remote` and `branch` have passed `safe_name` / `safe_branch`; no card
     title or other board text is put in a step (`card_titles` is accepted
     and ignored, for older callers)."""
@@ -402,6 +496,8 @@ def steps_for(*, remote: str, branch: str, vis: str, tracked: bool = True,
          "how": f"git push {remote} refs/heads/{branch}:refs/heads/{branch} "
                 f"— never --force; when the remote has moved on, write STEP "
                 f"push: failed with git's words and stop"},
+        {"id": "ci", "label": "Watch the remote's checks",
+         "how": ci_how(ci_reruns)},
     ]
 
 

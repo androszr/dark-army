@@ -219,3 +219,47 @@ def test_run_retires_after_the_attach(monkeypatch):
     retire = src.index("self._retire_hostless_sessions()")
     first_task = src.index("self._staleness_task = asyncio.create_task(")
     assert attach < retire < first_task
+
+
+# --- the quiet timeout keeps a hosted session ------------------------------
+
+
+def _idle_long(daemon, sid=SID):
+    daemon._session_states[sid] = {
+        "state": "idle", "project": "p", "cwd": "/p", "provider": "claude",
+        "last_event": time.time() - 3600,
+        "last_event_monotonic": time.monotonic() - 3600, "hosted": True}
+
+
+def test_a_quiet_session_in_a_running_hosted_terminal_is_kept(tmp_path):
+    """14 Dec 2026: four card runs closed their cards, went idle and were
+    forgotten five minutes later. A `--remote-control` session is never in
+    Claude Code's roster, so nothing brought them back: their cards read
+    `ended`, Done / Review & merge / Clear found no terminal to close, and
+    the processes ran on under the broker."""
+    daemon = _hosted_daemon(tmp_path)
+    _terminal(daemon._pty)
+    daemon._pty.bind("t1", SID)
+    _idle_long(daemon)
+    daemon._session_staleness_timeout = 300
+    daemon._evict_stale_sessions()
+    assert SID in daemon._session_states
+
+
+def test_a_quiet_session_whose_hosted_terminal_exited_still_goes(tmp_path):
+    daemon = _hosted_daemon(tmp_path)
+    term = _terminal(daemon._pty)
+    daemon._pty.bind("t1", SID)
+    term.exited_at = time.monotonic()
+    _idle_long(daemon)
+    daemon._session_staleness_timeout = 300
+    daemon._evict_stale_sessions()
+    assert SID not in daemon._session_states
+
+
+def test_a_quiet_session_with_no_hosted_terminal_still_goes(tmp_path):
+    daemon = _hosted_daemon(tmp_path)
+    _idle_long(daemon)
+    daemon._session_staleness_timeout = 300
+    daemon._evict_stale_sessions()
+    assert SID not in daemon._session_states

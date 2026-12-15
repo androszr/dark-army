@@ -63,6 +63,26 @@ def test_a_card_flagged_for_a_manual_check_holds_nothing():
     assert [c["id"] for c in board_queue.claims(cards, "bob")] == ["b"]
 
 
+def test_an_earlier_runs_manual_check_does_not_release_a_restarted_card():
+    """7 Dec 2026: a card started again with an earlier run's check still
+    open (only a person clears `manual_steps`) held no place, and a third
+    agent started in a project limited to two. The flag releases only when
+    the card's current session raised it; a restarted run — bound to a new
+    session, or still `dispatching` with none — holds its place."""
+    steps = "1. Run uptime and read the load."
+    restarted = {"id": "a", "project": "bob", "link_state": "live",
+                 "column_name": "in_progress", "session_id": "s2",
+                 "manual_steps": steps, "manual_session_id": "s1"}
+    assert board_queue.holds(restarted) is True
+    starting = {**restarted, "link_state": "dispatching", "session_id": ""}
+    assert board_queue.holds(starting) is True
+    own = {**restarted, "session_id": "s1"}
+    assert board_queue.holds(own) is False
+    # A flag recorded before the flagging session was kept: the old release.
+    legacy = {**restarted, "manual_session_id": ""}
+    assert board_queue.holds(legacy) is False
+
+
 def test_a_blank_manual_steps_field_still_holds():
     """The field defaults to the empty string on every card, so only a
     non-blank flag may release a claim — whitespace is not a declaration."""
@@ -614,7 +634,10 @@ async def test_the_drain_dequeues_with_an_error_on_a_hard_refusal(
     d, store = daemon
     opened: list = []
     _stub_spawn(d, monkeypatch, opened, project)
-    card = _make(store, root=str(project), title="toolless", tool="")
+    # Every stored assistant is launchable and an unnamed one is given the
+    # default, so a hard refusal is staged by switching one off.
+    monkeypatch.setitem(dispatch._UNSUPPORTED, "grok", "grok is switched off here")
+    card = _make(store, root=str(project), title="toolless", tool="grok")
     store.update(card["id"], {"queue_state": "queued", "queued_at": 1.0})
 
     ok, detail = await d.dispatch_card(card["id"], queued_replay=True,
@@ -624,7 +647,7 @@ async def test_the_drain_dequeues_with_an_error_on_a_hard_refusal(
     got = store.get(card["id"])
     assert got["queue_state"] == "", "a hard refusal must dequeue"
     assert got["dispatch_error"] == detail
-    assert "which assistant" in got["dispatch_error"]
+    assert "switched off" in got["dispatch_error"]
 
 
 @pytest.mark.asyncio
@@ -1105,7 +1128,10 @@ async def test_hard_refusal_clears_the_rank(daemon, project, monkeypatch):
     d, store = daemon
     opened: list = []
     _stub_spawn(d, monkeypatch, opened, project)
-    card = _make(store, root=str(project), title="toolless", tool="")
+    # Every stored assistant is launchable and an unnamed one is given the
+    # default, so a hard refusal is staged by switching one off.
+    monkeypatch.setitem(dispatch._UNSUPPORTED, "grok", "grok is switched off here")
+    card = _make(store, root=str(project), title="toolless", tool="grok")
     store.update(card["id"], {"queue_state": "queued", "queued_at": 1.0})
     store.move_queued(card["id"], "")
     assert store.get(card["id"])["queue_rank"] is not None
@@ -1196,25 +1222,28 @@ async def test_ranked_colliding_pair_the_ranked_head_starts(
 async def test_a_full_project_still_hard_refuses_a_card_guard_would_refuse(
         daemon, project, monkeypatch):
     """The queue gate runs *after* `guard` (2026-09-01). With the order the
-    other way round, a full project turned every hard refusal — here, no
-    assistant named — into a queued card that would sit in the line for ever,
+    other way round, a full project turned every hard refusal — here, an
+    assistant Dark Army cannot start — into a queued card that would sit in the line for ever,
     because the drain re-runs the same guard and dequeues it only on replay.
     Refused in guard's own words, and never queued."""
     d, store = daemon
     opened: list = []
     _stub_spawn(d, monkeypatch, opened, project)
+    # Every stored assistant is launchable and an unnamed one is given the
+    # default, so a hard refusal is staged by switching one off.
+    monkeypatch.setitem(dispatch._UNSUPPORTED, "grok", "grok is switched off here")
     shared = _plan(project, "shared", ["host/a.py"])
     running = _make(store, root=str(project), title="running", plan_path=shared)
     store.update(running["id"], {"link_state": "live", "session_id": "s1",
                                  "column_name": "in_progress"})
     _hear(d, "s1")
-    toolless = _make(store, root=str(project), title="toolless", tool="",
+    toolless = _make(store, root=str(project), title="toolless", tool="grok",
                      plan_path=shared)
 
     ok, detail = await d.dispatch_card(toolless["id"])
 
     assert not ok
-    assert detail == "this card does not say which assistant should take it"
+    assert detail == "grok is switched off here"
     assert opened == []
     got = store.get(toolless["id"])
     assert got["queue_state"] == "", "a card guard hard-refuses must not queue"
@@ -1809,6 +1838,28 @@ async def test_a_refused_effort_never_triggers_worktree_preparation(
     assert not ok
     assert detail == dispatch.EFFORT_REFUSAL.format(tool="codex")
     assert prepared == [] and opened == []
+
+
+@pytest.mark.asyncio
+async def test_a_goal_cards_pilot_starts_in_the_project_folder(
+        daemon, project, monkeypatch):
+    """A goal's pilot plans and never builds; in a card worktree its empty
+    branch was later put through Review & merge (13 Dec 2026)."""
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, opened, project)
+    prepared: list = []
+
+    async def never(*a, **k):
+        prepared.append(a)
+        return False, "prepared"
+
+    monkeypatch.setattr(d, "_wants_worktree", lambda cwd: True)
+    monkeypatch.setattr(d, "_prepare_worktree_then_dispatch", never)
+    card = _make(store, root=str(project), title="Goal: X", kind="goal")
+    ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
+    assert prepared == []
+    assert ok, detail
 
 
 # --- a dependency waits for its merge, not just for Done --------------------

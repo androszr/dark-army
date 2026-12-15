@@ -594,6 +594,32 @@ def read_plan_rubric(raw_path: str, card_root, known_roots) -> dict:
     return parse_header_rubric(text)
 
 
+#: A cleanup card's title (`Cleanup: <what to delete>`) and the first notes
+#: line that says when the cleanup is safe: an ISO date, or a command in
+#: backticks. Checked at the channel's add-card door only.
+CLEANUP_TITLE_RE = re.compile(r"^\s*cleanup:", re.IGNORECASE)
+READY_WHEN_RE = re.compile(
+    r"^Ready when:\s*(\d{4}-\d{2}-\d{2}\b.*|.*`[^`]+`.*)$")
+CLEANUP_READY_WHEN_REFUSAL = (
+    "a cleanup card needs its first line to say when it is safe: 'Ready "
+    "when: <a date YYYY-MM-DD, or a command in backticks and what it should "
+    "print>'")
+
+
+def cleanup_ready_refusal(title: str, notes: str) -> str:
+    """`""` unless the title names a cleanup card whose first non-empty notes
+    line is not a falsifiable `Ready when:`; then the refusal words. Pure."""
+    if not CLEANUP_TITLE_RE.match(str(title or "")):
+        return ""
+    for line in str(notes or "").splitlines():
+        line = line.strip()
+        if line:
+            if READY_WHEN_RE.match(line):
+                return ""
+            break
+    return CLEANUP_READY_WHEN_REFUSAL
+
+
 #: The cards a plan must wait for, as one header line beside `Area:`:
 #: `- **Depends on:** <exact titles or ids>`, read at the attach
 #: (`daemon_board._seed_from_plan`) and resolved against the card's own
@@ -622,8 +648,31 @@ def parse_header_depends_on(text: str) -> list:
     capped at `MAX_BLOCKERS`, the store's own bound. Only the first header
     counts: a later line quoting one is prose.
     """
+    return _parse_header_refs(text, _DEPENDS_LINE)
+
+
+#: The older cards a goal card's plan replaces, as one header line:
+#: `- **Supersedes:** <exact titles or ids>`, ` | `-separated like
+#: `Depends on:`. Read when a running (or finishing) goal's card merges:
+#: Dark Army then closes each named card still waiting in Prep or Backlog
+#: of the same project (`daemon_board._close_superseded`), so the pilot,
+#: which may not close another card, files no "Cleanup: close …" card.
+_SUPERSEDES_LINE = re.compile(r"^(?:-\s*)?\*\*Supersedes:\*\*\s*(.*)$")
+
+
+def parse_header_supersedes(text: str) -> list:
+    """The first `- **Supersedes:**` header's references, in order, by
+    `parse_header_depends_on`'s rules."""
+    return _parse_header_refs(text, _SUPERSEDES_LINE)
+
+
+def read_plan_supersedes(path) -> list:
+    return parse_header_supersedes(read_plan_text(path))
+
+
+def _parse_header_refs(text: str, pattern) -> list:
     for line in _header_lines(text):
-        match = _DEPENDS_LINE.match(line.strip())
+        match = pattern.match(line.strip())
         if not match:
             continue
         value = match.group(1).strip()

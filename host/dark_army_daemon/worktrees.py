@@ -24,6 +24,7 @@ unsaved is ever destroyed, and the card says the folder was kept.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import stat
@@ -31,6 +32,7 @@ import unicodedata
 from typing import Optional
 
 from . import work_record
+from .enrollment import KEY_DIR_NAME, LEGACY_KEY_DIR_NAME
 
 #: The folder inside a project that holds every card's worktree. Git-ignored
 #: through `EXCLUDE_LINE` in the repository's own `info/exclude`, and through
@@ -74,6 +76,63 @@ FOLDER_PREFIX = "card-"
 #: and drawn verbatim on the card face and as the press's reply.
 PREPARING_NOTE = ("Dark Army is preparing this card's own branch and folder — "
                   "the terminal opens when it is ready.")
+
+#: The steps of a Start's own preparation, in order, and the plain words each
+#: goes by on the card (`docs/card-worktrees.md`, *Prepare, then dispatch*).
+#: `copy` is the named slot for `plans/2026-12-05-clone-copy-heavy-folders.md`:
+#: its heavy-folder copy runs inside `copy` and adds no step of its own. A
+#: project with no setup script has only the first two (`prepare_steps`).
+PREPARE_STEPS = ("create", "copy", "setup")
+#: The one step long enough to need a running time; its start instant is fixed
+#: for the step and the clients age it on their own clocks.
+PREPARE_CLOCK_STEPS = ("setup",)
+PREPARE_STEP_LABELS = {
+    "create": "creating the card's folder",
+    "copy": "copying files in",
+    "setup": "running the project's setup script",
+}
+#: `.format(n=, total=, label=)`. Composed in the daemon, drawn verbatim by
+#: both clients.
+PREPARE_RUNNING_LINE = "Preparing workspace — step {n} of {total}: {label}"
+PREPARE_STOPPED_LINE = "Stopped at step {n} of {total}: {label}"
+
+
+def prepare_steps(has_setup: bool) -> tuple:
+    """The steps this preparation will take: all three, or the first two when
+    the project has no setup script."""
+    return PREPARE_STEPS if has_setup else PREPARE_STEPS[:2]
+
+
+def prepare_view(step: str, steps, *, failed: bool = False,
+                 retry: bool = False, own_terminal: bool = False,
+                 started_at=None) -> dict:
+    """What a card draws about its preparation: `{}` for a step not in
+    `steps`, else `{"state": "running"|"failed", "step": n, "steps": total,
+    "label": ..., "line": ...}` and, when failed, `retry` and
+    `own_terminal`. Pure, and carries no ticking value (it would make every
+    frame news to the phone); the one instant it may carry is fixed for the
+    step: `step_started_at`, whole epoch seconds, on a running step in
+    `PREPARE_CLOCK_STEPS` given a usable `started_at`."""
+    steps = tuple(steps or ())
+    if step not in steps:
+        return {}
+    n = steps.index(step) + 1
+    label = PREPARE_STEP_LABELS.get(step, step)
+    template = PREPARE_STOPPED_LINE if failed else PREPARE_RUNNING_LINE
+    view = {"state": "failed" if failed else "running", "step": n,
+            "steps": len(steps), "label": label,
+            "line": template.format(n=n, total=len(steps), label=label)}
+    if failed:
+        view["retry"] = bool(retry)
+        view["own_terminal"] = bool(own_terminal)
+    elif step in PREPARE_CLOCK_STEPS:
+        try:
+            instant = float(started_at)
+        except (TypeError, ValueError):
+            instant = 0.0
+        if math.isfinite(instant) and instant > 0:
+            view["step_started_at"] = int(instant)
+    return view
 #: A setup script that failed or ran out of time. `.format(code, log)`: the
 #: exit code (or the words "timed out") and the log's path.
 SETUP_FAILED_REFUSAL = ("the project's worktree setup script failed ({0}) — "
@@ -728,3 +787,130 @@ def parse_manifest(text, is_pack_path=None) -> list:
         out.append({"path": path, "kind": kind,
                     "sha256": digest if isinstance(digest, str) else ""})
     return out
+
+
+# --- the copy-on-write copies --------------------------------------------------
+# The pure half of `docs/card-worktrees.md`, *The copy-on-write copies*: the
+# list's name, its parser, the per-entry refusal and the report's text. No file
+# is opened and no process run here; `daemon_board.py` does the work.
+
+#: The person's optional list of folders and files a new card folder receives
+#: as instant copies, beside the setup script. Dark Army never creates one and
+#: there is no default list.
+COPY_LIST = ".dark-army/worktree-copy.txt"
+#: A list larger than this is skipped (reported), never read whole.
+MAX_COPY_LIST_BYTES = 16_000
+#: At most this many entries are copied for one card; the rest are reported.
+MAX_COPY_ENTRIES = 64
+#: Path components that are never copied, at any depth of the listed path,
+#: however the list spells them (compared through `_fold`): the repository
+#: itself, the card folders, the project key and the agent's own settings.
+COPY_RESERVED = (".git", WORKTREES_DIR, KEY_DIR_NAME, LEGACY_KEY_DIR_NAME,
+                 ".claude")
+#: The copy list is tracked by git, not owned by the person, or writable by
+#: anybody else. `.format(list)`. Starts "Dark Army will not use", which no
+#: `SETUP_*` sentence does, so none is a prefix of it or it of one.
+COPY_LIST_UNSAFE_REFUSAL = (
+    "Dark Army will not use {0}: the list of folders to copy into a card's "
+    "folder must be your own untracked file that nobody else can write — "
+    "untrack it, fix its owner or its permissions, or remove it, then press "
+    "Start again")
+#: The index listing is over `MAX_INDEX_DOTFILES_BYTES`, so Dark Army cannot
+#: check that the list is not tracked. `.format(list)`.
+COPY_LIST_TOO_MANY_HIDDEN_REFUSAL = (
+    "Dark Army will not use {0}: this project has too many hidden files for "
+    "Dark Army to check that git does not track the list of folders to copy "
+    "— remove the list, or switch card isolation off for this project, then "
+    "press Start again")
+#: The report beside the setup log.
+COPY_LOG_SUFFIX = ".copy.log"
+
+
+def copy_log_path(root: str, card_id) -> str:
+    """`<root>/.worktrees/card-<id8>.copy.log` — beside the setup log, inside
+    the excluded folder, so it is never an untracked file anywhere."""
+    return os.path.join(str(root), WORKTREES_DIR,
+                        f"{FOLDER_PREFIX}{short_id(card_id)}{COPY_LOG_SUFFIX}")
+
+
+def parse_copy_list(text) -> tuple:
+    """`(patterns, rejected)` for the list's text. A pattern is the entry's
+    relative text with one leading `/` and a trailing `/` stripped (a
+    directory hint is not needed: the entry's kind is read off the disk);
+    `rejected` is `[(line, reason)]` for a line that cannot be honoured.
+    Comments (`#`) and blank lines are dropped. A line is rejected for `**`,
+    a `.` or `..` or empty component, an absolute path after the leading
+    slash and any control character."""
+    patterns: list = []
+    rejected: list = []
+    try:
+        lines = str(text or "").splitlines()
+    except (TypeError, ValueError):
+        return patterns, rejected
+    for raw in lines:
+        line = raw.strip(" ")
+        if not line or line.startswith("#"):
+            continue
+        if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in raw):
+            rejected.append((raw.strip(), "a control character"))
+            continue
+        rel = line[1:] if line.startswith("/") else line
+        if rel.endswith("/"):
+            rel = rel[:-1]
+        if rel.startswith("/"):
+            rejected.append((line, "an absolute path"))
+            continue
+        parts = rel.split("/")
+        if not rel or any(part in ("", ".", "..") for part in parts):
+            rejected.append((line, "an empty, '.' or '..' component"))
+            continue
+        if "**" in rel:
+            rejected.append((line, "'**' is not supported"))
+            continue
+        if rel not in patterns:
+            patterns.append(rel)
+    return patterns, rejected
+
+
+def copy_entry_refused(rel) -> str:
+    """`""` when `rel` (one concrete path, relative to the project) may be
+    copied, else the reason. Pure. Refused: `..`, `.` and empty components,
+    `**`, a control character, a reserved first component (`COPY_RESERVED`,
+    folded so `.DARK-ARMY` and `.darK-army` with U+212A are caught) and the
+    crew's output folders at or under (`CREW_OUTPUT`)."""
+    text = str(rel or "")
+    if not text:
+        return "empty path"
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in text):
+        return "a control character in the path"
+    if text.startswith("/"):
+        return "an absolute path"
+    parts = text.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        return "an empty, '.' or '..' component"
+    if "**" in text:
+        return "'**' is not supported"
+    folded = [_fold(part) for part in parts]
+    reserved = {_fold(name) for name in COPY_RESERVED}
+    for part, low in zip(parts, folded):
+        if low in reserved:
+            return f"{part} is never copied"
+    for crew in CREW_OUTPUT:
+        crew_parts = [_fold(part) for part in crew.split("/")]
+        if folded[:len(crew_parts)] == crew_parts:
+            return f"{crew} is the crew's output and is never copied"
+    return ""
+
+
+def argv_check_ignored(root: str, rel: str, is_dir: bool) -> list:
+    """Whether git ignores `rel` at `root` (exit 0 = ignored; anything else,
+    an error included, means "do not copy"). A directory is asked about with
+    its trailing slash, because git answers "not ignored" for an absent
+    `node_modules` against a `node_modules/` pattern."""
+    target = f"{rel}/" if is_dir else str(rel)
+    return work_record._git(root) + ["check-ignore", "-q", "--", target]
+
+
+def copy_log_text(lines) -> str:
+    """The copy report: one line per item, newline-terminated."""
+    return "".join(f"{str(line).replace(chr(10), ' ')}\n" for line in lines)

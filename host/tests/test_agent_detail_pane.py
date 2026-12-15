@@ -99,6 +99,28 @@ def test_answer_bars_read_no_ticking_agent_field():
         assert reset in steady
 
 
+def test_answer_bars_observe_no_client():
+    """The bars hold the client for presses only
+    (`plans/2026-12-07-answer-bars-own-agent-only.md`): dictation and rebuild
+    come from `client.answerBars`, `StdoutPane` is `Equatable` and each caller
+    applies `.equatable()`, so another agent's frame redraws no bar."""
+    table = _read(PANEL / "ProcessTable.swift")
+    drawn = {
+        "StdoutPane": _code(_block(table, "struct StdoutPane: View {")),
+        "MultiQuestionAnswer": _code(_block(table, "struct MultiQuestionAnswer: View {")),
+        "RowBars.swift": _code(_read(PANEL / "RowBars.swift")),
+    }
+    for name, code in drawn.items():
+        assert "@ObservedObject var client" not in code, f"{name} observes the client"
+        assert "client.context" not in code, f"{name} reads the client's context"
+        assert "let client: DaemonClient" in code, name
+    assert "extension StdoutPane: Equatable" in table
+    detail = _code(_block(_read(DETAIL), "private func stdout("))
+    assert ".equatable()" in detail
+    chat = _code(_block(_read(PANEL / "MissionChatPane.swift"), "private func answerBars("))
+    assert ".equatable()" in chat
+
+
 def test_left_pane_is_decided_by_rail_layout():
     view = _read(PANEL_VIEW)
     assert view.count("RailLayout.leftPane(") == 1
@@ -313,8 +335,14 @@ def test_show_card_asks_the_board_to_reveal_and_writes_no_query_itself():
     # revealed card reports (`revealLanded`) fires it once, clamped to the
     # document, with no guessed delay.
     assert "pendingScrollCard = id" in reveal
-    assert "scrollTo(" not in _code(board_view)
-    assert "ScrollViewReader" not in _code(board_view)
+    code = _code(board_view)
+    assert "scrollTo(" not in _block(code, "private func reveal(_ card: BoardCard)")
+    assert "scrollTo(" not in _block(code, "private func revealLanded(")
+    # No `scrollTo` at all: the row stack is eager, so a pressed heading is
+    # always laid out and its own reported frame sets the place
+    # (`keepInPlace`), with no proxy and no `ScrollViewReader`.
+    assert code.count("scrollTo(") == 0
+    assert code.count("ScrollViewReader") == 0
     scroll = _block(board_view, "private func scrollRevealed(to frame: CGRect)")
     assert "clip.animator().setBoundsOrigin(target)" in scroll
     flat = " ".join(scroll.split())
@@ -409,6 +437,15 @@ def test_jump_to_a_hosted_terminal_opens_the_terminal_tab():
     receive = _block(view, "private func receiveNavigation(")
     assert 'note.userInfo?["terminal"] as? Bool == true' in receive
     assert receive.index("show(row)") < receive.index("terminalRequest = TerminalRequest(")
+    # A Jump steers the open Terminals view itself: a Jump to the row that
+    # is already selected changes nothing, so `onChange(of: selected)` alone
+    # left Mission Control on screen.
+    assert receive.index("terminalRequest = TerminalRequest(") \
+        < receive.index("routeTerminals(to: row.agent.id)")
+    route = _block(view, "private func routeTerminals(to now: String?)")
+    assert "guard terminalsOpen else { return }" in route
+    assert "terminalsMission = false" in route
+    assert ".onChange(of: selected) { _, now in routeTerminals(to: now) }" in view
     assert "if now != terminalRequest?.agentId { terminalRequest = nil }" in view
     pane = _read(DETAIL)
     assert ".onChange(of: terminalRequest)" in pane

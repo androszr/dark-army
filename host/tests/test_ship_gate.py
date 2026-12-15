@@ -11,6 +11,7 @@ that make the helper the route.
 """
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import shutil
@@ -32,11 +33,17 @@ def _git(cwd: Path, *args: str) -> str:
     ).stdout
 
 
-def _gate(repo: Path, scratch: Path, *args: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+def _gate(repo: Path, scratch: Path, *args: str, cwd: Path | None = None,
+          extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     # The helper's pytest boots carry no plugin autoload: the throwaway repo
     # needs none, and each boot was 1.5 s of xdist/asyncio/timeout imports.
-    env = dict(os.environ, SCRATCH=str(scratch), SHIP_PYTEST=str(PYTEST),
-               PYTEST_DISABLE_PLUGIN_AUTOLOAD="1")
+    # The suite lock is a scratch file and the re-entry variable is dropped, so
+    # a run of this file never queues behind (or ahead of) a real agent's suite.
+    env = {k: v for k, v in os.environ.items() if k != "DARK_ARMY_SUITE_LOCK_HELD"}
+    env.update(SCRATCH=str(scratch), SHIP_PYTEST=str(PYTEST),
+               PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
+               DARK_ARMY_SUITE_LOCK=str(scratch / "suite.lock"))
+    env.update(extra_env or {})
     return subprocess.run(["bash", str(GATE), *args], cwd=cwd or repo,
                           env=env, capture_output=True, text=True)
 
@@ -209,6 +216,67 @@ def test_the_full_suite_has_a_budget_of_two(run):
     assert _gate(repo, scratch, "run", "pytest-full", "3", "--", *green).returncode == 0, "a new dispatch starts at attempt 0"
 
 
+def test_the_fast_tier_gate_has_three_attempts(run):
+    repo, scratch = run
+    green = ["sh", "-c", "echo ok"]
+    for _ in range(3):
+        assert _gate(repo, scratch, "run", "pytest-fast", "1", "--", *green).returncode == 0
+    assert _gate(repo, scratch, "run", "pytest-fast", "1", "--", *green).returncode == 3
+    assert _gate(repo, scratch, "run", "pytest-full", "1", "--", *green).returncode == 0
+    assert _gate(repo, scratch, "run", "pytest-full", "1", "--", *green).returncode == 0
+    assert _gate(repo, scratch, "run", "pytest-full", "1", "--", *green).returncode == 3
+    assert "tools/suite_lock.py --label pytest-fast --" in (
+        scratch / "gate-pytest-fast-d1-a0.log").read_text(encoding="utf-8").splitlines()[0]
+
+
+def test_whole_suite_gates_queue_on_the_suite_lock_and_targeted_ones_do_not(run):
+    repo, scratch = run
+    green = ["sh", "-c", "echo ok"]
+    _gate(repo, scratch, "run", "pytest-full", "1", "--", *green)
+    _gate(repo, scratch, "run", "swift", "1", "--", *green)
+    _gate(repo, scratch, "run", "pytest-targeted", "1", "--", *green)
+    full = (scratch / "gate-pytest-full-d1-a0.log").read_text(encoding="utf-8")
+    swift = (scratch / "gate-swift-d1-a0.log").read_text(encoding="utf-8")
+    targeted = (scratch / "gate-pytest-targeted-d1-a0.log").read_text(encoding="utf-8")
+    assert "tools/suite_lock.py --label pytest-full --" in full.splitlines()[0]
+    assert "tools/suite_lock.py --label swift --" in swift.splitlines()[0]
+    assert "suite_lock" not in targeted
+    assert (scratch / "suite.lock").exists()
+
+
+def test_an_argv_already_through_the_wrapper_is_not_wrapped_twice(run):
+    repo, scratch = run
+    lock = REPO / "tools/suite_lock.py"
+    done = _gate(repo, scratch, "run", "pytest-full", "1", "--",
+                 sys.executable, str(lock), "--", "sh", "-c", "echo ok")
+    assert done.returncode == 0, done.stdout + done.stderr
+    argv = (scratch / "gate-pytest-full-d1-a0.log").read_text(encoding="utf-8").splitlines()[0]
+    assert argv.count("suite_lock.py") == 1
+
+
+def test_a_lock_timeout_is_not_an_attempt(run):
+    repo, scratch = run
+    held = open(scratch / "suite.lock", "a+")
+    fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    try:
+        done = _gate(repo, scratch, "run", "pytest-full", "1", "--", "sh", "-c", "echo ran",
+                     extra_env={"DARK_ARMY_SUITE_LOCK_TIMEOUT": "1"})
+    finally:
+        held.close()
+    assert done.returncode == 75, done.stdout + done.stderr
+    assert "LOCK TIMEOUT" in done.stdout and "not an attempt" in done.stdout
+    assert not (scratch / "ship-attempts.json").exists() or _ledger(scratch) == []
+    green = _gate(repo, scratch, "run", "pytest-full", "1", "--", "sh", "-c", "echo ran")
+    assert green.returncode == 0 and "attempt 0" in green.stdout
+
+
+def test_an_exit_75_with_no_ids_is_not_an_attempt_either(run):
+    repo, scratch = run
+    done = _gate(repo, scratch, "run", "swift", "1", "--", "sh", "-c", "exit 75")
+    assert done.returncode == 75 and "LOCK TIMEOUT" in done.stdout
+    assert not (scratch / "ship-attempts.json").exists() or _ledger(scratch) == []
+
+
 def test_a_non_pytest_gate_records_its_first_error_line(run):
     repo, scratch = run
     done = _gate(repo, scratch, "run", "swift", "1", "--", "sh", "-c", 'echo "error: thing.swift:3: no"; exit 1')
@@ -240,6 +308,7 @@ def test_classify_names_the_three_classes_and_replays_by_id(run):
         "tests/test_thing.py::test_a", "tests/test_thing.py::test_c"}
     log = (scratch / "baseline-0.log").read_text(encoding="utf-8")
     assert log.count("=== tests/test_thing.py::") == 3, "one pytest run per id, never the whole suite"
+    assert "=== tests/test_other.py" not in log, "an exact owner is never replayed"
     assert (scratch / "baseline" / ".git").exists(), "the worktree lives under the scratch directory"
     assert _git(repo, "status", "--porcelain").rstrip() == " M host/tests/test_thing.py", "the tree itself is untouched"
 
@@ -333,7 +402,7 @@ def test_classify_phone_grep_is_yours_when_the_delta_touches_ios(run):
     done = _gate(repo, scratch, "classify",
                  "tests/test_phone_terminal.py::test_x")
     assert done.returncode == 0, done.stderr + done.stdout
-    assert "YOURS tests/test_phone_terminal.py::test_x (the delta touches ios/BobPhone/)" in done.stdout
+    assert "YOURS tests/test_phone_terminal.py::test_x (the delta touches ios/BobPhone/) — green at baseline" in done.stdout
 
 
 def test_classify_phone_grep_is_in_flight_when_a_sibling_is_dirty(run):
@@ -414,7 +483,67 @@ def test_classify_inventory_grep_is_yours_when_only_the_delta_docs_moved(run):
     done = _gate(repo, scratch, "classify",
                  "tests/test_ship_context.py::test_inventory_check_passes_on_this_tree")
     assert done.returncode == 0, done.stderr + done.stdout
-    assert "YOURS tests/test_ship_context.py::test_inventory_check_passes_on_this_tree (the delta touches docs/)" in done.stdout
+    assert "YOURS tests/test_ship_context.py::test_inventory_check_passes_on_this_tree (the delta touches docs/) — green at baseline" in done.stdout
+
+
+def _broad_red_at_baseline(repo: Path, scratch: Path, test_rel: str, owner_rel: str,
+                           id_: str, delta: str) -> subprocess.CompletedProcess[str]:
+    """Commit a test that is red and a file under the broad owner, refresh the
+    baseline head, edit the owner, and classify the id."""
+    test = repo / test_rel
+    test.write_text("def test_x():\n    assert False\n", encoding="utf-8")
+    owner = repo / owner_rel
+    owner.parent.mkdir(parents=True, exist_ok=True)
+    owner.write_text("old\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "red at baseline")
+    (scratch / "pre-ship-head.txt").write_text(_git(repo, "rev-parse", "HEAD"), encoding="utf-8")
+    (scratch / "ship-delta-paths.txt").write_text(delta, encoding="utf-8")
+    owner.write_text("new\n", encoding="utf-8")
+    return _gate(repo, scratch, "classify", id_)
+
+
+def test_classify_inventory_grep_red_at_baseline_is_pre_existing_though_the_delta_touches_docs(run):
+    repo, scratch = run
+    id_ = "tests/test_ship_context.py::test_x"
+    done = _broad_red_at_baseline(repo, scratch, "host/tests/test_ship_context.py",
+                                  "docs/context-host.md", id_, "docs/context-host.md\n")
+    assert done.returncode == 0, done.stderr + done.stdout
+    assert done.stdout.startswith(f"PRE-EXISTING {id_}"), done.stdout
+    assert (scratch / "pre-existing.txt").read_text(encoding="utf-8").split() == [id_]
+    assert f"=== {id_}" in (scratch / "baseline-0.log").read_text(encoding="utf-8")
+
+
+def test_classify_load_set_red_at_baseline_is_pre_existing(run):
+    repo, scratch = run
+    id_ = "tests/test_ship_context.py::test_x"
+    done = _broad_red_at_baseline(repo, scratch, "host/tests/test_ship_context.py",
+                                  "CLAUDE.md", id_, "CLAUDE.md\n")
+    assert done.returncode == 0, done.stderr + done.stdout
+    assert done.stdout.startswith(f"PRE-EXISTING {id_}"), done.stdout
+    assert (scratch / "pre-existing.txt").read_text(encoding="utf-8").split() == [id_]
+
+
+def test_classify_phone_grep_red_at_baseline_is_pre_existing(run):
+    repo, scratch = run
+    id_ = "tests/test_phone_terminal.py::test_x"
+    done = _broad_red_at_baseline(repo, scratch, "host/tests/test_phone_terminal.py",
+                                  "ios/BobPhone/AgentDetailView.swift", id_,
+                                  "ios/BobPhone/AgentDetailView.swift\n")
+    assert done.returncode == 0, done.stderr + done.stdout
+    assert done.stdout.startswith(f"PRE-EXISTING {id_}"), done.stdout
+
+
+def test_classify_an_owned_test_file_is_yours_without_replay_even_beside_docs(run):
+    repo, scratch = run
+    id_ = "tests/test_ship_context.py::test_x"
+    done = _broad_red_at_baseline(
+        repo, scratch, "host/tests/test_ship_context.py", "docs/context-host.md", id_,
+        "host/tests/test_ship_context.py\ndocs/context-host.md\n")
+    assert done.returncode == 0, done.stderr + done.stdout
+    assert f"YOURS {id_} (the delta touches host/tests/test_ship_context.py)" in done.stdout
+    assert "green at baseline" not in done.stdout
+    assert not list(scratch.glob("baseline-*.log")), "an exact owner is never replayed"
 
 
 def test_classify_shim_policy_is_in_flight_when_another_run_dirtied_a_codex_shim(run):
@@ -542,6 +671,44 @@ def test_classify_dirty_agent_sibling_wins_over_owned_brief_reader_test(run):
     assert not (scratch / "pre-existing.txt").exists()
 
 
+@pytest.mark.parametrize("delta, verdict, code, named", [
+    ("ios/BobPhone/CardDetailView.swift\n", "PHONE: run", 0, "ios/BobPhone/CardDetailView.swift"),
+    ("panel/Sources/BobPanel/Settings.swift\n", "PHONE: skip", 1, None),
+    ("host/dark_army_daemon/board.py\n", "PHONE: skip", 1, None),
+    (".github/workflows/phone-tests.yml\n", "PHONE: skip", 1, None),
+    ("host/dark_army_daemon/board.py\nios/BobPhoneWidget/Widget.swift\n", "PHONE: run", 0,
+     "ios/BobPhoneWidget/Widget.swift"),
+])
+def test_the_phone_gate_is_read_off_the_delta(run, delta, verdict, code, named):
+    repo, scratch = run
+    (scratch / "ship-delta-paths.txt").write_text(delta, encoding="utf-8")
+    done = _gate(repo, scratch, "phone")
+    assert done.returncode == code, done.stdout + done.stderr
+    assert done.stdout.startswith(verdict), done.stdout
+    if named:
+        assert f"phone: {named}" in done.stdout.splitlines()
+        assert "host/" not in done.stdout
+
+
+def test_the_phone_gate_without_a_delta_reads_the_tree_and_the_snapshot(run):
+    repo, scratch = run
+    (scratch / "ship-delta-paths.txt").unlink()
+    (scratch / "pre-ship-status.txt").unlink()
+    x = repo / "ios" / "BobPhone" / "X.swift"
+    x.parent.mkdir(parents=True)
+    x.write_text("x\n", encoding="utf-8")
+    done = _gate(repo, scratch, "phone")
+    assert done.returncode == 0 and "phone: ios/BobPhone/X.swift" in done.stdout, done.stdout
+    assert _gate(repo, scratch, "snapshot").returncode == 0
+    done = _gate(repo, scratch, "phone")
+    assert done.returncode == 1 and done.stdout.startswith("PHONE: skip"), done.stdout
+    (repo / "ios" / "BobPhone" / "Y.swift").write_text("y\n", encoding="utf-8")
+    done = _gate(repo, scratch, "phone")
+    assert done.returncode == 0, done.stdout
+    assert "phone: ios/BobPhone/Y.swift" in done.stdout.splitlines()
+    assert "X.swift" not in done.stdout
+
+
 def test_a_missing_pytest_is_not_an_attempt(run):
     """Exit 127/4/5 with no parsed ids is cwd/argv, not a test failure."""
     repo, scratch = run
@@ -636,6 +803,8 @@ def test_the_full_suite_runs_across_workers_everywhere_it_is_named():
     for path in (IMPLEMENTER, VERIFIER, IMPLEMENT):
         text = _flat(path)
         assert ".venv/bin/pytest -q -n 8 -p no:cacheprovider" in text, path
+        assert "tools/suite_lock.py" in text, f"{path}: the suite lock is not named"
+        assert "-n auto" not in text, f"{path}: a worker per core is still asked for"
         assert ".venv/bin/pytest -q`" not in text, f"{path}: a single-process full suite is still named"
     ini = (REPO / "host/pytest.ini").read_text(encoding="utf-8")
     assert "timeout = 300" in ini and "-n" not in ini.split("timeout")[-1]
@@ -705,7 +874,16 @@ def test_the_implement_reference_has_the_lane_and_one_copy_of_the_floors():
     gate = GATE.read_text(encoding="utf-8")
     assert "ios/BobPhone/|" not in gate, "the blanket phone match is retired"
     assert "ios/BobPhone/(Client|Pairing|Push|RelayTransport|RemoteAuth" in gate
-    assert "the full suite at most once more and only when the fix reached a module" in text
+    assert "the full suite at most once more and only after a red final run was fixed" in text
+
+
+def test_the_fix_loop_names_the_fast_tier():
+    for path in (IMPLEMENTER, IMPLEMENT):
+        text = _flat(path)
+        assert "pytest-fast" in text, path
+        assert '-m "not slow" --dist load' in text, path
+        assert "only when the fix reached a module" not in text, path
+    assert "ungated inner loop" not in _flat(IMPLEMENTER)
 
 
 # --- dead worktree registrations ---------------------------------------------------
@@ -777,3 +955,357 @@ def test_snapshot_refuses_the_prune_when_git_would_forget_a_present_folder(run):
     assert "not pruning" in done.stderr and str(hollow.resolve()) in done.stderr
     assert hollow.is_dir()
     assert str(dead.resolve()) in _porcelain(repo)
+
+
+# --- agent suites run at low priority -------------------------------------
+
+LOW_PRIORITY_SCRIPT = REPO / ".claude/skills/buildidea/low-priority.sh"
+
+
+def _logged_niceness(scratch: Path, gate: str = "lint", attempt: int = 0) -> int:
+    log = (scratch / f"gate-{gate}-d1-a{attempt}.log").read_text(encoding="utf-8").splitlines()
+    return int(log[2].strip())
+
+
+def test_a_gate_runs_at_low_priority(run):
+    repo, scratch = run
+    done = _gate(repo, scratch, "run", "lint", "1", "--", "sh", "-c", "ps -o nice= -p $$")
+    assert done.returncode == 0, done.stdout + done.stderr
+    nice = _logged_niceness(scratch)
+    assert nice > os.nice(0) or nice == 19
+    assert (scratch / "gate-lint-d1-a0.log").read_text(encoding="utf-8").splitlines()[-1] == "priority: low"
+
+
+def test_the_normal_switch_runs_at_the_callers_priority(run, monkeypatch):
+    repo, scratch = run
+    monkeypatch.setenv("SHIP_PRIORITY", "normal")
+    done = _gate(repo, scratch, "run", "lint", "1", "--", "sh", "-c", "ps -o nice= -p $$")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert _logged_niceness(scratch) == os.nice(0)
+    assert (scratch / "gate-lint-d1-a0.log").read_text(encoding="utf-8").splitlines()[-1] == "priority: normal"
+
+
+def test_an_unknown_priority_value_is_refused(run, monkeypatch):
+    repo, scratch = run
+    monkeypatch.setenv("SHIP_PRIORITY", "fast")
+    done = _gate(repo, scratch, "run", "lint", "1", "--", "sh", "-c", "echo MARKER-RAN")
+    assert done.returncode == 2
+    assert "MARKER-RAN" not in done.stdout
+    assert all(row["exit"] != 0 for row in _ledger(scratch) if row["gate"] == "lint")
+
+
+def test_the_baseline_replay_runs_at_low_priority(run, tmp_path):
+    repo, scratch = run
+    out = tmp_path / "nice.txt"
+    stub = tmp_path / "stub-pytest"
+    stub.write_text(f'#!/bin/sh\nps -o nice= -p $$ > "{out}"\necho "$4 PASSED"\n', encoding="utf-8")
+    stub.chmod(0o755)
+    env = dict(os.environ, SCRATCH=str(scratch), SHIP_PYTEST=str(stub))
+    done = subprocess.run(["bash", str(GATE), "classify", "tests/test_thing.py::test_a"], cwd=repo,
+                          env=env, capture_output=True, text=True)
+    assert "YOURS tests/test_thing.py::test_a" in done.stdout, done.stdout + done.stderr
+    nice = int(out.read_text(encoding="utf-8").strip())
+    assert nice > os.nice(0) or nice == 19
+
+
+def test_a_missing_command_is_still_an_operator_error(run):
+    repo, scratch = run
+    done = _gate(repo, scratch, "run", "pytest-targeted", "1", "--", "/nonexistent/pytest")
+    assert done.returncode == 127
+    assert "OPERATOR" in done.stdout
+    assert not (scratch / "ship-attempts.json").exists() or not _ledger(scratch)
+
+
+def test_the_priority_policy_is_spelled_in_one_file():
+    spelled = set()
+    for root in (REPO / ".claude/skills/buildidea", REPO / ".claude/agents"):
+        for path in root.rglob("*"):
+            if not path.is_file() or path.suffix in {".png", ".pyc"}:
+                continue
+            try:
+                text = path.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                continue
+            if "nice -n" in text or "taskpolicy" in text:
+                spelled.add(path)
+    assert spelled == {LOW_PRIORITY_SCRIPT}
+
+
+def test_the_verifier_runs_its_suites_through_the_helper():
+    text = _flat(VERIFIER)
+    # Low priority outside, the machine-wide suite lock inside: the wait and
+    # the run both yield to the person's foreground.
+    lock = "low-priority.sh python3 ../tools/suite_lock.py --"
+    assert f"{lock} .venv/bin/pytest -q -n 8 -p no:cacheprovider" in text
+    assert f"{lock} sh -c 'swift build --build-tests && swift test --skip-build'" in text
+
+
+def test_ci_runs_at_normal_priority():
+    for path in (REPO / ".github/workflows").iterdir():
+        text = path.read_text(encoding="utf-8")
+        for word in ("nice", "taskpolicy", "low-priority"):
+            assert word not in text, f"{path.name} names {word}"
+
+
+def test_the_allow_list_names_the_helper_no_wider():
+    allow = json.loads((REPO / ".claude/settings.json").read_text(encoding="utf-8"))["permissions"]["allow"]
+    helper = "../.claude/skills/buildidea/low-priority.sh"
+    for entry in (f"Bash(cd host && {helper} .venv/bin/pytest:*)",
+                  f"Bash(cd panel && {helper} swift build:*)",
+                  f"Bash(cd panel && {helper} swift test:*)",
+                  f"Bash(cd host && {helper} python3 ../tools/suite_lock.py:*)",
+                  f"Bash(cd panel && {helper} python3 ../tools/suite_lock.py:*)"):
+        assert entry in allow, entry
+    for entry in allow:
+        assert not entry.startswith(("Bash(nice", "Bash(taskpolicy")), entry
+        assert not entry.endswith("low-priority.sh:*)"), entry
+
+
+# --- the verifier reuses a re-proved green full run ------------------------------
+#
+# `gate.sh fingerprint` / `gate.sh reuse`: the builder's `gate.sh run` stamps a
+# fingerprint before and after a full run; the verifier recomputes it itself and
+# either accepts the log (`REUSE`) or runs the suite again (`RERUN <reason>`).
+
+PYTEST_CANON = [".venv/bin/pytest", "-q", "-n", "8", "-p", "no:cacheprovider"]
+SWIFT_CANON = ["sh", "-c", "swift build --build-tests && swift test --skip-build"]
+STUB_PYTEST = (
+    "#!/bin/sh\n"
+    'printf "%s\\n" "${STUB_SUMMARY:-5 passed in 0.10s}"\n'
+    '[ -n "${STUB_TOUCH:-}" ] && echo moved >> "$STUB_TOUCH"\n'
+    "exit ${STUB_EXIT:-0}\n"
+)
+STUB_SWIFT = (
+    "#!/bin/sh\n"
+    '[ "$1" = "--version" ] && { echo "stub swift 1.0"; exit 0; }\n'
+    '[ "$1" = "test" ] && echo "${STUB_SWIFT_SUMMARY:-Executed 12 tests, with 0 failures (0 unexpected) in 1.0 (1.0) seconds}"\n'
+    "exit 0\n"
+)
+
+
+@pytest.fixture
+def reuse_env(run, tmp_path):
+    """The `run` repository with a git-ignored stub pytest, a committed
+    `panel/` and a stub `swift` first on PATH."""
+    repo, scratch = run
+    stub = repo / "host/.venv/bin/pytest"
+    stub.parent.mkdir(parents=True)
+    stub.write_text(STUB_PYTEST, encoding="utf-8")
+    stub.chmod(0o755)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "swift").write_text(STUB_SWIFT, encoding="utf-8")
+    (bin_dir / "swift").chmod(0o755)
+    (repo / ".gitignore").write_text(".venv/\n", encoding="utf-8")
+    (repo / "panel").mkdir()
+    (repo / "panel/Package.swift").write_text("// pkg\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "stubs")
+    env = {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
+    return repo, scratch, env
+
+
+def _full(repo, scratch, env, cmd=PYTEST_CANON, gate="pytest-full", **more):
+    return _gate(repo, scratch, "run", gate, "1", "--", *cmd, extra_env={**env, **more})
+
+
+def _reuse(repo, scratch, env, gate="pytest-full"):
+    return _gate(repo, scratch, "reuse", gate, extra_env=env)
+
+
+def _first(done) -> str:
+    return done.stdout.splitlines()[0]
+
+
+def test_reuse_accepts_an_unchanged_green_full_run(reuse_env):
+    repo, scratch, env = reuse_env
+    assert _full(repo, scratch, env).returncode == 0
+    done = _reuse(repo, scratch, env)
+    assert done.returncode == 0, done.stdout
+    assert _first(done).startswith("REUSE ") and _first(done).endswith("gate-pytest-full-d1-a0.log")
+    assert "passed: 5" in done.stdout and "exit: 0" in done.stdout
+    assert "fingerprint: " in done.stdout
+
+
+def test_reuse_strips_the_lock_wrapper_it_is_given(reuse_env):
+    """The logged argv is `python3 …/suite_lock.py --label … -- <canonical>`."""
+    repo, scratch, env = reuse_env
+    _full(repo, scratch, env)
+    argv = (scratch / "gate-pytest-full-d1-a0.log").read_text(encoding="utf-8").splitlines()[0]
+    assert "suite_lock.py --label pytest-full -- .venv/bin/pytest" in argv
+    assert _first(_reuse(repo, scratch, env)).startswith("REUSE ")
+
+
+def test_reuse_refuses_after_one_changed_byte(reuse_env):
+    repo, scratch, env = reuse_env
+    _full(repo, scratch, env)
+    with open(repo / "host/tests/test_thing.py", "a", encoding="utf-8") as fh:
+        fh.write("\n")
+    done = _reuse(repo, scratch, env)
+    assert done.returncode == 1 and _first(done) == "RERUN files changed since the run"
+
+
+def test_reuse_refuses_a_new_untracked_file(reuse_env):
+    repo, scratch, env = reuse_env
+    _full(repo, scratch, env)
+    (repo / "new.txt").write_text("x", encoding="utf-8")
+    assert _first(_reuse(repo, scratch, env)) == "RERUN files changed since the run"
+
+
+def test_reuse_refuses_a_renamed_untracked_file(reuse_env):
+    """The case `delta_digest` misses: the bytes are the same, the name is not."""
+    repo, scratch, env = reuse_env
+    (repo / "a.txt").write_text("same", encoding="utf-8")
+    _full(repo, scratch, env)
+    (repo / "a.txt").rename(repo / "b.txt")
+    assert _first(_reuse(repo, scratch, env)) == "RERUN files changed since the run"
+
+
+def test_reuse_refuses_a_new_commit(reuse_env):
+    repo, scratch, env = reuse_env
+    _full(repo, scratch, env)
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "another")
+    assert _first(_reuse(repo, scratch, env)) == "RERUN files changed since the run"
+
+
+def test_reuse_refuses_a_red_last_run_even_after_an_older_green_one(reuse_env):
+    repo, scratch, env = reuse_env
+    assert _full(repo, scratch, env).returncode == 0
+    _full(repo, scratch, env, STUB_EXIT="1", STUB_SUMMARY="1 failed, 4 passed in 0.1s")
+    assert _first(_reuse(repo, scratch, env)) == "RERUN last run was red"
+
+
+def test_reuse_refuses_when_nothing_was_recorded(reuse_env):
+    repo, scratch, env = reuse_env
+    assert _first(_reuse(repo, scratch, env)) == "RERUN no run recorded"
+
+
+def test_reuse_refuses_a_missing_or_old_format_log(reuse_env):
+    repo, scratch, env = reuse_env
+    _full(repo, scratch, env)
+    log = scratch / "gate-pytest-full-d1-a0.log"
+    text = log.read_text(encoding="utf-8")
+    log.write_text("".join(l + "\n" for l in text.splitlines() if not l.startswith(("fingerprint-", "exit:"))),
+                   encoding="utf-8")
+    assert _first(_reuse(repo, scratch, env)) == "RERUN log incomplete"
+    log.unlink()
+    assert _first(_reuse(repo, scratch, env)) == "RERUN log missing"
+
+
+def test_reuse_refuses_a_run_whose_files_moved(reuse_env):
+    repo, scratch, env = reuse_env
+    _full(repo, scratch, env, STUB_TOUCH=str(repo / "host/tests/test_thing.py"))
+    assert _first(_reuse(repo, scratch, env)) == "RERUN files moved during the run"
+
+
+def test_reuse_refuses_a_non_canonical_command(reuse_env):
+    repo, scratch, env = reuse_env
+    _full(repo, scratch, env, cmd=[*PYTEST_CANON, "-k", "thing"])
+    assert _first(_reuse(repo, scratch, env)) == "RERUN not the canonical command"
+
+
+@pytest.mark.parametrize("summary", ["0 passed in 0.1s", "1 failed, 4 passed in 0.1s", "collected nothing"])
+def test_reuse_refuses_no_passing_summary(reuse_env, summary):
+    repo, scratch, env = reuse_env
+    _full(repo, scratch, env, STUB_SUMMARY=summary)
+    assert _first(_reuse(repo, scratch, env)) == "RERUN no passing summary"
+
+
+def test_reuse_refuses_when_ledger_and_log_disagree(reuse_env):
+    repo, scratch, env = reuse_env
+    _full(repo, scratch, env)
+    log = scratch / "gate-pytest-full-d1-a0.log"
+    log.write_text(log.read_text(encoding="utf-8").replace("exit: 0", "exit: 1"), encoding="utf-8")
+    assert _first(_reuse(repo, scratch, env)) == "RERUN log and ledger disagree"
+
+
+def test_reuse_refuses_a_changed_toolchain(reuse_env):
+    repo, scratch, env = reuse_env
+    _full(repo, scratch, env)
+    done = _reuse(repo, scratch, {**env, "PYTEST_ADDOPTS": "-x"})
+    assert _first(done) == "RERUN files changed since the run"
+
+
+def test_reuse_refuses_when_the_helper_itself_changed(reuse_env):
+    repo, scratch, env = reuse_env
+    helper = repo / ".claude/skills/buildidea/gate.sh"
+    helper.parent.mkdir(parents=True)
+    helper.write_text("#!/bin/bash\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "helper")
+    _full(repo, scratch, env)
+    assert _first(_reuse(repo, scratch, env)).startswith("REUSE ")
+    helper.write_text("#!/bin/bash\n# edited\n", encoding="utf-8")
+    assert _first(_reuse(repo, scratch, env)) == "RERUN the gate helper itself changed"
+
+
+def test_reuse_refuses_a_gate_it_does_not_cover(reuse_env):
+    repo, scratch, env = reuse_env
+    done = _reuse(repo, scratch, env, gate="pytest-targeted")
+    assert done.returncode == 1 and _first(done) == "RERUN not a reusable gate"
+
+
+def test_reuse_swift_green_and_red(reuse_env):
+    repo, scratch, env = reuse_env
+    assert _full(repo, scratch, env, cmd=SWIFT_CANON, gate="swift").returncode == 0
+    log = (scratch / "gate-swift-d1-a0.log").read_text(encoding="utf-8")
+    assert f"cwd: {(repo / 'panel').resolve()}" in log or f"cwd: {repo / 'panel'}" in log
+    done = _reuse(repo, scratch, env, gate="swift")
+    assert _first(done).startswith("REUSE ") and "passed: 12" in done.stdout
+    for summary in ("Executed 0 tests, with 0 failures (0 unexpected)", "Executed 3 tests, with 2 failures (2 unexpected)"):
+        _full(repo, scratch, env, cmd=SWIFT_CANON, gate="swift", STUB_SWIFT_SUMMARY=summary)
+        last = _reuse(repo, scratch, env, gate="swift")
+        assert _first(last) in ("RERUN no passing summary", "RERUN last run was red")
+    _gate(repo, scratch, "run", "swift", "2", "--", *SWIFT_CANON,
+          extra_env={**env, "STUB_SWIFT_SUMMARY": "Executed 0 tests, with 0 failures (0 unexpected)"})
+    assert _first(_reuse(repo, scratch, env, gate="swift")) == "RERUN no passing summary"
+
+
+def test_reuse_writes_nothing(reuse_env):
+    repo, scratch, env = reuse_env
+    _full(repo, scratch, env)
+
+    def snapshot():
+        return ((scratch / "ship-attempts.json").read_bytes(), sorted(p.name for p in scratch.iterdir()))
+
+    before = snapshot()
+    _reuse(repo, scratch, env)
+    (repo / "x.txt").write_text("x", encoding="utf-8")
+    _reuse(repo, scratch, env)
+    assert snapshot() == before
+
+
+def test_gate_rows_carry_a_fingerprint_and_dispatch_rows_do_not(reuse_env):
+    repo, scratch, env = reuse_env
+    _gate(repo, scratch, "dispatch", "1", "initial")
+    _full(repo, scratch, env)
+    dispatch_row, row = _ledger(scratch)
+    assert "fingerprint" not in dispatch_row
+    assert len(row["fingerprint"]) == 16 and int(row["fingerprint"], 16) >= 0
+    log = (scratch / "gate-pytest-full-d1-a0.log").read_text(encoding="utf-8")
+    assert f"fingerprint-start: {row['fingerprint']}" in log and f"fingerprint-end: {row['fingerprint']}" in log
+    assert "exit: 0" in log.splitlines()[-1]
+
+
+def test_a_red_non_pytest_gate_still_reports_its_error_line_not_a_header(run):
+    repo, scratch = run
+    _gate(repo, scratch, "run", "compileall", "1", "--", "sh", "-c", 'echo "boom: error here"; exit 1')
+    assert "error here" in _ledger(scratch)[-1]["failing_ids"][0]
+
+
+def test_canonical_commands_match_every_brief():
+    text = GATE.read_text(encoding="utf-8")
+    canon_pytest = next(l.split("=", 1)[1].strip().strip("'\"") for l in text.splitlines() if l.startswith("CANON_PYTEST_FULL="))
+    canon_swift = next(l.split("=", 1)[1].strip().strip("'\"") for l in text.splitlines() if l.startswith("CANON_SWIFT="))
+    assert canon_pytest == " ".join(PYTEST_CANON)
+    assert canon_swift == " ".join(SWIFT_CANON)
+    for path in (IMPLEMENTER, VERIFIER, IMPLEMENT):
+        flat = _flat(path)
+        assert canon_pytest in flat, path
+        assert SWIFT_CANON[2] in flat, path
+
+
+def test_verifier_and_implementer_name_reuse():
+    assert "gate.sh reuse" in _flat(VERIFIER)
+    assert "gate.sh reuse" in _flat(IMPLEMENT)
+    assert "independent by design" not in _flat(IMPLEMENTER)

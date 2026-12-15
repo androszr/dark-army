@@ -25,10 +25,11 @@ def test_the_retention_is_the_phone_marks_own():
     assert steering.STEER_RETENTION_SECONDS == command_receipts.RECEIPT_SECONDS
 
 
-def test_the_kinds_are_exactly_the_eleven_and_six_replay():
+def test_the_kinds_are_exactly_the_fifteen_and_six_replay():
     assert list(steering.KINDS) == [
         "reply", "card_message", "card_ask", "terminal_line", "wrap_up",
         "low_priority", "answer", "autocompact", "limit_resume",
+        "account_handoff", "goal_wake", "analytics_review", "stuck_nudge",
         "permission_key", "raw"]
     assert [k for k, v in steering.KINDS.items() if v.replay] == [
         "reply", "card_message", "card_ask", "terminal_line", "wrap_up",
@@ -36,6 +37,7 @@ def test_the_kinds_are_exactly_the_eleven_and_six_replay():
     assert [k for k, v in steering.KINDS.items() if v.durable] == [
         "reply", "card_message", "card_ask", "terminal_line", "wrap_up",
         "low_priority", "answer"]
+    assert steering.KINDS["stuck_nudge"] == steering.Kind(False, False, "")
     assert steering.KINDS["answer"].journal == "own"
     assert steering.KINDS["autocompact"].journal == "own"
     assert steering.KINDS["reply"].journal == "steer"

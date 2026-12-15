@@ -58,6 +58,27 @@ enum CommImageRefs {
         return out
     }
 
+    /// The file a held picture's token stands for, with the terminal's
+    /// escaping undone (`TerminalDrop.escaped`); nil when none is held.
+    static func path(_ number: Int, scope: String) -> String? {
+        load()[scope]?[String(number)].map(unescaped)
+    }
+
+    /// `typed` as the file name it spells: a quoted path loses its quotes,
+    /// a backslash gives way to the character after it.
+    static func unescaped(_ typed: String) -> String {
+        if typed.count >= 2, typed.hasPrefix("'"), typed.hasSuffix("'") {
+            return String(typed.dropFirst().dropLast())
+                .replacingOccurrences(of: "'\\''", with: "'")
+        }
+        var out = ""
+        var escaped = false
+        for ch in typed {
+            if escaped || ch != "\\" { out.append(ch); escaped = false } else { escaped = true }
+        }
+        return out
+    }
+
     /// The draft was sent or emptied: the next picture is `[image-1]` again.
     static func forget(_ scope: String) {
         var all = load()

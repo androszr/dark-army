@@ -7,7 +7,8 @@ editor, the browser, the assistants, Dark Army, another background agent).
 Run it before and after the clean-up steps in `docs/machine-load.md`, with the
 same things open, and `compare` prints what moved.
 
-Read-only and stdlib-only. It reads `sysctl`, `vm_stat` and `ps`, nothing
+Read-only and stdlib-only. The readers run with the decimal point pinned
+(`LC_NUMERIC=C`), so a comma-decimal Mac reads like any other. It reads `sysctl`, `vm_stat` and `ps`, nothing
 else: no directory walk, no Spotlight query, and no signal to any process.
 It writes a file only where `--json <path>` names one.
 
@@ -19,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -42,10 +44,20 @@ FAMILIES = {
 OTHER = "other"
 
 
+def _reader_env() -> dict:
+    """The caller's environment with the decimal point pinned: `LC_ALL`
+    outranks `LC_NUMERIC`, so it is dropped, and `LC_NUMERIC=C` makes
+    `sysctl` and `ps` print `8.91`, never `8,91`."""
+    env = {k: v for k, v in os.environ.items() if k != "LC_ALL"}
+    env["LC_NUMERIC"] = "C"
+    return env
+
+
 def _run(argv, timeout: float = 10.0) -> str:
     try:
         done = subprocess.run(argv, capture_output=True, text=True,
-                              timeout=timeout, check=False)
+                              timeout=timeout, check=False,
+                              env=_reader_env())
     except (OSError, subprocess.SubprocessError):
         return ""
     return done.stdout

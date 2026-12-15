@@ -67,7 +67,7 @@ struct CircularFleetView: View {
         .accessibilityLabel(TickRing.spoken(needsYou: summary.needsYou,
                                             working: summary.working,
                                             stale: stale))
-        .widgetURL(URL(string: "bobphone://needs"))
+        .widgetURL(FleetLinks.tagged(URL(string: "bobphone://needs"), from: .widget))
     }
 }
 
@@ -78,6 +78,6 @@ struct CircularEmptyView: View {
         WidgetBrandMark(size: 22)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Dark Army, open the app")
-            .widgetURL(URL(string: "bobphone://needs"))
+            .widgetURL(FleetLinks.tagged(URL(string: "bobphone://needs"), from: .widget))
     }
 }

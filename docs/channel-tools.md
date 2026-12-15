@@ -1,6 +1,6 @@
 # The channel's inbound verbs
 
-The ten tools `channel_server.tools_for_host` advertises, in full. Lifted out
+The fifteen tools `channel_server.tools_for_host` advertises, in full. Lifted out
 of `CLAUDE.md` for the reason the other contract documents were (6 Sep 2026):
 that file is the current contract and is held under 30,000 UTF-8 bytes
 (`host/tests/test_claude_md_size.py` pins the ceiling), and this is the
@@ -9,9 +9,9 @@ paragraph was `CLAUDE.md`'s and is reproduced unchanged.
 
 `tools_for_host` is the single capability boundary and `call_tool` re-checks
 it, because omitting a tool from `tools/list` is not a guard. Claude gets all
-ten; `HOST_CODEX` gets `dark_army_add_card` + `dark_army_close_card` +
+fifteen; `HOST_CODEX` gets `dark_army_add_card` + `dark_army_close_card` +
 `dark_army_attach_plan` + `dark_army_attach_report` + `dark_army_needs_manual_check`
-+ `dark_army_next_card` — the six that write a board row and type nothing, all
++ `dark_army_needs_decision` + `dark_army_next_card` + `dark_army_report_issue` + `dark_army_report_papercut` — the nine that write a board row and type nothing, all
 attributed by `_board_request_session_fresh`; `channel_install`
 registers Grok for none of them, so a Grok session reaches none.
 
@@ -34,7 +34,11 @@ they did not have:
   allowed; a fresh card has no `start_when_planned`, so nothing starts. A
   plan named only in `notes` leaves a Prep card whose Start is a planning
   run nothing can finish (the fit-app stall of 23 Sep 2026). `depends_on`:
-  `docs/card-dependencies.md`.
+  `docs/card-dependencies.md`. **A cleanup card says when it is safe**: a
+  title beginning `Cleanup:` whose first non-empty notes line is not
+  `Ready when:` followed by an ISO date or a command in backticks is refused
+  before anything is written (`board_workflow.cleanup_ready_refusal`, at this
+  door only — a person's own card is never refused).
 - `dark_army_close_card` — moves a card to Done, bought back with **scope**: **no
   `card_id` property**, `_handle_board_close_request` resolving the card
   solely from `_channel_session(port)`, refusing on no attribution, no card,
@@ -45,8 +49,16 @@ they did not have:
   session is bound to every card it has worked, so the batch's current card
   is the one bound `live`; a member the session moved past wears `ended`
   and is not counted (`_narrow_batch_open`); the next member is the lowest
-  `batch_rank` still waiting. The schema is still `{note}`, and a flag after
+  `batch_rank` still waiting. The schema is `{note, evidence?}`, and a flag after
   the close but before the next call picks the newest Done card of the batch.
+  **`evidence`** is the optional absolute path of the agent's own
+  `manual-check/<folder>/evidence.md` (`manual_check.check_evidence`), sent
+  only when given. `_evidence_path_refusal` refuses the close, in words and
+  writing nothing, four ways: `EVIDENCE_PLACE_REFUSAL` (not the enrolled
+  project's, a symlink), `EVIDENCE_MALFORMED_REFUSAL`, `EVIDENCE_FAILED_REFUSAL`
+  (`Result: failed`) and `EVIDENCE_FILE_REFUSAL` (a listed file missing,
+  linked or over 10 MiB); a side-folder copy is hoisted with its files.
+  `declare_done` stores it as `evidence_path`; `docs/agent-checks.md`.
 - `dark_army_attach_plan` — a refinement session attaching the plan it wrote,
   moving its card Prep → Backlog. Same no-`card_id` shape;
   `attach_plan_by_session` resolves in a two-rung ladder (the Prep card
@@ -98,6 +110,11 @@ they did not have:
   category flip writes no board row, so `_reconcile_board` ends with a drift
   check over the flagged cards alone (`_manual_due_seen`). The **sheet**
   draws the steps and **Mark checked** unconditionally.
+
+  **The reason is one of five words** (`manual_check.REASONS`): the first
+  line under `## Why not automated` begins `feel:`, `device:`, `judgement:`,
+  `outside:` or `no-driver:` (saying what was tried); the flag refuses
+  otherwise (`check_reason`, `MANUAL_CHECK_REASON_REFUSAL`), the reads never do.
 
   **The check is a file, and the flag names it** (25 Sep 2026, the *manual
   check folder* plan). The tool takes an optional `path` beside `steps`: the
@@ -156,6 +173,34 @@ they did not have:
   no trail and shows no fix rounds — withheld, never wrong. A spawn between
   a close and the next call falls in no window: a track short by one, never
   a wrong one.
+- `dark_army_needs_decision` — a session parking a **one-way question** on its
+  own card (`plans/2026-12-06-door-cleanup-one-way-park.md`): a choice
+  expensive to undo (a stored data shape, a public contract, deleting user
+  data) that the plan and the card do not settle. Same no-`card_id` shape and
+  resolution as `dark_army_needs_manual_check` (message
+  `board_decision_request`, `_board_request_session_fresh`, the batch
+  positional rule); the one argument is `question`, clamped to 1000
+  characters. `BoardStore.flag_decision` writes `decision_question`,
+  `decision_session_id` and an **empty** `decision_answer` (a new question
+  replaces a stale answer) and moves nothing; a card in Done is refused.
+  **A card with a question and no answer cannot be started, queued or picked
+  by a goal** (`dispatch.guard` refuses with `DECISION_PENDING_REFUSAL`,
+  not transient, so a queued card dequeues with those words), **holds no
+  parallel place** (`board_queue.holds`), and **cannot be closed by its
+  session** (`close_card_by_session`). **No agent can answer**: there is no
+  verb for it. The answer is the person's, `board_decision_answer` — a desk
+  verb on `BOARD_ACTIONS`, both phone tuples and `_LAN_BOARD`, in
+  `BOT_NEVER_ACTIONS` and not on `SESSION_ACTIONS` — and answering starts
+  nothing. It types the answer into the card's live session as a
+  `{"kind": "user"}` event through the steering lane
+  (`_decision_push_now`) and the next start's prompt carries the question
+  and the answer (`dispatch.decision_block`). A plan declaring a Door
+  and a Cleanup also adds `dispatch.door_block`, which orders the close
+  report's last two `**Changed:**` bullets (`Door: …`, `Cleanup: …`) and the
+  Prep cleanup card. **Goals**: `goals.CHILD_PREAMBLE` decides two-way choices
+  and lists them under `## Decisions made without you` but parks one-way
+  ones through this tool; the goal holds while a child waits and the pilot is
+  woken once (`_goal_decision`).
 - `dark_army_answer_card` — one message onto the thread of the card Dark Army just
   asked about. Same no-`card_id` shape; changes nothing else.
   **In a batch it answers the card the session is on** (29 Sep 2026): the open
@@ -210,6 +255,52 @@ they did not have:
   tuple as `project_create_request`. Pinned by
   `host/tests/test_create_project.py`.
 
+- `dark_army_propose_card` — **Mission Control files one suggestion card
+  during the daily analytics review** (13 Dec 2026,
+  `plans/2026-12-13-analytics-review-and-card-sources.md`). Claude only.
+  The wire carries an app id, a kind (`improve`, `rebuild`, `add` or
+  `track`), one snake-case event, a title, a summary and notes: never a path,
+  a project root or a card id. `AnalyticsReviewMixin.propose_analytics_card`
+  refuses, in words and in this order: any caller but the Mission Control
+  session, the Settings switch off, no open review, an app the review did
+  not name, a bad kind, a bad event, an empty title, then under
+  `_board_write_lock` a fourth card for that project today, a finding
+  already open on the board and one filed in the last thirty days. A
+  card lands in Prep through `create_card` (every card guard runs), with
+  `filed_by = 'analytics'` and its `finding_key`, and starts nothing. It is
+  the one board write `mission.allowed_tools` pre-approves
+  (`mission.PROPOSE_RULE`, composed from this module's constants). On
+  `CHANNEL_MESSAGE_TYPES`, `_route_channel` and the reply-on-refusal tuple
+  as `board_propose_request`. Pinned by `host/tests/test_analytics_review.py`.
+
+- `dark_army_report_issue` — **an agent reports a defect the app already
+  had** (`docs/agent-issues.md`). Claude and Codex (it writes one Prep card
+  and types nothing). The schema is nine strings and booleans — `title`,
+  `what_happened`, `what_you_wanted`, `how_to_reproduce`, `evidence`, `cost`,
+  `severity`, `found_by`, `reproducible` — and **no `project`, `card_id`,
+  `labels`, `url` or `repo`**: the daemon resolves the project from the
+  calling session, composes "Found by" and "Cost" itself and picks labels
+  from a fixed table. Two reports a run (`issue_report.MAX_ISSUES_PER_RUN`);
+  a near-duplicate adds a "Seen again" note instead of a card; every field
+  is redacted. On `CHANNEL_MESSAGE_TYPES`, `_route_channel` and the
+  reply-on-refusal tuple as `board_issue_request`. A forger who reaches the
+  port gains a Prep card, as with `dark_army_add_card`; the GitHub leg also
+  needs the project's switch, a private repository and this process's own
+  `secret`. Pinned by `host/tests/test_issue_verbs.py`.
+
+- `dark_army_report_papercut` — **an agent reports friction in a skill,
+  brief, hook or tool it was given** (`docs/agent-issues.md`, *Papercuts*).
+  Claude and Codex (it writes one Prep card or note and types nothing). The
+  schema is seven strings — `subject_kind`, `subject`, `tried`, `expected`,
+  `happened`, `fix`, `excerpt` — and **no `project`, `card_id`, `root`,
+  `title` or `column`**. Three a session, five new cards a project a day;
+  a second report on the same subject adds a note to the open card. It
+  interrupts nobody. Claude is told when to call it by the channel's
+  `instructions`; Codex by this description. On `CHANNEL_MESSAGE_TYPES`,
+  `_route_channel` and the reply-on-refusal tuple as
+  `board_papercut_request`. Denied to maintenance runs through
+  `maintenance.mcp_deny_rules`. Pinned by `host/tests/test_papercut.py`.
+
 ## Two names, one script
 
 The dual-name window (23 Sep 2026). The server was registered as `bob` on
@@ -232,11 +323,11 @@ remove never leaves only the passive `bob` registration); the adds then put `dar
   script with no flag, and that registration *is* the `bob` one, so
   `name_from_argv` reads an absent or unknown `--name=` as `bob`.
 
-The same eleven verbs, spelled for a session born before the rename:
+The same fifteen verbs, spelled for a session born before the rename:
 
 - legacy `bob_add_card`, `bob_close_card`, `bob_attach_plan`, `bob_attach_report`;
-- legacy `bob_needs_manual_check`, `bob_answer_card`, `bob_knowledge_read`, `bob_knowledge_write`;
-- legacy `bob_request_start`, `bob_next_card`, `bob_create_project`.
+- legacy `bob_needs_manual_check`, `bob_needs_decision`, `bob_answer_card`, `bob_knowledge_read`, `bob_knowledge_write`;
+- legacy `bob_request_start`, `bob_next_card`, `bob_create_project`, `bob_propose_card`, `bob_report_issue`, `bob_report_papercut`.
 
 User scope means the harness spawns **both** copies in every session, and
 exactly one may speak (`channel_server.is_active`): the copy whose name the

@@ -114,6 +114,41 @@ def run_active(card: Optional[Mapping],
     return True
 
 
+def decision_pending(card: Optional[Mapping]) -> bool:
+    """Whether a session parked a one-way question on this card and the
+    person has not answered it (`board.py`, `flag_decision`).
+
+    The one predicate the start gate, the hold below, the goal's scheduling
+    and the snapshot's `decision_due` share. An answered question stays on
+    the card (the next start carries it) and is not pending.
+    """
+    card = card or {}
+    return (bool(str(card.get("decision_question") or "").strip())
+            and not str(card.get("decision_answer") or "").strip())
+
+
+def _manual_check_releases(card: Optional[Mapping]) -> bool:
+    """Whether the card's hand-check flag releases its place.
+
+    Only a flag the card's *current* run raised does. `manual_steps` is
+    cleared by a person alone (`Board.clear_manual`), so it survives a
+    second Start: a card started again with an earlier run's check still
+    open carries steps its new session never wrote, and reading those as
+    "this run's work is over" let the fresh run hold no place — three
+    agents in a project whose limit was two (7 Dec 2026). The flagging
+    session is on the row as `manual_session_id`; a flag from another
+    session (or a run not yet bound, `dispatching`) leaves the claim
+    standing. A legacy flag with no recorded session keeps the old release.
+    """
+    card = card or {}
+    if not str(card.get("manual_steps") or "").strip():
+        return False
+    flagged_by = str(card.get("manual_session_id") or "")
+    if not flagged_by:
+        return True
+    return flagged_by == str(card.get("session_id") or "")
+
+
 def holds(card: Optional[Mapping],
           active_sessions: Optional[Set[str]] = None) -> bool:
     """Whether this one card is holding its project's tree.
@@ -124,11 +159,14 @@ def holds(card: Optional[Mapping],
     Delegates to it so the shared releases exist once: two implementations of
     the same release is the drift the module's docstrings already warn about.
     The terms added here are `manual_steps` — a card flagged for a
-    hand-check holds nothing, whatever its session is still doing — and a
+    hand-check holds nothing, whatever its session is still doing — a card
+    parked on a one-way decision (`decision_pending`: the agent has stopped,
+    and a parked card must not wedge the project at a limit of 1) — and a
     goal card, whose pilot only plans (`goals.py`).
     """
     return (run_active(card, active_sessions)
-            and not str((card or {}).get("manual_steps") or "").strip()
+            and not _manual_check_releases(card)
+            and not decision_pending(card)
             # A goal's pilot plans and files cards and waits for them; it
             # edits nothing they edit. Holding a place would wedge a project
             # at a limit of 1 behind its own goal (`goals.py`).

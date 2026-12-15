@@ -49,8 +49,10 @@ of a run record somebody else wrote. Seven subcommands:
     off the closed set, or a seeded-fault scenario with no seeded fault or a
     clean verdict. A scenario declared ``not-run``, or one whose records are
     missing, is named in the output as a missing run and fails the check —
-    the document must then say so in words, claim nothing from it and hold
-    the reduced default ``pending``. There is no way to pass this check
+    the document must then say so in words and claim nothing from it. The
+    reduced-default claim (``pending``, ``on``, ``off`` or ``retired``) is
+    declared separately; ``on`` is refused while any run is missing or any
+    scenario missed its mark. There is no way to pass this check
     without the twelve records.
 
 ``baseline-paragraphs FILE --output FIXTURE --source TEXT``
@@ -162,6 +164,12 @@ SCOUT_SKILL = ".claude/skills/scout/SKILL.md"
 REFERENCE_RE = re.compile(
     r"`((?:\.claude/skills/buildidea/)?references/(?:common|plan|implement)\.md"
     r"|\.claude/skills/scout/SKILL\.md)`")
+#: Parts of implement mode a run reads only when ``implement.md`` sends it
+#: there. They sit beside the reference, are named only inside it (never by an
+#: adapter, which ``check_inventory`` holds to ``{common, mode}``) and so are
+#: not in the default load; the full workflow (``mode is None``) includes them.
+ON_DEMAND_RE = re.compile(
+    r"`((?:\.claude/skills/buildidea/)?references/implement-[a-z]+(?:-[a-z]+)*\.md)`")
 
 #: The three mandatory scenarios the budget is measured on. ``paths`` are the
 #: kind of delta each one produces; the map turns them into references.
@@ -383,14 +391,36 @@ def _reference_location(adapter: str, reference: str) -> str:
     return str(Path(adapter).parent / reference).replace("\\", "/")
 
 
+def on_demand_references(reference: str, text: str) -> list[str]:
+    """Repo-relative paths of the on-demand files a loaded reference names,
+    resolved against that reference's skill directory, in first-mention
+    order, each once."""
+    skill_dir = Path(reference).parent.parent
+    out: list[str] = []
+    for name in ON_DEMAND_RE.findall(text):
+        location = (name if name.startswith(".claude/")
+                    else str(skill_dir / name).replace("\\", "/"))
+        if location not in out:
+            out.append(location)
+    return out
+
+
 def resolve_workflow(root: Path, adapter: str, mode: str | None = None) -> str:
     """The adapter's text followed by every reference it names (or the mode's
     two), each read from disk — what an assistant has in front of it after
-    doing what the adapter says."""
+    doing what the adapter says. ``None`` is everything the workflow can
+    load, on-demand files included; a mode is the default load."""
     text = (root / adapter).read_text(encoding="utf-8")
     parts = [text]
+    on_demand: list[str] = []
     for reference in workflow_reference_set(adapter, text, mode):
-        parts.append((root / reference).read_text(encoding="utf-8"))
+        body = (root / reference).read_text(encoding="utf-8")
+        parts.append(body)
+        if mode is None:
+            on_demand.extend(x for x in on_demand_references(reference, body)
+                             if x not in on_demand)
+    for extra in on_demand:
+        parts.append((root / extra).read_text(encoding="utf-8"))
     return "\n\n".join(parts)
 
 
@@ -413,13 +443,23 @@ def workflow_reference_set(adapter: str, text: str, mode: str | None) -> list[st
 
 
 def resolve_rendered_workflow(mapping: dict, adapter: str, mode: str | None = None) -> str:
-    """``resolve_workflow`` over a rendered pack mapping (``pack_render.render``)."""
+    """``resolve_workflow`` over a rendered pack mapping (``pack_render.render``);
+    ``None`` includes the on-demand files, a mode is the default load."""
     text = mapping[adapter].decode("utf-8")
     parts = [text]
+    on_demand: list[str] = []
     for reference in workflow_reference_set(adapter, text, mode):
         if reference not in mapping:
             raise ShipEfficiencyError(f"{adapter} names {reference}, which the pack did not render")
-        parts.append(mapping[reference].decode("utf-8"))
+        body = mapping[reference].decode("utf-8")
+        parts.append(body)
+        if mode is None:
+            on_demand.extend(x for x in on_demand_references(reference, body)
+                             if x not in on_demand)
+    for extra in on_demand:
+        if extra not in mapping:
+            raise ShipEfficiencyError(f"{adapter} loads {extra}, which the pack did not render")
+        parts.append(mapping[extra].decode("utf-8"))
     return "\n\n".join(parts)
 
 
@@ -773,6 +813,16 @@ def check_inventory(root: Path, inv: dict, baseline_inv: dict | None,
             for r in refs:
                 if not (root / r).is_file():
                     problems.append(f"{adapter} names a missing reference {r}")
+            if mode == "implement":
+                for r in refs:
+                    if not (root / r).is_file():
+                        continue
+                    body = (root / r).read_text(encoding="utf-8")
+                    for extra in on_demand_references(r, body):
+                        if not inside_checkout(root, extra):
+                            problems.append(f"{r} names an on-demand file outside the checkout: {extra}")
+                        elif not (root / extra).is_file():
+                            problems.append(f"{r} names a missing on-demand file {extra}")
     if baseline_inv is None:
         problems.append("no recorded baseline inventory to compare against")
     elif not isinstance(baseline_inv.get("aggregate_bytes"), int) or isinstance(baseline_inv.get("aggregate_bytes"), bool):
@@ -1156,7 +1206,90 @@ def _read_only(path: Path):
     path = Path(path)
     if not path.is_file():
         raise ShipEfficiencyError(f"{path}: no such database")
-    return sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+    uri = path.resolve().as_uri()
+    conn = None
+    try:
+        conn = sqlite3.connect(f"{uri}?mode=ro", uri=True)
+        conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchall()
+        return conn
+    except sqlite3.OperationalError:
+        # A cleanly closed WAL database has no -shm beside it and a read-only
+        # open cannot create one. Nothing writes while a reading is taken from
+        # a closed file, so read it as immutable (still never written).
+        if conn is not None:
+            conn.close()
+        return sqlite3.connect(f"{uri}?mode=ro&immutable=1", uri=True)
+
+
+def _skill_costs_module():
+    """`dark_army_daemon.skill_costs`, imported on first use so `inventory` and
+    the other commands never load the daemon package."""
+    host = Path(__file__).resolve().parents[1] / "host"
+    if str(host) not in sys.path:
+        sys.path.insert(0, str(host))
+    from dark_army_daemon import skill_costs  # noqa: PLC0415  (path set just above)
+    return skill_costs
+
+
+def skills_report(history: Path, days: int, skill: str | None = None) -> dict:
+    """The skill-cost fold over ``history.db`` read-only: the same adding-up
+    (``skill_costs.fold``) the daemon serves, never a second one."""
+    import time
+    costs = _skill_costs_module()
+    since = time.time() - days * 86400
+    conn = _read_only(history)
+    try:
+        conn.row_factory = sqlite3.Row
+        runs = conn.execute(costs.INVOCATIONS_SQL,
+                            (max(0.0, since - costs.LOOKBACK_SECONDS),)).fetchall()
+        turns = conn.execute(costs.TURNS_SQL, (since,)).fetchall()
+    finally:
+        conn.close()
+    result = costs.fold(runs, turns, since)
+    if skill:
+        result["skills"] = [r for r in result["skills"] if r["skill"] == skill]
+        result["days"] = [r for r in result["days"] if r["skill"] == skill]
+    return result
+
+
+def skills_on_disk(project: Path, names) -> dict:
+    """Skill name -> the version digest of the ``SKILL.md`` on disk now."""
+    costs = _skill_costs_module()
+    found = {}
+    for name in names:
+        path = Path(project) / ".claude" / "skills" / name / "SKILL.md"
+        if path.is_file():
+            found[name] = costs.file_version(path.read_text(encoding="utf-8"))
+    return found
+
+
+def _usd(value) -> str:
+    return "-" if value is None else f"${value:,.2f}"
+
+
+def skills_lines(result: dict, on_disk: dict) -> list[str]:
+    """One block per skill: runs, typed and agent, tokens and estimated dollars
+    per run, then a line per version with its change."""
+    lines = ["skill cost per run (estimated from tokens; tokens are counted)"]
+    for row in result["skills"]:
+        lines.append(
+            f"{row['skill']}: {row['invocations']} runs "
+            f"({row['typed']} typed, {row['agent']} agent), "
+            f"mean {row['mean_output_tokens']:,.0f} output tokens, "
+            f"mean {_usd(row['mean_cost_usd'])} per run")
+        for ver in row["versions"]:
+            mark = " (on disk now)" if on_disk.get(row["skill"]) == ver["version"] else ""
+            lines.append(
+                f"  version {ver['version']}{mark}: {ver['invocations']} runs, "
+                f"mean {_usd(ver['mean_cost_usd'])} per run")
+        change = row["change_pct"]
+        if len(row["versions"]) > 1:
+            lines.append("  change_pct: " + (
+                f"{change:+d}% newest vs before" if change is not None
+                else "n/a (needs 3 runs on each of the two newest versions)"))
+    if result["unmatched_turns"]:
+        lines.append(f"{result['unmatched_turns']} stamped turns had no skill run before them")
+    return lines
 
 
 def observed_runs(board: Path, project: str, since: float) -> list[dict]:
@@ -1348,6 +1481,9 @@ REQUIRED_EVIDENCE = (
 #: The closed set a record's ``verdict`` may take: the reviewers' SHIP /
 #: ITERATE / STOP, the verifier's PASS / FAIL, and a review BLOCK.
 VERDICTS = ("SHIP", "ITERATE", "STOP", "PASS", "FAIL", "BLOCK")
+#: The values the ``reduced_default`` claim may take; ``on`` needs a clean
+#: complete evaluation, ``retired`` needs no runs and a sentence saying why.
+REDUCED_DEFAULT_VALUES = ("pending", "on", "off", "retired")
 #: The two that mean "nothing stopped the work".
 CLEAN_VERDICTS = ("SHIP", "PASS")
 #: The scenarios that carry a planted fault; a clean verdict on one of
@@ -1427,7 +1563,8 @@ def _record_problems(n: int, arm: str, record, allow_synthetic: bool) -> list[st
 def validate_evaluation(doc_text: str, fixtures: Path, allow_synthetic: bool = False) -> list[str]:
     """Problems with the paired evaluation; an empty list means all six
     scenarios ran, their twelve records are on disk and every quality rule
-    holds. A missing run is a problem, never a pass, and so is vacuous
+    holds. A missing run is a problem, never a pass; it forbids declaring
+    ``reduced_default=on`` but forces no other value. So is vacuous
     evidence: a record marked synthetic, an empty gate list, unstated
     models or reasoning, a verdict outside ``VERDICTS``, a seeded-fault
     scenario with no seeded fault or a clean verdict, or a clean scenario
@@ -1505,19 +1642,22 @@ def validate_evaluation(doc_text: str, fixtures: Path, allow_synthetic: bool = F
                 problems.append(f"scenario {n}: models or reasoning differ between arms")
     claim = {c.get("key"): c.get("value") for c in decl.get("claim", []) if "key" in c}
     default = claim.get("reduced_default")
+    had_problems = bool(problems)
+    # The marker comment itself says "pending" / "retired"; only the prose counts.
+    prose = _flat(re.sub(r"<!--.*?-->", " ", doc_text, flags=re.S))
     if missing_runs:
         problems.extend(missing_runs)
         problems.append(f"the paired evaluation is incomplete: {len(missing_runs)} missing run(s) "
                         "named above; the quality half of the acceptance is not demonstrated")
-        if default != "pending":
-            problems.append("with runs missing the reduced default must be declared "
-                            f"reduced_default=pending, not {default!r}")
-        if "pending" not in flat:
-            problems.append("with runs missing the prose must say the reduced default is pending the evaluation")
-    elif problems and default == "on":
-        problems.append("a scenario missed its mark, so the reduced default cannot be declared on")
-    elif default not in ("pending", "on", "off"):
-        problems.append(f"reduced_default must be pending, on or off, got {default!r}")
+    if default not in REDUCED_DEFAULT_VALUES:
+        problems.append(f"reduced_default must be pending, on, off or retired, got {default!r}")
+    elif default == "on" and (missing_runs or had_problems):
+        problems.append("the reduced default cannot be declared on without a complete evaluation "
+                        "in which every scenario met its mark")
+    elif default == "pending" and missing_runs and "pending" not in prose:
+        problems.append("with runs missing the prose must say the reduced default is pending the evaluation")
+    elif default == "retired" and "retired" not in prose:
+        problems.append("reduced_default=retired but the prose never says the claim is retired")
     return problems
 
 
@@ -1638,6 +1778,13 @@ def main(argv: list[str] | None = None) -> int:
     ob.add_argument("--days", type=int, default=30)
     ob.add_argument("--output")
 
+    sk = sub.add_parser("skills", help="what each skill run cost, per version of its text (estimated from tokens)")
+    sk.add_argument("--history", default="~/.dark-army/history.db")
+    sk.add_argument("--days", type=int, default=30)
+    sk.add_argument("--skill", help="one skill's name")
+    sk.add_argument("--project", default=".", help="the project folder whose .claude/skills/<skill>/SKILL.md marks the version on disk")
+    sk.add_argument("--output")
+
     bp = sub.add_parser("baseline-paragraphs", help="record an old root's paragraph digests")
     bp.add_argument("file")
     bp.add_argument("--output", required=True)
@@ -1730,12 +1877,28 @@ def main(argv: list[str] | None = None) -> int:
                                              encoding="utf-8")
                 print(f"observed report written to {args.output}")
             return 0
+        if args.command == "skills":
+            if args.days <= 0:
+                raise ShipEfficiencyError(f"--days must be a positive number of days, got {args.days}")
+            result = skills_report(Path(args.history).expanduser(), args.days, args.skill)
+            on_disk = skills_on_disk(Path(args.project), [row["skill"] for row in result["skills"]])
+            for line in skills_lines(result, on_disk):
+                print(line)
+            if not result["skills"]:
+                print(f"no skill runs in the last {args.days} days")
+            if args.output:
+                Path(args.output).write_text(json.dumps(result, indent=2, sort_keys=True) + "\n",
+                                             encoding="utf-8")
+                print(f"skills report written to {args.output}")
+            return 0
         if args.command == "baseline-paragraphs":
             result = baseline_paragraphs(Path(args.file).read_text(encoding="utf-8"), args.source)
             Path(args.output).write_text(json.dumps(result, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
             print(f"{len(result['paragraphs'])} paragraphs ({result['bytes']:,} bytes) written to {args.output}")
             return 0
     except (ShipEfficiencyError, OSError, json.JSONDecodeError, sqlite3.Error) as exc:
+        if "no such table: skill_invocations" in str(exc):
+            exc = "this history.db has not been upgraded by Dark Army yet"
         print(f"error: {exc}", file=sys.stderr)
         return 2
     except (KeyError, ValueError, TypeError) as exc:

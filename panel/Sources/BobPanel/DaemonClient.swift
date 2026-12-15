@@ -26,10 +26,19 @@ final class DaemonClient: ObservableObject {
     /// The board's own feed (`BoardFeed`): the board and its cards observe
     /// this, never the client, so an agents-only frame does not redraw them.
     let boardFeed = BoardFeed()
+    /// The answer bars' narrow feed (`AnswerBarBox`): dictation and rebuild
+    /// facts from `context`; the bars hold the client for presses only.
+    let answerBars = AnswerBarBox()
     /// The card window's last answers per card (`CardFetchHold`): a reopened
     /// card shows them at once while they are read again.
     let cardHold = CardFetchHold()
-    @Published var connected = false
+    @Published var connected = false {
+        didSet {
+            if connected != oldValue {
+                PanelUsage.shared.connection(connected: connected, visible: visible)
+            }
+        }
+    }
     @Published var usage: [UsageBar] = []
     @Published var historyLoad: HistoryLoad = .idle
     @Published var historyRange = "30d"
@@ -80,7 +89,12 @@ final class DaemonClient: ObservableObject {
     /// is stale, and the Grok window, which it fetches itself.
     /// The chat's row facts (`CommRowFeed`) read the dictation settings.
     @Published var context = PanelContext() {
-        didSet { CommRowFeed.shared.take(snapshot, visible: visible, settings: context.settings) }
+        didSet {
+            CommRowFeed.shared.take(snapshot, visible: visible, settings: context.settings)
+            answerBars.take(context)
+            // The desk token arriving frees the analytics hold (`PanelAnalytics`).
+            if !context.deskToken.isEmpty { PanelAnalytics.flushHeld() }
+        }
     }
 
     private let host = "127.0.0.1"
@@ -335,6 +349,7 @@ final class DaemonClient: ObservableObject {
             guard (response as? HTTPURLResponse)?.statusCode == 200 else {
                 let code = (response as? HTTPURLResponse)?.statusCode ?? -1
                 Trace.log("sse refused http=\(code)")
+                PanelUsage.shared.readFailed(.events, code: max(code, 0))
                 connected = false
                 return
             }
@@ -454,6 +469,9 @@ final class DaemonClient: ObservableObject {
         case .vitals: target.vitals = source.vitals
         case .fleetActivity: target.fleetActivity = source.fleetActivity
         case .spend: target.spend = source.spend
+        case .flags: target.flags = source.flags
+        case .accounts: target.accounts = source.accounts
+        case .maintenance: target.maintenance = source.maintenance
         }
     }
 
@@ -670,6 +688,7 @@ final class DaemonClient: ObservableObject {
             let code = (response as? HTTPURLResponse)?.statusCode ?? 200
             guard code == 200 else {
                 Trace.log("state refused http=\(code)")
+                PanelUsage.shared.readFailed(.state, code: code)
                 return
             }
             guard let text = String(data: data, encoding: .utf8) else {
@@ -698,6 +717,7 @@ final class DaemonClient: ObservableObject {
             apply(prepared.snapshot, normalized: prepared.normalized, via: "state")
         } catch {
             Trace.log("state failed: \(error)")
+            PanelUsage.shared.readFailed(.state, code: 0)
         }
     }
 
@@ -806,6 +826,17 @@ final class DaemonClient: ObservableObject {
     /// must reach the daemon as a real integer, which `[String: String]`
     /// cannot carry.
     func postAny(_ body: [String: Any]) async -> ActionResult {
+        let result = await postAnyUnreported(body)
+        // `track_event` is never reported, or a dead daemon would multiply
+        // events (`PanelUsage.requestFailed`).
+        if !result.ok {
+            PanelUsage.shared.requestFailed(kind: body["action"] as? String,
+                                            code: result.status)
+        }
+        return result
+    }
+
+    private func postAnyUnreported(_ body: [String: Any]) async -> ActionResult {
         var req = request("/api/action")
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -814,20 +845,24 @@ final class DaemonClient: ObservableObject {
             return ActionResult(ok: false, detail: "The daemon did not answer.")
         }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-        if code == 200 { return ActionResult(ok: true, detail: "") }
+        if code == 200 { var ok = ActionResult(ok: true, detail: ""); ok.status = 200; return ok }
         noteAuthRefused(code)
+        var refused: ActionResult
         if let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
            let detail = obj["detail"] as? String, !detail.isEmpty {
             // `current` rides the card guard's refusal and nothing else, so
             // it is carried rather than read here: the sheet decides what to
             // do with the store's own copy.
-            return ActionResult(ok: false, detail: detail,
-                                current: AreaWireFields.accepts(data)
+            refused = ActionResult(ok: false, detail: detail,
+                                   current: AreaWireFields.accepts(data)
                                     ? obj["current"] as? [String: Any] : nil)
+        } else {
+            Trace.log("action refused http=\(code)")
+            refused = ActionResult(ok: false,
+                                   detail: ActionResult.refusalText(detail: ""))
         }
-        Trace.log("action refused http=\(code)")
-        return ActionResult(ok: false,
-                            detail: ActionResult.refusalText(detail: ""))
+        refused.status = code
+        return refused
     }
 
     /// `post`'s sibling for the two batch verbs, which answer a report on a
@@ -841,10 +876,12 @@ final class DaemonClient: ObservableObject {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            PanelUsage.shared.requestFailed(kind: body["action"], code: 0)
             return ActionResult(ok: false, detail: "The daemon did not answer.")
         }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         noteAuthRefused(code)
+        if code != 200 { PanelUsage.shared.requestFailed(kind: body["action"], code: code) }
         return Self.reportingResult(code: code, data: data)
     }
 

@@ -26,17 +26,18 @@ struct OutcomeEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Benefit and success").font(.headline)
             if let report, report.available {
-                TextField("Who benefits", text: $editor.draft.outcome.beneficiary)
-                TextField("Intended benefit", text: $editor.draft.outcome.intendedBenefit, axis: .vertical)
-                TextField("Success criterion", text: $editor.draft.outcome.successCriterion, axis: .vertical)
-                TextField("Later check (YYYY-MM-DD, optional)", text: $editor.draft.outcome.checkOn)
+                labelled("Who benefits", "Who benefits", $editor.draft.outcome.beneficiary, lines: 1...4)
+                labelled("Intended benefit", "Intended benefit", $editor.draft.outcome.intendedBenefit, lines: 2...8)
+                labelled("Success criterion", "Success criterion", $editor.draft.outcome.successCriterion, lines: 2...8)
+                labelled("Later check (optional)", "YYYY-MM-DD", $editor.draft.outcome.checkOn, lines: 1...1)
                 if report.card?.accepted == true && hasObjectiveEdits {
                     Toggle("Confirm objective change and remove current acceptance", isOn: $editor.draft.confirmOutcomeScopeChange)
                         .clickable()
                 }
-                Text("Save the objective before recording a decision. Done and Reviewed do not accept an outcome.").font(.caption)
+                Text("Save the objective before recording a decision. Done and Reviewed do not accept an outcome.")
+                    .font(Theme.Text.meta.prose()).foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
                 OutcomeReadView(report: report)
                 if let next = report.nextOffset {
                     Button("Earlier decisions") { Task { await load(offset: next) } }
@@ -50,23 +51,36 @@ struct OutcomeEditor: View {
                     }
                     .clickable()
                 }
-                TextField("Evidence of success (required to accept)", text: $evidence, axis: .vertical)
+                labelled("Evidence of success", "Required to accept", $evidence, lines: 2...8)
                 Button("Accept outcome") { Task { await decide(accept: true) } }
                     .clickable()
                     .disabled(evidence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draftMatches || hasObjectiveEdits)
-                TextField("Reason for revision (required)", text: $reason, axis: .vertical)
+                labelled("Reason for revision", "Required to request a revision", $reason, lines: 2...8)
                 Button("Request revision") { Task { await decide(accept: false) } }
                     .clickable()
                     .disabled(reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draftMatches || hasObjectiveEdits)
-                Text("These decisions change no column and start no work.").font(.caption)
+                Text("These decisions change no column and start no work.")
+                    .font(Theme.Text.meta.prose()).foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
             } else { Text("Outcome information unavailable").foregroundStyle(Theme.attention) }
-            if !note.isEmpty { Text(note).foregroundStyle(Theme.attention) }
+            if !note.isEmpty { Text(note).foregroundStyle(Theme.attention).fixedSize(horizontal: false, vertical: true) }
         }
-        .font(Theme.mono(12))
+        .font(Theme.Text.body.prose())
         .disabled(state.outcomeSaving)
         .task(id: "\(card.id)-\(card.outcomeRevision)") { await load() }
         .onChange(of: client.snapshot.generatedAt) { _, _ in
             if Date().timeIntervalSince(lastFetch) >= 30 { Task { await load() } }
+        }
+    }
+
+    /// One field under its own small label, so a filled box still says what
+    /// it is; it wraps to its full text rather than cutting at the edge.
+    private func labelled(_ label: String, _ prompt: String, _ text: Binding<String>,
+                          lines: ClosedRange<Int>) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label).font(Theme.Text.meta.prose(.semibold)).foregroundStyle(Theme.dim)
+            WrappingField(prompt, text: text, lines: lines)
+                .accessibilityLabel(label)
         }
     }
 

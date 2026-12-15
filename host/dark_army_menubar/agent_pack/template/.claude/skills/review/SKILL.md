@@ -1,6 +1,6 @@
 ---
 name: review
-description: "Review a change — the working tree, one of the last commits, a branch or a pull request — using the GitNexus code graph. With no argument it asks what to review first. Every finding is graded BLOCK / FIX / WARN / NOTE and the report opens with VERDICT: SHIP or VERDICT: STOP. Explains the risks and the fixes in plain language a non-developer could read, and offers the findings as Backlog cards on Dark Army's Kanban board so a review ends in work you can start. Use when the user says /review, \"review my changes\", \"is this safe to commit/merge\", \"what could this break\", or points at a commit or PR and asks what the risk is. For a deep line-by-line correctness sweep with inline fixes, /code-review is the better tool; this one is graph-aware, plain-spoken, graded, and ends in cards."
+description: "Review a change — working tree, a recent commit, a branch or a PR — with the GitNexus code graph; with no argument it asks which. Grades every finding BLOCK / FIX / WARN / NOTE, opens with VERDICT: SHIP or STOP, explains risks in plain language and offers findings as Backlog cards. Use for /review, \"review my changes\", \"is this safe to commit/merge\", \"what could this break\", or a commit/PR risk question. For a line-by-line sweep with inline fixes, use /code-review."
 ---
 
 <!-- This file is the canonical /review skill. `.agents/skills/review/SKILL.md`
@@ -288,6 +288,15 @@ question *how bad is this if it is real*. Confidence is the other question —
 *how sure am I that it is real* — and the two are orthogonal: a `likely` BLOCK
 is still a BLOCK, and a `confirmed` NOTE is still a NOTE. Nothing below
 `likely` is reported at any grade.
+
+### A screen change and the taste canvas
+
+Every run, deep or not. When the change touches a screen and the project has
+`taste/*/index.html`, read each canvas's header `Rules:` and `Avoid:` lines and
+check the changed views and styles against them. Each one the change breaks is
+a finding graded **FIX** — never BLOCK, whatever its confidence — naming the
+rule and the file and line. A taste finding never turns the verdict to STOP on
+its own.
 
 ## Step 6: say it in plain language
 

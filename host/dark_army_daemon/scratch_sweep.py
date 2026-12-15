@@ -321,48 +321,66 @@ class Survey:
     complete: bool      # the whole tree was walked without an error
 
 
-def survey(path, cutoff: float, stop: Optional[threading.Event] = None) -> Survey:
+def survey(path, cutoff: float, stop: Optional[threading.Event] = None,
+           measure: bool = False) -> Survey:
     """Walk `path` with lstat (symlinks never followed), stopping early at an
-    entry newer than `cutoff` or a forbidden name. Never raises."""
+    entry newer than `cutoff` or a forbidden name. Never raises.
+
+    With `measure` the walk never stops early: a young entry or a forbidden
+    name is noted and the walk goes on, so `size` is the whole tree's and
+    `complete` is false only when `stop` cut it short or an entry could not
+    be read (`report`, which needs every folder's size)."""
     newest = 0.0
     size = 0
+    forbidden = False
+    ok = True
     try:
         st = os.lstat(path)
     except OSError:
         return Survey(0.0, 0, False, False)
     newest = st.st_mtime
-    if newest > cutoff:
+    if newest > cutoff and not measure:
         return Survey(newest, 0, False, False)
     pending = [os.fspath(path)]
     while pending:
         if stop is not None and stop.is_set():
-            return Survey(newest, size, False, False)
+            return Survey(newest, size, forbidden, False)
         here = pending.pop()
         try:
             with os.scandir(here) as entries:
                 for entry in entries:
                     if entry.name in _FORBIDDEN_NAMES:
-                        return Survey(newest, size, True, False)
+                        forbidden = True
+                        if not measure:
+                            return Survey(newest, size, True, False)
                     try:
                         est = entry.stat(follow_symlinks=False)
                     except OSError:
-                        return Survey(newest, size, False, False)
+                        if not measure:
+                            return Survey(newest, size, False, False)
+                        ok = False
+                        continue
                     if est.st_mtime > newest:
                         newest = est.st_mtime
-                    if newest > cutoff:
+                    if newest > cutoff and not measure:
                         return Survey(newest, size, False, False)
                     size += est.st_size
                     if stat_mod.S_ISDIR(est.st_mode):
                         pending.append(entry.path)
         except OSError:
-            return Survey(newest, size, False, False)
-    return Survey(newest, size, False, True)
+            if not measure:
+                return Survey(newest, size, False, False)
+            ok = False
+    return Survey(newest, size, forbidden, ok)
 
 
 def held_paths() -> Optional[frozenset[str]]:
     """The resolved cwd and open files of every process of this user, or None
     when the scan itself failed — and None means nothing is deleted. A process
-    that vanished or will not be inspected is skipped."""
+    that vanished or will not be inspected is skipped — psutil's macOS
+    `open_files` raises a bare `RuntimeError` when `proc_pidinfo` refuses one
+    process, and that process is skipped too (its cwd, already read, is kept)
+    rather than failing the whole scan."""
     uid = os.getuid()
     held: set[str] = set()
     try:
@@ -376,7 +394,8 @@ def held_paths() -> Optional[frozenset[str]]:
                 for f in proc.open_files():
                     if f.path:
                         held.add(os.path.realpath(f.path))
-            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess,
+                    RuntimeError):
                 continue
     except Exception:
         logger.warning("Scratch: the process scan failed; nothing removed this pass",
@@ -454,9 +473,40 @@ class _Ended:
 @dataclass
 class _Candidate:
     path: Path
-    why: str            # "session ended" | "idle 12h"
+    why: str            # "session ended" | "idle 12h" | "idle 5 min"
     size: int
     sid: str            # the ended session, or "" for an orphan
+    survey: "Survey"    # what the walk saw; the verdict is asked again at removal
+    cutoff: float       # the quiet the walk was measured against
+
+
+@dataclass(frozen=True)
+class SpaceReport:
+    """What the scratch folders take, split by the sweeper's own verdict: what
+    a person's press would free now and what stays. Figures only — no path,
+    session id or folder name rides it (`as_dict` is the wire shape)."""
+    available: bool = False
+    measured_at: float = 0.0        # wall clock, seconds since the epoch
+    total_bytes: int = 0
+    kept_bytes: int = 0
+    kept_count: int = 0
+    freeable_bytes: int = 0
+    freeable_count: int = 0
+    processes_checked: bool = True
+    complete: bool = True
+
+    def as_dict(self) -> dict:
+        return {
+            "available": self.available,
+            "measured_at": self.measured_at,
+            "total_bytes": self.total_bytes,
+            "kept_bytes": self.kept_bytes,
+            "kept_count": self.kept_count,
+            "freeable_bytes": self.freeable_bytes,
+            "freeable_count": self.freeable_count,
+            "processes_checked": self.processes_checked,
+            "complete": self.complete,
+        }
 
 
 def _resolve_transcript(sid: str) -> str:
@@ -492,6 +542,8 @@ class ScratchSweeper:
         # path -> wall-clock time before which a candidate refused as held, or
         # whose delete failed, is not walked or tried again (either path).
         self._deferred: dict[str, float] = {}
+        # True when the last pass stopped because the process scan failed.
+        self.last_unchecked = False
 
     @property
     def active(self) -> bool:
@@ -520,11 +572,24 @@ class ScratchSweeper:
 
     # -- the pass --------------------------------------------------------
 
-    def run_pass(self, live_ids: Callable[[], Iterable[str]]
+    def run_pass(self, live_ids: Callable[[], Iterable[str]],
+                 idle_seconds: float = IDLE_SECONDS,
+                 recent_owners: Iterable = ()
                  ) -> list[tuple[str, str, int]]:
-        """One sweep. Answers ``(path, why, bytes)`` for each removal."""
+        """One sweep. Answers ``(path, why, bytes)`` for each removal.
+
+        `idle_seconds` is the quiet a folder no session owns must show; the
+        timer's call leaves it at `IDLE_SECONDS`, a person's press passes
+        `SETTLE_SECONDS` (`docs/session-state-contract.md`, *On a person's
+        press*). Below `IDLE_SECONDS` the pass leaves `_next_look` and
+        `_deferred` alone, read or written: they memoise the 12-hour answer.
+        `recent_owners` is ``(sid, pid, provider)`` for sessions Dark Army
+        forgot without a real end; one whose process is still its harness is
+        owned, whatever `live_ids` says."""
+        self.last_unchecked = False
         if self.roots is None or self._stop.is_set():
             return []
+        alive_recent = self._alive_recent(recent_owners)
         with self._lock:
             entries = list(self._pending)
             self._pending.clear()
@@ -532,7 +597,7 @@ class ScratchSweeper:
         entries = [e for e in entries if now_mono - e.at <= PENDING_MAX_SECONDS]
         keep: list[_Ended] = []
         try:
-            removed = self._pass(entries, keep, live_ids)
+            removed = self._pass(entries, keep, live_ids, idle_seconds, alive_recent)
         except Exception:
             keep = entries
             raise
@@ -549,24 +614,87 @@ class ScratchSweeper:
             for e in keep + newer:
                 self._pending.append(e)
 
+    def _alive_recent(self, recent_owners: Iterable) -> frozenset:
+        """The sids among `recent_owners` whose recorded process is still its
+        harness — guard 5 extended to a session that was forgotten without a
+        real end. Unknown is alive."""
+        out: set[str] = set()
+        for item in recent_owners or ():
+            try:
+                sid, pid, provider = item
+            except (TypeError, ValueError):
+                continue
+            if (not isinstance(sid, str) or not isinstance(pid, int)
+                    or isinstance(pid, bool) or pid <= 0):
+                continue
+            try:
+                alive = bool(self._owner_alive(pid, provider or None))
+            except Exception:
+                alive = True
+            if alive:
+                out.add(sid)
+        return frozenset(out)
+
+    def _verdict(self, folder, live: frozenset, held: Optional[frozenset],
+                 s: Survey, cutoff: float, sid: str = "",
+                 protected: frozenset = frozenset()) -> Optional[str]:
+        """The one decision on one folder, for the pass and the report alike:
+        None means it may go, otherwise the reason it stays. Every condition
+        lives here and nowhere else. `held` is the process scan (None: it
+        failed, so everything stays); the pass calls this once with
+        ``frozenset()`` before the scan — the scan is taken once, at the
+        moment of removal, where it is asked again."""
+        if (sid and sid in live) or self._owned_by_live(Path(folder), live):
+            return "live_owner"
+        real = os.path.realpath(folder)
+        if real in protected:
+            return "owner_alive"
+        if s.forbidden:
+            return "forbidden"
+        if not _target_ok(folder, self.roots):
+            return "bad_target"
+        if not (s.complete and s.newest <= cutoff):
+            return "recent"
+        if held is None or any(_contains(real, h) for h in held):
+            return "held"
+        return None
+
+    def _protected(self, entries: list[_Ended], live: frozenset) -> frozenset:
+        """Real paths of the folders of ended sessions whose own process is
+        still its harness: guard 5 holds for the folder at any quiet, so the
+        orphan step never takes one at 5 minutes."""
+        out: set[str] = set()
+        for e in entries:
+            if e.sid not in live and self._alive(e):
+                out.update(os.path.realpath(f) for f in self._ended_folders(e))
+        return frozenset(out)
+
     def _pass(self, entries: list[_Ended], keep: list[_Ended],
-              live_ids) -> list[tuple[str, str, int]]:
+              live_ids, idle_seconds: float = IDLE_SECONDS,
+              alive_recent: frozenset = frozenset()
+              ) -> list[tuple[str, str, int]]:
         roots = self.roots
+        press = idle_seconds < IDLE_SECONDS
         try:
-            live = frozenset(live_ids())
+            live = frozenset(live_ids()) | alive_recent
         except Exception:
             logger.debug("Scratch: live ids unavailable; nothing removed", exc_info=True)
             keep.extend(entries)
             return []
         self._refresh_memo(live)
         now = self._clock()
+        settle_cutoff = now - SETTLE_SECONDS
+        idle_cutoff = now - idle_seconds
         candidates: list[_Candidate] = []
         seen: set[str] = set()
         waiting: dict[str, list[Path]] = {}
+        protected = self._protected(entries, live)
 
         # Ended sessions first.
         for e in entries:
             if e.sid in live:
+                if e.sid in alive_recent:
+                    keep.append(e)          # forgotten, not ended: stays queued
                 continue                    # it came back; a later end re-queues it
             if self._alive(e):
                 keep.append(e)
@@ -580,20 +708,26 @@ class ScratchSweeper:
                 key = str(folder)
                 if key in seen or self._owned_by_live(folder, live):
                     continue
-                if now < self._deferred.get(key, 0.0):
+                if not press and now < self._deferred.get(key, 0.0):
                     continue
-                s = survey(folder, now - SETTLE_SECONDS, self._stop)
-                if s.forbidden:
+                s = survey(folder, settle_cutoff, self._stop)
+                reason = self._verdict(folder, live, frozenset(), s,
+                                       settle_cutoff, e.sid, protected)
+                if reason == "forbidden":
                     # Logged once and let go: the idle sweep logs it at most
                     # every 12 hours after this.
                     logger.info("Scratch: skipped %s (holds a .worktrees folder)", folder)
                     waiting[e.sid].remove(folder)
-                    continue
-                if s.complete and s.newest <= now - SETTLE_SECONDS:
+                elif reason == "bad_target":
+                    if not press:
+                        self._deferred[key] = now + DEFER_SECONDS
+                elif reason is None:
                     seen.add(key)
-                    candidates.append(_Candidate(folder, "session ended", s.size, e.sid))
+                    candidates.append(_Candidate(folder, "session ended", s.size,
+                                                 e.sid, s, settle_cutoff))
 
-        # Orphans: the whitelisted shapes no live session owns, idle 12 hours.
+        # Orphans: the whitelisted shapes no live session owns, quiet for
+        # `idle_seconds` (12 hours on the timer).
         found = orphan_candidates(roots)
         found_keys = {str(p) for p in found}
         for memo in (self._next_look, self._deferred):
@@ -603,46 +737,55 @@ class ScratchSweeper:
             key = str(folder)
             if key in seen or self._owned_by_live(folder, live):
                 continue
-            if now < max(self._next_look.get(key, 0.0),
-                         self._deferred.get(key, 0.0)):
+            if not press and now < max(self._next_look.get(key, 0.0),
+                                       self._deferred.get(key, 0.0)):
                 continue
             if self._stop.is_set():
                 break
-            s = survey(folder, now - IDLE_SECONDS, self._stop)
-            if s.forbidden:
+            s = survey(folder, idle_cutoff, self._stop)
+            reason = self._verdict(folder, live, frozenset(), s, idle_cutoff,
+                                   "", protected)
+            if reason == "forbidden":
                 logger.info("Scratch: skipped %s (holds a .worktrees folder)", folder)
-                self._next_look[key] = now + IDLE_SECONDS
+                if not press:
+                    self._next_look[key] = now + IDLE_SECONDS
                 continue
-            if s.complete and s.newest <= now - IDLE_SECONDS:
+            if reason is None:
                 seen.add(key)
-                candidates.append(_Candidate(folder, "idle 12h", s.size, ""))
-            elif s.newest > now - IDLE_SECONDS:
+                candidates.append(_Candidate(
+                    folder, "idle 12h" if not press else "idle %d min" % (idle_seconds // 60),
+                    s.size, "", s, idle_cutoff))
+            elif not press and s.newest > idle_cutoff:
                 self._next_look[key] = s.newest + IDLE_SECONDS
 
         removed: list[tuple[str, str, int]] = []
         if candidates:
             held = self._held()
             if held is None:
+                self.last_unchecked = True
                 return []
             for c in candidates:
                 if self._stop.is_set():
                     break
                 try:
-                    now_live = frozenset(live_ids())
+                    now_live = frozenset(live_ids()) | alive_recent
                 except Exception:
                     logger.info("Scratch: kept %s (live sessions unknown)", c.path)
                     continue
                 self._refresh_memo(now_live, only_new=True)
-                if (c.sid and c.sid in now_live) or self._owned_by_live(c.path, now_live):
+                reason = self._verdict(c.path, now_live, held, c.survey,
+                                       c.cutoff, c.sid, protected)
+                if reason == "held":
+                    if not press:
+                        self._deferred[str(c.path)] = now + DEFER_SECONDS
                     continue
-                real = os.path.realpath(c.path)
-                if any(_contains(real, h) for h in held):
-                    self._deferred[str(c.path)] = now + DEFER_SECONDS
+                if reason is not None:
                     continue
                 freed = remove(c.path, roots, self._stop, c.size)
                 if os.path.lexists(c.path):
                     # Failed (or stopped): logged by `remove`, once per deferral.
-                    self._deferred[str(c.path)] = now + DEFER_SECONDS
+                    if not press:
+                        self._deferred[str(c.path)] = now + DEFER_SECONDS
                 else:
                     self._next_look.pop(str(c.path), None)
                     self._deferred.pop(str(c.path), None)
@@ -656,6 +799,59 @@ class ScratchSweeper:
                    or any(os.path.lexists(f) for f in waiting[e.sid])]
         self._prune_memo(live, keep)
         return removed
+
+    # -- the report -------------------------------------------------------
+
+    def report(self, live_ids: Callable[[], Iterable[str]],
+               recent_owners: Iterable = ()) -> SpaceReport:
+        """How much the scratch folders take and how much a press would free
+        now: the pass's own enumeration, survey (whole trees) and `_verdict`,
+        at `SETTLE_SECONDS`. Removes nothing and does not drain the pending
+        queue; asks `live_ids` once and the process scan once. Raises what
+        `live_ids` raises (the caller answers "unavailable")."""
+        if self.roots is None:
+            return SpaceReport(available=False, measured_at=self._clock())
+        alive_recent = self._alive_recent(recent_owners)
+        live = frozenset(live_ids()) | alive_recent
+        self._refresh_memo(live)
+        now = self._clock()
+        cutoff = now - SETTLE_SECONDS
+        now_mono = self._mono()
+        entries = [e for e in self.pending() if now_mono - e.at <= PENDING_MAX_SECONDS]
+        protected = self._protected(entries, live)
+        held = self._held()
+
+        # key -> (folder, ended sid); the ended sessions' folders first.
+        items: dict[str, tuple[Path, str]] = {}
+        for e in entries:
+            if e.sid in live or self._alive(e):
+                continue
+            for folder in self._ended_folders(e):
+                items.setdefault(str(folder), (folder, e.sid))
+        for folder in orphan_candidates(self.roots):
+            items.setdefault(str(folder), (folder, ""))
+
+        kept_bytes = freeable_bytes = kept_count = freeable_count = 0
+        complete = True
+        for folder, sid in items.values():
+            if self._stop.is_set():
+                complete = False
+                break
+            s = survey(folder, cutoff, self._stop, measure=True)
+            if not s.complete:
+                complete = False
+            if self._verdict(folder, live, held, s, cutoff, sid, protected) is None:
+                freeable_bytes += s.size
+                freeable_count += 1
+            else:
+                kept_bytes += s.size
+                kept_count += 1
+        return SpaceReport(
+            available=True, measured_at=now,
+            total_bytes=kept_bytes + freeable_bytes,
+            kept_bytes=kept_bytes, kept_count=kept_count,
+            freeable_bytes=freeable_bytes, freeable_count=freeable_count,
+            processes_checked=held is not None, complete=complete)
 
     # -- helpers ----------------------------------------------------------
 

@@ -45,12 +45,15 @@ import uuid
 from pathlib import Path
 from typing import Iterable, Optional
 
-from . import attachments, board_outcomes, merges, scout_report, work_record, worktrees
+from . import (attachments, board_outcomes, card_source, merges,
+               scout_report, work_record, worktrees)
 from .board_epic_store import EpicStoreMixin
 from .board_journal_store import JournalStoreMixin
+from .board_line_notes_store import LineNotesStoreMixin
 from .board_steering_store import SteeringStoreMixin
 from .board_lifecycle_store import LifecycleStoreMixin
 from .board_outcome_store import OutcomeStoreMixin
+from .board_issue_store import IssueStoreMixin
 from .board_queue import queue_key
 from .knowledge_store import KnowledgeStoreMixin
 # A constant, never a capability. `dispatch` imports only `agents_poll`
@@ -137,7 +140,30 @@ logger = logging.getLogger("dark-army.board")
 #: pull-request rubric*). Written by `record_review_verdict` alone, in the
 #: verdict's own UPDATE; a v36 build's UPDATE leaves it behind, which the
 #: rubric's own tip makes harmless.
-SCHEMA_VERSION = 37
+#: v38 adds three `cards` columns through the ADD COLUMN list, the
+#: needs-decision marker: `decision_question`, `decision_answer`,
+#: `decision_session_id` (`flag_decision` / `answer_decision`). A v37 build
+#: INSERTs without them and never reads them.
+#: v39 adds one `cards` column, `evidence_path`, through the ADD COLUMN list:
+#: the `evidence.md` an agent attached when it closed the card
+#: (`docs/agent-checks.md`), `''` on every other card. Written by
+#: `declare_done` alone and cleared with `closed_by` when a card leaves Done;
+#: a v38 build INSERTs without it and never reads it.
+#: v40 adds two `cards` columns through the ADD COLUMN list, `filed_by` and
+#: `finding_key`: who filed a card when it was the daily analytics review
+#: (`''` or `'analytics'`) and the `<kind>:<event>` key it deduplicates on
+#: (`card_source.py`, `docs/card-sources.md`). Written by `create` alone, never
+#: `_WRITABLE`; a v39 build INSERTs without them and never reads them.
+#: v41 adds one table, `card_issues` (`board_issue_store.py`,
+#: `docs/agent-issues.md`): where an agent-filed bug report stands on GitHub.
+#: Additive, `card_runs`' shape: no `cards` column, nothing in `_WRITABLE`, rows
+#: dropped with their card; a v39 build never reads it.
+#: v42 adds one table, `card_line_notes` (`board_line_notes_store.py`,
+#: `docs/card-worktrees.md`, *Notes on changed lines*): review notes a person
+#: left on a card's changed lines, held for its next run. Additive: no `cards`
+#: column, nothing in `_WRITABLE`, rows dropped with their card and after
+#: thirty days; a v41 build never reads it.
+SCHEMA_VERSION = 42
 
 #: Ceiling for board.db-wal, applied per connection in `connect()`. SQLite
 #: reuses a WAL file from its start after a checkpoint but never shrinks
@@ -426,6 +452,14 @@ CREATE TABLE IF NOT EXISTS cards (
     -- signature nobody made.
     closed_by       TEXT NOT NULL DEFAULT '',
     close_note      TEXT NOT NULL DEFAULT '',
+    -- The agent's own proof, at v39: the evidence.md it closed with.
+    -- `declare_done` alone writes it; `update` clears it with `closed_by`.
+    evidence_path   TEXT NOT NULL DEFAULT '',
+    -- Who filed the card, at v40: `'analytics'` for the daily analytics
+    -- review, else `''`; and the finding it deduplicates on. `create` alone
+    -- writes them; never `_WRITABLE`, never an API field.
+    filed_by        TEXT NOT NULL DEFAULT '',
+    finding_key     TEXT NOT NULL DEFAULT '',
     -- The outstanding hand-check, at v9. Non-empty means *somebody still has
     -- to check this*, and the text **is** the steps — one column rather than a
     -- boolean plus a note, because two columns for one fact is two things that
@@ -608,6 +642,13 @@ CREATE TABLE IF NOT EXISTS cards (
     -- The review's pull-request rubric, at v37: JSON naming the tip it was
     -- written for, `record_review_verdict`'s like the pair above.
     review_rubric TEXT NOT NULL DEFAULT '',
+    -- The needs-decision marker, at v38: the one-way question a session
+    -- parked on this card, the person's answer, and the flagging session.
+    -- `flag_decision` writes the question and session, `answer_decision`
+    -- the answer — never `_WRITABLE`, never an API field.
+    decision_question TEXT NOT NULL DEFAULT '',
+    decision_answer TEXT NOT NULL DEFAULT '',
+    decision_session_id TEXT NOT NULL DEFAULT '',
     -- Retired at v22 as unused '' text. Kept so an older build's INSERT
     -- and SELECT still work. This build never reads or writes them.
     initiative_id   TEXT NOT NULL DEFAULT '',
@@ -958,6 +999,7 @@ SINGLE_WRITER = {
     "crew_trail": "record_agents",
     "closed_by": "declare_done",
     "close_note": "declare_done",
+    "evidence_path": "declare_done",
     "manual_steps": "flag_manual",
     "manual_check_path": "flag_manual",
     "manual_session_id": "flag_manual",
@@ -981,6 +1023,12 @@ SINGLE_WRITER = {
     # The review's rubric (v37) rides the verdict's own UPDATE and, like the
     # review pair, survives leaving Done: it is aged by its own tip.
     "review_rubric": "record_review_verdict",
+    # The needs-decision marker (v38): the question and its session are
+    # `flag_decision`'s (a session on its own card), the answer is
+    # `answer_decision`'s (a person alone) — no channel tool clears.
+    "decision_question": "flag_decision",
+    "decision_session_id": "flag_decision",
+    "decision_answer": "answer_decision",
     # Epics (v36): `set_card_epic` for a person's placement,
     # `apply_epic_regroup` for the helper's, whose every UPDATE carries
     # `epic_pinned=''` in its own WHERE.
@@ -1009,7 +1057,7 @@ REVISED_COLUMNS = frozenset({
     "title", "summary", "prompt", "workflow", "column_name", "tool",
     "model", "effort", "project", "root", "blocked_by",
     "attachments", "plan_path", "closed_by", "close_note", "manual_steps",
-    "start_when_planned",
+    "evidence_path", "start_when_planned",
     # The importance number, at v18. In here because it is drawn on the card
     # face: a change to it must move the card's change number, or a phone
     # holding a stale copy would never re-fetch it. The
@@ -1021,6 +1069,8 @@ REVISED_COLUMNS = frozenset({
     "report_verdict", "report_recommendation",
     # The check file, at v26: drawn under the card's manual-check section.
     "manual_check_path",
+    # The parked question and the person's answer, at v38: drawn on the card.
+    "decision_question", "decision_answer",
 })
 
 #: What a save guarded by a stale `expected_revision` is refused with. The
@@ -1037,6 +1087,11 @@ CARD_CHANGED_REFUSAL = ("this card changed on the Mac while you were "
 #: unarmed press sends none and keeps today's statement. Exact text, not a
 #: digest — `manual_steps` is already a bounded stored column.
 MANUAL_CHECK_CHANGED_REFUSAL = "that check has changed or is already cleared"
+#: The longest question or answer kept on a needs-decision marker.
+MAX_DECISION_CHARS = 1000
+#: What a person's answer is refused with when the question it echoes is no
+#: longer the one on the card, or the card has none waiting.
+DECISION_CHANGED_REFUSAL = "that question has changed or is already answered"
 #: The opening words of the refusal `flag_manual_by_session` composes for a
 #: check file under the project's `manual-check/` folder that fails
 #: `manual_check.check`; the problems follow it.
@@ -1044,9 +1099,23 @@ MANUAL_CHECK_MALFORMED_REFUSAL = "that check is not in the manual-check shape �
 #: A check file named anywhere but `<root>/manual-check/<date>-<slug>/`.
 MANUAL_CHECK_PLACE_REFUSAL = ("a manual check file lives under the project's "
                               "manual-check folder")
+#: A check flagged with a "Why not automated" line that gives no reason from
+#: `manual_check.REASONS`; `check_reason`'s sentence follows it.
+MANUAL_CHECK_REASON_REFUSAL = "that check's reason is not allowed: "
 #: A second Passed / Failed on a check whose file already says so. Equal to
 #: `manual_check.RECORDED` (pinned by a test): the store cannot import it.
 MANUAL_OUTCOME_RECORDED_REFUSAL = "that check already has an outcome"
+#: The four refusals of a close that carries `evidence`
+#: (`docs/agent-checks.md`): each one sentence, and each refuses the close.
+EVIDENCE_PLACE_REFUSAL = ("the evidence file lives at manual-check/<date>-"
+                          "<slug>/evidence.md in this project")
+EVIDENCE_MALFORMED_REFUSAL = ("that evidence is not in the evidence shape "
+                              "(manual_check.py --evidence): ")
+EVIDENCE_FAILED_REFUSAL = ("your own evidence says a check failed, so the "
+                           "card cannot close: fix the work and re-run it")
+EVIDENCE_CARD_REFUSAL = ("the evidence's Card line does not match this card's "
+                         "title: write this card's title there")
+EVIDENCE_FILE_REFUSAL = "the evidence names a file that cannot be used: "
 #: The person's note on a recorded outcome, clamped (`close_note`'s rule).
 MAX_MANUAL_OUTCOME_CHARS = 400
 #: The review's twin: the close a phone echoes back is not the close on the
@@ -1084,7 +1153,8 @@ CARD_ORDER_SQL = (" ORDER BY column_name,"
 
 
 class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
-                JournalStoreMixin, SteeringStoreMixin, EpicStoreMixin):
+                JournalStoreMixin, SteeringStoreMixin, EpicStoreMixin,
+                IssueStoreMixin, LineNotesStoreMixin):
     """Thread-safe SQLite wrapper for the board. Synchronous — see the docstring."""
 
     #: Columns a caller may set. Anything else in a fields dict is ignored
@@ -1414,6 +1484,16 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         # Spelled identically to the CREATE path above, reading
         # review_rubric TEXT NOT NULL DEFAULT ''.
         ("review_rubric", "TEXT NOT NULL DEFAULT ''"),
+        # The needs-decision marker, at v38. Same DEFAULT rule: a schema-37
+        # build INSERTs without them and never reads them.
+        ("decision_question", "TEXT NOT NULL DEFAULT ''"),
+        ("decision_answer", "TEXT NOT NULL DEFAULT ''"),
+        ("decision_session_id", "TEXT NOT NULL DEFAULT ''"),
+        # The agent's own proof, at v39. Same spelling as `_SCHEMA` above.
+        ("evidence_path", "TEXT NOT NULL DEFAULT ''"),
+        # Who filed the card, at v40. Same spelling as `_SCHEMA` above.
+        ("filed_by", "TEXT NOT NULL DEFAULT ''"),
+        ("finding_key", "TEXT NOT NULL DEFAULT ''"),
     ),
         # `card_runs` gains columns the same way (v24), keyed on its own
         # table: `_add_missing_columns` is PRAGMA-driven per table, so an
@@ -1477,6 +1557,8 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         self._connect_journal()
         self._connect_steering()
         self._connect_epics()
+        self._connect_issues()
+        self._connect_line_notes()
         # Last, and not swept: the knowledge notes are keyed on the project
         # root, not on a card, so they have no orphan to sweep.
         self._connect_knowledge()
@@ -2640,6 +2722,11 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             # channel handler names it, from the filing session's binding;
             # the API's field filter never carries it.
             "goal_id": _clamp(fields.get("goal_id"), 64),
+            # Who filed it (v40): only the daemon's propose handler names
+            # these; the API's field filter never carries them.
+            "filed_by": card_source.clean_filed_by(fields.get("filed_by")),
+            "finding_key": card_source.clean_finding_key(
+                fields.get("finding_key")),
             "create_token": token,
             "created_at": now,
             "updated_at": now,
@@ -2900,6 +2987,8 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 # only ever remove a claim, never manufacture one.
                 updates["closed_by"] = ""
                 updates["close_note"] = ""
+                # The proof goes with the claim it backed.
+                updates["evidence_path"] = ""
                 # And the acknowledgement goes with the close it acknowledged —
                 # the third field through this documented bypass, same argument
                 # verbatim: Reopen undoes the *whole* close, and a card sent
@@ -2956,7 +3045,8 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             self._outcome_samples[card_id] = next_sample
         return self.get(card_id), "updated"
 
-    def declare_done(self, card_id: str, session_id: str, note: str) -> tuple:
+    def declare_done(self, card_id: str, session_id: str, note: str,
+                     evidence_path: str = "") -> tuple:
         """A session says the card it is working on is finished. `(card_or_None,
         detail)`.
 
@@ -3018,10 +3108,11 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         with self._lock, self._conn:
             cur = self._conn.execute(
                 "UPDATE cards SET column_name = 'done', done_at = ?,"
-                " closed_by = ?, close_note = ?, updated_at = ?,"
-                " revision = revision + 1"
+                " closed_by = ?, close_note = ?, evidence_path = ?,"
+                " updated_at = ?, revision = revision + 1"
                 " WHERE id = ? AND session_id = ? AND column_name = ?",
-                (now, caller, text, now, str(card_id), caller, seen_column))
+                (now, caller, text, str(evidence_path or ""), now,
+                 str(card_id), caller, seen_column))
             changed = cur.rowcount
             if changed:
                 after = self.get(card_id)
@@ -3095,6 +3186,85 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         if not changed:
             return None, "that card moved or was deleted — nothing was flagged"
         return self.get(card_id), "flagged"
+
+    def flag_decision(self, card_id: str, session_id: str,
+                      question: str) -> tuple:
+        """A session parking a one-way question on its own card.
+        `(card_or_None, detail)`.
+
+        `flag_manual`'s guard exactly: the caller must own the card (a
+        non-empty `session_id` equal to the row's) and the WHERE pins the id,
+        the session and the column the read saw, so a card dragged or deleted
+        while the verb sat on the executor is not flagged. Writes the question
+        (clamped to `MAX_DECISION_CHARS`, empty refused), the flagging session
+        and an **empty answer** — a new question replaces a stale answer —
+        and steps `revision`. Moves nothing. A card in Done is refused.
+        """
+        current = self.get(card_id)
+        if current is None:
+            return None, "no such card"
+        owner = str(current.get("session_id") or "")
+        caller = str(session_id or "")
+        if not owner or not caller or owner != caller:
+            return None, "that card is not this session's to flag"
+        seen_column = str(current.get("column_name") or "")
+        if seen_column == "done":
+            return None, "that card is finished — nothing was flagged"
+        text = _clamp(question, MAX_DECISION_CHARS).strip()
+        if not text:
+            return None, "a decision needs its question"
+        now = time.time()
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE cards SET decision_question = ?, decision_answer = '',"
+                " decision_session_id = ?,"
+                " updated_at = ?, revision = revision + 1"
+                " WHERE id = ? AND session_id = ? AND column_name = ?"
+                " AND column_name != 'done'",
+                (text, caller, now, str(card_id), caller, seen_column))
+            self._conn.commit()
+            changed = cur.rowcount
+        if not changed:
+            return None, "that card moved or was deleted — nothing was flagged"
+        return self.get(card_id), "flagged"
+
+    def answer_decision(self, card_id: str, answer: str,
+                        expected_question: str) -> tuple:
+        """A person answering the question parked on a card.
+        `(card_or_None, detail)`.
+
+        The only writer of `decision_answer`. No session test: a human is
+        answering and the asking session may be gone. The echo is
+        **required** — both clients send the question they drew — and rides
+        the UPDATE's own WHERE together with "a question, not yet answered",
+        so a late replay against a replaced question writes nothing and is
+        `DECISION_CHANGED_REFUSAL`. Answering moves nothing and starts
+        nothing.
+        """
+        current = self.get(card_id)
+        if current is None:
+            return None, "no such card"
+        text = _clamp(answer, MAX_DECISION_CHARS).strip()
+        if not text:
+            return None, "an answer needs its words"
+        echo = str(expected_question or "")
+        question = str(current.get("decision_question") or "")
+        if not echo or not question or echo != question \
+                or str(current.get("decision_answer") or "").strip():
+            return None, DECISION_CHANGED_REFUSAL
+        now = time.time()
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE cards SET decision_answer = ?,"
+                " updated_at = ?, revision = revision + 1"
+                " WHERE id = ? AND decision_question != ''"
+                " AND decision_answer = '' AND decision_question = ?",
+                (text, now, str(card_id), echo))
+            self._conn.commit()
+            changed = cur.rowcount
+        if not changed:
+            return None, DECISION_CHANGED_REFUSAL
+        return self.get(card_id), "answered"
 
     def by_manual_check_path(self, path: str) -> list:
         """Every card whose flag named this check file, exact match.
@@ -3976,6 +4146,11 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                                    (str(card_id),))
                 self._conn.execute("DELETE FROM card_runs WHERE card_id = ?",
                                    (str(card_id),))
+                self._conn.execute("DELETE FROM card_issues WHERE card_id = ?",
+                                   (str(card_id),))
+                self._conn.execute(
+                    "DELETE FROM card_line_notes WHERE card_id = ?",
+                    (str(card_id),))
                 cur = self._conn.execute("DELETE FROM cards WHERE id = ?",
                                          (str(card_id),))
         return (cur.rowcount > 0), ("deleted" if cur.rowcount else "no such card")
@@ -4015,6 +4190,12 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                         [(i,) for i in ids])
                     self._conn.executemany(
                         "DELETE FROM card_runs WHERE card_id = ?",
+                        [(i,) for i in ids])
+                    self._conn.executemany(
+                        "DELETE FROM card_issues WHERE card_id = ?",
+                        [(i,) for i in ids])
+                    self._conn.executemany(
+                        "DELETE FROM card_line_notes WHERE card_id = ?",
                         [(i,) for i in ids])
                 cur = self._conn.execute(
                     "DELETE FROM cards WHERE column_name = 'done'")
@@ -4122,6 +4303,33 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             "session_ended_at": float(when if when is not None else time.time()),
         })
 
+    def hand_over_run(self, card_id: str, old_session_id: str,
+                      new_session_id: str, run_account: str) -> tuple:
+        """The card's run moves from one session to its successor on another
+        account (`account_handoff.py`). `(card_or_None, detail)`.
+
+        Guarded in its own `WHERE`: only a card **still bound to the old
+        session** and **not in Done** is moved; `rowcount == 0` means "that
+        card moved" and nothing is written. Dark Army's own bookkeeping, so
+        `revision` does not step (`bind_session`'s rule), and the column is
+        left exactly as it was — a hand-off never moves a card."""
+        old = str(old_session_id or "")
+        new = str(new_session_id or "")
+        if not old or not new:
+            return None, "a hand-over needs both sessions"
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE cards SET session_id = ?, run_account = ?,"
+                " link_state = 'live', session_ended_at = NULL,"
+                " updated_at = ? WHERE id = ? AND session_id = ?"
+                " AND column_name <> 'done'",
+                (new, str(run_account or ""), time.time(), str(card_id), old))
+            self._conn.commit()
+            changed = cur.rowcount
+        if not changed:
+            return None, "that card moved"
+        return self.get(card_id), "handed over"
+
     def mark_live(self, card_id: str) -> tuple:
         return self.update(card_id, {
             "link_state": "live", "session_ended_at": None})
@@ -4162,6 +4370,12 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                         [(i,) for i in ids])
                     self._conn.executemany(
                         "DELETE FROM card_runs WHERE card_id = ?",
+                        [(i,) for i in ids])
+                    self._conn.executemany(
+                        "DELETE FROM card_issues WHERE card_id = ?",
+                        [(i,) for i in ids])
+                    self._conn.executemany(
+                        "DELETE FROM card_line_notes WHERE card_id = ?",
                         [(i,) for i in ids])
                 cur = self._conn.execute(
                     "DELETE FROM cards WHERE column_name = 'done'"

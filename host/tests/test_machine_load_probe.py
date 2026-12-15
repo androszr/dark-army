@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -128,6 +129,36 @@ def test_snapshot_and_compare_run_end_to_end_through_the_cli(probe, tmp_path, ca
     compared = capsys.readouterr().out
     assert "load:" in compared and "(0)" in compared
     assert probe.main(["compare", str(out), str(tmp_path / "missing.json")]) == 2
+
+
+def test_the_readers_pin_the_decimal_point(probe, monkeypatch):
+    monkeypatch.setenv("LC_ALL", "pl_PL.UTF-8")
+    monkeypatch.setenv("LANG", "pl_PL.UTF-8")
+    seen = []
+
+    def fake(argv, **kwargs):
+        seen.append(kwargs.get("env"))
+        return subprocess.CompletedProcess(argv, 0, stdout=LOADAVG, stderr="")
+
+    monkeypatch.setattr(probe.subprocess, "run", fake)
+    probe.read_once()
+    assert seen
+    for env in seen:
+        assert env is not None
+        assert env["LC_NUMERIC"] == "C"
+        assert "LC_ALL" not in env
+        assert env["LANG"] == "pl_PL.UTF-8"
+
+
+def test_a_comma_decimal_mac_still_reads_every_family(probe, tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("LC_ALL", "pl_PL.UTF-8")
+    monkeypatch.setenv("LANG", "pl_PL.UTF-8")
+    out = tmp_path / "comma.json"
+    assert probe.main(["snapshot", "--json", str(out)]) == 0
+    assert any(l.startswith("family ") for l in capsys.readouterr().out.splitlines())
+    saved = json.loads(out.read_text())
+    assert len(saved["load"]) == 3 and all(n < 1000 for n in saved["load"])
+    assert "total_mb" in saved["swap"]
 
 
 def test_the_source_never_walks_signals_or_queries_spotlight():

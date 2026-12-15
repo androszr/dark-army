@@ -260,6 +260,24 @@ final class DraftTests: XCTestCase {
                        "claude")
     }
 
+    /// Settings → Pipeline → Default assistant picks the composer's start,
+    /// still only among the assistants the daemon can launch.
+    func testComposerOpensOnTheDefaultAssistant() {
+        XCTAssertEqual(BoardDraft.defaultTool(offered: ["claude", "codex"], preferred: "codex"),
+                       "codex")
+        XCTAssertEqual(BoardDraft.defaultTool(offered: ["claude"], preferred: "codex"),
+                       "claude")
+        XCTAssertEqual(BoardDraft.defaultTool(offered: [], preferred: "codex"), "")
+    }
+
+    func testBoardDecodesTheDefaultAssistant() throws {
+        let withIt = try JSONDecoder().decode(
+            Board.self, from: Data(#"{"default_tool": "codex"}"#.utf8))
+        XCTAssertEqual(withIt.defaultTool, "codex")
+        let older = try JSONDecoder().decode(Board.self, from: Data("{}".utf8))
+        XCTAssertEqual(older.defaultTool, "claude")
+    }
+
     // MARK: - Lifecycle
 
     @MainActor

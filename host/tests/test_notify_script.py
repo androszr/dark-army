@@ -108,6 +108,32 @@ def _patient_script(*mutations, wait=_PATIENT_WAIT_S, script=None):
     return text
 
 
+def _brisk_script():
+    """NOTIFY_SCRIPT polling the broker every 0.05 s, for the tests that need
+    a poll to happen but not to wait two seconds for it."""
+    return _replace_once(NOTIFY_SCRIPT, "BROKER_POLL_SECONDS = 2.0\n",
+                         "BROKER_POLL_SECONDS = 0.05\n")
+
+
+def _sleep_recorder(text, wait):
+    """`text` with a prelude, placed before the shebang line, that replaces
+    `time.sleep` with a recorder: it writes `slept <seconds!r>` to stderr and,
+    when the seconds are exactly `wait`, exits 0 at once. Any other value
+    sleeps for real. A later `import time` in the script gets the patched
+    module, so the stretched wait is observed without being sat out."""
+    prelude = (
+        "import os as _o, sys as _s, time as _t\n"
+        "_real_sleep = _t.sleep\n"
+        "def _rec(seconds):\n"
+        "    _s.stderr.write('slept %r\\n' % (seconds,))\n"
+        "    _s.stderr.flush()\n"
+        f"    if seconds == {wait!r}:\n"
+        "        _o._exit(0)\n"
+        "    _real_sleep(seconds)\n"
+        "_t.sleep = _rec\n")
+    return prelude + text
+
+
 def _ends_before_its_own_timeout(run):
     """`run(timeout)` inside `_PATIENT_BOUND_S`, or the test fails saying the
     script sat out one of its own (stretched) waits."""
@@ -164,7 +190,7 @@ def _sent_by_script(payload: dict, port: int, home=None, grok_session=None) -> d
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind(("127.0.0.1", port))
     srv.listen(5)
-    srv.settimeout(0.2)
+    srv.settimeout(0.02)
 
     def server():
         try:
@@ -252,7 +278,7 @@ def test_notify_script_does_not_treat_the_grok_leader_as_a_session():
     every live Grok hook started stamping the leader pid again.
     """
     assert "agent\\s+leader" in NOTIFY_SCRIPT
-    assert "2026-09-23-private-hook-socket" in NOTIFY_SCRIPT
+    assert "2026-12-13-repo-facts" in NOTIFY_SCRIPT
     # Walking past the leader onto its parent TUI is the bug that stamped
     # one tab's pid on every Grok session.
     assert "if prefer_grok:" in NOTIFY_SCRIPT
@@ -276,7 +302,17 @@ def _grok(event, **fields):
 
 _CROSS_CHECK_HOOKS = [
     _claude("SessionStart", source="startup"),
+    # The journal's path rides every message, so a fresh session's
+    # conversation is found before its first Stop.
+    _claude("SessionStart", source="resume",
+            transcript_path="/Users/p/.claude/projects/-p/abc.jsonl"),
+    _claude("PreToolUse", tool_name="Read",
+            transcript_path="/Users/p/.claude/projects/-p/abc.jsonl"),
     _claude("PreToolUse", tool_name="Bash"),
+    # A helper's tool call names the helper; the daemon keeps a parent that
+    # is waiting on a person waiting.
+    _claude("PreToolUse", tool_name="Bash", agent_id="a61a0307",
+            agent_type="general-purpose"),
     _claude("PostToolUse", tool_name="AskUserQuestion"),
     # The dialog's words ride PreToolUse, trimmed by each side: long option
     # descriptions clipped, previews left behind, non-ASCII kept.
@@ -1026,7 +1062,7 @@ class _BrokerDaemon:
         self._srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._srv.bind(("127.0.0.1", port))
         self._srv.listen(8)
-        self._srv.settimeout(0.5)
+        self._srv.settimeout(0.05)  # only the stop-check cadence
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._serve, daemon=True)
 
@@ -1119,7 +1155,8 @@ def test_the_broker_prints_the_allow_decision_when_bob_allows(tmp_path):
     port = _free_port()
     replies = [{"hold": 570}, {"verdict": None}, {"verdict": "allow"}]
     with _BrokerDaemon(port, replies) as daemon:
-        proc = _run_broker(_ask_payload(tmp_path), port)
+        proc = _run_broker(_ask_payload(tmp_path), port,
+                            script=_brisk_script())
     assert proc.returncode == 0
     assert json.loads(proc.stdout.decode("utf-8")) == {
         "hookSpecificOutput": {
@@ -1136,7 +1173,8 @@ def test_the_broker_prints_the_allow_decision_when_bob_allows(tmp_path):
 def test_the_broker_prints_the_deny_decision_with_its_message(tmp_path):
     port = _free_port()
     with _BrokerDaemon(port, [{"hold": 570}, {"verdict": "deny"}]):
-        proc = _run_broker(_ask_payload(tmp_path), port)
+        proc = _run_broker(_ask_payload(tmp_path), port,
+                            script=_brisk_script())
     assert json.loads(proc.stdout.decode("utf-8"))["hookSpecificOutput"][
         "decision"] == {"behavior": "deny", "message": "Denied from Dark Army"}
 
@@ -1236,7 +1274,8 @@ def test_a_gone_verdict_ends_the_branch_silently(tmp_path):
     """Answered at the desk, or reaped: either way the dialog is not ours."""
     port = _free_port()
     with _BrokerDaemon(port, [{"hold": 570}, {"verdict": "gone"}]) as daemon:
-        proc = _run_broker(_ask_payload(tmp_path), port)
+        proc = _run_broker(_ask_payload(tmp_path), port,
+                            script=_brisk_script())
     assert proc.stdout == b""
     assert proc.returncode == 0
     assert len(daemon.received) == 2
@@ -1252,7 +1291,8 @@ def test_the_broker_runs_with_the_preference_off_on_disk(tmp_path):
     project.mkdir()
     port = _free_port()
     with _BrokerDaemon(port, [{"hold": 570}]) as daemon:
-        proc = _run_broker(_ask_payload(project), port, home=home)
+        proc = _run_broker(_ask_payload(project), port, home=home,
+                            script=_brisk_script())
     assert proc.returncode == 0
     assert daemon.received
     assert daemon.received[0]["event"] == "permission_ask"
@@ -1287,7 +1327,7 @@ class _StandIn:
             self._srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             self._srv.bind(("127.0.0.1", port))
         self._srv.listen(8)
-        self._srv.settimeout(0.2)
+        self._srv.settimeout(0.02)
         self.replies = list(replies)
         self.received = []
         self._stop = threading.Event()
@@ -1431,7 +1471,8 @@ def test_socket_the_quiet_sentinel_reaches_nobody(short_home):
 # The self-test's stretched wait. It must sit strictly above every wait the
 # unstretched script has (BROKER_POLL_SECONDS 2.0, BROKER_SOCKET_TIMEOUT 3.0
 # and the legacy `_hook_connect(3.0)`), or a mutated copy that was never
-# stretched would sit out its own 2-3 s and still clear the lower bound.
+# stretched would record 2.0 or 3.0 and fail here. The wait is recorded, never
+# sat out (`_sleep_recorder`).
 _SELF_TEST_WAIT_S = 5.0
 
 
@@ -1443,29 +1484,30 @@ def test_a_regression_that_waits_is_slowed_by_the_rewrite(mutation, tmp_path,
     stop landing, they would be timing the unstretched script and nobody
     would notice. So each partner scenario runs a copy carrying a planted
     "wait out the timeout" fault with every wait set to `_SELF_TEST_WAIT_S`,
-    longer than any wait the unstretched script has, and must take at least
-    that long: a mutated copy the stretching never reached sits out only its
-    own 2-3 s and fails here. Only the lower bound is asserted, so a busy Mac
-    can make this slower but never make it fail."""
+    and a recorder in place of `time.sleep`. The child's stderr must name the
+    stretched value. That proves three things: `script=` reached the child
+    (it wrote the line), the stretch landed (the value is 5.0, not 2.0 or
+    3.0) and the mutation sits on a path its scenario executes (the sleep was
+    called). The cost of a real sleep is not paid."""
     wait = _SELF_TEST_WAIT_S
-    script = _patient_script(_WAITING_MUTATIONS[mutation], wait=wait)
+    script = _sleep_recorder(
+        _patient_script(_WAITING_MUTATIONS[mutation], wait=wait), wait)
     payload = _ask_payload(tmp_path)
-    started = time.monotonic()
     if mutation == "hold_ignored":
         with _BrokerDaemon(_free_port(), [{"hold": 0}]) as daemon:
-            _run_broker(payload, daemon.port, script=script, timeout=30.0)
+            proc = _run_broker(payload, daemon.port, script=script, timeout=30.0)
     elif mutation == "eof_waits":
         with _BrokerDaemon(_free_port(), [None, None]) as daemon:
-            _run_broker(payload, daemon.port, script=script, timeout=30.0)
+            proc = _run_broker(payload, daemon.port, script=script, timeout=30.0)
     elif mutation == "refused_waits":
-        _run_broker(payload, _free_port(), script=script, timeout=30.0)
+        proc = _run_broker(payload, _free_port(), script=script, timeout=30.0)
     else:
         quiet = {"hook_event_name": "SessionStart", "session_id": "quiet",
                  "source": "startup"}
-        _run_with_env(quiet, short_home, script=script, timeout=30.0,
-                      DARK_ARMY_HOOK_SOCKET="/dev/null",
-                      BOB_COMPANION_PORT=_free_port())
-    assert time.monotonic() - started >= wait
+        proc = _run_with_env(quiet, short_home, script=script, timeout=30.0,
+                             DARK_ARMY_HOOK_SOCKET="/dev/null",
+                             BOB_COMPANION_PORT=_free_port())
+    assert f"slept {wait!r}" in proc.stderr.decode("utf-8", "replace")
 
 
 def test_tcp_an_old_wrapper_port_one_alone_reaches_nobody(short_home):
@@ -1638,3 +1680,125 @@ def test_the_real_brief_fits_and_carries_no_marker_literal():
     assert len(brief) <= 32768
     for marker in (b"<!-- bob-tldr", b"<!-- bob-actions", b"<!-- dark-army-next"):
         assert marker not in brief
+
+
+def test_a_fresh_sessions_first_hooks_carry_the_journal_path():
+    path = "/Users/p/.claude/projects/-p/abc.jsonl"
+    for hook in (_claude("SessionStart", source="startup", transcript_path=path),
+                 _claude("PreToolUse", tool_name="Bash", transcript_path=path),
+                 _claude("UserPromptSubmit", transcript_path=path)):
+        msg = _sent_by_script(hook, _free_port())
+        assert msg and msg.get("transcript_path") == path, hook
+
+
+# --- Learned command facts: the SessionStart print ------------------------------
+# The daemon writes `~/.dark-army/repo-facts-hint.json` keyed by the SHA-256 of a
+# project's enrolment key; the script prints the lines for its own key after the
+# build-output hint, and nothing for any file it cannot trust.
+
+def _facts_session(tmp_path, hint, key="proj-key"):
+    """A project with a key, a hint file (`hint`: a dict or a raw string, None
+    for no file) and the stdout of its SessionStart."""
+    project = tmp_path / "proj"
+    project.mkdir(exist_ok=True)
+    _write_key(project, key)
+    state = tmp_path / ".dark-army"
+    state.mkdir(exist_ok=True)
+    if hint is not None:
+        text = hint if isinstance(hint, str) else json.dumps(hint)
+        (state / "repo-facts-hint.json").write_text(text, encoding="utf-8")
+    return _run_script_stdout(dict(_START, cwd=str(project)), _free_port(),
+                              tmp_path)
+
+
+def _digest(key="proj-key"):
+    import hashlib
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
+def test_repo_facts_come_from_a_store_that_saw_three_sessions(tmp_path):
+    """The success criterion end to end: a fact seen failing and then working
+    in three separate sessions reaches the next session's start note."""
+    from dark_army_daemon import repo_facts
+
+    store = repo_facts.Store()
+    for sid in ("a", "b", "c"):
+        store.observe("/p/proj", "pytest -q", ".venv/bin/pytest -q",
+                      "not_found", sid, 1_800_000_000.0)
+    hint = store.hint_file([{"root": "/p/proj", "digest": _digest()}], True)
+    out = _facts_session(tmp_path, hint)
+    lead = _script_namespace()["REPO_FACTS_LEAD"]
+    assert lead in out
+    assert "- `pytest -q` fails here (command not found); " \
+        "`.venv/bin/pytest -q` worked." in out
+    assert out.index("Where build output goes") < out.index(lead)
+
+
+def test_repo_facts_print_nothing_for_a_wrong_digest(tmp_path):
+    out = _facts_session(tmp_path, {"by_digest": {_digest("other"): ["- x"]}})
+    assert "Dark Army has watched agents" not in out
+
+
+@pytest.mark.parametrize("hint", [
+    None, "not json", "[]", "{}", '{"by_digest": []}',
+    '{"by_digest": {"%s": "a string"}}' % _digest(),
+    '{"by_digest": {"%s": [3]}}' % _digest(),
+    '{"by_digest": {"%s": []}}' % _digest(),
+])
+def test_repo_facts_print_nothing_for_a_missing_or_malformed_file(tmp_path, hint):
+    out = _facts_session(tmp_path, hint)
+    assert "Dark Army has watched agents" not in out
+    assert "<!-- bob-tldr:" in out  # the other hints are untouched
+
+
+def test_repo_facts_print_nothing_for_an_oversized_file(tmp_path):
+    big = {"by_digest": {_digest(): ["- x"], "pad": ["y" * 100] * 400}}
+    out = _facts_session(tmp_path, big)
+    assert "Dark Army has watched agents" not in out
+
+
+def test_repo_facts_refuse_a_line_that_could_forge_a_marker(tmp_path):
+    for bad in ("- a <!-- bob-tldr: x -->", "- a\nb", "- " + "z" * 300):
+        out = _facts_session(tmp_path, {"by_digest": {_digest(): ["- ok", bad]}})
+        assert "Dark Army has watched agents" not in out
+        assert bad not in out
+
+
+def test_repo_facts_print_at_most_ten_lines(tmp_path):
+    lines = ["- `c%d` fails here (command not found); `d%d` worked." % (n, n)
+             for n in range(14)]
+    out = _facts_session(tmp_path, {"by_digest": {_digest(): lines}})
+    assert out.count("fails here (command not found)") == 10
+
+
+def test_repo_facts_carry_no_marker_and_the_script_stays_3_9():
+    import ast
+    ns = _script_namespace()
+    assert "<!--" not in ns["REPO_FACTS_LEAD"]
+    ast.parse(NOTIFY_SCRIPT, feature_version=(3, 9))
+
+
+def test_repo_facts_hint_never_raises_without_a_key():
+    ns = _script_namespace()
+    assert ns["_repo_facts_hint"]() == ""
+
+
+def test_repo_facts_hint_refuses_anything_but_a_regular_file(tmp_path):
+    """A FIFO or a folder at the hint path reads as no file, and never hangs
+    the SessionStart."""
+    import os
+    project = tmp_path / "proj"
+    project.mkdir()
+    _write_key(project, "proj-key")
+    state = tmp_path / ".dark-army"
+    state.mkdir()
+    os.mkfifo(state / "repo-facts-hint.json")
+    out = _run_script_stdout(dict(_START, cwd=str(project)), _free_port(),
+                             tmp_path)
+    assert "Dark Army has watched agents" not in out
+    assert "<!-- bob-tldr:" in out
+    (state / "repo-facts-hint.json").unlink()
+    (state / "repo-facts-hint.json").mkdir()
+    out = _run_script_stdout(dict(_START, cwd=str(project)), _free_port(),
+                             tmp_path)
+    assert "Dark Army has watched agents" not in out

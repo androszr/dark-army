@@ -309,11 +309,6 @@ struct FleetMapPane: View {
         return Button { onSelect(row) } label: {
             VStack(spacing: 2) {
                 ZStack {
-                    if isWaiting {
-                        Circle()
-                            .stroke(Theme.amber.opacity(0.55), lineWidth: 5)
-                            .frame(width: size + 10, height: size + 10)
-                    }
                     Circle()
                         .stroke(Theme.hair, lineWidth: 2)
                         .frame(width: size + 4, height: size + 4)
@@ -328,10 +323,15 @@ struct FleetMapPane: View {
                     portraitFace(agent, size: size)
                 }
                 StateRule(state: state, width: size * 0.7)
-                Text(name)
-                    .font(Theme.mono(9))
-                    .foregroundStyle(selected == row.id ? Theme.phosphorBright : Theme.dim)
-                    .lineLimit(1)
+                // The shared state mark beside the name (live categories
+                // only), where the amber ring on a waiting agent used to be.
+                HStack(spacing: 2) {
+                    StateMarkView(mark: AgentStateMark(bucket: row.category.rawValue), size: 9)
+                    Text(name)
+                        .font(Theme.mono(9))
+                        .foregroundStyle(selected == row.id ? Theme.phosphorBright : Theme.dim)
+                        .lineLimit(1)
+                }
             }
             .contentShape(Rectangle())
         }

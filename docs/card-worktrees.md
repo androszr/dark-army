@@ -36,9 +36,12 @@ unchanged.
 
 ## Prepare, then dispatch
 
-The fetch, `git worktree add` and the setup script can take minutes, and the
-panel's board POST times out in five seconds. So `_dispatch_card_locked`,
-after every gate has passed and the executable is resolved:
+The folder is usually ready in well under a second (measured over 180
+Starts: the `add` 0.23 s on average, the whole preparation 0.45 s, 2.4 s at
+worst), the fetch is bounded at 20 s, and only the setup script runs long —
+up to 15 minutes. The panel's board POST times out in five seconds all the
+same. So `_dispatch_card_locked`, after every gate has passed and the
+executable is resolved:
 
 1. **Reuses** the worktree recorded on the head card when it is still under
    `.worktrees/`, a directory, and named by `git worktree list --porcelain` —
@@ -62,6 +65,50 @@ keyed on its own id, so another card of the same project waits in
 mutated, on the loop; the task's `finally` always pops it — that is the only
 sweep, and `SETUP_TIMEOUT_SECONDS` (900 s) is the only bound, because the
 120 s bind window has not started yet.
+
+**The steps.** A Start's own preparation has the steps
+`worktrees.PREPARE_STEPS` — `create` (the fetch and the add), `copy` (the
+exclude line, the pack copies, the trust copies) and `setup` (the person's
+script; a project with none has only the first two, `prepare_steps`). The
+`copy` step is the named slot for `plans/2026-12-05-clone-copy-heavy-folders.md`:
+its heavy-folder copy runs inside `copy` and adds no step. The preparing entry
+carries `phase`, `steps` and `resume`; `_note_prepare_phase` replaces it on
+the loop when a step begins and publishes the board — the executor only hands
+the step over with `call_soon_threadsafe` (`_finish_worktree`'s `report`
+keyword), and a report carrying another preparation's token changes nothing.
+A merge's preparation reports no steps. The card draws **`worktree_prepare`**
+(`_worktree_prepare_view`, `worktrees.prepare_view`): `{state, step, steps,
+label, line}` and, once failed, `retry` and `own_terminal` — derived, no ticking
+value. A running `setup` step (`worktrees.PREPARE_CLOCK_STEPS`) adds the fixed
+`step_started_at` (epoch seconds, stamped once by `_note_prepare_phase`); the
+clients age it through `PrepareClock` (`test_prepare_clock.py`), clamp a slow
+clock to zero and draw `line` alone without it. `line` is
+drawn verbatim by the panel's card and card window and the phone's card screen
+and tile, and Retry shown on the daemon's `retry` bit alone. It is a separate
+key, never a link state: a preparing card is still not `dispatching`.
+
+**A failed step is remembered** in `_worktree_prepare_failed` (card id →
+step, steps, `retry`, `own_terminal`): memory only, replaced never mutated,
+shown only while the card's `dispatch_error` stands in Backlog or Prep, so
+clearing the reason takes the stopped-at line and the button with it. A
+batch's failure keeps its step but `retry` is false — the group's own Start
+resumes. It is dropped when a new attempt starts, on success, at a new run
+(`_forget_worktree_state`) and when the card is deleted; a restart loses it,
+after which a press resumes from the folder on disk as before.
+
+**Resume.** A press, **Retry** included, after a failure passes the failed
+step to the new attempt, and only while the card still carries the reason. A
+failure at `setup` skips the `copy` step: the folder and the copied files stay
+as they are and only the script runs again. A refusal by the setup gate,
+which runs before any of the attempt's own steps, is drawn under `setup` but
+resumes where that attempt began (`resume` beside `step` in the memory), so a
+copy step that never finished is never skipped. It is honoured only when the
+folder is still registered and a directory; otherwise the preparation starts
+from `create`. Every gate runs regardless, the setup gate included. **Retry is
+`board_dispatch`** — no new verb, no new action: `dispatch_card` takes
+`_dispatch_lock`, checks the dispatch preference and runs every gate, the plan
+gate's confirmation and the queue rules, so a refused or queued Retry is a
+refused or queued Start.
 
 The task, on the loop:
 
@@ -88,7 +135,10 @@ The task, on the loop:
   from; `test_dispatch_worktree.py`).
 - On the executor: `/.worktrees/` appended once to the repository's own
   `info/exclude` (`git rev-parse --git-path info/exclude`, correct when
-  `.git` is a file); the trust copies (below); the setup script (below).
+  `.git` is a file); the trust copies (below); the copy-on-write copies
+  (below); the setup script (below). The copy list's own gate
+  (`_copy_list_refusal`) is taken beside the setup script's, before any
+  folder is made.
 - `record_worktree(head, folder, branch)`, pop the preparing entry, and
   **re-enter the verb the person pressed** — `dispatch_card` with the press's
   own `allow_unplanned`, `queued_replay` and `own_terminal`, or `start_cards`
@@ -114,12 +164,97 @@ the baseline are the worktree's and the record says what changed on the
 card's own branch; `_consider_work_record` reads `worktree_path` before
 `root`.
 
+## The copy-on-write copies
+
+A card's folder is made from the base commit, so the project's installed
+packages and build caches (`node_modules`, a `.venv`, a build folder) are not
+in it, and every Start pays for a fresh install in the person's setup script.
+**A short list the person writes** names the folders and files a new card
+folder receives as instant copies from the main checkout, through APFS
+copy-on-write (`clonefile(2)`, `daemon_board.clone_path`): the copy appears in
+seconds and takes no disk until a block changes. **There is no default list**:
+without the file nothing is copied, and Dark Army never creates it.
+
+- **The file.** `<root>/.dark-army/worktree-copy.txt` (`worktrees.COPY_LIST`),
+  beside the setup script. One entry per line, relative to the project folder
+  (one leading `/` means the same); `#` comments and blank lines are ignored,
+  a trailing `/` is allowed. `*`, `?` and `[…]` match inside one path component
+  (`packages/*/node_modules`). `**`, a `.` or `..` component, an absolute path
+  after the leading slash and any control character refuse **that line**; it
+  is reported in the copy report and the rest still runs. At most
+  `MAX_COPY_LIST_BYTES` (16,000) are read — a longer list is skipped whole —
+  and at most `MAX_COPY_ENTRIES` (64) entries are copied for one card, the
+  rest reported.
+- **The gate, and why trust does not apply.** The list is judged exactly like
+  the setup script's file — `_setup_script_file_check` and
+  `_setup_script_git_refusal` with the list's own `rel` — at the Start before
+  any folder is made (`_copy_list_refusal`, in `_prepare_worktree` right after
+  the setup gate) and again inside `_clone_listed_copies`, immediately
+  before the copies: a regular file the person owns, writable by nobody else,
+  in a real `.dark-army` folder that is not a repository, and **untracked by
+  git** (the by-inode index check included). An unsafe list **refuses the
+  Start** in words of its own (`COPY_LIST_UNSAFE_REFUSAL`,
+  `COPY_LIST_TOO_MANY_HIDDEN_REFUSAL`), never silently skipped. The trust rung
+  does **not** apply: the list runs nothing; the setup script, which runs
+  code, keeps its own trust rule.
+- **A disk that cannot clone skips the step.** When the project, its
+  `.dark-army` folder or the card's folder is not on APFS
+  (`setup_volume_type`), nothing is read and nothing is copied, the card
+  starts, and the report says so — no refusal, because on such a disk the list
+  is never read. A failed clone is **never** answered by an ordinary copy:
+  the item is reported `skipped: <errno name>` and a partial result is removed
+  (a setup script that tests for the folder would otherwise skip its install).
+- **The copies** (`_clone_listed_copies`, executor, from `_finish_worktree`
+  inside the `copy` step: exclude line → pack copies → trust copies →
+  **copies** → setup script). Per entry: no reserved name (`.git`,
+  `.worktrees`, `.dark-army`, `.bob-companion`, `.claude`, folded so a
+  lookalike spelling is caught) at any depth of the listed path and not the crew's output
+  (`worktrees.CREW_OUTPUT`, which is carried home at release); a plain file
+  or folder, never a link (`CLONE_NOFOLLOW` would clone a link as a link, so
+  the `lstat` comes first), whose realpath is exactly where the list said
+  inside the project; **untracked**; and **ignored by git in both** the main
+  checkout and the new folder — a directory is asked about with its trailing
+  slash, since git answers "not ignored" for an absent `node_modules` against a
+  `node_modules/` pattern. Ignored in both because an untracked clone would
+  block the no-`--force` release and ride `git add -A` into the card's branch,
+  and the folder is made at the base commit, whose `.gitignore` may differ from
+  the main checkout's working copy. Missing parent folders are made one
+  component at a time and the parent's realpath checked. An item already in
+  the folder is "already there", so a re-press after a failed setup script, or
+  a merge that remakes the folder, copies nothing twice. Links *inside* a
+  cloned folder are cloned as they are, and listing a whole folder clones
+  everything inside it as it is, nested `.git` or `.dark-army` folders
+  included: the entry checks see only the listed path. A re-run that finds
+  every item already there leaves the first report untouched and logs no
+  second diary line.
+- **The report.** `<root>/.worktrees/card-<id8>.copy.log`
+  (`worktrees.copy_log_path`), beside the setup log, `O_NOFOLLOW` at 0600: one
+  line per item, `copied <path>` or `skipped <path>: <why>`. No list, no
+  report. The step also writes the diary line `card_seeded`, measured as
+  `card_folder_seeded` (`docs/analytics.md`).
+- **Release.** The clones go with the folder at Done like any ignored file;
+  the release rules are unchanged (*Release at Done*).
+- **`.venv` is not relocatable.** A virtual environment's console scripts
+  carry `#!<root>/.venv/bin/python` shebangs and an editable install's `.pth`
+  names the main checkout's source, so a cloned `.venv` runs the main folder's
+  code, and a `pip install` through its scripts writes into main's
+  environment. List it only if the setup script calls it as
+  `.venv/bin/python -m …` and re-runs an editable install with
+  `.venv/bin/python -m pip install -e .`, which rewrites the card's own `.pth`.
+- **What an agent-written list could do.** An agent runs as the person, so the
+  ownership rule does not stop it; the deny row `Edit(**/.dark-army/worktree-copy.txt)`
+  in the pack's `.claude/settings.json` stops Claude Code only. The worst such a
+  list achieves is a clone of files the main checkout already holds and git
+  ignores, inside the same project, never under a reserved name — files the
+  agent could already read by absolute path. That is the accepted residual.
+
 ## The setup script
 
 `<root>/.dark-army/worktree-setup.sh`, optional, the person's own file (Dark
 Army never creates one; `.dark-army/` is 0700). A Start — a phone's
 included — can reach it, so it runs only when **all** of these hold, checked
-before any folder is made (`_setup_script_refusal`):
+before any folder is made (`_setup_script_refusal`; the copy list's own gate
+is `_copy_list_refusal`, see *The copy-on-write copies*):
 
 - the project and its `.dark-army` folder are on an **APFS** disk —
   `statfs(2)`'s `f_fstypename`, read through `ctypes`
@@ -220,6 +355,27 @@ skips the add and runs the script again.
 - **Claude Code** (`~/.claude.json`): only when the root's entry has
   `hasTrustDialogAccepted: true` and the worktree's entry lacks it, set it,
   keeping every other key.
+- **Claude Code, enrolled projects**: enrolment is the person's decision that
+  Dark Army may run agents in a project, so every card Start whose tool is
+  `claude` also records `hasTrustDialogAccepted: true` for the folder the
+  terminal opens in (its worktree, or the root without one) when that folder
+  sits in an enrolled project (`trust_marks.trust_enrolled`, called from
+  `_dispatch_card_locked`). Without it a project nobody ever opened Claude in
+  directly stops every card on Claude's trust screen, where no hook fires,
+  and the card gives up after the bind window. The project root's entry is
+  written too: for a git worktree Claude Code asks about the main checkout's
+  trust, so a trusted worktree under an untrusted root still stops on the
+  screen. Every entry Dark Army writes this way is first listed in
+  `~/.dark-army/claude-trust-grants.json` (0600), and `root_trusted` skips
+  a listed key, so the setup-script gate below still reads only the
+  person's own answer.
+- **Claude Code, another launch account**: a session on another account
+  reads `<account folder>/.claude.json`, so the same trust is written there
+  too — Main's trust for enrolled projects copied before every launch on
+  that account, and the card's folder and root at its Start — never listed
+  as a grant and never creating the file (`docs/launch-accounts.md`,
+  *Folder trust follows the account*). `unmark` does not reach that file:
+  a stale entry for a removed folder is inert.
 
 `unmark` at release removes the Codex table carrying the marker and a Claude
 entry whose only key is ours. `_set_codex_title_writer`'s rules apply: a
@@ -828,8 +984,9 @@ review blocks `ask_card` on that card, as any consult does.
 
 **Review & merge** (`review_merge_card`, `board_review_merge`, 15 Nov 2026) is
 Run review plus a merge. The gate is Run review's with `open_ok=True`: open
-hand-check steps are accepted and the press records Passed (`record_manual_outcome`,
-else clears the steps); a Failed file still refuses. The Claude helper is
+hand-check steps are accepted and the press records **Not checked**
+(`unchecked`, `_record_unchecked_for_merge`: never Passed, because nobody
+checked it; else clears the steps); a Failed file still refuses. The Claude helper is
 Run review's (`purpose: "review_merge"`, stamp `card-review-merge`,
 `dispatch.review_merge_prompt`: first `git merge <trunk>` into the card branch,
 so the review judges what will land, then fix every BLOCK and FIX on the card
@@ -949,6 +1106,51 @@ changes are fetched by the listing's integer **index** and the `tip` the list
 was read at (`CHANGES_MOVED`, 409, if the branch moved), path-contained in the
 real root, cut at `MAX_DIFF_BYTES`. Nothing rides `/api/state`, SSE or the
 phone's poll.
+
+### Notes on changed lines
+
+A person reading a finished card's changes in the card window can click a
+changed line and leave a **note** on it. A note is `path`, `side` (`new` for an
+added or context line, `old` for a removed one), `line` (the number on that
+side, from the diff's own hunk headers, counted in `DiffNotes.lines`), `text`
+and the branch `tip` the line was read at. The panel holds the notes across
+opening and closing files until the window shows another card or a send lands,
+and one button sends them all: loopback `board_line_notes` (`card_id`, `tip`,
+`notes`), on the desk token, in `ApiServer.BOARD_ACTIONS` and on neither
+`LAN_ACTIONS`, `REMOTE_ACTIONS` nor `_LAN_BOARD`, so no phone or relay reaches
+it. The panel adds no bound; `card_line_notes.clean` is the bound: at most 20
+notes of 500 characters, a relative path of at most 300 characters with no `..`
+and no control character, a line of 1 to 1,000,000, whitespace collapsed to one
+line. The card needs a recorded `worktree_branch` (`NO_BRANCH_REFUSAL`).
+
+Two paths, chosen by the card's own `session_id` and `link_state == "live"`,
+the test `message_card` makes:
+
+- **Live**: `send_line_notes` composes one line (`compose_line`: `Review notes
+  on your changes (commit <sha8>), please address each: <path>:<line> —
+  <note>; ...`, a removed line as `<path> (removed line N)`) and calls
+  `message_card` as it stands, so the steering lane, the durable `card_message`
+  entry, every refusal (a permission prompt, an open question, Codex) and the
+  thread record are its own. One message is one line of at most
+  `MAX_REPLY_CHARS`; a longer line is refused whole
+  (`TOO_LONG_FOR_ONE_MESSAGE_REFUSAL`) and nothing is typed, never cut and never
+  split into two typings. The verb has no other route to a terminal.
+- **Not live** (or the session ended between the two reads): the notes are held
+  in `card_line_notes` (`board_line_notes_store.py`, schema v42; at most 40
+  waiting per card, `WAITING_FULL_REFUSAL`), the card thread gains one `bob`
+  `note` saying how many wait, and the next **single-card** Start appends
+  `card_line_notes.prompt_block` after the area block, after `guard` has judged
+  the prompt. The rows are deleted only after the spawn has succeeded, and the
+  thread says they went to the new run; a refused or raised spawn deletes
+  nothing. A batch start and a refine do not carry them.
+
+Privacy: the words are in `board.db` only while they wait, are on no snapshot,
+no SSE frame, no log line (an id prefix and a count only) and no diary line
+(`card_diff_notes` carries `count`, `files` and `status`, `typed` or `held`,
+and maps to the analytics event `diff_notes_sent`). They go with the card at
+all three deletion sites, with the orphan sweep in `connect()`, and after
+`WAITING_DAYS` (30). The panel holds no rule of its own beyond the numbering
+(`DiffNotes`, Foundation only) and reads `ProjectGitRules.kind(of:)` for colour.
 
 **Not here**: pushing, pull requests, tagging, squash, rebase, cherry-picks,
 resolving conflicts inside the daemon, a per-project switch for the check

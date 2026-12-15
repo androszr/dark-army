@@ -28,9 +28,11 @@ extension AppDelegate {
                     switch action {
                     case "show":
                         self.setAnchor(obj)
+                        PanelUsage.shared.stampShown(obj["focus"] == nil ? .toggle : .banner)
                         self.show(x: obj["x"] as? Double, y: obj["y"] as? Double)
                         self.requestFocus(obj)
                     case "hide":
+                        PanelUsage.shared.stampHidden(.toggle, ifUnset: true)
                         self.hide()
                     case "toggle":
                         self.setAnchor(obj)
@@ -50,8 +52,10 @@ extension AppDelegate {
                         // from a tap that means "show me this one", and hiding
                         // the panel is never that answer.
                         if verdict == .hide, obj["focus"] == nil {
+                            PanelUsage.shared.stampHidden(.toggle)
                             self.hide()
                         } else {
+                            PanelUsage.shared.stampShown(obj["focus"] == nil ? .toggle : .banner)
                             self.show(x: obj["x"] as? Double, y: obj["y"] as? Double)
                             self.requestFocus(obj)
                         }

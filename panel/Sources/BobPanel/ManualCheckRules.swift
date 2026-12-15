@@ -10,7 +10,7 @@ enum ManualCheckRules {
     static let noteLimit = 400
 
     /// The status filter's words, in the order both screens draw them.
-    static let statusFilters = ["all", "open", "passed", "failed"]
+    static let statusFilters = ["all", "open", "passed", "failed", "unchecked"]
 
     static let emptyLine = "No manual checks match."
     static let unavailableLine = "Dark Army could not open the manual checks."
@@ -25,6 +25,7 @@ enum ManualCheckRules {
         case "open": return "OPEN"
         case "passed": return "PASSED"
         case "failed": return "FAILED"
+        case "unchecked": return "NOT CHECKED"
         default: return entry.status.isEmpty ? "OPEN" : entry.status.uppercased()
         }
     }
@@ -56,12 +57,15 @@ enum ManualCheckRules {
         return parts.joined(separator: " · ")
     }
 
-    /// `PASSED — <note>` / `FAILED — <note>` / `OPEN`: what the person
-    /// recorded, in their words.
+    /// `PASSED — <note>` / `FAILED — <note>` / `NOT CHECKED — <note>` /
+    /// `OPEN`: what the person recorded, in their words, or what Review &
+    /// merge said when nobody checked.
     static func outcomeLine(_ entry: ManualCheckEntry) -> String {
         let word = statusWord(entry)
         let note = entry.outcome.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !entry.malformed, entry.status == "passed" || entry.status == "failed",
+        guard !entry.malformed,
+              entry.status == "passed" || entry.status == "failed"
+                  || entry.status == "unchecked",
               !note.isEmpty, note.lowercased() != "none"
         else { return word }
         return "\(word) — \(note)"
@@ -69,7 +73,7 @@ enum ManualCheckRules {
 
     /// The filter word as drawn.
     static func filterWord(_ filter: String) -> String {
-        filter.uppercased()
+        filter == "unchecked" ? "NOT CHECKED" : filter.uppercased()
     }
 
     /// Whether Passed / Failed may be offered on this entry: an open check

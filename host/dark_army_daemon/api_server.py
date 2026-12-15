@@ -62,11 +62,13 @@ from urllib.parse import unquote, parse_qs
 from . import cpu_watch
 from . import (access_log, agent_report, attachments, bearings, board,
                board_workflow, card_timeline, claude_usage, codex_spenders,
-               command_receipts, conversation, daemon_board,
+               command_receipts, comm_complete, conversation, daemon_board,
                devices, enrollment, event_log, fleet_figures, grok_billing,
-               image_preview,
+               goals, image_preview,
                lan_hosts, limits, live_activity, manual_check, merges,
-               mission, relay, scout_index, srp, steering, terminal_stream,
+               maintenance, mission, phone_analytics, relay, scout_index, srp,
+               steering,
+               terminal_stream,
                vtgrid,
                work_record, workspace)
 from .paths import STATE_DIR, ensure_state_dir
@@ -88,11 +90,12 @@ API_TOKEN_PATH = STATE_DIR / "api-token"
 # (`docs/context-board.md`), and an agent's finishing script never sends it.
 SESSION_ACTIONS = ("close_terminal", "close_refinement_terminal")
 # The token-gated GETs the session token may read. `/api/terminal/stream`
-# (it types) and `/api/access-log` (every paired phone's name) stay desk-only,
-# as does the resizing `/api/terminal`.
+# (it types), `/api/access-log` (every paired phone's name) and
+# `/api/scratch-space` stay desk-only, as does the resizing `/api/terminal`.
 SESSION_READS = ("/api/conversation", "/api/knowledge", "/api/scout-reports",
                  "/api/scout-report", "/api/plans", "/api/plan",
-                 "/api/manual-checks", "/api/card-changes")
+                 "/api/manual-checks", "/api/card-changes", "/api/autopilot",
+                 "/api/skills/costs")
 # The 403 detail a session-token holder gets for a desk verb. Words for a
 # person, never the token.
 DESK_TOKEN_REFUSAL = ("that needs Dark Army's desk token — the one on disk only "
@@ -330,11 +333,13 @@ CARD_ORDER_KEY = "card_order"
 # The phone's sealed `state` read partitions its delta answer on this same
 # tuple (`_state_digests`, `_state_answer`), and the phone ignores a name it
 # does not decode.
+_MAINTENANCE_CHORE_IDS = tuple(c.id for c in maintenance.CHORES)
 _OMITTABLE_SECTIONS = (
     "counts", "notifications", "agents", "signals", "mesh",
     "collaboration", "permissions",
     "board", "enrollment", "devices", "inbox", "security", "mission",
     "power", "vitals", "rebuild", "review", "fleet_activity", "spend",
+    "flags", "accounts", "maintenance",
 )
 # Sections the Mac panel reads on the loopback door and no sealed door ever
 # carries. `phone_picture` is the one seam both phone sites call. `spend` is
@@ -736,6 +741,9 @@ class ApiServer:
         self._daemon = daemon
         self._host = host
         self._port = port
+        # The phone's usage-note intake (`phone_analytics.py`): per-device
+        # counters and recent batch ids, memory only.
+        self._phone_intake = phone_analytics.Intake()
         self._server: Optional[asyncio.AbstractServer] = None
         # The phone listener. None unless `start_lan` succeeded. A failed bind
         # leaves this None so a collision on 19875 cannot take the loopback
@@ -1063,11 +1071,21 @@ class ApiServer:
             # is stated, never inferred; no handle rides here.
             "mission": self._daemon.mission_snapshot()
             if hasattr(self._daemon, "mission_snapshot") else {},
+            # The Claude accounts: names, readings, the choice, the two
+            # limits and the hand-off switch. Ids and labels only: never a
+            # folder, an email or a reset clock (`launch_accounts.accounts_section`).
+            "accounts": self._daemon.accounts_snapshot()
+            if hasattr(self._daemon, "accounts_snapshot") else {},
             # The Review section: runs with their findings, picks and step
             # ledger. `available` is stated, never inferred; no handle, no
             # digest and no run-folder path ride here.
             "review": self._daemon.review_snapshot()
             if hasattr(self._daemon, "review_snapshot") else {},
+            # Scheduled maintenance: the switches, the start hour and one
+            # line per chore (docs/maintenance-runs.md). `available` is
+            # stated, never inferred; no handle, path or run id rides here.
+            "maintenance": self._daemon.maintenance_snapshot()
+            if hasattr(self._daemon, "maintenance_snapshot") else {},
             # The fleet activity map (Mac panel only): tool and station
             # names and a sequence number, no clock. Loopback-only: the
             # phone's two picture sites go through `phone_picture`.
@@ -1078,6 +1096,11 @@ class ApiServer:
             # `available` is stated; loopback-only, like `fleet_activity`.
             "spend": self._daemon.spend_snapshot()
             if hasattr(self._daemon, "spend_snapshot") else {},
+            # Feature flags (`feature_flags.section`): every switch with its
+            # rules and, per enrolled project, whether it is on and why.
+            # `available` is stated; no secret and no moving clock ride here.
+            "flags": self._daemon.flags_snapshot()
+            if hasattr(self._daemon, "flags_snapshot") else {},
             # The host Mac's power source for the phone's Fleet tab.
             # `available` is stated; no clock and no secret ride here.
             "power": self._daemon.power_snapshot()
@@ -1497,6 +1520,20 @@ class ApiServer:
                     request.query)
                 await self._respond(writer, status, ctype, body)
                 return
+            if request.path == "/api/comm/complete" and request.method == "GET":
+                # The chat composer's `/` and `@` popover. Desk token only
+                # (`_authorised`, not the session token): it names files and
+                # a person's own skills. **Loopback only** — no sealed twin,
+                # on neither `LAN_ACTIONS` nor `REMOTE_ACTIONS`. The folder
+                # is the daemon's record of the session, never the request's.
+                if not self._authorised(request):
+                    await self._respond(writer, 403, "application/json",
+                                        b'{"error":"forbidden"}')
+                    return
+                status, ctype, body = await self._comm_complete_for(
+                    request.query)
+                await self._respond(writer, status, ctype, body)
+                return
             if request.path == "/api/work-record" and request.method == "GET":
                 status, ctype, body = await self._work_record_report_for(
                     request.query)
@@ -1553,6 +1590,31 @@ class ApiServer:
                                         b'{"error":"forbidden"}')
                     return
                 status, ctype, body = await self._scout_report_for(
+                    request.query)
+                await self._respond(writer, status, ctype, body)
+                return
+            if request.path == "/api/autopilot" and request.method == "GET":
+                # The Autopilot page: every goal, or with `?goal=` one goal's
+                # page. Token-gated although a read, exactly as
+                # `/api/scout-reports`; either token (`_session_authorised`).
+                if not self._session_authorised(request):
+                    await self._respond(writer, 403, "application/json",
+                                        b'{"error":"forbidden"}')
+                    return
+                status, ctype, body = await self._autopilot_for(
+                    request.query)
+                await self._respond(writer, status, ctype, body)
+                return
+            if request.path == "/api/skills/costs" and request.method == "GET":
+                # What each skill run cost, per skill and version: estimated
+                # from tokens (`skill_costs.fold`). Token-gated although a
+                # read, exactly as `/api/plans`; either token. On no sealed
+                # door.
+                if not self._session_authorised(request):
+                    await self._respond(writer, 403, "application/json",
+                                        b'{"error":"forbidden"}')
+                    return
+                status, ctype, body = await self._skill_costs_report(
                     request.query)
                 await self._respond(writer, status, ctype, body)
                 return
@@ -1655,6 +1717,18 @@ class ApiServer:
                 status, ctype, body = self._access_log_report_for(request.query)
                 await self._respond(writer, status, ctype, body)
                 return
+            if request.path == "/api/scratch-space" and request.method == "GET":
+                # Token-gated although a read, as `/api/access-log`: how much
+                # room the agents' temporary folders take is this Mac's own
+                # panel's business, not an agent's. Desk token only
+                # (`_authorised`); not on `SESSION_READS`.
+                if not self._authorised(request):
+                    await self._respond(writer, 403, "application/json",
+                                        b'{"error":"forbidden"}')
+                    return
+                status, ctype, body = await self._scratch_space_for(request.query)
+                await self._respond(writer, status, ctype, body)
+                return
             if request.path == "/api/lifecycle" and request.method == "GET":
                 status, ctype, body = await self._lifecycle_report_for(request.query)
                 await self._respond(writer, status, ctype, body)
@@ -1750,6 +1824,14 @@ class ApiServer:
                 status, ctype, body = await self._inbox_ack(*ack)
                 await self._respond(writer, status, ctype, body)
                 return
+            # Feature-flag writes are awaited for the same reason: a refusal
+            # (a stale revision, an unknown project) is news the presser must
+            # hear. Panel only: neither verb is on a phone tuple.
+            flag_write = self._flag_write_request(request)
+            if flag_write is not None:
+                status, ctype, body = await self._flag_write(flag_write)
+                await self._respond(writer, status, ctype, body)
+                return
             # And the access alert's own acknowledgement, on the same
             # argument: a refusal is news the presser must hear.
             alert_ack = self._access_alert_ack_request(request)
@@ -1796,6 +1878,12 @@ class ApiServer:
                 status, ctype, body = await self._spawn_terminal(*spawn)
                 await self._respond(writer, status, ctype, body)
                 return
+            # Fix with an agent opens a terminal and spends money: awaited.
+            fix = self._autopilot_fix_request(request)
+            if fix is not None:
+                status, ctype, body = await self._autopilot_fix(fix)
+                await self._respond(writer, status, ctype, body)
+                return
             # Mission Control's two verbs are awaited for the same reason:
             # open starts a session and spends money, End closes one.
             mission_action = self._mission_request(request)
@@ -1809,6 +1897,13 @@ class ApiServer:
             app_action = self._app_request(request)
             if app_action is not None:
                 status, ctype, body = await self._app_action(app_action)
+                await self._respond(writer, status, ctype, body)
+                return
+            # Free temporary-folder space is awaited because the amount freed
+            # is the news the presser needs.
+            scratch_action = self._scratch_request(request)
+            if scratch_action is not None:
+                status, ctype, body = await self._scratch_action(scratch_action)
                 await self._respond(writer, status, ctype, body)
                 return
             # The Review section's three verbs are awaited for the same
@@ -2029,6 +2124,24 @@ class ApiServer:
             # door or action list names it.
             return 200, "application/json", json.dumps(
                 self._vitals_history()).encode()
+        if request.path == "/api/flags" and request.method == "GET":
+            # Feature flags for a managed project's own code. An ungated
+            # loopback read like `/api/state`, which carries the same answers;
+            # reached only past `_loopback_host`, on no sealed door and no
+            # action list.
+            return self._flags_read(request)
+        if request.path == "/api/analytics-review" and request.method == "GET":
+            # The open daily analytics review's digest, for Mission Control's
+            # `curl` (`docs/analytics.md`, *The daily review*). An ungated
+            # loopback read like `/api/flags`: past `_loopback_host`, on no
+            # sealed door and no action list, served from a string held in
+            # memory (no I/O at request time). Counts and validated event
+            # names only; never a key.
+            text = str(self._daemon.analytics_review_text() or "")
+            if not text:
+                return 404, "text/plain; charset=utf-8", \
+                    b"no analytics review is open right now\n"
+            return 200, "text/markdown; charset=utf-8", text.encode("utf-8")
         if request.path == "/api/state/pretty" and request.method == "GET":
             # The same picture, indented — for a reader that works in lines.
             # `/api/state` is one line of ~100 KB, which Mission Control's
@@ -2054,9 +2167,82 @@ class ApiServer:
             return self._action(request.json())
         return 404, "application/json", b'{"error":"not found"}'
 
+    def _track_phone_comm(self, tracker, source: str, payload: dict) -> None:
+        """A phone's chat press, counted beside `phone_action_sent`: Stop's
+        raw Escape byte or a typed message, never the words (`docs/analytics.md`)."""
+        raw_b64 = payload.get("bytes")
+        if isinstance(raw_b64, str) and raw_b64:
+            try:
+                blob = base64.b64decode(raw_b64, validate=True)
+            except (ValueError, TypeError):
+                return
+            if blob == b"\x1b":
+                tracker("comm_stop_pressed", {"surface": "phone"}, source=source)
+            return
+        text = " ".join(str(payload.get("text") or "").split())
+        if not text:
+            return
+        mission_sid = ""
+        snapshot = getattr(self._daemon, "mission_snapshot", None)
+        if snapshot is not None:
+            mission_sid = str((snapshot() or {}).get("session_id") or "")
+        sid = str(payload.get("session_id") or "")
+        target = "mission" if sid and sid == mission_sid else "agent"
+        n = len(text)
+        bucket = ("lt_50" if n < 50 else "lt_200" if n < 200
+                  else "lt_800" if n < 800 else "gte_800")
+        tracker("comm_message_sent", {"surface": "phone", "target": target,
+                                      "chars_bucket": bucket}, source=source)
+
+    def _track_phone_action(self, action: str, status: int, actions: tuple,
+                            payload: Optional[dict] = None) -> None:
+        """Count one phone press for product analytics (`docs/analytics.md`):
+        the verb's name (already on the door's list), the door, and whether it
+        worked. Never the payload's words: Comm sends add only a length
+        bucket and whether the bytes were the Stop key. Never raises."""
+        tracker = getattr(self._daemon, "track_event", None)
+        if tracker is None:
+            return
+        source = "phone_home" if actions is self.LAN_ACTIONS else "phone_away"
+        try:
+            tracker("phone_action_sent", {"action": str(action), "ok": status == 200,
+                                          "status": int(status)}, source=source)
+            if action == "terminal_input" and status == 200 and isinstance(payload, dict):
+                self._track_phone_comm(tracker, source, payload)
+        except Exception:  # noqa: BLE001 - analytics never breaks a press
+            logger.debug("phone action not tracked", exc_info=True)
+
     def _action(self, payload: dict):
         action = payload.get("action", "")
         session_id = payload.get("session_id", "")
+
+        if action == "track_event":
+            # Product analytics from the panel (`docs/analytics.md`). Desk
+            # token only (`_route` checked `_authorised` above), so no agent
+            # holding the session token can post; on neither `LAN_ACTIONS`
+            # nor `REMOTE_ACTIONS`. The daemon cleans every property.
+            props = payload.get("props")
+            if isinstance(props, str):
+                try:
+                    props = json.loads(props)
+                except ValueError:
+                    props = None
+            # The allow-list (`panel_analytics.PANEL_EVENTS`): an unlisted
+            # name or value is dropped here and never reaches the daemon.
+            from . import panel_analytics
+            cleaned = panel_analytics.admit(payload.get("event"), props)
+            tracker = getattr(self._daemon, "track_event", None)
+            queued = False
+            if cleaned is not None and tracker is not None:
+                at = panel_analytics.event_time(payload.get("age_ms"),
+                                                now=time.time())
+                if at is None:
+                    queued = bool(tracker(str(payload.get("event")), cleaned,
+                                          source="panel"))
+                else:
+                    queued = bool(tracker(str(payload.get("event")), cleaned,
+                                          source="panel", at=at))
+            return 200, "application/json", json.dumps({"ok": True, "queued": queued}).encode()
 
         if action == "dismiss" and session_id:
             asyncio.ensure_future(self._daemon.dismiss_notification(session_id))
@@ -2284,6 +2470,68 @@ class ApiServer:
         body = json.dumps({"ok": ok, "detail": detail}).encode()
         return (200 if ok else 409), "application/json", body
 
+    def _flag_write_request(self, request: _Request):
+        """The payload of an authorised `flag_save` / `flag_delete`, else None.
+        `_inbox_ack_request`'s shape: path, POST, desk token and Origin."""
+        if request.path != "/api/action" or request.method != "POST":
+            return None
+        if not self._authorised(request):
+            return None
+        payload = request.json()
+        if payload.get("action") not in ("flag_save", "flag_delete"):
+            return None
+        return payload
+
+    async def _flag_write(self, payload):
+        """200 on a write, 400 for a malformed one, 409 for a refusal with the
+        daemon's words and `current`, the flag as stored."""
+        def bad():
+            return 400, "application/json", json.dumps(
+                {"error": "unknown action",
+                 "action": payload.get("action")}).encode()
+        if not hasattr(self._daemon, "save_flag"):
+            return 404, "application/json", b'{"error":"not found"}'
+        if not isinstance(payload.get("key"), str):
+            return bad()
+        if payload.get("action") == "flag_delete":
+            try:
+                expected = int(str(payload.get("expected_revision")))
+            except (TypeError, ValueError):
+                return bad()
+            result = await self._daemon.delete_flag(payload["key"], expected)
+        else:
+            result = await self._daemon.save_flag(payload)
+        body = json.dumps({"ok": bool(result.get("ok")),
+                           "detail": result.get("detail", ""),
+                           "current": result.get("current")}).encode()
+        return (200 if result.get("ok") else 409), "application/json", body
+
+    def _flags_read(self, request: _Request):
+        """`GET /api/flags`: the held composition, every project's answers;
+        `?root=` is one project's file body. Serves what was composed last:
+        no git and no file read on the request path."""
+        if not hasattr(self._daemon, "flag_report"):
+            return 404, "application/json", b'{"error":"not found"}'
+        params = parse_qs(request.query or "", keep_blank_values=True)
+        roots = params.get("root")
+        if roots is None:
+            return 200, "application/json", json.dumps(
+                self._daemon.flag_report(None)).encode()
+        if len(roots) != 1 or not roots[0] or len(roots[0]) > 1024:
+            return 400, "application/json", json.dumps(
+                {"error": "root must name one project"}).encode()
+        found = self._daemon.flag_report(roots[0])
+        if found is None:
+            try:
+                found = self._daemon.flag_report(
+                    enrollment.normalise(roots[0]))
+            except (OSError, ValueError):
+                found = None
+        if found is None:
+            return 400, "application/json", json.dumps(
+                {"error": "that folder is not an enrolled project"}).encode()
+        return 200, "application/json", json.dumps(found).encode()
+
     def _access_alert_ack_request(self, request: _Request):
         """The alert id for an authorised `access_alert_ack`, else None.
         `_inbox_ack_request`'s shape: path, POST, token and Origin."""
@@ -2482,6 +2730,38 @@ class ApiServer:
         body = json.dumps({"ok": ok, "detail": detail or ""}).encode()
         return (200 if ok else 409), "application/json", body
 
+    #: The longest goal id `autopilot_fix` accepts.
+    FIX_GOAL_CHARS = 80
+
+    def _autopilot_fix_request(self, request: _Request):
+        """The goal id if this is an authorised `autopilot_fix`, else None.
+        `_spawn_terminal_request`'s shape: behind `_authorised`, and the
+        wire carries the goal's id only — the daemon composes the prompt."""
+        if request.path != "/api/action" or request.method != "POST":
+            return None
+        if not self._authorised(request):
+            return None
+        payload = request.json()
+        if payload.get("action") != "autopilot_fix":
+            return None
+        goal = payload.get("goal")
+        return goal if isinstance(goal, str) else ""
+
+    async def _autopilot_fix(self, goal: str):
+        """Open the Fix with an agent terminal. 400 for a missing or
+        oversized goal id, 409 for a refusal in the daemon's own words,
+        else 200 `started` (the launcher's handle never leaves)."""
+        goal = goal.strip()
+        if not goal or len(goal) > self.FIX_GOAL_CHARS:
+            return 400, "application/json", json.dumps(
+                {"ok": False, "detail": "say which goal"}).encode()
+        ok, detail = await self._daemon.open_autopilot_fix(goal)
+        if ok:
+            return 200, "application/json", json.dumps(
+                {"ok": True, "detail": "started"}).encode()
+        return 409, "application/json", json.dumps(
+            {"ok": False, "detail": detail or ""}).encode()
+
     #: The two Mission Control verbs, one name each.
     MISSION_ACTIONS = ("mission_open", "mission_end",
                        "mission_tab_open", "mission_tab_close",
@@ -2565,6 +2845,47 @@ class ApiServer:
         ok, detail = self._daemon.request_rebuild()
         body = json.dumps({"ok": ok, "detail": detail or ""}).encode()
         return (200 if ok else 409), "application/json", body
+
+    #: The one temporary-folder verb: Settings' Free. Desk token only; on
+    #: neither `LAN_ACTIONS` nor `REMOTE_ACTIONS`, so no phone and no agent.
+    SCRATCH_ACTIONS = ("scratch_free",)
+
+    def _scratch_request(self, request: _Request):
+        """The action name if this is an authorised `scratch_free` POST, else
+        None. `_app_request`'s shape: behind `_authorised` (desk token **and**
+        Origin); no payload field is read, because the guards decide at the
+        moment of removal, not by the panel's last figure."""
+        if request.path != "/api/action" or request.method != "POST":
+            return None
+        if not self._authorised(request):
+            return None
+        payload = request.json()
+        action = payload.get("action")
+        if action not in self.SCRATCH_ACTIONS:
+            return None
+        return str(action)
+
+    async def _scratch_action(self, action: str):
+        """Free what the sweep's own guards allow. 200 carries the figures
+        freed; 409 carries a refusal in its own words (and figures, if any)."""
+        if action not in self.SCRATCH_ACTIONS \
+                or not hasattr(self._daemon, "free_scratch_space"):
+            return 404, "application/json", b'{"error":"not found"}'
+        ok, detail, extra = await self._daemon.free_scratch_space()
+        body = {"ok": bool(ok), "detail": detail or ""}
+        body.update(extra or {})
+        return (200 if ok else 409), "application/json", json.dumps(body).encode()
+
+    async def _scratch_space_for(self, query):
+        """`GET /api/scratch-space[?fresh=1]`: the readout, figures only."""
+        if not hasattr(self._daemon, "scratch_space_report"):
+            return 404, "application/json", b'{"error":"not found"}'
+        params = dict(
+            pair.split("=", 1) for pair in (query or "").split("&") if "=" in pair
+        )
+        report = await self._daemon.scratch_space_report(
+            fresh=params.get("fresh") == "1")
+        return 200, "application/json", json.dumps(report).encode()
 
     #: The Review section's three verbs, one name each (docs/review-runs.md).
     REVIEW_ACTIONS = ("review_start", "review_continue", "review_end")
@@ -2763,6 +3084,18 @@ class ApiServer:
                 except Exception:
                     logger.warning("enrolled %s but could not show it", root,
                                    exc_info=True)
+        if ok and action == "unenroll_project":
+            # The rail lists enrolled projects only (`_board_projects`), but
+            # nothing re-reads it until the board next changes: republish now
+            # so the tile leaves the rail at once, whichever surface
+            # un-enrolled it. A failed republish never fails the un-enrolment.
+            publish = getattr(self._daemon, "_publish_board", None)
+            if publish is not None:
+                try:
+                    await publish()
+                except Exception:
+                    logger.warning("un-enrolled %s but could not republish "
+                                   "the board", root, exc_info=True)
         body = json.dumps({"ok": ok, "detail": detail}).encode()
         return (200 if ok else 409), "application/json", body
 
@@ -3224,9 +3557,11 @@ class ApiServer:
 
     async def _lan_home(self, request: _Request):
         """`POST /api/home`: one sealed request, one sealed answer. The body
-        is the frame; `kind` is `state`, `usage` or `action`, anything else an
-        inner 404. Runs through `_sealed_run` behind `LAN_ACTIONS` — no lease
-        check and no remote record, because this *is* home."""
+        is the frame; `kind` is one of the read kinds in the tuple below,
+        `analytics` (the phone's own usage notes, on neither action tuple) or
+        `action`, anything else an inner 404. Runs through `_sealed_run`
+        behind `LAN_ACTIONS` — no lease check and no remote record, because
+        this *is* home."""
         wire = request.body.decode("ascii", "replace").strip()
         # Three monotonic stamps — the seal's opening, the run, the reply's
         # sealing — are the LAN door's link timing (`link_timing.py`). The
@@ -3246,9 +3581,9 @@ class ApiServer:
                     "outcomes", "work_record", "agent_report", "lifecycle",
                     "terminal", "conversation", "done", "knowledge",
                     "access_log", "bearings", "scout_reports",
-                    "scout_report", "manual_checks", "plans", "plan", "image",
+                    "scout_report", "autopilot", "manual_checks", "plans", "plan", "image",
                     "history_week", "card_changes", "review_offer", "worktrees",
-                    "project_git", "action"):
+                    "project_git", "analytics", "action"):
             status, ctype, out = await self._sealed_run(
                 kind, payload, device_id, actions=self.LAN_ACTIONS,
                 check_lease=False, record=False)
@@ -3661,6 +3996,9 @@ class ApiServer:
                      "board_refine", "board_clear_done", "board_unqueue",
                      "board_queue_move", "board_manual_clear", "board_review",
                      "board_ask",
+                     # A person answering the one-way question a session
+                     # parked on a card; a desk verb, never a session one.
+                     "board_decision_answer",
                      # Typing a person's own words onto the input line of the
                      # session working one named card. Card-scoped, never
                      # session-scoped: see `BoardVerbsMixin.message_card`.
@@ -3677,6 +4015,11 @@ class ApiServer:
                      # card. Loopback-only in v1; chosen for the phone on
                      # 21 Sep 2026 — see `LAN_ACTIONS`.
                      "board_promote",
+                     # Opening an agent-filed bug report as a GitHub issue
+                     # (`docs/agent-issues.md`). **Loopback only**: on neither
+                     # LAN_ACTIONS, REMOTE_ACTIONS nor _LAN_BOARD, because it
+                     # publishes outside the Mac (a phone press is a follow-up).
+                     "board_open_issue",
                      # A person's Passed / Failed on a manual check file.
                      # Keyed on the file, never a card: handled before the
                      # card_id check. On both phone tuples — see
@@ -3728,7 +4071,14 @@ class ApiServer:
                      # on `root`, handled before the card_id check.
                      # Also on both phone tuples since 1 Dec 2026, behind
                      # the `project_show_writable` marker, see `LAN_ACTIONS`.
-                     "board_project_show", "board_project_hide")
+                     "board_project_show", "board_project_hide",
+                     # Notes a person left on changed lines of a card's own
+                     # diff, sent to its agent as one message or held for its
+                     # next run (`docs/card-worktrees.md`, *Notes on changed
+                     # lines*). **Loopback only**: on neither LAN_ACTIONS,
+                     # REMOTE_ACTIONS nor _LAN_BOARD, because the notes are
+                     # the person's words about code and ride no phone door.
+                     "board_line_notes")
 
     #: The phone writes, and the whole set of them. Named here rather than
     #: matched with a prefix: a prefix test would enrol whatever a future
@@ -3768,6 +4118,17 @@ class ApiServer:
         # handed to the menu-bar app through `on_preference_request`, which
         # is the one process that owns `preferences.json`.
         "set_board_autostart", "set_board_parallel_root",
+        # The account dials, from the phone's Accounts page: which account
+        # sessions start on, the two limits and the hand-off switch. Handed
+        # to the menu-bar app through `on_preference_request` like the two
+        # dials above; the account folders are never named on this wire.
+        "set_launch_account_choice",
+        "set_account_thresholds",
+        "set_account_handoff",
+        # Scheduled maintenance's master switch and one chore's, handed to
+        # the menu-bar app like the two dials above. The start hour is not
+        # here: it stays at the desk, see docs/maintenance-runs.md.
+        "set_maintenance", "set_maintenance_chore",
         # Saying "also update the readme" to the assistant already working a
         # card, from the sofa. At home this is the obvious half: the reach is
         # narrower than `reply`, which is on this tuple already.
@@ -3806,6 +4167,14 @@ class ApiServer:
         # nothing else. Its own line, chosen on purpose; no parenthesis in
         # this block.
         "board_manual_clear",
+        # Answering the one-way question a session parked on a card, from
+        # the paired phone. A person's decision: it is on the lease like
+        # every write, absent from the helper bot's reach, and the press
+        # echoes the question it drew as expected_decision_question, which
+        # the store ANDs into its own WHERE so a stale screen answers
+        # nothing else. Its own line, chosen on purpose; no parenthesis in
+        # this block.
+        "board_decision_answer",
         # Recording Passed or Failed on a leftover check from the phone,
         # keyed on the check file and never a card. Dark Army writes the
         # three status lines of that file and nothing else, only into a
@@ -3975,7 +4344,7 @@ class ApiServer:
         # block.
         "spawn_terminal", "wrap_up", "board_reorder",
         "board_accept_outcome", "board_request_revision",
-        "mission_tab_rename",
+        "mission_tab_rename", "autopilot_fix",
     )
 
     #: The phone writes **from away**, and the whole set of them. It starts
@@ -4025,6 +4394,31 @@ class ApiServer:
         # every other write, so a phone that has not been home in a day can
         # read the pipeline and change nothing on it.
         "set_board_autostart", "set_board_parallel_root",
+        # The account dials, from the phone's Accounts page: which account
+        # sessions start on, the two limits and the hand-off switch. Handed
+        # to the menu-bar app through `on_preference_request` like the two
+        # dials above; the account folders are never named on this wire.
+        #
+        # Away has its own argument for `set_account_handoff`, the one dial
+        # that licenses an act: with it on, Dark Army may replace a running
+        # session on a limit-struck account with a fresh one on another
+        # account the person already signed in and enabled. That reach is
+        # bounded — `board_dispatch` (desk-only) must be on, so must the
+        # master accounts switch (desk-only), the paired bot is refused
+        # (`BOT_NEVER_ACTIONS`), each session gets one try, a lineage is not
+        # moved again for 30 minutes, nothing moves while a permission or
+        # question waits or after the person types, and it never starts a
+        # card, moves a column or pushes. A stolen lease can therefore only
+        # move work between the person's own accounts, in the same folder,
+        # and the same switch turns it off again. Choice and limits only
+        # pick among those accounts. All three ride the 24-hour lease.
+        "set_launch_account_choice",
+        "set_account_thresholds",
+        "set_account_handoff",
+        # Scheduled maintenance's master switch and one chore's, handed to
+        # the menu-bar app like the two dials above. The start hour is not
+        # here: it stays at the desk, see docs/maintenance-runs.md.
+        "set_maintenance", "set_maintenance_chore",
         # Away as well as at home, and its own decision rather than a copy of
         # the line above. The reach is already licensed — `reply` and
         # `answer_question` both carry free text a person typed into a session
@@ -4060,6 +4454,12 @@ class ApiServer:
         # the store. Away it rides the lease like every other write. No
         # parenthesis in this block.
         "board_manual_clear",
+        # Away as well as at home, and its own decision: an answer given on
+        # the sofa is the one the parked agent waits on. It writes one
+        # bounded text on one card, re-checked against the echoed question,
+        # and away it rides the lease like every other write. No
+        # parenthesis in this block.
+        "board_decision_answer",
         # Away as well as at home, and its own decision: the check a person
         # finishes on the sofa is the one they want to record there. It
         # rewrites three lines of one check file that still says open, and
@@ -4199,7 +4599,7 @@ class ApiServer:
         # fires for the other. The rest are the Mac panel's own verbs.
         "spawn_terminal", "wrap_up", "board_reorder",
         "board_accept_outcome", "board_request_revision",
-        "mission_tab_rename",
+        "mission_tab_rename", "autopilot_fix",
     )
 
     #: Verbs the paired bot never reaches, whatever its Write grant says. It
@@ -4208,7 +4608,13 @@ class ApiServer:
     #: agent never starts a terminal with no card behind it. Judged in
     #: `_lan_run` by the verified sender.
     BOT_NEVER_ACTIONS = frozenset({
-        "board_accept_outcome", "board_request_revision", "spawn_terminal"})
+        "board_accept_outcome", "board_request_revision", "spawn_terminal",
+        "autopilot_fix",
+        # An answer to a one-way question is a person's decision.
+        "board_decision_answer",
+        # Which account bills is a person's call, never an agent's.
+        "set_launch_account_choice", "set_account_thresholds",
+        "set_account_handoff"})
 
     #: The board names inside `LAN_ACTIONS`. Membership, not a prefix.
     _LAN_BOARD = frozenset({
@@ -4224,6 +4630,8 @@ class ApiServer:
         # The two acknowledgements; their echo keys ride the payload intact
         # and are read by `_board_action` with `"k" in payload`.
         "board_manual_clear", "board_review",
+        # `answer` and the `expected_decision_question` echo ride intact.
+        "board_decision_answer",
         # Keyed on `path`, handled above the `card_id` check.
         "board_manual_outcome",
         # `_board_action` reads `card_id` alone for it.
@@ -4348,6 +4756,69 @@ class ApiServer:
                     ).encode()
                 ok, detail = self._daemon.request_preference(
                     "board_parallel_root", {"root": root, "limit": int(limit)})
+            return (200 if ok else 409), "application/json", json.dumps(
+                {"ok": ok, "detail": detail}).encode()
+        if action in ("set_launch_account_choice", "set_account_thresholds",
+                      "set_account_handoff"):
+            # The account dials: parse, refuse anything off the closed sets
+            # with 400, never clamp to a near value. Every value on this wire
+            # is a string. Handed to the menu-bar app, which owns
+            # `preferences.json`; a 200 means accepted, not stored.
+            from . import launch_accounts
+            bad = (400, "application/json", json.dumps(
+                {"error": "unknown action", "action": action}).encode())
+            if action == "set_launch_account_choice":
+                choice = str(payload.get("choice") or "")
+                if choice not in ("auto", "main") and not re.fullmatch(
+                        r"[0-9a-f]{4,32}", choice):
+                    return bad
+                ok, detail = self._daemon.request_preference(
+                    "launch_account_choice", choice)
+            elif action == "set_account_thresholds":
+                value = {}
+                for key, field, allowed in (
+                        ("five_hour", "five_hour",
+                         launch_accounts.FIVE_HOUR_CHOICES),
+                        ("seven_day", "seven_day",
+                         launch_accounts.SEVEN_DAY_CHOICES)):
+                    raw = payload.get(field)
+                    if raw is None or raw == "":
+                        continue
+                    raw = str(raw).strip()
+                    if not re.fullmatch(r"[0-9]{2}", raw) or int(raw) not in allowed:
+                        return bad
+                    value[key] = int(raw)
+                if not value:
+                    return bad
+                ok, detail = self._daemon.request_preference(
+                    "account_thresholds", value)
+            else:
+                enabled = str(payload.get("enabled") or "")
+                if enabled not in ("on", "off"):
+                    return bad
+                ok, detail = self._daemon.request_preference(
+                    "account_handoff_enabled", enabled == "on")
+            return (200 if ok else 409), "application/json", json.dumps(
+                {"ok": ok, "detail": detail}).encode()
+        if action in ("set_maintenance", "set_maintenance_chore"):
+            # `set_board_autostart`'s shape: every wire value is a string,
+            # a malformed request is a 400, and the daemon only passes the
+            # request on (`request_preference`), so a 200 means accepted.
+            enabled = str(payload.get("enabled") or "")
+            chore = str(payload.get("chore") or "")
+            if enabled not in ("on", "off") or (
+                    action == "set_maintenance_chore"
+                    and chore not in _MAINTENANCE_CHORE_IDS):
+                return 400, "application/json", json.dumps(
+                    {"error": "unknown action", "action": action}
+                ).encode()
+            if action == "set_maintenance":
+                ok, detail = self._daemon.request_preference(
+                    "maintenance", enabled == "on")
+            else:
+                ok, detail = self._daemon.request_preference(
+                    "maintenance_chore",
+                    {"chore": chore, "enabled": enabled == "on"})
             return (200 if ok else 409), "application/json", json.dumps(
                 {"ok": ok, "detail": detail}).encode()
         if action == "close_terminal":
@@ -4507,6 +4978,12 @@ class ApiServer:
                 # terminal handle; neither sealed door ever sees one.
                 body = json.dumps({"ok": True, "detail": "started"}).encode()
             return status, ctype, body
+        if action == "autopilot_fix":
+            goal = payload.get("goal")
+            if not isinstance(goal, str):
+                return 400, "application/json", json.dumps(
+                    {"error": "unknown action", "action": action}).encode()
+            return await self._autopilot_fix(goal)
         if action == "wrap_up":
             session_id = payload.get("session_id", "")
             if not isinstance(session_id, str) or not session_id:
@@ -4813,6 +5290,27 @@ class ApiServer:
         if refusal:
             body = json.dumps({"error": refusal, "detail": refusal}).encode()
             return 403, "application/json", body
+        if kind == "analytics":
+            # The phone's own usage notes (`phone_analytics.py`,
+            # `docs/transport-contract.md`, *The phone's usage rides a sealed
+            # kind*). On neither action tuple: it changes nothing on the Mac,
+            # so no lease check, no `remote_activity` record, no receipt and
+            # no `phone_action_sent` count of itself. A bot is not a phone.
+            if headless:
+                return 404, "application/json", b'{"error":"not found"}'
+            source = "phone_home" if actions is self.LAN_ACTIONS else "phone_away"
+            collecting_of = getattr(self._daemon, "phone_analytics_collecting", None)
+            try:
+                collecting = bool(collecting_of()) if callable(collecting_of) else False
+            except Exception:  # noqa: BLE001 - consent unknown reads as off
+                collecting = False
+            track = getattr(self._daemon, "track_event", None)
+            if not callable(track):
+                collecting = False
+            status, reply = self._phone_intake.accept(
+                payload, device_id=device_id, source=source,
+                collecting=collecting, track=track, now=time.time())
+            return status, "application/json", json.dumps(reply).encode()
         if kind == "state":
             status, content_type, body = self._state_answer(
                 payload, prebuilt=prebuilt)
@@ -4921,6 +5419,11 @@ class ApiServer:
             # search term must not reach the relay's logs any more than a
             # path.
             return await self._scout_reports_for(payload)
+        if kind == "autopilot":
+            # The Autopilot page, a **read** on `scout_reports`' rule: above
+            # the `action` branch, neither action tuple, no lease check, no
+            # `remote_activity` record. `goal` rides the JSON body.
+            return await self._autopilot_for(payload)
         if kind == "scout_report":
             # One report's text, fetched when the phone opens it. The same
             # read rule; `path` rides the JSON body (a path on a query
@@ -5048,6 +5551,7 @@ class ApiServer:
                 status, ctype, body = await self._lan_run(
                     action, self._door_payload(action, payload, actions),
                     device_id=device_id)
+            self._track_phone_action(action, status, actions, payload)
             if token and status in (200, 409):
                 # Both are final answers about this press; a person's RETRY
                 # mints a new token, so recording a refusal freezes nobody
@@ -5551,6 +6055,62 @@ class ApiServer:
             return 400, "application/json", json.dumps(
                 {"error": str(exc)}).encode()
 
+    async def _autopilot_for(self, query_or_payload):
+        """The Autopilot page — loopback `GET /api/autopilot` and the sealed
+        `"autopilot"` kind. No `goal` lists every goal; a `goal` that is
+        present but empty or over-long is a 400 in words, one the board does
+        not hold a 200 `available: false` with the reason."""
+        try:
+            params = self._scout_params(query_or_payload)
+            goal = str(params.get("goal") or "").strip()
+            if "goal" in params and not goal:
+                raise ValueError("Dark Army needs the goal's id")
+            if len(goal) > 128:
+                raise ValueError("a goal id must be at most 128 characters")
+            handler = getattr(self._daemon, "autopilot_page", None)
+            if handler is None:
+                report = {"supported": True, "available": False,
+                          "reason": "Dark Army cannot read goals", "goals": [],
+                          "detail": {}}
+            else:
+                report = await handler(goal)
+            return 200, "application/json", json.dumps(
+                report, allow_nan=False).encode()
+        except (ValueError, TypeError) as exc:
+            return 400, "application/json", json.dumps(
+                {"error": str(exc)}).encode()
+
+    _SKILL_NAME_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
+
+    async def _skill_costs_report(self, query: str):
+        """`GET /api/skills/costs?days=&skill=`: the cost of every run of each
+        skill, per version and day, estimated from tokens. `days` is 1 to 90
+        (default 30); `skill` filters. Computed on the executor."""
+        try:
+            params = self._scout_params(query)
+        except ValueError as exc:
+            return 400, "application/json", json.dumps(
+                {"error": str(exc)}).encode()
+        raw_days = str(params.get("days", "30")).strip()
+        if not raw_days.isdigit() or not 1 <= int(raw_days) <= 90:
+            return 400, "application/json", json.dumps(
+                {"error": "days must be 1 to 90"}).encode()
+        days = int(raw_days)
+        skill = params.get("skill")
+        if skill is not None and not self._SKILL_NAME_RE.match(str(skill)):
+            return 400, "application/json", json.dumps(
+                {"error": "skill must be a skill name"}).encode()
+        store = getattr(self._daemon, "_history", None)
+        if store is None:
+            return 200, "application/json", json.dumps(
+                {"available": False,
+                 "reason": "history database is not open"}).encode()
+        fold = await asyncio.get_running_loop().run_in_executor(
+            None, store.skill_costs, days, skill)
+        return 200, "application/json", json.dumps(
+            {"available": True, "generated_at": time.time(),
+             "window_days": days, **fold}).encode()
+
     async def _plans_for(self, query_or_payload):
         """The plan list — loopback `GET /api/plans` and the sealed
         `"plans"` kind. `_scout_reports_for`' rule: no `root` means every
@@ -5600,6 +6160,39 @@ class ApiServer:
         except (ValueError, TypeError) as exc:
             return 400, "application/json", json.dumps(
                 {"error": str(exc)}).encode()
+
+    async def _comm_complete_for(self, query: str):
+        """The loopback `/api/comm/complete` read: `session` (≤ 200
+        characters), `kind` (`slash` or `file`) and `q` (≤ 200 characters,
+        may be empty), none repeated, a 400 in words otherwise. An unknown
+        session is a 404 in words; every other answer is 200 with at most
+        `comm_complete.MAX_RESULTS` rows (`comm_complete.complete`)."""
+        multi = parse_qs(query or "", keep_blank_values=True)
+        if any(len(v) != 1 for v in multi.values()):
+            return 400, "application/json", json.dumps(
+                {"error": "completion parameters must not repeat"}).encode()
+        params = {k: v[0] for k, v in multi.items()}
+        session_id = str(params.get("session") or "")
+        if not session_id or len(session_id) > 200:
+            return 400, "application/json", json.dumps(
+                {"error": "session is required"}).encode()
+        kind = str(params.get("kind") or "")
+        if kind not in comm_complete.KINDS:
+            return 400, "application/json", json.dumps(
+                {"error": "kind must be slash or file"}).encode()
+        q = str(params.get("q") or "")
+        if len(q) > comm_complete.QUERY_MAX_CHARS:
+            return 400, "application/json", json.dumps(
+                {"error": "q must be at most 200 characters"}).encode()
+        handler = getattr(self._daemon, "comm_complete", None)
+        body = (await handler(session_id, kind, q) if handler else {
+            "available": False, "reason": "Dark Army cannot complete here"})
+        if (isinstance(body, dict) and body.get("available") is False
+                and body.get("reason") == conversation.UNKNOWN_SESSION_REFUSAL):
+            return 404, "application/json", json.dumps(
+                {"error": conversation.UNKNOWN_SESSION_REFUSAL}).encode()
+        return 200, "application/json", json.dumps(
+            body, allow_nan=False).encode()
 
     async def _image_for(self, payload):
         """One picture for the sealed `image` kind: `session` (≤ 200
@@ -6449,6 +7042,10 @@ class ApiServer:
             return (200 if ok else 409), "application/json", body
         if not card_id:
             return 400, "application/json", b'{"error":"no card_id"}'
+        if action == "board_open_issue":
+            ok, detail = await self._daemon.open_issue(card_id, by="person")
+            body = json.dumps({"ok": ok, "detail": detail}).encode()
+            return (200 if ok else 409), "application/json", body
         if action == "board_promote":
             card, detail = await self._daemon.promote_card(card_id)
             body = json.dumps({
@@ -6573,6 +7170,17 @@ class ApiServer:
                     payload, ("expected_manual_steps",)))
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
+        if action == "board_decision_answer":
+            # A person's answer to the question a session parked on its own
+            # card. Never a card field (`_BOARD_FIELDS` holds none of the
+            # `decision_` columns) and never reachable with the session
+            # token: it is not a `SESSION_ACTIONS` verb. The echo is the
+            # question the press drew; the store requires it.
+            ok, detail = await self._daemon.answer_card_decision(
+                card_id, str(payload.get("answer") or ""),
+                str(payload.get("expected_decision_question") or ""))
+            body = json.dumps({"ok": ok, "detail": detail}).encode()
+            return (200 if ok else 409), "application/json", body
         if action == "board_ask":
             text = str(payload.get("text") or "")
             ok, detail = await self._daemon.ask_card(card_id, text)
@@ -6587,6 +7195,14 @@ class ApiServer:
             # of its own and hands the text over unfiltered.
             text = str(payload.get("text") or "")
             ok, detail = await self._daemon.message_card(card_id, text)
+            body = json.dumps({"ok": ok, "detail": detail}).encode()
+            return (200 if ok else 409), "application/json", body
+        if action == "board_line_notes":
+            # Notes left on a card's changed lines. `tip` and `notes` ride
+            # through unfiltered: every bound (count, length, path shape, the
+            # one-line size of a typed message) is `send_line_notes`'s own.
+            ok, detail = await self._daemon.send_line_notes(
+                card_id, payload.get("tip"), payload.get("notes"))
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action == "board_review":
@@ -6741,9 +7357,19 @@ class ApiServer:
                 # and count nothing themselves.
                 full["shunt_words"] = work_record.shunt_words(full)
                 card["work_record_full"] = full
+        # Opening a goal card asks for a fresh readiness reading: a dict
+        # replace, no I/O, measured on the daemon's next pass.
+        if with_timeline and isinstance(card, dict) \
+                and str(card.get("kind") or "") == goals.KIND_GOAL:
+            mark = getattr(self._daemon, "_mark_readiness_stale", None)
+            if callable(mark):
+                mark(str(card.get("root") or ""))
         report = {"available": True, "range": range_key,
                   "generated_at": time.time(),
                   "cards": [card] if card else []}
+        # The agent's own proof rides on both shapes (the Mac's loopback read
+        # and the phone's sealed one): one read, no second request.
+        report["evidence"] = self._card_evidence(card)
         if with_plan:
             report["plan"] = self._card_plan(card)
             report["report"] = self._card_report(card)
@@ -6854,6 +7480,14 @@ class ApiServer:
             return {"available": False, "path": path, "text": "",
                     "reason": "that check could not be read"}
         return {"available": True, "path": path, "text": text, "reason": ""}
+
+    def _card_evidence(self, card) -> dict:
+        """The evidence a card closed with, `_card_manual_check`'s twin on
+        `evidence_path`: `{available, path, text, files, reason}`, the text
+        bounded at `manual_check.MAX_CHECK_BYTES`, only the names and paths
+        of files that exist (never their bytes). **Blocking — executor
+        only**, reached only from `_card_collect`."""
+        return daemon_board.BoardVerbsMixin._card_evidence_sync(card)
 
     async def _card_report_for(self, query: str):
         """`GET`-shaped card read for the sealed doors: `card=<id>` on the
@@ -7714,6 +8348,9 @@ class ApiServer:
                 # loop between two halves of one answer.
                 "by_agent": agents,
                 "top_dispatches": store.top_dispatches(days),
+                # The Skills box: what each skill run cost, estimated from
+                # tokens. The skills list only; the route has the days table.
+                "by_skill": store.skill_costs(days)["skills"],
             }
 
         report = await asyncio.get_running_loop().run_in_executor(None, collect)

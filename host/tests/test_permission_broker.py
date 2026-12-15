@@ -639,3 +639,40 @@ def test_the_script_holds_no_longer_than_the_daemon_asks():
     assert timeout > wait, (
         "the CLI's timeout must clear the script's deadline, or the hook is "
         "killed before it can print its answer")
+
+
+# ── a parallel sibling is not the answer ─────────────────────────────────────
+
+def _tool_use(daemon, *, sid="s1", tool_name="Bash", **extra):
+    return asyncio.run(daemon._handle_message({
+        "event": "tool_use", "session_id": sid, "cwd": "/x/proj",
+        "tool_name": tool_name, "pid": 4242, **extra,
+    }))
+
+
+def test_a_parallel_siblings_tool_call_keeps_the_row_and_the_wait():
+    """14 Dec 2026: Read and Bash in one batch, the Read on a dialog, the
+    Bash's PreToolUse 1.1s behind the ask. It flipped the session to
+    `working` and the reap dropped the row as "the turn ended without it"
+    while the dialog stayed up, so Comm's chat and Needs you showed none."""
+    daemon = _daemon()
+    _known(daemon)
+    _ask(daemon)
+    _poll(daemon)
+    _tool_use(daemon)
+    assert daemon._session_states["s1"]["state"] == "waiting"
+    assert len(daemon._permission_snapshot()) == 1
+
+
+def test_a_tool_call_past_the_sibling_window_still_ends_the_wait():
+    """The other edge: a main-thread tool call long after the ask can only
+    follow an answer given at the terminal, so the row goes as before."""
+    daemon = _daemon()
+    _known(daemon)
+    _ask(daemon)
+    row = daemon._permission_requests["hook-abc"]
+    row["asked_at"] -= 30
+    row["last_poll_at"] = time.time()
+    _tool_use(daemon)
+    assert daemon._session_states["s1"]["state"] == "working"
+    assert daemon._permission_snapshot() == []

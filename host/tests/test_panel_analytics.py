@@ -1,0 +1,294 @@
+"""The Mac panel's own usage notes (`docs/analytics.md`, *How Dark Army
+sends*): the daemon's allow-list (`panel_analytics.PANEL_EVENTS`), the route,
+the hold's `age_ms`, the vocabulary shared with the phone, and the parity
+between the Swift enums, the Python sets and `analytics/events.md`."""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from dark_army_daemon import analytics, panel_analytics, phone_analytics
+from dark_army_daemon import api_server as api_mod
+from dark_army_daemon.api_server import ApiServer, _Request
+
+ROOT = Path(__file__).resolve().parents[2]
+PANEL = ROOT / "panel" / "Sources" / "BobPanel"
+NOW = 1_800_000_000.0
+
+USAGE_EVENTS = (
+    "panel_screen_viewed", "panel_window_shown", "panel_window_hidden",
+    "card_window_closed", "card_verb_pressed", "session_verb_pressed",
+    "panel_shortcut_used", "panel_composer_closed", "settings_section_viewed",
+    "setting_changed", "panel_request_failed", "panel_connection_restored",
+    "comm_message_sent", "comm_stop_pressed", "comm_link_lost_shown",
+    "comm_completion_used", "comm_copy_pressed", "board_filter_changed",
+)
+EXISTING_EVENTS = (
+    "panel_opened", "board_viewed", "composer_opened", "settings_opened",
+    "card_window_opened", "terminals_toggled", "permission_answer_pressed",
+    "account_handoff_switched", "autopilot_fix_pressed",
+)
+
+#: One valid property set per event.
+VALID = {
+    "panel_opened": {}, "board_viewed": {}, "composer_opened": {},
+    "settings_opened": {}, "card_window_opened": {"column": "backlog"},
+    "terminals_toggled": {"open": True},
+    "permission_answer_pressed": {"allow": False},
+    "account_handoff_switched": {"on": True},
+    "autopilot_fix_pressed": {"ok": True},
+    "panel_screen_viewed": {
+        "screen": "board", "previous": "detail_terminal", "rail": "agents",
+        "via": "key", "ended": "screen", "duration_seconds": 30,
+        "arrow_moves": 4},
+    "panel_window_shown": {"how": "toggle", "cold": True},
+    "panel_window_hidden": {"how": "escape", "duration_seconds": 600},
+    "card_window_closed": {"column": "done", "duration_seconds": 12, "verbs": 2},
+    "card_verb_pressed": {"verb": "start", "via": "tile", "column": "backlog",
+                          "card_source": "analytics"},
+    "board_filter_changed": {"facet": "source", "value": "analytics",
+                             "on": True, "active": 2},
+    "session_verb_pressed": {"verb": "stop", "via": "button"},
+    "panel_shortcut_used": {"shortcut": "open_palette"},
+    "panel_composer_closed": {
+        "outcome": "kept_draft", "prepared": True, "resumed": False,
+        "failed_saves": 1, "duration_seconds": 40},
+    "settings_section_viewed": {"section": "models", "via": "sidebar",
+                                "duration_seconds": 9},
+    "setting_changed": {"setting": "set_board_compact", "control": "toggle",
+                        "on": False},
+    "panel_request_failed": {"kind": "board_start", "write": True,
+                             "reason": "conflict"},
+    "panel_connection_restored": {"duration_seconds": 60, "failed": 2},
+    "comm_message_sent": {"surface": "mac", "target": "agent", "chars_bucket": "lt_200"},
+    "comm_stop_pressed": {"surface": "mac"},
+    "comm_link_lost_shown": {"surface": "mac"},
+    "comm_completion_used": {"kind": "slash"},
+    "comm_copy_pressed": {"surface": "mac", "what": "markdown"},
+}
+
+FORGED = {"project": "dark-army", "title": "fix login", "root": "/Users/x/repo"}
+
+
+class _Daemon:
+    """A stub daemon holding a real `Analytics` with a list-appending sender."""
+
+    def __init__(self, tmp_path: Path):
+        cfg = tmp_path / "analytics.json"
+        cfg.write_text(json.dumps({"project_api_key": "phc_test"}))
+        self.sent: list = []
+        self.calls: list = []
+        self.tracker = analytics.Analytics(
+            cfg, tmp_path / "analytics-id", enabled=True, version="9.9.9",
+            sender=lambda url, payload: self.sent.append(payload))
+
+    def track_event(self, event, props=None, source="daemon", at=None):
+        self.calls.append((event, props, source, at))
+        return self.tracker.track(event, props, source=source, at=at)
+
+    def rows(self) -> list:
+        self.tracker.flush()
+        return [row for payload in self.sent for row in payload["batch"]]
+
+
+def _post(token, body):
+    headers = {"content-type": "application/json", "x-bob-token": token}
+    return _Request("POST", "/api/action", {}, headers, json.dumps(body).encode())
+
+
+def _server(daemon):
+    server = ApiServer(daemon)
+    server.token = "desk-secret"
+    server.session_token = "session-secret"
+    return server
+
+
+def _send(server, event, props=None, **extra):
+    body = {"action": "track_event", "event": event, **extra}
+    if props is not None:
+        body["props"] = props
+    status, _ctype, raw = server._route(_post("desk-secret", body))
+    assert status == 200
+    return json.loads(raw)
+
+
+def test_a_day_of_panel_events_reaches_the_sender_as_panel_with_nothing_typed(tmp_path):
+    daemon = _Daemon(tmp_path)
+    server = _server(daemon)
+    for event in USAGE_EVENTS:
+        assert _send(server, event, {**VALID[event], **FORGED})["queued"] is True
+    rows = daemon.rows()
+    assert [row["event"] for row in rows] == list(USAGE_EVENTS)
+    for row in rows:
+        props = row["properties"]
+        assert props["source"] == "panel" and props["platform"] == "macos"
+        listed = set(panel_analytics.PANEL_EVENTS[row["event"]]) | {
+            "app", "app_version", "platform", "source", "build",
+            "$process_person_profile", "distinct_id"}
+        assert set(props) <= listed
+        own = {k: v for k, v in props.items()
+               if k in panel_analytics.PANEL_EVENTS[row["event"]]}
+        assert own == VALID[row["event"]]
+        for key in FORGED:
+            assert key not in props
+
+
+@pytest.mark.parametrize("event", EXISTING_EVENTS + USAGE_EVENTS)
+def test_each_listed_event_is_admitted_with_its_listed_props(event):
+    assert panel_analytics.admit(event, VALID[event]) == VALID[event]
+    assert set(panel_analytics.PANEL_EVENTS) == set(EXISTING_EVENTS) | set(USAGE_EVENTS)
+
+
+@pytest.mark.parametrize("event", ["daemon_started", "phone_screen_viewed",
+                                   "card_merged", "nonsense_event", "", None])
+def test_an_unlisted_event_is_never_queued_or_passed_to_the_daemon(tmp_path, event):
+    daemon = _Daemon(tmp_path)
+    server = _server(daemon)
+    body = {"action": "track_event", "event": event, "props": {"a": 1}}
+    status, _ctype, raw = server._route(_post("desk-secret", body))
+    assert status == 200 and json.loads(raw) == {"ok": True, "queued": False}
+    assert daemon.calls == []
+
+
+def test_values_outside_the_lists_are_dropped_and_ranges_clamped():
+    admit = panel_analytics.admit
+    assert admit("panel_screen_viewed", {"screen": "settings"}) == {}
+    assert admit("panel_screen_viewed", {"screen": "dark army"}) == {}
+    assert admit("panel_window_shown", {"how": "toggle", "cold": "yes"}) == {"how": "toggle"}
+    assert admit("panel_window_hidden", {"duration_seconds": "9"}) == {}
+    assert admit("panel_window_hidden", {"duration_seconds": True}) == {}
+    assert admit("panel_window_hidden", {"duration_seconds": float("nan")}) == {}
+    assert admit("panel_screen_viewed", {"duration_seconds": 999999}) == {"duration_seconds": 3600}
+    assert admit("panel_screen_viewed", {"duration_seconds": -5}) == {"duration_seconds": 0}
+    assert admit("panel_screen_viewed", {"duration_seconds": 12.9}) == {"duration_seconds": 12}
+    assert admit("panel_composer_closed", {"failed_saves": 99}) == {"failed_saves": 20}
+    # An identifier with a separator is not a code identifier: read as `other`.
+    assert admit("setting_changed", {"setting": "submenu:project:/x"}) == {"setting": "other"}
+    assert admit("setting_changed", {"setting": "Board"}) == {"setting": "other"}
+    assert admit("panel_request_failed", {"kind": "/Users/x/repo"}) == {"kind": "other"}
+    assert admit("setting_changed", {"setting": 7}) == {}
+    assert admit("setting_changed", {"setting": "a" * 49}) == {"setting": "other"}
+    assert admit("setting_changed", "not a dict") == {}
+
+
+def test_a_project_slug_that_clean_props_would_keep_is_dropped_here():
+    assert analytics.clean_props({"column": "dark-army"}) == {"column": "dark-army"}
+    assert panel_analytics.admit("card_window_opened", {"column": "dark-army"}) == {}
+
+
+def test_age_ms_dates_a_held_event_and_is_capped_at_an_hour(tmp_path, monkeypatch):
+    assert panel_analytics.event_time(2500, now=NOW) == NOW - 2.5
+    assert panel_analytics.event_time(9_999_999_999, now=NOW) == NOW - 3600
+    assert panel_analytics.event_time(0, now=NOW) == NOW
+    for bad in (None, -1, "5", True, float("nan"), float("inf")):
+        assert panel_analytics.event_time(bad, now=NOW) is None
+    monkeypatch.setattr(api_mod.time, "time", lambda: NOW)
+    daemon = _Daemon(tmp_path)
+    server = _server(daemon)
+    _send(server, "panel_opened", None, age_ms=4000)
+    _send(server, "panel_opened", None, age_ms=-7)
+    _send(server, "panel_opened", None)
+    assert daemon.calls[0][3] == NOW - 4.0
+    assert daemon.calls[1][3] is None and daemon.calls[2][3] is None
+
+
+def test_the_session_token_is_refused_and_the_verb_is_on_no_other_door():
+    daemon = _Daemon(Path("/nonexistent")) if False else None
+    server = _server(object())
+    body = {"action": "track_event", "event": "panel_opened"}
+    status, _ctype, _raw = server._route(_post("session-secret", body))
+    assert status == 403
+    assert daemon is None
+    assert "track_event" not in ApiServer.LAN_ACTIONS
+    assert "track_event" not in ApiServer.REMOTE_ACTIONS
+    assert "track_event" not in api_mod.SESSION_ACTIONS
+
+
+def test_the_vocabulary_is_the_phones():
+    panel = panel_analytics.PANEL_EVENTS
+    phone = phone_analytics.PHONE_EVENTS
+    assert panel["panel_request_failed"]["reason"] == phone["phone_request_failed"]["reason"]
+    assert panel["panel_composer_closed"]["outcome"] <= phone["phone_composer_closed"]["outcome"]
+    assert panel["card_window_opened"]["column"] == phone["phone_card_opened"]["column"]
+
+
+def _tracked_literals() -> set:
+    found = set()
+    for path in PANEL.glob("*.swift"):
+        found |= set(re.findall(r'\btrack\(\s*"([a-z_]+)"', path.read_text()))
+    return found
+
+
+def test_every_panel_track_literal_has_a_schema_row():
+    literals = _tracked_literals()
+    keys = set(panel_analytics.PANEL_EVENTS)
+    assert literals == keys, (
+        "a track(\"…\") literal under panel/Sources/BobPanel needs its row in "
+        "host/dark_army_daemon/panel_analytics.PANEL_EVENTS (the daemon drops "
+        f"an event it does not list): missing {sorted(literals - keys)}, "
+        f"unsent {sorted(keys - literals)}")
+
+
+def _swift_enum(name: str) -> set:
+    text = (PANEL / "PanelUsageRules.swift").read_text()
+    body = re.search(r"enum %s: String \{\n(.*?)\n\}" % name, text, re.S)
+    assert body, name
+    return set(re.findall(r'case\s+`?\w+`?\s*=\s*"([a-z_]+)"', body.group(1)))
+
+
+@pytest.mark.parametrize("enum,python", [
+    ("PanelScreen", "PANEL_SCREENS"), ("PanelRail", "RAILS"),
+    ("PanelVia", "SCREEN_VIA"), ("WindowShownHow", "WINDOW_SHOWN_HOW"),
+    ("WindowHiddenHow", "WINDOW_HIDDEN_HOW"), ("CardVerb", "CARD_VERBS"),
+    ("CardVia", "CARD_VIA"), ("SessionVerb", "SESSION_VERBS"),
+    ("SessionVia", "SESSION_VIA"), ("SettingsVia", "SETTINGS_VIA"),
+    ("SettingControl", "CONTROLS"), ("PanelReadKind", "READ_KINDS"),
+    ("RequestReason", "REASONS"),
+])
+def test_the_swift_enums_equal_the_python_sets(enum, python):
+    assert _swift_enum(enum) == set(getattr(panel_analytics, python)), enum
+    assert len(getattr(panel_analytics, python)) == len(set(getattr(panel_analytics, python)))
+
+
+def test_the_settings_sections_are_the_swift_ids_plus_search():
+    text = (PANEL / "SettingsSections.swift").read_text()
+    line = re.search(r"case ((?:\w+, )+\w+)\n", text).group(1)
+    ids = {part.strip() for part in line.split(",")}
+    assert ids | {"search"} == set(panel_analytics.SETTINGS_SECTIONS)
+
+
+def test_the_screens_in_the_event_rules_are_the_enum():
+    rules = panel_analytics.PANEL_EVENTS["panel_screen_viewed"]
+    assert rules["screen"] == frozenset(panel_analytics.PANEL_SCREENS)
+    assert rules["previous"] == frozenset(panel_analytics.PANEL_SCREENS)
+
+
+def test_every_panel_event_has_a_catalogue_row():
+    catalogue = (ROOT / "analytics" / "events.md").read_text()
+    for event in panel_analytics.PANEL_EVENTS:
+        assert re.search(r"^\| `%s` \|" % event, catalogue, re.M), event
+
+
+def test_the_import_sits_inside_the_track_event_branch_only():
+    source = (ROOT / "host" / "dark_army_daemon" / "api_server.py").read_text()
+    assert source.count("from . import panel_analytics") == 1
+    head = source[:source.index("class ApiServer")]
+    assert "panel_analytics" not in head
+    branch = source[source.index('if action == "track_event":'):]
+    assert branch.index("from . import panel_analytics") < branch.index('if action == "dismiss"')
+
+
+def test_the_usage_class_sends_only_through_panel_analytics():
+    source = (PANEL / "PanelUsage.swift").read_text()
+    assert "URLSession" not in source and "postAny" not in source
+
+
+def test_every_static_settings_action_is_a_code_identifier():
+    source = (PANEL / "SettingsMenuModel.swift").read_text()
+    actions = set(re.findall(r'action:\s*"([^"]+)"', source))
+    assert actions
+    for action in actions:
+        assert panel_analytics.IDENTIFIER.match(action), action

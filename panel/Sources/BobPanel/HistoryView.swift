@@ -565,7 +565,8 @@ struct LedgerPane: View {
 
     private func breakdowns(_ desk: DeskPicture, wide: Bool) -> some View {
         DeskBreakdowns(projects: desk.projects, models: desk.models,
-                       helpers: desk.helpers, helperScope: desk.helperScope,
+                       helpers: desk.helpers, skills: desk.skills,
+                       helperScope: desk.helperScope,
                        hours: desk.hours, peakHour: desk.peakHour,
                        limits: desk.limits, range: client.historyRange,
                        root: client.historyRoot, wide: wide) { row in
@@ -636,6 +637,7 @@ private struct DeskBreakdowns: View, Equatable {
     let projects: [DeskBar]
     let models: [DeskBar]
     let helpers: [DeskBar]
+    let skills: [DeskBar]
     let helperScope: String
     let hours: [Int]
     let peakHour: Int?
@@ -647,6 +649,7 @@ private struct DeskBreakdowns: View, Equatable {
 
     static func == (a: DeskBreakdowns, b: DeskBreakdowns) -> Bool {
         a.projects == b.projects && a.models == b.models && a.helpers == b.helpers
+            && a.skills == b.skills
             && a.helperScope == b.helperScope && a.hours == b.hours
             && a.peakHour == b.peakHour && a.limits == b.limits && a.range == b.range
             && a.root == b.root && a.wide == b.wide
@@ -665,6 +668,9 @@ private struct DeskBreakdowns: View, Equatable {
                 }
                 DeskPanel(title: "Helpers", aside: "\(range) · \(helperScope)") {
                     DeskBars(rows: helpers)
+                }
+                DeskPanel(title: "Skills", aside: "\(range) · estimated from tokens · whole Mac") {
+                    DeskBars(rows: skills)
                 }
             }
             layout {

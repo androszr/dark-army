@@ -127,6 +127,10 @@ PAYLOADS = {
                                "request_key": "k2", "evidence": "not yet"},
     "mission_tab_rename": {"action": "mission_tab_rename", "tab": "t2",
                            "name": "ops"},
+    "autopilot_fix": {"action": "autopilot_fix", "goal": "g1"},
+    "board_decision_answer": {"action": "board_decision_answer",
+                              "card_id": "c1", "answer": "keep it",
+                              "expected_decision_question": "Keep it?"},
 }
 
 
@@ -283,7 +287,8 @@ def test_a_verb_off_the_away_list_404s_even_inside_a_live_lease(monkeypatch):
     assert daemon.calls == []
 
 
-BOT_NEVER = ("board_accept_outcome", "board_request_revision", "spawn_terminal")
+BOT_NEVER = ("board_accept_outcome", "board_request_revision", "spawn_terminal",
+             "autopilot_fix", "board_decision_answer")
 
 
 def _bot_with_write_on() -> str:
@@ -295,7 +300,7 @@ def _bot_with_write_on() -> str:
 
 
 @pytest.mark.parametrize("verb", BOT_NEVER)
-def test_the_paired_bot_is_refused_the_three_verbs_with_write_on_at_home(verb):
+def test_the_paired_bot_is_refused_the_never_verbs_with_write_on_at_home(verb):
     daemon = _Daemon()
     srv = _server(daemon)
     bot = _bot_with_write_on()
@@ -306,7 +311,7 @@ def test_the_paired_bot_is_refused_the_three_verbs_with_write_on_at_home(verb):
 
 
 @pytest.mark.parametrize("verb", BOT_NEVER)
-def test_the_paired_bot_is_refused_the_three_verbs_with_write_on_away(verb):
+def test_the_paired_bot_is_refused_the_never_verbs_with_write_on_away(verb):
     daemon = _Daemon()
     srv = _server(daemon)
     bot = _bot_with_write_on()
@@ -327,8 +332,12 @@ def test_the_refusal_is_the_senders_identity_never_a_payload_name():
     assert _home(srv, dict(PAYLOADS["board_reorder"]), device_id="bot")[0] == 200
 
 
-def test_the_bot_never_list_is_exactly_these_three():
-    assert ApiServer.BOT_NEVER_ACTIONS == frozenset(BOT_NEVER)
+def test_the_bot_never_list_is_exactly_these_four():
+    # Plus the three account dials (13 Dec 2026): which account bills is a
+    # person's call (`test_account_dials_door.py`).
+    assert ApiServer.BOT_NEVER_ACTIONS == frozenset(BOT_NEVER) | {
+        "set_launch_account_choice", "set_account_thresholds",
+        "set_account_handoff"}
 
 
 @pytest.fixture
@@ -537,8 +546,9 @@ def test_card_action_weight_is_byte_equal_on_the_phone_and_the_mac():
     card = _read(PHONE / "CardDetailView.swift")
     assert "CardActionWeight.isPrimary(" in card
     assert "func weighted(_ verb: CardActionWeight.Verb) -> AlarmOutline" in card
-    for verb in ("done", "start", "startHere", "refine", "fix", "reviewMerge"):
+    for verb in ("done", "start", "startHere", "refine", "fix", "reviewMerge", "answer"):
         assert f"weighted(.{verb})" in card, verb
+    assert "answerOffered: answerOffered" in card
 
 
 def test_claude_md_no_longer_says_the_phone_card_screen_ignores_the_weight():

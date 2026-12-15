@@ -12,11 +12,29 @@ extension SettingsMenuModel {
     static let accountsTitle = "Use more than one Claude account"
     static let accountsTooltip =
         "Lets the sessions Dark Army opens — Start, Refine, Ask and the rest — "
-        + "run on another Claude subscription you sign in to yourself. Sessions "
-        + "already running never move, Mission Control and Dark Army's small "
-        + "background helpers stay on Main, and Dark Army never sees your "
-        + "sign-in. Off, every session runs on your main account."
-    static let automaticChoiceLabel = "Automatic — Main, then an account with room at 90%"
+        + "run on another Claude subscription you sign in to yourself. Dark "
+        + "Army's small background helpers stay on Main, and Dark Army never "
+        + "sees your sign-in. Off, every session runs on your main account."
+    static let thresholdsAction = "set_account_thresholds"
+    static let handoffToggleAction = "set_account_handoff_enabled"
+    static let handoffNowRowId = "custom:accountHandoffNow"
+    static let handoffTitle = "Hand off running sessions when their account reaches its limit"
+    static let handoffTooltip =
+        "A session that is working when its account reaches a limit, or stops "
+        + "on the usage limit, writes a full brief; Dark Army then starts a "
+        + "fresh session on an account with room, in the same folder and on "
+        + "the same card, and closes the old one. Mission Control moves too."
+    static let handoffNowTitle = "Hand off running sessions now"
+    static let handoffNowArmedTitle = "Press again: hand off running sessions now"
+
+    /// The Automatic label, composed from the two limits.
+    static func automaticChoiceLabel(_ s: DaemonClient.Settings) -> String {
+        "Automatic: Main, then an account with room (5h "
+            + "\(s.launchAccountFiveHourPercent)% · 7d "
+            + "\(s.launchAccountSevenDayPercent)%)"
+    }
+    static let fiveHourChoices = [80, 85, 90, 95]
+    static let sevenDayChoices = [90, 93, 95, 97, 99]
 
     /// The plain-language state of an account nobody has signed in to yet,
     /// with the one step that finishes it.
@@ -46,16 +64,17 @@ extension SettingsMenuModel {
     }
 
     static func accountRows(_ s: DaemonClient.Settings,
-                            removeArmed: String? = nil) -> [SettingsRow] {
+                            removeArmed: String? = nil,
+                            handoffNowArmed: Bool = false) -> [SettingsRow] {
         var rows: [SettingsRow] = [
             toggle(accountsTitle, action: accountsToggleAction,
                    isOn: s.launchAccountsEnabled, tooltip: accountsTooltip),
         ]
         var choices: [SettingsRow] = [
-            pick(automaticChoiceLabel, action: accountChoiceAction,
+            pick(automaticChoiceLabel(s), action: accountChoiceAction,
                  value: .string("auto"), selected: s.launchAccountChoice == "auto",
-                 tooltip: "Start on Main; once Main has used 90% of its five-hour "
-                     + "allowance, start on the first ready account with room."),
+                 tooltip: "Start on Main; once Main reaches either limit below, "
+                     + "start on the first ready account with room."),
             pick("Main", action: accountChoiceAction, value: .string("main"),
                  selected: s.launchAccountChoice == "main",
                  tooltip: "Every new session on your main account."),
@@ -72,6 +91,40 @@ extension SettingsMenuModel {
                                 + "signs in as. Sessions already running stay where "
                                 + "they are.",
                             rows: choices))
+
+        let five = s.launchAccountFiveHourPercent
+        let seven = s.launchAccountSevenDayPercent
+        rows.append(submenu(
+            "Switch accounts at", id: "submenu:account-limits",
+            tooltip: "Automatic moves on, and a hand-off starts, at whichever "
+                + "limit an account reaches first.",
+            rows: [
+                submenu("Five-hour window  \(five)%",
+                        id: "submenu:account-five-hour",
+                        rows: fiveHourChoices.map { value in
+                            pick("\(value)%", action: thresholdsAction,
+                                 value: .map(["five_hour": String(value)]),
+                                 selected: value == five)
+                        }),
+                submenu("Seven-day window  \(seven)%",
+                        id: "submenu:account-seven-day",
+                        rows: sevenDayChoices.map { value in
+                            pick("\(value)%", action: thresholdsAction,
+                                 value: .map(["seven_day": String(value)]),
+                                 selected: value == seven)
+                        }),
+            ]))
+        rows.append(toggle(handoffTitle, action: handoffToggleAction,
+                           isOn: s.accountHandoffEnabled,
+                           tooltip: handoffTooltip))
+        rows.append(SettingsRow(
+            id: handoffNowRowId,
+            title: handoffNowArmed ? handoffNowArmedTitle : handoffNowTitle,
+            kind: .custom(.accountHandoffNow),
+            tooltip: "Asks every running session that has another account with "
+                + "room to hand its work over now. Needs the switch above.",
+            disabled: !s.accountHandoffEnabled,
+            danger: handoffNowArmed))
 
         var list: [SettingsRow] = [
             info("Main · \(DaemonClient.LaunchAccount.main.configDir) · "

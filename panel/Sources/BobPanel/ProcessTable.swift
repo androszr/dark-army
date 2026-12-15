@@ -42,7 +42,8 @@ struct ProcessRow: View, Equatable {
     var selected: Bool = false
     /// The row needs a human for a reason its category cannot say — an open
     /// permission prompt or a notification card on a row still categorised
-    /// `running`. It widens the red edge below; the STATE column keeps
+    /// `running`. It draws the red edge below on a row that is not `waiting`
+    /// (a `waiting` row wears the `!` mark instead); the STATE column keeps
     /// telling the truth (`run` stays `run` on a prompt-blocked row).
     var attention: Bool = false
     /// Gate the 1s age clock on panel visibility — `TimelineView` does not
@@ -63,6 +64,9 @@ struct ProcessRow: View, Equatable {
     /// How far along the bound card's run probably is, judged against
     /// similar finished work (`RunEstimate`). nil leaves the slot empty.
     var estimate: RunEstimate.Estimate? = nil
+    /// A goal pilot's small top line (`Board.pilotLine`): which of the
+    /// goal's cards is running or next. Empty on every other row.
+    var pilotLine: String = ""
 
     @State private var cardHover = false
     @State private var jumpHover = false
@@ -74,6 +78,7 @@ struct ProcessRow: View, Equatable {
         a.agent == b.agent && a.category == b.category && a.selected == b.selected
             && a.attention == b.attention && a.ticking == b.ticking
             && a.cardLine == b.cardLine && a.estimate == b.estimate
+            && a.pilotLine == b.pilotLine
             && (a.onShowCard == nil) == (b.onShowCard == nil)
             && (a.onJump == nil) == (b.onJump == nil)
     }
@@ -95,13 +100,29 @@ struct ProcessRow: View, Equatable {
                 ProviderMark(provider: agent.provider, size: Self.providerMarkSize)
                     .accessibilityHidden(true)
                 Text(name)
-                    .font(Theme.mono(11, weight: .medium))
-                    .foregroundStyle(Theme.phosphorBright)
+                    .font(Theme.prose(12, weight: .semibold))
+                    .foregroundStyle(Theme.text)
                     .lineLimit(1)
                     .frame(width: 56, alignment: .leading)
+                // The shared state mark in a fixed slot, mark or none, so the
+                // STATE and CTX columns line up on every row and the header.
+                Group {
+                    if let mark {
+                        StateMarkView(mark: mark, size: 10)
+                    } else {
+                        Color.clear
+                    }
+                }
+                .frame(width: Self.markSlot)
                 Text(stateLabel)
-                    .font(Theme.mono(10))
+                    .font(Theme.mono(10, weight: .medium))
                     .foregroundStyle(stateColor)
+                    // The board's outlined mark on a live row; a record's
+                    // word stays bare and faint.
+                    .padding(.horizontal, mark == nil ? 0 : 3)
+                    .padding(.vertical, mark == nil ? 0 : 1)
+                    .overlay(Rectangle().strokeBorder(mark == nil ? Color.clear : stateColor,
+                                                      lineWidth: 1))
                     .frame(width: 36, alignment: .leading)
                 ageCell
                 commandCell
@@ -115,10 +136,15 @@ struct ProcessRow: View, Equatable {
                     .foregroundStyle(ctxColor)
                     .frame(width: 36, alignment: .trailing)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 5)
+            .padding(.horizontal, Self.tilePadding)
+            .padding(.vertical, 6)
             .contentShape(Rectangle())
+            // The board's card face (`BoardCardView`): a raised, rounded tile
+            // with a hairline edge, green while it works as a live card is,
+            // so the rail and the board read as one surface.
             .background {
+                RoundedRectangle(cornerRadius: Theme.cardRadius)
+                    .fill(mark == nil ? Theme.surface : Theme.card)
                 if selected {
                     Theme.phosphor.opacity(0.12)
                 }
@@ -126,12 +152,22 @@ struct ProcessRow: View, Equatable {
             .overlay(alignment: .leading) {
                 if selected {
                     Rectangle().fill(Theme.phosphor).frame(width: 2)
-                } else if attention || category == .waiting {
-                    // The in-place attention mark: the row keeps its slot in
-                    // the arrival order and goes red right there.
+                } else if attention && category != .waiting {
+                    // The residual signal. On a `waiting` row the `!` state
+                    // mark already says it, so no edge repeats it; the edge
+                    // stays for an ask the three-state mark cannot say — an
+                    // open prompt or card on a row still `running`, or the
+                    // 5s dwell. The row keeps its slot in the arrival order
+                    // and goes red right there.
                     Rectangle().fill(Theme.needsYou).frame(width: 2)
                 }
             }
+            // The edge strips and the selection wash follow the corners.
+            .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius))
+            .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius)
+                .strokeBorder(tileEdge, lineWidth: selected ? 1.5 : 1))
+            .padding(.horizontal, Self.tileMargin)
+            .padding(.vertical, 2)
         }
         .buttonStyle(.plain)
         .clickable()
@@ -150,9 +186,10 @@ struct ProcessRow: View, Equatable {
     /// needs-you, area, tab-gone and the estimate applies.
     private var spokenLabel: String {
         var text = "\(name), \(ProviderMark.displayName(agent.provider)), \(fullState)"
-        if attention || category == .waiting { text += ", needs you" }
+        if category == .waiting || attention { text += ", needs you" }
         if !agent.areaLine.isEmpty { text += ", " + agent.areaLine }
         if agent.tabGone { text += ", tab gone" }
+        if !pilotLine.isEmpty { text += ", " + pilotLine }
         if estimate != nil { text += ", " + RunEstimate.spoken(estimate) }
         return text
     }
@@ -286,7 +323,8 @@ struct ProcessRow: View, Equatable {
     /// the title on its own line below with room for two lines of words —
     /// one shared line cut every title to its first few words.
     static func commandLines(for agent: Agent, category: Category? = nil,
-                             cardLine: String = "") -> (top: String, title: String) {
+                             cardLine: String = "",
+                             pilotLine: String = "") -> (top: String, title: String) {
         let base = baseTitle(for: agent, cardLine: cardLine)
         var top = ""
         var title = base
@@ -294,12 +332,16 @@ struct ProcessRow: View, Equatable {
             let helper = agent.subagentRows.last?.label ?? "\(agent.subagents) helpers"
             if base == "—" { title = helper } else { top = helper }
         }
+        // A goal pilot names the card its autopilot is on; a working helper
+        // keeps the lead, since that is what the session is doing this second.
+        if !pilotLine.isEmpty { top = top.isEmpty ? pilotLine : "\(top) · \(pilotLine)" }
         if agent.tabGone { top = top.isEmpty ? "tab gone" : "tab gone · \(top)" }
         return (top, title)
     }
 
     private var commandCell: some View {
-        let lines = Self.commandLines(for: agent, category: category, cardLine: cardLine)
+        let lines = Self.commandLines(for: agent, category: category, cardLine: cardLine,
+                                      pilotLine: pilotLine)
         return VStack(alignment: .leading, spacing: 1) {
             if !lines.top.isEmpty {
                 Text(lines.top)
@@ -307,9 +349,10 @@ struct ProcessRow: View, Equatable {
                     .foregroundStyle(Theme.faint)
                     .lineLimit(1)
             }
+            // The card's title in the board's prose.
             Text(lines.title)
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.phosphor)
+                .font(Theme.prose(12))
+                .foregroundStyle(mark == nil ? Theme.muted : Theme.text)
                 .lineLimit(2)
                 .truncationMode(.tail)
                 .fixedSize(horizontal: false, vertical: true)
@@ -330,11 +373,31 @@ struct ProcessRow: View, Equatable {
         }
     }
 
+    /// The shared state mark for a live category; nil for a record.
+    private var mark: AgentStateMark? { AgentStateMark(bucket: category.rawValue) }
+
+    /// The mark's own colour for a live category, faint for a record.
     private var stateColor: Color {
-        switch category {
-        case .waiting: return Theme.needsYou
-        case .running: return Theme.phosphor
-        case .sleeping, .finished, .abandoned: return Theme.faint
+        guard let mark else { return Theme.faint }
+        return StateMarkView.colour(mark)
+    }
+
+    /// The width of the mark's slot — the header reserves the same.
+    static let markSlot: CGFloat = 10
+
+    /// The tile's distance from the rail's edge, and the room inside it
+    /// before the face. The column headings sit at their sum.
+    static let tileMargin: CGFloat = 8
+    static let tilePadding: CGFloat = 10
+
+    /// The tile's edge: green when selected or at work, the waiting red on
+    /// a row that needs a person, the board's hairline otherwise.
+    private var tileEdge: Color {
+        if selected { return Theme.phosphor }
+        switch mark {
+        case .working: return Theme.phosphor.opacity(0.5)
+        case .waiting: return StateMarkView.colour(.waiting).opacity(0.85)
+        default: return attention ? Theme.needsYou.opacity(0.7) : Theme.hair
         }
     }
 
@@ -366,6 +429,7 @@ struct ProcessTableHeader: View {
             Color.clear.frame(width: 14, height: 14)
             Color.clear.frame(width: ProcessRow.providerMarkSize, height: 14)
             Text("NAME").frame(width: 56, alignment: .leading)
+            Color.clear.frame(width: ProcessRow.markSlot, height: 14)
             Text("STATE").frame(width: 36, alignment: .leading)
             Text("AGE").frame(width: FleetAge.width, alignment: .trailing)
             Text("CMD").frame(maxWidth: .infinity, alignment: .leading)
@@ -382,11 +446,32 @@ struct ProcessTableHeader: View {
         // holds. `dim` is 8.11:1 and still reads as chrome next to the rows.
         .foregroundStyle(Theme.dim)
         .tracking(0.6)
-        .padding(.horizontal, 12)
+        // Over the tiles' contents: the tile's margin plus its padding.
+        .padding(.horizontal, ProcessRow.tileMargin + ProcessRow.tilePadding)
         .padding(.vertical, 5)
         .overlay(alignment: .bottom) {
             Rectangle().fill(Theme.hair).frame(height: 1)
+                .padding(.horizontal, ProcessRow.tileMargin)
         }
+    }
+}
+
+/// The pane's redraw key, `CommAnswers`' own (the clocks and meters are left
+/// out, closures excluded) plus the three layout flags and the client the
+/// presses go to. The bars observe `actions` and `client.answerBars` on their
+/// own, so this key never hides those.
+extension StdoutPane: Equatable {
+    static func == (l: StdoutPane, r: StdoutPane) -> Bool {
+        func key(_ p: StdoutPane) -> CommAnswers {
+            CommAnswers(agent: p.agent, category: p.category, card: p.card,
+                        prompt: p.prompt, actions: p.actions,
+                        uncheckedFlagged: p.uncheckedFlagged, checkKey: p.checkKey)
+        }
+        return key(l) == key(r)
+            && l.messageHidden == r.messageHidden
+            && l.chrome == r.chrome
+            && l.barsAbove == r.barsAbove
+            && ObjectIdentifier(l.client) == ObjectIdentifier(r.client)
     }
 }
 
@@ -400,12 +485,15 @@ struct StdoutPane: View {
     let card: Notification?
     let prompt: PermissionPrompt?
     @ObservedObject var actions: RowActions
-    @ObservedObject var client: DaemonClient
+    /// Presses only: the bars read the client's facts from `client.answerBars`.
+    let client: DaemonClient
     var onReplyFocus: (Bool) -> Void = { _ in }
     /// The session's own card carries a manual check, and the press that
     /// opens it; both are passed to the report's Unchecked caption.
     var uncheckedFlagged = false
     var onOpenCheck: (() -> Void)? = nil
+    /// Which check `onOpenCheck` opens, so a changed card is a changed key.
+    var checkKey = ""
     /// When true, skip the `# stdout` header and the last-message dump —
     /// the hosted terminal already is that document. The action bars
     /// (permission, questions, reply, wrap-up) still draw.
@@ -576,6 +664,7 @@ struct StdoutPane: View {
             }
             if layout.reply {
                 ReplyBar(agent: agent, actions: actions, client: client,
+                         bar: client.answerBars,
                          onFocusChange: onReplyFocus)
             }
             }
@@ -590,8 +679,8 @@ struct StdoutPane: View {
             if category == .abandoned {
                 DeleteBar(agent: agent, actions: actions, client: client)
             }
-            if agent.rebuildOffered, client.context.canRebuild {
-                RebuildBar(agent: agent, client: client)
+            if agent.rebuildOffered {
+                RebuildBar(agent: agent, client: client, bar: client.answerBars)
             }
             if prompt == nil, stopped, agent.canLowPriority {
                 LowPriorityBar(agent: agent, actions: actions, client: client)
@@ -640,8 +729,11 @@ struct StdoutPane: View {
                 .foregroundStyle(Theme.phosphorBright)
             Text("·")
                 .foregroundStyle(Theme.faint)
+            // The shared state mark's colour for a live category; a record
+            // keeps its dim word.
             Text(category.rawValue)
-                .foregroundStyle(category == .waiting ? Theme.needsYou : Theme.dim)
+                .foregroundStyle(AgentStateMark(bucket: category.rawValue)
+                    .map(StateMarkView.colour) ?? Theme.dim)
             Spacer(minLength: 4)
         }
         .font(Theme.mono(10))
@@ -781,7 +873,7 @@ struct MultiQuestionAnswer: View {
     let questions: [AgentQuestion]
     let pressable: Bool
     @ObservedObject var actions: RowActions
-    @ObservedObject var client: DaemonClient
+    let client: DaemonClient
 
     /// The picks per question position. A set on every question: a
     /// pick-one question holds at most one (a press replaces), a

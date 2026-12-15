@@ -127,7 +127,10 @@ struct TerminalsPane<Content: View, Mission: View>: View {
             // with the side that is on lit, never a button naming the other.
             // Mission Control has no project, so no git.
             if !missionShown { modeSwitch }
-            Button("close", action: onClose)
+            // Leaves the pane for the board. It reads as the way back, never
+            // "close": the tab row under Mission Control has its own per-tab
+            // ×, and two "close" buttons stacked read as the same verb.
+            Button("\u{2039} board", action: onClose)
                 .buttonStyle(AlarmOutline(color: Theme.dim, size: 10))
                 .clickable()
                 .accessibilityLabel("Close the terminals and show the board")
@@ -185,8 +188,7 @@ struct TerminalsPane<Content: View, Mission: View>: View {
         } label: {
             HStack(spacing: 5) {
                 if item.waiting > 0 {
-                    Circle().fill(Theme.needsYou).frame(width: 6, height: 6)
-                        .accessibilityHidden(true)
+                    StateMarkView(mark: .waiting, size: 10)
                 }
                 Text(TerminalTabs.label(item.name))
                     .font(Theme.mono(11, weight: on ? .semibold : .regular))
@@ -280,10 +282,6 @@ struct TerminalsPane<Content: View, Mission: View>: View {
     }
 
     static func colour(_ state: TerminalTabs.State) -> Color {
-        switch state {
-        case .waiting: return Theme.needsYou
-        case .working: return Theme.phosphor
-        case .idle: return Theme.faint
-        }
+        StateMarkView.colour(state.mark)
     }
 }

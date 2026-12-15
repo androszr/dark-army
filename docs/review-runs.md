@@ -69,7 +69,10 @@ older ones and removes their folders.
   are not findings and never shift the numbering; `MAX_FINDINGS`, `MAX_LINE_CHARS`, `MAX_FIX_CHARS`; past the bound
   `truncated` is stated). The run is a `review_picks` Needs you entry.
   Until Continue, `picks` re-reads the file and a new digest replaces the
-  list. A `done` run with an open terminal still holds its project.
+  list. A `done` run with an open terminal holds its project only while its
+  session is working or waiting on a person; an idle or gone session is stale,
+  and the next `start_review` closes its terminal first (`_review_close_run`,
+  the identity re-check `end_review` uses).
 - **Continue** (`continue_review`) → `fixing`. Refused outside `picks`
   (`REVIEW_NOT_PICKS_REFUSAL`), for an off-list index (`REVIEW_PICK_REFUSAL`)
   while a permission prompt is up (`TERMINAL_PROMPT_REFUSAL`) and, for a run

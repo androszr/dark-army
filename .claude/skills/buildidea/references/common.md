@@ -6,7 +6,7 @@ Claude and `.agents/skills/buildidea/SKILL.md` for Codex and Grok — load this 
 **completely** before their mode's reference (`references/plan.md` or
 `references/implement.md`), and nothing in an adapter repeats a rule stated
 here; the adapter carries only what differs by assistant (tool names, the
-spawn shape, its banner directory). A change of mode inside one session —
+spawn shape, its banner directory, its execution notes). A change of mode inside one session —
 "build it now" after the plan was written — loads the other mode's reference
 before its first phase. Generated copies of these files in other projects are
 output of the agent pack, not a second source.
@@ -18,12 +18,7 @@ Each assistant spawns a sub-agent its own way. The role text is always
 under **The handoff packet** below, and the canonical role name is the one on
 the wire:
 
-- **Claude** — `Agent({ subagent_type: "<role>", description: "...", prompt: "..." })`.
-- **Codex** — the project custom agent of the same name (`.codex/agents/<role>.toml`);
-  its shim tells it to read the markdown role file and the mapped references.
-  Spawn it with the same prompt.
-- **Grok** — `spawn_subagent({ subagent_type: "<role>", description: "...", prompt: "..." })`
-  against `.grok/agents/<role>.md`, which likewise points at the markdown role file.
+Each adapter's *What is …'s here* states its assistant's spawn call — Claude's `Agent`, Codex's project custom agent (`.codex/agents/<role>.toml`), Grok's `spawn_subagent` against `.grok/agents/<role>.md`.
 
 If the assistant cannot spawn a sub-agent at all, that role is **missing**:
 see **Required capabilities**. Never run a specialist inline in this
@@ -47,37 +42,9 @@ never send a status ping to a working helper. Banners are presentation, not evid
 In Codex a one-line announcement replaces the ASCII banner; where a banner
 is used, read it once and reuse it while unchanged.
 
-## Codex execution
-
-Use the callable tool schema, not Claude tool names or guessed wrappers:
-
-- Spawn with `agent_type="<canonical role>"`, a unique `task_name`,
-  `fork_turns="none"`, and `message` containing only the neutral handoff
-  packet. Include the absolute repository root and scratch paths: a fresh
-  child has no conversation to infer them from. Omit model and reasoning
-  overrides; the role configuration owns those choices. `task_name` is a
-  label, never a substitute for `agent_type`.
-- Call native collaboration tools directly when exposed in that namespace;
-  do not put them inside `functions.exec`. Store the returned agent id.
-  Reuse the implementer with `followup_task` for a repair when available;
-  `send_message` alone does not restart an idle agent. Keep the same ledger
-  and increment the dispatch ordinal even when reusing the agent.
-- Every reviewer starts fresh. Never use the default full-history fork for
-  a reviewer, and never replace a missing reviewer by acting as it yourself.
-  The helper executes its assigned role only; it does not invoke `/buildidea`,
-  restart planning or delegate the entire workflow.
-- A resumed helper reads changed inputs and missing ranges only. Complete
-  root instructions already supplied by the harness count as read. Keep
-  evidence paths and fingerprints; do not reload unchanged files merely
-  because another instruction names them. Reviewers derive their own scope.
-- Batch independent bounded reads and queries, with output sized to avoid
-  truncation. Wait for builds to finish before editing their inputs. Run
-  independent read-only reviews together only against a stable delta; no
-  edits until all those reviews return. After repair, rerun affected checks.
-- Use the question tool actually available in the current mode. An async
-  question is pending until answered; continue independent work meanwhile.
-  Never turn a workflow default into a new approval request when the person
-  already authorized the action. A missing capability is reported once.
+An async question is pending until answered; continue independent work meanwhile.
+Never turn a workflow default into a new approval request when the person
+already authorized the action. A missing capability is reported once.
 
 ## Required capabilities
 
@@ -130,15 +97,20 @@ Pass the same rule to every helper you spawn, in the packet.
 
 ## Phase 0: preconditions
 
+An adapter may show steps 1, 3, 4 and 5 and the banner already answered at
+load; a filled value counts as run, and an unfilled one is run as written.
+Step 2 may run in the same turn as the first reads, because it writes only to
+scratch.
+
 0. Announce the mode. Codex uses one line; other assistants may show `intro.txt`.
 1. `git rev-parse --abbrev-ref HEAD`. If `main`: **this user works directly on
    `main`.** Note it in one sentence and continue — do not block, and do not
    create a branch for them. Ask only if the change is unusually risky.
    If `HEAD` is a `card/` or `batch/` branch and `git rev-parse
    --show-toplevel` sits inside a `.worktrees/` folder, Dark Army made this
-   worktree for the card: this run owns that branch — commit to it as you go
-   (after the GitNexus change check, Phase 7), never to `main`, and never push. Its baseline is clean by
-   construction.
+   worktree for the card: this run owns that branch and commits there once, at
+   Phase 7 — never to `main`, never a push. An earlier run's commits or edits
+   may already be there; the baseline holds them.
 2. **Snapshot the tree as a baseline patch, not as a path list.** This tree is
    habitually dirty — 79 entries at the time of writing, including `daemon.py`,
    `app.py` and `Models.swift`, which are the centre of gravity of almost any
@@ -169,19 +141,16 @@ Pass the same rule to every helper you spawn, in the packet.
 5. Note whether `swift` is on PATH. Without a toolchain the panel gate is
    *skipped*, not passed, and any panel-facing criterion becomes MANUAL.
 6. If a task modifies a symbol, obey the GitNexus impact requirement in
-   `AGENTS.md` before editing it. **One** upstream `impact` per named symbol, `repo` bound; `query`
+   `CLAUDE.md` before editing it. **One** upstream `impact` per named symbol, `repo` bound; `query`
    locates a symbol but does not replace impact. On `UNKNOWN`, inspect text
    callers and dynamic entry points; proceed only when that evidence bounds
    the change, otherwise report the unresolved dependency. Warn before any
    HIGH or CRITICAL change. Packet the evidence and source revision to the
    implementer; repeat only when the target or its dependencies changed.
 
-**Working on `main` changes what the review agents can see.** There is no
-`main...HEAD` range, so `bc-verifier`, `bc-bug-auditor`,
-`bc-integration-reviewer` and `bc-security-reviewer` must each be told to
-audit the **uncommitted working tree** (`git status`, `git diff`, untracked
-files) instead of a branch diff. Omitting this makes them silently review
-nothing.
+**Point every reviewer at the delta identity, never a branch range.** On
+`main` there is no `main...HEAD`; on a card branch nothing is committed until
+Phase 7. Omitting this makes them silently review nothing.
 
 ## The handoff packet
 

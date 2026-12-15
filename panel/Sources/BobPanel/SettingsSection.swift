@@ -154,6 +154,9 @@ struct BrandBar: View {
     var railHidden: Bool = false
     /// The rail button's press; nil draws no button.
     var onRail: (() -> Void)? = nil
+    /// The **Flags** button's press (feature flags, `docs/feature-flags.md`);
+    /// nil draws no button.
+    var onFlags: (() -> Void)? = nil
     /// Whether the Terminals view is covering the board.
     var terminalsShown: Bool = false
     /// The **terminals** segment's press; nil draws no segment.
@@ -209,8 +212,6 @@ struct BrandBar: View {
         BrandBarRules.trafficLightsInset
             / PanelScale.factor(client.context.settings.panelScale)
     }
-
-    private var ruleColor: Color { needsYou ? Theme.needsYou : Theme.phosphor }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -288,6 +289,23 @@ struct BrandBar: View {
                     .accessibilityHint(FleetRailLayout.tooltip(hidden: railHidden))
                     .reportsKeyboardFocus()
                 }
+                if let onFlags {
+                    // Feature flags: opens the Flags window, between the rail
+                    // toggle and the shortcut sheet.
+                    Button(action: onFlags) {
+                        Image(systemName: "flag")
+                            .font(.system(size: 13, weight: .regular))
+                            .foregroundStyle(Theme.phosphor)
+                            .frame(width: SettingsButton.hit, height: SettingsButton.hit)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .quietHover()
+                    .clickable()
+                    .help("Feature flags")
+                    .accessibilityLabel("Feature flags")
+                    .reportsKeyboardFocus()
+                }
                 if let onKeys {
                     // The shortcut sheet, one press away: the letter verbs
                     // are otherwise told to nobody. A sheet, not a tooltip —
@@ -306,11 +324,14 @@ struct BrandBar: View {
             }
             .padding(.leading, leadingInset)
             .padding(.trailing, 14)
-            .frame(height: PanelMetrics.brandBar - 2)
+            .frame(height: PanelMetrics.brandBar - 1)
             .background(WindowDragArea())
+            // A hairline, never a coloured bar: a full-width green line read
+            // as a second gauge beside the usage figures (12 Dec 2026). Who
+            // needs you is told by the tally in words, in the alarm colour.
             Rectangle()
-                .fill(ruleColor)
-                .frame(height: 2)
+                .fill(Theme.hair)
+                .frame(height: 1)
         }
         .frame(height: PanelMetrics.brandBar)
     }

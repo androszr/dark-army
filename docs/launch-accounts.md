@@ -28,10 +28,13 @@ label, and anything past `MAX_ACCOUNTS` (4) are dropped. The folder is stored
 as its realpath. `managed` marks a folder Dark Army prepared and resyncs.
 
 **No folder ever rides a snapshot or a door.** The list reaches the panel on
-its stdin context push only; `api_server.py` names no folder, choice or
-ceiling, and none of the six verbs is on `LAN_ACTIONS` or `REMOTE_ACTIONS`.
-A phone sees an account only as a row's `account` label and a card's
-`account_line`.
+its stdin context push only; `api_server.py` names no folder, and none of the
+six folder verbs (switch, add, remove, repair, sign in, and the choice's own
+panel route) is on `LAN_ACTIONS` or `REMOTE_ACTIONS`. Three **dial** verbs
+joined both tuples on 13 Dec 2026 (*The phone's Accounts page*), and the
+state frame carries an `accounts` section; it names accounts by id and label
+only, never a folder, email or reset clock. A phone otherwise sees an account
+as a row's `account` label and a card's `account_line`.
 
 ## The three choices
 
@@ -40,8 +43,10 @@ A phone sees an account only as a row's `account` label and a card's
 session", which is the daemon's own unnamed-row word):
 
 - **Automatic** (`auto`, the default) — Main, then the first ready account
-  with room once Main has used `SWAP_AT_PERCENT` (90%, the strip's red line,
-  `menu_format.USAGE_CRIT_PERCENT`) of its five-hour **or** seven-day window.
+  with room once Main has used its five-hour limit (`SWAP_AT_PERCENT`, 90%,
+  the strip's red line, `menu_format.USAGE_CRIT_PERCENT`) **or** its seven-day
+  limit (`SEVEN_DAY_SWAP_AT_PERCENT`, 97%) — each editable, see *Two
+  thresholds*.
   An account with no reading yet counts as room for an ordinary launch.
   With every account near its limit, Main.
 - **Main** (`main`) — always Main, however full.
@@ -69,6 +74,17 @@ helper alike. `dispatch.py`'s property 5 still holds — the lead is two
 constant elements and the realpath of a registered folder, never anything a
 card wrote, and the prompt is still last. `NOTIFY_SCRIPT` and `LAUNCH_SCRIPT`
 are unchanged; `hooks.py` never names `CLAUDE_CONFIG_DIR`.
+
+**Folder trust follows the account.** Claude Code reads "trust this folder?"
+answers from `$CLAUDE_CONFIG_DIR/.claude.json`, so trust written only to
+Main's `~/.claude.json` left every launch on another account on the trust
+screen, where no hook fires (the 12 Dec 2026 autopilot stall). Every launch
+on another account first copies Main's trust for the enrolled projects and
+the folders under them into that account's file
+(`trust_marks.copy_to_account`, from `_wrap_on_account`), and a card start
+also writes `trust_enrolled` for its folder and root there
+(`dispatch.argv_config_dir` reads the folder back off the argv). Neither
+lists a key in the grants file, nor creates the account's file.
 
 ## The ten seams, and what stays on Main
 
@@ -116,10 +132,40 @@ byte-identical to before. `_decorate_card_for_snapshot` composes `account_line` 
 account <label>" — which both clients draw verbatim; absent when nothing was
 recorded.
 
-**Stays on Main by decision:** Mission Control (`_spawn_mission_terminal`,
-`open_mission_tab`) and the small `claude -p` helpers (card text, priority,
-session titles) and the `claude agents` poller. They are Dark Army's own
-background work and bill Main.
+**Stays on Main by decision:** a fresh Mission Control main terminal
+(`open_mission`, also after `end_mission`) and the small `claude -p` helpers
+(card text, priority, session titles) and the `claude agents` poller. They
+are Dark Army's own background work and bill Main. An account **hand-off**
+may move a running Mission Control terminal or tab to another account (*Handing
+a running session over*); the next `open_mission` starts on Main again.
+
+**A new Mission Control tab takes the least used account.** The Comm tab's
+**+** (`open_mission_tab` → `_spawn_mission_terminal(least_used=True)`) runs
+on the ready account that has spent the least of its usage —
+`launch_accounts.least_used`, pure: an account's share is the larger of its
+five-hour and seven-day percents (a passed reset reads 0), compared in whole
+percents. Main, the tab's account before this rule, on a tie, while Main has
+no reading and with the switch off; an account with no reading is never
+chosen. It ignores "Sessions start on": the tab's rule is its own. The
+account rides the same argv lead through `_wrap_on_account`, the folder
+re-checked on the executor.
+
+## Remote Control on the second account
+
+A Claude session Dark Army launches on the **second** Claude account — the
+first registered one, Main being the first — starts with Remote Control on:
+`_wrap_on_account` adds `dispatch.REMOTE_CONTROL_FLAG` (`--remote-control=`)
+straight after the executable when `launch_accounts.remote_control_for`
+says so. The `=` form is load-bearing: the CLI's option is
+`--remote-control [name]`, an optional value, so a bare flag would take a
+following prompt as the session's name; the empty value in one element maps
+to "on" in the CLI's own parser and swallows nothing. An account entry may
+carry `remote_control` (a bool, carried by `normalise` only when stored as
+one) to override the default either way; an absent key is the default, so
+a list written by an older build reads as before, and an older build drops
+the key on read. Main's argv is never touched, and a session the person
+starts by hand on that folder is unaffected — this is a launch flag, not
+the account's `.claude.json` setting.
 
 ## Attribution
 
@@ -200,7 +246,110 @@ Clicking the menu-bar figure still opens the panel, exactly as before.
 There is no menu for switching accounts; it lives in Settings alone, and the
 strip's usage ring stays Main's.
 
+## Two thresholds
+
+`preferences.json` carries `launch_account_five_hour_percent` (default 90,
+one of `launch_accounts.FIVE_HOUR_CHOICES` 80, 85, 90, 95) and
+`launch_account_seven_day_percent` (default 97, one of `SEVEN_DAY_CHOICES`
+90, 93, 95, 97, 99), cleaned on read by `launch_accounts.normalise_threshold`
+(an unlisted value, a string or a bool reads its default). They are plain
+attributes on the daemon (`set_account_thresholds`), fed at startup and by
+the AppKit-thread setter. `near_limit(…, seven_day_ceiling=)` judges the
+five-hour window at `ceiling` and the seven-day window at its own; without
+it one ceiling judges both, as it always did, and a goal's share (autopilot)
+still overrides both. `_launch_account_for` passes the two limits when no
+goal share is given. Older builds ignore the three new keys.
+
+## Handing a running session over
+
+With **Hand off running sessions when their account reaches its limit**
+(`account_handoff_enabled`, off by default, and the master switch on) a
+session that is working when its account passes either limit, or stops on
+the usage limit, is replaced by a fresh one on an account with room. The
+policy is pure (`account_handoff.py`, `limit_resume.py`'s shape); the daemon
+half is `daemon_handoff.HandoffMixin`. The long form, with the steps and the
+precedence over `limit_resume`, is `docs/session-state-contract.md`,
+*Account handoff*.
+
+- **Which sessions.** Claude, in a terminal Dark Army hosts, of four kinds: a
+  card run (bound by `session_id`), Mission Control's main terminal, one of
+  its tabs, and an ad-hoc terminal. Planning runs, consults, review and
+  merge helpers, review runs and goal pilots are out of scope.
+- **Where to.** `account_handoff.target`: the pinned account, then Main, then
+  ready accounts in the person's order, never the source, each at least
+  `HEADROOM_PERCENT` (10) under both limits. An unknown reading holds, except
+  for a usage-limit stop.
+- **The brief.** The old session is asked once, after the kill-line and at a
+  turn boundary, for a Markdown brief under nine headings; if it cannot
+  answer in five minutes (or it is stopped on the usage limit) Dark Army
+  composes one from the card, its plan and the end of the conversation. It
+  is written 0600 under `~/.dark-army/handoffs/` (the 20 newest, none older
+  than a week).
+- **The launch.** Under `_dispatch_lock`: `launch_guard` and
+  `dispatch.adhoc_guard` again, the argv built the way the original launch
+  was (a card: `argv_for` with the card's model and effort and the hand-off
+  prompt; Mission Control: `_spawn_mission_terminal(account=, prompt=)`;
+  ad-hoc: `adhoc_argv` plus the prompt), `dispatch.handoff_argv` pinning
+  `--session-id`, then `_wrap_on_account` (folder re-check, trust copy,
+  Remote Control). Property 5 holds: the prompt is one element, last.
+- **Bind, then close.** The card is moved by its own guarded store verb
+  (`board.hand_over_run`, `WHERE session_id = old AND column_name <> 'done'`,
+  no `revision` step) — never a second `dispatch_card`, which would refuse a
+  card that already has a session. Mission Control's record keeps its extras,
+  tab ids and names. Only then is the old terminal closed, by identity
+  (handle, pid and not exited as recorded), never as a person, so no card is
+  finished.
+- **Consent while it runs.** Before the spawn, the bind and the close the
+  task re-checks (`_handoff_consent`): both switches on, the episode still
+  the policy's, no permission prompt or question on the old session, and no
+  prompt typed since the ask. A failure closes the **new** pane by its handle
+  and ends the episode as `switched_off`, `prompt_open` or `person_typed`;
+  turning the switch off never drops a launching episode from `owns`, so
+  `limit_resume` stays off a session mid-hand-off. The close re-checks the
+  recorded handle and pid before each attempt.
+- **The brief is notes, not orders.** The new session's prompt wraps it in
+  `<previous-session-brief>…</previous-session-brief>` (those tags are
+  stripped from the text first) under a head saying the card and its plan are
+  authoritative. A composed brief carries no transcript text. The file is
+  created `O_EXCL | O_NOFOLLOW` in a 0700 folder.
+- **Run figures.** After `hand_over_run` the successor is recorded as an
+  implementation run (`_record_outcome_binding`), so the card's cost and
+  attempts keep the old session's rows and add the new one's.
+- **Guards.** Nothing moves while a permission or a question is open, or a
+  reply is unread; a person typing during the ask ends the episode
+  (`person_typed`); one episode per session; a lineage (card, Mission
+  Control, tab) is not moved again for 30 minutes; one hand-off at a time.
+  With no account with room, `limit_resume`'s `continue` is kept.
+- **Not a place beyond five.** It is the fourth place the daemon acts on a
+  session (the stuck-turn nudge is the fifth); it starts no card and moves no column, and it continues a session
+  a person already started.
+
+**The restart gap.** Episodes are in memory. A restart between the spawn and
+the close leaves both sessions live; the journal logs `action_interrupted`
+and recovery never asks, spawns or closes again.
+
+## The phone's Accounts page
+
+Menu ▸ Accounts (`AccountsView.swift`), lit when the Mac publishes the
+`accounts` section with the switch on and more than Main registered
+(`AccountsScreen.published`). It draws three rounded `Theme.card` blocks:
+Sessions start on, Switch accounts at (both limits as chips from the
+section's own `five_hour_choices` / `seven_day_choices`, and the hand-off
+switch), and one tile per account by name with an outlined badge, the two
+readings and the sessions line. Every word is the daemon's
+(`accounts_section`). A press posts one of three verbs, on both
+`LAN_ACTIONS` and `REMOTE_ACTIONS` and in `BOT_NEVER_ACTIONS`:
+`set_launch_account_choice` (`choice`: `auto`, `main` or an id),
+`set_account_thresholds` (`five_hour` and/or `seven_day`, digits from the
+closed lists) and `set_account_handoff` (`enabled`: `on` / `off`). Each goes
+through `request_preference` to the menu-bar app's setters; a 200 means
+accepted and the phone holds its value until a snapshot shows it. A Mac that
+sends no section keeps the page that says so. Adding, removing, repairing,
+signing in and the master switch stay at the desk; "Hand off running
+sessions now" is a Mac button (`account_handoff_now`).
+
 ## Scoped out
 
-Codex and Grok accounts; the phone drawing `account_line` or offering the
-choice; measuring per-account cost on the card's figures.
+Codex and Grok accounts; per-session "Hand off now" and "Hand off now" on the
+phone; handing off planning runs and goal pilots; measuring per-account cost
+on the card's figures.

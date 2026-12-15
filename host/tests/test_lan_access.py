@@ -515,6 +515,11 @@ def test_lan_actions_is_a_chosen_tuple_not_a_prefix():
         # the daemon (see `BobDaemon.request_preference`).
         "board_unqueue", "board_queue_move",
         "set_board_autostart", "set_board_parallel_root",
+        # The account dials, chosen 13 Dec 2026: the choice, the two limits
+        # and the hand-off switch, handed to the menu-bar app like the two
+        # above. The folder verbs and the master switch stay at the desk.
+        "set_launch_account_choice", "set_account_thresholds",
+        "set_account_handoff",
         # Refine on several Prep cards in one press, chosen 25 Sep 2026:
         # every Refine guard per card, one planning session.
         "board_refine_batch",

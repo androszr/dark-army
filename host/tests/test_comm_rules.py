@@ -93,6 +93,8 @@ struct In: Decodable {
     let originBy: String?
     let missionSessionId: String?
     let tabSessionIds: [String]?
+    let helpers: Int?
+    let waiting: Bool?
 }
 let input = try! JSONDecoder().decode(In.self, from: FileHandle.standardInput.readDataToEndOfFile())
 var out: [String: Any] = [:]
@@ -100,11 +102,20 @@ if input.mode == "line" {
     out["line"] = CommRules.line(from: input.text!)
 } else if input.mode == "message" {
     out["message"] = CommRules.message(from: input.text!)
+    out["length"] = CommRules.length(of: input.text!)
+    out["over"] = CommRules.isOverCap(input.text!)
+    out["counter"] = CommRules.counter(length: CommRules.length(of: input.text!))
+    out["bucket"] = CommRules.charsBucket(CommRules.length(of: input.text!))
 } else if input.mode == "mission_row" {
     out["isMissionRow"] = CommRules.isMissionRow(
         sessionId: input.sessionId!, originBy: input.originBy!,
         missionSessionId: input.missionSessionId!,
         tabSessionIds: input.tabSessionIds ?? [])
+    out["staysOffFleet"] = CommRules.staysOffFleet(
+        sessionId: input.sessionId!, originBy: input.originBy!,
+        missionSessionId: input.missionSessionId!,
+        tabSessionIds: input.tabSessionIds ?? [],
+        helpers: input.helpers ?? 0, waiting: input.waiting ?? false)
 } else {
     let status = CommRules.status(available: input.available!, alive: input.alive!,
                                   exited: input.exited!, sessionId: input.sessionId!,
@@ -252,6 +263,23 @@ def test_an_extra_comm_tab_is_mission_control_too(probe, sid, tabs, expected):
     assert out["isMissionRow"] is expected
 
 
+@pytest.mark.parametrize("sid,by,helpers,waiting,expected", [
+    ("s1", "", 0, False, True),          # Mission Control, no helpers: off Fleet
+    ("s1", "", 1, False, False),         # a live helper: on Fleet, beside it
+    ("s2", "mission", 2, False, False),  # by the stamp too
+    ("s1", "", 1, True, True),           # waiting: a standing chat never reads as waiting
+    ("s3", "", 0, False, False),         # any other session is always on Fleet
+    ("s3", "", 0, True, False),
+])
+def test_mission_control_shows_on_fleet_only_with_live_helpers(
+        probe, sid, by, helpers, waiting, expected):
+    """Its brief promises a helper it spawns shows up on Fleet: the row is
+    kept while it has live helpers and is not waiting on a person."""
+    out = probe({"mode": "mission_row", "sessionId": sid, "originBy": by,
+                 "missionSessionId": "s1", "helpers": helpers, "waiting": waiting})
+    assert out["staysOffFleet"] is expected
+
+
 @pytest.mark.parametrize("path,start,end", [
     (REPO / "panel" / "Sources" / "BobPanel" / "PanelView.swift",
      "private var fleet: FleetFold {", "private var liveRows"),
@@ -286,7 +314,9 @@ def test_the_phone_fleet_keeps_mission_control_out_of_the_project_lists():
     text = FLEET_VIEW.read_text()
     start = text.index("private var allRows: [Row] {")
     body = text[start:text.index("struct Fold", start)]
-    assert "CommRules.isMissionRow(" in body
+    assert "CommRules.staysOffFleet(" in body
+    assert "helpers: $0.agent.liveHelpers" in body
+    assert "waiting: $0.category == .waiting" in body
     assert "missionSessionId: mission" in body
     assert "snapshot.mission.sessionId" in body
     # The chips' waiting counts and working dots drop Mission Control's
@@ -314,7 +344,9 @@ def test_the_mac_table_keeps_mission_control_out_of_the_project_lists():
     assert "fleet.rows(category)" in body
     fold = (REPO / "panel" / "Sources" / "BobPanel" / "FleetFold.swift").read_text()
     build = fold[fold.index("static func build("):fold.index("fold.live =")]
-    assert "CommRules.isMissionRow(" in build
+    assert "CommRules.staysOffFleet(" in build
+    assert "helpers: $0.subagents" in build
+    assert "waiting: category == .waiting" in build
     assert "missionSessionId: missionSessionId" in build
     assert "fleetFolds.fold(agents: snapshot.agents, mission: snapshot.mission)" in text
     # No bucket is read raw: every `.rows(snapshot.agents)` outside the helper
@@ -424,3 +456,27 @@ def test_the_phone_send_is_queued_and_keeps_a_refused_bubble():
     assert "refreshAfter: false" in send
     assert "PhoneClient.stillSendingRefusal" in send
     assert 'fields["attachments"]' in send
+
+
+def test_the_counter_shows_past_eighty_percent_and_over_the_cap_is_refused(probe):
+    def ask(n):
+        return probe({"mode": "message", "text": "x" * n})
+    assert ask(1599)["counter"] == "" and ask(1600)["counter"] == "1,600 / 2,000"
+    assert ask(2000)["counter"] == "2,000 / 2,000" and ask(2000)["over"] is False
+    over = ask(2001)
+    assert over["over"] is True and over["length"] == 2001
+    assert [ask(n)["bucket"] for n in (10, 100, 500, 900)] == [
+        "lt_50", "lt_200", "lt_800", "gte_800"]
+
+
+def test_the_menu_folds_the_chips_once_the_chat_has_messages():
+    """The "…" menu (13 Dec 2026) is the chips' home once a message exists:
+    Needs me and Continue, a divider, Clear chat… confirmed. Stop is the
+    send button; an agent's own chat has no "Needs me"."""
+    for path in (PANEL_FILE, PHONE_FILE):
+        text = path.read_text(encoding="utf-8")
+        assert "static func showsChips(messageCount: Int) -> Bool { messageCount == 0 }" in text
+        assert "static func menuLines(mission: Bool)" in text
+        assert 'static let clearLine = "/clear"' in text
+        assert 'static let clearQuestion = "Clear this chat?"' in text
+        assert 'static let clearVerb = "Clear"' in text

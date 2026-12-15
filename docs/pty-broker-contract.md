@@ -21,6 +21,12 @@ pane's stream slices its opening paint at `terminal_stream.PAINT_CHUNK_BYTES`
 coalescing live `D` frames at the same figure, so one further `DATA_FRAME_BYTES`
 item overshoots it and still fits the frame cap.
 
+The `close` request may carry an optional number of seconds to wait before
+SIGKILL, under the key `grace`. The broker clamps it to
+`[0, CLOSE_GRACE_SECONDS]` and an absent or unusable value
+means the 2-second default. An older broker ignores the key. Only tests send a
+shorter wait; the daemon's own closes send the default.
+
 ## Connecting, and never doubling up
 
 `_broker_connect()` answers `connected` / `refused` / `unreadable`, and

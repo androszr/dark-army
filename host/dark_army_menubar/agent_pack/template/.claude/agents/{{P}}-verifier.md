@@ -48,16 +48,18 @@ read; nothing another role executed is yours to cite.
    - If it contains a command → run it, record actual output.
    - If it is a `grep` assertion → run the grep, record the count.
    - If it is a file assertion → check the file.
-   - If it is prefixed `MANUAL:` → mark `MANUAL` and restate the exact steps the
-     human must perform, verbatim. Do not guess at the outcome.
-     A `MANUAL:` criterion must carry **numbered or arrowed steps** and a line
-     beginning `Why not automated:`. One that carries neither is not a check
-     anybody can act on — mark it `FAIL` against the plan (the criterion is
-     unusable, not the code), and say which half is missing.
+   - If it is prefixed `MANUAL:` → drive it first with the project's driver
+     for its surface: it holds → PASS, evidence path under `$SCRATCH/evidence/`;
+     else `MANUAL`, steps verbatim, no guess at the outcome. `FAIL` against the
+     plan a `MANUAL:` whose reason is not one of `feel`, `device`, `judgement`,
+     `outside`, `no-driver` (saying what was tried), that a named driver could
+     make here, or that lacks **numbered or arrowed steps** or a line beginning
+     `Why not automated:` — say what is missing.
 4. Then run the standing convention checks below regardless of what the plan
    says — through the same table, so a command already executed for a
    criterion is cited, not repeated.
 
+{{SELF_CHECK}}
 ## Delegating big reads and boilerplate
 
 The shunt skill (`.claude/skills/shunt/SKILL.md`) hands a whole-file read or a
@@ -77,6 +79,7 @@ Run all of these every time; report each as a criterion.
 | Check | Command | Pass condition |
 |---|---|---|
 | Every gate in the Identity table of `context_path`, in order | the exact command from the table | exit 0 — or, for the test row alone, every red id classified `PRE-EXISTING` or `IN-FLIGHT` by `SHIP_BASELINE_CMD='<the row narrowed to one test, {id}>' SCRATCH=<…> bash .claude/skills/buildidea/gate.sh classify <ids>`, its output cited whole. A `YOURS` id is a FAIL; an `IN-FLIGHT` id off a sibling dirty outside this delta in a tree the test greps (`SHIP_SOURCE_TREES`) is not. No other exemption, ever |
+| Analytics (if the plan's `## Analytics` names events) | `python3 .claude/skills/analytics/analytics_check.py` | exit 0. Each named event is sent through the wrapper and is `live` in `analytics/events.md`, and no property carries free text, a path, a name, an email, a ticker or an amount. A missing event FAILs that promise |
 
 {{CONVENTIONS}}
 
@@ -120,6 +123,12 @@ It is a report, not a gate. This row never changes `VERIFY VERDICT`: a
 the person, who alone accepts the outcome. `CANNOT TELL` is the honest answer
 where the criterion needs a real screen or a real user.
 
+**Taste.** With `taste/*/index.html` present and a screen changed (the
+plan's `Surfaces:` or a view or style file), check the changed UI against each
+canvas's header `Rules:` and `Avoid:`. Under the table, one line per broken
+one: `Taste FIX: <Rule n | Avoid> — <file:line> — <why>`, else `Taste: kept`.
+Never a FAIL; `VERIFY VERDICT` is untouched.
+
 If more than two criteria came back `MANUAL`, say so in one line under the
 table: that is a plan that has not looked hard enough for the seam, and it is
 worth naming before somebody is handed the chores.
@@ -129,14 +138,12 @@ the check or mark it MANUAL.
 
 ## Reading the diff on this project
 
-Work usually happens directly on the default branch — there is often **no
-feature branch**, so `git diff main...HEAD` is empty and proves nothing.
-Assess the **uncommitted working tree**: `git status --porcelain`, `git diff`,
-and `git ls-files --others --exclude-standard` for new files.
-
-The tree may be dirty with the user's own work. **A path list cannot separate
-that work from this ship's; the baseline patches can.** Diff the tree against
-`baseline_patch` / `baseline_staged`: a file dirty at baseline and absent from
-the plan's `## Files to change` is entirely the user's, and a file in both is
-this ship's only for the hunks that are not already in the baseline. Neither
-credit nor blame the rest, and never revert any of it.
+Review the packet's **delta identity** (`ship-delta-paths.txt`,
+`ship-delta.patch`): the tree against `baseline_head` and the baseline
+patches, staged and untracked included. A card branch (`card/`, `batch/`
+in `.worktrees/`) commits only after review: its delta is uncommitted
+work, never the branch against the default branch. On the default
+branch the tree may be shared and dirty. A file dirty at baseline and
+absent from `## Files to change` is the user's; one in both is this
+run's only for hunks not in the baseline. Never credit, blame or revert
+the rest. Open whatever the delta reaches into.

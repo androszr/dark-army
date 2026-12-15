@@ -71,7 +71,8 @@ def test_haptics_come_from_the_central_places():
 def test_every_read_screen_pulls_and_every_failure_sentence_retries():
     for name in ("CommView", "TerminalsView",
                  "ManualChecksView", "PlansView", "ScoutReportsView", "KnowledgeView",
-                 "RebuildView", "CardDetailView", "AgentDetailView", "ProjectScreen"):
+                 "RebuildView", "FlagsView", "CardDetailView", "AgentDetailView", "ProjectScreen",
+                 "DashboardView"):
         assert ".refreshable {" in _read(name + ".swift"), name
     for name in ("PlansView", "ScoutReportsView", "KnowledgeView",
                  "ManualChecksView", "ProjectScreen"):

@@ -19,6 +19,7 @@ import asyncio
 import base64
 import json
 import logging
+import math
 import os
 import signal
 import socket
@@ -41,6 +42,18 @@ IDLE_EXIT_SECONDS = 600.0
 #: Ops that may block for seconds; handled as their own task so writes
 #: and resizes queued behind them on the socket keep flowing.
 _SLOW_OPS = frozenset({"drain", "close", "close_all"})
+
+
+def _close_grace(value) -> float:
+    """The grace a `close` request asks for before SIGKILL. Absent, non-numeric,
+    NaN or infinite gives the default; anything else is clamped to
+    [0, CLOSE_GRACE_SECONDS] so no caller can hold the loop longer than today."""
+    default = ptyhost.CLOSE_GRACE_SECONDS
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    if not math.isfinite(value):
+        return default
+    return float(min(max(value, 0.0), default))
 
 
 def _describe(term: ptyhost.PtyTerminal) -> dict:
@@ -324,7 +337,8 @@ class Broker:
                 engine.unbind(str(msg.get("session_id") or ""))
             elif op == "close":
                 handle = str(msg.get("handle") or "")
-                reply["ok"] = bool(await engine.close(handle))
+                reply["ok"] = bool(await engine.close(
+                    handle, grace=_close_grace(msg.get("grace"))))
             elif op == "close_all":
                 await engine.close_all()
             elif op == "pending":

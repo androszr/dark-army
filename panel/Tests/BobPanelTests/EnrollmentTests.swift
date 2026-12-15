@@ -78,4 +78,66 @@ final class EnrollmentTests: XCTestCase {
         XCTAssertTrue(snap.enrollment.enrolled.isEmpty)
         XCTAssertFalse(snap.enrollment.isEmpty)
     }
+
+    // MARK: - Readiness (`enrollment.readiness`, `docs/goal-readiness.md`)
+
+    func testAnAbsentReadinessIsNilNotEmpty() throws {
+        let snap = try decode("""
+        {"generated_at": 1, "agents": {}, "counts": {},
+         "enrollment": {"available": true, "enrolled": []}}
+        """)
+        XCTAssertNil(snap.enrollment.readiness)
+    }
+
+    func testARaggedReadinessItemDecodesToDefaults() throws {
+        let snap = try decode("""
+        {"generated_at": 1, "agents": {}, "counts": {},
+         "enrollment": {"available": true,
+           "enrolled": [{"root": "/a/proj", "label": "proj"}],
+           "readiness": {"available": true, "roots": [
+             {"root": "/a/proj", "score": 1, "items": [{}, {"label": "Only a label"}]}]}}}
+        """)
+        let row = try XCTUnwrap(snap.enrollment.readiness?.summary(for: "/a/proj"))
+        XCTAssertEqual(row.items.count, 2)
+        XCTAssertEqual(row.items[0].label, "")
+        XCTAssertEqual(row.items[1].label, "Only a label")
+        XCTAssertEqual(row.total, 0)
+        XCTAssertFalse(row.warn)
+    }
+
+    func testAFullReadinessTableDecodes() throws {
+        let snap = try decode("""
+        {"generated_at": 1, "agents": {}, "counts": {},
+         "enrollment": {"available": true,
+           "enrolled": [{"root": "/a/proj", "label": "proj"}],
+           "readiness": {"available": true, "roots": [
+             {"root": "/a/proj", "score": 5, "total": 7, "warn": true,
+              "line": "READY 5 of 7 · missing: merge check, knowledge notes",
+              "checked_at": 12.5,
+              "items": [
+                {"key": "git", "label": "Clean starting point", "state": "pass",
+                 "detail": "Nothing unsaved", "fix": ""},
+                {"key": "merge_check", "label": "Merge check", "state": "missing",
+                 "detail": "No merge check", "fix": "Add .dark-army/merge-check.sh"}]}]}}}
+        """)
+        let table = try XCTUnwrap(snap.enrollment.readiness)
+        XCTAssertTrue(table.available)
+        let row = try XCTUnwrap(table.summary(for: "/a/proj/"))
+        XCTAssertEqual(row.score, 5)
+        XCTAssertEqual(row.total, 7)
+        XCTAssertTrue(row.warn)
+        XCTAssertEqual(row.line, "READY 5 of 7 · missing: merge check, knowledge notes")
+        XCTAssertEqual(row.items.map(\.stateWord), ["ready", "missing"])
+        XCTAssertTrue(row.items[0].passes)
+        XCTAssertFalse(row.items[1].passes)
+    }
+
+    func testAGoalCardCarriesReadinessOnlyWhenSent() throws {
+        let plain = try JSONDecoder().decode(BoardCard.self, from: Data(
+            #"{"id": "g", "title": "Goal", "kind": "goal"}"#.utf8))
+        XCTAssertNil(plain.readiness)
+        let with = try JSONDecoder().decode(BoardCard.self, from: Data(
+            #"{"id": "g", "title": "Goal", "kind": "goal", "readiness": {"line": "READY 7 of 7", "score": 7, "total": 7}}"#.utf8))
+        XCTAssertEqual(with.readiness?.line, "READY 7 of 7")
+    }
 }

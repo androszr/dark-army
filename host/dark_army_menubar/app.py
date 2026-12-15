@@ -23,6 +23,7 @@ from PyObjCTools.AppHelper import callAfter
 from dark_army_daemon import agent_models
 from dark_army_daemon import deploys
 from dark_army_daemon import dispatch
+from dark_army_daemon import maintenance
 # Module level on purpose: `_rebuild_finished` runs after `build.sh` has
 # replaced the bundle we execute from, and a cold import there dies.
 from dark_army_daemon import rebuild_state
@@ -557,6 +558,17 @@ class _StatusClickHandler(NSObject):
             self._app._on_open_panel(None)
 
 
+def _account_threshold(value, which: str) -> int:
+    """A stored limit read through its closed list; an unknown value reads
+    its default (90 for the five-hour window, 97 for the seven-day one)."""
+    from dark_army_daemon import launch_accounts
+    if which == "five":
+        return launch_accounts.normalise_threshold(
+            value, launch_accounts.FIVE_HOUR_CHOICES, 90)
+    return launch_accounts.normalise_threshold(
+        value, launch_accounts.SEVEN_DAY_CHOICES, 97)
+
+
 def _battery_level(value) -> int:
     """A stored or chosen low-battery level as an int in 0..100; anything
     unparseable (a hand-written "twenty", a list) is 0, which is off."""
@@ -564,6 +576,29 @@ def _battery_level(value) -> int:
         return max(0, min(100, int(value or 0)))
     except (TypeError, ValueError, OverflowError):
         return 0
+
+
+def _ci_reruns(value) -> int:
+    """A stored or chosen deploy re-run count as an int in 0..3; anything
+    unparseable is the default, 2."""
+    if isinstance(value, bool):
+        return 2
+    try:
+        return max(0, min(3, int(value)))
+    except (TypeError, ValueError, OverflowError):
+        return 2
+
+
+def _load_ceiling(value) -> int:
+    """A stored or chosen load ceiling as an int percent; 0 is off and
+    anything unparseable is the default, 50. The daemon's setter is the one
+    bound (`fleet_load.clamp_ceiling`)."""
+    if isinstance(value, bool):
+        return 50
+    try:
+        return max(0, min(100, int(value)))
+    except (TypeError, ValueError, OverflowError):
+        return 50
 
 
 class BobCompanionApp(rumps.App, DaemonObserver):
@@ -728,6 +763,22 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # Carry a session on by typing `continue` once its usage limit
             # has reset (limit_resume.py), instead of leaving it for you.
             "limit_resume": bool(prefs.get("limit_resume", True)),
+            # The repo-economy switches: learned command facts, the stuck-turn
+            # watch, unused-tool-server suggestions (all on) and the nudge
+            # (off until the person turns it on).
+            "repo_facts_enabled": bool(prefs.get("repo_facts_enabled", True)),
+            "stuck_turn_enabled": bool(prefs.get("stuck_turn_enabled", True)),
+            "tool_suggestions_enabled": bool(
+                prefs.get("tool_suggestions_enabled", True)),
+            "stuck_nudge_enabled": bool(prefs.get("stuck_nudge_enabled", False)),
+            # Scheduled maintenance (docs/maintenance-runs.md): off until
+            # the person turns it on; one switch per chore and the night
+            # window's start hour.
+            "maintenance_enabled": bool(prefs.get("maintenance_enabled", False)),
+            "maintenance_hour": maintenance.clean_hour(
+                prefs.get("maintenance_hour", maintenance.DEFAULT_HOUR)),
+            "maintenance_docs": bool(prefs.get("maintenance_docs", True)),
+            "maintenance_sweep": bool(prefs.get("maintenance_sweep", True)),
             # Reply by typing onto the session's own input line in its terminal,
             # so a session need not be started with the channel command to
             # be answered. Off for the MVP; see preferences.DEFAULTS.
@@ -761,6 +812,13 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # own setter is where an out-of-range value is refused, so there is
             # one bound rather than two that can drift.
             "board_parallel": int(prefs.get("board_parallel", 1) or 1),
+            # The load ceiling, stored raw; the daemon's setter clamps.
+            "board_load_ceiling": _load_ceiling(
+                prefs.get("board_load_ceiling", 50)),
+            # The Default assistant; the daemon's setter normalises.
+            "default_tool": str(prefs.get("default_tool") or "claude"),
+            # Re-runs of a GitHub run no runner picked up; the daemon clamps.
+            "deploy_ci_reruns": _ci_reruns(prefs.get("deploy_ci_reruns", 2)),
             # And the projects that say otherwise. Unclamped here for
             # `board_parallel`'s reason: one bound, at the daemon.
             "board_parallel_by_root": (
@@ -778,6 +836,12 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             "alerts_quiet_by_root": (
                 dict(prefs.get("alerts_quiet_by_root") or {})
                 if isinstance(prefs.get("alerts_quiet_by_root"), dict)
+                else {}),
+            # And the projects whose agents may open GitHub issues
+            # (`docs/agent-issues.md`). Held raw; only `True` counts.
+            "agent_issues_by_root": (
+                dict(prefs.get("agent_issues_by_root") or {})
+                if isinstance(prefs.get("agent_issues_by_root"), dict)
                 else {}),
             # And where each project deploys to (`docs/deploy.md`). Held
             # raw; the daemon's setter cleans every entry.
@@ -837,6 +901,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # the relay's push route. A mute on the buzzes alone — the away
             # path itself stays `remote_access`'s decision.
             "phone_push": bool(prefs.get("phone_push", True)),
+            "analytics_enabled": bool(prefs.get("analytics_enabled", True)),
+            "analytics_review_enabled": bool(
+                prefs.get("analytics_review_enabled", True)),
             # The level the phone is buzzed at on a low battery; 0 is off.
             "battery_buzz_percent": _battery_level(prefs.get("battery_buzz_percent", 0)),
             # The other Claude accounts (docs/launch-accounts.md), already
@@ -845,6 +912,13 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             "launch_accounts_enabled": prefs.get("launch_accounts_enabled") is True,
             "launch_accounts": list(prefs.get("launch_accounts") or []),
             "launch_account_choice": str(prefs.get("launch_account_choice") or "auto"),
+            # The two limits and the hand-off switch, read through the same
+            # closed lists the setters use: an unknown value reads its default.
+            "launch_account_five_hour_percent": _account_threshold(
+                prefs.get("launch_account_five_hour_percent"), "five"),
+            "launch_account_seven_day_percent": _account_threshold(
+                prefs.get("launch_account_seven_day_percent"), "seven"),
+            "account_handoff_enabled": prefs.get("account_handoff_enabled") is True,
             # Empty dict means no shortcut recorded. A recorded triple is
             # {key_code, modifiers, label}; anything else is treated as none.
             "dictation_shortcut": (
@@ -949,6 +1023,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         self._daemon.auto_compact_enabled = bool(self._settings["auto_compact"])
         self._daemon.limit_resume_enabled = bool(
             self._settings.get("limit_resume", True))
+        self._feed_maintenance()
         self._daemon.typed_reply_enabled = bool(
             self._settings.get("typed_reply", False))
         # Tell the daemon whether this Mac can rebuild and what the button
@@ -977,6 +1052,15 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         # for, and startup is where such a file first arrives.
         self._daemon.set_board_parallel(
             self._settings.get("board_parallel", 1))
+        # And the load ceiling, through its clamping setter.
+        self._daemon.set_board_load_ceiling(
+            self._settings.get("board_load_ceiling", 50))
+        # And the Default assistant, through its normalising setter.
+        self._daemon.set_default_tool(
+            self._settings.get("default_tool", "claude"))
+        # And the deploy watch's re-run count, through its clamping setter.
+        self._daemon.set_deploy_ci_reruns(
+            self._settings.get("deploy_ci_reruns", 2))
         # And the per-project dials, through the same clamp for the same
         # reason. An unusable entry is dropped by the setter rather than
         # failing the lot.
@@ -989,6 +1073,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         # And the quiet projects, so a quiet switch survives a restart.
         self._daemon.set_alerts_quiet_roots(
             self._settings.get("alerts_quiet_by_root", {}))
+        self._daemon.set_agent_issue_roots(
+            self._settings.get("agent_issues_by_root", {}))
         # And where each project deploys to, through the daemon's cleaning
         # setter so a hand-edited remote that could reach git as an option
         # is dropped here.
@@ -1014,6 +1100,11 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._settings.get("launch_accounts", []))
         self._daemon.set_launch_account_choice(
             self._settings.get("launch_account_choice", "auto"))
+        self._daemon.set_account_thresholds(
+            self._settings.get("launch_account_five_hour_percent", 90),
+            self._settings.get("launch_account_seven_day_percent", 97))
+        self._daemon.set_account_handoff_enabled(
+            self._settings.get("account_handoff_enabled", False))
         self._daemon.board_close_terminal_enabled = bool(
             self._settings.get("board_close_terminal", True))
         # The stored timeout is the one value the daemon reads, handed over
@@ -1037,6 +1128,18 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         # to schedule, so this one is applied, not stashed.
         self._daemon.set_phone_push(
             bool(self._settings.get("phone_push", True)))
+        self._daemon.set_analytics_enabled(
+            bool(self._settings.get("analytics_enabled", True)))
+        self._daemon.set_analytics_review_enabled(
+            bool(self._settings.get("analytics_review_enabled", True)))
+        self._daemon.set_repo_facts_enabled(
+            bool(self._settings.get("repo_facts_enabled", True)))
+        self._daemon.set_stuck_turn_enabled(
+            bool(self._settings.get("stuck_turn_enabled", True)))
+        self._daemon.set_tool_suggestions_enabled(
+            bool(self._settings.get("tool_suggestions_enabled", True)))
+        self._daemon.set_stuck_nudge_enabled(
+            bool(self._settings.get("stuck_nudge_enabled", False)))
         self._daemon.set_battery_buzz_percent(
             self._settings.get("battery_buzz_percent", 0))
 
@@ -2139,6 +2242,62 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         if self._daemon:
             self._daemon.limit_resume_enabled = enabled
 
+    def _feed_maintenance(self) -> None:
+        """Hand the daemon the maintenance schedule's three facts from
+        `_settings`. Plain attribute assignments, the chore dict **replaced
+        whole**: the daemon's loop reads them at its next tick and nothing
+        here waits on it. Safe before the daemon's loop exists."""
+        if not self._daemon:
+            return
+        self._daemon.maintenance_enabled = bool(
+            self._settings.get("maintenance_enabled", False))
+        self._daemon.maintenance_hour = maintenance.clean_hour(
+            self._settings.get("maintenance_hour", maintenance.DEFAULT_HOUR))
+        self._daemon.maintenance_chores = {
+            c.id: bool(self._settings.get(c.pref_key, True))
+            for c in maintenance.CHORES}
+        # The section's lines and switches ride the board snapshot, so the
+        # surfaces are told now rather than at the daemon's next tick: a hop
+        # to the loop (this runs on the AppKit thread; `_notify_board` is
+        # loop-only), dropped with no loop as every other cross-thread call
+        # here is.
+        if self._loop:
+            self._loop.call_soon_threadsafe(self._daemon._maintenance_notify)
+
+    def _set_maintenance(self, enabled: bool) -> None:
+        """The master switch of scheduled maintenance (AppKit main thread).
+        Off by default: a schedule the person switched on is the standing
+        gesture for its chores (docs/maintenance-runs.md)."""
+        self._settings["maintenance_enabled"] = enabled
+        save_preferences(updates={"maintenance_enabled": enabled})
+        self._feed_maintenance()
+
+    def _set_maintenance_chore(self, chore_id, enabled: bool) -> None:
+        """One chore's switch. An id outside `maintenance.CHORES` is
+        ignored, never stored."""
+        chore = maintenance.chore_by_id(chore_id)
+        if chore is None:
+            logger.info("ignoring a maintenance switch for %r", chore_id)
+            return
+        self._settings[chore.pref_key] = enabled
+        save_preferences(updates={chore.pref_key: enabled})
+        self._feed_maintenance()
+
+    def _set_maintenance_hour(self, hour) -> None:
+        """The night window's start hour, 00 to 06; anything else reads as
+        the default. Desk only: the phone cannot set it."""
+        value = maintenance.clean_hour(hour)
+        self._settings["maintenance_hour"] = value
+        save_preferences(updates={"maintenance_hour": value})
+        self._feed_maintenance()
+
+    def _on_maintenance_request(self, value) -> None:
+        """A phone's `maintenance_chore` request: `{chore, enabled}`."""
+        if not isinstance(value, dict):
+            return
+        self._set_maintenance_chore(value.get("chore"),
+                                    bool(value.get("enabled")))
+
     def _set_typed_reply(self, enabled: bool) -> None:
         """Deliver replies by typing into the session's own terminal, or
         go back to the channel alone.
@@ -2210,6 +2369,48 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         save_preferences(updates={"phone_push": bool(enabled)})
         if self._daemon:
             self._daemon.set_phone_push(bool(enabled))
+
+    def _set_analytics_enabled(self, enabled: bool) -> None:
+        """*Share anonymous usage analytics* (docs/analytics.md).
+
+        `_set_phone_push`'s shape: save the preference, tell the daemon,
+        whose sender reads the bool per event and drops its queue when off.
+        """
+        self._settings["analytics_enabled"] = bool(enabled)
+        save_preferences(updates={"analytics_enabled": bool(enabled)})
+        if self._daemon:
+            self._daemon.set_analytics_enabled(bool(enabled))
+
+    def _set_analytics_review_enabled(self, enabled: bool) -> None:
+        """*Review the numbers daily and suggest cards* (docs/analytics.md,
+        *The daily review*). `_set_analytics_enabled`'s shape: save the
+        preference, tell the daemon, whose keeper reads the bool per pass."""
+        self._settings["analytics_review_enabled"] = bool(enabled)
+        save_preferences(updates={"analytics_review_enabled": bool(enabled)})
+        if self._daemon:
+            self._daemon.set_analytics_review_enabled(bool(enabled))
+
+    def _set_repo_economy_switch(self, key: str, enabled: bool) -> None:
+        """The four repo-economy switches (learned command facts, the
+        stuck-turn watch, unused-tool suggestions, the stuck-turn nudge):
+        `_set_analytics_review_enabled`'s shape. Save the preference, tell the
+        daemon, whose setter writes a plain bool and never blocks."""
+        self._settings[key] = bool(enabled)
+        save_preferences(updates={key: bool(enabled)})
+        if self._daemon:
+            getattr(self._daemon, "set_" + key)(bool(enabled))
+
+    def _set_repo_facts_enabled(self, enabled: bool) -> None:
+        self._set_repo_economy_switch("repo_facts_enabled", enabled)
+
+    def _set_stuck_turn_enabled(self, enabled: bool) -> None:
+        self._set_repo_economy_switch("stuck_turn_enabled", enabled)
+
+    def _set_tool_suggestions_enabled(self, enabled: bool) -> None:
+        self._set_repo_economy_switch("tool_suggestions_enabled", enabled)
+
+    def _set_stuck_nudge_enabled(self, enabled: bool) -> None:
+        self._set_repo_economy_switch("stuck_nudge_enabled", enabled)
 
     def _set_battery_buzz_percent(self, percent: int) -> None:
         """Buzz the phone once per discharge at this battery level, 0 for off.
@@ -2341,6 +2542,43 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         if self._daemon and self._loop:
             asyncio.run_coroutine_threadsafe(
                 self._daemon.request_epic_regroup(), self._loop)
+
+    def _set_deploy_ci_reruns(self, count: int) -> None:
+        """How many times a deploy re-runs a GitHub run no runner picked up
+        (Settings → Pipeline); 0 is off. Stored and applied clamped, and
+        read by the next deploy or review run that starts."""
+        count = _ci_reruns(count)
+        self._settings["deploy_ci_reruns"] = count
+        save_preferences(updates={"deploy_ci_reruns": count})
+        if self._daemon:
+            self._daemon.set_deploy_ci_reruns(count)
+
+    def _set_default_tool(self, tool: str) -> None:
+        """Settings → Board → Default assistant: the assistant a card that
+        names none is given, and the composer's starting pick. Stored as the
+        daemon normalised it, republished so the composer follows."""
+        from dark_army_daemon import dispatch
+        tool = dispatch.normalise_default_tool(tool)
+        self._settings["default_tool"] = tool
+        save_preferences(updates={"default_tool": tool})
+        if self._daemon:
+            self._daemon.set_default_tool(tool)
+            if self._loop:
+                asyncio.run_coroutine_threadsafe(
+                    self._daemon._publish_board(), self._loop)
+
+    def _set_board_load_ceiling(self, percent: int) -> None:
+        """The share of this Mac Dark Army's processes may use before no
+        further card starts (`fleet_load.py`); 0 is off. Stored as sent,
+        applied clamped, republished so a queued card's sentence follows."""
+        percent = _load_ceiling(percent)
+        self._settings["board_load_ceiling"] = percent
+        save_preferences(updates={"board_load_ceiling": percent})
+        if self._daemon:
+            self._daemon.set_board_load_ceiling(percent)
+            if self._loop:
+                asyncio.run_coroutine_threadsafe(
+                    self._daemon._publish_board(), self._loop)
 
     def _set_board_parallel(self, n: int) -> None:
         """How many agents may work at once in any one project.
@@ -2526,6 +2764,36 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         save_preferences(updates={"alerts_quiet_by_root": current})
         if self._daemon:
             self._daemon.set_alerts_quiet_root(root, quiet)
+
+    def _set_agent_issues_root(self, value) -> None:
+        """One project's "agents may open GitHub issues" switch, set from
+        Settings ▸ Projects: `{root, on}`. `_set_alerts_quiet_root`'s shape;
+        only `True` is stored. The board is republished because a card's
+        issue line can change with it. Touches no AppKit
+        (`docs/agent-issues.md`)."""
+        if not isinstance(value, dict):
+            logger.info("ignoring an issue switch that is not a root/on pair")
+            return
+        root = str(value.get("root") or "").strip()
+        if not root:
+            logger.info("ignoring an issue switch with no project")
+            return
+        flag = value.get("on")
+        if isinstance(flag, str):
+            flag = flag.strip().lower() == "true"
+        on = flag is True
+        current = dict(self._settings.get("agent_issues_by_root") or {})
+        if on:
+            current[root] = True
+        else:
+            current.pop(root, None)
+        self._settings["agent_issues_by_root"] = current
+        save_preferences(updates={"agent_issues_by_root": current})
+        if self._daemon:
+            self._daemon.set_agent_issue_root(root, on)
+            if self._loop:
+                asyncio.run_coroutine_threadsafe(
+                    self._daemon._publish_board(), self._loop)
 
     def _set_board_isolation_root(self, value) -> None:
         """One project's card-isolation switch, set from the board's In
@@ -3368,6 +3636,91 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._daemon.set_launch_account_choice(choice)
         logger.info("Sessions start on: %s", choice)
 
+    def _set_account_thresholds(self, value) -> None:
+        """The two limits: `{five_hour, seven_day}`, each from its closed list
+        (a phone may send one). Anything else is refused with no write — never
+        clamped to a near value the person did not pick."""
+        from dark_army_daemon import launch_accounts
+        raw = value if isinstance(value, dict) else {}
+
+        def whole(item):
+            # A phone sends ints, the panel's pick sends digit strings; a
+            # bool, a float or any other string is not a limit.
+            if isinstance(item, bool):
+                return None
+            if isinstance(item, int):
+                return item
+            if isinstance(item, str) and item.isdigit():
+                return int(item)
+            return None
+
+        five = self._settings.get("launch_account_five_hour_percent", 90)
+        seven = self._settings.get("launch_account_seven_day_percent", 97)
+        if "five_hour" in raw:
+            five = whole(raw["five_hour"])
+        if "seven_day" in raw:
+            seven = whole(raw["seven_day"])
+        if (not ("five_hour" in raw or "seven_day" in raw)
+                or launch_accounts.normalise_threshold(
+                    five, launch_accounts.FIVE_HOUR_CHOICES, None) is None
+                or launch_accounts.normalise_threshold(
+                    seven, launch_accounts.SEVEN_DAY_CHOICES, None) is None):
+            self._account_refuse("that is not a limit Dark Army offers")
+            return
+        self._account_error = ""
+        self._account_note = ""
+        self._settings["launch_account_five_hour_percent"] = five
+        self._settings["launch_account_seven_day_percent"] = seven
+        save_preferences(updates={"launch_account_five_hour_percent": five,
+                                  "launch_account_seven_day_percent": seven})
+        if self._daemon:
+            self._daemon.set_account_thresholds(five, seven)
+        logger.info("Switch accounts at: 5h %s%%, 7d %s%%", five, seven)
+
+    def _set_account_handoff_enabled(self, on) -> None:
+        """The hand-off switch. Off by default; a non-bool is refused."""
+        if not isinstance(on, bool):
+            self._account_refuse("that is not on or off")
+            return
+        self._account_error = ""
+        self._account_note = ""
+        self._settings["account_handoff_enabled"] = on
+        save_preferences(updates={"account_handoff_enabled": on})
+        if self._daemon:
+            self._daemon.set_account_handoff_enabled(on)
+        logger.info("Hand off running sessions: %s", "on" if on else "off")
+
+    def _account_handoff_now(self) -> None:
+        """"Hand off running sessions now". Crosses to the daemon's loop with
+        `run_coroutine_threadsafe` and a done-callback that hops back with
+        `callAfter`: nothing here waits on the daemon, so the AppKit thread
+        never blocks."""
+        if not self._daemon or not getattr(self, "_loop", None):
+            self._account_refuse("Dark Army is not ready yet")
+            return
+        self._account_error = ""
+        self._account_note = ""
+        future = asyncio.run_coroutine_threadsafe(
+            self._daemon.account_handoff_now(), self._loop)
+
+        def done(fut):
+            try:
+                ok, words = fut.result()
+            except Exception:
+                logger.warning("hand off now failed", exc_info=True)
+                ok, words = False, "Dark Army could not hand off"
+
+            def note():
+                if ok:
+                    self._account_error = ""
+                    self._account_note = str(words or "")
+                else:
+                    self._account_refuse(words)
+                self._push_panel_context(respawn=False)
+            callAfter(note)
+
+        future.add_done_callback(done)
+
     def _start_account_worker(self, busy_id: str, work) -> None:
         """Mark `busy_id`, run `work()` on an `account-setup` thread and hand
         its result to `_account_setup_finished` on the main thread."""
@@ -3619,6 +3972,11 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_channel":                lambda app, v: app._set_channel(bool(v)),
         "set_auto_compact":           lambda app, v: app._set_auto_compact(bool(v)),
         "set_limit_resume":           lambda app, v: app._set_limit_resume(bool(v)),
+        "set_maintenance":            lambda app, v: app._set_maintenance(bool(v)),
+        "set_maintenance_chore":      lambda app, v: app._on_maintenance_request(v),
+        "set_maintenance_docs":       lambda app, v: app._set_maintenance_chore("docs", bool(v)),
+        "set_maintenance_sweep":      lambda app, v: app._set_maintenance_chore("sweep", bool(v)),
+        "set_maintenance_hour":       lambda app, v: app._set_maintenance_hour(v),
         "set_typed_reply":            lambda app, v: app._set_typed_reply(bool(v)),
         "set_board_dispatch":         lambda app, v: app._set_board_dispatch(bool(v)),
         "set_board_own_terminal":     lambda app, v: app._set_board_own_terminal(bool(v)),
@@ -3627,9 +3985,13 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_board_epics":            lambda app, v: app._set_board_epics(bool(v)),
         "regroup_epics":              lambda app, _v: app._request_epic_regroup(),
         "set_board_parallel":         lambda app, v: app._set_board_parallel(int(v)),
+        "set_board_load_ceiling":     lambda app, v: app._set_board_load_ceiling(int(v)),
+        "set_default_tool":           lambda app, v: app._set_default_tool(str(v)),
+        "set_deploy_ci_reruns":       lambda app, v: app._set_deploy_ci_reruns(int(v)),
         "set_board_parallel_root":    lambda app, v: app._set_board_parallel_root(v),
         "set_board_isolation_root":   lambda app, v: app._set_board_isolation_root(v),
         "set_alerts_quiet_root":      lambda app, v: app._set_alerts_quiet_root(v),
+        "set_agent_issues_root":      lambda app, v: app._set_agent_issues_root(v),
         "set_deploy_remote_root":     lambda app, v: app._set_deploy_remote_root(v),
         "set_agent_model":            lambda app, v: app._set_agent_model(v),
         "set_agent_effort":           lambda app, v: app._set_agent_effort(v),
@@ -3642,6 +4004,12 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_remote_access":          lambda app, v: app._set_remote_access(bool(v)),
         "set_relay_ws":               lambda app, v: app._set_relay_ws(bool(v)),
         "set_phone_push":             lambda app, v: app._set_phone_push(bool(v)),
+        "set_analytics_enabled":      lambda app, v: app._set_analytics_enabled(bool(v)),
+        "set_analytics_review_enabled": lambda app, v: app._set_analytics_review_enabled(bool(v)),
+        "set_repo_facts_enabled":     lambda app, v: app._set_repo_facts_enabled(bool(v)),
+        "set_stuck_turn_enabled":     lambda app, v: app._set_stuck_turn_enabled(bool(v)),
+        "set_tool_suggestions_enabled": lambda app, v: app._set_tool_suggestions_enabled(bool(v)),
+        "set_stuck_nudge_enabled":    lambda app, v: app._set_stuck_nudge_enabled(bool(v)),
         "set_battery_buzz_percent":   lambda app, v: app._set_battery_buzz_percent(int(v)),
         "set_dictation_shortcut":     lambda app, v: app._set_dictation_shortcut(v),
         "dictate":                    lambda app, _v: app._on_dictate(),
@@ -3664,6 +4032,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "remove_launch_account":      lambda app, v: app._remove_launch_account(v),
         "repair_launch_account":      lambda app, v: app._repair_launch_account(v),
         "open_account_login":         lambda app, v: app._open_account_login(v),
+        "set_account_thresholds":     lambda app, v: app._set_account_thresholds(v),
+        "set_account_handoff_enabled": lambda app, v: app._set_account_handoff_enabled(v),
+        "account_handoff_now":        lambda app, _v: app._account_handoff_now(),
     }
 
     def _on_panel_action(self, name: str, value=None) -> None:
@@ -3696,8 +4067,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # Which session's Dark Army-owned terminal the panel is drawing right
             # now — `panel_visibility`'s path exactly, for its reason: two
             # scalar writes on this reader thread, no `callAfter`, no
-            # context push. Read by `_alert_suppressed` with the frontmost
-            # poll's own trust window.
+            # context push. Read through `_panel_focused_sessions()`, trusted for
+            # `FRONTMOST_TRUST_SECONDS`.
             if self._daemon:
                 self._daemon.note_panel_terminal(
                     value if isinstance(value, str) else "")
@@ -3865,8 +4236,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                     probes.get("accessibility_trusted")),
                 "macwhisper_installed": bool(
                     probes.get("macwhisper_installed")),
-                # What this launch did to hooks, the extension and the
-                # login item, and what macOS says about banners. Both are
+                # What this launch did to hooks and the login item,
+                # and what macOS says about banners. Both are
                 # facts only this process has; the panel draws them on the
                 # first-run checklist and under Troubleshooting.
                 "launch": LAUNCH_REPORT.to_dict(),
@@ -4008,6 +4379,15 @@ class BobCompanionApp(rumps.App, DaemonObserver):
     PREFERENCE_REQUESTS = {
         "board_autostart":     lambda app, v: app._set_board_autostart(bool(v)),
         "board_parallel_root": lambda app, v: app._set_board_parallel_root(v),
+        # The account dials (`docs/transport-contract.md`): the same setters
+        # the panel's presses reach, validated again there.
+        "launch_account_choice": lambda app, v: app._set_launch_account_choice(v),
+        "account_thresholds":  lambda app, v: app._set_account_thresholds(v),
+        "account_handoff_enabled": lambda app, v: app._set_account_handoff_enabled(v),
+        # Scheduled maintenance's master switch and one chore's; the start
+        # hour is deliberately absent — it stays at the desk.
+        "maintenance":         lambda app, v: app._set_maintenance(bool(v)),
+        "maintenance_chore":   lambda app, v: app._on_maintenance_request(v),
     }
 
     def on_preference_request(self, key, value) -> None:

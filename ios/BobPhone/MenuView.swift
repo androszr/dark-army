@@ -12,7 +12,10 @@ import WebKit
 enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     // `case rebuild` (raw value `rebuild`) is Rebuild & restart's tile, kept in
     // the one list below so the grid's order and every pin on it stay a single line.
-    case usage, history, scouting, checks, plans, rebuild, designSystem, terminals, files
+    case usage, history, scouting, checks, plans, rebuild, designSystem, terminals, files, flags, autopilot, accounts
+    // Appended after `accounts`, so the pinned order of the earlier
+    // tiles holds.
+    case maintenance
 
     var id: String { rawValue }
 
@@ -36,6 +39,10 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .designSystem: return "Design system"
         case .terminals: return "Terminals"
         case .files: return "Files"
+        case .flags: return "Flags"
+        case .autopilot: return "Autopilot"
+        case .accounts: return "Accounts"
+        case .maintenance: return "Maintenance"
         }
     }
 
@@ -50,6 +57,10 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .designSystem: return "square.grid.2x2"
         case .terminals: return "terminal"
         case .files: return "doc.text.below.ecg"
+        case .flags: return "flag"
+        case .autopilot: return "airplane"
+        case .accounts: return "person.2.circle"
+        case .maintenance: return "moon.stars"
         }
     }
 
@@ -63,6 +74,10 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .usage, .designSystem, .terminals: return true
         case .scouting, .checks, .plans, .history, .rebuild: return false
         case .files: return false
+        case .flags: return false
+        case .autopilot: return false
+        case .accounts: return false
+        case .maintenance: return false
         }
     }
 
@@ -73,12 +88,19 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     /// its projects' plans (`Board.plansSupported`), History once it serves
     /// the week (`Board.historyWeekSupported`), Rebuild & restart once the
     /// Mac says it can rebuild and the phone is home or the Mac offers it
-    /// away (`RebuildRules.offered`), every other section as `built`.
+    /// away (`RebuildRules.offered`), Flags once the Mac publishes its flags
+    /// section (`FlagsScreen.published`), every other section as `built`.
     func lit(scoutReports: Bool, manualChecks: Bool = false,
              plans: Bool = false, historyWeek: Bool = false,
-             rebuild: Bool = false, files: Bool = false) -> Bool {
+             rebuild: Bool = false, files: Bool = false,
+             flags: Bool = false, autopilot: Bool = false,
+             accounts: Bool = false, maintenance: Bool = false) -> Bool {
         switch self {
+        case .maintenance: return maintenance
+        case .accounts: return accounts
+        case .autopilot: return autopilot
         case .files: return files
+        case .flags: return flags
         case .scouting: return scoutReports
         case .checks: return manualChecks
         case .plans: return plans
@@ -132,7 +154,13 @@ struct MenuView: View {
                 section: client.snapshot.rebuild,
                 away: client.via == .relay,
                 awayAllowed: client.snapshot.board.rebuildAwaySupported),
-            files: client.snapshot.board.projectGitSupported)
+            files: client.snapshot.board.projectGitSupported,
+            flags: FlagsScreen.published(client.snapshot.flags),
+            autopilot: client.snapshot.board.autopilotSupported,
+            accounts: AccountsScreen.published(client.snapshot.accounts),
+            maintenance: MaintenanceRules.lit(
+                supported: client.snapshot.board.maintenanceSupported,
+                section: client.snapshot.maintenance))
     }
 
     var body: some View {
@@ -235,6 +263,15 @@ struct MenuSectionScreen: View {
                            sentence: "Scout reports open here once the Mac's Dark Army lists them.")
                     .navigationTitle("scouting")
             }
+        case .autopilot:
+            // The goals only against a Mac that serves them, Scouting's rule.
+            if client.snapshot.board.autopilotSupported {
+                AutopilotView(client: client)
+            } else {
+                MenuNotYet(path: "~/autopilot",
+                           sentence: "Autopilot opens here once the Mac's Dark Army lists its goals.")
+                    .navigationTitle("autopilot")
+            }
         case .checks:
             // The list only against a Mac that serves it, Scouting's rule.
             if client.snapshot.board.manualChecksSupported {
@@ -279,6 +316,38 @@ struct MenuSectionScreen: View {
                 MenuNotYet(path: "~/files",
                            sentence: "Files open here once the Mac's Dark Army serves a project's git.")
                     .navigationTitle("files")
+            }
+        case .accounts:
+            // The page only against a Mac that publishes the section with
+            // more than Main on; an older Mac keeps the page that says so.
+            if AccountsScreen.published(client.snapshot.accounts) {
+                AccountsView(client: client)
+                    .navigationTitle("accounts")
+            } else {
+                MenuNotYet(path: "~/accounts",
+                           sentence: "Accounts open here once the Mac's Dark Army has more than one Claude account switched on.")
+                    .navigationTitle("accounts")
+            }
+        case .flags:
+            if FlagsScreen.published(client.snapshot.flags) {
+                FlagsView(client: client)
+                    .navigationTitle("flags")
+            } else {
+                MenuNotYet(path: "~/flags",
+                           sentence: "Flags open here once the Mac's Dark Army publishes its feature flags.")
+                    .navigationTitle("flags")
+            }
+        case .maintenance:
+            // Only against a Mac that publishes the section; an older Mac
+            // keeps the page that says so.
+            if MaintenanceRules.lit(
+                supported: client.snapshot.board.maintenanceSupported,
+                section: client.snapshot.maintenance) {
+                MaintenanceView(client: client)
+            } else {
+                MenuNotYet(path: "~/maintenance",
+                           sentence: MaintenanceRules.unsupportedLine)
+                    .navigationTitle("maintenance")
             }
         }
     }

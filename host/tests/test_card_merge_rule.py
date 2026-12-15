@@ -204,7 +204,8 @@ def test_the_action_weight_rule_is_untouched():
     assert "case merge" not in weight
     # Review & merge (15 Nov 2026) is the Done verb where offered, and Fix
     # (30 Nov 2026) leads it while a merge stands stopped.
-    assert "enum Verb: String { case refine, start, startHere, done, reviewMerge, fix }" in weight
+    # 13 Dec 2026: `answer` joined the enum (a card waiting on a decision).
+    assert "enum Verb: String { case refine, start, startHere, done, reviewMerge, fix, answer }" in weight
 
 
 def test_the_phone_arms_merge_and_fix_and_sends_through_the_queue():

@@ -36,7 +36,7 @@ _CHECK = """# The strip fits
 
 ## Why not automated
 
-A real screen.
+device: a real screen.
 """
 _STEPS = ("1. Open the menu bar.\n"
           "Why not automated: a real screen.")

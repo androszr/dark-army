@@ -85,16 +85,19 @@ delegation costs 10–30 s, so never for a file under the threshold.
 
 Run the ones your diff reaches, and say which you skipped and why. **In this
 order**: the targeted tests first, then byte-compile, panel and
-bundle as the diff reaches them, and the full suite **once at the end**. The
+bundle as the diff reaches them, and the full suite **once at the end**; the
+fast tier (`pytest-fast`) only inside the fix loop after a red full run. The
 name in brackets is the row's `gate` value in the ledger.
 
 | Gate | Command | Run when |
 |---|---|---|
 | Tests, targeted (`pytest-targeted`) | `cd host && .venv/bin/pytest -q -p no:cacheprovider <files>` — the plan's `## Test plan` files plus `host/tests/test_<module>.py` for every module the delta touched **when that file exists**. A touched module with no such file is named in `NOTES` and is never passed as a pytest path | always, first |
-| Tests, full (`pytest-full`) | `cd host && .venv/bin/pytest -q -n 8 -p no:cacheprovider` — across workers, about three minutes; never without `-n 8`; the cap keeps a card run from taking every core | always, once at the end after every other gate is green. After a fix, re-run the failing ids and the targeted files; the full suite runs **at most once more**, and only when the fix reached a module the targeted files do not cover — its budget is two, attempts 0 and 1, never a third run; `-m "not slow"`: ungated inner loop |
+| Tests, fast tier (`pytest-fast`) | `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider -m "not slow" --dist load` — every test outside the slow tier (`tests/slow_tier.py`), spread per test because the tier builds no Swift fixture; the wrapper and worker argument are always the `pytest-full` row's | only in the fix loop after a red `pytest-full`, after the failing ids and targeted files are green; never before the first full run, never instead of the final one |
+| Tests, full (`pytest-full`) | `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` — across workers; eight workers (`-n 8`), never one per core; it queues behind another agent's suite (`tools/suite_lock.py`) and a wait is not an attempt | always, once at the end after every other gate is green. If it is red with a `YOURS` id, the fix loop is the failing ids plus the targeted files (`pytest-targeted`), then `pytest-fast` — never the full suite; once both are green the full suite runs **at most once more** — attempt 1, and only after a red final run you fixed. Its budget is two, attempts 0 and 1, never a third run |
 | Byte-compile (`compileall`) | `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar` | any Python change |
-| Panel (`swift`) | `cd panel && swift build --build-tests && swift test --skip-build` — run in the foreground and waited on; **no edits until it returns** (the "input file was modified during the build" retries were exactly that) | any `panel/` change |
+| Panel (`swift`) | `cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'` — run in the foreground and waited on; **no edits until it returns** (the "input file was modified during the build" retries were exactly that) | any `panel/` change |
 | Bundle (`bundle`) | `cd host && ./build.sh --allow-untagged` | `setup.py`, `build.sh`, `hooks.py`, packaging |
+| Phone (`phone`) | `SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh phone && SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh run phone <dispatch> -- bash -c 'cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS Simulator,name=<an available iPhone>" -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"'` | only when `gate.sh phone` prints `PHONE: run` (an `ios/` path in the delta); **once** per dispatch, after the other gates and before `pytest-full`; never otherwise — a `PHONE: skip` is reported as `skipped — CI's phone job`; `-only-testing` while fixing is no licence for extra full runs |
 
 The development bundle gate bypasses only the version gate. Panel
 freshness stays strict: never substitute `--dev` or `--install`. Release builds
@@ -105,7 +108,11 @@ still require the strict tagged, clean version gate.
 command from the cwd you are in, writes the log under `$SCRATCH`, appends the
 ledger row with the delta digest, refuses to run a gate whose budget is spent
 (exit 3) and stops on the same ids red twice running (exit 4) — both mean
-report `STATUS: partial` now. Never write a ledger row by hand.
+report `STATUS: partial` now. Never write a ledger row by hand. `gate.sh run` takes
+the suite lock itself for `pytest-full`, `pytest-fast` and `swift`; give those calls the tool's
+longest timeout, since a wait counts against it. It runs every gate at low
+priority through `low-priority.sh`; `SHIP_PRIORITY=normal` is the person's
+switch, never set by an agent.
 
 **Every gate run is evidence with an owner, and the owner is you.** Beside the
 ledger row keep the exact argv, cwd, the interpreter and toolchain identity,
@@ -114,18 +121,22 @@ An identical command you already ran against an unchanged `delta_digest`,
 exit 0, log on disk, need not run twice inside one dispatch — `pytest-full`
 is once at the end whatever the plan lists; a changed digest, a nonzero exit
 or a missing log means it runs again. Nothing you ran satisfies the
-verifier's table and nothing the verifier ran satisfies yours: the two full
-suites are independent by design.
+verifier's table and nothing the verifier ran satisfies yours. Your last
+green `pytest-full` and `swift` logs can spare the verifier a second run, but
+only if its own `gate.sh reuse` re-proves them: run each through `gate.sh run`
+with the canonical command (for the panel, `gate.sh run swift <d> -- sh -c
+'swift build --build-tests && swift test --skip-build'`) and edit nothing after
+the full suite.
 
-**A red test is not automatically yours.** The tree is habitually dirty, the
-suite is large and another card's run is often building in the same tree.
+**A red test is not automatically yours.** On `main` other runs build in the same
+tree, and a card's own folder can hold an earlier run's work.
 Every red id outside the files you touched goes through `bash
 .claude/skills/buildidea/gate.sh classify <ids…>` **once**, each id one quoted argument, and the answer is one
 of three words per id:
 
-- **YOURS** — the delta touches the test, the module it is named after, or a
-  tree the test greps (`ios/BobPhone/`, `docs/`, or the agent trees `.claude/agents/`, `.codex/agents/`, `.grok/agents/`), or the
-  id is green at a working baseline with no such dirty sources: fix it.
+- **YOURS** — the delta touches the test or the module it is named after, or
+  a tree the test greps (`ios/BobPhone/`, `docs/`, or the agent trees `.claude/agents/`, `.codex/agents/`, `.grok/agents/`) **and** the
+  id is green at the baseline, or it is green at a working baseline: fix it.
 - **PRE-EXISTING** — red at the baseline too. The helper replays the id in a
   baseline worktree, a second tree beside this one cut with `git worktree add`
   at `baseline_head` with the pre-ship patches applied — never a rewrite of
@@ -159,8 +170,8 @@ run — attempt 0 is the first run of that gate in this
 dispatch, before any fix, and is not a retry; every run after a fix is the
 next attempt. A row carries exactly:
 
-- `gate` — one of `pytest-targeted`, `pytest-full`, `compileall`, `swift`,
-  `bundle`
+- `gate` — one of `pytest-targeted`, `pytest-fast`, `pytest-full`, `compileall`, `swift`,
+  `bundle`, `phone`
 - `attempt` — integer; `0`, `1`, `2`
 - `failing_ids` — the pytest node ids or, for a non-pytest gate, the first
   error line; a PRE-EXISTING id is excluded
@@ -175,14 +186,19 @@ the orchestrator's dispatch rows bound how many of those there are.
 
 ## Hard rules
 
-- **Never run `git commit`, `git push`, `git checkout`, or `git reset`.** The
-  user owns their history. Leave changes in the working tree.
+- **Analytics is part of the feature.** Send every event the plan's
+  `## Analytics` names through the project's one wrapper, never the SDK
+  directly. Flip its `analytics/events.md` row from `planned` to `live`, and
+  run `python3 .claude/skills/analytics/analytics_check.py`. A FAIL is a red
+  gate.
+- **Never run `git commit`, `git push`, `git checkout`, or `git reset`.**
+  The orchestrator commits once, at Phase 7, when the card closes to Done.
 - **Never edit the plan's `## Acceptance criteria`.** Marking your own homework
   is the one thing that breaks the whole pipeline.
 - **Never weaken a gate** to make it pass: no `# noqa` without a comment
   justifying it, no `pytest.mark.skip` on a test you broke, no bare `except:`
   swallowing the failure. A bare `except` already cost this codebase a rule that
-  silently did nothing for its entire life (`frontmost_session_pids`).
+  silently did nothing for its entire life.
 - **`NOTIFY_SCRIPT` stays stdlib-only.** It is a string in
   `dark_army_menubar/hooks.py`, written out to `~/.dark-army/`, and runs
   under Python 3.9. No `dark_army_*` imports, no third-party imports, no
@@ -192,8 +208,9 @@ the orchestrator's dispatch rows bound how many of those there are.
   through `rumps.Timer` or `callAfter`; menu-bar code reaching the daemon goes
   through `run_coroutine_threadsafe`. Never block the AppKit thread on the daemon.
 - **Panel writes send `X-Bob-Token`.** Not `Authorization: Bearer`.
-- **Cast art is generated.** Regenerate with `tools/pixelgrid_ingest.py` then
-  `tools/menubar_cast_icons.py`; never hand-edit a PNG under `assets/cast`.
+- **Cast art is generated**: `tools/pixelgrid_ingest.py` then
+  `tools/menubar_cast_icons.py`, portraits by `tools/portrait_ingest.py`; never
+  hand-edit a PNG under `assets/`.
 - **Keep the cast in step** across `identity.NAMES` and `Cast.names`.
 
 ## Report format
@@ -201,7 +218,7 @@ the orchestrator's dispatch rows bound how many of those there are.
 ```
 STATUS: complete | partial | blocked
 FILES: <paths touched, one per line>
-GATES: pytest-targeted ✓ (N passed, 0 failed) | pytest-full ✓ (N passed, 0 failed) | compileall ✓ | swift ✓ | bundle — skipped (untouched)
+GATES: pytest-targeted ✓ (N passed, 0 failed) | pytest-fast — skipped (final run green) | pytest-full ✓ (N passed, 0 failed) | compileall ✓ | swift ✓ | bundle — skipped (untouched)
 LEDGER: <path> (<n> rows; <gate>: <attempts> …)
 PRE-EXISTING: <ids or "none">
 IN-FLIGHT: <ids or "none">
@@ -215,14 +232,16 @@ Do not claim a gate passed that you did not run. If you skipped one, say so.
 
 ## Handing back a check
 
-Anything you could not verify is written as **numbered steps somebody can
-follow** — what to open, what to press, what they should see, in plain words —
-followed by one line beginning `Why not automated:`. That line is required, and
-it is the point: a check that cannot say why it is manual is one that should
-have been a test, so write the test instead. The seams are already here (a
-stubbed `dispatch.spawn`, a fake path, a store on a temp file, `PanelMetrics`
-arithmetic, a snapshot dict) and handing back more than two chores means going
-back to them.
+**Drive it first.** Before writing a check for a person, drive it with the tool
+for its screen (`docs/agent-checks.md`'s driver table: a headless browser, the
+test-harness render, the simulator, a stubbed seam), write what you ran as
+`manual-check/<YYYY-MM-DD>-<slug>/evidence.md` with its screenshots and logs
+beside it, and run `python3 .claude/skills/buildidea/manual_check.py
+--evidence` on it until it prints `ok`; failing evidence never closes a card.
+Only what no tool can make becomes `check.md` (`manual_check.py --template`),
+its first reason line one of `feel:`, `device:`, `judgement:`, `outside:` or
+`no-driver:` (saying what you tried), passing `manual_check.py` and `--reason`:
+numbered steps somebody can follow, then `Why not automated:`.
 
 **And say how it measured up.** When the card stated a success criterion —
 an `Objective:` block at the end of the instructions this run opened with —
@@ -230,25 +249,17 @@ the closing note's second sentence states how the result meets, or does not
 meet, that criterion. One plain sentence; the verifier's `Success criterion`
 row is its source, and the person, not you, decides whether it is accepted.
 
-**And flag the card, then close it.** If this run is working a Dark Army board
-card, a check you could not make is written first as its own file,
-`manual-check/<YYYY-MM-DD>-<slug>/check.md` at the project root, in the shape
-the implement reference gives (the answer block, `## Steps`, `## Why not
-automated`), and `python3 .claude/skills/buildidea/manual_check.py` on it prints
-`ok`. Then, when the tool `dark_army_needs_manual_check` is available, call it
-with those same steps and the file's absolute path, so the board shows the
-check is waiting on a person — a badge on the card, not a sentence in a
-terminal somebody has to scroll back to — and **then** `dark_army_close_card`:
-a card with an open check goes to Done, and the check waits in the Checks
-section until a person records Passed or Failed. Flag first, close second;
-never one instead of the other. Born before the rename: `bob_*`.
+**And flag the card, then close it.** On a Dark Army board card, a check left
+is flagged with `dark_army_needs_manual_check` (its steps and the file's
+absolute path) when available, **then** `dark_army_close_card` with `evidence`,
+`evidence.md`'s absolute path. Flag first, close second; never one instead of
+the other. Born before the rename: `bob_*`.
 
 ## Releasing is not your job
 
 Never commit, never push, never tag, never run `host/build.sh --install` unless
 the plan explicitly calls for it. Releases go through
-`.claude/skills/releasing/SKILL.md` and are the user's decision alone. Leave the
-working tree dirty.
+`.claude/skills/releasing/SKILL.md` and are the user's decision alone.
 
 **Never kill the pty broker.** If a plan does have you relaunch the app, stop
 the app alone (`osascript -e 'quit app "Dark Army"'`, then `open -a`) —
@@ -259,7 +270,7 @@ name. The broker holds the hosted terminals, and the agents working inside them
 
 ## What unit tests here cannot see
 
-The suite is hermetic and large (well over a thousand tests), and green proves less than it
+The suite is hermetic and large, and green proves less than it
 looks. It cannot see:
 
 - **The frozen bundle.** A module that imports fine from source can be missing

@@ -33,6 +33,7 @@ import os
 import tempfile
 import tomllib
 from pathlib import Path
+from typing import Optional
 
 from . import paths
 
@@ -49,6 +50,10 @@ CLAUDE_CONFIG_PATH = paths._home() / ".claude.json"
 MARKER = "# managed by Dark Army"
 #: Claude Code's key for an accepted trust screen.
 CLAUDE_TRUST_KEY = "hasTrustDialogAccepted"
+#: The `~/.claude.json` project keys whose trust **Dark Army** wrote for an
+#: enrolled project (`trust_enrolled`), so `root_trusted` — the setup
+#: script's gate — can go on reading only the person's own answer.
+CLAUDE_GRANTS_PATH = paths.CLAUDE_TRUST_GRANTS_PATH
 
 
 def _keys(path: str) -> list:
@@ -182,8 +187,8 @@ def _codex_unmark(worktree: str) -> bool:
 
 # --- Claude Code -----------------------------------------------------------------
 
-def _claude_load():
-    ok, text = _read(CLAUDE_CONFIG_PATH)
+def _claude_load(path: Optional[Path] = None):
+    ok, text = _read(path if path is not None else CLAUDE_CONFIG_PATH)
     if not ok or not text.strip():
         return None, ""
     try:
@@ -255,8 +260,16 @@ def root_trusted(root: str, tool: str) -> bool:
     no record Dark Army can read, so it is never trusted here. Never raises."""
     try:
         if tool == "claude":
+            # Dark Army's own grants (`trust_enrolled`) are not the
+            # person's answer, so they never open this gate.
             data, _text = _claude_load()
-            return _claude_root_trusted(data, root)
+            projects = (data or {}).get("projects") if isinstance(data, dict) else None
+            grants = _grants_load()
+            return isinstance(projects, dict) and any(
+                isinstance(projects.get(k), dict)
+                and projects[k].get(CLAUDE_TRUST_KEY) is True
+                and k not in grants
+                for k in _keys(root))
         if tool == "codex":
             projects, _text = _codex_load()
             return _codex_root_trusted(projects, root)
@@ -282,6 +295,155 @@ def mark(root: str, worktree: str) -> dict:
     except Exception:
         logger.info("could not copy Claude trust", exc_info=True)
     return out
+
+
+def _grants_load() -> set:
+    """The project keys whose Claude trust Dark Army wrote. Empty on any
+    trouble — a lost list only makes the setup gate *more* permissive for a
+    root Dark Army trusted, so `trust_enrolled` writes it before the trust."""
+    ok, text = _read(CLAUDE_GRANTS_PATH)
+    if not ok or not text.strip():
+        return set()
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return set()
+    keys = data.get("keys") if isinstance(data, dict) else None
+    return {k for k in keys if isinstance(k, str)} if isinstance(keys, list) else set()
+
+
+def _grants_add(keys) -> bool:
+    have = _grants_load()
+    new = have | {k for k in keys if k}
+    if new == have:
+        return True
+    try:
+        CLAUDE_GRANTS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return False
+    return _write_atomic(CLAUDE_GRANTS_PATH,
+                         json.dumps({"keys": sorted(new)}, indent=2) + "\n")
+
+
+def account_config_path(config_dir: str) -> Optional[Path]:
+    """The `.claude.json` of a launch account's folder (Claude Code keeps
+    its global config at `$CLAUDE_CONFIG_DIR/.claude.json`), None for Main
+    (`""`)."""
+    folder = str(config_dir or "")
+    return Path(folder) / ".claude.json" if folder else None
+
+
+def trust_enrolled(folder: str, root: str = "",
+                   config_path: Optional[Path] = None) -> bool:
+    """Record Claude Code's trust for `folder`, the place a card's Claude
+    session is about to open, and for `root`, the enrolled project it sits
+    in, because the person **enrolled** that project — enrolment is their
+    decision that Dark Army may run agents there (`docs/card-worktrees.md`,
+    *The trust copies*). Without it a project nobody ever opened Claude in
+    directly stops every card on the "trust this folder?" screen, where no
+    hook fires, and the card gives up after `DISPATCH_BIND_WINDOW`. The root
+    matters on its own: for a git worktree Claude Code asks about the main
+    checkout's trust, so a trusted worktree under an untrusted root still
+    stops on the screen.
+
+    Each entry Dark Army writes is first listed in `CLAUDE_GRANTS_PATH`, so
+    `root_trusted` — the setup script's gate — still reads only the
+    person's own answer. The caller proves the enrolment; this only writes.
+    An entry already trusted is left as it is (and not listed); other keys
+    are kept. `True` when a write landed. Never raises.
+
+    `config_path` names another account's `.claude.json`
+    (`account_config_path`) for a session launched on that account
+    (`docs/launch-accounts.md`): Claude Code reads trust from the account's
+    own file, so trust written only to Main's left every launch on the
+    second account on the trust screen (the 12 Dec 2026 autopilot stall).
+    That file is never listed in `CLAUDE_GRANTS_PATH`: the setup gate reads
+    Main's file alone, and listing a key there would hide the person's own
+    Main answer for it."""
+    targets = [p for p in (folder, root) if p]
+    if not targets:
+        return False
+    target_path = config_path if config_path is not None else CLAUDE_CONFIG_PATH
+    try:
+        data, text = _claude_load(target_path)
+        if data is None:
+            return False
+        projects = data["projects"]
+        written = []
+        for target in dict.fromkeys(targets):
+            if _claude_root_trusted(data, target):
+                continue
+            key = _keys(target)[-1]
+            entry = projects.get(key)
+            if entry is not None and not isinstance(entry, dict):
+                continue
+            entry = dict(entry or {})
+            entry[CLAUDE_TRUST_KEY] = True
+            projects[key] = entry
+            written.append(key)
+        if not written:
+            return False
+        # The list first: a trust entry Dark Army wrote must never be read
+        # as the person's by the setup gate, even after a crash in between.
+        if config_path is None and not _grants_add(written):
+            return False
+        return _write_atomic(target_path, _claude_dump(data, text))
+    except Exception:
+        logger.info("could not record Claude trust for %s", folder,
+                    exc_info=True)
+        return False
+
+
+def copy_to_account(config_path: Optional[Path], roots) -> bool:
+    """Copy Main's Claude trust for every enrolled project in `roots`, and
+    every folder under one (its card worktrees), into another account's
+    `.claude.json` before a launch on that account. A review, a consult or
+    a refinement opens in a folder Main already trusts for the card; on
+    the second account that file holds none of it and the session stops on
+    the trust screen. Only entries Main marks trusted are copied — enrolment
+    is the decision `trust_enrolled` already acts on — other keys are kept,
+    nothing is listed in `CLAUDE_GRANTS_PATH`, and the file is never
+    created. `True` when a write landed. Never raises."""
+    if config_path is None:
+        return False
+    try:
+        bases = []
+        for root in roots or ():
+            for key in _keys(str(root or "")):
+                if key and key != os.sep and key not in bases:
+                    bases.append(key)
+        if not bases:
+            return False
+        main, _text = _claude_load()
+        if main is None:
+            return False
+        trusted = [k for k, v in main["projects"].items()
+                   if isinstance(v, dict) and v.get(CLAUDE_TRUST_KEY) is True
+                   and any(k == b or k.startswith(b + os.sep) for b in bases)]
+        if not trusted:
+            return False
+        data, text = _claude_load(config_path)
+        if data is None:
+            return False
+        projects = data["projects"]
+        written = False
+        for key in trusted:
+            entry = projects.get(key)
+            if entry is not None and not isinstance(entry, dict):
+                continue
+            if isinstance(entry, dict) and entry.get(CLAUDE_TRUST_KEY) is True:
+                continue
+            entry = dict(entry or {})
+            entry[CLAUDE_TRUST_KEY] = True
+            projects[key] = entry
+            written = True
+        if not written:
+            return False
+        return _write_atomic(config_path, _claude_dump(data, text))
+    except Exception:
+        logger.info("could not copy Claude trust to %s", config_path,
+                    exc_info=True)
+        return False
 
 
 def unmark(worktree: str) -> dict:

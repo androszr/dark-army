@@ -1,0 +1,186 @@
+"""`tool_trail.py`: a session's transcript read for what its tools did."""
+import json
+import os
+
+import pytest
+
+from dark_army_daemon import tool_trail as tt
+
+
+def _use(ident, name="Bash", **given):
+    return {"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "id": ident, "name": name, "input": given}]}}
+
+
+def _result(ident, text, is_error=False, as_list=False):
+    content = [{"type": "text", "text": text}] if as_list else text
+    return {"type": "user", "message": {"content": [
+        {"type": "tool_result", "tool_use_id": ident, "content": content,
+         "is_error": is_error}]}}
+
+
+def _write(path, rows, tail=""):
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows) + tail,
+                    encoding="utf-8")
+
+
+FAILED = "Exit code 127\n/bin/bash: pytest: command not found"
+
+
+def test_a_call_and_its_failed_result_pair_across_lines(tmp_path):
+    path = tmp_path / "t.jsonl"
+    _write(path, [_use("a", command="pytest -q"), _result("a", FAILED, True)])
+    calls, results, offset = tt.read_since(path, 0)
+    assert [c["name"] for c in calls] == ["Bash"]
+    assert calls[0]["input"] == {"command": "pytest -q"}
+    pairs = tt.pair(calls, results, {})
+    assert len(pairs) == 1
+    call, result = pairs[0]
+    assert call["id"] == "a" and result["is_error"] is True
+    assert offset == path.stat().st_size
+
+
+def test_is_error_with_and_without_the_exit_code_prefix(tmp_path):
+    path = tmp_path / "t.jsonl"
+    _write(path, [
+        _use("a", command="x"), _result("a", "boom", True),
+        _use("b", command="y"), _result("b", "Exit code 1\nfine", True),
+        _use("c", command="z"), _result("c", "ok", False, as_list=True)])
+    calls, results, _ = tt.read_since(path, 0)
+    flags = {r["tool_use_id"]: r["is_error"] for r in results}
+    assert flags == {"a": True, "b": True, "c": False}
+    assert results[2]["text"] == "ok"
+
+
+def test_the_three_failure_classes():
+    assert tt.failure_class(FAILED) == tt.NOT_FOUND
+    assert tt.failure_class("Exit code 127\nnope") == tt.NOT_FOUND
+    assert tt.failure_class("bash: foo: command not found") == tt.NOT_FOUND
+    assert tt.failure_class(
+        "Exit code 1\nModuleNotFoundError: No module named 'x'") \
+        == tt.MODULE_MISSING
+    assert tt.failure_class("Exit code 1\nAssertionError") == tt.OTHER
+    assert tt.failure_class(None) == tt.OTHER
+    # Only the first 2 KiB is looked at.
+    assert tt.failure_class("x" * 3000 + "command not found") == tt.OTHER
+
+
+def test_a_signature_is_stable_across_exit_times_and_digits():
+    a = tt.signature("Bash", {"command": "make  test"}, tt.OTHER,
+                     "Exit code 2\nmake: *** [test] Error 2 at 12:01:09")
+    b = tt.signature("Bash", {"command": "make test"}, tt.OTHER,
+                     "Exit code 2\nmake: *** [test] Error 2 at 13:44:51")
+    assert a == b and len(a) == 16
+    other = tt.signature("Bash", {"command": "make build"}, tt.OTHER,
+                         "Exit code 2\nmake: *** [test] Error 2 at 12:01:09")
+    assert other != a
+    assert tt.signature("Edit", {"file_path": "a"}, tt.OTHER, "no") != \
+        tt.signature("Edit", {"file_path": "b"}, tt.OTHER, "no")
+
+
+def test_a_partial_trailing_line_is_left_for_the_next_read(tmp_path):
+    path = tmp_path / "t.jsonl"
+    whole = json.dumps(_use("a", command="x")) + "\n"
+    partial = json.dumps(_result("a", "boom", True))[:20]
+    path.write_text(whole + partial, encoding="utf-8")
+    calls, results, offset = tt.read_since(path, 0)
+    assert len(calls) == 1 and results == []
+    assert offset == len(whole.encode())
+    path.write_text(whole + json.dumps(_result("a", "boom", True)) + "\n",
+                    encoding="utf-8")
+    calls, results, again = tt.read_since(path, offset)
+    assert calls == [] and len(results) == 1
+    assert again == path.stat().st_size
+
+
+def test_none_starts_at_the_end_and_nothing_old_is_read(tmp_path):
+    path = tmp_path / "t.jsonl"
+    _write(path, [_use("a", command="x"), _result("a", "boom", True)])
+    calls, results, offset = tt.read_since(path, None)
+    assert calls == [] and results == []
+    assert offset == path.stat().st_size
+
+
+def test_more_than_the_limit_is_skipped_to_the_end(tmp_path):
+    path = tmp_path / "t.jsonl"
+    _write(path, [_use("a", command="x"), _result("a", "boom", True)])
+    calls, results, offset = tt.read_since(path, 0, limit=10)
+    assert calls == [] and results == []
+    assert offset == path.stat().st_size and offset - 0 > 10
+
+
+def test_a_pair_split_across_two_reads_still_pairs(tmp_path):
+    path = tmp_path / "t.jsonl"
+    _write(path, [_use("a", command="x")])
+    pending = {}
+    calls, results, offset = tt.read_since(path, 0)
+    assert tt.pair(calls, results, pending) == []
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(_result("a", "boom", True)) + "\n")
+    calls, results, _ = tt.read_since(path, offset)
+    assert len(tt.pair(calls, results, pending)) == 1 and pending == {}
+
+
+def test_the_pending_calls_are_bounded():
+    pending = {}
+    calls = [{"id": str(i), "name": "Bash", "input": {}}
+             for i in range(tt.MAX_PENDING_CALLS + 50)]
+    tt.pair(calls, [], pending)
+    assert len(pending) == tt.MAX_PENDING_CALLS
+
+
+def test_a_missing_path_and_a_fifo_read_as_nothing(tmp_path):
+    assert tt.read_since(tmp_path / "nope.jsonl", 5) == ([], [], 5)
+    fifo = tmp_path / "pipe.jsonl"
+    os.mkfifo(fifo)
+    assert tt.read_since(fifo, 0) == ([], [], 0)
+    assert tt.read_since(tmp_path, 0) == ([], [], 0)
+
+
+def test_a_nul_byte_refuses_the_read(tmp_path):
+    path = tmp_path / "t.jsonl"
+    path.write_bytes(b'{"a":1}\n\x00\n')
+    assert tt.read_since(path, 0) == ([], [], 0)
+
+
+def test_garbage_lines_are_skipped(tmp_path):
+    path = tmp_path / "t.jsonl"
+    path.write_text("not json\n[1,2]\n" + json.dumps(_use("a", command="x"))
+                    + "\n", encoding="utf-8")
+    calls, _, _ = tt.read_since(path, 0)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("name,kind", [
+    ("Bash", "bash"), ("Edit", "edit"), ("Write", "edit"),
+    ("mcp__x__y", "mcp"), ("Read", "other"), ("", "other")])
+def test_the_analytics_label_of_a_tool(name, kind):
+    assert tt.tool_kind(name) == kind
+
+
+def test_error_head_is_one_clipped_line():
+    assert tt.error_head("Exit code 1\n\nreal problem\nmore") == "real problem"
+    assert len(tt.error_head("e" * 900)) == tt.ERROR_HEAD_CHARS
+
+
+# ── the class is shell evidence, never a word in an output ───────────────────
+
+def test_not_found_needs_the_shells_own_evidence():
+    # A command that merely prints the words is not a missing command.
+    assert tt.failure_class("Exit code 1\nnote: command not found in docs") == tt.OTHER
+    assert tt.failure_class(
+        "Exit code 1\nbash: x: command not found") == tt.OTHER
+    assert tt.failure_class("hello\ncommand not found") == tt.OTHER
+    assert tt.failure_class("Exit code 127\nanything") == tt.NOT_FOUND
+    assert tt.failure_class("/bin/bash: line 1: x: command not found") == tt.NOT_FOUND
+    assert tt.failure_class("zsh: command not found: x") == tt.NOT_FOUND
+
+
+def test_module_missing_must_start_a_line():
+    assert tt.failure_class(
+        "Exit code 1\nTraceback\nModuleNotFoundError: No module named 'x'"
+    ) == tt.MODULE_MISSING
+    assert tt.failure_class(
+        "Exit code 1\nprinted: No module named x") == tt.OTHER
+    assert tt.failure_class(
+        "Exit code 1\nwe saw ModuleNotFoundError once") == tt.OTHER

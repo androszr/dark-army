@@ -74,11 +74,30 @@ enum PhoneActions {
     /// *accepted*, not applied: the Mac stores and republishes on its own
     /// thread, and the board snapshot carrying the new value is the proof.
     static let setBoardAutostart = "set_board_autostart"
+    /// Route: `BobDaemon.request_preference` → the menu-bar app's
+    /// `_set_maintenance`: scheduled maintenance's master switch. `enabled`
+    /// is `"on"` / `"off"`; the 200 means *accepted*, as autostart's does.
+    static let setMaintenance = "set_maintenance"
+    /// The same for one chore: `chore` (an id from the `maintenance`
+    /// section) and `enabled` `"on"` / `"off"`. The start hour is not a
+    /// phone verb; it stays at the desk.
+    static let setMaintenanceChore = "set_maintenance_chore"
     /// The sibling dial: how many assistants may work at once in one
     /// project. `root` verbatim from the snapshot (the stored map is keyed
     /// by the string it is sent) and `limit` `"0"`…`"4"`, where `0` is
     /// "back to the shared default".
     static let setBoardParallelRoot = "set_board_parallel_root"
+    /// Route: `BobDaemon.request_preference` → the menu-bar app's
+    /// `_set_launch_account_choice`. `choice` is `auto`, `main` or an
+    /// account's id, verbatim from the `accounts` section — never a folder.
+    /// The 200 means *accepted*; the section carrying the value is the proof.
+    static let setLaunchAccountChoice = "set_launch_account_choice"
+    /// The two limits Dark Army switches accounts at: `five_hour` and/or
+    /// `seven_day`, each digits from the section's own closed list. The Mac
+    /// refuses anything else with a 400.
+    static let setAccountThresholds = "set_account_thresholds"
+    /// The hand-off switch: `enabled` is `"on"` / `"off"`.
+    static let setAccountHandoff = "set_account_handoff"
     static let reply = "reply"
     static let permissionVerdict = "permission_verdict"
     static let dismiss = "dismiss"
@@ -194,6 +213,13 @@ enum PhoneActions {
     /// nothing else. Armed then confirmed here — the Mac's own press is
     /// unarmed — because a thumb must not fire on a card it has not read.
     static let boardManualClear = "board_manual_clear"
+    /// Route: `BobDaemon.answer_card_decision` — an answer to the one-way
+    /// question a session parked on a card. A person's decision, so the
+    /// helper bot is refused and the session token cannot send it. Echoes
+    /// the question it drew (`expected_decision_question`), which the Mac
+    /// requires and ANDs into its own WHERE, so a late replay against a
+    /// replaced question is refused, not misapplied. Armed then confirmed.
+    static let boardDecisionAnswer = "board_decision_answer"
     /// Route: `BobDaemon.record_manual_outcome` — Passed or Failed on a
     /// check file, with a note. Keyed on the file's path, never a card: the
     /// Mac writes the file's three status lines only while it still says
@@ -267,6 +293,11 @@ enum PhoneActions {
     /// happens at the person's press or not at all. Drawn only where the
     /// board says `parity_verbs_writable`.
     static let spawnTerminal = "spawn_terminal"
+    /// Route: `BobDaemon.open_autopilot_fix` — Fix with an agent on an
+    /// Autopilot goal's Trouble. The body is the goal's id only; the Mac
+    /// composes the prompt and chooses the project. Armed then confirmed,
+    /// never banked and never replayed (`ReceiptLedger.neverReplayed`).
+    static let autopilotFix = "autopilot_fix"
     /// Route: `BobDaemon.wrap_up_or_close_session` with `by_person` — close
     /// the agent's terminal and finish its card, the Mac's Wrap up. Offered
     /// where the row says `can_close`; armed then confirmed.
@@ -414,6 +445,18 @@ enum PhoneCardAck {
 
     static func showsReview(card: BoardCard, board: Board) -> Bool {
         board.reviewWritable && card.awaitsReview && !card.closeNote.isEmpty
+    }
+
+    /// The Answer control on a card with a parked question, against a Mac
+    /// that takes the verb. Absent, never inert, otherwise.
+    static func showsDecisionAnswer(card: BoardCard, board: Board) -> Bool {
+        board.decisionAnswerWritable && card.decisionDue
+    }
+
+    static func decisionAnswerFields(_ card: BoardCard,
+                                     answer: String) -> [String: String] {
+        ["card_id": card.id, "answer": answer,
+         "expected_decision_question": card.decisionQuestion]
     }
 
     static func manualClearFields(_ card: BoardCard) -> [String: String] {

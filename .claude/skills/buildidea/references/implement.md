@@ -68,27 +68,7 @@ implement` run, verify cycles, audit iterations and `BLOCK` repairs counted
 together. "Max 2 verify cycles" and "Max 3 iterations" stay as written; the six
 sit above them.
 
-When the implementer reports `partial` with a spent gate budget (three attempts
-on one gate, or the same test red on two consecutive attempts — its `LEDGER:`
-line says which), **or** a seventh dispatch would be needed, **stop and ask the
-person**. Choose the route from the tools actually callable, exactly as Phase 1
-states: Claude `AskUserQuestion`; Grok `ask_user_question`; Codex
-`request_user_input` where the current collaboration mode permits it, or
-`request_user_input_async` where available; otherwise the plain question in the
-final response plus `<!-- bob-tldr: <what needs deciding> -->` and "Answer in
-the original Codex session". Always the same three options:
-
-- **continue** — one more dispatch and a fresh budget on the spent gate; asked
-  again on the next spend.
-- **stop** — hand off now with `STATUS: partial`, the card left open, never
-  `dark_army_close_card`.
-- **hand back** — stop, and `dark_army_needs_manual_check` with the failing ids as
-  the steps where the tool exists.
-
-The message summarises the ledger in plain words — which gate, how many
-attempts, which tests are still red — and says the question puts the session
-under Needs you until it is answered. Never continue past a spent budget on
-your own, and never relabel a retry as a new phase to escape the count.
+When the implementer reports `partial` with a spent gate budget, **or** a seventh dispatch would be needed, **stop and ask the person**: the question, its three options and its routes are `references/implement-questions.md`. Never continue past a spent budget on your own, and never relabel a retry as a new phase to escape the count.
 
 ### Phase 6f: blind verify
 
@@ -99,10 +79,9 @@ delta identity, and `SCRATCH`: its tests row classifies red ids through
 `gate.sh classify`, which replays them in a worktree under `$SCRATCH`, never
 in this tree. Never pass it the implementer's report. It must read
 `.claude/agents/bc-verifier.md`, remain read-only, and verify the plan
-blindly. Open the shunt exemption window first — `python3
-.claude/skills/shunt/exempt.py on`.
+blindly. Window open first (`exempt.py on`).
 
-- `FAIL` → close the window (`python3 .claude/skills/shunt/exempt.py off`),
+- `FAIL` → close the window (`exempt.py off`),
   then re-dispatch `bc-implementer` with the FAIL list as `gaps`. **Max 2
   verify cycles** (at most two repair rounds), then surface to the user rather
   than looping.
@@ -110,20 +89,13 @@ blindly. Open the shunt exemption window first — `python3
   panel. Surface MANUAL items to the user as a checklist; they are not
   done until the user confirms.
 
-**Before surfacing a MANUAL item, try once more to kill it.** A `MANUAL:`
-criterion is legitimate only where the observation genuinely cannot be made
-in-process — a real window on a real screen, a second real terminal, a timing
-you can only feel. Everything else has a seam this codebase already uses (a
-stubbed `dispatch.spawn`, a fake path, a store on a temp file, `PanelMetrics`
-arithmetic, a snapshot dict). If a MANUAL item can be turned into a test, write
-the test and mark the criterion PASS instead of handing back a chore. More than
-two surviving MANUAL items means going back to the seams, not writing the chores
-out more carefully.
-
-What does survive is written as **numbered steps somebody can follow** — what to
-open, what to press, what they should see, in words a non-developer could act on
-— followed by one line beginning `Why not automated:`. That line is required: a
-check that cannot say why it is manual is one that should have been a test.
+**Before surfacing a MANUAL item, drive it first.** Try it with the driver
+`docs/agent-checks.md` names for its surface — a stubbed seam, the test-harness
+render, a headless browser, the simulator — and attach what you ran as
+`evidence.md` (Phase 7b); a passing run is PASS, not a chore. Only `feel`,
+`device`, `judgement`, `outside` or `no-driver` (what was tried) survives, as
+**numbered steps somebody can follow** and a line beginning `Why not
+automated:`. More than two means going back to the seams.
 
 **The `Success criterion` row is reported, never gated.** When the plan tags a
 criterion `(success criterion)` — the person's own test of the work, carried
@@ -136,7 +108,7 @@ the person accepts the outcome.
 Independent `bc-verifier` is required even when every criterion is an executable
 command. The implementer's test execution is not independent verification.
 
-**One execution table per verifier pass, and no evidence crosses a role.** The
+**One execution table per verifier pass, and no report crosses a role.** The
 verifier builds its table before it checks the first criterion: owner, exact
 argv and cwd, the toolchain and environment identity, the digest of the
 tracked, staged and untracked inputs the command reads, exit status and the
@@ -147,9 +119,15 @@ suite runs **once** per unchanged verifier pass, never twice to say the same
 thing. If the standing Tests gate is that full suite, a criterion whose
 pytest argv is a subset of `tests/` (the plan's related-files list included)
 cites the full-suite row; do not run the subset first. The implementer still
-runs every gate its brief names, and the verifier still runs its own full
-suite: the two executions are independent and neither
-may cite the other. Any
+runs every gate its brief names. The verifier never cites the implementer's
+report or claimed results; for the full host suite and the panel tests only,
+it first runs `SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh reuse
+pytest-full` (or `swift`), and on `REUSE` the verifier re-proves it itself:
+the helper recomputes the tree fingerprint, reads the builder's `gate.sh run`
+log and checks the canonical command, an exit 0 and a passing summary, and the
+verifier quotes those lines and the summary it read from the log. On any
+`RERUN` it runs the suite itself, and it asks once more at the end of its
+pass. Any
 change to code, tests, dependencies, configuration or the environment
 invalidates every applicable row; a fingerprint that cannot be proved forces
 a rerun; there is no cross-session pass cache; a nonzero exit or an incomplete
@@ -192,16 +170,17 @@ rules already written on those phases. An auditor `ITERATE` or a door
 verification, the checker that raised it and every door reviewer whose
 `gate.sh lane` floor still matches, all in delta mode: a door verdict is
 tied to the delta digest it saw. Do not wait for the auditor to finish
-before starting a door review.
+before starting a door review. A blocker's repair adds its guarding test or line: `RULE: <#> => <test id | path:line>`.
+
+**Door verdicts.** A `BLOCK` returns to `bc-implementer` from either door review; rerun affected verification and the blocking review after repair. It does not consume the bug-audit allowance and never permits a success handoff while unresolved; the repair dispatch is counted against Phase 6.5's six. A `BLOCK` the reviewer marked `In scope: no` does not return to the implementer: it is escalated as Phase 6.7's *Out of scope* paragraph states, and the reviewer's `WARN` and `NOTE` rows marked `In scope: no` are filed as Prep cards the same way.
 
 ### Phase 6.7: bug scan
 
 Show the **bc-bug-auditor** banner (`banners/bugauditor.txt`), then spawn
 `bc-bug-auditor` with `iteration: <n>`. It must read
-`.claude/agents/bc-bug-auditor.md`. Open the shunt exemption window first — `python3
-.claude/skills/shunt/exempt.py on`.
+`.claude/agents/bc-bug-auditor.md`. Window open first (`exempt.py on`).
 
-- `ITERATE` → close the window (`python3 .claude/skills/shunt/exempt.py off`),
+- `ITERATE` → close the window (`exempt.py off`),
   then re-dispatch `bc-implementer` with the **in-scope findings only** as
   `gaps`. **Max 3
   iterations** (at most three audit/repair rounds). From iteration 2 the
@@ -226,29 +205,18 @@ scope` follow-up; a second copy sits in Prep until Refine finds the work
 planned or done. A finding or `FOLLOW-UPS` line the plan's `## Out of scope`
 already names is reported by title, not filed.
 
-**When `dark_army_add_card` is not among this session's callable tools** — Grok never
-has it, and a session keeps the tool list it was born with — the rows go under
-a heading **`Follow-ups not filed`** in the Phase 7 handoff, one line each in
-the same `Follow-up from:` form, and the same lines are appended to the plan
-under `## Iteration log` as a dated entry. A follow-up is **never dropped** and
-never becomes a fix round.
+**A defect the app already had** (a real `PRE-EXISTING` bug, an auditor
+`BASELINE:` line, anything a role saw break outside the plan) goes to
+`dark_army_report_issue`, never `dark_army_add_card`; a refusal goes under
+`Follow-ups not filed`.
 
-**An out-of-scope row marked `ESCALATE`** — a FUNC blocker the auditor placed
-outside the plan, or a `BLOCK` a Phase 6.8 / 6.9 reviewer marked `In scope:
-no` — stops the run and asks the person, through the question route Phase 6.5
-states, in five parts: **requirement** (what the plan promised), **expansion**
-(what the finding would add), **smallest compliant alternative**,
-**consequences** (of fixing here and of not), **recommendation**. Three
-options: **fix here** — one implementer dispatch with that finding as `gaps`,
-counted against Phase 6.5's six and recorded in the plan's `## Iteration log`,
-then rerun affected verification and the checker that raised it (delta mode),
-ledger `reason: audit`; **file it** — the Prep card above, and the run continues; **stop** — hand off
-with `STATUS: partial`, the card left open. A second `ESCALATE` on the same
-theme in a later round is a repeat and goes to **file it** by default, so the
-ceiling is not laundered. This is the second question of the run's own, beside
-the spent-budget question — Phase 6f's stop after two failed verify cycles is
-the third way a run ends on the person — and the same rule applies: never
-decide it yourself.
+**When `dark_army_add_card` is not among this session's callable tools** (Grok
+never has it) the rows go under **`Follow-ups not filed`** in the Phase 7
+handoff, one line each in the same `Follow-up from:` form, and are appended to
+the plan under `## Iteration log` as a dated entry. A follow-up is **never
+dropped** and never becomes a fix round.
+
+**An out-of-scope row marked `ESCALATE`** — a FUNC blocker the auditor placed outside the plan, or a `BLOCK` a Phase 6.8 / 6.9 reviewer marked `In scope: no` — stops the run and asks the person; the five-part question and its three answers are `references/implement-questions.md`. Never decide it yourself.
 
 Both conditional review stages below run independently, each reviewer reading
 its authoritative `.claude/agents/<role>.md` brief and remaining read-only.
@@ -270,8 +238,7 @@ Run against this run's baseline delta, including staged and new content:
 `DaemonClient`, `BoardClient`, `Fetchers`, `OutcomeClient`).
 
 If it names a path, show the **bc-integration-reviewer** banner (`banners/integration.txt`) and
-spawn `bc-integration-reviewer`. Open the shunt exemption window first — `python3
-.claude/skills/shunt/exempt.py on`.
+spawn `bc-integration-reviewer`. Window open first (`exempt.py on`).
 
 **This path grep is a floor, not a ceiling.** It is file-path based and misses
 integration-relevant work that touches none of those files — a module that starts
@@ -281,13 +248,7 @@ integration-relevant work that touches none of those files — a module that sta
 (the transcript JSONL, `~/.claude.json`), or a **reference a rendered or
 packaged copy has to reach** (a new file under the agent pack template, a
 resource the frozen bundle must carry). When the diff does any of those, spawn
-the reviewer on judgment and say why. A `BLOCK` returns to `bc-implementer`; rerun affected verification and the
-blocking review after repair. It does not consume the bug-audit allowance and
-never permits a success handoff while unresolved; the repair dispatch is
-counted against Phase 6.5's six. A `BLOCK` the reviewer marked `In scope: no`
-does not return to the implementer: it is escalated as Phase 6.7's *Out of
-scope* paragraph states, and the reviewer's `WARN` and `NOTE` rows marked
-`In scope: no` are filed as Prep cards the same way. The two door
+the reviewer on judgment and say why. Its verdicts follow **Door verdicts** under *Phases 6.7–6.9*. The two door
 triggers are independent; security may already have been spawned beside
 this one.
 
@@ -311,21 +272,14 @@ review with nothing to find. The second is over the diff's own **content** —
 — because a hunk that touches a door is security-relevant wherever it lives.
 
 If either names a match, show the **bc-security-reviewer** banner (`banners/security.txt`) and
-spawn `bc-security-reviewer`. Open the shunt exemption window first — `python3
-.claude/skills/shunt/exempt.py on`.
+spawn `bc-security-reviewer`. Window open first (`exempt.py on`).
 
 **This path grep is a floor, not a ceiling.** Both greps are mechanical and miss
 work that is security-relevant without naming any of those strings — a **new
 action added to a tuple in a file not on the list**, a **new file read out of
 the state directory**, a **new header** or a new place an old one is trusted, or
 a **new refusal that fails open**. When the diff does any of those, spawn the
-reviewer on judgment and say why. A `BLOCK` returns to `bc-implementer`; rerun affected verification and the
-blocking review after repair. It does not consume the bug-audit allowance and
-never permits a success handoff while unresolved; the repair dispatch is
-counted against Phase 6.5's six. A `BLOCK` the reviewer marked `In scope: no`
-does not return to the implementer: it is escalated as Phase 6.7's *Out of
-scope* paragraph states, and the reviewer's `WARN` and `NOTE` rows marked
-`In scope: no` are filed as Prep cards the same way.
+reviewer on judgment and say why. Its verdicts follow **Door verdicts** under *Phases 6.7–6.9*.
 
 **The exemption window is closed before any repair and at the handoff.** A
 reviewer `BLOCK`, a verifier `FAIL` or an auditor `ITERATE` runs `python3
@@ -339,36 +293,29 @@ packet*).
 
 Run gates reached by the final delta:
 
-- Always: `cd host && .venv/bin/pytest -q -n 8 -p no:cacheprovider` —
-  across workers, about three minutes; nine to ten single-process under
-  fleet load, which is where the two-hour runs went
+- Always: `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` —
+  across workers, eight (never one per core); single-process under fleet load is where the two-hour runs went
+- Fix loop only, after a red full run: `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider -m "not slow" --dist load`
+  (`pytest-fast`; the wrapper and worker argument follow the full suite's)
 - Python: `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar`
-- Swift: `cd panel && swift build --build-tests && swift test --skip-build`
+- Swift: `cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'`
 - Packaging/hooks: `cd host && ./build.sh --allow-untagged`
+- Phone, only when `gate.sh phone` prints `PHONE: run` (an `ios/` path in the delta), once, at the end: `xcrun simctl bootstatus '<an available iPhone>' -b` first (boot it and leave it booted: `xcodebuild` shuts down a simulator it booted itself, and a cut-short cold boot crashes SpringBoard on the person's screen — `docs/machine-load.md`), then `cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination 'platform=iOS Simulator,name=<the same iPhone>' -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"`; otherwise CI's phone job
+
+`gate.sh run` runs every gate at low priority through
+`.claude/skills/buildidea/low-priority.sh`; `SHIP_PRIORITY=normal` is the
+person's switch, never set by an agent. Priority is no part of a command's
+identity: a comparison of commands strips the helper.
 
 Development packaging uses `--allow-untagged` for the version gate alone;
 panel and extension freshness stay strict. Never use `--dev` or `--install`
 for this gate. Release builds keep their strict tagged, clean version gate.
 
-The implementer runs these in order, every one through `gate.sh run`: the
-plan's test files and the touched modules' test files first
-(`pytest-targeted`), then the other gates the delta reaches, and the full
-suite once at the end (`pytest-full`) — after a fix the failing ids and the
-targeted files again, the full suite at most once more and only when the fix
-reached a module the targeted files do not cover, never a third time. Three
-counted attempts per gate per dispatch, read from and appended to
-`$SCRATCH/ship-attempts.json` by the helper; the same test red on two
-consecutive attempts stops at once. A red id in a file the delta did not
-touch goes through `gate.sh classify` once and comes back `PRE-EXISTING` (red
-at the baseline too — replayed **by id** in a worktree, never the whole
-suite), `IN-FLIGHT` (another card's half-built work in the same tree,
-including a phone grep test whose `ios/BobPhone/` sources are dirty outside
-this delta, or a sibling under `docs/` or the agent trees `.claude/agents/`,
-`.codex/agents/`, `.grok/agents/` — reported, never
-fixed, never counted; the last run to finish is the one that must be green
-on the whole tree) or `YOURS`. The full suite runs twice per
-clean run — the implementer's and the verifier's, independent by design —
-and not more. A Swift build is waited on, never edited under.
+Whole-suite gates queue on the machine-wide suite lock (`tools/suite_lock.py`),
+which `gate.sh run` applies to `pytest-full`, `pytest-fast` and `swift`; a lock timeout
+(exit 75) is not an attempt.
+
+The implementer runs them through `gate.sh run`, in its brief's order (`bc-implementer.md`, `## Gates`): the targeted tests first, the other gates the delta reaches, the full suite once at the end — after a fix the failing ids and the targeted files again, the full suite at most once more and only after a red final run was fixed, never a third time. Three counted attempts per gate per dispatch; a red id outside the delta goes through `gate.sh classify` once and comes back `PRE-EXISTING`, `IN-FLIGHT` or `YOURS`, each defined there. The full suite runs once per clean run when the verifier's own `gate.sh reuse` re-proves the implementer's green log for an unchanged tree, and twice (the implementer's and the verifier's) when it answers `RERUN` — and not more. After a red full run the fix loop adds the fast tier (`pytest-fast`) before the one allowed rerun. A Swift build is waited on, never edited under.
 
 Before any explicitly authorized commit, run GitNexus
 `detect_changes({scope: "all"})`, or the CLI fallback
@@ -408,10 +355,6 @@ or do (mirror the plan's `## What this does` register), then report:
 - follow-ups filed as Prep cards, by title; those that could not be filed
   under **`Follow-ups not filed`**, each line in the `Follow-up from:` form
 
-Discoveries go to the plan's report, a knowledge note (`dark_army_knowledge_write`)
-or the subject document; follow-ups are Prep cards. Installation and
-release remain separate explicit decisions.
-
 **A card that closes to Done commits its work, manual check or not.** After
 `dark_army_close_card` succeeds (Phase 7b), and after the GitNexus change check
 below, commit with a real message — what changed and why. On a `card/` or
@@ -421,6 +364,12 @@ Anywhere else, `main` included, stage **by path** only this run's delta —
 other sessions edit the same checkout at once. In a batch, one commit per
 card, after that card's close. A run left open commits nothing. Never push,
 merge or tag; the person merges the branch.
+
+Discoveries go to the plan's report, a knowledge note (`dark_army_knowledge_write`)
+or the subject document; follow-ups are Prep cards. Installation and
+release remain separate explicit decisions.
+
+Run `loop.py close` (`python3 .claude/skills/buildidea/loop.py close --help`; `--friction`: what slowed the run). File a `FRICTION NEW` title as one Prep card (`Friction from: <card> — <plan>`, else `Follow-ups not filed`); list each `RULE ok` in **Changed:** and the log.
 
 Run `SCRATCH="$SCRATCH" bash .claude/skills/buildidea/close-out.sh` to free the
 baseline worktree; the terminal stays open.
@@ -484,7 +433,7 @@ Reviewed, and nobody has to drag it across on trust.
 **Only when every one of these holds:**
 
 - Phase 6f returned `PASS`, or `PASS-WITH-MANUAL` with every MANUAL item on
-  disk as a check file that passes the checker (below)
+  disk as a check file that passes the checker (`references/implement-check-file.md`)
 - Phase 6.7 returned `SHIP`, or Phase 6.6 explicitly skipped it on the fast
   lane with no judgment floor requiring that review
 - no integration or security reviewer returned `BLOCK`
@@ -494,45 +443,7 @@ A finding marked `In scope: no` — filed or listed — never blocks the close; 
 `ESCALATE` row awaiting the person's answer does, because the run ended on that
 question.
 
-**A leftover check is a file, and then the card closes.** Every MANUAL item
-that survived "try once more to kill it" is written, before any board call, as
-`manual-check/<YYYY-MM-DD>-<slug>/check.md` at the project root — one folder per
-check, git-ignored, anything gathered beside the file — in exactly this shape:
-
-```
-# <what is being checked, as a title>
-
-- **Card:** <the card's title, as the prompt gave it>
-- **Project:** <the project's name>
-- **Check:** <what is being checked, one line>
-- **Created:** <ISO 8601 with time and offset, e.g. 2026-09-25T14:32:00+02:00>
-- **Status:** open
-- **Outcome:** none
-- **Checked at:** none
-
-## Steps
-
-1. <one action per line: what to open, what to press, what they should see>
-
-## Why not automated
-
-<one line at least>
-```
-
-Run `python3 .claude/skills/buildidea/manual_check.py <the file>` until it prints
-`ok`. The run's checks share one file unless they are genuinely separate. Then,
-in this order: `dark_army_needs_manual_check` with the same numbered steps and
-the `Why not automated:` line as `steps` and the file's absolute path as
-`path`; **then** `dark_army_close_card`. The card goes to Done wearing a
-manual-check badge; the check waits in the Checks section of both apps, open,
-until a person records **Passed** or **Failed**, which Dark Army writes into
-the file's `Status`, `Outcome` and `Checked at` lines — those three are Dark
-Army's to rewrite, never the agent's after the flag. The `**Card:**` line reads
-`Moved to Done: <note> — check: <absolute path of the file>`.
-
-A MANUAL item that is only a sentence in the terminal does not qualify: what
-nobody has verified must be somewhere a person will find it, which is the file,
-the badge and the Checks section — not the last message of a terminal.
+**What you ran is evidence; a leftover check is a file.** At every close, what you drove yourself is written as `manual-check/<YYYY-MM-DD>-<slug>/evidence.md`, `manual_check.py --evidence <file>` must print `ok`, and its absolute path goes to `dark_army_close_card` as `evidence`; `Result: failed` never closes a card. Every MANUAL item that survived the drive-it-first rule (*Before surfacing a MANUAL item, drive it first*, Phase 6f) is also written as a check file before any board call, flagged, and then the card is closed. Read `references/implement-check-file.md` at every close: the evidence file's shape, the check file's shape and checker, and the order of the two calls are there.
 
 **The `## Work done` report prints either way.** The gate decides what the
 `**Card:**` line *says*, never whether the report appears: on a close it reads
@@ -554,50 +465,8 @@ does not name. Ask separately.
 
 ## Phase 8: install and release (only when the user explicitly asks)
 
-There is **no CI runner for macOS**; everything is built locally.
-
-- **Try it live** — `cd host && ./build.sh --install` builds the panel, freezes
-  the bundle with py2app, and installs to `/Applications`. Without `--install`
-  the build lands in `host/dist` and the running app is untouched.
-- Hooks are read at Claude Code **session start**. After changing the hook
-  handler, existing sessions keep the old one — say so rather than debugging a
-  change that is not loaded.
-- **Cutting a version is a different skill.** Tagging and the GitHub release go
-  through `.claude/skills/releasing/SKILL.md`. Do not improvise a release here.
-
-Prefer several small conventional commits with real reasoning in the message over
-one blob — the history is bisectable and the *why* is what a future reader needs.
+Only when the person explicitly asks: `references/implement-release.md`.
 
 ## Batch: several cards in one session
 
-Entered when the prompt's first line begins `/buildidea batch: implement` — Dark
-Army's START n TOGETHER on several planned Backlog cards. The prompt lists
-`## Card k of n — <title>` blocks, each with a `Card id:` and a `Plan:`
-line. Dark Army binds this session to one card at a time: card 1 at the
-start, each next card when you call `dark_army_next_card`. For each card, in
-order, one at a time:
-
-1. `SCRATCH=<run scratch>/card-<k>`, then Phase 6 → 7b on that card's plan
-   **exactly as a single run**: its own `gate.sh snapshot` baseline (so card
-   k's work is pre-existing to card k+1's review), its own six-dispatch
-   ledger, lane, panel and check file.
-2. Print that card's `## Work done` **first** — Dark Army records it as
-   that card's report when you move on — then close as Phase 7b says:
-   `dark_army_needs_manual_check` where a check is left, **then**
-   `dark_army_close_card`, then commit that card's work on the batch's
-   branch (Phase 7), then `dark_army_next_card`. Never flag after the
-   next call: it would land on the next card.
-3. A run that stops short (a spent budget answered `stop`, `hand back`, a
-   missing role, an `ESCALATE` answered `stop`) prints its report with
-   `**Card:** Left open: …`, leaves that card unclosed and still calls
-   `dark_army_next_card`; Dark Army leaves it as ended work for a person. A
-   card you left stays left: never close it later.
-4. Run `close-out.sh` bare with that card's scratch. Never start card
-   k+1's implementer before card k's close or next call.
-
-`dark_army_next_card` answers with the next card's title and plan, or says
-the batch is finished; refused right after the start, wait a few seconds and
-retry once. The batch shares one branch and one worktree, and each card
-commits on it; never commit anywhere else, and never push, install or
-release. End with one summary
-naming every card and the column it actually landed in.
+Read `references/implement-batch.md` completely, then run each card as it says.

@@ -449,6 +449,7 @@ ALLOWED_EXACT = {
     ("host/dark_army_daemon/channel_server.py", "bob"),   # LEGACY_NAME, the window's alias
     ("host/dark_army_daemon/daemon_board.py", "bob"),     # card_messages author
     ("host/dark_army_daemon/daemon_steering.py", "bob"),  # card_messages author
+    ("host/dark_army_daemon/daemon_issues.py", "bob"),    # card_messages author
 }
 #: Fragments that are themselves wire markers wherever they appear.
 _WIRE_FRAGMENTS = ('source="bob"',)
@@ -624,8 +625,11 @@ EXPECTED_PREFERENCE_KEYS = {
     "projects_folder",
     "board_parallel",
     "board_parallel_by_root",
+    "board_load_ceiling",
+    "deploy_ci_reruns",
     "board_isolation_by_root",
     "alerts_quiet_by_root",
+    "agent_issues_by_root",
     "deploy_remote_by_root",
     "agent_models",
     "agent_models_by_root",
@@ -644,6 +648,20 @@ EXPECTED_PREFERENCE_KEYS = {
     "launch_accounts_enabled",
     "launch_accounts",
     "launch_account_choice",
+    "launch_account_five_hour_percent",
+    "launch_account_seven_day_percent",
+    "account_handoff_enabled",
+    "default_tool",
+    "analytics_enabled",
+    "analytics_review_enabled",
+    "repo_facts_enabled",
+    "stuck_turn_enabled",
+    "tool_suggestions_enabled",
+    "stuck_nudge_enabled",
+    "maintenance_enabled",
+    "maintenance_hour",
+    "maintenance_docs",
+    "maintenance_sweep",
 }
 
 

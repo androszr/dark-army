@@ -77,6 +77,16 @@ final class BoardSearchTests: XCTestCase {
         XCTAssertEqual(PhoneCardLine.marks(done, bucket: ""), ["REVIEW"])
     }
 
+    func testARunningGoalAndItsMergingCardReadAutopilot() {
+        let goal = lineCard(["column_name": "in_progress", "link_state": "live",
+                             "kind": "goal", "goal_on": true])
+        XCTAssertEqual(PhoneCardLine.marks(goal, bucket: "sleeping"), ["AUTOPILOT"])
+        XCTAssertEqual(PhoneCardLine.marks(goal, bucket: "running"), ["WORKING"])
+        let merging = lineCard(["column_name": "done", "closed_by": "s1",
+                                "goal_merging": true])
+        XCTAssertEqual(PhoneCardLine.marks(merging, bucket: ""), ["AUTOPILOT"])
+    }
+
     func testAttentionFollowsTheMacsBit() {
         let card = lineCard(["column_name": "in_progress",
                              "run_health": ["attention": true]])
@@ -220,13 +230,8 @@ final class BoardScrollTests: XCTestCase {
         return try! JSONDecoder().decode(BoardCard.self, from: data)
     }
 
-    /// A tap on a line opens it in place; a tap on the open card leaves it
-    /// as it is (VIEW MORE is the way to its screen); a tap on another line
-    /// moves the opening there.
-    func testATapOpensALineAndATapOnTheOpenCardStays() {
-        XCTAssertEqual(PhoneCardLine.press("a", opened: nil), .open)
-        XCTAssertEqual(PhoneCardLine.press("a", opened: "b"), .open)
-        XCTAssertEqual(PhoneCardLine.press("a", opened: "a"), .stay)
+    /// A line is a full-size touch target.
+    func testALineIsAFullSizeTarget() {
         XCTAssertGreaterThanOrEqual(PhoneCardLine.minHeight, 44)
     }
 

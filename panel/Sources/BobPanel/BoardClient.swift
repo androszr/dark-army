@@ -109,10 +109,16 @@ extension DaemonClient {
                 withAllowedCharacters: .alphanumerics) else { return nil }
         var req = request("/api/board?card=\(encoded)")
         req.timeoutInterval = 5
-        guard let (data, response) = try? await URLSession.shared.data(for: req),
-              (response as? HTTPURLResponse)?.statusCode == 200,
+        guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            PanelUsage.shared.readFailed(.card, code: 0)
+            return nil
+        }
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
               let report = try? JSONDecoder().decode(BoardReport.self, from: data)
-        else { return nil }
+        else {
+            PanelUsage.shared.readFailed(.card, code: (response as? HTTPURLResponse)?.statusCode ?? 0)
+            return nil
+        }
         return report
     }
 
@@ -222,6 +228,16 @@ extension DaemonClient {
                     "text": text])
     }
 
+    /// Notes left on a card's changed lines, sent to its agent as one message
+    /// or held for its next run (`docs/card-worktrees.md`, *Notes on changed
+    /// lines*). Loopback only, on the desk token; every bound and refusal is
+    /// the daemon's and comes back in `detail`.
+    func boardLineNotes(cardId: String, notes: [DiffNotes.Note]) async -> ActionResult {
+        await postAny(["action": "board_line_notes", "card_id": cardId,
+                       "tip": notes.first?.tip ?? "",
+                       "notes": DiffNotes.payload(notes)])
+    }
+
     func boardDispatch(_ cardId: String,
                        skipPlanGate: Bool = false,
                        ownTerminal: Bool = false) async -> ActionResult {
@@ -241,6 +257,14 @@ extension DaemonClient {
     /// as words to draw verbatim under the Start button.
     func spawnTerminal(root: String, tool: String) async -> ActionResult {
         await post(["action": "spawn_terminal", "root": root, "tool": tool])
+    }
+
+    /// **Fix with an agent** on the Autopilot page: the daemon opens a Claude
+    /// terminal in the goal's own project with a prompt it composes itself
+    /// from the goal's Trouble. The wire carries the goal's id and nothing
+    /// else; `detail` is the daemon's words (a refusal, or `started`).
+    func autopilotFix(goal: String) async -> ActionResult {
+        await post(["action": "autopilot_fix", "goal": goal])
     }
 
     /// Open Mission Control — the one standing chief-of-staff session — or
@@ -439,6 +463,18 @@ extension DaemonClient {
         await post(["action": "board_manual_clear", "card_id": cardId])
     }
 
+    /// Answer the one-way question a session parked on a card. A person's
+    /// verb: `X-Bob-Token` rides `post`, and the daemon's store requires the
+    /// echo of the question this press drew, so an answer to a question that
+    /// has changed or been answered is refused in words and writes nothing.
+    /// Starts nothing.
+    func answerDecision(cardId: String, answer: String,
+                        expectedQuestion: String) async -> ActionResult {
+        await post(["action": "board_decision_answer", "card_id": cardId,
+                    "answer": answer,
+                    "expected_decision_question": expectedQuestion])
+    }
+
     /// Record Passed or Failed on a manual check file, with the person's
     /// note. Keyed on the file, never a card: the daemon writes the file's
     /// three status lines and clears every card flagged with it, and a
@@ -466,6 +502,14 @@ extension DaemonClient {
     /// `card_id` is for the daemon's tests and a later reveal, not read here.
     func boardPromote(_ cardId: String) async -> ActionResult {
         await post(["action": "board_promote", "card_id": cardId])
+    }
+
+    /// Open an agent-filed bug report as a GitHub issue
+    /// (`docs/agent-issues.md`). A person's verb on the desk token, loopback
+    /// only: the daemon re-checks the report for secrets, looks for an
+    /// existing issue and answers at once; the result lands on the card.
+    func openIssue(cardId: String) async -> ActionResult {
+        await post(["action": "board_open_issue", "card_id": cardId])
     }
 
     /// Land a Done card's branch on the local main line
@@ -520,11 +564,15 @@ extension DaemonClient {
         var req = request("/api/project-git?root=\(encoded)\(tail)")
         req.timeoutInterval = 20
         guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            PanelUsage.shared.readFailed(.projectGit, code: 0)
             return nil
         }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         noteAuthRefused(code)
-        guard code == 200 else { return nil }
+        guard code == 200 else {
+            PanelUsage.shared.readFailed(.projectGit, code: code)
+            return nil
+        }
         return data
     }
 
@@ -712,11 +760,15 @@ extension DaemonClient {
         var req = request(path)
         req.timeoutInterval = 15
         guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            PanelUsage.shared.readFailed(.reports, code: 0)
             return nil
         }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         noteAuthRefused(code)
-        guard code == 200 else { return nil }
+        guard code == 200 else {
+            PanelUsage.shared.readFailed(.reports, code: code)
+            return nil
+        }
         return try? JSONDecoder().decode(ScoutReportIndex.self, from: data)
     }
 
@@ -731,12 +783,47 @@ extension DaemonClient {
         var req = request("/api/scout-report?path=\(encoded)")
         req.timeoutInterval = 15
         guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            PanelUsage.shared.readFailed(.reports, code: 0)
             return nil
         }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         noteAuthRefused(code)
-        guard code == 200 else { return nil }
+        guard code == 200 else {
+            PanelUsage.shared.readFailed(.reports, code: code)
+            return nil
+        }
         return try? JSONDecoder().decode(ScoutReportBody.self, from: data)
+    }
+
+    /// Every goal Autopilot ran or runs, newest first (`GET /api/autopilot`)
+    /// — or, with a `goal`, that one goal's page. Words composed by the
+    /// daemon (`autopilot_view.py`); `scoutReportsIndex`' shape: the token
+    /// rides `request(_:)`, a 403 is noted, anything else is `nil`.
+    func autopilotList() async -> AutopilotList? {
+        guard let data = await autopilotData(path: "/api/autopilot") else { return nil }
+        return try? JSONDecoder().decode(AutopilotList.self, from: data)
+    }
+
+    func autopilotPage(goal: String) async -> AutopilotPage? {
+        guard !goal.isEmpty,
+              let encoded = goal.addingPercentEncoding(
+                withAllowedCharacters: Self.knowledgeRootUnreserved),
+              let data = await autopilotData(path: "/api/autopilot?goal=\(encoded)")
+        else { return nil }
+        return try? JSONDecoder().decode(AutopilotPage.self, from: data)
+    }
+
+    private func autopilotData(path: String) async -> Data? {
+        var req = request(path)
+        req.timeoutInterval = 15
+        guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            PanelUsage.shared.readFailed(.autopilot, code: 0)
+            return nil
+        }
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        noteAuthRefused(code)
+        if code != 200 { PanelUsage.shared.readFailed(.autopilot, code: code) }
+        return code == 200 ? data : nil
     }
 
     func knowledgeConfirm(root: String, key: String) async -> ActionResult {

@@ -47,6 +47,19 @@ def test_the_mission_kind_is_a_whole_sentence():
         "Dark Army opened this terminal as Mission Control"
 
 
+def test_the_maintenance_kind_is_a_whole_sentence():
+    """A scheduled chore names no card: its row says what opened it, and the
+    stamp carries the run id and the chore id (docs/maintenance-runs.md)."""
+    assert "maintenance" in origin.KINDS
+    assert origin.sentence("maintenance") == \
+        "Dark Army opened this terminal for scheduled maintenance"
+    assert origin.sentence("maintenance", "ignored title", "docs") == \
+        origin.sentence("maintenance")
+    raw = origin.stamp("maintenance", "ab12cd34", "docs")
+    assert origin.parse(raw) == {"by": "maintenance", "card_id": "ab12cd34",
+                                 "stage": "docs"}
+
+
 def test_a_stamp_of_an_unknown_kind_is_no_stamp():
     """`""` is what every call site reads as "add nothing", so an unknown kind
     cannot produce a spawn that differs from today's by a single byte."""
@@ -712,6 +725,53 @@ def test_no_secret_rides_the_origin_fields():
                        if k.startswith("origin")}, default=str).lower()
     for word in ("key", "token", "claim", "secret", "digest"):
         assert word not in blob
+
+
+@pytest.mark.parametrize("mode,expected", [
+    ("deploy", "Deploy: dark-army v0.3.0"),
+    ("merge", "Merge session"),
+    ("", "Review session"),
+])
+def test_an_unnamed_run_terminal_says_what_the_run_is(mode, expected):
+    """A deploy, merge or review run's session reads as that run until it
+    earns a name of its own, never as `New session`."""
+    d = BobDaemon()
+    _seed(d, "s1", origin.stamp("review", "r1"))
+    d._review_runs = [{"id": "r1", "mode": mode, "state": "running",
+                       "project": "dark-army", "release_version": "0.3.0"}]
+    row = _row_for(d, "s1")
+    assert row["name"] == expected
+    assert "unnamed" not in row
+
+
+def test_a_deploy_without_a_version_names_the_project_alone():
+    d = BobDaemon()
+    _seed(d, "s1", origin.stamp("review", "r1"))
+    d._review_runs = [{"id": "r1", "mode": "deploy", "state": "running",
+                       "project": "dark-army"}]
+    assert _row_for(d, "s1")["name"] == "Deploy: dark-army"
+
+
+def test_a_run_terminal_that_lost_its_stamp_is_recovered_by_session_id():
+    """Forgotten past the quiet timeout and found again by the roster scan,
+    the session's state comes back without the stamp; the run record still
+    names the session it opened, so the row keeps its run name and line."""
+    d = BobDaemon()
+    _seed(d, "s1", None)
+    d._review_runs = [{"id": "r1", "mode": "deploy", "state": "done",
+                       "project": "dark-army", "release_version": "0.3.0",
+                       "session_id": "s1"}]
+    row = _row_for(d, "s1")
+    assert row["name"] == "Deploy: dark-army v0.3.0"
+    assert row["origin_by"] == "review"
+    assert "unnamed" not in row
+
+
+def test_a_review_stamp_for_a_forgotten_run_stays_unnamed():
+    d = BobDaemon()
+    _seed(d, "s1", origin.stamp("review", "gone"))
+    d._review_runs = []
+    assert _row_for(d, "s1")["name"] == "New session"
 
 
 # --- subagents name the work -------------------------------------------------

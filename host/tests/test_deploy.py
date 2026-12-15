@@ -9,6 +9,7 @@ enrolment ledger stood in for, `dispatch.spawn_local` stubbed, a fake pty.
 
 import inspect
 import json
+from pathlib import Path
 
 import pytest
 
@@ -172,7 +173,14 @@ def test_an_entry_with_nothing_is_not_offered():
 def test_the_security_step_is_first_and_stricter_unless_marked_private():
     private = deploys.steps_for(remote="origin", branch="main", vis="private",
                                 card_titles=["One"])
-    assert [s["id"] for s in private] == ["security", "commit", "push"]
+    assert [s["id"] for s in private] == ["security", "commit", "push", "ci"]
+    # The watch after the push re-runs only a run no runner picked up,
+    # a bounded number of times, and never touches a workflow.
+    ci = private[3]["how"]
+    assert "only after STEP push is done" in ci
+    assert "was not acquired by Runner" in ci
+    assert f"at most {deploys.CI_RERUNS} times" in ci
+    assert "is not re-run" in ci and "Never edit a workflow" in ci
     assert "PUBLIC" not in private[0]["how"]
     for vis in ("public", "unset"):
         how = deploys.steps_for(remote="origin", branch="main", vis=vis,
@@ -273,7 +281,7 @@ async def test_deploy_opens_a_review_run_in_deploy_mode(daemon, project):
     assert rec["mode"] == deploys.MODE and rec["remote"] == "origin"
     # Every deploy is a numbered release: the version step leads, so the
     # security check reads the notes and the commit carries them.
-    assert [s["id"] for s in rec["steps"]] == ["version", "security", "commit", "push"]
+    assert [s["id"] for s in rec["steps"]] == ["version", "security", "commit", "push", "ci"]
     assert rec["release_version"] == "0.1.0"
     assert rec["steps"][0]["label"] == "Version 0.1.0"
     assert "never create a git tag" in rec["steps"][0]["how"]
@@ -303,14 +311,15 @@ async def test_a_deploy_run_goes_from_findings_straight_to_fixing(daemon, projec
     _write(run_id, "steps.md", "STEP version: done — 0.1.0\n"
                                "STEP security: done — clean\n"
                                "STEP commit: done — one commit\n"
-                               "STEP push: done — pushed\nDONE\n")
+                               "STEP push: done — pushed\n"
+                               "STEP ci: done — CI passed\nDONE\n")
     _observe(daemon)
     assert daemon._review_find(run_id)["state"] == "done"
     daemon._deploy_forget()
     daemon._reconcile_deploy()
     line = next(p for p in daemon.deploy_snapshot()["projects"]
                 if p["run"].get("id") == run_id)["run"]
-    assert [s["status"] for s in line["steps"]] == ["done", "done", "done", "done"]
+    assert [s["status"] for s in line["steps"]] == ["done", "done", "done", "done", "done"]
     assert line["version"] == "0.1.0"
     # The pushed run is recorded as a release, once, with its notes.
     rel = daemon._build_board_state()["deploy"]["releases"]
@@ -414,14 +423,33 @@ async def test_a_finished_run_with_its_terminal_open_is_not_offered(
     _observe(daemon)
     assert daemon._review_find(run_id)["state"] == "done"
     monkeypatch.setattr(daemon, "_review_terminal_open", lambda rec: True)
+    # Active holder: its session is working or waiting on a person.
+    for kind in ("running", "waiting"):
+        monkeypatch.setattr(daemon, "_review_hold_state", lambda rec, k=kind: k)
+        daemon._deploy_note_terminals()
+        daemon._deploy_forget()
+        daemon._reconcile_deploy()
+        entry = daemon.deploy_snapshot()["projects"][0]
+        assert not entry["offered"]
+        assert entry["reason"] == deploys.TERMINAL_OPEN_REFUSAL
+        # The refusal is never a dead end: the row names the run to End.
+        assert entry["held_run"] == run_id
+        assert entry["held_stale"] is False
+        assert entry["held_note"] == deploys.HELD_NOTES[kind]
+    # Stale holder: idle or gone. Still named (End closes it), but it holds
+    # nothing: DEPLOY stays offered and the note says what the press does.
+    monkeypatch.setattr(daemon, "_review_hold_state", lambda rec: "")
     daemon._deploy_note_terminals()
     daemon._deploy_forget()
     daemon._reconcile_deploy()
     entry = daemon.deploy_snapshot()["projects"][0]
-    assert not entry["offered"]
-    assert entry["reason"] == deploys.TERMINAL_OPEN_REFUSAL
-    # The refusal is never a dead end: the row names the run to End.
+    assert entry["offered"]
+    assert entry["reason"] != deploys.TERMINAL_OPEN_REFUSAL
     assert entry["held_run"] == run_id
+    assert entry["held_stale"] is True
+    assert entry["held_note"] == deploys.HELD_NOTES["stale"]
+    monkeypatch.setattr(daemon, "_review_hold_state", lambda rec: "running")
+    daemon._deploy_note_terminals()
     # Once that terminal is gone, the next pass offers DEPLOY again and
     # names no held run.
     monkeypatch.setattr(daemon, "_review_terminal_open", lambda rec: False)
@@ -430,6 +458,7 @@ async def test_a_finished_run_with_its_terminal_open_is_not_offered(
     daemon._reconcile_deploy()
     entry = daemon.deploy_snapshot()["projects"][0]
     assert entry["held_run"] == ""
+    assert entry["held_note"] == "" and entry["held_stale"] is False
     assert entry["reason"] != deploys.TERMINAL_OPEN_REFUSAL
 
 
@@ -671,3 +700,59 @@ def test_a_reading_past_the_reuse_ceiling_is_read_in_full(
     asked = _spy_git(daemon, monkeypatch)
     daemon._reconcile_deploy()
     assert len(asked) > 2
+
+
+def test_the_re_run_count_is_a_clamped_setting_shared_with_own_testflight():
+    assert deploys.clamp_ci_reruns(9) == deploys.CI_RERUNS_MAX
+    assert deploys.clamp_ci_reruns(-1) == 0
+    assert deploys.clamp_ci_reruns("x") == deploys.CI_RERUNS
+    assert deploys.clamp_ci_reruns(True) == deploys.CI_RERUNS
+    three = deploys.steps_for(remote="origin", branch="main", vis="private",
+                              ci_reruns=3)[3]["how"]
+    assert "at most 3 times per run" in three
+    # A fresh run when the workflow allows it: a re-run may be refused.
+    assert "gh workflow run <its file> --ref <branch>" in three
+    assert "run_attempt above 1" in three
+    off = deploys.steps_for(remote="origin", branch="main", vis="private",
+                            ci_reruns=0)[3]["how"]
+    assert "gh run rerun" not in off and "re-runs are off" in off
+    own = review_run.steps_for(own=True, after_steps=None, has_upstream=True,
+                               ci_reruns=1)
+    tf = next(s for s in own if s["id"] == "testflight")["how"]
+    assert "gh workflow run testflight.yml" in tf
+    assert "at most 1 times per run" in tf and "gh run watch" in tf
+
+
+def test_the_daemon_setter_clamps_and_the_deploy_reads_it():
+    from dark_army_daemon.daemon_deploy import DeployVerbsMixin
+
+    class D(DeployVerbsMixin):
+        pass
+    d = D()
+    assert d._ci_reruns() == deploys.CI_RERUNS
+    d.set_deploy_ci_reruns(7)
+    assert d._ci_reruns() == deploys.CI_RERUNS_MAX
+    d.set_deploy_ci_reruns(0)
+    assert d._ci_reruns() == 0
+
+
+def test_a_red_run_after_the_push_gets_one_repair_round():
+    # 0.3.0 and 0.4.0 both went red on CI with tests that held on the Mac;
+    # the deploy now reads the failure, fixes it once and pushes again.
+    how = deploys.steps_for(remote="origin", branch="main", vis="private")[3]["how"]
+    assert deploys.CI_REPAIR in how
+    assert "gh run view <id> --log-failed" in how
+    assert "One repair round only" in how and "never --force" in how
+    assert "Reduce Motion" in how and "OCR" in how
+    # Dark Army's own TestFlight step keeps the plain re-run rule.
+    own = review_run.steps_for(own=True, after_steps=None, has_upstream=True,
+                               ci_reruns=1)
+    tf = next(s for s in own if s["id"] == "testflight")["how"]
+    assert deploys.CI_REPAIR not in tf
+
+
+def test_the_review_skill_checks_tests_that_hold_only_on_this_mac():
+    text = (Path(__file__).resolve().parents[2]
+            / ".claude/skills/review/SKILL.md").read_text(encoding="utf-8")
+    assert "### A test that holds only on this Mac" in text
+    assert "graded **FIX**" in text.split("### A test that holds only on this Mac")[1]

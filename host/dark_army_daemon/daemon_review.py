@@ -158,7 +158,8 @@ class ReviewVerbsMixin:
         own = bool(own_root) and dispatch.normalise_root(own_root) == canonical
         steps = review_run.steps_for(
             own=own, after_steps=self._pack_after_steps(canonical),
-            has_upstream=bool(upstream))
+            has_upstream=bool(upstream),
+            ci_reruns=getattr(self, "deploy_ci_reruns", 2))
         # Whether this project's own after-steps let a push happen at all,
         # upstream or not — the Deploy press reaches no further than that.
         push_allowed = any(s["id"] == "push" for s in review_run.steps_for(
@@ -176,6 +177,45 @@ class ReviewVerbsMixin:
             if rec.get("id") == run_id:
                 return rec
         return None
+
+    def _review_run_name(self, run_id: str) -> str:
+        """What an unnamed session a run opened is called: `Deploy: <project>
+        v<version>` (the version only when the deploy carries one), `Merge
+        session` or `Review session`; "" for no such run."""
+        lock = getattr(self, "_review_lock", None)
+        if lock is None or not run_id:
+            return ""
+        with lock:
+            rec = self._review_find(str(run_id))
+            mode = str(rec.get("mode") or "") if rec is not None else None
+            project = str(rec.get("project") or "") if rec is not None else ""
+            version = (str(rec.get("release_version") or "")
+                       if rec is not None else "")
+        if mode is None:
+            return ""
+        if mode == deploys.MODE:
+            words = " ".join(w for w in (
+                project.strip(),
+                f"v{version.strip()}" if version.strip() else "") if w)
+            return f"Deploy: {words}" if words else "Deploy"
+        if mode == branch_merges.MODE:
+            return "Merge session"
+        return "Review session"
+
+    def _review_stamp_for_session(self, session_id: str) -> str:
+        """The `review` origin stamp of the run that opened `session_id`, or
+        "". The stamp rides the hook's environment, so a session whose state
+        was rebuilt without it (forgotten past the quiet timeout, then found
+        again by the roster scan) arrives bare; the run record still names
+        the session it opened, and that is the recovery."""
+        lock = getattr(self, "_review_lock", None)
+        if lock is None or not session_id:
+            return ""
+        with lock:
+            for rec in self._review_runs:
+                if str(rec.get("session_id") or "") == str(session_id):
+                    return origin.stamp("review", str(rec.get("id") or ""))
+        return ""
 
     def _review_save(self) -> None:
         """Write the records. Safe on the loop or the executor; the path is
@@ -262,14 +302,27 @@ class ReviewVerbsMixin:
                         if r.get("root") == canonical]
             # A `done` run whose terminal is still open still has an
             # assistant in this working tree: a second run would share it.
-            busy = any(r.get("state") in review_run.LIVE_STATES
-                       or (r.get("state") == "done"
-                           and self._review_terminal_open(r))
-                       for r in mine)
+            # Only an *active* holder (its session working or waiting on a
+            # person) is busy; a finished run whose session is idle or gone
+            # is stale, and this press closes its terminal first.
+            stale: list = []
+            busy = False
+            for r in mine:
+                if r.get("state") in review_run.LIVE_STATES:
+                    busy = True
+                elif r.get("state") == "done" and self._review_terminal_open(r):
+                    if self._review_hold_active(r):
+                        busy = True
+                    else:
+                        stale.append(r)
             if busy:
                 return False, (deploys.BUSY_REFUSAL
                                if deploy is not None or merge is not None
                                else REVIEW_BUSY_REFUSAL)
+            for r in stale:
+                ok, detail = await self._review_close_run(str(r.get("id") or ""), r)
+                if not ok:
+                    return False, detail
             roots = {dispatch.normalise_root(r)
                      for r in await loop.run_in_executor(
                          None, enrollment.enrolled_roots) if r}
@@ -386,6 +439,30 @@ class ReviewVerbsMixin:
         term = self._pty.get(handle) if handle else None
         return term is not None and not getattr(term, "exited", False)
 
+    def _review_hold_state(self, rec: dict) -> str:
+        """`"running"` or `"waiting"` when a `done` run's session is still at
+        work or parked on a person (`_reconciled_categories`, the one bucket
+        source): only such a run holds its project. `""` for an idle,
+        sleeping or absent session, or a terminal that never had one: stale.
+        Loop only."""
+        handle = str(rec.get("handle") or "") \
+            or self._review_named_handle(str(rec.get("id") or ""))
+        term = self._pty.get(handle) if handle else None
+        sid = str(rec.get("session_id") or "") \
+            or str(getattr(term, "session_id", "") or "")
+        if not sid:
+            return ""
+        try:
+            cat = self._reconciled_categories().get(sid)
+        except Exception:
+            # Cannot tell: the conservative reading is that it is active.
+            logger.debug("review hold category failed", exc_info=True)
+            return "running"
+        return cat if cat in ("running", "waiting") else ""
+
+    def _review_hold_active(self, rec: dict) -> bool:
+        return bool(self._review_hold_state(rec))
+
     def _review_resolve_handle(self, run_id: str, rec: dict) -> str:
         """The record's handle, or - when it holds none - the terminal found
         by name, written back so every later read has it. Loop only."""
@@ -479,26 +556,33 @@ class ReviewVerbsMixin:
                 return False, REVIEW_GONE_REFUSAL
             if rec["state"] == "ended":
                 return False, REVIEW_ENDED_REFUSAL
-            if not self._pty.connected:
-                # Nothing can be looked up or closed: say so, never "ended".
-                return False, REVIEW_HOST_DOWN_REFUSAL
-            handle = self._review_resolve_handle(run_id, rec)
-            term = self._pty.get(handle) if handle else None
-            if term is not None and not term.exited:
-                if term.name != review_run.pty_name(run_id):
-                    return False, REVIEW_IDENTITY_REFUSAL
-                if not await self._pty.close(handle):
-                    logger.warning("review close unconfirmed (%s)", handle)
-                    return False, REVIEW_CLOSE_FAILED_REFUSAL
-            # Else the link is up and neither the handle nor the name finds a
-            # live terminal: it is already gone, and the run is ended truly.
-            finished = float(rec.get("finished_at") or 0.0) or time.time()
-            self._review_set(run_id, state="ended", finished_at=finished)
-            loop = asyncio.get_running_loop()
-            await loop.run_in_executor(None, self._review_save)
-            self._review_notify()
-            logger.info("ended review run %s", run_id)
-            return True, "ended"
+            return await self._review_close_run(run_id, rec)
+
+    async def _review_close_run(self, run_id: str, rec: dict) -> tuple:
+        """Close the run's terminal and mark it `ended`, the identity
+        re-checked at the moment it fires. The body of `end_review`, shared
+        with `start_review`'s stale-holder close; the caller holds
+        `_dispatch_lock`."""
+        if not self._pty.connected:
+            # Nothing can be looked up or closed: say so, never "ended".
+            return False, REVIEW_HOST_DOWN_REFUSAL
+        handle = self._review_resolve_handle(run_id, rec)
+        term = self._pty.get(handle) if handle else None
+        if term is not None and not term.exited:
+            if term.name != review_run.pty_name(run_id):
+                return False, REVIEW_IDENTITY_REFUSAL
+            if not await self._pty.close(handle):
+                logger.warning("review close unconfirmed (%s)", handle)
+                return False, REVIEW_CLOSE_FAILED_REFUSAL
+        # Else the link is up and neither the handle nor the name finds a
+        # live terminal: it is already gone, and the run is ended truly.
+        finished = float(rec.get("finished_at") or 0.0) or time.time()
+        self._review_set(run_id, state="ended", finished_at=finished)
+        loop = asyncio.get_running_loop()
+        await loop.run_in_executor(None, self._review_save)
+        self._review_notify()
+        logger.info("ended review run %s", run_id)
+        return True, "ended"
 
     # --- observation -------------------------------------------------------
 

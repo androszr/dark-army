@@ -75,3 +75,22 @@ def test_both_clients_decode_the_review_merge_phase_tolerantly():
         text = _read(path)
         assert 'case reviewMergePhase = "review_merge_phase"' in text
         assert 'reviewMergePhase = c.value(.reviewMergePhase, "")' in text
+
+
+def test_a_card_in_done_that_is_not_done_turns_off_before_done():
+    # A Done card with a hand check due is not done: the rule names why on
+    # Check and leaves Done ahead, never ticked, and both rails draw the turn
+    # (`NotDoneBranch`). A branch not on main is not a reason: Review & merge
+    # is its own workflow, and a finished card waiting for it reads Done.
+    block = _block(_read(PANEL), START)
+    assert "static func notDone(_ card: BoardCard) -> [String]" in block
+    assert 'guard card.column == "done" else { return [] }' in block
+    assert 'if card.manualCheckDue { why.append("manual check") }' in block
+    assert "mergeState" not in block[block.index("static func notDone"):
+                                     block.index("static func stage(")]
+    assert "return Step(stage: stage, mark: .ahead, time: \"\")" in block
+    assert "diverted: stage == .check ? why : []" in block
+    for path in (PANEL, PHONE):
+        text = _read(path)
+        assert "NotDoneBranch(reasons: step.diverted" in text, path
+        assert "struct NotDoneBranch: View" in text, path

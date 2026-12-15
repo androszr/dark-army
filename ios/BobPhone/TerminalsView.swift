@@ -2,10 +2,10 @@ import SwiftUI
 
 /// Every terminal Dark Army hosts, from the Menu: project chips on top, one
 /// row per session under them saying whether it needs you, is working or is
-/// idle. A tap opens that agent straight on its live terminal, and the
-/// terminal's own switcher strip (`TerminalSwitcherStrip`) jumps to the next
-/// one without coming back here. The rules are `TerminalTabs`, byte-equal
-/// with the Mac's Terminals view.
+/// idle. A tap opens that agent on its Terminal tab; inside the full-screen
+/// terminal the header band (`TerminalPagesHeader`) swipes between terminals
+/// without coming back here. The rules are `TerminalTabs`, byte-equal with
+/// the Mac's Terminals view.
 struct TerminalsView: View {
     @EnvironmentObject private var sheets: PhoneSheetRouter
     @EnvironmentObject private var choice: PhoneProjectChoice
@@ -130,7 +130,7 @@ struct TerminalsView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .refreshable { await client.refreshNow() }
+        .refreshable { PhoneAnalytics.shared.pulled(); await client.refreshNow() }
         .tint(Theme.phosphor)
         .background(Theme.bg)
         .overlay(ScanlineOverlay())
@@ -189,19 +189,18 @@ enum TerminalSwitcher {
     }
 
     /// Open the agent on its Terminal tab — the chat, with the raw screen
-    /// one press away — or, with `raw`, straight onto the live emulator
-    /// (the switcher inside the raw screen keeps a person on raw).
-    /// `replacing` swaps the top rung (a jump from one terminal to the
-    /// next) rather than stacking another.
+    /// one press away. `replacing` swaps the top rung (the raw screen's
+    /// cover coming down on another agent) rather than stacking another.
+    /// False when the agent's row is gone and nothing opened.
     @MainActor
+    @discardableResult
     static func open(_ sessionId: String, client: PhoneClient,
-                     sheets: PhoneSheetRouter, replacing: Bool = false,
-                     raw: Bool = false) {
-        guard let (agent, bucket) = client.snapshot.agents.row(session: sessionId) else { return }
+                     sheets: PhoneSheetRouter, replacing: Bool = false) -> Bool {
+        guard let (agent, bucket) = client.snapshot.agents.row(session: sessionId) else { return false }
         let entry = PhoneSheet.agent(agent, Category(rawValue: bucket) ?? .running)
         sheets.terminalRequest = sessionId
-        sheets.terminalRequestRaw = raw
         if replacing { sheets.replaceTop(entry) } else { sheets.show(entry) }
+        return true
     }
 
     static func colour(_ state: TerminalTabs.State) -> Color {
@@ -213,41 +212,92 @@ enum TerminalSwitcher {
     }
 }
 
-/// Inside the full-screen terminal: every other hosted terminal, one tap
-/// away. The current one is marked; a tap on another asks for it.
-struct TerminalSwitcherStrip: View {
+/// The band above the full-screen terminal: the lead (the agent's face and
+/// name), then the shown terminal's state dot and name, then one dot per open
+/// terminal (a count past `TerminalPages.dotCap`). A tap on a dot, a sideways
+/// swipe anywhere on the band and VoiceOver's step all call `pick`; the
+/// terminal screen below is a sibling and keeps its own scrolling and
+/// selection.
+struct TerminalPagesHeader<Lead: View>: View {
     let entries: [TerminalTabs.Entry]
     let current: String
+    let fallbackTitle: String
+    @ViewBuilder let lead: () -> Lead
     let pick: (String) -> Void
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
-        if entries.count > 1 {
-            ScrollView(.horizontal, showsIndicators: false) {
+        let ids = entries.map(\.sessionId)
+        let shown = entries.first { $0.sessionId == current }
+        let position = TerminalPages.position(of: current, in: ids)
+        let title = shown?.title ?? fallbackTitle
+        VStack(spacing: 0) {
+            lead()
+            AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize, spacing: 4) {
                 HStack(spacing: 6) {
-                    ForEach(entries) { entry in
-                        let on = entry.sessionId == current
-                        DecryptButton(action: { if !on { pick(entry.sessionId) } }) {
-                            HStack(spacing: 5) {
-                                Circle().fill(TerminalSwitcher.colour(entry.state))
-                                    .frame(width: 7, height: 7)
-                                    .accessibilityHidden(true)
-                                Text(entry.title)
-                                    .font(Theme.mono(11, weight: on ? .semibold : .regular))
-                                    .lineLimit(1)
-                                    .frame(maxWidth: 160, alignment: .leading)
-                            }
-                            .padding(.horizontal, 8)
-                            .frame(minHeight: 44)
-                            .foregroundStyle(on ? Theme.phosphorBright : Theme.dim)
-                            .overlay(Rectangle().stroke(on ? Theme.phosphor : Theme.hair, lineWidth: 1))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(TerminalTabs.spoken(entry, selected: on))
+                    Circle().fill(TerminalSwitcher.colour(shown?.state ?? .idle))
+                        .frame(width: 7, height: 7)
+                        .accessibilityHidden(true)
+                    Text(title)
+                        .font(Theme.mono(13, weight: .semibold))
+                        .foregroundStyle(Theme.phosphorBright)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(minHeight: 44)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(TerminalPages.spoken(title: title, position: position))
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment:
+                        step(forward: true, in: ids)
+                    case .decrement:
+                        step(forward: false, in: ids)
+                    @unknown default:
+                        break
                     }
                 }
-                .padding(.horizontal, 14)
+                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                if TerminalPages.showsDots(count: entries.count) {
+                    HStack(spacing: 0) {
+                        ForEach(entries) { entry in
+                            let on = entry.sessionId == current
+                            DecryptButton(action: { if !on { pick(entry.sessionId) } }) {
+                                Circle()
+                                    .fill(on ? Theme.phosphorBright : Theme.faint)
+                                    .frame(width: 7, height: 7)
+                                    .frame(minWidth: 44, minHeight: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            // The name's adjustable action covers the dots.
+                            .accessibilityHidden(true)
+                        }
+                    }
+                } else if TerminalPages.showsCount(count: entries.count) {
+                    Text(TerminalPages.mark(position, count: entries.count))
+                        .font(Theme.mono(11))
+                        .foregroundStyle(Theme.dim)
+                        .frame(minHeight: 44)
+                        .accessibilityHidden(true)
+                }
             }
-            .accessibilityLabel("Other terminals")
+        }
+        .contentShape(Rectangle())
+        .simultaneousGesture(DragGesture(minimumDistance: 24, coordinateSpace: .local)
+            .onEnded { drag in
+                switch AgentSheetSwipe.direction(dx: drag.translation.width,
+                                                 dy: drag.translation.height) {
+                case .next: step(forward: true, in: ids)
+                case .previous: step(forward: false, in: ids)
+                case nil: break
+                }
+            })
+    }
+
+    private func step(forward: Bool, in ids: [String]) {
+        if let next = TerminalPages.neighbour(of: current, in: ids, forward: forward) {
+            pick(next)
         }
     }
 }

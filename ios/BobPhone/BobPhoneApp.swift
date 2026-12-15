@@ -90,7 +90,11 @@ struct BobPhoneApp: App {
             // A widget tap or any `bobphone://<tab>` link parks the tab in
             // the router's slot; `ContentView` applies it post-unlock, so
             // the Face-ID gate stays in front of everything a link can aim.
-            .onOpenURL { url in PhoneRouter.shared.open(url) }
+            .onOpenURL { url in
+                // How the app was opened: the link's quiet `from` label.
+                PhoneAnalytics.shared.noteEntry(FleetLinks.entry(of: url))
+                PhoneRouter.shared.open(url)
+            }
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active { decryptFeedback.cancel() }
                 switch phase {
@@ -104,6 +108,13 @@ struct BobPhoneApp: App {
                     Task {
                         await lock.unlock()
                         if !lock.unlocked { client.abandonPrewarm() }
+                        if lock.unlocked {
+                            // In front and unlocked: the open screen's clock
+                            // starts, and a return from the background is
+                            // one opening.
+                            PhoneAnalytics.shared.setForeground(true)
+                            PhoneAnalytics.shared.appOpened()
+                        }
                     }
                     // Opening the app supersedes the badge — the screen is
                     // now the truth — and is also the re-registration
@@ -119,6 +130,9 @@ struct BobPhoneApp: App {
                     outbox.flushDraftNow()
                     // And where the person was, for the same reason.
                     place.flushNow()
+                    // The open screen closes and the usage notes are written,
+                    // for the same reason.
+                    PhoneAnalytics.shared.setForeground(false)
                     // The app-switcher snapshot is taken at `.inactive`, so
                     // leaving the fleet on screen there is a Face ID bypass.
                     // Skip only while the app's own unlock sheet is up
@@ -165,6 +179,8 @@ struct BobPhoneApp: App {
                     // it. This ordering is the fix; the debounce is comfort.
                     outbox.flushDraftNow()
                     place.flushNow()
+                    PhoneAnalytics.shared.setForeground(false)
+                    PhoneAnalytics.shared.backgrounded()
                     DictationEngine.shared.stop()
                     lock.lock()
                     // The lock is unconditional, as before. The poller is
@@ -514,7 +530,79 @@ struct ContentView: View {
         var section: MenuSection?
     }
 
+    // `body` is split into small stages on purpose: one long modifier chain
+    // failed the release archive on CI with "unable to type-check this
+    // expression in reasonable time" twice (12 and 13 Dec 2026) while it
+    // passed on a fast Mac. Each stage below is its own expression; keep
+    // every stage under about eight modifiers, add a new watcher to the
+    // stage it belongs to or to a new one, and never fold them back
+    // together. `host/tests/test_phone_main_screen_stages.py` holds each
+    // stage to its budget, so the host suite fails before an archive does.
     var body: some View {
+        placeWatchers
+            .sheet(item: sheetBinding) { _ in
+                PhoneSheetFrame(client: client, outbox: outbox)
+                    .environmentObject(sheets)
+                    .environmentObject(projectChoice)
+            }
+            .environmentObject(sheets)
+    }
+
+    /// The sheet router's presentation as a binding, named so `body` does
+    /// not type-check two closures inside its chain.
+    private var sheetBinding: Binding<PhoneSheetRouter.Presentation?> {
+        Binding(get: { sheets.presentation }, set: { if $0 == nil { sheets.close() } })
+    }
+
+    /// Stage one: the arrival.
+    private var arrivalWatchers: some View {
+        tabs
+        // One arrival, in order: the saved place first (it steps aside when
+        // anything below is waiting), then the draft's own tab — whose root
+        // answers the same signal by pushing the composer — then the tab a
+        // notification tap or widget link asked for. All post-unlock, never
+        // by the tap itself.
+        .onAppear {
+            place.compose = { currentPlace() }
+            PhoneAnalytics.shared.resetContext(tab: selectedTab.rawValue)
+            projectChoice.sync(board: client.snapshot.board)
+            applyPlace()
+            applyResumeTab()
+            applyPendingTab()
+        }
+        .onDisappear { place.compose = nil }
+        .onChange(of: place.armSignal) { applyPlace() }
+    }
+
+    /// Stage one, second half: the snapshot's and the router's watchers.
+    private var snapshotWatchers: some View {
+        arrivalWatchers
+        // The one write-back of the shared project choice: a project the Mac
+        // no longer lists is forgotten, and a pressed show or hide the board
+        // now reports is no longer pending.
+        .onChange(of: client.snapshot.board.projects) { projectChoice.sync(board: client.snapshot.board) }
+        .onChange(of: client.snapshot.board.addableProjects) { projectChoice.sync(board: client.snapshot.board) }
+        .onChange(of: client.snapshot.generatedAt) { applyPlaceTrailIfReady() }
+        .onChange(of: client.snapshot.generatedAt) { pruneAgentPages() }
+        .onChange(of: outbox.resumeSignal) { applyResumeTab() }
+        .onChange(of: router.signal) { applyPendingTab() }
+    }
+
+    /// Stage two: the place moves.
+    private var placeWatchers: some View {
+        snapshotWatchers
+        // The place moves: kept in memory at once, on disk after a pause,
+        // and flushed whole at the lock.
+        .onChange(of: selectedTab) { dropWaitingTrailIfMoved(); stashPlace() }
+        .onChange(of: selectedTab) { PhoneAnalytics.shared.setTab(selectedTab.rawValue) }
+        // A tab change retires the Mac's last refusal of a project show or hide.
+        .onChange(of: selectedTab) { projectChoice.clearRefusal() }
+        .onChange(of: menuOpen) { dropWaitingTrailIfMoved(); stashPlace() }
+        .onChange(of: menuOpen) { PhoneAnalytics.shared.setMenu(menuOpen?.rawValue) }
+        .onChange(of: sheets.stack) { stashPlace() }
+    }
+
+    private var tabs: some View {
         TabView(selection: $selectedTab) {
             // First, and badged: the centre of the app and its gateway —
             // Decide now at its top, the full Needs you list one press in
@@ -579,41 +667,6 @@ struct ContentView: View {
         .tint(Theme.phosphor)
         .toolbarBackground(Theme.bar, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
-        // One arrival, in order: the saved place first (it steps aside when
-        // anything below is waiting), then the draft's own tab — whose root
-        // answers the same signal by pushing the composer — then the tab a
-        // notification tap or widget link asked for. All post-unlock, never
-        // by the tap itself.
-        .onAppear {
-            place.compose = { currentPlace() }
-            projectChoice.sync(board: client.snapshot.board)
-            applyPlace()
-            applyResumeTab()
-            applyPendingTab()
-        }
-        .onDisappear { place.compose = nil }
-        .onChange(of: place.armSignal) { applyPlace() }
-        // The one write-back of the shared project choice: a project the Mac
-        // no longer lists is forgotten, and a pressed show or hide the board
-        // now reports is no longer pending.
-        .onChange(of: client.snapshot.board.projects) { projectChoice.sync(board: client.snapshot.board) }
-        .onChange(of: client.snapshot.board.addableProjects) { projectChoice.sync(board: client.snapshot.board) }
-        .onChange(of: client.snapshot.generatedAt) { applyPlaceTrailIfReady() }
-        .onChange(of: outbox.resumeSignal) { applyResumeTab() }
-        .onChange(of: router.signal) { applyPendingTab() }
-        // The place moves: kept in memory at once, on disk after a pause,
-        // and flushed whole at the lock.
-        .onChange(of: selectedTab) { dropWaitingTrailIfMoved(); stashPlace() }
-        // A tab change retires the Mac's last refusal of a project show or hide.
-        .onChange(of: selectedTab) { projectChoice.clearRefusal() }
-        .onChange(of: menuOpen) { dropWaitingTrailIfMoved(); stashPlace() }
-        .onChange(of: sheets.stack) { stashPlace() }
-        .sheet(item: Binding(get: { sheets.presentation }, set: { if $0 == nil { sheets.close() } })) { _ in
-            PhoneSheetFrame(client: client, outbox: outbox)
-                .environmentObject(sheets)
-                .environmentObject(projectChoice)
-        }
-        .environmentObject(sheets)
     }
 
     /// The saved place, taken once: the tab and the Menu section at once,
@@ -626,6 +679,7 @@ struct ContentView: View {
             return
         }
         guard let saved = place.take() else { return }
+        PhoneAnalytics.shared.arrive(.restore)
         selectedTab = PhoneTab(stored: saved.tab) ?? .dashboard
         // A place saved on the old Usage screen lands on the grid: Usage
         // is the top bar's sheet now, never a pushed section.
@@ -643,6 +697,13 @@ struct ContentView: View {
         place.keepDrafts(of: trail)
         pendingTrail = nil
         placeLanding = nil
+    }
+
+    /// Forget remembered agent pages the Mac no longer lists. Never on the
+    /// empty placeholder picture, which lists nobody.
+    private func pruneAgentPages() {
+        guard client.snapshot.generatedAt != 0 else { return }
+        place.prunePages(keeping: Set(client.snapshot.agents.all.map(\.sessionId)))
     }
 
     /// Reopen the saved trail up to the first rung whose subject the picture
@@ -704,9 +765,17 @@ struct ContentView: View {
             place.keepDrafts(of: pendingTrail ?? [])
             pendingTrail = nil
         }
-        if let tab = router.take() { selectedTab = tab; sheets.close() }
+        if let tab = router.take() {
+            // A link or a notification asked for this tab; an in-app jump
+            // has no label and reads as a tap.
+            PhoneAnalytics.shared.arrive(PhoneAnalytics.shared.takeRouterArrival() ?? .tap)
+            selectedTab = tab; sheets.close()
+        }
         if let section = router.takeSection() { menuOpen = section }
-        if let route = router.pendingReceipt { sheets.route(route) }
+        if let route = router.pendingReceipt {
+            PhoneAnalytics.shared.arrive(.notification)
+            sheets.route(route)
+        }
         // The widget's face: open that agent where the fleet still lists
         // it. A session the fleet has forgotten opens nothing — the tab
         // is already in front, which is the honest fallback.
@@ -826,22 +895,24 @@ struct PhoneTabRoot<Content: View>: View {
         .sheet(isPresented: $showingUsage) {
             UsageSheet(client: client)
         }
+        // The bar alone, a fixed height: the link's trouble is the chip's
+        // colour and a press on it drops the details down over the page.
+        // A banner here grew and shrank the inset with every missed
+        // check-in, and pushed the page out from under the reader.
         .safeAreaInset(edge: .top, spacing: 0) {
-            VStack(spacing: 0) {
+            ClockReader(clock: client.clock) {
                 PhoneBrandBar(
                     path: path,
                     connected: client.status == .live,
+                    status: client.status,
+                    lastHeard: client.lastHeard,
+                    details: { away in linkDetails(away: away) },
                     needsYouCount: client.needsYouCount,
                     onCompose: { composing = true },
                     onProfile: { showingProfile = true },
                     onUsage: { showingUsage = true },
                     usage: client.usage
                 )
-                // The two clocks a quiet check-in moves live on `client.clock`;
-                // only this small view watches them, so the tab root does not
-                // re-evaluate on a timestamp.
-                LinkBanners(client: client, clock: client.clock,
-                            onRetry: retryNow)
             }
         }
         .safeAreaInset(edge: .bottom) { statusBar }
@@ -889,19 +960,34 @@ struct PhoneTabRoot<Content: View>: View {
             UnpairedBanner(
                 message: client.lastError.isEmpty ? "no longer paired" : client.lastError,
                 onPairAgain: onForget)
-        } else if client.status == .unreachable {
-            // The sentence is the Mac's or the relay's own, verbatim; the
-            // bar adds the standing of the retry beside it and invents
-            // nothing — every figure is stamped by the poll loop.
-            ClockReader(clock: client.clock) {
-                ReconnectBar(
-                    sentence: client.lastError.isEmpty
-                        ? "Could not reach the Mac." : client.lastError,
-                    link: client.link,
-                    phase: client.phase,
-                    onRetry: retryNow)
+        }
+    }
+
+    /// What the bar's link chip drops down over the page: the quiet line,
+    /// the held picture's age and, while the Mac cannot be reached, the
+    /// reconnection bar — each with `Retry now`.
+    @ViewBuilder
+    private func linkDetails(away: Bool) -> some View {
+        VStack(spacing: 0) {
+            // The two clocks a quiet check-in moves live on `client.clock`;
+            // only this small view watches them.
+            LinkBanners(client: client, clock: client.clock, away: away,
+                        onRetry: retryNow)
+            if client.status == .unreachable {
+                // The sentence is the Mac's or the relay's own, verbatim; the
+                // bar adds the standing of the retry beside it and invents
+                // nothing — every figure is stamped by the poll loop.
+                ClockReader(clock: client.clock) {
+                    ReconnectBar(
+                        sentence: client.lastError.isEmpty
+                            ? "Could not reach the Mac." : client.lastError,
+                        link: client.link,
+                        phase: client.phase,
+                        onRetry: retryNow)
+                }
             }
         }
+        .shadow(color: .black.opacity(0.4), radius: 6, y: 3)
     }
 }
 
@@ -911,15 +997,22 @@ struct PhoneTabRoot<Content: View>: View {
 struct LinkBanners: View {
     @ObservedObject var client: PhoneClient
     @ObservedObject var clock: LinkClock
+    /// Whether this phone is away, handed down by the bar — the threshold
+    /// for "quiet" is the chip's own (`LinkStanding.quietAfter`).
+    var away: Bool = false
     /// `Retry now`, handed down from the tab root.
     var onRetry: (() -> Void)? = nil
-
-    /// Three missed polls. Below that a single slow response would cry wolf.
-    private static var staleAfter: TimeInterval { 12 }
 
     var body: some View {
         if let heard = staleSince {
             StaleBanner(lastHeard: heard, onRetry: onRetry)
+        } else if client.status == .live, let heard = client.lastHeard {
+            // Opened while all is well: say so, with the same retry.
+            ConnectivityBanner(icon: "checkmark.circle", action: onRetry) {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    Text("// the Mac is answering · last heard \(Int(context.date.timeIntervalSince(heard)))s ago")
+                }
+            }
         }
         // A picture drawn while the Mac is out of reach says how old
         // it is; `StaleBanner` and `ReconnectBar` are untouched and
@@ -935,7 +1028,7 @@ struct LinkBanners: View {
     /// between two machines must never fake staleness.
     private var staleSince: Date? {
         guard client.status == .live, let heard = client.lastHeard else { return nil }
-        return Date().timeIntervalSince(heard) > Self.staleAfter ? heard : nil
+        return Date().timeIntervalSince(heard) > LinkStanding.quietAfter(away: away) ? heard : nil
     }
 
     /// The picture on screen is a held one: the Mac is not answering and

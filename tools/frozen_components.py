@@ -86,6 +86,12 @@ PORTED = {
         "`cursor-effects/cyber.conf`), ported into "
         "`panel/Sources/BobPanel/CyberCursor.swift`",
         "Copyright (c) 2026 AONIR"),
+    "extract-taste": (
+        "MIT", "https://github.com/ibelick/skills",
+        "the taste canvas method (`skills/extract-taste/SKILL.md`), rewritten "
+        "as Dark Army's own `/taste` skill and scripts under "
+        "`host/dark_army_menubar/agent_pack/template/.claude/skills/taste/`",
+        "Copyright (c) 2026 Julien Thibeaut"),
 }
 
 #: Third-party work vendored byte for byte into a folder Dark Army ships.

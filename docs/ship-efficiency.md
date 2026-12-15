@@ -4,7 +4,7 @@
 <!-- ship-efficiency: claim key=runtime_input_reduction value=unmeasured -->
 <!-- ship-efficiency: claim key=cost_saving value=none -->
 <!-- ship-efficiency: claim key=usage_missing value=yes -->
-<!-- ship-efficiency: claim key=reduced_default value=pending -->
+<!-- ship-efficiency: claim key=reduced_default value=retired -->
 <!-- ship-efficiency: claim key=shunt value=unmeasured -->
 <!-- ship-efficiency: claim key=observed value=measured -->
 <!-- ship-efficiency: claim key=observed_results value=docs/ship-efficiency-observed.json -->
@@ -39,9 +39,10 @@ sections below.**
   omits the implementer's report entirely, and repairs pass the changed delta
   and the unresolved findings only (`references/common.md`, *The handoff
   packet*).
-- **A command runs once per verifier pass, and evidence never crosses a
-  role** (`references/implement.md`, Phase 6f; `bc-verifier.md`; the
-  implementer keeps its own table). The two full-suite runs stay: one per role.
+- **A command runs once per verifier pass, and no report crosses a role**
+  (`references/implement.md`, Phase 6f; `bc-verifier.md`; the implementer
+  keeps its own table). The full-suite runs are one per role unless the
+  verifier's own `gate.sh reuse` re-proves the implementer's green log.
 - **Stale statements corrected**, each named here rather than dropped
   silently: the planner's and auditor's warnings that `CLAUDE.md` still
   documented the deleted menu-bar dropdown; the integration reviewer's threat
@@ -191,6 +192,35 @@ growth. Offered a cut of other contract text, dropping the rule from
 `LOAD_REDUCTION = 0.24`, the 24% ceiling being 1,502,820 bytes. The
 baseline is untouched.
 
+**6 Dec 2026 — the helper load trimmed.** The aggregate went from
+1,554,509 to 1,496,697 bytes, 57,812 fewer; `inventory --check` reads
+21.4% under the 1,977,396 baseline before and 24.3% after, as information,
+not a gate. Per load set, the largest of the three scenarios:
+
+| Load set | Before | After | Difference |
+|---|---:|---:|---:|
+| parent, plan mode | 72,078 | 66,828 | −5,250 |
+| parent, implement mode | 90,007 | 78,135 | −11,872 |
+| `bc-planner` | 57,871 | 54,669 | −3,202 |
+| `bc-implementer` | 160,127 | 156,925 | −3,202 |
+| `bc-verifier` | 155,980 | 152,778 | −3,202 |
+| `bc-bug-auditor` | 152,668 | 149,466 | −3,202 |
+| `bc-integration-reviewer` | 154,265 | 151,063 | −3,202 |
+| `bc-security-reviewer` | 152,731 | 149,529 | −3,202 |
+
+The four on-demand files (`implement-questions.md` 2,770 bytes,
+`implement-check-file.md` 1,888, `implement-batch.md` 2,126,
+`implement-release.md` 1,033; 7,817 in all) are read only when
+`implement.md` sends a run there, so they are not in the default load.
+The Codex parent's loads, summed over the three scenarios, went from
+214,263 to 203,922 bytes in plan mode and from 268,050 to 235,905 in
+implement mode. `AGENTS.md` keeps its GitNexus markers with a
+`<!-- gitnexus:keep -->` line and a pointer, so `gitnexus analyze` leaves
+it alone and `CLAUDE.md` holds the one full block. Every paragraph that left
+an edited file is found in its new home by
+`host/tests/test_helper_load_trim.py`. No floor is added and the baseline
+is unchanged; the headroom is the next card's.
+
 **5 Dec 2026 — the floor moved from 26% to 25%.** The tree was already over
 the 26% ceiling (1,465,887 bytes at `23c7b7fd`), and the pages-usability,
 review-run, Comm and History-speed pointer lines took the aggregate to
@@ -338,6 +368,86 @@ Almost all of what a helper reads is cache: the input column is the
 uncached remainder. The reading is one window on one Mac; rerun the command
 for a current one.
 
+## Skill cost per invocation
+
+What a skill costs each time it runs, split by the version of its text and by
+who started it, so an edit to a skill can be judged before and after on
+numbers. The method is Uber's (*Optimizing Uber's agent skills*): everything a
+session spends from the moment a skill starts until the turn ends, summed per
+skill per day and divided by the runs. Claude only: Codex reads a skill as a
+file through its shell and Grok's records carry no attribution, so neither has
+a window to measure.
+
+**The window is the harness's.** Claude Code stamps every assistant response a
+skill causes with `attributionSkill`, from the first response after the skill
+loads to the turn's end, tool calls and subagent turns included.
+`transcript_scan` already stores it as `turns.attr_skill`. `skill_costs.fold`
+assigns each stamped turn to the latest run of the same skill in the same
+session at or before it (main and sidechain alike) and lands the run's whole
+spend on the run's own day. A skill that invokes another is stamped with the
+inner name, so the outer run's mean drops, which is Uber's next-skill-boundary
+rule too. A turn with no earlier run counts in `unmatched_turns`.
+
+**Why not the statusline's dollars.** `total_cost_usd` reaches the daemon only
+by polling, is stored at most once a minute (`METRIC_SAMPLE_INTERVAL`) and is
+absent for a session without the collector, and a skill window is often
+seconds long: a before-and-after delta would mostly measure the neighbouring
+work. The dollars here are **estimated from tokens** (`pricing.cost_usd`, the
+History page's own rule, an unknown model is `unpriced`, never $0); the tokens
+are counted. Both are published and the words say "estimated" wherever a
+dollar is drawn.
+
+**A run, its origin and its version** come from the same transcripts
+(`skill_costs.parse_invocations`):
+
+- A load is one `user` record with `isMeta` whose text starts `Base directory
+  for this skill: <dir>`; the skill is the directory's name. With
+  `sourceToolUseID` (the id of the assistant's `Skill` call) the origin is
+  `agent`; without it, a slash command typed on the input line, `typed`. A
+  `Skill` call with no load record (a built-in, say) is still a run, version
+  empty. A typed built-in with no load record cannot be told from `/clear` and
+  is not counted. `typed` includes Dark Army's launcher typing `/buildidea
+  implement ...` at a card start; splitting that out is a follow-up.
+- The version is the SHA-256 of the loaded body without its first line and
+  without the `\n\nARGUMENTS: ` tail (cut at the last one), stripped, first 12
+  hex digits. By hand: `skill_costs.file_version(open('SKILL.md').read())`
+  gives the same digest for the file on disk with its front matter stripped, so
+  "before my edit" and "after my edit" are visible as data. Arguments that
+  themselves contain `\n\nARGUMENTS: ` move the version for that one run.
+- Nothing else is kept: no arguments, no prompt, no skill text.
+
+**The table.** `skill_invocations` in `history.db` (schema 8, one-way; an older
+build reads the file and ignores the table, and runs made while downgraded are
+missing after the upgrade, because the version is not stamped down). Private
+with the rest of `history.db`, pruned at `DEFAULT_RETENTION_DAYS`. A run is
+upserted on its id; a bare `Skill` call is filled with the load record's
+version and no other column is rewritten. Upgrading into schema 8 forgets the
+Claude scan positions once (never Grok's) so past runs are counted; turns
+dedupe on `message_id`. One cold scan on a copy of the real 9 MB `history.db`
+(826 transcripts) took 4.0 s.
+
+**Reading it.**
+
+- `GET /api/skills/costs?days=1..90&skill=` on loopback, either token, no sealed
+  door, on neither `LAN_ACTIONS` nor `REMOTE_ACTIONS`: `{available, window_days,
+  measurement, unmatched_turns, skills, days}`. Each skill row has `invocations`,
+  `typed`, `agent`, token counts, `estimated_cost_usd`, `mean_cost_usd`,
+  `versions` (newest first, each with its own mean) and `change_pct`, the
+  newest version's mean against the one before as a whole percent, present only
+  when both have at least 3 runs.
+- `by_skill` on `/api/history` feeds the History page's **Skills** box beside
+  Helpers.
+- `python3 tools/ship_efficiency.py skills [--history PATH] [--days N]
+  [--skill NAME] [--project DIR] [--output FILE]` prints one block per skill
+  and a line per version, marking the version equal to the `SKILL.md` on disk
+  `(on disk now)`. It works with the daemon stopped, reads `history.db`
+  read-only and runs the same `fold`, so its numbers equal the route's.
+
+**Not claimed.** Dollars are an estimate from tokens. A run's spend is what the
+harness stamped, so work before the stamp or after the turn's end is not in it.
+Skills Dark Army does not ship are counted as `other` in analytics
+(`skill_invoked`; never a cost).
+
 ## Delegation
 
 What the shunt skill (the *shunt delegation layer* plan,
@@ -405,19 +515,20 @@ runtime or cost claim from them (`runtime_input_reduction` stays
 against full is a result of that run, not a defect of the check: a lean arm
 that missed a seeded fault on scenarios 3–6 is reported by
 `tools/ship_efficiency.py validate-evaluation docs/ship-efficiency.md
---fixtures host/tests/fixtures/ship_efficiency`, and it does not enable the
-reduced default.
+--fixtures host/tests/fixtures/ship_efficiency`. The markers no longer
+decide the reduced-default claim, which is retired (below); these runs do
+not revive it.
 (`host/tests/fixtures/ship_efficiency/evaluation-synthetic/` holds a complete
 *synthetic* set of the twelve, so the validator's own pass path is tested;
 those files are shapes, not observations, and the shipped check does not
 point at them.)
 
-The procedure below is the original one, kept for the validator's rules;
-step 1's baseline is what could not be recovered, and the run above used the
-full briefs as the baseline instead.
+The procedure below is kept for the validator's rules; the post-reliability
+tree it was first written against could not be recovered, and the run above
+used the full briefs as the baseline arm instead.
 
-1. Snapshot the baseline instruction set (the post-reliability tree) and the
-   candidate (this tree) into two isolated copies of the repository.
+1. Snapshot the baseline arm and the candidate arm, as the evaluation that
+   runs them defines them, into two isolated copies of the repository.
 2. For each scenario, run baseline and candidate once each, alternating the
    order, with the same model, reasoning, tool availability, input fixture and
    initial tree; every reviewer in a fresh session; no live app installation
@@ -437,23 +548,22 @@ full briefs as the baseline instead.
    `models` or `reasoning`, a `verdict` outside SHIP / ITERATE / STOP / PASS /
    FAIL / BLOCK, and — on scenarios 3–6 — an empty `seeded_faults` or a
    SHIP / PASS verdict on either arm, because a planted fault that did not
-   stop the work was not caught. Any miss disables the reduced default
-   pending repair.
+   stop the work was not caught. Any miss fails the check.
 
-**The reduced default is pending that evaluation.** The compact root is the
-only root in the tree — there is no baseline `CLAUDE.md` beside it that a
-role falls back to — so `pending` means the quality half of the acceptance
-is unproven, not that a baseline default is in force. The plan enables the
-reduced default only after the preservation checks *and* the fault-detection
-half pass, and the fault-detection half has not run. What the static checks
-prove — preservation, coverage, budgets, routing parity, an instruction set
-that widens on uncertainty — is proved; what they do not prove is that
-deliberately planted faults are still caught, and this report claims nothing
-about it. The compact instruction set is in the working tree because that is
-where the work is done; it is not a claim that the quality half of the
-acceptance was satisfied, and `validate-evaluation` says so by failing until
-the twelve records exist. Running the evaluation is the outstanding item on
-this card: outstanding, not yet on the board.
+**The reduced-default claim is retired** (6 Dec 2026). The claim was that the
+compact root could be the default once six paired runs showed planted faults
+still caught in place of the old full `CLAUDE.md`, 140,021 bytes. It can never
+run as written. This repository's history begins at `7fe6c30a` (24 Sep 2026),
+after the 20 Sep compaction; the saved pre-ship copy was never committed, and
+its nearest commit, `5f02fd9`, lies outside this history and differs from it
+in 6 of 172 paragraphs; `claude-md-baseline.json` holds paragraph digests, not
+text. So the exact baseline is unrecoverable. *Retired* is neither on nor off:
+the compact root stays the only root in the tree, and nothing here claims the
+fault-detection half passed or failed. The static evidence stands unchanged:
+the preservation map, budgets, routing parity, `inventory --check` and an
+instruction set that widens on uncertainty. `validate-evaluation` accepts
+`retired` with the runs absent, refuses an unknown value, and refuses `on`
+until all six scenarios ran clean.
 
 ## Money
 
@@ -524,7 +634,7 @@ against the tree on that date; the digests are the bound, the counts a reading.
 | `69e00bc67248` | Field \| Written by \| Why not wider | `docs/context-board.md` | 232 → 257 |
 | `ae654eeeee34` | Both card verbs ask for a summary besi | `docs/context-host.md` | 218 → 219 |
 | `4e8667646457` | Everything waiting on a person is one list | `docs/context-panel.md` | 200 → 254 |
-| `624fde40351a` | The daemon acts on a session in exactly three places | `docs/context-host.md` (the phone leg is filtered, gated and held, 22 Sep 2026) | 83 → 134 |
+| `624fde40351a` | The daemon acts on a session in exactly three places | deliberate exception: the count is inside the recorded opening and became "four" with the account hand-off and "five" with the stuck-turn nudge (13 Dec 2026), now `docs/context-host.md`, '**The daemon acts on a session in exactly five places**' | 83 → 134 |
 | `70a13ec1fd8e` | Close out afterwards — `bash .claude/skills/buildidea/close-out.sh` | `CLAUDE.md` (retained, edited in place: leaves the terminal open) | 178 → 138 |
 | `9ca0c1ed7e6a` | Any request for a change to this codebase goes through `/buildidea` | `CLAUDE.md` (retained, edited in place: leave the terminal for the person) | 61 → 64 |
 | `9a38cdce7bc4` | **Outcomes are explicit human decisions, | `docs/context-board.md` (the phone may accept or ask for a revision, 3 Dec 2026) | 229 → 250 |
@@ -569,6 +679,7 @@ against the tree on that date; the digests are the bound, the counts a reading.
 | `4d925876cccc` | Do not end the turn on "shall I build it?" | `CLAUDE.md` (the product-name sweep, 22 Sep 2026) | 53 → 54 |
 | `2f8029f1db92` | A card may name the model | `docs/context-board.md` (the product-name sweep, 22 Sep 2026) | 89 → 90 |
 | `ec32208975d6` | A `.md` file is drawn as a document | `docs/context-panel.md` (live web links in Markdown, 6 Dec 2026) | 79 → 95 |
+| `c79af5f046f6` | Start's prompt is `dispatch.start_prompt` | `docs/context-board.md` (the taste canvas line, 13 Dec 2026) | 28 → 46 |
 | `4088b45f3aef` | `ptyhost.py` and `pty_broker.py` keep a hosted terminal | `docs/context-host.md` (the product-name sweep, 22 Sep 2026) | 166 → 167 |
 | `4577b76a0050` | Every card carries a change number | `docs/context-board.md` (the product-name sweep, 22 Sep 2026) | 164 → 166 |
 | `59180d68faf7` | Two splits are deliberate | `docs/context-board.md` (the product-name sweep, 22 Sep 2026) | 88 → 89 |
@@ -589,6 +700,7 @@ against the tree on that date; the digests are the bound, the counts a reading.
 | `dccf23073986` | The enrolment rungs are one rule with | `docs/context-board.md` (the VS Code extension's removal, 29 Nov 2026) | 92 → 91 |
 | `e7202dcecf54` | 4. **It refuses a directory that is not | `docs/context-board.md` (the VS Code extension's removal, 29 Nov 2026) | 43 → 38 |
 | `fe576598d895` | Binding is by elimination, narrowed to | `docs/context-board.md` (the VS Code extension's removal, 29 Nov 2026) | 159 → 162 |
+| `6d0674c31f24` | "Needs you" is a property carried on t | `docs/context-panel.md` (one agent-state mark, 6 Dec 2026: the tab's `!` mark and the narrowed row edge) | 157 → 169 |
 | `c9f6912ee3d4` | SwiftPM builds only the panel.** `test | `docs/context-development.md` (the phone job moved to the Xcode 27 runner, 1 Dec 2026) | 46 → 58 |
 | `87a6fa8164e0` | The gate lives inside `_dispatch_card_locked` | `docs/context-board.md` (card dependencies, 24 Sep 2026) | 84 → 74 |
 | `4a16e136909b` | Three rules in the API layer (`Models.swift` — envelope and fleet | `docs/context-panel.md` (the flag count dropped, 3 Oct 2026: the *split transport contract* plan) | 127 → 126 |
@@ -627,6 +739,9 @@ against the tree on that date; the digests are the bound, the counts a reading.
 ```json
 {
  "exceptions": {
+  "624fde40351a": {
+   "replacement": "docs/context-host.md, '**The daemon acts on a session in exactly five places**'",
+   "why": "The daemon acts on a session in five places since the account hand-off and the stuck-turn nudge (13 Dec 2026); the count is inside the recorded opening, so it could not stay 'three'."},
   "91bca2b35cb8": {
    "replacement": "docs/context-host.md, '**A newcomer sees two steps first**'",
    "why": "The first-run checklist lost its middle step (Open it in VS Code) on 29 Nov 2026 with the extension; the opening word is the count, so the paragraph's opening could not stay 'three steps'."},
@@ -764,7 +879,6 @@ against the tree on that date; the digests are the bound, the counts a reading.
   "5a2e75388331": "docs/context-board.md",
   "5ae52505c5ca": "docs/context-board.md",
   "602f3af9a2c4": "docs/context-panel.md",
-  "624fde40351a": "docs/context-host.md",
   "62d471b527bd": "docs/context-host.md",
   "64bda82b7bfb": "docs/context-panel.md",
   "6611c6b0b977": "docs/context-development.md",
@@ -920,8 +1034,9 @@ What changed, and what it measured:
   parameter's closing bracket, else up to the ` - ` that opens the message),
   **never word-split**, so `[ /clear]` matches the pre-existing list.
   `host/tests/test_ship_gate.py` runs it on a throwaway repository.
-- **Three failure classes.** `YOURS` (the delta touches the test, its
-  module, or a tree the test greps, or the id is green at the baseline),
+- **Three failure classes.** `YOURS` (the delta touches the test or its
+  module, or a tree the test greps *and* the id is green at the baseline,
+  or the id is green at the baseline),
   `PRE-EXISTING` (red at the baseline too — never fixed in the run) and
   `IN-FLIGHT` (a candidate dirty now, clean at this run's baseline, and
   absent from the delta — including `ios/BobPhone/`, `docs/`, or the agent trees
@@ -929,8 +1044,9 @@ What changed, and what it measured:
   them). Two cards building in one
   tree stop sorting each other's red tests. An unbuildable baseline still
   classifies those dirty sources as `IN-FLIGHT`, not `YOURS`.
-- **The full suite runs twice per clean run** — the implementer's once at the
-  end, the verifier's once — and after a fix only the failing ids and the
+- **The full suite runs once per clean run when the tree is unchanged** — the
+  implementer's, which the verifier's own `gate.sh reuse` re-proves — and
+  twice when it answers `RERUN`; after a fix only the failing ids and the
   targeted files, the full suite at most once more when the fix reached a
   module outside them.
 - **The lane.** `gate.sh lane` reads the delta: at or under 150 changed lines,
@@ -946,10 +1062,153 @@ full` spawns 6.7–6.9 together. New API prose goes in the long-form
 contract; inventory is a standing convention; a load-set REQ-minor does
 not `ITERATE` when the floor is already over.
 
+**7 Dec 2026 — measured again.** On an idle 18-core Apple M5 Max: 14,937
+host tests collect in about 2 s; the full host suite (`-n auto`) takes 60 s
+wall; the panel's warm `swift build --build-tests` 4 s and `swift test` 52 s.
+On CI's `macos-15` runners the host job takes about 8 minutes and the panel
+job about 3. The briefs and `docs/context-development.md` say "about a minute
+on an idle Mac, several under load" rather than a figure so they do not go
+stale; this paragraph is the dated figure, and the next measurement adds a
+paragraph rather than editing this one.
+
+**7 Dec 2026 — a tree-owned id replays at baseline first.** A test the delta
+owns only through a broad candidate (`docs/`, `ios/BobPhone/`, the agent
+trees, `CLAUDE.md` / `AGENTS.md`) is replayed once at the baseline: red there
+is `PRE-EXISTING`, green there is `YOURS` (`— green at baseline` after the
+parenthesis). The test's own file and its module still own at once, with no
+replay. A `docs/` delta had made an inventory failure that predated the card
+`YOURS`.
+
+**7 Dec 2026 — the fast tier in fix loops.** The fix loop after a red final
+run is the failing ids plus the targeted files (`pytest-targeted`), then the
+quick set (`pytest-fast`: `-m "not slow" --dist load`, the full suite's wrapper
+and worker argument); the full suite runs once at the end and once more only
+after a red final run was fixed, never skipped after a fix and never a third
+time. `--dist load` spreads the tier per test, not per file, because it builds
+no Swift fixture. The guard also learned the script gap: a stand-in script
+started by path counts as its `#!` interpreter, which moved the 30 s
+`test_query_kills_and_reaps_on_timeout` (via the `fake_cli` fixture) to the
+slow side. Measured on this Mac, back to back, fast first (load average 1.8 to
+5.8 for the fast run, 10.7 to 15 for the full one, other agents running; three
+pre-existing reds in both):
+
+| Run | Tests | Wall |
+|---|---|---|
+| before, fast, `-n auto`, `--dist loadfile` | 12,706 | 47.1 s |
+| before, fast, `-n auto`, `--dist load` | 12,706 | 38.4 s |
+| before, full, `-n auto` | 14,937 | 59.9 s |
+| after, fast, `-n 8`, `--dist load` | 12,780 of 15,128 | 42.7 s |
+| after, full, `-n 8` | 15,128 | 78.4 s |
+
+The tree grew between the two measurements (so the counts differ), and the
+full run met a busier machine; the fast tier took 0.54 of the full suite's
+time. What still bounds the fast tier is the 20 s privacy-walk test, a
+wall-clock wait owned by plan 3, plus the worker start-up.
+
+**7 Dec 2026 — the verifier reuses a re-proved green run.** Measured on an
+18-core Mac: the full host suite 60 s wall (211 s user, 202 s sys) and the
+panel `swift test` 52 s, each run twice per clean card. `gate.sh run` now
+stamps a `pytest-full` or `swift` log with a tree fingerprint before and after
+the run and an `exit:` line, and `gate.sh reuse <gate>` (read-only) answers
+`REUSE <log>` or `RERUN <reason>`: the helper is the reviewed copy, the last
+ledger row is exit 0 and its log agrees, the logged command is the canonical
+one (the suite-lock and low-priority wrappers stripped), the two fingerprints
+match each other and a fresh one taken now, and the summary shows a passing
+count. The fingerprint covers HEAD, every tracked or untracked-not-ignored path
+(name, mode, bytes) and the toolchain, which `delta_digest` does not. The
+verifier takes its own fingerprint and reads the log itself; it never reads the
+implementer's report. A forged log is not prevented, only made deliberate: the
+implementer can write `$SCRATCH`, and the briefs forbid a hand-written row.
+The second run is skipped only on a re-proved, unchanged, green, canonical run.
+The agent pack's generic helper is untouched.
+
 Not changed: the role loads. `CLAUDE.md`'s rule that a selected document is
 read whole stands, and each role's own budget in `inventory --check`
 (`ROLE_BUDGETS` since 6 Dec 2026; the 24% aggregate floor before it) is the
 bound on any brief growing.
+
+## Weekly retrospective
+
+Observed crew figures are no longer kept by hand. `tools/retro.py` reads a
+window of `ship-runs.jsonl` (`.claude/skills/buildidea/loop.py` writes it at
+every run's handoff), the daemon's own `/api/outcomes` cost and rework
+figures and the last day of the event log, compares them with the previous
+retrospective and ranks what got worse: manual-check rate, verdict mix,
+repair rounds, cost per phase, rework rate, API-error loops, friction and
+the share of findings that left a rule. A figure it could not read is
+`unavailable` with a reason, never zero, and a comparison needs at least
+three runs on each side. The weekly scout (`scout/<date>-weekly-retrospective/`,
+git-ignored) writes the report and files at most three Prep cards; the
+procedure is `.claude/skills/scout/references/retro.md` and the contract is
+`docs/agents.md`, *The improvement loop*. The hand-written *Wall time* audit
+below is history and is not extended.
+
+## Load-time context
+
+Claude Code can run a shell command as a skill loads and inline its output, the
+inline form `!` followed by a backticked command, so the small facts a skill
+always looks up first arrive with its instructions and cost no model turn.
+Three skills use it: `review`, `buildidea` and `scout`, each under an
+`## At load` heading. `host/tests/test_skill_load_context.py` pins the closed
+list of injected lines. The five rules:
+
+1. **Only Claude Code's built-in read-only commands** (`git rev-parse`,
+   `git status`, `git log`, `grep`, `ls`, `cat`, `which`, with `head`, `wc` and
+   `cut`), so no settings row or `allowed-tools` line is needed. Nothing that
+   writes, opens the network, reads outside the project, climbs a path with
+   `..`, or uses `$(...)`, `;`, `&&` or a redirect other than `2>/dev/null`.
+2. **Always exits 0.** A command that exits non-zero, or one the permission
+   check does not allow, stops the skill from loading; it does not prompt.
+3. **Bounded** to 30 lines and 4 KB per line through `head -n`, `wc -l` or
+   `cut -c`.
+4. **The step stays written** beside a fallback sentence (`was not filled in
+   at load`) for every place the line does not run: Codex, Grok, a session
+   whose Bash permission asks, `disableSkillShellExecution`, a bracketed note.
+5. **Synced copies move together**, in the inline form only, never a fenced
+   `!` block. The `/review` twin is written by `tools/sync_review_skill.py`;
+   the pack template and the Codex and Grok buildidea and scout adapters are
+   separate texts and are not converted.
+
+**No `..` in a path.** Claude Code's permission check refuses a read whose
+path climbs with `..` (`${CLAUDE_SKILL_DIR}/../../../CLAUDE.md` was refused
+when probed in a real `claude -p` session on 2026-12-15), and a refused line
+stops the whole skill from opening. *Present* and the scout banner therefore
+read paths relative to the session's folder, which is the repository root
+whenever these skills run; from anywhere else they come out empty and the
+fallback runs the step.
+
+Known limit: `${CLAUDE_SKILL_DIR}` is unquoted in buildidea's banner line, so
+a checkout path with a space leaves the banner empty; the fallback then shows
+the file itself, and nothing fails.
+
+If a converted skill fails to open in a real session, its `## At load` block
+comes out; permissions are never widened to rescue it.
+
+**The audit, every skill under `.claude/skills/`:**
+
+| Skill | Verdict | Why |
+|---|---|---|
+| `review` | converted | Step 0's code-map commit and Step 1's count and five commits are tiny, read-only and needed before the first question. |
+| `buildidea` | converted | Phase 0 steps 1, 3, 4, 5 and the `intro.txt` banner. Step 2's snapshot writes scratch files, so it stays a model step. |
+| `scout` | converted | Phase S0 is Phase 0 minus the snapshot, plus the same banner. |
+| `daemon-probe` | not converted | Reads sockets, processes and `~/.dark-army/`, outside the project and the read-only set. |
+| `autopilot` | not converted | `goal_board.py` goes through Python, not in the read-only set, and is needed on every wake. |
+| `goal` | not converted | Its opening `curl` is not read-only, and the project depends on the person. |
+| `knowledge` | not converted | Step 1 is an MCP call; `questions.md` is over the bound; seed-once pack template. |
+| `analytics` | not converted | The opening depends on the mode, and `pull` reaches the network. |
+| `releasing` | not converted | Rare, and its opening uses `$(...)`. |
+| `integration-pass` | not converted | Phase 1 is long and slow; its banner is needed only at Phase 2. |
+| `security-audit`, `security-audit-update` | not converted | Synced from the template and upstream; large reads or network fetches. |
+| `shunt` | not converted | No opening step; used on demand. |
+| `gitnexus-*` (six) | not converted | GitNexus's own reference text, no fixed opening command. |
+
+**Before, 2026-12-14** (`python3 tools/ship_efficiency.py observed --days 14`):
+refinement 89 runs, 61 sessions with history, `(parent)` 1,140 turns;
+implementation 91 runs, 49 with history, `(parent)` 1,728 turns.
+
+**After: not yet measured.** On or after 2026-12-28 re-run `python3
+tools/ship_efficiency.py observed --days 14` and write the figures here. One
+turn is about 5% of a refinement parent, close to the noise in a 14-day window.
 
 ## Limitations
 
@@ -959,9 +1218,10 @@ bound on any brief growing.
   injection by an assistant, a tool read an agent chooses to make, inherited
   history and compaction are not counted and were not observed.
 - Keyword and parity tests prove routing and required text, not model
-  behaviour; the bounded evaluation above is what would, and it has run only
-  as a full-versus-lean brief comparison on one pinned commit
-  (`docs/brief-evaluation.md`), not as the compact-root comparison.
+  behaviour; the paired runs that would have tested the compact root against
+  the old one can no longer be built, so that claim is retired (*Bounded agent
+  evaluation*); the six markers were filled instead by a full-versus-lean
+  brief comparison on one pinned commit (`docs/brief-evaluation.md`).
 - The map proves paragraphs survived relocation; it does not prove an agent
   reads the subject document the map selects. The rule that uncertainty widens
   is the guard, and it is a rule in prose.

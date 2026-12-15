@@ -137,6 +137,13 @@ USAGE_HOLD_PATH = STATE_DIR / "usage-last.json"
 # and counts, so 0600 with titles.json (the name is spelled once, in the
 # private ring below).
 RUN_HEALTH_PATH = STATE_DIR / 'run-health.json'
+# Learned command facts (repo_facts.py): the commands agents typed, keyed by
+# project root. The hint file is the confirmed subset keyed by the enrolment
+# digest, which the hook script reads at SessionStart. Tool usage per
+# project (tool_usage.py): roots and server names. All three are 0600.
+REPO_FACTS_PATH = STATE_DIR / 'repo-facts.json'
+REPO_FACTS_HINT_PATH = STATE_DIR / 'repo-facts-hint.json'
+TOOL_USAGE_PATH = STATE_DIR / 'tool-usage.json'
 # Review & merge in flight (daemon_board.py, `_save_review_merge_state`): the
 # bound reviewer per card, a SHIP waiting to merge and a press waiting its
 # turn, so a restart picks them up instead of offering the card again. Card
@@ -174,6 +181,10 @@ REBUILD_STAMP_PATH = STATE_DIR / "rebuild-stamp.json"
 # the shunt ledger. Nothing under a project is ever written for a review.
 REVIEW_RUNS_PATH = STATE_DIR / "review-runs.json"
 REVIEW_RUNS_DIR = STATE_DIR / "review-runs"
+# Scheduled maintenance's day ledger (maintenance.py, docs/maintenance-runs.md):
+# one row per run with the broker handle of its terminal, and the day each chore
+# last filed its one Prep card, so 0600 in the ring below like review-runs.json.
+MAINTENANCE_PATH = STATE_DIR / "maintenance.json"
 # The board's daily copies (backups.py, contract in docs/backups.md): one
 # folder per local day holding board.db.gz, preferences.json and a
 # manifest.json, the last seven kept, plus the `before-restore-*` folders a
@@ -181,6 +192,19 @@ REVIEW_RUNS_DIR = STATE_DIR / "review-runs"
 # ensure_state_dir() and **not** in _PRIVATE_FILES (that tuple chmods to 0600,
 # which would make a directory unusable); every file inside is written 0600.
 BACKUPS_DIR = STATE_DIR / "backups"
+# The account hand-off's briefs (account_handoff.py, `docs/launch-accounts.md`):
+# one Markdown file per hand-off, written 0600. A directory, so narrowed to
+# 0700 in ensure_state_dir() and **not** in _PRIVATE_FILES.
+HANDOFFS_DIR = STATE_DIR / "handoffs"
+# The GitHub issue body `daemon_issues` hands `gh issue create --body-file`
+# (`docs/agent-issues.md`): one 0600 file per press, deleted in a `finally`.
+# A directory, narrowed to 0700 in ensure_state_dir() and **not** in
+# _PRIVATE_FILES (that tuple chmods to 0600).
+ISSUE_DRAFTS_DIR = STATE_DIR / "issue-drafts"
+# Prepare's helper runs in one empty `prepare-*` folder per press in here, never
+# the project (`card_prepare.py`), removed in a `finally`. A directory, narrowed
+# to 0700 in ensure_state_dir() and **not** in _PRIVATE_FILES.
+PREPARE_SCRATCH_DIR = STATE_DIR / "prepare-scratch"
 # The statusLine command we displaced, if the user already had one. Our script
 # shells out to it and prints its output verbatim, so installing Dark Army never costs
 # someone the status line they built.
@@ -193,10 +217,22 @@ ENROLLMENT_PATH = STATE_DIR / "enrollment.json"
 # Which projects the user pressed Install agent pack for (pack_ledger.py).
 # Names every chosen project path, so 0600 with enrollment.json.
 AGENT_PACK_PATH = STATE_DIR / "agent-pack.json"
+# The feature-flag store (feature_flags.py, `docs/feature-flags.md`): the one
+# list of switches on this Mac. Project roots and phone ids, so it is in
+# `_PRIVATE_FILES`.
+FEATURE_FLAGS_PATH = STATE_DIR / "feature-flags.json"
+# The Claude Code trust entries Dark Army wrote for enrolled projects
+# (trust_marks.trust_enrolled), so the setup-script gate can tell them from
+# the person's own. Project roots, so the 0600 ring.
+CLAUDE_TRUST_GRANTS_PATH = STATE_DIR / "claude-trust-grants.json"
 # Which Claude account each extra config folder last reported, and whether a
 # session from it has ever reported at all (launch_accounts.py). Account ids
 # and percentages, so the 0600 ring.
 ACCOUNT_READINGS_PATH = STATE_DIR / "account-readings.json"
+# The daily analytics review's memory (analytics_review.py): the last day it
+# ran and the findings it filed, keyed by project root, so the 0600 ring.
+ANALYTICS_REVIEW_NAME = "analytics-review.json"
+ANALYTICS_REVIEW_PATH = STATE_DIR / ANALYTICS_REVIEW_NAME
 # The per-folder signature of the session channel's registration in a second
 # account's folder (channel_install.install_in): folder paths, so the same ring.
 CHANNEL_ACCOUNTS_MARKER = STATE_DIR / "channel-install-accounts.json"
@@ -242,10 +278,19 @@ BOT_MCP_TOKEN_PATH = STATE_DIR / BOT_MCP_TOKEN_NAME
 # The daemon's diary (event_log.py): one name, so the private-files tuple and
 # the path constant below cannot disagree.
 EVENT_LOG_NAME = "event-log.jsonl"
+# Product analytics (analytics.py, docs/analytics.md): the person's PostHog
+# configuration (a project key, and for reading back a personal key, which
+# is a secret) and the one anonymous id. Same one-name rule as the diary.
+ANALYTICS_NAME = "analytics.json"
+ANALYTICS_ID_NAME = "analytics-id"
 # The phone doors' access log (access_log.py): every refused knock on the
 # LAN door and the relay mailbox, and every burst alert raised over them.
 # Same one-name rule as the diary above.
 ACCESS_LOG_NAME = "access-log.jsonl"
+# The improvement loop's run record (`.claude/skills/buildidea/loop.py`): one
+# line per finished build run, holding project roots and card titles, so it is
+# in `_PRIVATE_FILES`. Same one-name rule as the diary above.
+SHIP_RUNS_NAME = "ship-runs.jsonl"
 # The buzz ledger (buzz_ledger.py): one line per alert the daemon handed to
 # the phone leg — session ids, kinds, counts and clock readings, never a word
 # of a question, a summary or a banner. Same one-name rule as the diary.
@@ -268,7 +313,8 @@ CPU_WATCH_NAME = "cpu-watch.jsonl"
 #: a once-per-process latch would narrow every file here except the two that
 #: matter. It holds every project path and the full text of every instruction
 #: anybody queued on the board.
-_PRIVATE_FILES = ("decisions.db", "decisions.db-wal", "decisions.db-shm",
+_PRIVATE_FILES = (MAINTENANCE_PATH.name,
+                  "decisions.db", "decisions.db-wal", "decisions.db-shm",
                   "history.db", "history.db-shm", "history.db-wal",
                   "board.db",
                   "board.db-shm",
@@ -285,6 +331,12 @@ _PRIVATE_FILES = ("decisions.db", "decisions.db-wal", "decisions.db-shm",
                   # Dark Army's frozen run-health readings (run_health.py): card
                   # ids, project roots and counts, so the same ring.
                   "run-health.json",
+                  # Learned command facts and the hint file the hook script
+                  # reads (repo_facts.py): command strings and enrolment
+                  # digests; and the per-project MCP usage (tool_usage.py):
+                  # project roots and server names.
+                  "repo-facts.json", "repo-facts-hint.json",
+                  "tool-usage.json",
                   # Review & merge in flight (daemon_board.py): card and
                   # session ids, so the same ring.
                   "review-merge.json",
@@ -305,6 +357,10 @@ _PRIVATE_FILES = ("decisions.db", "decisions.db-wal", "decisions.db-shm",
                   # Review runs' records (review_run.py): project roots and
                   # broker handles, so the same ring.
                   "review-runs.json",
+                  # The feature-flag store (feature_flags.py): project roots
+                  # and phone ids, so the same ring.
+                  "feature-flags.json",
+                  CLAUDE_TRUST_GRANTS_PATH.name,
                   # Written by the panel, never read by the daemon: half-typed
                   # cards, which is project paths and instructions nobody has
                   # submitted. The panel chmods it 0600 on every write; this
@@ -317,6 +373,7 @@ _PRIVATE_FILES = ("decisions.db", "decisions.db-wal", "decisions.db-shm",
                   # The second accounts' readings and channel marker
                   # (launch_accounts.py, channel_install.py).
                   ACCOUNT_READINGS_PATH.name,
+                  ANALYTICS_REVIEW_NAME,
                   CHANNEL_ACCOUNTS_MARKER.name,
                   SEARCH_SCOPE_PATH.name,
                   "devices.json",
@@ -331,10 +388,15 @@ _PRIVATE_FILES = ("decisions.db", "decisions.db-wal", "decisions.db-shm",
                   # The diary the phone reads: every project name, session
                   # title and permission ask of the last day.
                   EVENT_LOG_NAME,
+                  # Product analytics: the PostHog keys (the personal one
+                  # reads data) and the anonymous id.
+                  ANALYTICS_NAME, ANALYTICS_ID_NAME,
                   # And the access log: the address of every stranger who
                   # knocked, and which paired phone's mailbox a bad envelope
                   # landed in. Never a key, a channel id or a pairing code.
                   ACCESS_LOG_NAME,
+                  # The improvement loop's run record: roots and card titles.
+                  SHIP_RUNS_NAME,
                   # And the buzz ledger: which session was buzzed about, when
                   # and why — session ids, kinds, counts and clocks, no words.
                   BUZZ_LEDGER_NAME,
@@ -348,6 +410,11 @@ _PRIVATE_FILES = ("decisions.db", "decisions.db-wal", "decisions.db-shm",
 #: The daemon's bounded diary of what happened (`event_log.py`), read by the
 #: phone's Recently section. One JSON line per event, ≤ 500 lines, ≤ 24 h.
 EVENT_LOG_PATH = STATE_DIR / EVENT_LOG_NAME
+ANALYTICS_PATH = STATE_DIR / ANALYTICS_NAME
+ANALYTICS_ID_PATH = STATE_DIR / ANALYTICS_ID_NAME
+#: The improvement loop's run record (`loop.py`): one JSON line per finished
+#: build run, ≤ 2000 lines trimmed to 1500.
+SHIP_RUNS_PATH = STATE_DIR / SHIP_RUNS_NAME
 #: The phone doors' access log (`access_log.py`): one JSON line per refused
 #: knock or burst alert, ≤ 2000 lines, ≤ 30 days.
 ACCESS_LOG_PATH = STATE_DIR / ACCESS_LOG_NAME
@@ -457,4 +524,10 @@ def ensure_state_dir() -> Path:
             _restrict(REVIEW_RUNS_DIR, 0o700)
         if BACKUPS_DIR.exists():
             _restrict(BACKUPS_DIR, 0o700)
+        if HANDOFFS_DIR.exists():
+            _restrict(HANDOFFS_DIR, 0o700)
+        if ISSUE_DRAFTS_DIR.exists():
+            _restrict(ISSUE_DRAFTS_DIR, 0o700)
+        if PREPARE_SCRATCH_DIR.exists():
+            _restrict(PREPARE_SCRATCH_DIR, 0o700)
     return STATE_DIR

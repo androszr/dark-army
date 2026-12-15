@@ -364,3 +364,21 @@ def test_a_newline_in_an_item_does_not_split_the_render():
         "## Coming next",
     ]
     assert "- Cipher wants to run Bash: echo hi ## Recently landed" in out["text"]
+
+
+def test_a_card_autopilot_is_merging_is_nobody_s_call():
+    card = {"id": "c1", "title": "Scenery brush", "column_name": "done",
+            "closed_by": "s1", "closed_by_name": "Quiet", "goal_merging": True}
+    assert bearings.needs_your_call({}, {}, (), [card], ()) == []
+    card.pop("goal_merging")
+    assert bearings.needs_your_call({}, {}, (), [card], ())
+
+
+def test_a_running_goal_s_idle_pilot_reads_autopilot_on_not_asleep():
+    snapshot = {"sleeping": [_row("pilot", nickname="Cipher")]}
+    card = {"id": "g1", "title": "Goal: Trains", "column_name": "in_progress",
+            "session_id": "pilot", "link_state": "live", "goal_on": True}
+    text = bearings.underway(snapshot, [card])[0]["text"]
+    assert "autopilot on" in text and "asleep" not in text
+    card.pop("goal_on")
+    assert "asleep" in bearings.underway(snapshot, [card])[0]["text"]

@@ -188,13 +188,18 @@ final class PhoneSheetEntryState {
     private var replies: [String: PhoneReplyDraft] = [:]
     private var notification: (route: PendingReceipt, epoch: Int, page: CatchUpPage)?
     /// The agent page this rung shows, so Back and a restore return to it.
-    /// A fresh rung says Main, so every fresh open still lands there.
+    /// A fresh rung says Main until its agent screen applies the agent's
+    /// remembered page (`opensFromMemory`); a restored rung says its own.
     var agentScreen: AgentScreen = AgentScreen.defaultScreen
+    /// Set only by `PhoneSheetRouter.freshState(for:)` on a new agent rung;
+    /// consumed once by that agent's screen, which then opens on the page the
+    /// agent was last left on.
+    var opensFromMemory = false
 
     init() {}
 
     /// A rung rebuilt from the saved place (or a displaced draft): the page
-    /// it was on — Terminal demoted to Details — and the text typed into it.
+    /// it was on — the raw terminal demoted to the chat — and the text typed into it.
     init(restoring saved: PhonePlace.Entry?) {
         guard let saved else { return }
         agentScreen = AgentScreen(rawValue: PhonePlaceRules.restoredScreen(saved.agentScreen))
@@ -287,9 +292,6 @@ final class PhoneSheetRouter: ObservableObject {
     /// Read once by that agent's screen on arrival and cleared; not
     /// published, `terminalPresented`'s reason.
     var terminalRequest: String?
-    /// Whether that request wants the raw emulator rather than the chat:
-    /// only the switcher inside the raw screen asks for it.
-    var terminalRequestRaw = false
 
     /// UIKit presents one stable item for the whole trail. Changing the
     /// subject must not dismiss the presenter and write nil into its binding.
@@ -303,12 +305,24 @@ final class PhoneSheetRouter: ObservableObject {
         if top == entry {
             // Refresh the seed while preserving the text already being edited.
             stack[stack.count - 1] = entry
+            return
         } else if stack.count == Self.MAX_DEPTH {
             swapTop(entry)
         } else {
             entryStates.append(freshState(for: entry))
             stack.append(entry)
         }
+        noteUsage(opened: entry, how: .tap)
+    }
+
+    /// The phone's own usage notes (`PhoneAnalytics`): the top sheet, and a
+    /// card's open. Kind and column only — never a title or an id.
+    private func noteUsage(opened: PhoneSheet? = nil, how: PhoneArrival = .tap) {
+        let notes = PhoneAnalytics.shared
+        if let opened, opened.kind == .card {
+            notes.cardOpened(column: opened.cardColumn, how: how)
+        }
+        notes.sheetTop(top?.kind)
     }
 
     /// Put `entry` in the top rung with a fresh state, so the content remounts.
@@ -330,15 +344,20 @@ final class PhoneSheetRouter: ObservableObject {
             PhonePlaceStore.shared.keepDrafts(of: [kept])
         }
         swapTop(entry)
+        noteUsage(opened: entry, how: .swipe)
     }
 
     /// A new rung, carrying the text a tap or a draft displaced from the
     /// saved place when this is that subject (`PhonePlaceStore.setAside`).
     private func freshState(for entry: PhoneSheet) -> PhoneSheetEntryState {
-        guard let displaced = PhonePlaceStore.shared.takeOrphanDraft(for: entry.id) else {
-            return PhoneSheetEntryState()
+        let fresh: PhoneSheetEntryState
+        if let displaced = PhonePlaceStore.shared.takeOrphanDraft(for: entry.id) {
+            fresh = PhoneSheetEntryState(restoring: displaced)
+        } else {
+            fresh = PhoneSheetEntryState()
         }
-        return PhoneSheetEntryState(restoring: displaced)
+        fresh.opensFromMemory = entry.kind == .agent
+        return fresh
     }
 
     /// Replace the trail with rungs rebuilt from the saved place, in one
@@ -348,6 +367,7 @@ final class PhoneSheetRouter: ObservableObject {
         let rungs = Array(trail.prefix(Self.MAX_DEPTH))
         entryStates = rungs.map { PhoneSheetEntryState(restoring: $0.1) }
         stack = rungs.map(\.0)
+        if let top { noteUsage(opened: top, how: .restore) }
     }
 
     /// The trail as the saved place records it, bottom first, stopping at
@@ -364,14 +384,17 @@ final class PhoneSheetRouter: ObservableObject {
         guard !stack.isEmpty else { return }
         entryStates.removeLast()
         stack.removeLast()
+        noteUsage()
     }
     func close() {
         entryStates.removeAll()
         stack.removeAll()
+        noteUsage()
     }
     func route(_ receipt: PendingReceipt) {
         entryStates = [PhoneSheetEntryState()]
         stack = [.notification(receipt)]
+        noteUsage(opened: top, how: .notification)
     }
 }
 

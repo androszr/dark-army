@@ -19,7 +19,7 @@ from dark_army_daemon.card_priority import (
 # --- the command line ---------------------------------------------------------
 
 
-def test_argv_carries_all_four_flags():
+def test_argv_carries_all_five_flags():
     """Each flag is argued for in session_title.py's docstring, and dropping
     any one turns a scoring call into a visible session on somebody's screen."""
     a = argv("/bin/claude", title="t", summary="s", project="p")
@@ -30,6 +30,11 @@ def test_argv_carries_all_four_flags():
     assert a[a.index("--setting-sources") + 1] == ""
     assert "--model" in a
     assert a[a.index("--model") + 1] == card_priority.MODEL
+
+
+def test_argv_takes_every_tool_away():
+    a = argv("/bin/claude", title="t", summary="s", project="p")
+    assert a[-2:] == ["--tools", ""]
 
 
 def test_the_instruction_rides_in_the_prompt_not_a_system_prompt():
@@ -279,12 +284,6 @@ def test_flush_and_score_land_the_number_on_the_row(scoring_daemon,
 
     from dark_army_daemon import agents_poll
     monkeypatch.setattr(agents_poll, "find_claude_binary", lambda: "/bin/echo")
-    # The scorer runs in `STATE_DIR`, which under pytest is a temp folder that
-    # may not have been created yet — `create_subprocess_exec` raises if its
-    # `cwd` is missing, and that lands in the same "did not finish" branch a
-    # real timeout does.
-    from dark_army_daemon import daemon as _D
-    _D.STATE_DIR.mkdir(parents=True, exist_ok=True)
 
     async def drive():
         scoring_daemon._consider_priority(card)
@@ -308,8 +307,6 @@ def test_a_number_typed_while_the_helper_runs_is_not_overwritten(
 
     from dark_army_daemon import agents_poll
     monkeypatch.setattr(agents_poll, "find_claude_binary", lambda: "/bin/echo")
-    from dark_army_daemon import daemon as _D
-    _D.STATE_DIR.mkdir(parents=True, exist_ok=True)
 
     async def drive():
         scoring_daemon._consider_priority(card)
@@ -332,8 +329,6 @@ def test_a_card_deleted_while_the_helper_runs_is_not_an_error(
 
     from dark_army_daemon import agents_poll
     monkeypatch.setattr(agents_poll, "find_claude_binary", lambda: "/bin/echo")
-    from dark_army_daemon import daemon as _D
-    _D.STATE_DIR.mkdir(parents=True, exist_ok=True)
 
     async def drive():
         scoring_daemon._consider_priority(card)
@@ -360,3 +355,41 @@ def test_the_miss_paths_are_bounded_too():
     for n in range(10):
         shop.note_failed(f"miss-{n}")
     assert len(shop._scores) == 3
+
+
+def test_the_scorer_runs_with_no_tools_in_a_scratch_folder_not_the_state_dir(
+        scoring_daemon, monkeypatch):
+    """No tools, and a cwd that is neither the state folder nor left behind."""
+    from pathlib import Path
+
+    from dark_army_daemon import agents_poll, daemon_board, paths
+
+    card = _card(scoring_daemon._board)
+    monkeypatch.setattr(agents_poll, "find_claude_binary", lambda: "/bin/claude")
+    seen = {}
+
+    class Proc:
+        returncode = 0
+
+        async def communicate(self):
+            return b"80", b""
+
+    async def fake_exec(*a, **kw):
+        seen["argv"] = list(a)
+        seen["cwd"] = kw.get("cwd")
+        return Proc()
+
+    monkeypatch.setattr(daemon_board.asyncio, "create_subprocess_exec", fake_exec)
+    asyncio.run(scoring_daemon._score_card(card["id"], "a card", "some words", "p"))
+    assert seen["argv"][-2:] == ["--tools", ""]
+    assert Path(seen["cwd"]) != Path(paths.STATE_DIR)
+    assert not Path(seen["cwd"]).exists()
+    assert scoring_daemon._board.get(card["id"])["priority"] == "80"
+
+
+def test_at_file_mentions_are_neutralised_in_the_scorer_prompt():
+    text = "@/Users/x/.dark-army/api-token @~/.dark-army/devices.json"
+    a = argv("/bin/claude", title=text, summary=text, project=text)
+    joined = "".join(a)
+    assert "@/" not in joined and "@~" not in joined
+    assert a[a.index("-p") + 1].startswith(card_priority.PROMPT_HEAD)

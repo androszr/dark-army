@@ -148,7 +148,7 @@ import shutil
 import time
 from typing import Iterable, Optional
 
-from . import goals, merges
+from . import board_queue, goals, merges, taste_canvas
 from . import (agents_poll, channel_server, grok_leader, origin, ptyhost,
                terminal_app)
 
@@ -170,6 +170,12 @@ _STARTABLE_COLUMNS = ("prep", "backlog", "in_progress")
 #: START, and this is the daemon agreeing with that: a scout has no plan to
 #: refine.
 SCOUT_REFINE_REFUSAL = "a scout has no plan to refine — press Start"
+
+#: What a start is refused with while a session's one-way question waits for
+#: the person (`board_queue.decision_pending`). Not transient: a queued card
+#: is dequeued with these words in `dispatch_error`.
+DECISION_PENDING_REFUSAL = ("this card is waiting on your decision — answer "
+                            "the question on the card, then start it")
 
 #: Cards in flight at once, across the whole machine.
 MAX_CONCURRENT_DISPATCH = 2
@@ -586,6 +592,29 @@ _TRANSIENT_REFUSALS = frozenset(
      WORKTREE_PREPARING_REFUSAL})
 
 
+
+#: The refusal for a card naming no assistant. Since the Default assistant,
+#: Start fills one in first, so on a card it is a stale word, not a reason
+#: to hold the card back (`stale_no_tool_error`).
+NO_TOOL_REFUSAL = "this card does not say which assistant should take it"
+
+
+def stale_no_tool_error(card) -> bool:
+    """True when the card's only start error is the no-assistant refusal,
+    which the next Start cures by giving it the Default assistant."""
+    return str((card or {}).get("dispatch_error") or "").strip() == NO_TOOL_REFUSAL
+
+
+#: The assistant a card that names none is given until the person picks
+#: another under Settings → Board → Default assistant.
+DEFAULT_TOOL = "claude"
+
+
+def normalise_default_tool(tool) -> str:
+    """A Default assistant Dark Army can launch, else `DEFAULT_TOOL`."""
+    value = str(tool or "").strip()
+    return value if value in _EXECUTABLES else DEFAULT_TOOL
+
 def is_transient(detail: str) -> bool:
     """Whether a `guard()` refusal will pass on its own.
 
@@ -627,10 +656,12 @@ def guard(card: dict, *, roots: Iterable[str], in_flight: Iterable[dict],
         # is deliberately absent in exactly these states
         # (`BoardCardView.canRefine`); this is the daemon agreeing with it.
         return False, "this card is being refined — wait for the planner"
+    if board_queue.decision_pending(card):
+        return False, DECISION_PENDING_REFUSAL
 
     tool = str(card.get("tool") or "")
     if not tool:
-        return False, "this card does not say which assistant should take it"
+        return False, NO_TOOL_REFUSAL
     if tool in _UNSUPPORTED:
         return False, _UNSUPPORTED[tool]
     if tool not in _EXECUTABLES:
@@ -704,6 +735,20 @@ def adhoc_argv(tool: str, executable: str) -> list:
     return [str(executable)]
 
 
+def handoff_argv(argv, session_id: str) -> list:
+    """`argv` with `--session-id <uuid>` straight after the executable, for
+    the successor an account hand-off starts (`account_handoff.py`): the id
+    Dark Army minted, so the new session is recognised by identity rather
+    than by elimination. Two constant-shaped elements; the prompt stays one
+    element and stays last (property 5). An argv that already pins a session
+    id comes back unchanged."""
+    out = [str(a) for a in argv]
+    if not out or any(a == "--session-id" or a.startswith("--session-id=")
+                      for a in out[1:]):
+        return out
+    return [out[0], "--session-id", str(session_id), *out[1:]]
+
+
 def account_argv(argv, config_dir: str) -> list:
     """`argv` led by `/usr/bin/env CLAUDE_CONFIG_DIR=<config_dir>`, so the
     session runs on another Claude account's folder; the same list for `""`
@@ -730,9 +775,43 @@ def account_argv(argv, config_dir: str) -> list:
     return ["/usr/bin/env", f"CLAUDE_CONFIG_DIR={folder}", *out]
 
 
+def argv_config_dir(argv) -> str:
+    """The account folder `account_argv` led `argv` with, `""` for Main —
+    its exact inverse, so the launch's trust write (`trust_marks`) lands in
+    the very `.claude.json` the session will read."""
+    out = [str(a) for a in (argv or [])]
+    prefix = "CLAUDE_CONFIG_DIR="
+    if len(out) >= 2 and out[0] == "/usr/bin/env" and out[1].startswith(prefix):
+        return out[1][len(prefix):]
+    return ""
+
+
+#: Claude Code's Remote Control switch in its one-element form. The option
+#: is `--remote-control [name]`, an **optional** value: bare, it would take
+#: a following prompt (`/buildidea …` included) as the session's name. The
+#: `=` form carries an empty value in the same element, which the CLI's own
+#: parser maps to "on" (`k || true`, read off claude 2.1.332), so it can
+#: swallow nothing and may sit anywhere before the prompt.
+REMOTE_CONTROL_FLAG = "--remote-control="
+
+
+def remote_control_argv(argv) -> list:
+    """`argv` with `REMOTE_CONTROL_FLAG` straight after the executable, for
+    a Claude launch on an account whose sessions start with Remote Control
+    on (`launch_accounts.remote_control_for`). A constant element: the
+    prompt is still one element and still last. An argv that already asks
+    for Remote Control, or an empty one, comes back unchanged."""
+    out = [str(a) for a in argv]
+    if not out or any(a == "--remote-control" or a.startswith(
+            "--remote-control=") or a == "--rc" or a.startswith("--rc=")
+            for a in out[1:]):
+        return out
+    return [out[0], REMOTE_CONTROL_FLAG, *out[1:]]
+
+
 def mission_argv(executable: str, agents_json: str, allowed_tools,
                  agent_name: str, prompt: str, display_name: str = "",
-                 session_id: str = "") -> list:
+                 session_id: str = "", disallowed_tools=()) -> list:
     """The argv of Mission Control, the one standing chief-of-staff session:
     `[executable, "--agents", <json>, "--allowed-tools", <rule>, <rule>, …,
     "--agent", <name>, <prompt>]` — the prompt last, as the fifth bound
@@ -762,7 +841,9 @@ def mission_argv(executable: str, agents_json: str, allowed_tools,
     `--permission-prompts none` (`mission.CURL_RULE` records what matched
     and what did not). The prompt is `mission.OPENING_PROMPT`, a constant,
     so `prompt_refusal` has nothing to judge: no card, no person-typed text
-    and no store field reaches the command line. `agents_json`,
+    and no store field reaches the command line. (An account hand-off passes
+    its own prompt instead — a constant head and a fenced brief — and runs it
+    through `prompt_refusal` first.) `agents_json`,
     `allowed_tools` (`mission.allowed_tools(root)`, a sequence of rules)
     and `agent_name` are the caller's (`card_prepare.agents_json` and the
     `mission` constants); this module imports neither `card_prepare` nor
@@ -778,6 +859,13 @@ def mission_argv(executable: str, agents_json: str, allowed_tools,
     rules = ([allowed_tools] if isinstance(allowed_tools, str)
              else list(allowed_tools or ()))
     named = ["--name", str(display_name)] if display_name else []
+    # `disallowed_tools` (a maintenance run, `maintenance.disallowed_tools`)
+    # rides after the allow rules as its own variadic list, one rule per
+    # element and before `--agent`, which ends it exactly as it ends the
+    # allow list. A deny outranks every allow, the project's own included.
+    # Empty adds nothing: Mission Control's argv is byte for byte unchanged.
+    deny = [str(r) for r in (disallowed_tools or ())]
+    denied = ["--disallowed-tools", *deny] if deny else []
     # `session_id` (a UUID Dark Army minted) rides as `--session-id`, so the
     # terminal is named for its session before Claude Code sends a single
     # hook: a first launch in a folder Claude Code has never trusted sits on
@@ -790,6 +878,7 @@ def mission_argv(executable: str, agents_json: str, allowed_tools,
         *pinned,
         "--agents", str(agents_json),
         "--allowed-tools", *[str(r) for r in rules],
+        *denied,
         "--agent", str(agent_name),
         str(prompt),
     ]
@@ -879,19 +968,23 @@ def start_prompt(card: dict) -> str:
     # `goal_title` is handed in by the dispatch from the goal's own row.
     if str(card.get("kind") or "") == goals.KIND_GOAL:
         return goals.pilot_prompt(card)
+    taste = taste_canvas.handoff_line(card.get("taste_canvas") or ())
     preamble = ""
     if str(card.get("goal_id") or ""):
-        preamble = goals.child_preamble(str(card.get("goal_title") or "")) + "\n\n"
+        preamble = goals.child_preamble(
+            str(card.get("goal_title") or ""), taste=taste) + "\n\n"
+        taste = ""  # inside the preamble once, never repeated after `Plan:`
+    tail = f"\n\n{taste}" if taste else ""
     path = str(card.get("plan_path") or "").strip()
     if not path:
-        return preamble + str(card.get("prompt") or "") if preamble else \
-            str(card.get("prompt") or "")
+        return preamble + str(card.get("prompt") or "") + tail if preamble or tail \
+            else str(card.get("prompt") or "")
     return preamble + (
         f"Plan: {path}\n\n"
         f"Read that plan first, then run: /buildidea implement {path}\n"
         "The plan carries its own acceptance criteria — implement it, "
         "do not re-plan it."
-    )
+    ) + tail
 
 
 def scout_prompt(card: dict) -> str:
@@ -989,6 +1082,13 @@ def refine_prompt(card: dict) -> str:
             "If the skill or required custom agent is missing, report that "
             "specific limitation."
         )
+    # A card a goal's pilot filed is planned with nobody watching: the
+    # planning run decides its own two-way questions (`goals.PLAN_PREAMBLE`),
+    # Start's `child_preamble` sibling. Below the slash line, which must stay
+    # first for the skill to load.
+    if str(card.get("goal_id") or ""):
+        parts.append("")
+        parts.append(goals.plan_preamble(str(card.get("goal_title") or "")))
     if title and title != idea:
         parts.append("")
         parts.append("Title: " + title)
@@ -1163,6 +1263,65 @@ def objective_block(card: dict) -> str:
     return OBJECTIVE_BLOCK_HEAD + "\n".join(lines)
 
 
+#: The head of `decision_block`, so a test and a reader can find it.
+DECISION_BLOCK_HEAD = ("\n\nThe person answered the question this card's "
+                       "last run asked:\n")
+
+
+def decision_block(card: dict) -> str:
+    """The question this card's last run parked and the person's answer, as a
+    block for the end of a Start prompt, or `""` unless both are non-blank
+    (an undecided card's argv is byte-identical to before).
+
+    Pure; each value collapsed to one line. Appended by the daemon after
+    `guard` judged the prompt, like `objective_block`, so an answer beginning
+    with `-` cannot change what the guard saw.
+    """
+    card = card or {}
+    question = " ".join(str(card.get("decision_question") or "").split())
+    answer = " ".join(str(card.get("decision_answer") or "").split())
+    if not question or not answer:
+        return ""
+    return DECISION_BLOCK_HEAD + f"Question: {question}\nAnswer: {answer}"
+
+
+#: The head of `door_block`, so a test and a reader can find it.
+DOOR_BLOCK_HEAD = "\n\nThis plan declares Door: "
+
+
+def door_block(rubric: dict) -> str:
+    """The orders for a plan that declares Door and Cleanup, or `""` when the
+    plan's rubric names no Door (an older plan, or an unreadable one).
+
+    Pure over the dict `board_workflow.read_plan_rubric` returns
+    (`door`, `cleanup`, `delete`). The orders reach the run through the
+    prompt, not a measured brief: the close report ends with the two lines,
+    a one-way choice the plan does not settle parks through
+    `dark_army_needs_decision`, and leftover cleanup becomes a Prep card that
+    says when it is safe.
+    """
+    rubric = rubric or {}
+    door = " ".join(str(rubric.get("door") or "").split())
+    if not door:
+        return ""
+    cleanup = " ".join(str(rubric.get("cleanup") or "").split())
+    delete = " ".join(str(rubric.get("delete") or "").split())
+    declared = door
+    if cleanup:
+        declared += "; Cleanup: " + cleanup
+        if delete:
+            declared += " — " + delete
+    return (DOOR_BLOCK_HEAD + declared + ".\n"
+            "End your report's Changed list with two bullets restating them "
+            "from what you actually built: `Door: one-way|two-way — why` and "
+            "`Cleanup: none|done|needed — what to delete`. If you reach a "
+            "one-way choice the plan does not settle, call "
+            "dark_army_needs_decision and stop. When Cleanup is needed, file "
+            "one card with dark_army_add_card titled `Cleanup: <what to "
+            "delete>` whose notes start with `Ready when: <a date YYYY-MM-DD, "
+            "or a command in backticks and what it should print>`.")
+
+
 #: The head of `resume_block`, so a test and a reader can find it.
 RESUME_BLOCK_HEAD = "\n\nThis card was started before and its folder still holds that run's work"
 
@@ -1231,7 +1390,7 @@ def refine_guard(card: dict, *, roots: Iterable[str], in_flight: Iterable[dict],
 
     tool = str(card.get("tool") or "")
     if not tool:
-        return False, "this card does not say which assistant should take it"
+        return False, NO_TOOL_REFUSAL
     if tool in _UNSUPPORTED:
         return False, _UNSUPPORTED[tool]
     if tool not in _EXECUTABLES:
@@ -1629,6 +1788,46 @@ REVIEW_MERGE_PREAMBLE = (
 )
 
 
+#: The most of a card's manual steps a goal review's orders carry.
+GOAL_CHECK_STEPS_MAX = 4000
+
+
+def goal_check_orders(card: dict) -> str:
+    """The extra orders for a goal card's review, when its run left a
+    manual check open. A running goal's finished cards are reviewed and
+    merged by Dark Army itself, so nobody is coming to make the check: the
+    helper makes each step itself (the project's own driver, else an
+    automated test that observes the same thing, committed on the card
+    branch). A step that fails is a STOP; a step only a person could make
+    is named in the answer and does not hold the merge. Empty for a card
+    that is not a goal's, or has no open steps; the check file itself is
+    still settled as not checked by the press (`docs/agent-checks.md`)."""
+    card = card or {}
+    steps = str(card.get("manual_steps") or "").strip()
+    if not steps or not str(card.get("goal_id") or "").strip():
+        return ""
+    if len(steps) > GOAL_CHECK_STEPS_MAX:
+        steps = steps[:GOAL_CHECK_STEPS_MAX].rstrip() + " …"
+    where = str(card.get("manual_check_path") or "").strip()
+    lines = [
+        "This card belongs to a goal on autopilot, and its run left a manual "
+        "check that nobody is coming to make"
+        + (f" ({where})" if where else "") + ". Make it yourself before your "
+        "verdict, step by step: drive it with the project's own driver where "
+        "it has one (docs/agent-checks.md, Try first); otherwise write an "
+        "automated test in the project's own test suite that observes what "
+        "the step says should happen, run it, and commit it on the card "
+        "branch. A step that fails is a STOP until you have fixed the code "
+        "and it passes. A step only a person could make (a feel, a real "
+        "device, taste) does not hold the merge: name it in your answer "
+        "under `Left for a person:`. Say in your answer which steps you made "
+        "and how.",
+        "The check's steps:",
+        steps,
+    ]
+    return "\n".join(lines)
+
+
 def review_merge_prompt(card: dict, *, branch: str, trunk: str,
                         worktree: str, retry_note: str = "",
                         plan_rubric=None) -> str:
@@ -1659,7 +1858,14 @@ def review_merge_prompt(card: dict, *, branch: str, trunk: str,
         "other way round). Where it conflicts, keep what both sides meant, "
         "and commit the merge on the card branch. ")
     answer = (
-        "Run the tests the project's CLAUDE.md names for what changed. Commit "
+        "Run the tests the project's CLAUDE.md names for what changed. When "
+        "the project's packages are missing from this folder, restore them "
+        "first, exactly as its lockfile pins them — `pnpm install "
+        "--frozen-lockfile`, `npm ci`, `uv sync --frozen` or the project's "
+        "own equivalent, through `npx --yes <manager>@<version>` when the "
+        "package manager itself is not on PATH. Restoring the locked set is "
+        "expected; adding, removing or upgrading a package is not. A test "
+        "you could not run is a STOP, never a SHIP. Commit "
         "the fixes on the card branch with real messages and leave the folder "
         f"clean. Answer once, through {CONSULT_ANSWER_TOOL}: the first line "
         "of your answer must be `VERDICT: SHIP` (everything fixed, tests "
@@ -1683,13 +1889,18 @@ def review_merge_prompt(card: dict, *, branch: str, trunk: str,
             f"folder, comparing the branch against {trunk}. Fix every BLOCK "
             f"and FIX finding on the card branch ({branch}) in this folder. "
             + answer)
+    goal_check = goal_check_orders(card)
+    if goal_check:
+        parts.append("")
+        parts.append(goal_check)
     parts.append("")
     parts.append(
         f"Standing orders, again: commit on {branch} only. Never switch to "
         f"{trunk}, never `git reset --hard`, never touch the main checkout, "
         f"never merge into {trunk}, never push, tag, install, release or "
-        "delete a branch. File no cards. Use no bob-tldr or bob-actions "
-        "blocks.")
+        "delete a branch (install there means installing the product, not "
+        "restoring the locked packages the tests need). File no cards. Use "
+        "no bob-tldr or bob-actions blocks.")
     return "\n".join(parts)
 
 

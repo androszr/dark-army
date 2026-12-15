@@ -61,6 +61,8 @@ enum Markdown {
         let id: Int
         let kind: Kind
         let text: String
+        /// A code block's info string (```swift → "swift"), else empty.
+        var lang: String = ""
     }
 
     // MARK: - Parsing
@@ -122,6 +124,8 @@ enum Markdown {
         var paragraphIndent = 0
         var quote: [String] = []
         var code: [String] = []
+        var codeLang = ""
+        var langs: [Int: String] = [:]
         var table: [String] = []
         /// An ASCII CRT / box drawing (`.----.` / `| … |` / `'----'` plus the
         /// stand). Held separately from `table` because the same `|` ink is
@@ -187,12 +191,15 @@ enum Markdown {
             // block `<!--` is text.
             if trimmed.hasPrefix(fence), !inComment {
                 if inCode {
+                    langs[out.count] = codeLang
                     out.append((.code, code.joined(separator: "\n")))
                     code = []
                     inCode = false
                 } else {
                     flushProse()
                     inCode = true
+                    codeLang = trimmed.dropFirst(fence.count)
+                        .split(whereSeparator: { $0 == " " || $0 == "{" }).first.map(String.init) ?? ""
                 }
                 continue
             }
@@ -287,10 +294,14 @@ enum Markdown {
             paragraph.append(trimmed)
         }
 
-        if inCode, !code.isEmpty { out.append((.code, code.joined(separator: "\n"))) }
+        if inCode, !code.isEmpty {
+            langs[out.count] = codeLang
+            out.append((.code, code.joined(separator: "\n")))
+        }
         flushProse()
         return out.enumerated().map { Block(id: $0.offset, kind: $0.element.0,
-                                            text: $0.element.1) }
+                                            text: $0.element.1,
+                                            lang: langs[$0.offset] ?? "") }
     }
 
     /// `###` through `######`, ATX only. Setext (`===` under a line) is not
@@ -488,6 +499,8 @@ struct MarkdownText: View, Equatable {
     /// as a different application; the block structure is the thing being
     /// rendered here, not the typeface.
     var mono: Bool = false
+    /// Called when a code block's copy is pressed (never part of equality).
+    var onCopyCode: (() -> Void)? = nil
 
     private func face(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         mono ? Theme.mono(size, weight: weight)
@@ -530,40 +543,30 @@ struct MarkdownText: View, Equatable {
             }
             .padding(.leading, CGFloat(depth) * 14)
         case .code:
-            // Horizontal scrolling rather than wrapping: a wrapped code line
-            // reads as two statements, and the pane's width is not the
-            // document's. Nested inside the reader's vertical scroll, which is
-            // the one direction each of them owns. The Text must take its
-            // longest line's width — without `.fixedSize` the ScrollView
-            // proposes the pane and the drawing wraps, which is what turns
-            // an ASCII CRT into a ragged pile of pipes on a phone.
-            ScrollView(.horizontal, showsIndicators: false) {
-                Text(block.text)
-                    .font(mono ? Theme.mono(base - 0.5)
-                               : .system(size: base - 0.5, design: .monospaced))
-                    .fixedSize(horizontal: true, vertical: true)
-                    .padding(6)
-            }
-            .background(RoundedRectangle(cornerRadius: 4)
-                .fill(Theme.muted.opacity(0.10)))
+            MarkdownCodeBlock(text: block.text, lang: block.lang, base: base, mono: mono,
+                              onCopy: onCopyCode)
         case .table:
-            // A grid, not a scroll: a cell wraps rather than the row running
+            // A table, not a scroll: a cell wraps rather than the row running
             // off the pane, which is the trade a table can make and a code
-            // line cannot. The header row is the first; the platform sizes
-            // the columns.
+            // line cannot. The header row is the first. `MarkdownTableLayout`
+            // measures each cell at the width its column is given — SwiftUI's
+            // `Grid` measured a wrapping cell at another width than it drew it
+            // at, so a long cell reported too short a row and painted over
+            // whatever came after the table.
             let rows = Markdown.tableRows(block.text)
-            Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 5) {
+            MarkdownTableLayout(columnSpacing: 12, rowSpacing: 5) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                    GridRow {
-                        ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                            Text(Markdown.inline(cell))
-                                .font(face(base - 0.5, index == 0 ? .semibold : .regular))
-                                .fixedSize(horizontal: false, vertical: true)
-                                .gridColumnAlignment(.leading)
-                        }
+                    ForEach(Array(row.enumerated()), id: \.offset) { column, cell in
+                        Text(Markdown.inline(cell))
+                            .font(face(base - 0.5, index == 0 ? .semibold : .regular))
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                            .layoutValue(key: MarkdownTableSlot.self,
+                                         value: MarkdownTableSlot.Value(row: index, column: column))
                     }
                     if index == 0 {
-                        Divider().gridCellUnsizedAxes(.horizontal)
+                        Divider()
+                            .layoutValue(key: MarkdownTableSlot.self,
+                                         value: MarkdownTableSlot.Value(row: index, column: -1))
                     }
                 }
             }
@@ -592,6 +595,195 @@ struct MarkdownText: View, Equatable {
         case 2: return base + 3
         case 3: return base + 1.5
         default: return base + 0.5
+        }
+    }
+}
+
+/// Where a subview sits in a markdown table: its row and column, or column -1
+/// for the rule drawn under that row across the whole table.
+struct MarkdownTableSlot: LayoutValueKey {
+    struct Value: Equatable {
+        let row: Int
+        let column: Int
+    }
+    static let defaultValue = Value(row: 0, column: 0)
+}
+
+/// A markdown table's layout. Columns take their natural widths when they fit;
+/// when they do not, every column keeps a floor and the rest of the width is
+/// shared out in proportion to how much more each one wants. Each cell is then
+/// measured at exactly the width it will be drawn at, so a row's height is the
+/// height its tallest wrapped cell really needs and the table reports the
+/// height it really draws.
+struct MarkdownTableLayout: Layout {
+    var columnSpacing: CGFloat
+    var rowSpacing: CGFloat
+    /// The narrowest a column is squeezed to before the others give way.
+    static let columnFloor: CGFloat = 48
+
+    struct Plan {
+        var widths: [CGFloat] = []
+        /// One entry per line of the table, top to bottom: a row of cells or a
+        /// rule, its y and its height.
+        var lines: [(row: Int, rule: Bool, y: CGFloat, height: CGFloat)] = []
+        var size: CGSize = .zero
+    }
+
+    private func plan(_ proposal: ProposedViewSize, _ subviews: Subviews) -> Plan {
+        let slots = subviews.map { $0[MarkdownTableSlot.self] }
+        let columns = (slots.map(\.column).max() ?? -1) + 1
+        guard columns > 0 else { return Plan() }
+        var ideal = [CGFloat](repeating: 0, count: columns)
+        for (view, slot) in zip(subviews, slots) where slot.column >= 0 {
+            ideal[slot.column] = max(ideal[slot.column],
+                                     ceil(view.sizeThatFits(.unspecified).width))
+        }
+        let gaps = columnSpacing * CGFloat(columns - 1)
+        let wanted = ideal.reduce(0, +) + gaps
+        var widths = ideal
+        if let available = proposal.width, available.isFinite, wanted > available {
+            let floors = ideal.map { min($0, Self.columnFloor) }
+            let spare = max(0, available - gaps - floors.reduce(0, +))
+            let extra = zip(ideal, floors).map { $0 - $1 }
+            let extraTotal = extra.reduce(0, +)
+            widths = zip(floors, extra).map { floor, more in
+                extraTotal > 0 ? floor + (spare * more / extraTotal).rounded(.down) : floor
+            }
+        }
+        let tableWidth = widths.reduce(0, +) + gaps
+
+        var heights: [Int: CGFloat] = [:]
+        var ruleHeights: [Int: CGFloat] = [:]
+        for (view, slot) in zip(subviews, slots) {
+            if slot.column < 0 {
+                let h = view.sizeThatFits(ProposedViewSize(width: tableWidth, height: nil)).height
+                ruleHeights[slot.row] = max(ruleHeights[slot.row] ?? 0, h)
+            } else {
+                let h = ceil(view.sizeThatFits(
+                    ProposedViewSize(width: widths[slot.column], height: nil)).height)
+                heights[slot.row] = max(heights[slot.row] ?? 0, h)
+            }
+        }
+        var result = Plan(widths: widths)
+        var y: CGFloat = 0
+        for row in Set(heights.keys).union(ruleHeights.keys).sorted() {
+            if let h = heights[row] {
+                if !result.lines.isEmpty { y += rowSpacing }
+                result.lines.append((row, false, y, h))
+                y += h
+            }
+            if let h = ruleHeights[row] {
+                if !result.lines.isEmpty { y += rowSpacing }
+                result.lines.append((row, true, y, h))
+                y += h
+            }
+        }
+        result.size = CGSize(width: tableWidth, height: y)
+        return result
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        plan(proposal, subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews,
+                       cache: inout ()) {
+        let plan = plan(ProposedViewSize(width: bounds.width, height: nil), subviews)
+        var xs: [CGFloat] = []
+        var x = bounds.minX
+        for width in plan.widths {
+            xs.append(x)
+            x += width + columnSpacing
+        }
+        for view in subviews {
+            let slot = view[MarkdownTableSlot.self]
+            let rule = slot.column < 0
+            guard let line = plan.lines.first(where: { $0.row == slot.row && $0.rule == rule })
+            else { continue }
+            if rule {
+                view.place(at: CGPoint(x: bounds.minX, y: bounds.minY + line.y), anchor: .topLeading,
+                           proposal: ProposedViewSize(width: plan.size.width, height: line.height))
+            } else {
+                view.place(at: CGPoint(x: xs[slot.column], y: bounds.minY + line.y),
+                           anchor: .topLeading,
+                           proposal: ProposedViewSize(width: plan.widths[slot.column],
+                                                      height: line.height))
+            }
+        }
+    }
+}
+
+/// A fenced code block: a 22 pt header — the language, mono 9 subtle, left;
+/// a copy glyph that turns to "copied" for a second, right — over the code,
+/// which scrolls sideways rather than wrapping (a wrapped code line reads as
+/// two statements, and an ASCII CRT needs its longest line's width). Well
+/// fill, radius 8, a hairline. The phone's copy button keeps a 44 pt target.
+struct MarkdownCodeBlock: View {
+    let text: String
+    let lang: String
+    let base: CGFloat
+    let mono: Bool
+    var onCopy: (() -> Void)?
+    @State private var copied = false
+
+    static let headerHeight: CGFloat = 22
+    static let copiedHold = 1.0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Text(lang)
+                    .font(Theme.mono(9))
+                    .foregroundStyle(Theme.subtle)
+                Spacer(minLength: 0)
+                DecryptButton(action: copy) {
+                    Group {
+                        if copied {
+                            Text("copied")
+                                .font(Theme.mono(9, weight: .semibold))
+                                .foregroundStyle(Theme.accent)
+                        } else {
+                            Image(systemName: "doc.on.doc")
+                                .font(.system(size: 10))
+                                .foregroundStyle(Theme.subtle)
+                        }
+                    }
+                    #if canImport(UIKit)
+                    .frame(minWidth: 44, minHeight: Self.headerHeight, alignment: .trailing)
+                    .contentShape(Rectangle().inset(by: -11))
+                    #else
+                    .frame(minHeight: Self.headerHeight)
+                    .contentShape(Rectangle())
+                    #endif
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(copied ? "Copied" : "Copy code")
+                #if canImport(AppKit)
+                .clickable()
+                #endif
+            }
+            .padding(.horizontal, 8)
+            .frame(height: Self.headerHeight)
+            ScrollView(.horizontal, showsIndicators: false) {
+                Text(text)
+                    .font(mono ? Theme.mono(base - 0.5)
+                               : .system(size: base - 0.5, design: .monospaced))
+                    .fixedSize(horizontal: true, vertical: true)
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 8)
+            }
+        }
+        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.well))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line, lineWidth: 1))
+    }
+
+    private func copy() {
+        CommClipboard.copy(text)
+        onCopy?()
+        copied = true
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(Self.copiedHold * 1_000_000_000))
+            copied = false
         }
     }
 }

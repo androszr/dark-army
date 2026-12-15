@@ -60,6 +60,13 @@ No app surface, daemon loop, menu-bar strip or panel is touched; this is a comma
 1. Create `tools/byte_table.py` with `render(rows: list[tuple[str, int]]) -> str`: names left-aligned, byte counts right-aligned with thousands separators, rows sorted by bytes descending then name, a final `total` row; an empty list returns `no rows`. Stdlib only. (plain step 1)
 2. Create `host/tests/test_byte_table.py` loading the tool by path with `importlib` and covering ordering, ties, the total, the thousands separators and the empty list. (plain step 2)
 
+## Analytics
+
+- **Question:** Does anyone use what this changes?
+- **Events:** none new; the existing events already cover it.
+- **Signal:** the existing usage numbers do not drop.
+- **Evidence:** no data yet.
+
 ## Risks & footguns
 
 - Ties must sort by name so the output is stable.

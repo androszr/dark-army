@@ -85,7 +85,7 @@ def test_every_app_owned_button_uses_semantic_wrapper():
 
 
 def test_explicit_refresh_inventory_and_automatic_silence():
-    expected = {"NeedsYouView.swift": 1, "FleetView.swift": 1, "BoardView.swift": 2,
+    expected = {"AccountsView.swift": 1, "NeedsYouView.swift": 1, "FleetView.swift": 1, "BoardView.swift": 2,
                 "UsageView.swift": 1, "PipelineView.swift": 1, "CatchUpView.swift": 1,
                 "AgentReportView.swift": 1, "LifecycleReportView.swift": 1,
                 "HistoryWeekView.swift": 1,
@@ -98,7 +98,13 @@ def test_explicit_refresh_inventory_and_automatic_silence():
                 # 5 Dec 2026, R5: the reader reads its report again.
                 "ScoutReportReaderView.swift": 1,
                 "KnowledgeView.swift": 1, "RebuildView.swift": 1,
-                "CardDetailView.swift": 1, "AgentDetailView.swift": 2}
+                # 8 Dec 2026: the Flags screen pulls like every Menu screen.
+                "FlagsView.swift": 1,
+                "CardDetailView.swift": 1, "AgentDetailView.swift": 2,
+                # 12 Dec 2026: the dashboard pulls like every other tab.
+                "DashboardView.swift": 1,
+                # 13 Dec 2026: the Autopilot list and a goal's page.
+                "AutopilotView.swift": 2}
     actual = {}
     begins = 0
     for path in PHONE.glob("*.swift"):

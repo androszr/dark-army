@@ -369,3 +369,21 @@ async def test_a_close_on_a_run_with_unsaved_edits_still_finishes_it(
     ok, _ = await d.close_session_terminal("sess-1", by_person=True)
     assert ok
     assert store.get(card["id"])["column_name"] == "done"
+
+
+# --- a goal's pilot: closing its tab neither finishes nor pauses the goal -----
+
+
+@pytest.mark.asyncio
+async def test_closing_a_goal_pilots_tab_keeps_the_goal_running(daemon):
+    # 12 Dec 2026: a Close on the sleeping pilot sent the goal card back to
+    # Backlog ("built nothing"), which paused autopilot. The pilot is not
+    # the goal: the card stays In progress, unlinked, for a fresh pilot.
+    d, store, closed = daemon
+    goal = _live(store, kind="goal", title="Goal: trains")
+    ok, detail = await d.close_session_terminal("sess-1", by_person=True)
+    assert (ok, detail) == (True, "")
+    got = store.get(goal["id"])
+    assert got["column_name"] == "in_progress"
+    assert got["session_id"] == "" and got["link_state"] == ""
+    assert not got.get("done_at")

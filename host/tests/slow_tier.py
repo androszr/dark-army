@@ -3,13 +3,15 @@
 guard that keeps it honest. A pytest plugin, registered by ``conftest.py``.
 
 The full suite stays the default: a bare ``pytest`` runs every test, and CI
-and the verifier run nothing else. The fast tier is an explicit opt-in for
-an agent's inner loop between edits::
+and the verifier run nothing else. The fast tier is the implementer's
+``pytest-fast`` gate, used in the fix loop after a red full run and run with
+``--dist load``, an explicit opt-in::
 
-    cd host && .venv/bin/pytest -q -n 8 -p no:cacheprovider -m "not slow"
+    cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider -m "not slow"
 
 **What ``slow`` means**: the test spawns ``git``, ``swiftc``, a shell or an
-interpreter (``SLOW_PROGRAMS``), or builds a Swift program through
+interpreter (``SLOW_PROGRAMS``) — a script started by path counts as its
+``#!`` interpreter — or builds a Swift program through
 ``tests/swift_build.py`` (cached or not). Marking is never by hand on a
 function: a whole file is listed in ``SLOW_MODULES``, or a fixture in
 ``SLOW_FIXTURES`` by the file that *defines* it and its name, so a test
@@ -21,8 +23,8 @@ process; every spawn of a slow program — and every ``note()`` a helper
 makes — is charged to the test running at that moment, setup, call and
 teardown alike (a module fixture is built inside its first test's setup).
 A test that is charged and carries no ``slow`` marker fails at teardown,
-naming the programs and the fix. It sees direct spawns only: not
-``os.fork``/``os.posix_spawn``/``pty.fork`` called by hand, nor what a
+naming the programs and the fix. It sees direct spawns, a script by its ``#!``
+line, and nothing else: not ``os.fork``/``os.posix_spawn``/``pty.fork`` called by hand, nor what a
 spawned shell starts, which is why the shell-driven files are listed whole.
 """
 from __future__ import annotations
@@ -42,14 +44,18 @@ SLOW_MODULES: frozenset[str] = frozenset({
     "test_board_queue.py",
     "test_branch_merges.py",
     "test_card_changes_api.py",
+    "test_ci_panel_job.py",
     "test_conftest_dock.py",
     "test_dispatch.py",
     "test_enrollment.py",
     "test_enrollment_git.py",
     "test_epic_start.py",
+    "test_feature_flag_rules.py",
+    "test_feature_flags_git.py",
     "test_first_run_walkthrough.py",
     "test_frozen_bundle.py",
     "test_git_fingerprint.py",
+    "test_goal_readiness.py",
     "test_ios_profile_privacy_preflight.py",
     "test_launch_accounts.py",
     "test_launch_helper.py",
@@ -72,11 +78,16 @@ SLOW_MODULES: frozenset[str] = frozenset({
     "test_ship_gate.py",
     "test_ship_observed.py",
     "test_shunt_wrappers.py",
+    "test_skill_lint.py",
+    "test_skill_load_context.py",
     "test_slow_tier.py",
     "test_sse_frame_audit.py",
     "test_stray_dependency.py",
+    "test_suite_lock.py",
     "test_swift_build.py",
     "test_work_record_api.py",
+    "test_worker_share.py",
+    "test_worktree_copies.py",
     "test_worktree_managed_ignore.py",
     "test_worktree_remove.py",
     "test_worktrees_read.py",
@@ -88,11 +99,13 @@ SLOW_FIXTURES: frozenset[tuple[str, str]] = frozenset({
     # Fixtures whose tests spawn git, a shell or an interpreter.
     ("conftest.py", "enforce_enrolment"),
     ("test_build_check.py", "fake_repo"),
+    ("test_agents_poll.py", "fake_cli"),
     ("test_codex_attribution_freshness.py", "late_terminal"),
     ("test_merges.py", "repo"),
     ("test_pty_persist.py", "persist_host"),
     ("test_review_run_api.py", "project"),
     ("test_work_record.py", "repo"),
+    ("test_board_facets.py", "probe"),
     ("test_worktrees.py", "repo"),
     # A git template built once per module and copied per test.
     ("test_merge_card.py", "repo"),
@@ -102,7 +115,9 @@ SLOW_FIXTURES: frozenset[tuple[str, str]] = frozenset({
     ("test_merge_batch.py", "_second_template"),
     # A Swift program built through tests/swift_build.py, once per module.
     ("test_comm_chat.py", "ran"),
+    ("test_agent_state_mark.py", "table"),
     ("test_comm_rules.py", "probe"),
+    ("test_prepare_clock.py", "probe"),
     ("test_deploy_rules.py", "rules_bin"),
     ("test_phone_live_group.py", "live_bin"),
     ("test_ledger_week.py", "week"),
@@ -122,6 +137,7 @@ SLOW_FIXTURES: frozenset[tuple[str, str]] = frozenset({
     ("test_phone_card_hold.py", "rule_bin"),
     ("test_phone_card_sheet_swipe.py", "rules_binary"),
     ("test_phone_card_swipe.py", "rule_bin"),
+    ("test_phone_flags_screen.py", "probe"),
     ("test_phone_inbox.py", "binaries"),
     ("test_phone_mac_power.py", "probe"),
     ("test_phone_mission_pages.py", "rules_binary"),
@@ -132,6 +148,7 @@ SLOW_FIXTURES: frozenset[tuple[str, str]] = frozenset({
     ("test_phone_sheet_lead.py", "rules_binary"),
     ("test_phone_sheet_position.py", "rules_binary"),
     ("test_phone_sheet_swipe.py", "rules_binary"),
+    ("test_phone_terminal_pages.py", "rules_binary"),
     ("test_phone_sheets.py", "rules_binary"),
     ("test_phone_widget_reload_budget.py", "budget_bin"),
     ("test_review_rules.py", "probe"),
@@ -166,6 +183,34 @@ def note(reason: str) -> None:
             (reason, _phase.get(item.nodeid, "setup")))
 
 
+def _shebang_program(path: str) -> str | None:
+    """The slow interpreter a script started by ``path`` names on its ``#!``
+    line (``env`` looked through), or ``None``. Never raises."""
+    if os.sep not in path:
+        return None
+    try:
+        if not os.path.isfile(path):
+            return None
+        with open(path, "rb") as handle:
+            head = handle.read(256)
+        if not head.startswith(b"#!"):
+            return None
+        tokens = head[2:].split(b"\n", 1)[0].decode("utf-8").split()
+        if not tokens:
+            return None
+        interpreter = os.path.basename(tokens[0])
+        if interpreter == "env":
+            rest = [t for t in tokens[1:] if not t.startswith("-")]
+            if not rest:
+                return None
+            interpreter = os.path.basename(rest[0])
+    except (OSError, ValueError):
+        return None
+    if interpreter in SLOW_PROGRAMS or interpreter.startswith("python"):
+        return interpreter
+    return None
+
+
 def _slow_program(argv0: str) -> str | None:
     name = os.path.basename(argv0)
     if name in SLOW_PROGRAMS or name.startswith("python"):
@@ -175,7 +220,7 @@ def _slow_program(argv0: str) -> str | None:
             return name
     except (OSError, ValueError):
         return None
-    return None
+    return _shebang_program(argv0)
 
 
 def _program_of(args, executable, shell) -> str | None:

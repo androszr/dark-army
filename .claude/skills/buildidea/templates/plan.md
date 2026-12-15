@@ -113,6 +113,21 @@ title, say where it sits in STRIP_LADDER and what is given up first.>
    plain-language step it realizes, e.g. "(plain step 2)", so the two zones stay
    in lockstep.>
 
+## Analytics
+
+<Required: what this teaches us once people use it
+(`.claude/skills/analytics/SKILL.md`). Four lines:>
+
+- **Question:** <what we want to learn about this feature, in one line>
+- **Events:** <each new or changed event: its `object_verb` name, when it fires,
+  and its properties (enums, counts, durations; never personal or financial
+  data). Also add it to `analytics/events.md` as `planned`.>
+- **Signal:** <the number that says it works, or that nobody uses it>
+- **Evidence:** <what `analytics_pull.py` shows today, or "no data yet">
+
+<Or exactly `None — <reason>`, only for work no person can observe: a
+refactor, docs, tests or CI.>
+
 ## Risks & footguns
 
 - <What is likely to go wrong here, and the specific thing to watch for.
@@ -133,11 +148,11 @@ This list is what the blind verifier executes — it stays fully technical; its
 human-readable counterpart lives in `## How you'll know it worked` above.
 
 **A `MANUAL:` criterion has to earn its place.** It is legitimate only where
-the observation genuinely cannot be made in-process — a real window on a real
-screen, a second real terminal, a timing you can only feel. Everything else has
-a seam this codebase already uses (a stubbed `dispatch.spawn`, a fake path, a
-store reopened on a temp file, `PanelMetrics` arithmetic, a snapshot dict), and
-the plan must use it and **name it**. More than two `MANUAL:` criteria is a
+the observation genuinely cannot be made in-process: `feel`, `device`,
+`judgement`, `outside` or `no-driver` (what was tried). Everything else has a
+seam (a stubbed `dispatch.spawn`, a store on a temp file, a snapshot dict, the
+test-harness render, a headless browser, the simulator), and the plan must use
+it and **name it**. More than two `MANUAL:` criteria is a
 plan that has not looked hard enough, not a hard problem — say so and go back
 to the seams.
 

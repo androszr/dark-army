@@ -197,9 +197,8 @@ def _check_local_workflow(provider, text):
     assert 'Max 2 verify cycles' in verify and 'at most two repair rounds' in verify
     # Deduplication is inside one verifier pass and never across roles.
     assert 'One execution table per verifier pass' in verify
-    assert 'no evidence crosses a role' in verify
-    assert 'the two executions are independent' in verify
-    assert 'neither may cite the other' in verify
+    assert 'gate.sh reuse' in verify
+    assert 're-proves it itself' in verify
     assert 'no cross-session pass cache' in verify
     bug = _section(text, 'Phase 6.7: bug scan')
     assert '`bc-bug-auditor`' in bug
@@ -217,11 +216,14 @@ def _check_local_workflow(provider, text):
         assert 'ship-delta-paths.txt' in stage
         assert 'floor, not a ceiling' in stage
         assert 'on judgment and say why' in stage
-        assert 'A `BLOCK` returns to `bc-implementer`' in stage
-        assert 'rerun affected verification and the blocking review after repair' in stage
-        assert 'does not consume the bug-audit allowance' in stage
-        assert 'never permits a success handoff while unresolved' in stage
-        assert 'marked `In scope: no` does not return to the implementer' in stage
+        assert '**Door verdicts**' in stage
+    # The verdict rules are stated once, on the panel both doors sit in.
+    panel = _section(text, 'Phases 6.7–6.9: one parallel panel')
+    assert 'A `BLOCK` returns to `bc-implementer`' in panel
+    assert 'rerun affected verification and the blocking review after repair' in panel
+    assert 'does not consume the bug-audit allowance' in panel
+    assert 'never permits a success handoff while unresolved' in panel
+    assert 'marked `In scope: no` does not return to the implementer' in panel
     assert 'whether or not integration review ran' in security
     assert 'only if integration' not in security
     assert '**either** match spawns the agent' in security
@@ -344,3 +346,34 @@ def test_local_security_and_integration_spawns_open_the_window():
     for stage in ('Phase 6.8: conditional integration review',
                   'Phase 6.9: conditional security review'):
         assert 'exempt.py on' in _section(text, stage), stage
+
+
+def _on_demand_names(text):
+    return ship_efficiency.on_demand_references(
+        '.claude/skills/buildidea/references/implement.md', text)
+
+
+@pytest.mark.parametrize('provider', ['.claude', '.agents'])
+def test_every_on_demand_file_exists_and_is_in_the_resolved_workflow(provider):
+    """A part `implement.md` sends a run to is a real file, and the resolved
+    workflow (every reference plus what they send to) holds all of its text,
+    so a pin on a rule that moved there still sees it."""
+    implement = (ROOT / '.claude/skills/buildidea/references/implement.md').read_text()
+    names = _on_demand_names(implement)
+    assert len(names) >= 4
+    flat = ' '.join(resolved(provider).split())
+    for name in names:
+        path = ROOT / name
+        assert path.is_file(), name
+        assert ' '.join(path.read_text().split()) in flat, name
+
+
+def test_codex_goal_shim_points_at_shared_skill_and_no_codex_pilot():
+    shim = (ROOT / '.agents/skills/goal/SKILL.md').read_text()
+    assert '.claude/skills/goal/SKILL.md' in shim
+    assert 'tool: "claude"' in shim
+    assert 'dark_army_add_card' in shim
+    assert (ROOT / '.agents/skills/goal/agents/openai.yaml').is_file()
+    assert not (ROOT / '.agents/skills/autopilot').exists(), (
+        'a Codex pilot is never woken: the wake is a channel message only '
+        'Claude sessions receive, and the budget reads Claude usage')

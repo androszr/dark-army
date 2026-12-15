@@ -1,0 +1,371 @@
+"""Dark Army's product analytics: anonymous usage events to PostHog.
+
+The contract is ``docs/analytics.md``; the event catalogue is
+``analytics/events.md``. The daemon is the one sender. The panel posts its
+events to the loopback ``track_event`` action, the phone's presses are
+counted where they land (``_sealed_run``), the phone's own events arrive
+through ``phone_analytics`` (the sealed ``analytics`` kind) and the diary's
+moments are mapped here by :func:`event_from_diary`, so no other surface
+talks to PostHog.
+
+Safe by construction:
+
+- Nothing is sent until ``~/.dark-army/analytics.json`` names a
+  ``project_api_key``, and nothing at all when the person switches
+  *Share anonymous usage analytics* off, or ``DARK_ARMY_ANALYTICS=0``.
+- A property is a bool, a number, or an enum-like short string
+  (``[A-Za-z0-9_.:-]``, at most 64 characters). Free text has a space and
+  is dropped, so a title, a prompt, a path or a question never leaves the
+  Mac. The diary mapping also passes only the detail keys it names.
+- One random anonymous id, made on first use. Never an identify call.
+- The sender is a daemon thread that batches. ``track`` never blocks and
+  never raises into the caller.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import plistlib
+import re
+import sys
+import threading
+import time
+import urllib.request
+import uuid
+from pathlib import Path
+from typing import Callable, Optional
+
+logger = logging.getLogger("dark-army.analytics")
+
+APP_ID = "dark-army"
+DEFAULT_HOST = "https://eu.i.posthog.com"
+FLUSH_SECONDS = 30.0
+FLUSH_AT = 20
+MAX_QUEUE = 500
+MAX_PROPS = 20
+MAX_STRING = 64
+SEND_TIMEOUT = 10.0
+
+EVENT_NAME = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)+$")
+PROP_NAME = re.compile(r"^[a-z][a-z0-9_]{0,40}$")
+ENUM_VALUE = re.compile(r"^[A-Za-z0-9_.:-]{1,%d}$" % MAX_STRING)
+
+#: Where a panel or phone event may say it came from.
+SOURCES = ("daemon", "panel", "phone_home", "phone_away", "menubar")
+
+#: Diary kind (`event_log.KINDS`) → analytics event. A kind not listed is
+#: not sent.
+DIARY_EVENTS = {
+    "session_start": "session_started",
+    "session_end": "session_ended",
+    "session_error": "session_errored",
+    "permission_ask": "permission_asked",
+    "permission_resolved": "permission_answered",
+    "card_dispatched": "card_started",
+    "card_done": "card_finished",
+    "card_manual": "manual_check_flagged",
+    "card_manual_outcome": "manual_check_recorded",
+    "card_decision": "card_decision_requested",
+    "card_decision_answered": "card_decision_answered",
+    "card_dispatch_failed": "card_start_failed",
+    "card_plan_attached": "card_plan_attached",
+    "card_plan_approved": "card_plan_approved",
+    "card_work_recorded": "card_work_recorded",
+    "access_burst": "access_alert_raised",
+    "card_merged": "card_merged",
+    "card_merge_blocked": "card_merge_blocked",
+    "card_review_verdict": "card_review_finished",
+    "action_interrupted": "action_interrupted",
+    "steer_not_delivered": "steer_dropped",
+    "steer_replayed": "steer_replayed",
+    "autopilot_pilot_swapped": "autopilot_pilot_swapped",
+    "autopilot_merge_refused": "autopilot_merge_refused",
+    "autopilot_merge_started": "autopilot_merge_started",
+    "autopilot_card_superseded": "autopilot_card_superseded",
+    "session_handed_off": "session_handed_off",
+    "session_handoff_failed": "session_handoff_failed",
+    "analytics_review": "analytics_review_ran",
+    "analytics_proposal": "analytics_card_proposed",
+    "papercut_report": "papercut_reported",
+    "card_diff_notes": "diff_notes_sent",
+    "card_seeded": "card_folder_seeded",
+    "card_taste_canvas": "taste_canvas_made",
+}
+
+#: The only diary detail keys that may become properties, each still
+#: subject to the enum/number rule. `tool` on a permission is the tool's
+#: name (Bash, Edit); on a card it is the assistant (claude, codex).
+DIARY_DETAIL_KEYS = frozenset({
+    "provider", "tool", "via", "outcome", "closed_by", "verdict", "door",
+    "status", "phase", "state", "session_kind", "step", "mode", "end_reason",
+    "kind", "count", "files", "added", "removed", "delegations",
+    "duration_seconds", "window_seconds", "batch", "reason",
+    "projects", "skipped", "taste",
+})
+
+#: A refusal's sentence (`dispatch.*_REFUSAL`) → a stable reason. The
+#: sentence itself is never sent; an unknown one becomes ``other``.
+_REFUSAL_REASONS = (
+    ("give it a moment", "cooldown"),
+    ("sessions are already", "machine_busy"),
+    ("already starting", "project_busy"),
+    ("still preparing", "worktree_preparing"),
+    ("which assistant", "no_tool"),
+    ("not installed", "not_installed"),
+    ("effort", "effort"),
+    ("no plan to refine", "scout_refine"),
+    ("waiting on your decision", "decision_pending"),
+    ("place to open a terminal", "launcher"),
+    ("not allowed", "not_allowed"),
+    ("timed out", "timeout"),
+)
+
+
+def refusal_reason(text) -> str:
+    low = str(text or "").lower()
+    for needle, reason in _REFUSAL_REASONS:
+        if needle in low:
+            return reason
+    return "other" if low else "none"
+
+
+def clean_props(props: Optional[dict]) -> dict:
+    """Keep only safe properties: bools, finite numbers, enum-like strings."""
+    out: dict = {}
+    if not isinstance(props, dict):
+        return out
+    for key, value in props.items():
+        if len(out) >= MAX_PROPS:
+            break
+        if not isinstance(key, str) or not PROP_NAME.match(key):
+            continue
+        if isinstance(value, bool) or value is None:
+            out[key] = value
+        elif isinstance(value, (int, float)):
+            if value == value and abs(value) < 1e12:  # not NaN, not absurd
+                out[key] = round(value, 3) if isinstance(value, float) else value
+        elif isinstance(value, str) and ENUM_VALUE.match(value):
+            out[key] = value
+    return out
+
+
+def event_from_diary(kind: str, fields: dict) -> Optional[tuple]:
+    """``(event, props)`` for one diary line, or None when it is not sent."""
+    event = DIARY_EVENTS.get(kind)
+    if event is None:
+        return None
+    detail = fields.get("detail") if isinstance(fields, dict) else None
+    detail = detail if isinstance(detail, dict) else {}
+    props = {k: v for k, v in detail.items() if k in DIARY_DETAIL_KEYS}
+    if kind == "card_dispatch_failed":
+        props["reason"] = refusal_reason(detail.get("error") or fields.get("error"))
+    if kind == "session_handoff_failed":
+        from . import account_handoff
+        props["reason"] = (props.get("reason")
+                           if props.get("reason") in account_handoff.FAIL_REASONS
+                           else "other")
+    elif kind == "analytics_review":
+        # The review's own enum (`analytics_review.REASONS`); a sentence is
+        # never sent.
+        from . import analytics_review
+        props["reason"] = (props.get("reason")
+                           if props.get("reason") in analytics_review.REASONS
+                           else "other")
+    elif kind != "card_dispatch_failed":
+        # `reason` is a refusal's or a hand-off's alone; another kind's
+        # `reason` may be a sentence, never sent.
+        props.pop("reason", None)
+    if "duration_seconds" in props and isinstance(props["duration_seconds"], (int, float)):
+        props["duration_seconds"] = int(props["duration_seconds"])
+    return event, clean_props(props)
+
+
+def app_version() -> str:
+    """The bundle's version when frozen, otherwise ``dev``."""
+    try:
+        exe = Path(sys.executable).resolve()
+        for parent in exe.parents:
+            if parent.suffix == ".app":
+                with open(parent / "Contents" / "Info.plist", "rb") as fh:
+                    info = plistlib.load(fh)
+                return str(info.get("CFBundleShortVersionString") or "dev")
+    except Exception:  # noqa: BLE001 - a version is a nicety
+        pass
+    return "dev"
+
+
+def _post(url: str, payload: dict) -> None:
+    body = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(url, data=body, method="POST",
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=SEND_TIMEOUT) as resp:  # noqa: S310 - configured https host
+        resp.read()
+
+
+class Analytics:
+    """The daemon's one analytics sender. Thread-safe; ``track`` is cheap."""
+
+    def __init__(self, config_path: Path, id_path: Path, *,
+                 enabled: bool = True,
+                 sender: Optional[Callable[[str, dict], None]] = None,
+                 version: Optional[str] = None,
+                 clock: Callable[[], float] = time.time) -> None:
+        self._config_path = Path(config_path)
+        self._id_path = Path(id_path)
+        self._enabled = bool(enabled)
+        self._sender = sender or _post
+        self._version = version
+        self._clock = clock
+        self._queue: list = []
+        self._lock = threading.Lock()
+        self._wake = threading.Event()
+        self._stop = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+        self._config: Optional[dict] = None
+        self._distinct: Optional[str] = None
+
+    # --- configuration ------------------------------------------------------
+
+    def _load_config(self) -> dict:
+        if self._config is None:
+            cfg: dict = {}
+            try:
+                raw = json.loads(self._config_path.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    cfg = raw
+            except (OSError, ValueError):
+                cfg = {}
+            self._config = cfg
+        return self._config
+
+    def reload(self) -> None:
+        """Forget the cached configuration (a key written while running)."""
+        self._config = None
+
+    def configured(self) -> bool:
+        key = self._load_config().get("project_api_key")
+        return isinstance(key, str) and key.startswith("phc_")
+
+    def active(self) -> bool:
+        return (self._enabled and os.environ.get("DARK_ARMY_ANALYTICS") != "0"
+                and self.configured())
+
+    def set_enabled(self, enabled: bool) -> None:
+        self._enabled = bool(enabled)
+        if not self._enabled:
+            with self._lock:
+                self._queue.clear()
+
+    def distinct_id(self) -> str:
+        if self._distinct:
+            return self._distinct
+        try:
+            text = self._id_path.read_text(encoding="utf-8").strip()
+            uuid.UUID(text)
+            self._distinct = text
+        except (OSError, ValueError):
+            self._distinct = str(uuid.uuid4())
+            try:
+                self._id_path.parent.mkdir(parents=True, exist_ok=True)
+                fd = os.open(str(self._id_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    fh.write(self._distinct + "\n")
+            except OSError:
+                logger.debug("analytics id not saved", exc_info=True)
+        return self._distinct
+
+    # --- the public verbs ---------------------------------------------------
+
+    def track(self, event: str, props: Optional[dict] = None, *,
+              source: str = "daemon", at: Optional[float] = None) -> bool:
+        """Queue one event. False when it was not queued (off, or unsafe).
+
+        ``at`` (epoch seconds) stamps the row with that moment at
+        millisecond precision, for a phone event that happened before its
+        batch arrived; without it the row carries the moment of the call."""
+        try:
+            if not isinstance(event, str) or not EVENT_NAME.match(event):
+                return False
+            if not self.active():
+                return False
+            clean = clean_props(props)
+            clean.update({
+                "app": APP_ID,
+                "app_version": self._version or app_version(),
+                "platform": "macos" if source != "phone_home" and source != "phone_away" else "ios",
+                "source": source if source in SOURCES else "daemon",
+                "build": "release" if getattr(sys, "frozen", False) else "debug",
+                "$process_person_profile": False,
+            })
+            if at is not None and isinstance(at, (int, float)) and at == at:
+                millis = int(round(float(at) * 1000))
+                stamp = "%s.%03dZ" % (
+                    time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(millis // 1000)),
+                    millis % 1000)
+            else:
+                stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self._clock()))
+            row = {"event": event, "properties": clean, "timestamp": stamp}
+            with self._lock:
+                self._queue.append(row)
+                if len(self._queue) > MAX_QUEUE:
+                    del self._queue[: len(self._queue) - MAX_QUEUE]
+                full = len(self._queue) >= FLUSH_AT
+            if full:
+                self._wake.set()
+            return True
+        except Exception:  # noqa: BLE001 - analytics never breaks the caller
+            logger.debug("analytics track failed", exc_info=True)
+            return False
+
+    def track_diary(self, kind: str, fields: dict) -> None:
+        mapped = event_from_diary(kind, fields)
+        if mapped is not None:
+            self.track(mapped[0], mapped[1])
+
+    def flush(self) -> int:
+        """Send what is queued, now. Returns how many events were sent."""
+        with self._lock:
+            batch, self._queue = self._queue, []
+        if not batch or not self.active():
+            return 0
+        cfg = self._load_config()
+        host = str(cfg.get("host") or DEFAULT_HOST).rstrip("/")
+        if not host.startswith("https://") and not host.startswith("http://127.0.0.1"):
+            logger.warning("analytics host must be https; nothing sent")
+            return 0
+        distinct = self.distinct_id()
+        for row in batch:
+            row["properties"]["distinct_id"] = distinct
+        try:
+            self._sender(host + "/batch/", {"api_key": cfg["project_api_key"], "batch": batch})
+            return len(batch)
+        except Exception:  # noqa: BLE001 - offline is ordinary; the batch is dropped
+            logger.debug("analytics batch not sent", exc_info=True)
+            return 0
+
+    # --- the worker ---------------------------------------------------------
+
+    def start(self) -> None:
+        if self._thread is not None:
+            return
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._run, name="dark-army-analytics", daemon=True)
+        self._thread.start()
+
+    def stop(self, flush: bool = True) -> None:
+        self._stop.set()
+        self._wake.set()
+        thread, self._thread = self._thread, None
+        if thread is not None:
+            thread.join(timeout=SEND_TIMEOUT + 1)
+        if flush:
+            self.flush()
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            self._wake.wait(FLUSH_SECONDS)
+            self._wake.clear()
+            if self._stop.is_set():
+                break
+            self.flush()
