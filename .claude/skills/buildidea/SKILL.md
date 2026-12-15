@@ -29,7 +29,7 @@ and 5 and the opening banner cost no turn:
 
 - Branch: !`git rev-parse --abbrev-ref HEAD 2>/dev/null | head -n 1`
 - Checkout: !`git rev-parse --show-toplevel 2>/dev/null | head -n 1`
-- Present: !`ls -1d ${CLAUDE_SKILL_DIR}/../../../CLAUDE.md ${CLAUDE_SKILL_DIR}/../../../host/.venv/bin/pytest 2>/dev/null | head -n 2`
+- Present: !`ls -1d CLAUDE.md host/.venv/bin/pytest 2>/dev/null | head -n 2`
 - Swift: !`which swift 2>/dev/null | head -n 1`
 - Opening banner (Phase 0's `intro.txt`), to paste verbatim as a fenced block:
 
@@ -38,7 +38,7 @@ and 5 and the opening banner cost no turn:
 A line here that still shows its command, shows a bracketed note instead
 of a value, or is empty was not filled in at load: run that step yourself,
 as written in Phase 0. A file missing from *Present* means it was not found
-from this skill's checkout. Confirm it before stopping on Phase 0 step 3 or 4.
+from the session's folder. Confirm it before stopping on Phase 0 step 3 or 4.
 
 **This file is the Claude adapter.** The workflow itself is written once, in
 three references beside this file, and this file carries only what differs

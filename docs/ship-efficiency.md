@@ -1057,8 +1057,8 @@ list of injected lines. The five rules:
 1. **Only Claude Code's built-in read-only commands** (`git rev-parse`,
    `git status`, `git log`, `grep`, `ls`, `cat`, `which`, with `head`, `wc` and
    `cut`), so no settings row or `allowed-tools` line is needed. Nothing that
-   writes, opens the network, reads outside the project, or uses `$(...)`,
-   `;`, `&&` or a redirect other than `2>/dev/null`.
+   writes, opens the network, reads outside the project, climbs a path with
+   `..`, or uses `$(...)`, `;`, `&&` or a redirect other than `2>/dev/null`.
 2. **Always exits 0.** A command that exits non-zero, or one the permission
    check does not allow, stops the skill from loading; it does not prompt.
 3. **Bounded** to 30 lines and 4 KB per line through `head -n`, `wc -l` or
@@ -1071,9 +1071,17 @@ list of injected lines. The five rules:
    the pack template and the Codex and Grok buildidea and scout adapters are
    separate texts and are not converted.
 
-Known limit: `${CLAUDE_SKILL_DIR}` is unquoted in the `ls` and `cat` lines, so
-a checkout path with a space leaves *Present* and the banner empty; the
-fallback then runs the step itself, and nothing fails.
+**No `..` in a path.** Claude Code's permission check refuses a read whose
+path climbs with `..` (`${CLAUDE_SKILL_DIR}/../../../CLAUDE.md` was refused
+when probed in a real `claude -p` session on 2026-12-15), and a refused line
+stops the whole skill from opening. *Present* and the scout banner therefore
+read paths relative to the session's folder, which is the repository root
+whenever these skills run; from anywhere else they come out empty and the
+fallback runs the step.
+
+Known limit: `${CLAUDE_SKILL_DIR}` is unquoted in buildidea's banner line, so
+a checkout path with a space leaves the banner empty; the fallback then shows
+the file itself, and nothing fails.
 
 If a converted skill fails to open in a real session, its `## At load` block
 comes out; permissions are never widened to rescue it.

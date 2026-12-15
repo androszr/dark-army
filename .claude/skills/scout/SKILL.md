@@ -20,16 +20,16 @@ opening banner cost no turn:
 
 - Branch: !`git rev-parse --abbrev-ref HEAD 2>/dev/null | head -n 1`
 - Checkout: !`git rev-parse --show-toplevel 2>/dev/null | head -n 1`
-- Present: !`ls -1d ${CLAUDE_SKILL_DIR}/../../../CLAUDE.md ${CLAUDE_SKILL_DIR}/../../../host/.venv/bin/pytest 2>/dev/null | head -n 2`
+- Present: !`ls -1d CLAUDE.md host/.venv/bin/pytest 2>/dev/null | head -n 2`
 - Swift: !`which swift 2>/dev/null | head -n 1`
 - Opening banner, to paste verbatim as a fenced block:
 
-!`cat ${CLAUDE_SKILL_DIR}/../buildidea/banners/intro.txt 2>/dev/null | head -n 30`
+!`cat .claude/skills/buildidea/banners/intro.txt 2>/dev/null | head -n 30`
 
 A line here that still shows its command, shows a bracketed note instead
 of a value, or is empty was not filled in at load: run that check yourself.
-A file missing from *Present* means it was not found from this skill's
-checkout; confirm it before stopping.
+A file missing from *Present* means it was not found from the session's
+folder; confirm it before stopping.
 
 **This file is the adapter; the workflow is `references/scout.md` beside
 it.** Read that reference **completely** before doing anything, then follow

@@ -30,8 +30,7 @@ TREES = (
 _FACTS = (
     "git rev-parse --abbrev-ref HEAD 2>/dev/null | head -n 1",
     "git rev-parse --show-toplevel 2>/dev/null | head -n 1",
-    "ls -1d ${CLAUDE_SKILL_DIR}/../../../CLAUDE.md "
-    "${CLAUDE_SKILL_DIR}/../../../host/.venv/bin/pytest 2>/dev/null | head -n 2",
+    "ls -1d CLAUDE.md host/.venv/bin/pytest 2>/dev/null | head -n 2",
     "which swift 2>/dev/null | head -n 1",
 )
 
@@ -45,7 +44,7 @@ LOAD_COMMANDS: dict[str, tuple[str, ...]] = {
     "buildidea": _FACTS
     + ("cat ${CLAUDE_SKILL_DIR}/banners/intro.txt 2>/dev/null | head -n 30",),
     "scout": _FACTS
-    + ("cat ${CLAUDE_SKILL_DIR}/../buildidea/banners/intro.txt 2>/dev/null | head -n 30",),
+    + ("cat .claude/skills/buildidea/banners/intro.txt 2>/dev/null | head -n 30",),
 }
 
 # (skill name, SKILL.md path) for every skill file in the scanned trees
@@ -56,7 +55,9 @@ COMMANDS_DIR = ROOT / ".claude/commands"
 EXTRA_FILES = sorted(COMMANDS_DIR.glob("*.md")) if COMMANDS_DIR.is_dir() else []
 
 ALL_COMMANDS = [(s, c) for s, cs in LOAD_COMMANDS.items() for c in cs]
-FORBIDDEN = (";", "&&", "||", "$(", "`", "~", "$HOME", ".dark-army", "token", "key", "curl", "python")
+# ".." is refused by Claude Code's permission check, and a refused line stops
+# the whole skill from opening (probed in a real session, docs/ship-efficiency.md).
+FORBIDDEN = ("..", ";", "&&", "||", "$(", "`", "~", "$HOME", ".dark-army", "token", "key", "curl", "python")
 STARTS = ("git rev-parse ", "git status ", "git log ", "grep -o ", "ls -1d ", "which ", "cat ")
 ENDS = (
     re.compile(r"\| head -n (\d+)$"),
@@ -236,7 +237,7 @@ def test_banner_files_fit_under_the_head_bound():
     for skill, cmds in LOAD_COMMANDS.items():
         for cmd in cmds:
             if cmd.startswith("cat "):
-                path = Path(_prepared(cmd, skill).split()[1]).resolve()
+                path = (ROOT / _prepared(cmd, skill).split()[1]).resolve()
                 assert path in [b.resolve() for b in banners]
                 assert len(path.read_text().splitlines()) <= 30
 
