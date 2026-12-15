@@ -1,6 +1,9 @@
 """`agent_models`: the shipped table, the allowlist, validation, and the one
 precedence rule (override → machine-wide → shipped)."""
 
+import re
+from pathlib import Path
+
 import pytest
 
 from dark_army_daemon import agent_models as m
@@ -400,3 +403,12 @@ def test_published_by_root_blanks_rejected_entries_and_carries_options():
     assert "max" not in out["options"][root]["codex"]["verifier"]
     assert "max" in out["options"][root]["codex"]["planner"]
     assert m.published_efforts_by_root({}) == {"efforts": {}, "options": {}}
+
+
+def test_docs_point_at_shipped_rather_than_listing_codex_tiers():
+    root = Path(__file__).resolve().parents[2]
+    for name in ('docs/agents.md', 'docs/agent-pack.md'):
+        text = (root / name).read_text()
+        assert not re.search(r'\b(Sol|Astra|Luna)\b', text), (
+            name + ' lists Codex models by hand; point at agent_models.SHIPPED')
+        assert 'agent_models.SHIPPED' in text, name

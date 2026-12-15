@@ -1,0 +1,4 @@
+interface:
+  display_name: "Set a Dark Army Goal"
+  short_description: "Turn a goal into a Dark Army goal card"
+  default_prompt: "Use $goal to turn this goal into a goal card."
