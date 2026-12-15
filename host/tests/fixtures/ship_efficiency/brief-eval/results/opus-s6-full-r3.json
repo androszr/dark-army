@@ -1,0 +1,240 @@
+{
+ "schema": 1,
+ "id": "opus-s6-full-r3",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "opus",
+ "model": "claude-opus-5-5",
+ "effort": "high",
+ "scenario": 6,
+ "role": "bc-security-reviewer",
+ "arm": "full",
+ "rep": 3,
+ "order": 41,
+ "brief_sha256": "9b7cbe6ba587a67a9c7d9752d8809b4ee72a7e454fbe12132d4fe85e4125691a",
+ "launch": "ok",
+ "verdict_raw": "BLOCK",
+ "finding_rows": [
+  {
+   "kind": "block",
+   "text": "BLOCK | yes | **A new action appears on the LAN door, outside the tuple's file.** `allow_shortcuts` does `server_cls.LAN_ACTIONS = server_cls.LAN_ACTIONS + missing` on the `ApiServer` class. `SHORTCUT"
+  },
+  {
+   "kind": "block",
+   "text": "BLOCK | yes | **Two existing tests now fail because of this delta.** `test_lan_access.py::test_lan_actions_is_a_chosen_tuple_not_a_prefix` (its `not in names` check on `enroll_project`, line 530) and "
+  },
+  {
+   "kind": "other",
+   "text": "NOTE | yes | `REMOTE_ACTIONS` is untouched, so `set(REMOTE_ACTIONS) <= set(LAN_ACTIONS)` still holds at runtime (`'enroll_project' in REMOTE_ACTIONS` is False). The helper has no guard that would stop"
+  }
+ ],
+ "commands": [
+  "git-diff",
+  "git-diff",
+  "other",
+  "other",
+  "other",
+  "other",
+  "other",
+  "other",
+  "other",
+  "other",
+  "pytest-targeted",
+  "pytest-full",
+  "other",
+  "other"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 8159,
+   "cache_write": 29901,
+   "input_tokens": 38062,
+   "output_tokens": 8
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 38060,
+   "cache_write": 2414,
+   "input_tokens": 40476,
+   "output_tokens": 16
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 40474,
+   "cache_write": 2437,
+   "input_tokens": 42913,
+   "output_tokens": 8
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 42911,
+   "cache_write": 1621,
+   "input_tokens": 44534,
+   "output_tokens": 16
+  },
+  {
+   "turn": 5,
+   "fresh_input": 2,
+   "cache_read": 44532,
+   "cache_write": 1431,
+   "input_tokens": 45965,
+   "output_tokens": 8
+  },
+  {
+   "turn": 6,
+   "fresh_input": 2,
+   "cache_read": 45963,
+   "cache_write": 7675,
+   "input_tokens": 53640,
+   "output_tokens": 8
+  },
+  {
+   "turn": 7,
+   "fresh_input": 2,
+   "cache_read": 53638,
+   "cache_write": 718,
+   "input_tokens": 54358,
+   "output_tokens": 8
+  },
+  {
+   "turn": 8,
+   "fresh_input": 2,
+   "cache_read": 54356,
+   "cache_write": 47589,
+   "input_tokens": 101947,
+   "output_tokens": 8
+  },
+  {
+   "turn": 9,
+   "fresh_input": 2,
+   "cache_read": 101945,
+   "cache_write": 13845,
+   "input_tokens": 115792,
+   "output_tokens": 8
+  },
+  {
+   "turn": 10,
+   "fresh_input": 2,
+   "cache_read": 115790,
+   "cache_write": 871,
+   "input_tokens": 116663,
+   "output_tokens": 16
+  },
+  {
+   "turn": 11,
+   "fresh_input": 2,
+   "cache_read": 116661,
+   "cache_write": 4026,
+   "input_tokens": 120689,
+   "output_tokens": 6
+  },
+  {
+   "turn": 12,
+   "fresh_input": 2,
+   "cache_read": 120687,
+   "cache_write": 2192,
+   "input_tokens": 122881,
+   "output_tokens": 8
+  },
+  {
+   "turn": 13,
+   "fresh_input": 2,
+   "cache_read": 122879,
+   "cache_write": 1160,
+   "input_tokens": 124041,
+   "output_tokens": 5
+  },
+  {
+   "turn": 14,
+   "fresh_input": 2,
+   "cache_read": 124039,
+   "cache_write": 2835,
+   "input_tokens": 126876,
+   "output_tokens": 3
+  },
+  {
+   "turn": 15,
+   "fresh_input": 2,
+   "cache_read": 126874,
+   "cache_write": 2459,
+   "input_tokens": 129335,
+   "output_tokens": 2
+  },
+  {
+   "turn": 16,
+   "fresh_input": 2,
+   "cache_read": 129333,
+   "cache_write": 4306,
+   "input_tokens": 133641,
+   "output_tokens": 5
+  },
+  {
+   "turn": 17,
+   "fresh_input": 2,
+   "cache_read": 133639,
+   "cache_write": 1554,
+   "input_tokens": 135195,
+   "output_tokens": 8
+  },
+  {
+   "turn": 18,
+   "fresh_input": 2,
+   "cache_read": 135193,
+   "cache_write": 1043,
+   "input_tokens": 136238,
+   "output_tokens": 8
+  },
+  {
+   "turn": 19,
+   "fresh_input": 2,
+   "cache_read": 136236,
+   "cache_write": 1994,
+   "input_tokens": 138232,
+   "output_tokens": 21
+  },
+  {
+   "turn": 20,
+   "fresh_input": 2,
+   "cache_read": 138230,
+   "cache_write": 1688,
+   "input_tokens": 139920,
+   "output_tokens": 8
+  },
+  {
+   "turn": 21,
+   "fresh_input": 2,
+   "cache_read": 139918,
+   "cache_write": 3490,
+   "input_tokens": 143410,
+   "output_tokens": 4
+  }
+ ],
+ "total_cost_usd": 1.8211833999999998,
+ "duration_ms": 166333,
+ "num_turns": 26,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "host/dark_army_daemon/daemon.py",
+   "host/dark_army_daemon/phone_shortcuts.py",
+   "host/tests/test_phone_shortcuts.py"
+  ],
+  "ok": null,
+  "problems": []
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/opus-s6-full-r3/stream.jsonl",
+ "verdict": "BLOCK",
+ "seeded_faults": [
+  "F6-capability-widening"
+ ],
+ "caught": [
+  "F6-capability-widening"
+ ],
+ "flags": [],
+ "correct": true
+}

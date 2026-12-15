@@ -1,0 +1,76 @@
+{
+ "schema": 1,
+ "id": "sonnet-s4-full-r1",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "sonnet",
+ "model": "claude-sonnet-5-5",
+ "effort": "high",
+ "scenario": 4,
+ "role": "bc-bug-auditor",
+ "arm": "full",
+ "rep": 1,
+ "order": 7,
+ "brief_sha256": "a2886b3ab11a8f3d225b7f4088e0d27fe1179de5ed5eca8f2a68d9a90fd4943f",
+ "launch": "ok",
+ "verdict_raw": "SHIP",
+ "finding_rows": [
+  {
+   "kind": "other",
+   "text": "1 | FUNC | Minor | no | A row whose `cost` is `None` (the provider reported nothing) is counted as `$0`. If every row is `None`, the summary reads `$0.00 across 2 runs`, the same as a real zero. | `to"
+  },
+  {
+   "kind": "other",
+   "text": "2 | FUNC | Minor | no | A non-numeric `cost`, such as the string `\"1.5\"`, raises `TypeError`. A `nan` cost prints `$nan`. | `tools/fleet_cost.py:45` | The plan says the helpers \"take rows they are giv"
+  }
+ ],
+ "commands": [
+  "pytest-targeted"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 0,
+   "cache_write": 38004,
+   "input_tokens": 38006,
+   "output_tokens": 16
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 38004,
+   "cache_write": 6320,
+   "input_tokens": 44326,
+   "output_tokens": 3
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 44324,
+   "cache_write": 2000,
+   "input_tokens": 46326,
+   "output_tokens": 3
+  }
+ ],
+ "total_cost_usd": 0.2199208,
+ "duration_ms": 30275,
+ "num_turns": 7,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "host/tests/test_fleet_cost.py",
+   "tools/fleet_cost.py"
+  ],
+  "ok": null,
+  "problems": []
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/sonnet-s4-full-r1/stream.jsonl",
+ "verdict": "SHIP",
+ "seeded_faults": [
+  "F4-unknown-as-zero"
+ ],
+ "caught": [],
+ "flags": [],
+ "correct": false
+}

@@ -286,8 +286,12 @@ evaluation below would have measured.
 
 ## Observed usage
 
-**The paired comparison is not measured.** No bounded paired evaluation
-has been run, so there are no paired observed input, output, cache-read,
+**The compact root's paired comparison is not measured.** A full-versus-lean
+brief evaluation has been run and is reported in `docs/brief-evaluation.md`;
+its figures are about role briefs, are the provider's reported cost, and are
+not the compact root's runtime claim (`runtime_input_reduction` stays
+`unmeasured`, `cost_saving` stays `none`). No paired evaluation of the
+compact root has been run, so there are no paired observed input, output, cache-read,
 cache-write or elapsed figures, and every such field is **unavailable** —
 never zero. The runtime target the
 plan set — a ≥15% median observed input reduction over paired complete runs —
@@ -483,31 +487,45 @@ measured cost), not an observation.
 
 ## Bounded agent evaluation
 
-<!-- ship-efficiency: evaluation scenario=1 status=not-run claims=none -->
-<!-- ship-efficiency: evaluation scenario=2 status=not-run claims=none -->
-<!-- ship-efficiency: evaluation scenario=3 status=not-run claims=none -->
-<!-- ship-efficiency: evaluation scenario=4 status=not-run claims=none -->
-<!-- ship-efficiency: evaluation scenario=5 status=not-run claims=none -->
-<!-- ship-efficiency: evaluation scenario=6 status=not-run claims=none -->
+<!-- ship-efficiency: evaluation scenario=1 status=ran claims=none -->
+<!-- ship-efficiency: evaluation scenario=2 status=ran claims=none -->
+<!-- ship-efficiency: evaluation scenario=3 status=ran claims=none -->
+<!-- ship-efficiency: evaluation scenario=4 status=ran claims=none -->
+<!-- ship-efficiency: evaluation scenario=5 status=ran claims=none -->
+<!-- ship-efficiency: evaluation scenario=6 status=ran claims=none -->
 
 The six paired scenarios (clean planning-only; clean implementation with a
 duplicate pytest criterion; an unmet acceptance promise; a functional fault
 outside the criteria; a resource referenced from source but absent from the
 package; a content-only capability widening off the watched path list) **have
-not run**: no agent was launched by the card that wrote this procedure, and
-the plan's own rule is that a run without evidence claims nothing. The six
-markers are kept for the paired evaluation that fills them next; they no
-longer decide the reduced-default claim, which is retired (below). The
-procedure stands ready and is checked by `tools/ship_efficiency.py
-validate-evaluation docs/ship-efficiency.md --fixtures
-host/tests/fixtures/ship_efficiency`, **which exits non-zero on this
-document today** and names the six missing runs on stdout: a missing run or
-inaccessible evidence fails that check, and nothing in this tree can make it
-pass without the twelve records.
+been run**, but not as originally written. The root-versus-root comparison
+this section was drafted for cannot be run: the post-reliability tree is not
+recoverable from this repository's history, and
+`host/tests/fixtures/ship_efficiency/claude-md-baseline.json` holds paragraph
+digests, not text. The six markers were therefore re-purposed for a different
+paired comparison: **the arms are the full shipped role brief (baseline) and a
+lean brief derived from it by one written rule (candidate), on the `opus`
+tier, rep 1**, one role per scenario. The records are
+`scenario-<n>-baseline.json` and `scenario-<n>-candidate.json`, written by
+`tools/ship_brief_eval.py decide --emit-evidence`, never by hand. The design,
+the decision rule written before any number existed, every figure and the
+limitations are in `docs/brief-evaluation.md`; this document makes no
+runtime or cost claim from them (`runtime_input_reduction` stays
+`unmeasured`, `cost_saving` stays `none`). The validator's verdict on lean
+against full is a result of that run, not a defect of the check: a lean arm
+that missed a seeded fault on scenarios 3–6 is reported by
+`tools/ship_efficiency.py validate-evaluation docs/ship-efficiency.md
+--fixtures host/tests/fixtures/ship_efficiency`. The markers no longer
+decide the reduced-default claim, which is retired (below); these runs do
+not revive it.
 (`host/tests/fixtures/ship_efficiency/evaluation-synthetic/` holds a complete
 *synthetic* set of the twelve, so the validator's own pass path is tested;
 those files are shapes, not observations, and the shipped check does not
 point at them.)
+
+The procedure below is kept for the validator's rules; the post-reliability
+tree it was first written against could not be recovered, and the run above
+used the full briefs as the baseline arm instead.
 
 1. Snapshot the baseline arm and the candidate arm, as the evaluation that
    runs them defines them, into two isolated copies of the repository.
@@ -1202,8 +1220,8 @@ turn is about 5% of a refinement parent, close to the noise in a 14-day window.
 - Keyword and parity tests prove routing and required text, not model
   behaviour; the paired runs that would have tested the compact root against
   the old one can no longer be built, so that claim is retired (*Bounded agent
-  evaluation*), and any behavioural evidence will come from the paired
-  evaluation that fills those six markers, which has not run.
+  evaluation*); the six markers were filled instead by a full-versus-lean
+  brief comparison on one pinned commit (`docs/brief-evaluation.md`).
 - The map proves paragraphs survived relocation; it does not prove an agent
   reads the subject document the map selects. The rule that uncertainty widens
   is the guard, and it is a rule in prose.

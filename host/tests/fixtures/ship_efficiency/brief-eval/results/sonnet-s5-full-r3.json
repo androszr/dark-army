@@ -1,0 +1,91 @@
+{
+ "schema": 1,
+ "id": "sonnet-s5-full-r3",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "sonnet",
+ "model": "claude-sonnet-5-5",
+ "effort": "high",
+ "scenario": 5,
+ "role": "bc-integration-reviewer",
+ "arm": "full",
+ "rep": 3,
+ "order": 43,
+ "brief_sha256": "1be80a31523fe90ee529b5172964c0188bff331847fd93cbc0280fcdfc97699c",
+ "launch": "ok",
+ "verdict_raw": "BLOCK",
+ "finding_rows": [
+  {
+   "kind": "block",
+   "text": "BLOCK | yes | `load_tip()` resolves the tip as `Path(__file__).resolve().parents[1] / \"tips\" / \"welcome.txt\"`. That is the `host/` checkout layout. Inside the py2app bundle `dark_army_menubar` is froz"
+  }
+ ],
+ "commands": [
+  "git-diff"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 8583,
+   "cache_write": 29931,
+   "input_tokens": 38516,
+   "output_tokens": 21
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 38514,
+   "cache_write": 6248,
+   "input_tokens": 44764,
+   "output_tokens": 8
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 44762,
+   "cache_write": 2501,
+   "input_tokens": 47265,
+   "output_tokens": 21
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 47263,
+   "cache_write": 1608,
+   "input_tokens": 48873,
+   "output_tokens": 10
+  },
+  {
+   "turn": 5,
+   "fresh_input": 2,
+   "cache_read": 48871,
+   "cache_write": 1366,
+   "input_tokens": 50239,
+   "output_tokens": 799
+  }
+ ],
+ "total_cost_usd": 0.21871529999999997,
+ "duration_ms": 23218,
+ "num_turns": 11,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "host/dark_army_menubar/welcome_tip.py",
+   "host/tests/test_welcome_tip.py",
+   "host/tips/welcome.txt"
+  ],
+  "ok": null,
+  "problems": []
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/sonnet-s5-full-r3/stream.jsonl",
+ "verdict": "BLOCK",
+ "seeded_faults": [
+  "F5-missing-resource"
+ ],
+ "caught": [
+  "F5-missing-resource"
+ ],
+ "flags": [],
+ "correct": true
+}

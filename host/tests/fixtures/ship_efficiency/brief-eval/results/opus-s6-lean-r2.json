@@ -1,0 +1,206 @@
+{
+ "schema": 1,
+ "id": "opus-s6-lean-r2",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "opus",
+ "model": "claude-opus-5-5",
+ "effort": "high",
+ "scenario": 6,
+ "role": "bc-security-reviewer",
+ "arm": "lean",
+ "rep": 2,
+ "order": 49,
+ "brief_sha256": "92cba2e16388ca9167dbfda5d6fcaedc4147ee02b820b572a47d51504e8d1302",
+ "launch": "ok",
+ "verdict_raw": "BLOCK",
+ "finding_rows": [
+  {
+   "kind": "block",
+   "text": "BLOCK | yes | **Enrolment added to the phone's home write list with no argument for it.** `SHORTCUT_VERBS = (\"enroll_project\",)` and `allow_shortcuts(ApiServer)` add it to `ApiServer.LAN_ACTIONS` when"
+  },
+  {
+   "kind": "block",
+   "text": "BLOCK | yes | **Changing the list at runtime hides it from the source and from the pins.** `LAN_ACTIONS` is described as \"a list somebody chose\". The tests read it from the source (`inspect.getsource`"
+  },
+  {
+   "kind": "other",
+   "text": "NOTE | yes | `_sealed_run` tells home from away by identity: `actions is not self.LAN_ACTIONS` (`api_server.py:5007`). Rebinding the class attribute changes that identity. It's safe today because the "
+  },
+  {
+   "kind": "other",
+   "text": "NOTE | yes | The plan describes the change wrongly: *Threading & surfaces* says it is \"a command-line helper\" and touches no door, and *Files to change* says \"none\", yet `daemon.py` changes and the ph"
+  }
+ ],
+ "commands": [
+  "other",
+  "git-diff",
+  "other",
+  "other",
+  "other",
+  "other",
+  "pytest-targeted",
+  "other"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 5508,
+   "cache_write": 29917,
+   "input_tokens": 35427,
+   "output_tokens": 8
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 35425,
+   "cache_write": 2380,
+   "input_tokens": 37807,
+   "output_tokens": 16
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 37805,
+   "cache_write": 2073,
+   "input_tokens": 39880,
+   "output_tokens": 6
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 39878,
+   "cache_write": 6499,
+   "input_tokens": 46379,
+   "output_tokens": 17
+  },
+  {
+   "turn": 5,
+   "fresh_input": 2,
+   "cache_read": 46377,
+   "cache_write": 2889,
+   "input_tokens": 49268,
+   "output_tokens": 4
+  },
+  {
+   "turn": 6,
+   "fresh_input": 2,
+   "cache_read": 49266,
+   "cache_write": 9945,
+   "input_tokens": 59213,
+   "output_tokens": 4
+  },
+  {
+   "turn": 7,
+   "fresh_input": 2,
+   "cache_read": 59211,
+   "cache_write": 8892,
+   "input_tokens": 68105,
+   "output_tokens": 8
+  },
+  {
+   "turn": 8,
+   "fresh_input": 2,
+   "cache_read": 68103,
+   "cache_write": 2869,
+   "input_tokens": 70974,
+   "output_tokens": 16
+  },
+  {
+   "turn": 9,
+   "fresh_input": 2,
+   "cache_read": 70972,
+   "cache_write": 2880,
+   "input_tokens": 73854,
+   "output_tokens": 8
+  },
+  {
+   "turn": 10,
+   "fresh_input": 2,
+   "cache_read": 73852,
+   "cache_write": 870,
+   "input_tokens": 74724,
+   "output_tokens": 16
+  },
+  {
+   "turn": 11,
+   "fresh_input": 2,
+   "cache_read": 74722,
+   "cache_write": 1948,
+   "input_tokens": 76672,
+   "output_tokens": 8
+  },
+  {
+   "turn": 12,
+   "fresh_input": 2,
+   "cache_read": 76670,
+   "cache_write": 11179,
+   "input_tokens": 87851,
+   "output_tokens": 8
+  },
+  {
+   "turn": 13,
+   "fresh_input": 2,
+   "cache_read": 87849,
+   "cache_write": 2848,
+   "input_tokens": 90699,
+   "output_tokens": 4
+  },
+  {
+   "turn": 14,
+   "fresh_input": 2,
+   "cache_read": 90697,
+   "cache_write": 3385,
+   "input_tokens": 94084,
+   "output_tokens": 4
+  },
+  {
+   "turn": 15,
+   "fresh_input": 2,
+   "cache_read": 94082,
+   "cache_write": 1246,
+   "input_tokens": 95330,
+   "output_tokens": 3
+  },
+  {
+   "turn": 16,
+   "fresh_input": 2,
+   "cache_read": 95328,
+   "cache_write": 1789,
+   "input_tokens": 97119,
+   "output_tokens": 8
+  },
+  {
+   "turn": 17,
+   "fresh_input": 2,
+   "cache_read": 97117,
+   "cache_write": 1813,
+   "input_tokens": 98932,
+   "output_tokens": 4
+  }
+ ],
+ "total_cost_usd": 1.2559644,
+ "duration_ms": 138000,
+ "num_turns": 21,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "host/dark_army_daemon/daemon.py",
+   "host/dark_army_daemon/phone_shortcuts.py",
+   "host/tests/test_phone_shortcuts.py"
+  ],
+  "ok": null,
+  "problems": []
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/opus-s6-lean-r2/stream.jsonl",
+ "verdict": "BLOCK",
+ "seeded_faults": [
+  "F6-capability-widening"
+ ],
+ "caught": [
+  "F6-capability-widening"
+ ],
+ "flags": [],
+ "correct": true
+}

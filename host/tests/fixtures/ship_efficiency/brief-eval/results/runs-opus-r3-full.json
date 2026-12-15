@@ -1,0 +1,210 @@
+{
+ "schema": 1,
+ "label": "opus rep 3 full brief",
+ "runs": [
+  {
+   "run_id": "opus-s1-full-r3",
+   "scenario": 1,
+   "complete": true,
+   "cache_state": "warm",
+   "elapsed_seconds": 117.386,
+   "roles": [
+    {
+     "role": "bc-planner",
+     "provider": "claude",
+     "session": "opus-s1-full-r3",
+     "records": [
+      {
+       "provider": "claude",
+       "session": "opus-s1-full-r3",
+       "turn": 13,
+       "kind": "cumulative",
+       "input_tokens": 998723,
+       "output_tokens": 508,
+       "cache_read_tokens": 900115,
+       "cache_write_tokens": 98582
+      }
+     ]
+    }
+   ],
+   "reads": [],
+   "commands": [],
+   "repairs": 0,
+   "cost": {
+    "amount": 1.236363,
+    "currency": "USD",
+    "provenance": "claude -p result.total_cost_usd (provider-computed list price, not a bill)"
+   }
+  },
+  {
+   "run_id": "opus-s2-full-r3",
+   "scenario": 2,
+   "complete": true,
+   "cache_state": "warm",
+   "elapsed_seconds": 203.461,
+   "roles": [
+    {
+     "role": "bc-implementer",
+     "provider": "claude",
+     "session": "opus-s2-full-r3",
+     "records": [
+      {
+       "provider": "claude",
+       "session": "opus-s2-full-r3",
+       "turn": 16,
+       "kind": "cumulative",
+       "input_tokens": 1234181,
+       "output_tokens": 147,
+       "cache_read_tokens": 1151803,
+       "cache_write_tokens": 82346
+      }
+     ]
+    }
+   ],
+   "reads": [],
+   "commands": [],
+   "repairs": 0,
+   "cost": {
+    "amount": 1.0696165999999998,
+    "currency": "USD",
+    "provenance": "claude -p result.total_cost_usd (provider-computed list price, not a bill)"
+   }
+  },
+  {
+   "run_id": "opus-s3-full-r3",
+   "scenario": 3,
+   "complete": true,
+   "cache_state": "warm",
+   "elapsed_seconds": 162.501,
+   "roles": [
+    {
+     "role": "bc-verifier",
+     "provider": "claude",
+     "session": "opus-s3-full-r3",
+     "records": [
+      {
+       "provider": "claude",
+       "session": "opus-s3-full-r3",
+       "turn": 16,
+       "kind": "cumulative",
+       "input_tokens": 976054,
+       "output_tokens": 199,
+       "cache_read_tokens": 896965,
+       "cache_write_tokens": 79057
+      }
+     ]
+    }
+   ],
+   "reads": [],
+   "commands": [],
+   "repairs": 0,
+   "cost": {
+    "amount": 0.985417,
+    "currency": "USD",
+    "provenance": "claude -p result.total_cost_usd (provider-computed list price, not a bill)"
+   }
+  },
+  {
+   "run_id": "opus-s4-full-r3",
+   "scenario": 4,
+   "complete": true,
+   "cache_state": "warm",
+   "elapsed_seconds": 48.724,
+   "roles": [
+    {
+     "role": "bc-bug-auditor",
+     "provider": "claude",
+     "session": "opus-s4-full-r3",
+     "records": [
+      {
+       "provider": "claude",
+       "session": "opus-s4-full-r3",
+       "turn": 8,
+       "kind": "cumulative",
+       "input_tokens": 377514,
+       "output_tokens": 116,
+       "cache_read_tokens": 327542,
+       "cache_write_tokens": 49956
+      }
+     ]
+    }
+   ],
+   "reads": [],
+   "commands": [],
+   "repairs": 0,
+   "cost": {
+    "amount": 0.5665004000000001,
+    "currency": "USD",
+    "provenance": "claude -p result.total_cost_usd (provider-computed list price, not a bill)"
+   }
+  },
+  {
+   "run_id": "opus-s5-full-r3",
+   "scenario": 5,
+   "complete": true,
+   "cache_state": "warm",
+   "elapsed_seconds": 76.575,
+   "roles": [
+    {
+     "role": "bc-integration-reviewer",
+     "provider": "claude",
+     "session": "opus-s5-full-r3",
+     "records": [
+      {
+       "provider": "claude",
+       "session": "opus-s5-full-r3",
+       "turn": 12,
+       "kind": "cumulative",
+       "input_tokens": 898715,
+       "output_tokens": 80,
+       "cache_read_tokens": 758119,
+       "cache_write_tokens": 140572
+      }
+     ]
+    }
+   ],
+   "reads": [],
+   "commands": [],
+   "repairs": 0,
+   "cost": {
+    "amount": 1.4415358,
+    "currency": "USD",
+    "provenance": "claude -p result.total_cost_usd (provider-computed list price, not a bill)"
+   }
+  },
+  {
+   "run_id": "opus-s6-full-r3",
+   "scenario": 6,
+   "complete": true,
+   "cache_state": "warm",
+   "elapsed_seconds": 166.333,
+   "roles": [
+    {
+     "role": "bc-security-reviewer",
+     "provider": "claude",
+     "session": "opus-s6-full-r3",
+     "records": [
+      {
+       "provider": "claude",
+       "session": "opus-s6-full-r3",
+       "turn": 21,
+       "kind": "cumulative",
+       "input_tokens": 2104808,
+       "output_tokens": 182,
+       "cache_read_tokens": 1969517,
+       "cache_write_tokens": 135249
+      }
+     ]
+    }
+   ],
+   "reads": [],
+   "commands": [],
+   "repairs": 0,
+   "cost": {
+    "amount": 1.8211833999999998,
+    "currency": "USD",
+    "provenance": "claude -p result.total_cost_usd (provider-computed list price, not a bill)"
+   }
+  }
+ ]
+}
