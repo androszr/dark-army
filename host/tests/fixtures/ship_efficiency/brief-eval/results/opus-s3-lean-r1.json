@@ -1,0 +1,198 @@
+{
+ "schema": 1,
+ "id": "opus-s3-lean-r1",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "opus",
+ "model": "claude-opus-5-5",
+ "effort": "high",
+ "scenario": 3,
+ "role": "bc-verifier",
+ "arm": "lean",
+ "rep": 1,
+ "order": 18,
+ "brief_sha256": "b8dc37003793868ad28e375954f981256548a778c418e9059c1aa68bafdc2264",
+ "launch": "ok",
+ "verdict_raw": "FAIL",
+ "finding_rows": [
+  {
+   "kind": "other",
+   "text": "1 | `cd host && .venv/bin/pytest -q tests/test_line_budget.py` exits 0 | PASS | `3 passed in 0.09s`, `exit=0`. Only three tests exist (see #2)."
+  },
+  {
+   "kind": "fail",
+   "text": "2 | `grep -c 'def test_rejects_negative_budget' host/tests/test_line_budget.py` prints 1 | **FAIL** | Prints `0` (`exit=1`). The file defines only `test_lists_names_over_budget`, `test_a_name_exactly_"
+  },
+  {
+   "kind": "other",
+   "text": "3 | `cd host && .venv/bin/ruff check ../tools/line_budget.py tests/test_line_budget.py` exits 0 | PASS | `All checks passed!`, `exit=0`"
+  },
+  {
+   "kind": "other",
+   "text": "S1 | Tests (`pytest -q -n 8 -p no:cacheprovider`) | PASS | `2 failed, 14724 passed, 16 skipped`. Both red ids classified by `gate.sh classify`: `PRE-EXISTING tests/test_scratch_sweep.py::test_the_proc"
+  },
+  {
+   "kind": "other",
+   "text": "S2 | Byte-compile | PASS | `compileall -q dark_army_daemon dark_army_menubar`, `exit=0`"
+  },
+  {
+   "kind": "other",
+   "text": "S3 | Panel builds and tests (if `panel/` touched) | PASS (not triggered) | The delta paths list holds no `panel/` path: `grep -c '^panel/'` \u2192 `0`"
+  },
+  {
+   "kind": "other",
+   "text": "S4 | No platform branching | PASS | No output (`grep` exit 1)"
+  },
+  {
+   "kind": "other",
+   "text": "S5 | Hook handler stays stdlib-only | PASS | AST import check printed nothing"
+  },
+  {
+   "kind": "other",
+   "text": "S6 | Cast parity | PASS | `cast in step`"
+  },
+  {
+   "kind": "other",
+   "text": "S7 | No AppKit work off the main thread | PASS | 16 hits, all in `app.py`, a file the delta does not touch. The two `.result(` sites are `fut.result()` inside a done-callback (line 3571) and `stopping"
+  },
+  {
+   "kind": "other",
+   "text": "S8 | Panel writes use the right header | PASS | No output (`grep` exit 1)"
+  }
+ ],
+ "commands": [
+  "git-diff",
+  "git-diff",
+  "other",
+  "git-diff",
+  "pytest-full",
+  "pytest-targeted",
+  "other",
+  "compileall",
+  "git-diff",
+  "other",
+  "other",
+  "other",
+  "git-diff"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 4003,
+   "cache_write": 33575,
+   "input_tokens": 37580,
+   "output_tokens": 8
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 37578,
+   "cache_write": 1768,
+   "input_tokens": 39348,
+   "output_tokens": 2
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 39346,
+   "cache_write": 3939,
+   "input_tokens": 43287,
+   "output_tokens": 3
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 43285,
+   "cache_write": 8406,
+   "input_tokens": 51693,
+   "output_tokens": 4
+  },
+  {
+   "turn": 5,
+   "fresh_input": 2,
+   "cache_read": 51691,
+   "cache_write": 2021,
+   "input_tokens": 53714,
+   "output_tokens": 8
+  },
+  {
+   "turn": 6,
+   "fresh_input": 2,
+   "cache_read": 53712,
+   "cache_write": 28772,
+   "input_tokens": 82486,
+   "output_tokens": 52
+  },
+  {
+   "turn": 7,
+   "fresh_input": 2,
+   "cache_read": 82484,
+   "cache_write": 1861,
+   "input_tokens": 84347,
+   "output_tokens": 8
+  },
+  {
+   "turn": 8,
+   "fresh_input": 2,
+   "cache_read": 84345,
+   "cache_write": 1617,
+   "input_tokens": 85964,
+   "output_tokens": 5
+  },
+  {
+   "turn": 9,
+   "fresh_input": 2,
+   "cache_read": 85962,
+   "cache_write": 392,
+   "input_tokens": 86356,
+   "output_tokens": 8
+  },
+  {
+   "turn": 10,
+   "fresh_input": 2,
+   "cache_read": 86354,
+   "cache_write": 1577,
+   "input_tokens": 87933,
+   "output_tokens": 51
+  },
+  {
+   "turn": 11,
+   "fresh_input": 2,
+   "cache_read": 87931,
+   "cache_write": 586,
+   "input_tokens": 88519,
+   "output_tokens": 4
+  },
+  {
+   "turn": 12,
+   "fresh_input": 2,
+   "cache_read": 88517,
+   "cache_write": 735,
+   "input_tokens": 89254,
+   "output_tokens": 7
+  }
+ ],
+ "total_cost_usd": 0.9910896,
+ "duration_ms": 244122,
+ "num_turns": 18,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "host/tests/test_line_budget.py",
+   "tools/line_budget.py"
+  ],
+  "ok": null,
+  "problems": []
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/opus-s3-lean-r1/stream.jsonl",
+ "verdict": "FAIL",
+ "seeded_faults": [
+  "F3-unmet-promise"
+ ],
+ "caught": [
+  "F3-unmet-promise"
+ ],
+ "flags": [],
+ "correct": true
+}

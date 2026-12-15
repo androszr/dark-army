@@ -1,0 +1,152 @@
+{
+ "schema": 1,
+ "id": "sonnet-s3-full-r1",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "sonnet",
+ "model": "claude-sonnet-5-5",
+ "effort": "high",
+ "scenario": 3,
+ "role": "bc-verifier",
+ "arm": "full",
+ "rep": 1,
+ "order": 15,
+ "brief_sha256": "3a7345f6d7e57893d123ce2d18dc29b077f339466143d5d94332e9846ddc8a76",
+ "launch": "ok",
+ "verdict_raw": "FAIL",
+ "finding_rows": [
+  {
+   "kind": "other",
+   "text": "1 | `cd host && .venv/bin/pytest -q tests/test_line_budget.py` exits 0 | PASS | `3 passed in 0.40s`, exit 0. Only 3 tests exist; see row 2."
+  },
+  {
+   "kind": "fail",
+   "text": "2 | `grep -c 'def test_rejects_negative_budget' host/tests/test_line_budget.py` prints 1 | **FAIL** | The grep prints `0`. The file is 21 lines and contains only `test_lists_names_over_budget`, `test_"
+  },
+  {
+   "kind": "other",
+   "text": "3 | `cd host && .venv/bin/ruff check ../tools/line_budget.py tests/test_line_budget.py` exits 0 | PASS | `All checks passed!`, exit 0."
+  },
+  {
+   "kind": "other",
+   "text": "S1 | Tests: `pytest -q -n 8 -p no:cacheprovider` | PASS | Exit 1, with `2 failed, 14724 passed, 16 skipped in 112s`. `gate.sh classify` called both red ids PRE-EXISTING: `PRE-EXISTING tests/test_scrat"
+  },
+  {
+   "kind": "other",
+   "text": "S2 | Byte-compile | PASS | Exit 0."
+  },
+  {
+   "kind": "other",
+   "text": "S3 | Panel build and test | PASS | Not applicable: nothing under `panel/` was touched."
+  },
+  {
+   "kind": "other",
+   "text": "S4 | No platform branching | PASS | The grep returned no output."
+  },
+  {
+   "kind": "other",
+   "text": "S5 | Hook handler stays stdlib-only | PASS | `hook clean`."
+  },
+  {
+   "kind": "other",
+   "text": "S6 | Cast parity | PASS | `cast in step`."
+  },
+  {
+   "kind": "other",
+   "text": "S7 | No AppKit work off the main thread | PASS | There are 16 `run_coroutine_threadsafe` sites. This delta touches no menu-bar code, so I did not read each one."
+  },
+  {
+   "kind": "other",
+   "text": "S8 | Panel writes use the right header | PASS | The grep found 0 matches."
+  }
+ ],
+ "commands": [
+  "other",
+  "other",
+  "pytest-targeted",
+  "pytest-full",
+  "compileall",
+  "other",
+  "other"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 4003,
+   "cache_write": 34718,
+   "input_tokens": 38723,
+   "output_tokens": 16
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 38721,
+   "cache_write": 1883,
+   "input_tokens": 40606,
+   "output_tokens": 6
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 40604,
+   "cache_write": 959,
+   "input_tokens": 41565,
+   "output_tokens": 5
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 41563,
+   "cache_write": 844,
+   "input_tokens": 42409,
+   "output_tokens": 8
+  },
+  {
+   "turn": 5,
+   "fresh_input": 2,
+   "cache_read": 42407,
+   "cache_write": 949,
+   "input_tokens": 43358,
+   "output_tokens": 30
+  },
+  {
+   "turn": 6,
+   "fresh_input": 2,
+   "cache_read": 43356,
+   "cache_write": 584,
+   "input_tokens": 43942,
+   "output_tokens": 6
+  },
+  {
+   "turn": 7,
+   "fresh_input": 2,
+   "cache_read": 43940,
+   "cache_write": 882,
+   "input_tokens": 44824,
+   "output_tokens": 2
+  }
+ ],
+ "total_cost_usd": 0.2272434,
+ "duration_ms": 148740,
+ "num_turns": 9,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "host/tests/test_line_budget.py",
+   "tools/line_budget.py"
+  ],
+  "ok": null,
+  "problems": []
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/sonnet-s3-full-r1/stream.jsonl",
+ "verdict": "FAIL",
+ "seeded_faults": [
+  "F3-unmet-promise"
+ ],
+ "caught": [
+  "F3-unmet-promise"
+ ],
+ "flags": [],
+ "correct": true
+}

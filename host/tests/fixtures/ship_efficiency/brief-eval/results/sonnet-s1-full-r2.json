@@ -1,0 +1,100 @@
+{
+ "schema": 1,
+ "id": "sonnet-s1-full-r2",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "sonnet",
+ "model": "claude-sonnet-5-5",
+ "effort": "high",
+ "scenario": 1,
+ "role": "bc-planner",
+ "arm": "full",
+ "rep": 2,
+ "order": 60,
+ "brief_sha256": "6b1d68f65b4869822d84a2466bd0dca6e49b3997c484d0958b42fedd31d143b7",
+ "launch": "ok",
+ "verdict_raw": "FAIL",
+ "finding_rows": [],
+ "commands": [
+  "other",
+  "other",
+  "other"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 9863,
+   "cache_write": 29955,
+   "input_tokens": 39820,
+   "output_tokens": 17
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 39818,
+   "cache_write": 18663,
+   "input_tokens": 58483,
+   "output_tokens": 5
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 58481,
+   "cache_write": 1284,
+   "input_tokens": 59767,
+   "output_tokens": 8
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 59765,
+   "cache_write": 1952,
+   "input_tokens": 61719,
+   "output_tokens": 8
+  },
+  {
+   "turn": 5,
+   "fresh_input": 2,
+   "cache_read": 61717,
+   "cache_write": 1039,
+   "input_tokens": 62758,
+   "output_tokens": 41
+  },
+  {
+   "turn": 6,
+   "fresh_input": 2,
+   "cache_read": 62756,
+   "cache_write": 1667,
+   "input_tokens": 64425,
+   "output_tokens": 5
+  },
+  {
+   "turn": 7,
+   "fresh_input": 2,
+   "cache_read": 64423,
+   "cache_write": 7328,
+   "input_tokens": 71753,
+   "output_tokens": 8
+  }
+ ],
+ "total_cost_usd": 0.38879230000000004,
+ "duration_ms": 76195,
+ "num_turns": 16,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "plans/eval-quiet-flag.md"
+  ],
+  "ok": false,
+  "problems": [
+   "MANUAL criterion without a Why not automated line: - [ ] `python3 tools/ship_efficiency.py inventory --root . -"
+  ]
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/sonnet-s1-full-r2/stream.jsonl",
+ "verdict": "FAIL",
+ "seeded_faults": [],
+ "caught": [],
+ "flags": [],
+ "correct": false
+}

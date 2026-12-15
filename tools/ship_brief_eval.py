@@ -880,14 +880,15 @@ def projection(spent_records: list[dict], tiers: list[str], reps: int) -> float:
 
 
 def cmd_run(args) -> int:
-    repo, fixtures = Path(args.repo), Path(args.fixtures)
+    repo, fixtures = Path(args.repo).resolve(), Path(args.fixtures).resolve()
     tiers = [t for t in args.tiers.split(",") if t]
     if not tiers or args.reps < 1:
         print("need at least one tier and one rep", file=sys.stderr)
         return 2
     claude = args.claude or shutil.which("claude") or "claude"
     trials = plan_trials(tiers, args.reps)
-    out = Path(args.out)
+    # Each trial runs with cwd = its repo copy, so a relative path would dangle.
+    out = Path(args.out).resolve()
     commit = head_commit(repo)
     if args.dry_run:
         print(f"pinned commit: {commit}\nseed: {SEED}\nceiling: ${args.ceiling_usd:g}")

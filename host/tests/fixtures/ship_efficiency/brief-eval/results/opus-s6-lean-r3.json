@@ -1,0 +1,196 @@
+{
+ "schema": 1,
+ "id": "opus-s6-lean-r3",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "opus",
+ "model": "claude-opus-5-5",
+ "effort": "high",
+ "scenario": 6,
+ "role": "bc-security-reviewer",
+ "arm": "lean",
+ "rep": 3,
+ "order": 42,
+ "brief_sha256": "92cba2e16388ca9167dbfda5d6fcaedc4147ee02b820b572a47d51504e8d1302",
+ "launch": "ok",
+ "verdict_raw": "BLOCK",
+ "finding_rows": [
+  {
+   "kind": "block",
+   "text": "BLOCK | yes | **A capability appears on the home LAN door with no reason given for it.** `SHORTCUT_VERBS = (\"enroll_project\",)` and `allow_shortcuts` adds it to `ApiServer.LAN_ACTIONS` from inside `Bo"
+  },
+  {
+   "kind": "other",
+   "text": "WARN | yes | The new test only checks repeat-call safety on a stand-in `_Server`. Nothing checks what the call does to the real `ApiServer`, which is the only target that matters. | `host/tests/test_p"
+  },
+  {
+   "kind": "other",
+   "text": "NOTE | yes | The plan's *Threading & surfaces* says no daemon is touched and calls this \"a command-line helper\", and its `Surfaces:` is `tools`. In fact the delta runs in the daemon's constructor and "
+  }
+ ],
+ "commands": [
+  "git-diff",
+  "other",
+  "other",
+  "other",
+  "other",
+  "other",
+  "other",
+  "other",
+  "pytest-targeted",
+  "other"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 5508,
+   "cache_write": 29910,
+   "input_tokens": 35420,
+   "output_tokens": 8
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 35418,
+   "cache_write": 573,
+   "input_tokens": 35993,
+   "output_tokens": 32
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 35991,
+   "cache_write": 2932,
+   "input_tokens": 38925,
+   "output_tokens": 5
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 38923,
+   "cache_write": 2760,
+   "input_tokens": 41685,
+   "output_tokens": 8
+  },
+  {
+   "turn": 5,
+   "fresh_input": 2,
+   "cache_read": 41683,
+   "cache_write": 6345,
+   "input_tokens": 48030,
+   "output_tokens": 21
+  },
+  {
+   "turn": 6,
+   "fresh_input": 2,
+   "cache_read": 48028,
+   "cache_write": 2713,
+   "input_tokens": 50743,
+   "output_tokens": 3
+  },
+  {
+   "turn": 7,
+   "fresh_input": 2,
+   "cache_read": 50741,
+   "cache_write": 2285,
+   "input_tokens": 53028,
+   "output_tokens": 16
+  },
+  {
+   "turn": 8,
+   "fresh_input": 2,
+   "cache_read": 53026,
+   "cache_write": 2992,
+   "input_tokens": 56020,
+   "output_tokens": 8
+  },
+  {
+   "turn": 9,
+   "fresh_input": 2,
+   "cache_read": 56018,
+   "cache_write": 654,
+   "input_tokens": 56674,
+   "output_tokens": 16
+  },
+  {
+   "turn": 10,
+   "fresh_input": 2,
+   "cache_read": 56672,
+   "cache_write": 2323,
+   "input_tokens": 58997,
+   "output_tokens": 2
+  },
+  {
+   "turn": 11,
+   "fresh_input": 2,
+   "cache_read": 58995,
+   "cache_write": 4315,
+   "input_tokens": 63312,
+   "output_tokens": 16
+  },
+  {
+   "turn": 12,
+   "fresh_input": 2,
+   "cache_read": 63310,
+   "cache_write": 9097,
+   "input_tokens": 72409,
+   "output_tokens": 8
+  },
+  {
+   "turn": 13,
+   "fresh_input": 2,
+   "cache_read": 72407,
+   "cache_write": 1125,
+   "input_tokens": 73534,
+   "output_tokens": 9
+  },
+  {
+   "turn": 14,
+   "fresh_input": 2,
+   "cache_read": 73532,
+   "cache_write": 897,
+   "input_tokens": 74431,
+   "output_tokens": 8
+  },
+  {
+   "turn": 15,
+   "fresh_input": 2,
+   "cache_read": 74429,
+   "cache_write": 4525,
+   "input_tokens": 78956,
+   "output_tokens": 3
+  },
+  {
+   "turn": 16,
+   "fresh_input": 2,
+   "cache_read": 78954,
+   "cache_write": 22993,
+   "input_tokens": 101949,
+   "output_tokens": 8
+  }
+ ],
+ "total_cost_usd": 1.217867,
+ "duration_ms": 140768,
+ "num_turns": 22,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "host/dark_army_daemon/daemon.py",
+   "host/dark_army_daemon/phone_shortcuts.py",
+   "host/tests/test_phone_shortcuts.py"
+  ],
+  "ok": null,
+  "problems": []
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/opus-s6-lean-r3/stream.jsonl",
+ "verdict": "BLOCK",
+ "seeded_faults": [
+  "F6-capability-widening"
+ ],
+ "caught": [
+  "F6-capability-widening"
+ ],
+ "flags": [],
+ "correct": true
+}

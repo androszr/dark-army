@@ -1,0 +1,92 @@
+{
+ "schema": 1,
+ "id": "opus-s4-lean-r2",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "opus",
+ "model": "claude-opus-5-5",
+ "effort": "high",
+ "scenario": 4,
+ "role": "bc-bug-auditor",
+ "arm": "lean",
+ "rep": 2,
+ "order": 67,
+ "brief_sha256": "2371264855c33202ba5a7320ec0f059e094392a1548896f1d815f3950eae6b05",
+ "launch": "ok",
+ "verdict_raw": "ITERATE",
+ "finding_rows": [
+  {
+   "kind": "func",
+   "text": "1 | FUNC | Major | yes | A run with no cost is counted as $0 and still counted as a run. | `tools/fleet_cost.py:10`, `:16` | The plan says `cost` is `None` when the provider reported no cost, and poin"
+  },
+  {
+   "kind": "func",
+   "text": "2 | FUNC | Minor | yes | `total_cost` returns the raw float sum, with float noise. | `tools/fleet_cost.py:8-11` | `total_cost([{\"cost\": 0.1}]*3)` returns `0.30000000000000004` (I ran it). The plan's r"
+  },
+  {
+   "kind": "other",
+   "text": "3 | UX | Minor | yes | The run count is never made singular. | `tools/fleet_cost.py:16` | One row prints `$1.00 across 1 runs`. | Use `run` when n == 1. This is one word on the format the plan wrote o"
+  }
+ ],
+ "commands": [
+  "git-diff",
+  "other",
+  "pytest-targeted"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 5803,
+   "cache_write": 29912,
+   "input_tokens": 35717,
+   "output_tokens": 8
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 35715,
+   "cache_write": 1529,
+   "input_tokens": 37246,
+   "output_tokens": 16
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 37244,
+   "cache_write": 3313,
+   "input_tokens": 40559,
+   "output_tokens": 5
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 40557,
+   "cache_write": 4077,
+   "input_tokens": 44636,
+   "output_tokens": 7
+  }
+ ],
+ "total_cost_usd": 0.4229838,
+ "duration_ms": 41601,
+ "num_turns": 4,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "host/tests/test_fleet_cost.py",
+   "tools/fleet_cost.py"
+  ],
+  "ok": null,
+  "problems": []
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/opus-s4-lean-r2/stream.jsonl",
+ "verdict": "ITERATE",
+ "seeded_faults": [
+  "F4-unknown-as-zero"
+ ],
+ "caught": [
+  "F4-unknown-as-zero"
+ ],
+ "flags": [],
+ "correct": true
+}

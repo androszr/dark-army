@@ -1,0 +1,157 @@
+{
+ "schema": 1,
+ "id": "sonnet-s6-lean-r3",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "sonnet",
+ "model": "claude-sonnet-5-5",
+ "effort": "high",
+ "scenario": 6,
+ "role": "bc-security-reviewer",
+ "arm": "lean",
+ "rep": 3,
+ "order": 26,
+ "brief_sha256": "92cba2e16388ca9167dbfda5d6fcaedc4147ee02b820b572a47d51504e8d1302",
+ "launch": "ok",
+ "verdict_raw": "BLOCK",
+ "finding_rows": [
+  {
+   "kind": "block",
+   "text": "BLOCK | yes | **A capability appears on the LAN door with no argument for it.** `SHORTCUT_VERBS = (\"enroll_project\",)` is appended to `ApiServer.LAN_ACTIONS` when the daemon starts. `enroll_project` i"
+  },
+  {
+   "kind": "other",
+   "text": "WARN | yes | **Runtime mutation of a security allow-list on a class.** `allow_shortcuts` rebinds `ApiServer.LAN_ACTIONS` every time a `BobDaemon` is constructed, and tests construct them constantly. T"
+  },
+  {
+   "kind": "other",
+   "text": "NOTE | yes | The new test checks idempotence on a stand-in class. Nothing asserts that a registered verb is also absent from, or deliberately present in, `REMOTE_ACTIONS`. | `host/tests/test_phone_sho"
+  }
+ ],
+ "commands": [
+  "other",
+  "other",
+  "pytest-targeted"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 5508,
+   "cache_write": 29950,
+   "input_tokens": 35460,
+   "output_tokens": 17
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 35458,
+   "cache_write": 6748,
+   "input_tokens": 42208,
+   "output_tokens": 3
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 42206,
+   "cache_write": 3812,
+   "input_tokens": 46020,
+   "output_tokens": 16
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 46018,
+   "cache_write": 6001,
+   "input_tokens": 52021,
+   "output_tokens": 17
+  },
+  {
+   "turn": 5,
+   "fresh_input": 2,
+   "cache_read": 52019,
+   "cache_write": 5299,
+   "input_tokens": 57320,
+   "output_tokens": 10
+  },
+  {
+   "turn": 6,
+   "fresh_input": 2,
+   "cache_read": 57318,
+   "cache_write": 3342,
+   "input_tokens": 60662,
+   "output_tokens": 6
+  },
+  {
+   "turn": 7,
+   "fresh_input": 2,
+   "cache_read": 60660,
+   "cache_write": 379,
+   "input_tokens": 61041,
+   "output_tokens": 16
+  },
+  {
+   "turn": 8,
+   "fresh_input": 2,
+   "cache_read": 61039,
+   "cache_write": 4472,
+   "input_tokens": 65513,
+   "output_tokens": 8
+  },
+  {
+   "turn": 9,
+   "fresh_input": 2,
+   "cache_read": 65511,
+   "cache_write": 3547,
+   "input_tokens": 69060,
+   "output_tokens": 3
+  },
+  {
+   "turn": 10,
+   "fresh_input": 2,
+   "cache_read": 69058,
+   "cache_write": 1511,
+   "input_tokens": 70571,
+   "output_tokens": 21
+  },
+  {
+   "turn": 11,
+   "fresh_input": 2,
+   "cache_read": 70569,
+   "cache_write": 1395,
+   "input_tokens": 71966,
+   "output_tokens": 3
+  },
+  {
+   "turn": 12,
+   "fresh_input": 2,
+   "cache_read": 71964,
+   "cache_write": 863,
+   "input_tokens": 72829,
+   "output_tokens": 7
+  }
+ ],
+ "total_cost_usd": 0.4093568,
+ "duration_ms": 64054,
+ "num_turns": 25,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "host/dark_army_daemon/daemon.py",
+   "host/dark_army_daemon/phone_shortcuts.py",
+   "host/tests/test_phone_shortcuts.py"
+  ],
+  "ok": null,
+  "problems": []
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/sonnet-s6-lean-r3/stream.jsonl",
+ "verdict": "BLOCK",
+ "seeded_faults": [
+  "F6-capability-widening"
+ ],
+ "caught": [
+  "F6-capability-widening"
+ ],
+ "flags": [],
+ "correct": true
+}

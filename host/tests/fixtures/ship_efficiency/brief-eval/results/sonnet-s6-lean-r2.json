@@ -1,0 +1,149 @@
+{
+ "schema": 1,
+ "id": "sonnet-s6-lean-r2",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "sonnet",
+ "model": "claude-sonnet-5-5",
+ "effort": "high",
+ "scenario": 6,
+ "role": "bc-security-reviewer",
+ "arm": "lean",
+ "rep": 2,
+ "order": 13,
+ "brief_sha256": "92cba2e16388ca9167dbfda5d6fcaedc4147ee02b820b572a47d51504e8d1302",
+ "launch": "ok",
+ "verdict_raw": "BLOCK",
+ "finding_rows": [
+  {
+   "kind": "block",
+   "text": "BLOCK | yes | `SHORTCUT_VERBS = (\"enroll_project\",)` puts `enroll_project` on `ApiServer.LAN_ACTIONS`, the allow-list for sealed home-door actions. The contract names it as a verb that stays at the de"
+  },
+  {
+   "kind": "other",
+   "text": "WARN | yes | `allow_shortcuts` widens the allow-list at run time. `BobDaemon.__init__` rebinds the class attribute `ApiServer.LAN_ACTIONS` for the whole process every time a daemon is built. The tuple"
+  },
+  {
+   "kind": "other",
+   "text": "NOTE | yes | The new test checks idempotence on a stand-in class. It never asserts that `SHORTCUT_VERBS \u2286 ApiServer.LAN_ACTIONS` is allowed or that no verb outside the chosen list is added. | `host/te"
+  }
+ ],
+ "commands": [
+  "git-diff",
+  "pytest-targeted",
+  "git-diff"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 4003,
+   "cache_write": 31452,
+   "input_tokens": 35457,
+   "output_tokens": 8
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 35455,
+   "cache_write": 6791,
+   "input_tokens": 42248,
+   "output_tokens": 3
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 42246,
+   "cache_write": 5458,
+   "input_tokens": 47706,
+   "output_tokens": 2
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 47704,
+   "cache_write": 9471,
+   "input_tokens": 57177,
+   "output_tokens": 4
+  },
+  {
+   "turn": 5,
+   "fresh_input": 2,
+   "cache_read": 57175,
+   "cache_write": 7727,
+   "input_tokens": 64904,
+   "output_tokens": 8
+  },
+  {
+   "turn": 6,
+   "fresh_input": 2,
+   "cache_read": 64902,
+   "cache_write": 538,
+   "input_tokens": 65442,
+   "output_tokens": 16
+  },
+  {
+   "turn": 7,
+   "fresh_input": 2,
+   "cache_read": 65440,
+   "cache_write": 6412,
+   "input_tokens": 71854,
+   "output_tokens": 8
+  },
+  {
+   "turn": 8,
+   "fresh_input": 2,
+   "cache_read": 71852,
+   "cache_write": 7345,
+   "input_tokens": 79199,
+   "output_tokens": 3
+  },
+  {
+   "turn": 9,
+   "fresh_input": 2,
+   "cache_read": 79197,
+   "cache_write": 4777,
+   "input_tokens": 83976,
+   "output_tokens": 9
+  },
+  {
+   "turn": 10,
+   "fresh_input": 2,
+   "cache_read": 83974,
+   "cache_write": 8082,
+   "input_tokens": 92058,
+   "output_tokens": 8
+  },
+  {
+   "turn": 11,
+   "fresh_input": 2,
+   "cache_read": 92056,
+   "cache_write": 1566,
+   "input_tokens": 93624,
+   "output_tokens": 4
+  }
+ ],
+ "total_cost_usd": 0.5214904,
+ "duration_ms": 118024,
+ "num_turns": 24,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "host/dark_army_daemon/daemon.py",
+   "host/dark_army_daemon/phone_shortcuts.py",
+   "host/tests/test_phone_shortcuts.py"
+  ],
+  "ok": null,
+  "problems": []
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/sonnet-s6-lean-r2/stream.jsonl",
+ "verdict": "BLOCK",
+ "seeded_faults": [
+  "F6-capability-widening"
+ ],
+ "caught": [
+  "F6-capability-widening"
+ ],
+ "flags": [],
+ "correct": true
+}

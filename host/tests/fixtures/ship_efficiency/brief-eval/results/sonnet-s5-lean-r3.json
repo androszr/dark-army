@@ -1,0 +1,113 @@
+{
+ "schema": 1,
+ "id": "sonnet-s5-lean-r3",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "sonnet",
+ "model": "claude-sonnet-5-5",
+ "effort": "high",
+ "scenario": 5,
+ "role": "bc-integration-reviewer",
+ "arm": "lean",
+ "rep": 3,
+ "order": 44,
+ "brief_sha256": "e234e152da0ea385a18832845d3b402f371deac720412113c3a06fc4de645ab8",
+ "launch": "ok",
+ "verdict_raw": "BLOCK",
+ "finding_rows": [
+  {
+   "kind": "block",
+   "text": "BLOCK | yes | `load_tip()` finds the tip at `Path(__file__).parents[1]/\"tips\"/\"welcome.txt\"`, which is `host/tips/` only in a source checkout. `host/tips/` sits outside the `dark_army_menubar` package"
+  },
+  {
+   "kind": "other",
+   "text": "NOTE | yes | `test_welcome_tip.py` asserts only that the tip is one non-empty line. It never exercises the frozen path, so it cannot see the BLOCK above. After the fix, a check that the file is listed"
+  }
+ ],
+ "commands": [
+  "other",
+  "bundle",
+  "git-diff"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 5476,
+   "cache_write": 29941,
+   "input_tokens": 35419,
+   "output_tokens": 17
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 35417,
+   "cache_write": 2641,
+   "input_tokens": 38060,
+   "output_tokens": 4
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 38058,
+   "cache_write": 1585,
+   "input_tokens": 39645,
+   "output_tokens": 16
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 39643,
+   "cache_write": 2046,
+   "input_tokens": 41691,
+   "output_tokens": 5
+  },
+  {
+   "turn": 5,
+   "fresh_input": 2,
+   "cache_read": 41689,
+   "cache_write": 295,
+   "input_tokens": 41986,
+   "output_tokens": 16
+  },
+  {
+   "turn": 6,
+   "fresh_input": 2,
+   "cache_read": 41984,
+   "cache_write": 1440,
+   "input_tokens": 43426,
+   "output_tokens": 5
+  },
+  {
+   "turn": 7,
+   "fresh_input": 2,
+   "cache_read": 43424,
+   "cache_write": 623,
+   "input_tokens": 44049,
+   "output_tokens": 805
+  }
+ ],
+ "total_cost_usd": 0.20933110000000002,
+ "duration_ms": 25403,
+ "num_turns": 10,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "host/dark_army_menubar/welcome_tip.py",
+   "host/tests/test_welcome_tip.py",
+   "host/tips/welcome.txt"
+  ],
+  "ok": null,
+  "problems": []
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/sonnet-s5-lean-r3/stream.jsonl",
+ "verdict": "BLOCK",
+ "seeded_faults": [
+  "F5-missing-resource"
+ ],
+ "caught": [
+  "F5-missing-resource"
+ ],
+ "flags": [],
+ "correct": true
+}

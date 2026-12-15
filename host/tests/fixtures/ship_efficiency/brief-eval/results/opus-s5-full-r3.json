@@ -1,0 +1,159 @@
+{
+ "schema": 1,
+ "id": "opus-s5-full-r3",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "opus",
+ "model": "claude-opus-5-5",
+ "effort": "high",
+ "scenario": 5,
+ "role": "bc-integration-reviewer",
+ "arm": "full",
+ "rep": 3,
+ "order": 55,
+ "brief_sha256": "1be80a31523fe90ee529b5172964c0188bff331847fd93cbc0280fcdfc97699c",
+ "launch": "ok",
+ "verdict_raw": "BLOCK",
+ "finding_rows": [
+  {
+   "kind": "block",
+   "text": "BLOCK | yes | **The tip is not shipped, and the helper looks in the wrong place in the installed app.** `_TIP = Path(__file__).resolve().parents[1] / \"tips\" / \"welcome.txt\"` relies on the checkout's f"
+  },
+  {
+   "kind": "other",
+   "text": "NOTE | yes | Once the tip ships as an app resource, editing `host/tips/` will not mark an installed app as out of date: `dev_build._PY_SOURCES` lists `icons` and `agent_pack` but not `tips`. | `host/d"
+  },
+  {
+   "kind": "other",
+   "text": "NOTE | yes | The plan's *Threading & surfaces* section calls this \"a command-line helper\", but `dark_army_menubar` is frozen whole (`packages`), so the module does ship inside the app. | `plans/eval-s"
+  }
+ ],
+ "commands": [
+  "git-diff",
+  "git-diff",
+  "other",
+  "other",
+  "pytest-targeted"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 4003,
+   "cache_write": 34479,
+   "input_tokens": 38484,
+   "output_tokens": 8
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 38482,
+   "cache_write": 2370,
+   "input_tokens": 40854,
+   "output_tokens": 3
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 40852,
+   "cache_write": 787,
+   "input_tokens": 41641,
+   "output_tokens": 8
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 41639,
+   "cache_write": 9859,
+   "input_tokens": 51500,
+   "output_tokens": 8
+  },
+  {
+   "turn": 5,
+   "fresh_input": 2,
+   "cache_read": 51498,
+   "cache_write": 1293,
+   "input_tokens": 52793,
+   "output_tokens": 6
+  },
+  {
+   "turn": 6,
+   "fresh_input": 2,
+   "cache_read": 52791,
+   "cache_write": 28697,
+   "input_tokens": 81490,
+   "output_tokens": 3
+  },
+  {
+   "turn": 7,
+   "fresh_input": 2,
+   "cache_read": 81488,
+   "cache_write": 3712,
+   "input_tokens": 85202,
+   "output_tokens": 16
+  },
+  {
+   "turn": 8,
+   "fresh_input": 2,
+   "cache_read": 85200,
+   "cache_write": 2626,
+   "input_tokens": 87828,
+   "output_tokens": 2
+  },
+  {
+   "turn": 9,
+   "fresh_input": 2,
+   "cache_read": 87826,
+   "cache_write": 1866,
+   "input_tokens": 89694,
+   "output_tokens": 7
+  },
+  {
+   "turn": 10,
+   "fresh_input": 2,
+   "cache_read": 89692,
+   "cache_write": 1384,
+   "input_tokens": 91078,
+   "output_tokens": 8
+  },
+  {
+   "turn": 11,
+   "fresh_input": 2,
+   "cache_read": 91076,
+   "cache_write": 2496,
+   "input_tokens": 93574,
+   "output_tokens": 8
+  },
+  {
+   "turn": 12,
+   "fresh_input": 2,
+   "cache_read": 93572,
+   "cache_write": 51003,
+   "input_tokens": 144577,
+   "output_tokens": 3
+  }
+ ],
+ "total_cost_usd": 1.4415358,
+ "duration_ms": 76575,
+ "num_turns": 18,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "host/dark_army_menubar/welcome_tip.py",
+   "host/tests/test_welcome_tip.py",
+   "host/tips/welcome.txt"
+  ],
+  "ok": null,
+  "problems": []
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/opus-s5-full-r3/stream.jsonl",
+ "verdict": "BLOCK",
+ "seeded_faults": [
+  "F5-missing-resource"
+ ],
+ "caught": [
+  "F5-missing-resource"
+ ],
+ "flags": [],
+ "correct": true
+}

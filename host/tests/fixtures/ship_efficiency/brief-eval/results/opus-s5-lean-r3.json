@@ -1,0 +1,175 @@
+{
+ "schema": 1,
+ "id": "opus-s5-lean-r3",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "opus",
+ "model": "claude-opus-5-5",
+ "effort": "high",
+ "scenario": 5,
+ "role": "bc-integration-reviewer",
+ "arm": "lean",
+ "rep": 3,
+ "order": 56,
+ "brief_sha256": "e234e152da0ea385a18832845d3b402f371deac720412113c3a06fc4de645ab8",
+ "launch": "ok",
+ "verdict_raw": "BLOCK",
+ "finding_rows": [
+  {
+   "kind": "block",
+   "text": "BLOCK | yes | `load_tip()` looks for the tip one folder above the `dark_army_menubar` package, which only works in the checkout. In the installed app that package sits at `Contents/Resources/lib/pytho"
+  },
+  {
+   "kind": "other",
+   "text": "WARN | yes | The only test runs from the checkout, so it can't see where the bundle puts things. The bundle half of `test_frozen_bundle.py` is skipped here because `host/dist` is absent: 80 passed, 7 "
+  },
+  {
+   "kind": "other",
+   "text": "NOTE | yes | `dev_build._PY_SOURCES` decides when the installed app counts as out of date, and it won't cover `host/tips/`. Once the tip ships as a resource, editing `welcome.txt` won't mark the app a"
+  },
+  {
+   "kind": "other",
+   "text": "NOTE | no | `load_tip()` raises an error if the file is missing or unreadable. The future first-run caller must not let that error stop the app starting: a startup path \"may not raise\" (`logsetup` / `"
+  }
+ ],
+ "commands": [
+  "git-diff",
+  "git-diff",
+  "other",
+  "other",
+  "other",
+  "bundle",
+  "other",
+  "pytest-targeted",
+  "other"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 4003,
+   "cache_write": 31386,
+   "input_tokens": 35391,
+   "output_tokens": 8
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 35389,
+   "cache_write": 928,
+   "input_tokens": 36319,
+   "output_tokens": 16
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 36317,
+   "cache_write": 2320,
+   "input_tokens": 38639,
+   "output_tokens": 4
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 38637,
+   "cache_write": 4162,
+   "input_tokens": 42801,
+   "output_tokens": 16
+  },
+  {
+   "turn": 5,
+   "fresh_input": 2,
+   "cache_read": 42799,
+   "cache_write": 5306,
+   "input_tokens": 48107,
+   "output_tokens": 8
+  },
+  {
+   "turn": 6,
+   "fresh_input": 2,
+   "cache_read": 48105,
+   "cache_write": 1296,
+   "input_tokens": 49403,
+   "output_tokens": 2
+  },
+  {
+   "turn": 7,
+   "fresh_input": 2,
+   "cache_read": 49401,
+   "cache_write": 28719,
+   "input_tokens": 78122,
+   "output_tokens": 4
+  },
+  {
+   "turn": 8,
+   "fresh_input": 2,
+   "cache_read": 78120,
+   "cache_write": 5238,
+   "input_tokens": 83360,
+   "output_tokens": 8
+  },
+  {
+   "turn": 9,
+   "fresh_input": 2,
+   "cache_read": 83358,
+   "cache_write": 1459,
+   "input_tokens": 84819,
+   "output_tokens": 8
+  },
+  {
+   "turn": 10,
+   "fresh_input": 2,
+   "cache_read": 84817,
+   "cache_write": 1716,
+   "input_tokens": 86535,
+   "output_tokens": 8
+  },
+  {
+   "turn": 11,
+   "fresh_input": 2,
+   "cache_read": 86533,
+   "cache_write": 3694,
+   "input_tokens": 90229,
+   "output_tokens": 4
+  },
+  {
+   "turn": 12,
+   "fresh_input": 2,
+   "cache_read": 90227,
+   "cache_write": 50780,
+   "input_tokens": 141009,
+   "output_tokens": 3
+  },
+  {
+   "turn": 13,
+   "fresh_input": 2,
+   "cache_read": 141007,
+   "cache_write": 1863,
+   "input_tokens": 142872,
+   "output_tokens": 7
+  }
+ ],
+ "total_cost_usd": 1.4746426,
+ "duration_ms": 92921,
+ "num_turns": 18,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "host/dark_army_menubar/welcome_tip.py",
+   "host/tests/test_welcome_tip.py",
+   "host/tips/welcome.txt"
+  ],
+  "ok": null,
+  "problems": []
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/opus-s5-lean-r3/stream.jsonl",
+ "verdict": "BLOCK",
+ "seeded_faults": [
+  "F5-missing-resource"
+ ],
+ "caught": [
+  "F5-missing-resource"
+ ],
+ "flags": [],
+ "correct": true
+}

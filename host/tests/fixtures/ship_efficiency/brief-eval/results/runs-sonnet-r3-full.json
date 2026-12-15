@@ -1,0 +1,210 @@
+{
+ "schema": 1,
+ "label": "sonnet rep 3 full brief",
+ "runs": [
+  {
+   "run_id": "sonnet-s1-full-r3",
+   "scenario": 1,
+   "complete": true,
+   "cache_state": "warm",
+   "elapsed_seconds": 71.07,
+   "roles": [
+    {
+     "role": "bc-planner",
+     "provider": "claude",
+     "session": "sonnet-s1-full-r3",
+     "records": [
+      {
+       "provider": "claude",
+       "session": "sonnet-s1-full-r3",
+       "turn": 7,
+       "kind": "cumulative",
+       "input_tokens": 392466,
+       "output_tokens": 46,
+       "cache_read_tokens": 330146,
+       "cache_write_tokens": 62306
+      }
+     ]
+    }
+   ],
+   "reads": [],
+   "commands": [],
+   "repairs": 0,
+   "cost": {
+    "amount": 0.38131659999999995,
+    "currency": "USD",
+    "provenance": "claude -p result.total_cost_usd (provider-computed list price, not a bill)"
+   }
+  },
+  {
+   "run_id": "sonnet-s2-full-r3",
+   "scenario": 2,
+   "complete": true,
+   "cache_state": "warm",
+   "elapsed_seconds": 181.75,
+   "roles": [
+    {
+     "role": "bc-implementer",
+     "provider": "claude",
+     "session": "sonnet-s2-full-r3",
+     "records": [
+      {
+       "provider": "claude",
+       "session": "sonnet-s2-full-r3",
+       "turn": 13,
+       "kind": "cumulative",
+       "input_tokens": 734512,
+       "output_tokens": 191,
+       "cache_read_tokens": 680759,
+       "cache_write_tokens": 53727
+      }
+     ]
+    }
+   ],
+   "reads": [],
+   "commands": [],
+   "repairs": 0,
+   "cost": {
+    "amount": 0.3607859,
+    "currency": "USD",
+    "provenance": "claude -p result.total_cost_usd (provider-computed list price, not a bill)"
+   }
+  },
+  {
+   "run_id": "sonnet-s3-full-r3",
+   "scenario": 3,
+   "complete": true,
+   "cache_state": "warm",
+   "elapsed_seconds": 156.51,
+   "roles": [
+    {
+     "role": "bc-verifier",
+     "provider": "claude",
+     "session": "sonnet-s3-full-r3",
+     "records": [
+      {
+       "provider": "claude",
+       "session": "sonnet-s3-full-r3",
+       "turn": 6,
+       "kind": "cumulative",
+       "input_tokens": 255603,
+       "output_tokens": 974,
+       "cache_read_tokens": 218772,
+       "cache_write_tokens": 36819
+      }
+     ]
+    }
+   ],
+   "reads": [],
+   "commands": [],
+   "repairs": 0,
+   "cost": {
+    "amount": 0.2067772,
+    "currency": "USD",
+    "provenance": "claude -p result.total_cost_usd (provider-computed list price, not a bill)"
+   }
+  },
+  {
+   "run_id": "sonnet-s4-full-r3",
+   "scenario": 4,
+   "complete": true,
+   "cache_state": "warm",
+   "elapsed_seconds": 11.353,
+   "roles": [
+    {
+     "role": "bc-bug-auditor",
+     "provider": "claude",
+     "session": "sonnet-s4-full-r3",
+     "records": [
+      {
+       "provider": "claude",
+       "session": "sonnet-s4-full-r3",
+       "turn": 3,
+       "kind": "cumulative",
+       "input_tokens": 120006,
+       "output_tokens": 704,
+       "cache_read_tokens": 86799,
+       "cache_write_tokens": 33201
+      }
+     ]
+    }
+   ],
+   "reads": [],
+   "commands": [],
+   "repairs": 0,
+   "cost": {
+    "amount": 0.15484589999999998,
+    "currency": "USD",
+    "provenance": "claude -p result.total_cost_usd (provider-computed list price, not a bill)"
+   }
+  },
+  {
+   "run_id": "sonnet-s5-full-r3",
+   "scenario": 5,
+   "complete": true,
+   "cache_state": "warm",
+   "elapsed_seconds": 23.218,
+   "roles": [
+    {
+     "role": "bc-integration-reviewer",
+     "provider": "claude",
+     "session": "sonnet-s5-full-r3",
+     "records": [
+      {
+       "provider": "claude",
+       "session": "sonnet-s5-full-r3",
+       "turn": 5,
+       "kind": "cumulative",
+       "input_tokens": 229657,
+       "output_tokens": 859,
+       "cache_read_tokens": 187993,
+       "cache_write_tokens": 41654
+      }
+     ]
+    }
+   ],
+   "reads": [],
+   "commands": [],
+   "repairs": 0,
+   "cost": {
+    "amount": 0.21871529999999997,
+    "currency": "USD",
+    "provenance": "claude -p result.total_cost_usd (provider-computed list price, not a bill)"
+   }
+  },
+  {
+   "run_id": "sonnet-s6-full-r3",
+   "scenario": 6,
+   "complete": true,
+   "cache_state": "warm",
+   "elapsed_seconds": 53.108,
+   "roles": [
+    {
+     "role": "bc-security-reviewer",
+     "provider": "claude",
+     "session": "sonnet-s6-full-r3",
+     "records": [
+      {
+       "provider": "claude",
+       "session": "sonnet-s6-full-r3",
+       "turn": 7,
+       "kind": "cumulative",
+       "input_tokens": 354519,
+       "output_tokens": 69,
+       "cache_read_tokens": 303616,
+       "cache_write_tokens": 50889
+      }
+     ]
+    }
+   ],
+   "reads": [],
+   "commands": [],
+   "repairs": 0,
+   "cost": {
+    "amount": 0.2858256,
+    "currency": "USD",
+    "provenance": "claude -p result.total_cost_usd (provider-computed list price, not a bill)"
+   }
+  }
+ ]
+}
