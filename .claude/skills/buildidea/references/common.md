@@ -97,6 +97,11 @@ Pass the same rule to every helper you spawn, in the packet.
 
 ## Phase 0: preconditions
 
+An adapter may show steps 1, 3, 4 and 5 and the banner already answered at
+load; a filled value counts as run, and an unfilled one is run as written.
+Step 2 may run in the same turn as the first reads, because it writes only to
+scratch.
+
 0. Announce the mode. Codex uses one line; other assistants may show `intro.txt`.
 1. `git rev-parse --abbrev-ref HEAD`. If `main`: **this user works directly on
    `main`.** Note it in one sentence and continue — do not block, and do not

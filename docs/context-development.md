@@ -194,6 +194,8 @@ What the helper did is counted, never estimated: `tools/ship_efficiency.py
 shunt --ledgers <dir>` reads the per-session ledgers, and `## Delegation` in
 `docs/ship-efficiency.md` says what was and was not measured.
 
+Skills may fill read-only facts in at load: `docs/ship-efficiency.md`, *Load-time context*.
+
 The three token defaults Dark Army's loops follow — keep tool results over
 about 1,500 tokens out of the conversation, compact at 85%, reuse a
 request's fixed front — and where the compact line is decided are
