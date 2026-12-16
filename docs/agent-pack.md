@@ -335,13 +335,21 @@ after a confirmed press per project.
   pilot's first card a `/taste` card when the project has the skill and no
   canvas. **Review:** the verifier's `Taste FIX` lines and the review skill's
   *A screen change and the taste canvas* subsection report each broken Rule
-  or Avoid line as FIX, never BLOCK or FAIL. **Counts:** the diary kind
+  or Avoid line as FIX, never BLOCK or FAIL. **Planning:** the pack planner
+  brief reads every canvas whole when a plan changes a screen and fills the
+  template's optional `## Look` (canvas, reused pieces by `data-name`, the
+  Rules and Avoid lines that apply, new pieces); the pack preflight's check 9
+  WARNs, never BLOCKs, a screen plan without one in a project with a canvas,
+  recognising a screen by `taste_canvas.UI_SURFACES` / `UI_PATH_RE` mirrored in
+  bash; the implementer builds to it. Refine and a hand-run `/buildidea` get it
+  through the brief, with no daemon change; Dark Army's own planner, template
+  and preflight are unchanged (no canvas here). **Counts:** the diary kind
   `card_taste_canvas` (a work record showing a canvas added or changed) maps
   to `taste_canvas_made`, and `card_started` gains a `taste` bool; a canvas
   made in a session with no card behind it is not counted. The method is
   adapted from ibelick/skills `extract-taste` (MIT), credited in
   `THIRD_PARTY_NOTICES.md` under *Ported source*. Pinned by
-  `test_taste_skill.py` and `test_taste_canvas.py`.
+  `test_taste_skill.py`, `test_taste_canvas.py` and `test_taste_planning.py`.
 
 Pinned by `host/tests/test_agent_pack_*.py`.
 
