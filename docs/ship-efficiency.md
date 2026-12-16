@@ -466,6 +466,18 @@ invented. The same fold puts three figures on a card's *What changed* record
 finished card sees "3 delegations kept 2,140 lines out of the main model;
 helper cost unknown" in the daemon's own words.
 
+**Research hand-offs.** `research.py` (the shunt skill's third wrapper, Claude
+sessions only) appends a record with `mode: "research"`, so `per_mode`
+buckets it under `research` with no change to the counter. Beside the common
+fields it carries `turns` (the helper's turn count) and `stop` (its stop
+reason, `subtype` in Claude's JSON), and `worker_cost_usd` is the measured
+`total_cost_usd` or null. `lines_kept_out` is 0 by design: the lead reads and
+checks the helper's findings instead of redoing the reading. A card's record
+counts them in `delegations`, and the diary's `card_work_recorded` carries
+`research`, the count of research hand-offs (a number, never a cost). The
+ledger records what the helper cost; the lead's own saving is **unmeasured**
+here and shows only in a comparison of two runs' card costs.
+
 **Not measured on this landing.** No ledger exists yet — the skill is being
 installed by this change — so there is no delegation figure here, and the
 figures that would come are counts of what the wrappers recorded, **not** a

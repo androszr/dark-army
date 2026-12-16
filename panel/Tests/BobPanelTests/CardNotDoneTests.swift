@@ -52,4 +52,15 @@ final class CardNotDoneTests: XCTestCase {
         XCTAssertTrue(r[0].next.contains("Press Merge"))
         XCTAssertFalse(r[0].next.contains("Review & merge"))
     }
+
+    /// 16 Dec 2026: a finished scouting card said "Press Review & merge",
+    /// a button no scout card has.
+    func testAScoutOrGoalNeverWaitsForAMerge() {
+        for kind in ["scout", "goal"] {
+            let branch = CardMerge.workBranch("card/abc", kind: kind)
+            XCTAssertEqual(why(branch: branch), [])
+            XCTAssertNil(CardMerge.branchLine(branch: branch, mergeState: ""))
+        }
+        XCTAssertEqual(CardMerge.workBranch("card/abc", kind: ""), "card/abc")
+    }
 }

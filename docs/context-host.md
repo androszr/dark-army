@@ -328,8 +328,8 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     (`spend_today.py`; `daily_report` priced at API rates, composed on the
     executor beside `_vitals_refresh`, memoised 60 s, `{"available":
     false}` before the store) and `GET /api/vitals-history`, the last hour
-    of `_vitals_refresh` readings in memory (`machine_vitals.VitalsHistory`,
-    never persisted). `spend` is in `_LOOPBACK_ONLY_SECTIONS`; the route
+    of `_vitals_refresh` readings (`machine_vitals.VitalsHistory`; kept over
+    a restart by `dashboard_memory.py`, with the CPU and burn baselines). `spend` is in `_LOOPBACK_ONLY_SECTIONS`; the route
     is on no sealed door.
 
     **The per-frame log pair is behind a switch**: `_log_broadcast` is DEBUG,

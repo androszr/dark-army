@@ -621,6 +621,34 @@ def test_the_reply_rung_is_quiet_only_when_the_reply_carries_the_marker(world):
     assert w.d._handoff_reply("old", {"last_assistant_message": ah.MARKER + "x"}) is True
 
 
+@pytest.mark.asyncio
+async def test_a_prompt_that_met_the_limit_while_waiting_does_not_stop_the_move(world):
+    """16 Dec 2026: a helper's hand-back woke an agent whose hand-off was
+    waiting, the turn hit the limit, and the move stopped as `person_typed`."""
+    w = world
+    w.run_card()
+    w.d._decide_account_handoffs({"running": [w.row()]})
+    w.d._prompt_submits["old"] = 1
+    _limit(w)
+    w.d._decide_account_handoffs({"waiting": [w.row()]})
+    await w.flush()
+    assert len(w.spawned) == 1
+    assert w.d._handoff_policy().episode("old").fail_reason == ""
+
+
+@pytest.mark.asyncio
+async def test_only_a_persons_prompt_is_counted(world):
+    w = world
+    w.run_card()
+    w.d._session_states["old"]["state"] = "working"
+    msg = {"event": "dismiss", "hook": "UserPromptSubmit", "session_id": "old",
+           "provider": "claude"}
+    await w.d._handle_message({**msg, "machine_prompt": True})
+    assert w.d._prompt_submits.get("old", 0) == 0
+    await w.d._handle_message(msg)
+    assert w.d._prompt_submits["old"] == 1
+
+
 def test_the_prompt_counter_goes_when_the_session_is_forgotten(world):
     w = world
     w.run_card()

@@ -1382,7 +1382,7 @@ struct BoardCardSheet: View {
             // the daemon's words, verbatim, as the card face draws them.
             // Where the work lives: its branch, or on main (kept or gone).
             if live.column == BoardColumn.done.rawValue, let line = CardMerge.branchLine(
-                branch: live.worktreeBranch, mergeState: live.mergeState) {
+                branch: CardMerge.workBranch(live.worktreeBranch, kind: live.kind), mergeState: live.mergeState) {
                 Text(line)
                     .font(.system(size: 12, design: .monospaced))
                     .foregroundStyle(live.mergeState == "merged" ? Theme.phosphor : Theme.muted)
@@ -1456,7 +1456,7 @@ struct BoardCardSheet: View {
     @ViewBuilder
     private func notDoneCallout(_ live: BoardCard) -> some View {
         let reasons = CardMerge.notDoneReasons(
-            column: live.column, branch: live.worktreeBranch,
+            column: live.column, branch: CardMerge.workBranch(live.worktreeBranch, kind: live.kind),
             mergeState: live.mergeState, manualDue: live.manualCheckDue,
             fixRunning: live.mergeFixRunning,
             reviewMergeRunning: live.reviewMergeRunning,

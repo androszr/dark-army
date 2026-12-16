@@ -44,6 +44,7 @@ keys rather than by line number, so an inserted step does not break them.
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -126,6 +127,34 @@ def test_both_phone_workflows_guard_the_xcode_version():
         assert "|| true" in step, name
         assert "grep -qiE 'beta|release candidate" in step, name
         assert step.count("::error::") >= 3, name
+
+
+@pytest.mark.parametrize("path", [WORKFLOW, REUSABLE, TESTFLIGHT],
+                         ids=lambda p: p.name)
+def test_the_xcode_pick_sees_through_an_alias_to_a_release_candidate(
+        path, tmp_path):
+    # 16 Dec 2026: GitHub's image aliased Xcode_27.3.app to the release
+    # candidate, which has no Metal toolchain; the filter read the alias.
+    line = next(ln.strip() for ln in path.read_text().splitlines()
+                if ln.strip().startswith("newest=$(ls -d "))
+    apps = tmp_path.resolve() / "Applications"
+    apps.mkdir()
+    real = ["Xcode_27.app", "Xcode_27.1.app", "Xcode_27.2.app",
+            "Xcode_27.3_Release_Candidate.app"]
+    for name in real:
+        (apps / name).mkdir()
+    for alias, target in (("Xcode.app", real[1]),
+                          ("Xcode_27.0.0.app", real[0]),
+                          ("Xcode_27.2.0.app", real[2]),
+                          ("Xcode_27.3.app", real[3]),
+                          ("Xcode_27.3.0.app", real[3])):
+        (apps / alias).symlink_to(apps / target)
+    script = ("set -euo pipefail\n"
+              + line.replace("/Applications", str(apps))
+              + '\nprintf %s "$newest"')
+    done = subprocess.run(["bash", "-c", script], capture_output=True,
+                          text=True, check=True)
+    assert done.stdout == str(apps / "Xcode_27.2.app")
 
 
 def test_the_phone_job_actually_runs_the_tests():
