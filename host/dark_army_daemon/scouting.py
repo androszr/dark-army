@@ -329,8 +329,6 @@ def listing(root: str, state: dict, cards, *, sources=None) -> dict:
     """The page's reply: `{"available": true, "sources", "pending",
     "unreadable"}`. **Executor only** unless `sources` (a `scan` result) is
     passed. No key, digest, token or absolute path is in it."""
-    by_id = {str(c.get("id")): c for c in (cards or [])
-             if isinstance(c, dict)}
     scanned = scan(root) if sources is None else sources
     out_sources = []
     for item in scanned:
@@ -342,17 +340,14 @@ def listing(root: str, state: dict, cards, *, sources=None) -> dict:
             word = state_of(state, key)
             if word == "deleted":
                 continue
+            # A planned idea has its card on the board, so it leaves the
+            # list; only the heading's count remembers it.
+            if word == "planned":
+                planned += 1
+                continue
             row = dict(idea)
             row["key"] = key
-            if word == "planned":
-                entry = state["ideas"][key]
-                card_id = str(entry.get("card_id") or "")
-                row["state"] = "planned"
-                row["card_id"] = card_id
-                row["card_line"] = card_line(by_id.get(card_id))
-                planned += 1
-            else:
-                row["state"] = "open"
+            row["state"] = "open"
             ideas.append(row)
         if not ideas:
             continue
@@ -360,7 +355,7 @@ def listing(root: str, state: dict, cards, *, sources=None) -> dict:
         out_sources.append({
             "id": folder, "title": source["title"], "url": source["url"],
             "host": _host(source["url"]), "fetched": source["fetched"],
-            "open": len(ideas) - planned, "planned": planned,
+            "open": len(ideas), "planned": planned,
             "ideas": ideas})
     # Newest first: by the day the page was read, then by when its list was
     # written (two pages read the same day keep the order they were added),

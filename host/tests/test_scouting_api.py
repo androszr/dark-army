@@ -303,7 +303,7 @@ async def test_add_then_plan_two_lands_two_cards_in_backlog(setup, tmp_path):
     assert all(c["column_name"] == "backlog" and c["plan_path"]
                for c in cards)
     status, body = await _call(api, "GET", "/api/scouting", _headers())
-    ideas = json.loads(body)["sources"][0]["ideas"]
-    planned = [i for i in ideas if i["state"] == "planned"]
-    assert [i["card_id"] for i in planned] == reply["card_ids"]
-    assert all("Backlog" in i["card_line"] for i in planned)
+    source = json.loads(body)["sources"][0]
+    # The two planned ideas left the list; their cards are on the board.
+    assert [i["key"] for i in source["ideas"]] == [KEYS[2]]
+    assert source["open"] == 1 and source["planned"] == 2
