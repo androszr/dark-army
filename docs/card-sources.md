@@ -25,6 +25,11 @@ person asked it to in chat reads as `workflow`: the daemon cannot tell
 otherwise, and says so rather than guessing. Nothing is backfilled: `author`
 already says whether a card was written at the keyboard.
 
+Both card screens also say when the card was added, under the summary:
+"Added 16 Dec 2026, 14:20" in the device's own zone and locale
+(`BoardFacets.addedWhen`, off the published `created_at`); nothing is drawn
+where that is absent.
+
 ## Stored state
 
 Schema v40 adds two `cards` columns, `filed_by` (`''`, `'analytics'` or `'papercut'`) and
