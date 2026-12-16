@@ -207,7 +207,7 @@ struct DashboardView: View {
                   ink: Theme.phosphor, tag: f.narrowed ? "all projects" : nil,
                   trailing: nil, onTrailing: nil) {
             if MachineChartRules.collecting(history) {
-                // Just restarted, or an older daemon with no history: the
+                // A first launch, or an older daemon with no history: the
                 // current reading, and a sentence saying the chart is coming.
                 VStack(alignment: .leading, spacing: 8) {
                     MachineStrip(gauges: DashboardRules.gauges(vitals: snapshot.vitals,

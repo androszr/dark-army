@@ -148,15 +148,6 @@ def test_a_raising_read_appends_nothing(monkeypatch):
     assert d.vitals_history_snapshot()["samples"] == []
 
 
-def test_nothing_is_persisted():
-    import inspect
-    src = inspect.getsource(daemon_mod.BobDaemon)
-    for block in ("def _persist_sessions", "def _save_preferences"):
-        if block in src:
-            body = src[src.index(block):].split("\n    def ", 1)[0]
-            assert "_vitals_history" not in body
-
-
 # --- the endpoint -----------------------------------------------------------------
 
 

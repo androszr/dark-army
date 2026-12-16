@@ -1021,7 +1021,7 @@ struct PhoneCardDetailView: View {
     @ViewBuilder
     private var notDoneCallout: some View {
         let reasons = CardMerge.notDoneReasons(
-            column: card.column, branch: card.worktreeBranch,
+            column: card.column, branch: CardMerge.workBranch(card.worktreeBranch, kind: card.kind),
             mergeState: card.mergeState, manualDue: card.manualCheckDue,
             fixRunning: card.mergeFixRunning,
             reviewMergeRunning: card.reviewMergeRunning,
@@ -1092,7 +1092,7 @@ struct PhoneCardDetailView: View {
         // needs you.
         // Where the work lives: its branch, or on main (branch kept or gone).
         if card.column == "done", let line = CardMerge.branchLine(
-            branch: card.worktreeBranch, mergeState: card.mergeState) {
+            branch: CardMerge.workBranch(card.worktreeBranch, kind: card.kind), mergeState: card.mergeState) {
             Text(line)
                 .font(Theme.Text.meta.mono())
                 .foregroundStyle(card.mergeState == "merged" ? Theme.phosphor : Theme.dim)
