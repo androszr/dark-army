@@ -171,7 +171,14 @@ review.
 block. **There is no picks pause.** The assistant writes `findings.md`, fixes
 every BLOCK and FIX finding itself (a FIX finding it judges wrong is
 `STEP fix: skipped — why`), leaves WARN and NOTE alone, runs the covering
-tests, then performs the three steps. Any BLOCK left unfixed, for any reason,
+tests, then **runs every suite the project's CI runs, whole**
+(`deploys.FULL_SUITE`: in Dark Army the host pytest, `ruff check .` and the
+panel's `swift test`), then performs the steps. Covering tests never reach
+the repository-wide guards — a role's context budget, the tooltip allowlist,
+a byte cap — which fail on files the change never touched; each failure is a
+BLOCK, fixed and the suite rerun whole, and a suite still red or not runnable
+is `STEP push: skipped`. (Added 16 Dec 2026: twice that day a change green on
+its own tests went red on CI through such a guard.) Any BLOCK left unfixed, for any reason,
 means no push. The `/review` skill's own *A deploy run* section says the
 same, so the skill's wait and its card offer never stall a deploy.
 Install, restart, rebuild, tag, release, force-push and history rewrites are

@@ -213,6 +213,30 @@ def test_the_deploy_prompt_leads_with_the_slash_command_and_never_waits():
     assert dispatch.prompt_refusal("claude", text) in ("", None)
 
 
+def test_the_deploy_runs_every_ci_suite_whole_before_its_first_step():
+    # 16 Dec 2026: twice a change green on its covering tests went red on CI
+    # through a repository-wide guard (a role's context budget, the tooltip
+    # allowlist). The deploy runs the whole suites before anything leaves.
+    run = review_run.new_record(
+        run_id="abcd1234", root="/p", project="p", tool="claude",
+        scope="remote", scope_line="everything", upstream="origin/main",
+        steps=deploys.steps_for(remote="origin", branch="main", vis="private"),
+        now=1.0)
+    run.update(mode=deploys.MODE, remote="origin", visibility="private")
+    text = review_run.prompt(run)
+    assert deploys.FULL_SUITE in text
+    assert text.index(deploys.FULL_SUITE) < text.index("authorised steps")
+    for words in (".github/workflows", ".venv/bin/pytest -q", "ruff check .",
+                  "swift test", "BLOCK", "STEP push: skipped"):
+        assert words in deploys.FULL_SUITE
+    skill = (ROOT / ".claude/skills/review/SKILL.md").read_text()
+    deploy_section = skill.split("### A deploy run", 1)[1].split("\n## ", 1)[0]
+    assert "every suite the project" in deploy_section and "whole" in deploy_section
+
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
 # --- the daemon's reading, on a real clone ---------------------------------------
 
 

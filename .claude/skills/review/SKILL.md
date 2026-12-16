@@ -485,12 +485,12 @@ for the review itself:
 ### A deploy run
 
 When the block begins `Dark Army deploy run:` instead, the person pressed
-Deploy and nobody will pick: everything above holds except the wait. Write
-`findings.md`, then fix every BLOCK and FIX finding yourself at once (skip steps
-3 and 4 above), then perform the listed steps in order. The security step comes
-first, and a failed security step or any BLOCK left unfixed means `STEP push:
-skipped` and no push. Write `DONE` last, and do not offer cards or end on a
-question: a deploy ends on its ledger.
+Deploy and nobody will pick: everything above holds except the wait. Write `findings.md`, then fix
+every BLOCK and FIX finding yourself at once (skip steps 3 and 4 above). Before the first listed
+step, run every suite the project's CI runs, whole (`.github/workflows` names them), not only the
+covering tests: repository-wide guards (budgets, allowlists) fail on untouched files. A failure is
+a BLOCK. The security step comes first, and a failed security step, a red suite or any BLOCK left
+unfixed means `STEP push: skipped` and no push. Write `DONE` last; offer no cards, ask nothing.
 
 ## Ending the turn
 
