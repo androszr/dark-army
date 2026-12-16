@@ -81,6 +81,20 @@ exist only down here in spirit, and nothing down here gets summarized away.
 `src/lib/example.ts:120`. Note anything in docs/context.md that constrains the
 design, including anything already tried and reverted.>
 
+## Look
+
+<Optional. Only when this plan changes a screen and the project has a taste
+canvas (taste/<slug>/index.html); otherwise delete this section. Read the
+canvas whole first.>
+
+- **Canvas:** <taste/<slug>/index.html>
+- **Reuses:** <the canvas pieces this work builds from, by data-name —
+  Palette, Fonts, Type scale, then e.g. "Button · …", "Application · …">
+- **Rules & Avoid:** <the numbered Rules and the Avoid lines that bear on
+  this screen, quoted>
+- **New pieces:** <what the screen needs that the canvas has no piece for,
+  built from its :root values — or none>
+
 ## Files to change
 
 | File | Change |

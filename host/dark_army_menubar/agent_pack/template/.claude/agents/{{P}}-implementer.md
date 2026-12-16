@@ -202,6 +202,11 @@ the orchestrator's dispatch rows bound how many of those there are.
   your hunks alongside — never rewrite a dirty file whole, never revert.
 - **Persisted shapes stay forward-compatible.** A new key gets a default on
   read; a removed key is still tolerated on load; a migration is additive.
+- **Build a screen to the plan's `## Look`.** Where the plan has one, reuse the
+  canvas pieces it names, keep the Rules and Avoid lines it quotes, and build
+  each listed new piece from the canvas's `:root` values; it agrees with the
+  `Taste canvas:` line of your packet, and the canvas wins if the two ever
+  differ.
 
 {{IMPLEMENTER_RULES}}
 
