@@ -90,7 +90,11 @@ The Mac's Scouting page is a tucked tab beside History (`ScoutingPane`,
 Scouting tile gains an Ideas | Reports switch (`docs/phone-contract.md`). Both
 draw the daemon's words verbatim; `ScoutingRules.swift` (selectable, toggled,
 pruned, `maxPlan`, the button titles, `priorityWord`, `joined`) is byte-pinned
-between them. Sources are newest first (the day read, then when the list was written, then the folder); **each page folds under its heading**, every one folded on entering the page, opened by a click or tap. **An add never holds the add line**: the field empties as the
+between them. Sources are newest first (the day read, then when the list was written, then the folder); **each page folds under its heading**, every one folded on entering the page, opened by a click or tap. On the
+Mac each heading also carries **Source ↗** (opens the article's link in the
+browser, http and https only) and **Delete page** (armed, then confirmed:
+`scouting_delete` with every open idea of that page, so the page leaves the
+list). **An add never holds the add line**: the field empties as the
 link is sent (the daemon's add takes seconds, worktree included), so a second
 link can be pasted at once; a refused link returns only to an empty field
 (`test_scouting_add_line.py`).

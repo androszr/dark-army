@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// The Scouting page (`docs/scouting.md`): an add-a-link line, a line for each
@@ -194,6 +195,7 @@ struct ScoutingPane: View {
 
     private func press(_ verb: ScoutingPageState.Armed) {
         guard !page.working else { return }
+        page.armedSource = nil
         guard page.armed == verb else {
             page.armed = verb
             return
@@ -231,39 +233,94 @@ struct ScoutingPane: View {
     /// is the default each time the page is entered (`openSources`).
     private func sourceView(_ source: ScoutingSource) -> some View {
         let isOpen = page.openSources.contains(source.id)
+        let armed = page.armedSource == source.id
         return VStack(alignment: .leading, spacing: 10) {
-            Button {
-                if isOpen { page.openSources.remove(source.id) }
-                else { page.openSources.insert(source.id) }
-            } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Image(systemName: isOpen ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Theme.faint)
-                        .frame(width: 12)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(source.title.isEmpty ? source.host : source.title)
-                            .font(Theme.Text.heading.prose(.semibold))
-                            .foregroundStyle(Theme.text)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text("\(source.host) · \(source.fetched) · \(source.open) open · \(source.planned) planned")
-                            .font(Theme.mono(11))
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Button {
+                    if isOpen { page.openSources.remove(source.id) }
+                    else { page.openSources.insert(source.id) }
+                } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: isOpen ? "chevron.down" : "chevron.right")
+                            .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(Theme.faint)
+                            .frame(width: 12)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(source.title.isEmpty ? source.host : source.title)
+                                .font(Theme.Text.heading.prose(.semibold))
+                                .foregroundStyle(Theme.text)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text("\(source.host) · \(source.fetched) · \(source.open) open · \(source.planned) planned")
+                                .font(Theme.mono(11))
+                                .foregroundStyle(Theme.faint)
+                        }
+                        Spacer(minLength: 0)
                     }
-                    Spacer(minLength: 0)
+                    .contentShape(Rectangle())
                 }
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .clickable()
+                .accessibilityLabel(source.title.isEmpty ? source.host : source.title)
+                .accessibilityHint(isOpen ? "Folds this page's ideas" : "Shows this page's ideas")
+                if let link = Self.sourceLink(source.url) {
+                    Button("Source ↗") { NSWorkspace.shared.open(link) }
+                        .buttonStyle(AlarmOutline(variant: .quiet))
+                        .clickable()
+                        .reportsKeyboardFocus()
+                        .accessibilityHint("Opens the article in your browser")
+                }
+                Button(armed ? "Confirm delete page" : "Delete page") {
+                    deletePage(source)
+                }
+                .buttonStyle(AlarmOutline(color: armed ? Theme.danger : Theme.accent))
+                .disabled(page.working || source.ideas.allSatisfy { $0.state != "open" })
+                .clickable()
+                .reportsKeyboardFocus()
+                .accessibilityHint("Deletes every open idea from this page, so the page leaves the list")
             }
-            .buttonStyle(.plain)
-            .clickable()
-            .accessibilityLabel(source.title.isEmpty ? source.host : source.title)
-            .accessibilityHint(isOpen ? "Folds this page's ideas" : "Shows this page's ideas")
             Rectangle().fill(Theme.rule).frame(height: 1)
             if isOpen {
                 ForEach(source.ideas) { idea in ideaRow(idea) }
             }
+        }
+    }
+
+    /// The article's own link, only when it is a web address: a link the
+    /// daemon recorded is opened in the browser, never anything else.
+    static func sourceLink(_ raw: String) -> URL? {
+        guard let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http",
+              url.host != nil else { return nil }
+        return url
+    }
+
+    /// Deletes a whole scouted page: every open idea under it, armed and then
+    /// confirmed like the bar's Delete. A page with nothing open left drops
+    /// out of the list (`docs/scouting.md`, *The record*).
+    private func deletePage(_ source: ScoutingSource) {
+        guard !page.working else { return }
+        guard page.armedSource == source.id else {
+            page.armedSource = source.id
+            page.armed = nil
+            return
+        }
+        let keys = source.ideas.filter { $0.state == "open" }.map { $0.key }
+        page.armedSource = nil
+        guard !keys.isEmpty else { return }
+        page.working = true
+        Task { @MainActor in
+            let reply = await client.scoutingDelete(keys: keys.joined(separator: ","))
+            page.working = false
+            if reply.ok {
+                page.words = "Deleted the page and its \(reply.deleted) \(reply.deleted == 1 ? "idea" : "ideas")."
+                page.selection.subtract(keys)
+            } else {
+                page.words = reply.detail
+            }
+            onRefresh()
         }
     }
 
