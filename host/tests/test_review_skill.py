@@ -179,12 +179,115 @@ def test_three_question_forms():
         assert len(labels) == len([p for p in raw.split("|") if p.strip()])
 
 
-def test_gitnexus_calls_have_a_cli_form():
-    text = _text()
-    assert "run.cjs detect-changes" in text
-    assert "run.cjs impact" in text
+TEMPLATE = ROOT / "host/dark_army_menubar/agent_pack/template/.claude/skills/review/SKILL.md"
+_BOTH = [pytest.param(CANONICAL, id="canonical"), pytest.param(TEMPLATE, id="template")]
+_RUN = 'node "<main>/.gitnexus/run.cjs" '
+
+
+@pytest.mark.parametrize("path", _BOTH)
+def test_gitnexus_calls_have_a_cli_form(path):
+    text = path.read_text(encoding="utf-8")
+    for verb in ("detect-changes", "impact", "context"):
+        assert f"{_RUN}{verb}" in text
+    assert text.count('--repo "<main>"') >= 3
+    assert "--repo ." not in text
+    lists = re.findall(r"`node \"<main>/\.gitnexus/run\.cjs\" list[^`]*`", text)
+    assert lists, "no CLI form of list"
+    assert all("--repo" not in span for span in lists)
     assert "gitnexus-pr-review" not in text
     assert "gitnexus-impact-analysis" in text
+
+
+@pytest.mark.parametrize("path", _BOTH)
+def test_card_folder_route_is_written_in_both_texts(path):
+    flat = " ".join(path.read_text(encoding="utf-8").split())
+    for needle in (
+        "--path-format=absolute --git-common-dir",
+        "card folder",
+        "never run `analyze` there",
+        "UNKNOWN",
+        "In a card folder skip this step",
+        "the CLI form: it diffs this folder",
+    ):
+        assert needle in flat, needle
+    assert "!`git rev-parse --path-format" not in flat  # never injected at load
+
+
+def _git(cwd, *argv):
+    import subprocess
+
+    return subprocess.run(
+        ["git", "-C", str(cwd), *argv], check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("path", _BOTH)
+def test_the_cli_lines_reach_the_main_checkout_from_a_card_folder(path, tmp_path):
+    import shlex
+    import subprocess
+
+    text = path.read_text(encoding="utf-8")
+    main = tmp_path / "proj"
+    main.mkdir()
+    _git(main, "init", "-q")
+    _git(main, "config", "user.email", "t@example.com")
+    _git(main, "config", "user.name", "t")
+    (main / "a.txt").write_text("a")
+    _git(main, "add", "a.txt")
+    _git(main, "commit", "-q", "-m", "one")
+    main_sha = _git(main, "rev-parse", "HEAD")
+    (main / ".gitnexus").mkdir()
+    meta = main / ".gitnexus/meta.json"
+    meta.write_text(json.dumps({"lastCommit": main_sha}))
+    (main / ".gitnexus/run.cjs").write_text("")
+    (main / ".git/info/exclude").write_text(".gitnexus/\n.worktrees/\n")
+    card = main / ".worktrees/card-1"
+    _git(main, "worktree", "add", "-q", "-b", "card/x", str(card))
+    (card / "b.txt").write_text("b")
+    _git(card, "add", "b.txt")
+    _git(card, "commit", "-q", "-m", "two")
+    assert _git(card, "rev-parse", "HEAD") != main_sha
+    meta_bytes = meta.read_bytes()
+
+    step0 = text[text.index("## Step 0"):]
+    block = re.search(r"```bash\n(.*?)```", step0, re.S).group(1)
+    check_lines = [ln for ln in block.splitlines() if "<main>" in ln]
+    assert len(check_lines) == 2
+    spans = re.findall(r"`(node \"<main>/\.gitnexus/run\.cjs\" [^`]*)`", text)
+    assert len(spans) >= 4
+
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    argv_file = tmp_path / "argv.txt"
+    (fake / "node").write_text(
+        '#!/bin/bash\nprintf "%s\\n" "$@" > "$ARGV_FILE"\n'
+    )
+    (fake / "node").chmod(0o755)
+    env = {**os.environ, "PATH": f"{fake}:{os.environ['PATH']}", "ARGV_FILE": str(argv_file)}
+
+    for here in (card, main):
+        common = _git(here, "rev-parse", "--path-format=absolute", "--git-common-dir")
+        resolved = str(Path(common).parent)
+        assert resolved == str(main.resolve())
+        for line in check_lines:
+            out = subprocess.run(
+                ["/bin/bash", "-c", line.replace("<main>", resolved)],
+                cwd=here, env=env, check=True, capture_output=True, text=True,
+            ).stdout.strip()
+            assert out == main_sha[:12]
+        for span in spans:
+            cmd = (span.replace("<main>", resolved).replace("<symbol>", "Foo")
+                   .replace("<base>", "HEAD"))
+            subprocess.run(["/bin/bash", "-c", cmd], cwd=here, env=env, check=True)
+            argv = argv_file.read_text().splitlines()
+            assert argv[0] == f"{resolved}/.gitnexus/run.cjs", shlex.quote(cmd)
+            if " list" in span.split("run.cjs", 1)[1][:6]:
+                assert "--repo" not in argv
+            else:
+                assert argv[argv.index("--repo") + 1] == resolved
+        assert _git(card, "status", "--porcelain", "--untracked-files=all") == ""
+        assert meta.read_bytes() == meta_bytes
 
 
 def test_card_call_is_the_bare_tool_name():
@@ -275,9 +378,6 @@ def test_check_exit_codes(tmp_path, monkeypatch, capsys):
 
 
 # --- the Review section's handoff (docs/review-runs.md) -------------------------
-
-TEMPLATE = ROOT / "host/dark_army_menubar/agent_pack/template/.claude/skills/review/SKILL.md"
-
 
 @pytest.mark.parametrize("path", [CANONICAL, TEMPLATE], ids=["canonical", "template"])
 def test_description_fits_the_listing_budget(path):

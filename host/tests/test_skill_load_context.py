@@ -40,6 +40,7 @@ LOAD_COMMANDS: dict[str, tuple[str, ...]] = {
         "git rev-parse --short=12 HEAD 2>/dev/null | head -n 1",
         "git status --porcelain 2>/dev/null | wc -l",
         "git log -5 --format='%h %s' 2>/dev/null | head -n 5 | cut -c1-120",
+        "git rev-parse --show-toplevel 2>/dev/null | head -n 1",
     ),
     "buildidea": _FACTS
     + ("cat ${CLAUDE_SKILL_DIR}/banners/intro.txt 2>/dev/null | head -n 30",),
@@ -217,7 +218,7 @@ def test_at_load_section_carries_the_fallback(skill):
 
 def test_the_fallback_steps_are_still_written():
     review = (ROOT / ".claude/skills/review/SKILL.md").read_text()
-    assert re.search(r"```bash\n[^`]*git rev-parse HEAD \| cut -c1-12", review)
+    assert re.search(r"```bash\n[^`]*git -C \"<main>\" rev-parse HEAD \| cut -c1-12", review)
     assert re.search(r"```bash\n[^`]*git status --porcelain", review)
     common = (ROOT / ".claude/skills/buildidea/references/common.md").read_text()
     assert "git rev-parse --abbrev-ref HEAD" in common
