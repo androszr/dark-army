@@ -1092,6 +1092,8 @@ verbatim (`AutopilotModels.swift`, a copy of the panel's); the read is the
 sealed `autopilot` kind (`goal` in the body), re-read while the screen shows,
 never on the poll. No path, token or raw rubric reaches the phone.
 
+**The Scouting tile opens an Ideas | Reports switch** against a Mac that publishes `scouting_supported` (`ScoutingScreen`): ticks, **Create plans** and **Delete** armed then confirmed through `Arm` and never banked, Reports unchanged; `scoutingAdd` and `scoutingPlan` are never replayed. The tick rule is byte-pinned with the Mac; the read is asked on appear, on pull and after its own writes, never on the poll: `docs/scouting.md`.
+
 **Scout reports open from the Menu's Scouting tile.** Against a Mac that
 publishes `scout_reports_supported` the tile is lit (`MenuSection.lit`) and
 pushes `ScoutReportsView` (`.navigationTitle("scout reports")`): a `>`

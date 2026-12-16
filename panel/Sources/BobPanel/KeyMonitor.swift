@@ -262,6 +262,7 @@ extension AppDelegate {
                                              reportOpen: self.keys.reportOpen,
                                              reportsOpen: self.keys.reportsOpen,
                                              autopilotOpen: self.keys.autopilotOpen,
+                                             scoutingOpen: self.keys.scoutingOpen,
                                              terminalsOpen: self.keys.terminalsOpen) {
                 case .endEditing:
                     // A filter is a thing you back out of before the panel is,
@@ -290,6 +291,8 @@ extension AppDelegate {
                     self.keys.send(.leaveReports)
                 case .leaveAutopilot:
                     self.keys.send(.leaveAutopilot)
+                case .leaveScouting:
+                    self.keys.send(.leaveScouting)
                 case .closeTerminals:
                     self.keys.send(.closeTerminals)
                 case .deselect:

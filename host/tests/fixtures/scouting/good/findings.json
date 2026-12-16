@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "source": {"url": "https://example.com/agent-tooling", "title": "Ten habits of reliable agent tooling", "fetched": "2026-12-16"},
+  "ideas": [
+    {"id": "replay-log", "rank": 1, "priority": "high",
+     "title": "Keep a replayable log of every hook payload",
+     "summary": "Store the raw hook payloads so a misbehaving session can be replayed against the daemon in a test.",
+     "insights": ["Add a bounded ring of raw payloads to event_log so a bug report carries its own reproduction.", "Add a replay helper under tools/ that feeds a saved payload file to the hook door."],
+     "touches": ["host/dark_army_daemon/event_log.py", "tools"],
+     "effort": "S", "evidence": "\"Every flaky agent bug we fixed started with a saved payload.\"",
+     "who_benefits": "The person who debugs Dark Army sessions.",
+     "intended_benefit": "A bug report becomes a test in minutes.",
+     "success_criterion": "A saved payload replays into the daemon and reproduces the session row."},
+    {"id": "cost-badge", "rank": 2, "priority": "medium",
+     "title": "Show a per-card cost badge on the board tile",
+     "summary": "Surface the run's cost on the tile so a runaway card is noticed before it finishes.",
+     "insights": ["Read run_figures on the tile and draw it verbatim."],
+     "touches": ["panel"], "effort": "M",
+     "evidence": "\"A visible meter changed how people prompted.\"",
+     "who_benefits": "", "intended_benefit": "", "success_criterion": ""},
+    {"id": "quiet-hours", "rank": 3, "priority": "low",
+     "title": "Quiet hours for banners",
+     "summary": "Mute banners overnight unless a card is blocked.",
+     "insights": ["Add a quiet window preference."],
+     "touches": [], "effort": "L",
+     "evidence": "\"Notification fatigue is the first reason people mute a tool.\""}
+  ]
+}

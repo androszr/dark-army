@@ -296,7 +296,11 @@ def test_the_menu_gates_scouting_on_the_macs_marker():
     assert "scoutReportsSupported" in menu
     screen = menu.rsplit("case .scouting:", 1)[1]
     assert "if client.snapshot.board.scoutReportsSupported" in screen
-    assert "ScoutReportsView(client: client)" in screen
+    # The Scouting page's switch (16 Dec 2026) sits between the tile and the
+    # list: Ideas first where the Mac serves them, Reports unchanged.
+    assert "ScoutingScreen(client: client)" in screen
+    switch = _read(PHONE / "ScoutingScreen.swift")
+    assert "ScoutReportsView(client: client)" in switch
     assert "MenuNotYet(" in screen, "an older Mac keeps the page that says so"
     models = _read(PHONE / "Models.swift")
     assert 'case scoutReportsSupported = "scout_reports_supported"' in models

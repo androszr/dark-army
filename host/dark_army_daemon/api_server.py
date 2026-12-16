@@ -95,7 +95,7 @@ SESSION_ACTIONS = ("close_terminal", "close_refinement_terminal")
 SESSION_READS = ("/api/conversation", "/api/knowledge", "/api/scout-reports",
                  "/api/scout-report", "/api/plans", "/api/plan",
                  "/api/manual-checks", "/api/card-changes", "/api/autopilot",
-                 "/api/skills/costs")
+                 "/api/skills/costs", "/api/scouting")
 # The 403 detail a session-token holder gets for a desk verb. Words for a
 # person, never the token.
 DESK_TOKEN_REFUSAL = ("that needs Dark Army's desk token — the one on disk only "
@@ -1605,6 +1605,17 @@ class ApiServer:
                     request.query)
                 await self._respond(writer, status, ctype, body)
                 return
+            if request.path == "/api/scouting" and request.method == "GET":
+                # The Scouting page: every scouted source with its ideas, and
+                # the pages still being read. Token-gated although a read,
+                # exactly as `/api/autopilot`; either token.
+                if not self._session_authorised(request):
+                    await self._respond(writer, 403, "application/json",
+                                        b'{"error":"forbidden"}')
+                    return
+                status, ctype, body = await self._scouting_for()
+                await self._respond(writer, status, ctype, body)
+                return
             if request.path == "/api/skills/costs" and request.method == "GET":
                 # What each skill run cost, per skill and version: estimated
                 # from tokens (`skill_costs.fold`). Token-gated although a
@@ -1882,6 +1893,15 @@ class ApiServer:
             fix = self._autopilot_fix_request(request)
             if fix is not None:
                 status, ctype, body = await self._autopilot_fix(fix)
+                await self._respond(writer, status, ctype, body)
+                return
+            # The Scouting page's three writes are awaited: Add starts a
+            # session and Create plans files cards and starts another, so
+            # "it did not land" is news the presser must have.
+            scouting_call = self._scouting_request(request)
+            if scouting_call is not None:
+                status, ctype, body = await self._scouting_action(
+                    *scouting_call, surface="desk")
                 await self._respond(writer, status, ctype, body)
                 return
             # Mission Control's two verbs are awaited for the same reason:
@@ -2762,6 +2782,51 @@ class ApiServer:
         return 409, "application/json", json.dumps(
             {"ok": False, "detail": detail or ""}).encode()
 
+    #: The Scouting page's three writes, and the payload field each reads.
+    SCOUTING_FIELDS = {"scouting_add": "url", "scouting_delete": "keys",
+                       "scouting_plan": "keys"}
+
+    def _scouting_request(self, request: _Request):
+        """`(action, value)` if this is an authorised Scouting write, else
+        None. `_autopilot_fix_request`'s shape: behind `_authorised` (the desk
+        token **and** the Origin allowlist). A payload field of the wrong type
+        reads as `""`, which the verb refuses in words."""
+        if request.path != "/api/action" or request.method != "POST":
+            return None
+        if not self._authorised(request):
+            return None
+        payload = request.json()
+        action = payload.get("action")
+        field = self.SCOUTING_FIELDS.get(action)
+        if field is None:
+            return None
+        value = payload.get(field)
+        return action, (value if isinstance(value, str) else "")
+
+    async def _scouting_action(self, action: str, value: str, *,
+                               surface: str):
+        """Run one Scouting write. Status and body come from the mixin; a 200
+        never carries a terminal handle."""
+        handler = getattr(self._daemon, action, None)
+        if handler is None:
+            return 404, "application/json", b'{"error":"not found"}'
+        status, body = await handler(value, surface=surface)
+        return status, "application/json", json.dumps(
+            body, allow_nan=False).encode()
+
+    async def _scouting_for(self):
+        """The Scouting page — loopback `GET /api/scouting` and the sealed
+        `"scouting"` kind. An older daemon without the mixin answers
+        `available: false`."""
+        handler = getattr(self._daemon, "scouting_view", None)
+        if handler is None:
+            report = {"available": False, "detail": "Dark Army cannot read "
+                      "scouting here", "sources": [], "pending": []}
+        else:
+            report = await handler()
+        return 200, "application/json", json.dumps(
+            report, allow_nan=False).encode()
+
     #: The two Mission Control verbs, one name each.
     MISSION_ACTIONS = ("mission_open", "mission_end",
                        "mission_tab_open", "mission_tab_close",
@@ -3582,8 +3647,8 @@ class ApiServer:
                     "terminal", "conversation", "done", "knowledge",
                     "access_log", "bearings", "scout_reports",
                     "scout_report", "autopilot", "manual_checks", "plans", "plan", "image",
-                    "history_week", "card_changes", "review_offer", "worktrees",
-                    "project_git", "analytics", "action"):
+                    "history_week", "card_changes", "scouting", "review_offer",
+                    "worktrees", "project_git", "analytics", "action"):
             status, ctype, out = await self._sealed_run(
                 kind, payload, device_id, actions=self.LAN_ACTIONS,
                 check_lease=False, record=False)
@@ -4345,6 +4410,18 @@ class ApiServer:
         "spawn_terminal", "wrap_up", "board_reorder",
         "board_accept_outcome", "board_request_revision",
         "mission_tab_rename", "autopilot_fix",
+        # The Scouting page's three writes, each its own decision on each
+        # tuple. scouting_add starts a scout run on the page's link;
+        # scouting_plan files Prep cards for ticked ideas and starts their
+        # planning with one session for two or more; scouting_delete hides
+        # ticked ideas. Each re-checks the ideas at the moment it acts
+        # in daemon_scouting.py and starts only through dispatch_card,
+        # refine_card and refine_cards, so every launch guard applies. The
+        # payload is one string, a link or comma-joined idea keys, and a
+        # sealed one is opaque to the relay.
+        "scouting_add",
+        "scouting_plan",
+        "scouting_delete",
     )
 
     #: The phone writes **from away**, and the whole set of them. It starts
@@ -4600,6 +4677,18 @@ class ApiServer:
         "spawn_terminal", "wrap_up", "board_reorder",
         "board_accept_outcome", "board_request_revision",
         "mission_tab_rename", "autopilot_fix",
+        # The Scouting page's three writes, each its own decision on each
+        # tuple. scouting_add starts a scout run on the page's link;
+        # scouting_plan files Prep cards for ticked ideas and starts their
+        # planning with one session for two or more; scouting_delete hides
+        # ticked ideas. Each re-checks the ideas at the moment it acts
+        # in daemon_scouting.py and starts only through dispatch_card,
+        # refine_card and refine_cards, so every launch guard applies. The
+        # payload is one string, a link or comma-joined idea keys, and a
+        # sealed one is opaque to the relay.
+        "scouting_add",
+        "scouting_plan",
+        "scouting_delete",
     )
 
     #: Verbs the paired bot never reaches, whatever its Write grant says. It
@@ -4610,6 +4699,8 @@ class ApiServer:
     BOT_NEVER_ACTIONS = frozenset({
         "board_accept_outcome", "board_request_revision", "spawn_terminal",
         "autopilot_fix",
+        # What to scout and which ideas to plan or drop is the person's call.
+        "scouting_add", "scouting_plan", "scouting_delete",
         # An answer to a one-way question is a person's decision.
         "board_decision_answer",
         # Which account bills is a person's call, never an agent's.
@@ -4978,6 +5069,12 @@ class ApiServer:
                 # terminal handle; neither sealed door ever sees one.
                 body = json.dumps({"ok": True, "detail": "started"}).encode()
             return status, ctype, body
+        if action in self.SCOUTING_FIELDS:
+            value = payload.get(self.SCOUTING_FIELDS[action])
+            if not isinstance(value, str):
+                return 400, "application/json", json.dumps(
+                    {"error": "unknown action", "action": action}).encode()
+            return await self._scouting_action(action, value, surface="phone")
         if action == "autopilot_fix":
             goal = payload.get("goal")
             if not isinstance(goal, str):
@@ -5424,6 +5521,11 @@ class ApiServer:
             # the `action` branch, neither action tuple, no lease check, no
             # `remote_activity` record. `goal` rides the JSON body.
             return await self._autopilot_for(payload)
+        if kind == "scouting":
+            # The Scouting page, a **read** on `autopilot`'s rule: above the
+            # `action` branch, neither action tuple, no lease check, no
+            # `remote_activity` record. It takes no body field.
+            return await self._scouting_for()
         if kind == "scout_report":
             # One report's text, fetched when the phone opens it. The same
             # read rule; `path` rides the JSON body (a path on a query

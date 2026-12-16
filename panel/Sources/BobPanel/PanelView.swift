@@ -57,6 +57,9 @@ struct PanelView: View {
         /// its cards, what needs the person and what went wrong
         /// (`AutopilotPane`; the goal list is a strip across its top, `AutopilotRail`).
         case autopilot = "Autopilot"
+        /// Add an article link, then each scouted page's ranked ideas: tick
+        /// them to turn into planned cards, or to delete (`ScoutingPane`).
+        case scouting = "Scouting"
 
         /// The tabs drawn on the strip itself. Reports and History are whole
         /// pages opened now and then, so they are chips
@@ -69,7 +72,7 @@ struct PanelView: View {
         /// The tabs that list the fleet — the table and the map share the
         /// project tabs, the selection and the detail pane.
         var showsFleet: Bool { self == .agents || self == .map }
-        static let tucked: [Tab] = [.reports, .autopilot, .history]
+        static let tucked: [Tab] = [.reports, .autopilot, .history, .scouting]
     }
 
     /// The rail's tab — always one of `Tab.primary`. A tucked page never
@@ -149,6 +152,9 @@ struct PanelView: View {
     /// The Autopilot page's list, chosen goal and detail, and its Refresh.
     @State private var autopilot = AutopilotPageState()
     @State private var autopilotReload = 0
+    /// The Scouting page's list, ticks and add field, and its Refresh.
+    @State private var scouting = ScoutingPageState()
+    @State private var scoutingReload = 0
     /// The project tab the overview is showing. Keyed by the `ProjectTab`
     /// itself (a name) rather than by index, so a vanished
     /// neighbour cannot slide the highlight onto someone else.
@@ -1103,6 +1109,9 @@ struct PanelView: View {
         case .leaveAutopilot:
             if returnToDashboard() { break }
             leaveAutopilot()
+        case .leaveScouting:
+            if returnToDashboard() { break }
+            leaveScouting()
         case .closeTerminals:
             if returnToDashboard() { break }
             if terminalsOpen { toggleTerminals() }
@@ -1302,6 +1311,7 @@ struct PanelView: View {
         keys.reportOpen = page == .reports && !openReportPath.isEmpty
         keys.reportsOpen = page == .reports
         keys.autopilotOpen = page == .autopilot
+        keys.scoutingOpen = page == .scouting
         keys.terminalsOpen = terminalsOpen
         keys.detailTabsShown = shownDetail() != nil
     }
@@ -1353,6 +1363,23 @@ struct PanelView: View {
     private func leaveAutopilot() {
         page = nil
         syncKeyFlags()
+    }
+
+    /// Leave the Scouting page: the board comes back; the list and the add
+    /// field are kept, so a return finds them where they were.
+    private func leaveScouting() {
+        page = nil
+        syncKeyFlags()
+    }
+
+    /// The key that reloads the Scouting page: Refresh, and the board's page
+    /// cards moving (a scout run starting, finishing or being refused), so the
+    /// list is read again without a poll while nothing is being read.
+    private var scoutingLoadKey: String {
+        let cards = client.snapshot.board.cards
+            .filter { $0.isScout && $0.prompt.hasPrefix("Scouting page: ") }
+            .map { "\($0.id):\($0.column):\($0.linkState):\($0.dispatchError.isEmpty)" }
+        return "\(scoutingReload)\u{1}" + cards.sorted().joined(separator: "\u{1}")
     }
 
     /// The key that reloads the report list: the tab shown, the board's set
@@ -1456,6 +1483,30 @@ struct PanelView: View {
                                       }
                                   })
                 }
+            }
+            if case .scouting = workspacePane {
+                ScoutingPane(client: client, page: scouting,
+                             loadKey: scoutingLoadKey,
+                             onRefresh: { scoutingReload += 1 },
+                             onBoard: {
+                                 if returnToDashboard() { return }
+                                 leaveScouting()
+                             },
+                             boardTitle: backTitle,
+                             onOpenCard: { id in
+                                 if let card = client.snapshot.board.cards
+                                     .first(where: { $0.id == id }) {
+                                     board.openEditor(card, client: client)
+                                 } else {
+                                     // A card the live board no longer
+                                     // carries: read it whole.
+                                     Task { @MainActor in
+                                         if let card = await client.boardCard(id) {
+                                             board.openEditor(card, client: client)
+                                         }
+                                     }
+                                 }
+                             })
             }
             if case .terminals = workspacePane {
                 TerminalsPane(entries: scopedTerminalEntries,
@@ -1752,7 +1803,7 @@ struct PanelView: View {
         if checklistCentred { return true }
         switch workspacePane {
         case .detail, .history: return true
-        case .reports, .autopilot, .terminals: return true
+        case .reports, .autopilot, .scouting, .terminals: return true
         case .board: return false
         }
     }

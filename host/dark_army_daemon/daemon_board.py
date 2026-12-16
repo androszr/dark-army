@@ -1376,6 +1376,10 @@ class BoardVerbsMixin:
             # one sends no key — which decodes false — so the phone's
             # menu hides the row rather than show an empty page.
             "autopilot_supported": True,
+            # And once more: this daemon serves the Scouting page (`GET
+            # /api/scouting`, the sealed `scouting` kind and its three verbs).
+            # An older one sends no key, so the phone shows Reports alone.
+            "scouting_supported": True,
             # And on `queue_writable`'s argument once more: this daemon
             # searches the reports' bodies when the list read carries `q`
             # (`scout_index.search`). An older one sends no key — which

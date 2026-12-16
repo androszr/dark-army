@@ -87,6 +87,10 @@ Promote is the person's.
 A brief that names `references/retro.md` follows that file, which may file its
 own trend cards and the next retrospective card; Promote stays the person's.
 
+A brief whose instructions name `.claude/skills/scouting/SKILL.md` follows that
+file's phases instead of S1 and S2; S3 and S4 still apply, and the report it
+writes is a scout report.
+
 ## When a step fails
 
 | What happened | What to do |

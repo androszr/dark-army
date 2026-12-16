@@ -826,6 +826,64 @@ extension DaemonClient {
         return code == 200 ? data : nil
     }
 
+    /// The Scouting page: every scouted source with its ranked ideas and the
+    /// pages still being read (`GET /api/scouting`). `autopilotList`'s shape:
+    /// the token rides `request(_:)`, a 403 is noted, anything else is `nil`.
+    func scoutingList() async -> ScoutingList? {
+        var req = request("/api/scouting")
+        req.timeoutInterval = 15
+        guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            PanelUsage.shared.readFailed(.scouting, code: 0)
+            return nil
+        }
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        noteAuthRefused(code)
+        if code != 200 { PanelUsage.shared.readFailed(.scouting, code: code) }
+        return code == 200 ? try? JSONDecoder().decode(ScoutingList.self, from: data) : nil
+    }
+
+    /// Add a page: the daemon makes a scout card and starts it. The wire
+    /// carries the link and nothing else; the reply's `detail` is the
+    /// daemon's own words (a refusal, or why the start was held).
+    func scoutingAdd(url: String) async -> ScoutingReply {
+        await scoutingWrite(["action": "scouting_add", "url": url])
+    }
+
+    /// Hide the ticked ideas (`keys`: comma-joined, `ScoutingRules.joined`).
+    func scoutingDelete(keys: String) async -> ScoutingReply {
+        await scoutingWrite(["action": "scouting_delete", "keys": keys])
+    }
+
+    /// Turn the ticked ideas into Prep cards and start their planning.
+    func scoutingPlan(keys: String) async -> ScoutingReply {
+        await scoutingWrite(["action": "scouting_plan", "keys": keys])
+    }
+
+    /// The three writes' one post: `X-Bob-Token` through `request(_:)`, and
+    /// the body decoded on every status, because a 400 or 409 carries the
+    /// daemon's words in `detail`.
+    private func scoutingWrite(_ body: [String: String]) async -> ScoutingReply {
+        var req = request("/api/action")
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            PanelUsage.shared.requestFailed(kind: body["action"], code: 0)
+            var out = ScoutingReply()
+            out.detail = "The daemon did not answer."
+            return out
+        }
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        noteAuthRefused(code)
+        if code != 200 { PanelUsage.shared.requestFailed(kind: body["action"], code: code) }
+        var out = (try? JSONDecoder().decode(ScoutingReply.self, from: data)) ?? ScoutingReply()
+        if code != 200 {
+            out.ok = false
+            if out.detail.isEmpty { out.detail = ActionResult.refusalText(detail: "") }
+        }
+        return out
+    }
+
     func knowledgeConfirm(root: String, key: String) async -> ActionResult {
         await post(["action": "knowledge_confirm", "root": root, "key": key])
     }

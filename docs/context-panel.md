@@ -214,8 +214,8 @@ box `@State` cannot invalidate on. Nothing that needs a human is ever held
 
 **Everything waiting on a person is one list** (`Inbox.swift`, `InboxView.swift`).
 The rail's tabs are **Inbox**, Agents, Map, **History**, **Reports** and **Autopilot**;
-Inbox, Agents and Map are the strip (`Tab.primary`); Reports, Autopilot and History
-are segments of the top bar's view switch (`Tab.tucked`), a second press back to Inbox; ⌃Tab still walks all six.
+Inbox, Agents and Map are the strip (`Tab.primary`); Reports, Autopilot, History and Scouting
+are segments of the top bar's view switch (`Tab.tucked`), a second press back to Inbox; ⌃Tab still walks all seven.
 The panel has no Review or Worktrees page: a review run's Needs you entry
 opens the run's own terminal row, and a card's folder and branch are read on
 its card.

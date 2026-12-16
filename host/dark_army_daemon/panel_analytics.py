@@ -28,7 +28,7 @@ MAX_AGE_MS = 3_600_000
 PANEL_SCREENS = (
     "dashboard", "board", "detail_summary", "detail_card", "detail_terminal",
     "terminals", "terminals_git", "comm", "history", "reports", "autopilot",
-    "other",
+    "scouting", "other",
 )
 RAILS = ("inbox", "agents", "map", "hidden")
 SCREEN_VIA = ("click", "key", "palette", "dashboard", "inbox", "banner",
@@ -57,7 +57,7 @@ SHORTCUTS = (
     "toggle_keys", "open_palette", "toggle_fleet_rail", "show_summary",
     "show_card", "show_terminal", "close_history_run", "close_history_day",
     "leave_history", "close_report", "leave_reports", "leave_autopilot",
-    "close_terminals", "other",
+    "leave_scouting", "close_terminals", "other",
 )
 SETTINGS_SECTIONS = (
     "general", "sessions", "board", "models", "projects", "devices",
@@ -66,7 +66,7 @@ SETTINGS_SECTIONS = (
 SETTINGS_VIA = ("open", "sidebar", "key", "search", "palette")
 CONTROLS = ("toggle", "pick", "action")
 READ_KINDS = ("state", "events", "card", "reports", "autopilot", "history",
-              "project_git")
+              "project_git", "scouting")
 #: The phone's set, byte for byte (``phone_analytics._REASONS``).
 REASONS = ("refused", "conflict", "too_large", "rate", "server", "no_answer",
            "other")

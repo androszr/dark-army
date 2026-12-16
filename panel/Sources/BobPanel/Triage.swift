@@ -36,6 +36,8 @@ enum TriageIntent: Equatable {
     case leaveReports
     /// Leave the Autopilot page and bring the board back.
     case leaveAutopilot
+    /// Leave the Scouting page and bring the board back.
+    case leaveScouting
     /// Close the Terminals view.
     case closeTerminals
     /// Show the agent detail's Summary, Card or Terminal tab — ⌥⌘1, ⌥⌘2
@@ -97,6 +99,8 @@ final class KeyRouter: ObservableObject {
     var reportsOpen = false { willSet { announce(reportsOpen, newValue) } }
     /// The Autopilot page is open: one Escape rung that leaves it.
     var autopilotOpen = false { willSet { announce(autopilotOpen, newValue) } }
+    /// The Scouting page is open: one Escape rung that leaves it.
+    var scoutingOpen = false { willSet { announce(scoutingOpen, newValue) } }
     var terminalsOpen = false { willSet { announce(terminalsOpen, newValue) } }
     /// An agent detail with two tabs is on show, in the Agents pane or the
     /// Terminals view, so ⌥⌘1 / ⌥⌘2 have something to switch.

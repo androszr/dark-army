@@ -137,6 +137,11 @@ USAGE_HOLD_PATH = STATE_DIR / "usage-last.json"
 # and counts, so 0600 with titles.json (the name is spelled once, in the
 # private ring below).
 RUN_HEALTH_PATH = STATE_DIR / 'run-health.json'
+# The Scouting page's private record (scouting.py): which scouted ideas the
+# person deleted or turned into cards, keyed by report folder and idea id.
+# Card ids and idea ids, so 0600 with titles.json. Not in the nightly backup:
+# losing it only shows deleted ideas again.
+SCOUTING_STATE_PATH = STATE_DIR / "scouting.json"
 # Learned command facts (repo_facts.py): the commands agents typed, keyed by
 # project root. The hint file is the confirmed subset keyed by the enrolment
 # digest, which the hook script reads at SessionStart. Tool usage per
@@ -331,6 +336,9 @@ _PRIVATE_FILES = (MAINTENANCE_PATH.name,
                   # Dark Army's frozen run-health readings (run_health.py): card
                   # ids, project roots and counts, so the same ring.
                   "run-health.json",
+                  # The Scouting page's deleted and planned ideas
+                  # (scouting.py): idea keys and card ids, the same ring.
+                  "scouting.json",
                   # Learned command facts and the hint file the hook script
                   # reads (repo_facts.py): command strings and enrolment
                   # digests; and the per-project MCP usage (tool_usage.py):
