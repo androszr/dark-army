@@ -52,6 +52,44 @@ def test_page_card_fields_pass_the_prompt_rule_and_are_page_cards():
     assert not scouting.is_page_card({"kind": "scout", "prompt": "x"})
 
 
+@pytest.mark.parametrize("url,repo", [
+    ("https://github.com/charmbracelet/crush", "charmbracelet/crush"),
+    ("https://github.com/charmbracelet/crush/", "charmbracelet/crush"),
+    ("https://www.github.com/a/b.git", "a/b"),
+    ("https://github.com/a/b/tree/main/internal/llm", "a/b"),
+    ("https://github.com/charmbracelet", ""),
+    ("https://github.com/topics/agents", ""),
+    ("https://github.com/orgs/x/repositories", ""),
+    ("https://gitlab.com/a/b", ""),
+    ("https://github.com/a/..", ""),
+    ("https://user:pw@github.com/a/b", ""),
+    (None, ""),
+])
+def test_github_repo_names_owner_and_repo(url, repo):
+    assert scouting.github_repo(url) == repo
+
+
+def test_a_repository_card_is_titled_by_repo_and_asks_for_depth():
+    url = "https://github.com/charmbracelet/crush"
+    fields = scouting.page_card_fields(url, "2026-12-16")
+    assert fields["title"] == "Scouting: github.com/charmbracelet/crush"
+    assert "in depth" in fields["summary"]
+    assert fields["prompt"].split("\n")[0] == "Scouting page: " + url
+    assert "Phase 1R" in fields["prompt"]
+    assert ".claude/skills/scouting/SKILL.md" in fields["prompt"]
+    assert dispatch.prompt_refusal("claude", fields["prompt"]) is None
+    assert scouting.is_page_card(fields)
+
+
+def test_the_reference_has_the_repository_phase():
+    text = (Path(__file__).resolve().parents[2]
+            / ".claude/skills/scouting/references/scouting.md").read_text()
+    assert "## Phase 1R" in text
+    assert "core.hooksPath=/dev/null" in text
+    assert "--no-recurse-submodules" in text
+    assert "Never** build, install" in text
+
+
 def test_parse_keys():
     k1 = FOLDER + "/replay-log"
     k2 = FOLDER + "/cost-badge"
