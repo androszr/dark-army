@@ -61,9 +61,12 @@ class ScoutingVerbsMixin:
         with self._scouting_file_lock:
             return scouting.load_state(paths.SCOUTING_STATE_PATH)
 
-    def _scouting_read(self, root: str) -> tuple:
-        """`(sources, state)` — files and record, **executor only**."""
-        return scouting.scan(root), self._scouting_state_read()
+    def _scouting_read(self, root: str, side_roots=()) -> tuple:
+        """`(sources, state)` — files and record, **executor only**.
+        `side_roots` are the page cards' work folders, whose lists have not
+        come home to the main checkout yet (`scouting.scan`)."""
+        return (scouting.scan(root, side_roots),
+                self._scouting_state_read())
 
     async def _scouting_cards(self) -> list:
         """The board's cards; a queued page card is decorated with the
@@ -99,9 +102,9 @@ class ScoutingVerbsMixin:
             return {"available": False,
                     "detail": SCOUTING_NO_CHECKOUT_REFUSAL}
         loop = asyncio.get_running_loop()
-        sources, state = await loop.run_in_executor(
-            None, self._scouting_read, root)
         cards = await self._scouting_cards()
+        sources, state = await loop.run_in_executor(
+            None, self._scouting_read, root, scouting.side_roots_of(cards))
         return await loop.run_in_executor(
             None, lambda: scouting.listing(root, state, cards,
                                            sources=sources))
@@ -148,8 +151,9 @@ class ScoutingVerbsMixin:
         files and the record are read on the executor. A key not listed and
         open right now refuses the whole press."""
         loop = asyncio.get_running_loop()
+        cards = list(await self._board_call("cards") or [])
         sources, state = await loop.run_in_executor(
-            None, self._scouting_read, root)
+            None, self._scouting_read, root, scouting.side_roots_of(cards))
         found: dict = {}
         for item in sources:
             for idea in item["ideas"]:

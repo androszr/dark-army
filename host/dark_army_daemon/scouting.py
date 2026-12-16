@@ -219,11 +219,46 @@ def marked(state: dict, keys, word: str, card_ids: Optional[dict] = None,
 
 # --- the list ------------------------------------------------------------
 
-def scan(root: str) -> list:
+def scan(root: str, side_roots=()) -> list:
     """Every readable source under `<root>/scout/`, newest first, **executor
     only**. Each is `{"folder", "source", "ideas", "report_path"}`;
     `report_path` is absolute and stays inside the daemon (never in a reply).
-    A symlinked folder or file, an unreadable or empty file is skipped."""
+    A symlinked folder or file, an unreadable or empty file is skipped.
+
+    `side_roots` are the work folders of the page cards (`side_roots_of`): a
+    scouting run writes its list inside its own card folder, and that reaches
+    `<root>/scout/` only when the folder is released — after Done, at Review
+    & merge or Close. Their sources are read too, so a finished run's ideas
+    show at once; the main checkout's copy of a folder wins, and the key
+    (`<folder>/<id>`) is the same either side, so a tick or a delete carries
+    over when the folder comes home."""
+    found = _scan_one(root)
+    seen = {item["folder"] for item in found}
+    home = os.path.realpath(str(root or ""))
+    for side in side_roots or ():
+        if not side or os.path.realpath(str(side)) == home:
+            continue
+        for item in _scan_one(side):
+            if item["folder"] not in seen:
+                seen.add(item["folder"])
+                found.append(item)
+    found.sort(key=lambda item: item["folder"], reverse=True)
+    return found[:MAX_SOURCES]
+
+
+def side_roots_of(cards) -> list:
+    """The work folders of the board's page cards, in board order. Pure."""
+    out: list = []
+    for card in cards or []:
+        if not is_page_card(card):
+            continue
+        path = str(card.get("worktree_path") or "")
+        if path and path not in out:
+            out.append(path)
+    return out
+
+
+def _scan_one(root: str) -> list:
     base = os.path.realpath(str(root or ""))
     if not base or not os.path.isdir(base):
         return []
