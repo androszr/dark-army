@@ -38,8 +38,13 @@ failing the file. `load` reads at most 256 KiB and refuses a symlink.
 not in the nightly backup): `{"version": 1, "ideas": {"<folder>/<id>":
 {"state": "deleted"|"planned", "card_id", "at"}}}`. `load_state` never raises;
 unknown states and unknown top-level keys are carried through a save; the
-newest 2000 entries by `at` are kept. Losing it only shows deleted ideas again.
-A delete hides: nothing under `scout/` is removed.
+newest 2000 entries by `at` are kept. Losing it only shows deleted and planned
+ideas again. A delete hides: nothing under `scout/` is removed.
+
+**A planned idea leaves the list.** Its card is on the board, so `listing`
+sends only open ideas; the heading's `planned` count is all that remembers
+it, and a page with nothing open left (every idea planned or deleted) drops
+out of the list (`test_listing_orders_hides_and_decorates`).
 
 ## The verbs
 

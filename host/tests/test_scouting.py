@@ -135,14 +135,20 @@ def test_listing_orders_hides_and_decorates(tmp_path):
                             {FOLDER + "/replay-log": "c9"}, now=3)
     cards = [{"id": "c9", "title": "Replay log", "column_name": "backlog"}]
     reply = scouting.listing(root, state, cards)
-    assert [s["id"] for s in reply["sources"]] == [
-        FOLDER, "2026-12-10-scouting-older"]
-    first = reply["sources"][0]
-    assert [i["id"] for i in first["ideas"]] == ["replay-log", "quiet-hours"]
-    assert first["open"] == 0 and first["planned"] == 2
-    assert first["ideas"][0]["card_line"] == "Replay log — Backlog"
-    assert first["ideas"][1]["card_line"] == "the card was deleted"
-    older = reply["sources"][1]
+    # Every idea of the newest page is deleted or planned, so the page leaves
+    # the list: a planned idea's card is on the board, not in the list.
+    assert [s["id"] for s in reply["sources"]] == ["2026-12-10-scouting-older"]
+    older = reply["sources"][0]
+    assert older["open"] == 3 and older["planned"] == 0
+    state = scouting.marked(state, ["2026-12-10-scouting-older/replay-log"],
+                            "planned", {"2026-12-10-scouting-older/replay-log":
+                                        "c9"}, now=4)
+    older = scouting.listing(root, state, cards)["sources"][0]
+    assert sorted(i["id"] for i in older["ideas"]) == [
+        "cost-badge", "quiet-hours"]
+    assert older["open"] == 2 and older["planned"] == 1
+    assert all(i["state"] == "open" for i in older["ideas"])
+    older = reply["sources"][0]
     assert [i["rank"] for i in older["ideas"]] == [1, 2, 3]
     assert older["host"] == "example.com" and older["ideas"][0]["state"] == "open"
     text = json.dumps(reply)
@@ -331,7 +337,8 @@ async def test_plan_three_keys_refines_once_marks_all_and_fills_objectives(env):
         assert scouting.state_of(state, key) == "planned"
         assert state["ideas"][key]["card_id"] == card_id
     view = await d.scouting_view()
-    assert view["sources"][0]["planned"] == 3
+    # All three planned: the page has nothing open left and leaves the list.
+    assert view["sources"] == []
 
 
 @pytest.mark.asyncio
