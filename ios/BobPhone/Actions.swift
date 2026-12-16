@@ -298,6 +298,21 @@ enum PhoneActions {
     /// composes the prompt and chooses the project. Armed then confirmed,
     /// never banked and never replayed (`ReceiptLedger.neverReplayed`).
     static let autopilotFix = "autopilot_fix"
+    /// Route: `BobDaemon.scouting_add` — add an article link on the Scouting
+    /// page: the Mac makes a scout card and starts it (`board_dispatch`'s
+    /// guards all apply). The body is the link only. Sent by `post`, never
+    /// banked and never replayed (`ReceiptLedger.neverReplayed`).
+    static let scoutingAdd = "scouting_add"
+    /// Route: `BobDaemon.scouting_plan` — Create plans for the ticked ideas:
+    /// one Prep card each, then one planning session. `keys` is the ticked
+    /// idea keys, comma-joined; the Mac re-checks every one at the press.
+    /// Armed then confirmed, never banked and never replayed.
+    static let scoutingPlan = "scouting_plan"
+    /// Route: `BobDaemon.scouting_delete` — hide the ticked ideas from the
+    /// page (nothing is removed from disk). `keys` as above. Armed then
+    /// confirmed; re-sending it is harmless, the Mac refuses a key that is
+    /// no longer open.
+    static let scoutingDelete = "scouting_delete"
     /// Route: `BobDaemon.wrap_up_or_close_session` with `by_person` — close
     /// the agent's terminal and finish its card, the Mac's Wrap up. Offered
     /// where the row says `can_close`; armed then confirmed.

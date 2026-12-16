@@ -149,7 +149,21 @@ struct AnswerBox: View {
     /// "Sent" — never "Sending" for a control drawn QUEUED.
     private var spokenMark: String { Receipt.spoken(mark: mark) }
 
-    private func sending(_ key: String) -> Bool { sendingKey == key && busy }
+    /// Which control a press in play belongs to. The box's own memory
+    /// first; when that is gone — the box was rebuilt while its press was
+    /// still queued or on its way (Comm's chat reloading under the ask
+    /// card) — the queued press itself says (`AnswerPressKey`). Without the
+    /// second rung the buttons went back to their own words mid-press, the
+    /// press looked lost, and a second tap met the queue's dedupe.
+    private var pressedKey: String? {
+        if let sendingKey { return sendingKey }
+        guard let receipt = client.queuedReceipt(for: agent.sessionId) else { return nil }
+        return AnswerPressKey.key(action: receipt.action, fields: receipt.fields,
+                                  questionId: agent.question.id,
+                                  replyOptions: agent.replyOptions)
+    }
+
+    private func sending(_ key: String) -> Bool { pressedKey == key && busy }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -682,5 +696,29 @@ struct AnswerBox: View {
         }
         if !result.detail.isEmpty { note = result.detail }
         return false
+    }
+}
+
+
+/// The control a queued press belongs to, read off the press itself — the
+/// keys `AnswerBox.send` uses. Pure. A press for another question, or a
+/// verb this box does not draw, belongs to none of its controls.
+enum AnswerPressKey {
+    static func key(action: String, fields: [String: String],
+                    questionId: String, replyOptions: [String]) -> String? {
+        switch action {
+        case PhoneActions.answerQuestion:
+            guard fields["question_id"] == questionId,
+                  let index = fields["option_index"], Int(index) != nil
+            else { return nil }
+            return "opt:\(index)"
+        case PhoneActions.answerQuestions:
+            return "all"
+        case PhoneActions.reply:
+            let text = fields["text"] ?? ""
+            return replyOptions.contains(text) ? "reply:\(text)" : "send"
+        default:
+            return nil
+        }
     }
 }

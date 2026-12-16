@@ -26,6 +26,9 @@ enum RailLayout {
         /// The Autopilot page: the goal list at its left edge and the chosen
         /// goal's page beside it, across the board's pane, Reports' way.
         case autopilot
+        /// The Scouting page: add a link, then each source's ranked ideas to
+        /// tick, plan or delete, across the board's pane, Autopilot's way.
+        case scouting
         /// The Terminals view: every terminal Dark Army hosts, by project
         /// and then by session, drawn across the board's pane while the
         /// top bar's **terminals** chip is on. The rail keeps its tab.
@@ -43,6 +46,7 @@ enum RailLayout {
         if tab == .history { return .history }
         if tab == .reports { return .reports }
         if tab == .autopilot { return .autopilot }
+        if tab == .scouting { return .scouting }
         if terminals { return .terminals }
         if tab.showsFleet, let selected { return .detail(selected) }
         return .board
@@ -65,6 +69,8 @@ enum RailLayout {
         case leaveReports
         /// Leave the Autopilot page and bring the board back.
         case leaveAutopilot
+        /// Leave the Scouting page and bring the board back.
+        case leaveScouting
         /// Close the Terminals view; the pane it covered comes back.
         case closeTerminals
         /// Close the selected agent's detail and bring the board back.
@@ -90,6 +96,7 @@ enum RailLayout {
                            reportOpen: Bool = false,
                            reportsOpen: Bool = false,
                            autopilotOpen: Bool = false,
+                           scoutingOpen: Bool = false,
                            terminalsOpen: Bool = false) -> EscapeRung {
         if editing || filterActive { return .endEditing }
         if historyRun { return .closeHistoryRun }
@@ -98,6 +105,7 @@ enum RailLayout {
         if reportOpen { return .closeReport }
         if reportsOpen { return .leaveReports }
         if autopilotOpen { return .leaveAutopilot }
+        if scoutingOpen { return .leaveScouting }
         if terminalsOpen { return .closeTerminals }
         if detailOpen { return .deselect }
         if drilledIn { return .back }

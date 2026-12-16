@@ -412,7 +412,11 @@ async def test_sealed_q_is_a_read_on_both_doors(setup, door):
 
 def test_the_text_search_grew_neither_action_tuple():
     for tuple_ in (ApiServer.LAN_ACTIONS, ApiServer.REMOTE_ACTIONS):
-        assert not [a for a in tuple_ if "scout" in a or "search" in a]
+        # The Scouting page's three writes are their own verbs
+        # (`test_scouting_api.py`); the reports' reads added none.
+        assert not [a for a in tuple_
+                    if ("scout" in a and not a.startswith("scouting_"))
+                    or "search" in a]
 
 
 def test_the_body_search_marker_is_published(setup):

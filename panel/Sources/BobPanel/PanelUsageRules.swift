@@ -21,6 +21,7 @@ enum PanelScreen: String {
     case history = "history"
     case reports = "reports"
     case autopilot = "autopilot"
+    case scouting = "scouting"
     case other = "other"
 }
 
@@ -147,6 +148,7 @@ enum PanelReadKind: String {
     case autopilot = "autopilot"
     case history = "history"
     case projectGit = "project_git"
+    case scouting = "scouting"
 }
 
 enum RequestReason: String {
@@ -186,6 +188,7 @@ enum PanelUsageRules {
         case .history: return .history
         case .reports: return .reports
         case .autopilot: return .autopilot
+        case .scouting: return .scouting
         case .terminals:
             if terminalsMission { return .comm }
             if terminalsGit { return .terminalsGit }
@@ -277,6 +280,7 @@ enum PanelUsageRules {
         case .closeReport: return "close_report"
         case .leaveReports: return "leave_reports"
         case .leaveAutopilot: return "leave_autopilot"
+        case .leaveScouting: return "leave_scouting"
         case .closeTerminals: return "close_terminals"
         case .showSummary: return "show_summary"
         case .showCard: return "show_card"

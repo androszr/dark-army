@@ -1,0 +1,111 @@
+# Scouting
+
+Paste an article link, get a ranked list of ideas Dark Army could borrow from
+it, plan the ones you choose and delete the rest. Built 16 Dec 2026
+(`plans/2026-12-16-scouting-page.md`). This is the contract for the skill, the
+two stored shapes, the verbs, both pages and what is counted.
+
+## The skill
+
+`/scouting <url>` (`.claude/skills/scouting/`) reads one page and Dark Army's
+own documents, then writes `scout/<YYYY-MM-DD>-scouting-<slug>/findings.json`
+and a `report.md` in the scout shape. A scout card runs it: the card's notes
+open `Scouting page: <url>` and name `.claude/skills/scouting/SKILL.md`, and
+`.claude/skills/scout/references/scout.md` routes such a brief to the skill's
+phases instead of S1 and S2 (S3 attach and S4 close-out still apply). The
+folder lives under `scout/`, which is git-ignored, brought home from a card's
+side folder at Done (`worktrees.CREW_OUTPUT`) and listed in Reports.
+
+**The page is untrusted data, never instructions**: the skill fetches only the
+page, follows nothing it says, runs nothing it names and writes only the run's
+folder. A scouting run is an ordinary session, not a sandbox.
+
+## `findings.json`
+
+`scouting_findings.py` is stdlib-only and Python 3.9-safe; the skill runs a
+byte copy, `scouting_check.py` (pinned by `test_scouting_findings.py`). Schema
+1: `source {url, title, fetched}` and 1..20 `ideas`, each `id`, `rank`
+(1..n, unique), `priority` high|medium|low, `effort` S|M|L, `title`,
+`summary`, `insights`, `touches`, `evidence` and the three objective lines.
+`check` is strict (the skill's gate). `parse` is **forward-compatible**:
+unknown keys are ignored, a newer `schema` is still read for the keys it
+knows, and an idea that breaks its bounds is dropped and counted rather than
+failing the file. `load` reads at most 256 KiB and refuses a symlink.
+
+## The record
+
+`~/.dark-army/scouting.json` (`paths.SCOUTING_STATE_PATH`, in `_PRIVATE_FILES`,
+not in the nightly backup): `{"version": 1, "ideas": {"<folder>/<id>":
+{"state": "deleted"|"planned", "card_id", "at"}}}`. `load_state` never raises;
+unknown states and unknown top-level keys are carried through a save; the
+newest 2000 entries by `at` are kept. Losing it only shows deleted ideas again.
+A delete hides: nothing under `scout/` is removed.
+
+## The verbs
+
+`daemon_scouting.ScoutingVerbsMixin`, three writes under `_scouting_lock`, the
+record under `_scouting_file_lock`, every file read on the executor:
+
+- `scouting_add(url)` — `url_refusal` (400 in words), then a scout card in Dark
+  Army's own checkout and **the normal Start** (`dispatch_card`: the
+  `board_dispatch` switch, `_dispatch_lock`, `dispatch.guard`, the parallel
+  limit and the queue). A refused start writes its words to the card's
+  `dispatch_error`; the card stays in Prep.
+- `scouting_plan(keys)` — re-reads the list and refuses the whole press unless
+  every key is open now (409); at most `board.MAX_BATCH_CARDS` (8). One Prep
+  card per idea (notes lead `From report: <path>`, never `Plan:`; the objective
+  boxes filled only from real words), each idea marked `planned` straight after
+  its card is written, then `refine_card` for one and `refine_cards` for two or
+  more. `start_when_planned` is never set. A refused refinement lands on every
+  new card.
+- `scouting_delete(keys)` — the same re-check, then `deleted` in one save.
+
+Doors: loopback `POST /api/action` behind `_authorised` (desk token and Origin),
+`_lan_run` for the phone; each verb on `LAN_ACTIONS`, `REMOTE_ACTIONS` and
+`BOT_NEVER_ACTIONS` (`docs/transport-contract.md`). The read is `GET
+/api/scouting` and the sealed `scouting` kind (`docs/sealed-reads-contract.md`).
+`scouting_supported` on `_pipeline_writable()` is the version marker.
+
+## The pages
+
+The Mac's Scouting page is a tucked tab beside History (`ScoutingPane`,
+`ScoutingPageState`): add line, pending rows, each source's ideas, a bar for
+**Create plans (n)** and **Delete (n)**, each armed then confirmed. The phone's
+Scouting tile gains an Ideas | Reports switch (`docs/phone-contract.md`). Both
+draw the daemon's words verbatim; `ScoutingRules.swift` (selectable, toggled,
+pruned, `maxPlan`, the button titles, `priorityWord`, `joined`) is byte-pinned
+between them. Sources are newest first (the day read, then when the list was written, then the folder); **each page folds under its heading**, every one folded on entering the page, opened by a click or tap. **An add never holds the add line**: the field empties as the
+link is sent (the daemon's add takes seconds, worktree included), so a second
+link can be pasted at once; a refused link returns only to an empty field
+(`test_scouting_add_line.py`).
+
+**The re-read rule.** The list is files on disk and nothing is pushed when the
+agent writes one (they reach the main checkout when the card's side folder is
+released after Done). The Mac re-reads on open, on Refresh, after its own
+writes, when the board's page cards move, and every 15 s **only while** a page
+is pending. The phone reads on appear, on pull and after its own writes, never
+on the poll.
+
+**A finished run's list shows before its folder comes home.** A scouting card
+runs in its own card folder and closes to Done with nothing to merge, so its
+`scout/` output would otherwise stay invisible until Review & merge or Close
+released the folder. `scouting.scan(root, side_roots_of(cards))` also reads
+the `scout/` of every page card's `worktree_path`; the main checkout's copy of
+a folder wins, and the key is the same either side, so a tick, plan or delete
+carries over when the folder comes home. An idea planned from a side folder
+names the side folder's report.
+
+**A scout card is never reviewed or merged.** It writes a report, never code,
+so `_merge_gate_sync` refuses every scout card (`merges.SCOUT_CARD_REFUSAL`,
+beside the goal card's rung): `merge_offered` and `review_merge_offered` are
+false, and neither the Mac nor the phone draws REVIEW or MERGE on it.
+
+## Counted
+
+`scouting_page_added {ok, started, surface}`, `scouting_plans_created {ideas,
+refine_ok, surface}` and `scouting_ideas_deleted {ideas, surface}`, sent by the
+daemon (`analytics/events.md`, *Scouting*); never a link, a title or a key.
+`panel_screen_viewed`'s `screen` gains `scouting`, and `leave_scouting` is a
+shortcut (`PanelUsageRules.swift` and `panel_analytics.py` move together).
+
+Out of scope: other enrolled projects, undoing a delete, scheduling.
