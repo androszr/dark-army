@@ -394,11 +394,28 @@ RECORD_DEFAULTS = {
     # A merge run (`branch_merges.MODE`) reviews one branch with no card,
     # fixes it and merges it into the trunk; never pushes.
     "branch": "", "trunk": "", "worktree": "",
+    # A finished deploy somebody typed into afterwards: its terminal is
+    # theirs now, and Dark Army never closes it by itself.
+    "keep_open": False,
 }
 
 #: The modes that fix their own BLOCK and FIX findings: no picks pause, so
 #: no `review_picks` Needs you entry and no picks buzz.
 AUTO_FIX_MODES = ("deploy", "merge")
+
+
+def finished_clean(run: dict) -> bool:
+    """Whether a `done` deploy leaves nothing for a person to read in its
+    terminal: the push is `done` and every authorised step and every ledger
+    line is `done` or `skipped`. A failed, unsettled or missing step, or a
+    push that was skipped, is False and the terminal stays open."""
+    if run.get("mode") != "deploy" or run.get("state") != "done":
+        return False
+    status = {str(ln.get("id") or ""): ln.get("status")
+              for ln in run.get("ledger") or []}
+    wanted = {str(s.get("id") or "") for s in run.get("steps") or []}
+    return (status.get("push") == "done" and wanted <= set(status)
+            and all(v in ("done", "skipped") for v in status.values()))
 
 
 def new_record(*, run_id: str, root: str, project: str, tool: str, scope: str,

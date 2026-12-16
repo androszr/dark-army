@@ -1001,7 +1001,7 @@ struct BoardCardView: View {
                                 font: .system(size: 10))
             }
             if card.column == BoardColumn.done.rawValue, let line = CardMerge.branchLine(
-                branch: card.worktreeBranch, mergeState: card.mergeState) {
+                branch: CardMerge.workBranch(card.worktreeBranch, kind: card.kind), mergeState: card.mergeState) {
                 Text(line)
                     .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(card.mergeState == "merged" ? Theme.phosphor : Theme.dim)
