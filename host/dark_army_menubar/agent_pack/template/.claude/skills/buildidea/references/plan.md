@@ -190,8 +190,10 @@ nothing and starts no implementation.
 **The plan's follow-ups are filed here and only here.** After the plan's own
 card, each `## Out of scope` bullet beginning `Follow-up card:` becomes one
 Prep card (`notes` beginning `Follow-up from: <plan slug> — <abs plan path>,
-Out of scope`, `stages: ["{{P}}-planner"]`); with no add verb, list them in the
-summary. The implement run never files them, so there is one card each.
+Out of scope`, `stages: ["{{P}}-planner"]`, `depends_on: ["<the plan's own card
+id>"]`) — a follow-up builds on this plan's work, so it waits for it and
+Refine refuses to plan it before that card is done; with no add verb, list them
+in the summary. The implement run never files them, so there is one card each.
 
 Then tell the user, and keep it to four things:
 

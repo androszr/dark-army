@@ -138,6 +138,17 @@ plan gate, the enrolment refusal, `dispatch.guard` and the slot rule under
 `_dispatch_lock` at the instant it fires. A dependency becoming met changes
 nothing about a card nobody pressed.
 
+**Refine refuses; it does not queue.** A Prep card whose dependencies are not
+met is not planned: `_refine_card_locked` (and the batch Refine, per card)
+asks the same resolver after `refine_guard` and answers
+`_refine_dependency_refusal` — `Not planned — this card waits on "X". Refine
+it once that is done.` (the merge wording for a Done, unmerged prerequisite).
+A plan written before its prerequisite lands is written against a tree
+without that work, and Refine has no queue to hold the press. `/buildidea`
+files a plan's `Follow-up card:` bullets with `depends_on` naming the plan's
+own card, so a follow-up waits by construction (the follow-up of 16 Dec 2026,
+planned while the plan it followed was still a Backlog draft).
+
 **A dependency-held card is not a barrier.** `_slot_refusal`'s "queued ahead"
 rung and `_decide_queue_dispatches`' head selection both pass the queued cards
 through `board_queue.eligible`, dropping the held ones

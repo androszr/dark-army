@@ -2431,6 +2431,59 @@ async def test_refine_launches_on_the_main_slot(daemon, monkeypatch):
     assert argv.index("--model") < argv.index("--")
 
 
+@pytest.mark.asyncio
+async def test_refine_refuses_a_card_whose_dependency_is_not_done(
+        daemon, monkeypatch):
+    """A follow-up is not planned before the card it waits on lands: the
+    planner would write against a tree without that work."""
+    d, store = daemon
+    first = _make(store, title="the worktree fix")
+    card = _make(store, column_name="prep", blocked_by=first["id"])
+    seen = _capture(d, monkeypatch)
+    ok, detail = await d.refine_card(card["id"])
+    assert not ok
+    assert detail == ('Not planned — this card waits on "the worktree fix". '
+                      'Refine it once that is done.')
+    assert "argv" not in seen
+    assert store.get(card["id"])["refine_state"] == ""
+
+
+@pytest.mark.asyncio
+async def test_refine_plans_once_the_dependency_is_done(daemon, monkeypatch):
+    d, store = daemon
+    first = _make(store, title="the worktree fix", column_name="done")
+    card = _make(store, column_name="prep", blocked_by=first["id"])
+    seen = _capture(d, monkeypatch)
+    ok, detail = await d.refine_card(card["id"])
+    assert ok, detail
+    assert "argv" in seen
+
+
+@pytest.mark.asyncio
+async def test_batch_refine_refuses_on_a_member_whose_dependency_is_open(
+        daemon, monkeypatch):
+    d, store = daemon
+    first = _make(store, title="the worktree fix")
+    a = _make(store, title="free", column_name="prep")
+    b = _make(store, title="held", column_name="prep", blocked_by=first["id"])
+    seen = _capture(d, monkeypatch)
+    ok, detail = await d.refine_cards([a["id"], b["id"]])
+    assert not ok
+    assert detail.startswith('held: Not planned — this card waits on '
+                             '"the worktree fix"')
+    assert "argv" not in seen
+
+
+def test_refine_dependency_refusal_names_a_pending_merge():
+    from dark_army_daemon import daemon_board
+    unmet = [{"id": "x", "title": "A", "column_name": "done",
+              "met": False, "word": daemon_board.board_queue.MERGE_PENDING_WORD}]
+    assert daemon_board._refine_dependency_refusal(unmet) == (
+        'Not planned — this card waits on "A". Refine it once that is merged '
+        'into main (press Review & merge on that card).')
+    assert daemon_board._refine_dependency_refusal([]) == ""
+
+
 def _named_plan_project(d, monkeypatch, tmp_path):
     root = tmp_path / "proj"
     (root / "plans").mkdir(parents=True)
