@@ -265,7 +265,7 @@ after a confirmed press per project.
   check folder* plan). The implement reference's Phase 7b and the
   implementer brief write each manual check as
   `manual-check/<YYYY-MM-DD>-<slug>/check.md` (an answer block, `## Steps`,
-  `## Why not automated`), check it, flag the card with its path and then
+  `## Why not automated`), check it, list it in the report and then
   close the card. The checker ships beside the implement reference:
   `template/.claude/skills/buildidea/manual_check.py`, a placeholder-free byte
   copy of `host/dark_army_daemon/manual_check.py` (Dark Army's own

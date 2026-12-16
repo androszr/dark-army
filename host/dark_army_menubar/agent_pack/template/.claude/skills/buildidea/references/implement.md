@@ -77,8 +77,8 @@ the original Codex session". Always the same three options:
   again on the next spend.
 - **stop** — hand off now with `STATUS: partial`, the card left open, never
   `dark_army_close_card`.
-- **hand back** — stop, and `dark_army_needs_manual_check` with the failing ids as
-  the steps where the tool exists.
+- **hand back** — stop, the card left open, the failing ids listed as the
+  **Unchecked:** steps in `## Work done`, and no manual flag (Dark Army takes none).
 
 The message summarises the ledger in plain words — which gate, how many
 attempts, which tests are still red — and says the question puts the session
@@ -351,13 +351,10 @@ folder (`manual_check.py --template` prints the shape), git-ignored, its first
 line under `## Why not automated` beginning `feel:`, `device:`, `judgement:`,
 `outside:` or `no-driver:` (what was tried); `manual_check.py <file>` and
 `--reason <file>` must both print `ok`. The run's checks share one file unless
-they are genuinely separate. Then, in this order:
-`dark_army_needs_manual_check` with the same numbered steps and the `Why not
-automated:` line as `steps` and the file's absolute path as `path`; **then**
-`dark_army_close_card`. The card goes to Done wearing a manual-check badge; the
-check waits in the Checks section of both apps, open, until a person records
-**Passed** or **Failed**, which Dark Army writes into the file's `Status`,
-`Outcome` and `Checked at` lines — Dark Army's to rewrite, never the agent's.
+they are genuinely separate. Dark Army takes no manual checks, so nothing is
+flagged: the file's absolute path and its numbered steps with the `Why not
+automated:` line go under **Unchecked:** in `## Work done`; then
+`dark_army_close_card`.
 The `**Card:**` line reads `Moved to Done: <note> — check: <absolute path>`.
 
 A MANUAL item that is only a sentence in the terminal does not qualify: what
@@ -372,11 +369,10 @@ no outstanding manual work, or with every leftover check written down as a check
 file — call it when available and report its actual success or refusal; a
 check that is written down is checked as far as this run can take it, and no
 longer holds the card back. Never claim Done from a
-report, silence or session exit. When
-`dark_army_needs_manual_check` is unavailable (an older session, or Codex), still
-write the check file and close the card, list the exact unchecked steps and
-`Why not automated:` in `## Work done`, and
-do not claim a manual flag was written. When close is absent or refused, name
+report, silence or session exit. Dark Army
+takes no manual checks (`docs/agent-checks.md`): write the check file, close
+the card, list the exact unchecked steps and `Why not automated:` in
+`## Work done`, and do not claim a manual flag was written. When close is absent or refused, name
 the missing tool or returned reason on `**Card:**`. Tool lists last for the
 session lifetime; a newly installed tool needs a new session, not retries.
 Card closure and the private planning-terminal close are separate outcomes.
@@ -415,10 +411,8 @@ order, one at a time:
    ledger, lane, panel and check file.
 2. Print that card's `## Work done` **first** — Dark Army records it as
    that card's report when you move on — then close as Phase 7b says:
-   `dark_army_needs_manual_check` where a check is left, **then**
    `dark_army_close_card`, then commit that card's work on the batch's
-   branch (Phase 7), then `dark_army_next_card`. Never flag after the
-   next call: it would land on the next card.
+   branch (Phase 7), then `dark_army_next_card`.
 3. A run that stops short (a spent budget answered `stop`, `hand back`, a
    missing role, an `ESCALATE` answered `stop`) prints its report with
    `**Card:** Left open: …`, leaves that card unclosed and still calls
