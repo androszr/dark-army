@@ -2609,7 +2609,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         self.launch_account_seven_day_percent: int = 97
         self.account_handoff_enabled: bool = False
         # `UserPromptSubmit`s seen per session, stepped on the loop; memory
-        # only. The hand-off reads it to tell a person typing from its own ask.
+        # only. A helper's hand-back or a task notification is not counted
+        # (`machine_prompt`, the hook handler's word). The hand-off reads it to tell a person typing from its own ask.
         self._prompt_submits: dict = {}
         # The per-account readings ledger (`account-readings.json`), loaded
         # on the snapshot executor by `_observe_account_readings` and
@@ -3661,7 +3662,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 if event == "permission" and parent in self._session_states:
                     self._session_states[parent]["ask_note"] = (
                         "Raised inside a helper agent — answer it in the terminal.")
-        if session_id and event == "dismiss" and hook == "UserPromptSubmit":
+        if (session_id and event == "dismiss" and hook == "UserPromptSubmit"
+                and msg.get("machine_prompt") is not True):
             self._prompt_submits[session_id] = (
                 self._prompt_submits.get(session_id, 0) + 1)
         if session_id and session_id in self._typed_unconfirmed:
