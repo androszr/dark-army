@@ -4,8 +4,8 @@ skill trees.
 
 The one text is the pack template,
 ``host/dark_army_menubar/agent_pack/template/.claude/skills/shunt/`` —
-five files (``SKILL.md``, ``bulk_read.py``, ``code_write.py``, ``exempt.py``,
-``workers.json``), placeholder-free, which every enrolled project receives
+six files (``SKILL.md``, ``bulk_read.py``, ``code_write.py``, ``exempt.py``,
+``research.py``, ``workers.json``), placeholder-free, which every enrolled project receives
 through the pack. Dark Army's own checkout is never written by the pack
 (``pack_install`` refuses it), so this script is how its copies keep up:
 ``.claude/skills/shunt/`` (Claude) and ``.agents/skills/shunt/`` (Codex and
@@ -37,7 +37,8 @@ from dark_army_menubar import pack_render  # noqa: E402  (host/ is not on the pa
 TEMPLATE = ROOT / "host/dark_army_menubar/agent_pack/template/.claude/skills/shunt"
 CLAUDE = ROOT / ".claude/skills/shunt"
 AGENTS = ROOT / ".agents/skills/shunt"
-FILES = ("SKILL.md", "bulk_read.py", "code_write.py", "exempt.py", "workers.json")
+FILES = ("SKILL.md", "bulk_read.py", "code_write.py", "exempt.py", "research.py",
+         "workers.json")
 OPENAI_YAML = "agents/openai.yaml"
 
 IN_STEP = "in step"
