@@ -1865,7 +1865,7 @@ struct BoardCardSheet: View {
     /// comparison is against exactly what the editor was opened with.
     private var editedFields: [String] {
         guard let live else { return [] }
-        let opened = BoardDraft(live)
+        let opened = state.openedDraft(for: live)
         let d = editor.draft
         var out: [String] = []
         if d.title != opened.title { out.append("title") }
@@ -1909,7 +1909,7 @@ struct BoardCardSheet: View {
     /// the guard's, not this section's.
     private func discardEdits() {
         guard let live else { return }
-        let opened = BoardDraft(live)
+        let opened = state.openedDraft(for: live)
         editor.draft.title = opened.title
         editor.draft.summary = opened.summary
         editor.draft.project = opened.project

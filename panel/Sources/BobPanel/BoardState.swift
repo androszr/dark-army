@@ -1173,6 +1173,8 @@ final class BoardState: ObservableObject {
         disarm()
         prepareGeneration += 1
         editor.draft = BoardDraft(card)
+        editor.fetchedPrompt = nil
+        editor.fetchedSummary = nil
         editing = card.id
         PanelAnalytics.track("card_window_opened", ["column": PanelUsageRules.column(card.column)])
         PanelUsage.shared.cardWindowOpened(column: card.column)
@@ -1198,6 +1200,8 @@ final class BoardState: ObservableObject {
         editor.stagedAttachments = []
         refusals[BoardState.newCard] = ""
         editor.draft = BoardDraft()
+        editor.fetchedPrompt = nil
+        editor.fetchedSummary = nil
         PanelAnalytics.track("composer_opened")
         PanelUsage.shared.composerOpened(resumed: false)
         editor.draft.project = defaultProject
@@ -1416,6 +1420,8 @@ final class BoardState: ObservableObject {
         next.blockedBy = d.blockedBy
         next.expanded = d.expanded
         editor.draft = next
+        editor.fetchedPrompt = nil
+        editor.fetchedSummary = nil
         refusals[BoardState.newCard] = ""
         editing = BoardState.newCard
         startDraftAutosave()
@@ -1599,6 +1605,8 @@ final class BoardState: ObservableObject {
         // The full read is a later copy of the same card, so the number the
         // Save guards against moves with the text it seeded.
         editor.draft.revision = full.revision
+        editor.fetchedPrompt = full.prompt
+        editor.fetchedSummary = full.summary
         if editor.draft.promptTruncated {
             editor.draft.prompt = full.prompt
             editor.draft.promptTruncated = false
@@ -1607,6 +1615,23 @@ final class BoardState: ObservableObject {
             editor.draft.summary = full.summary
             editor.draft.summaryTruncated = false
         }
+    }
+
+    /// The draft the open card was opened with — `BoardDraft(live)`, except
+    /// that a field the snapshot sends truncated reads as the full text
+    /// fetched for it, once that fetch has landed. The one baseline for
+    /// "what is unsaved" and for Discard.
+    func openedDraft(for live: BoardCard) -> BoardDraft {
+        var opened = BoardDraft(live)
+        if live.promptTruncated, let full = editor.fetchedPrompt {
+            opened.prompt = full
+            opened.promptTruncated = false
+        }
+        if live.summaryTruncated, let full = editor.fetchedSummary {
+            opened.summary = full
+            opened.summaryTruncated = false
+        }
+        return opened
     }
 
     /// Drop a card out of `starting` once the fleet agrees it is live — or once

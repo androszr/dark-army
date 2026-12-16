@@ -19,4 +19,14 @@ import SwiftUI
     /// or lands. Counted per composer: a late `endStaging` from a closed
     /// sheet must not decrement the next one's count.
     @Published var stagingInFlight = 0
+    /// The full instructions and description fetched for an open card whose
+    /// snapshot copy arrived truncated (`BoardState.applyFetchedCard`). The
+    /// snapshot keeps sending the cut copy, so "what the card holds" for
+    /// those two fields is this text, not the snapshot's: comparing against
+    /// the cut copy read every truncated card as edited (dimming its Waits on
+    /// Open links) and Discard wrote the cut copy back into the draft.
+    /// Nil until a fetch lands; cleared whenever another card or the
+    /// composer is opened.
+    var fetchedPrompt: String?
+    var fetchedSummary: String?
 }
