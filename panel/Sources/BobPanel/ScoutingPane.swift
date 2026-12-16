@@ -54,6 +54,8 @@ struct ScoutingPane: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Theme.bg)
         .task(id: loadKey) { await keepReading() }
+        // Entering the page folds every scouted page again.
+        .onAppear { page.openSources = [] }
     }
 
     // MARK: reading
@@ -225,19 +227,42 @@ struct ScoutingPane: View {
 
     // MARK: sources and ideas
 
+    /// One scouted page: a heading that folds and unfolds its ideas. Folded
+    /// is the default each time the page is entered (`openSources`).
     private func sourceView(_ source: ScoutingSource) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(source.title.isEmpty ? source.host : source.title)
-                    .font(Theme.Text.heading.prose(.semibold))
-                    .foregroundStyle(Theme.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("\(source.host) · \(source.fetched) · \(source.open) open · \(source.planned) planned")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.faint)
+        let isOpen = page.openSources.contains(source.id)
+        return VStack(alignment: .leading, spacing: 10) {
+            Button {
+                if isOpen { page.openSources.remove(source.id) }
+                else { page.openSources.insert(source.id) }
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: isOpen ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Theme.faint)
+                        .frame(width: 12)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(source.title.isEmpty ? source.host : source.title)
+                            .font(Theme.Text.heading.prose(.semibold))
+                            .foregroundStyle(Theme.text)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("\(source.host) · \(source.fetched) · \(source.open) open · \(source.planned) planned")
+                            .font(Theme.mono(11))
+                            .foregroundStyle(Theme.faint)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .clickable()
+            .accessibilityLabel(source.title.isEmpty ? source.host : source.title)
+            .accessibilityHint(isOpen ? "Folds this page's ideas" : "Shows this page's ideas")
             Rectangle().fill(Theme.rule).frame(height: 1)
-            ForEach(source.ideas) { idea in ideaRow(idea) }
+            if isOpen {
+                ForEach(source.ideas) { idea in ideaRow(idea) }
+            }
         }
     }
 
