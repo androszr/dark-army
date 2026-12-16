@@ -278,7 +278,7 @@ def test_notify_script_does_not_treat_the_grok_leader_as_a_session():
     every live Grok hook started stamping the leader pid again.
     """
     assert "agent\\s+leader" in NOTIFY_SCRIPT
-    assert "2026-12-13-repo-facts" in NOTIFY_SCRIPT
+    assert "2026-12-15-no-manual-flag" in NOTIFY_SCRIPT
     # Walking past the leader onto its parent TUI is the bug that stamped
     # one tab's pid on every Grok session.
     assert "if prefer_grok:" in NOTIFY_SCRIPT
@@ -501,8 +501,9 @@ def test_the_work_report_hint_pushes_the_check_back_into_code():
     lowered = hint.lower()
     assert "cannot be made in code" in lowered
     assert "more than two" in lowered
-    # And the board half: an outstanding check is flagged where a person sees it.
-    assert "flagging your card" in lowered
+    # Manual checks are off: the hint asks for no flag (15 Dec 2026).
+    assert "takes no manual checks" in lowered
+    assert "flagging your card" not in lowered
 
 
 def test_the_hint_is_not_injected_when_no_daemon_heard(tmp_path):
@@ -649,7 +650,7 @@ def test_the_card_close_is_mandated_by_name():
     lowered = hint.lower()
     assert "whether or not" in lowered
     assert "never paste the report" in lowered
-    # A card with an open check goes to Done: flag, *then* close.
+    # A card with an open check goes to Done: written down, *then* close.
     assert "then call" in lowered
     assert "do not call it" not in lowered
     assert "only when every check passed" not in lowered
