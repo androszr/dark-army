@@ -214,6 +214,10 @@ enum PhoneInbox {
     /// The Mac's `Inbox.startAskedDetail`, word for word.
     static let startAskedDetail =
         "Mission Control asks to start this. Open it and press Start, or Dismiss."
+    /// The Mac's `Inbox.nothingToDoDetail`, word for word.
+    static func nothingToDoDetail(_ note: String) -> String {
+        "Nothing to do — \(note)"
+    }
     static let orphanUnavailable = "Session details are unavailable"
 
     /// Every live decision, one per session subject and one per card.
@@ -520,7 +524,9 @@ enum PhoneInbox {
                 // What the ended session reported, where its row carries a
                 // report; the card's summary else — the Mac's rule.
                 let reported = reportedHeadline(session: card.sessionId, in: snapshot)
-                detail = reported.isEmpty ? card.summary : reported
+                detail = card.noWorkDue
+                    ? PhoneInbox.nothingToDoDetail(card.noWorkNote)
+                    : (reported.isEmpty ? card.summary : reported)
             } else if card.manualCheckDue {
                 wire = .manualCheck
                 detail = card.manualSteps

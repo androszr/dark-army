@@ -80,6 +80,9 @@ KINDS = (
     "card_dispatch_failed",
     "card_plan_attached",
     "card_plan_approved",
+    # A refinement found nothing to plan and left its reason on the card
+    # (`flag_no_work`) — the card only, never the reason.
+    "card_no_work",
     "card_work_recorded",
     # A burst of refused knocks at the phone doors (`access_log.py`). The
     # access log holds the whole record; this is the diary's one line so
@@ -296,6 +299,8 @@ def sentence(kind: str, **fields) -> str:
         return f"{head} — {error}" if error else head
     if kind == "card_plan_attached":
         return f"{_who(merged, use_title=False)} attached a plan to {title or 'a card'}"
+    if kind == "card_no_work":
+        return f"{_who(merged, use_title=False)} found nothing to plan for {title or 'a card'}"
     if kind == "card_plan_approved":
         return f"somebody approved the plan on {title or 'a card'}"
     if kind == "card_work_recorded":

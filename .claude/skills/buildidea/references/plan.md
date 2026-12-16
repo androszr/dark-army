@@ -46,6 +46,13 @@ missing or stub field becomes one of the three questions, never a guess; when
 more is missing than three settle, write no plan and say the card belongs
 back in Prep.
 
+**Nothing to plan.** When the card needs no work (already fixed on main, a
+duplicate, no longer applies), write no plan, spawn no `bc-planner` and ask
+nothing: call `mcp__dark-army__dark_army_nothing_to_plan({ reason: "<why, in
+plain words>" })`. The card stays in Prep under Needs you with Delete as its
+primary, and Delete closes this terminal. Then run
+`bash .claude/skills/buildidea/close-out.sh` bare, never `--plan`.
+
 ## Phase 2: derive the plan path
 
 1. Kebab-case slug from the idea, ≤40 chars, ASCII.

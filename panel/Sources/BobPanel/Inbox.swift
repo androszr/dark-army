@@ -198,6 +198,12 @@ enum Inbox {
     static let startAskedDetail =
         "Mission Control asks to start this. Open it and press Start, or Dismiss."
 
+    /// The line under a Prep card whose refinement found nothing to plan,
+    /// the same words on the phone: the planner's reason after the dash.
+    static func nothingToDoDetail(_ note: String) -> String {
+        "Nothing to do — \(note)"
+    }
+
     /// Every decision waiting, one per row and one per card.
     ///
     /// `rows` arrives already ranked (the `attentionRows` slice). `prompts` is
@@ -290,9 +296,14 @@ enum Inbox {
                     : rows.first(where: { $0.agent.sessionId == card.sessionId })?.agent
                         ?? fleet.row(session: card.sessionId)?.0
                 let reported = ended?.workReport?.headline ?? ""
+                // A Prep card whose refinement found nothing to plan reads as
+                // its reason, never the card's summary (`no_work_note`).
+                let detail = card.noWorkDue
+                    ? Inbox.nothingToDoDetail(card.noWorkNote)
+                    : (reported.isEmpty ? card.summary : reported)
                 out.append(InboxItem(wire: .endedWork, project: card.project,
                                      title: name,
-                                     detail: reported.isEmpty ? card.summary : reported,
+                                     detail: detail,
                                      target: target, cardId: card.id,
                                      sessionId: card.sessionId,
                                      since: card.knownFinishedAt ?? card.createdAt))

@@ -841,6 +841,13 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// two strings folded in so a question with nothing behind it cannot
     /// exist and an older daemon (no key) still draws a pending question.
     var decisionDue = false
+    /// Why a refinement found nothing to plan on this Prep card (the
+    /// daemon's `no_work_note`), and whether the card waits on the person to
+    /// delete it (`no_work_due`: the note on a Prep card, which the daemon
+    /// publishes and neither client re-derives). Written by the daemon alone;
+    /// an older daemon sends neither and the card has no such note.
+    var noWorkNote = ""
+    var noWorkDue = false
     /// The check file the flag named — the realpath of a
     /// `manual-check/<date>-<slug>/check.md` under the card's root — or `""`
     /// for a card flagged with steps alone. With a file, the card window draws
@@ -1213,6 +1220,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case decisionQuestion = "decision_question"
         case decisionAnswer = "decision_answer"
         case decisionDue = "decision_due"
+        case noWorkNote = "no_work_note"
+        case noWorkDue = "no_work_due"
         case manualCheckPath = "manual_check_path"
         case manualCheckDue = "manual_check_due"
         case needsYou = "needs_you"
@@ -1352,6 +1361,9 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         decisionAnswer = c.value(.decisionAnswer, "")
         decisionDue = !decisionQuestion.isEmpty && decisionAnswer.isEmpty
             && (c.maybe(.decisionDue) ?? true)
+        noWorkNote = c.value(.noWorkNote, "")
+        noWorkDue = !noWorkNote.isEmpty && column == "prep"
+            && (c.maybe(.noWorkDue) ?? true)
         manualCheckPath = c.value(.manualCheckPath, "")
         needsYou = c.value(.needsYou, false)
         startAskId = c.value(.startAskId, "")

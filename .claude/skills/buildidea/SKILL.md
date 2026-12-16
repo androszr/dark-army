@@ -133,7 +133,7 @@ for that agent — the banner marks *a spawn*, not *a phase*.
   packet fields are `references/common.md`'s **The handoff packet**.
 - **Questions:** `AskUserQuestion`, for the interview and for the run-budget
   question alike.
-- **The board:** `mcp__dark-army__dark_army_attach_plan`, `…_add_card`,
+- **The board:** `mcp__dark-army__dark_army_attach_plan`, `…_nothing_to_plan`, `…_add_card`,
   `dark_army_close_card`, `dark_army_needs_manual_check` and a batch's
   `dark_army_next_card` are in every session; only the channel needs
   `server:dark-army`. Born before the

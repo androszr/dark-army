@@ -447,6 +447,21 @@ extension DecodeToleranceTests {
         XCTAssertFalse(held.decisionDue)
     }
 
+    func testANoWorkNoteDecodesTolerantlyAndIsDueOnPrepOnly() throws {
+        let absent = try decode(BoardCard.self, #"{"id": "a", "title": "t"}"#)
+        XCTAssertEqual(absent.noWorkNote, "")
+        XCTAssertFalse(absent.noWorkDue)
+        let prep = try decode(
+            BoardCard.self,
+            #"{"id": "a", "title": "t", "column_name": "prep", "no_work_note": "fixed"}"#)
+        XCTAssertTrue(prep.noWorkDue)
+        let moved = try decode(
+            BoardCard.self,
+            #"{"id": "a", "title": "t", "column_name": "backlog", "no_work_note": "fixed"}"#)
+        XCTAssertFalse(moved.noWorkDue)
+        XCTAssertEqual(PhoneInbox.nothingToDoDetail("fixed"), "Nothing to do — fixed")
+    }
+
     func testAnAbsentDecisionAnswerWritableDecodesFalse() throws {
         let board = try decode(Board.self, #"{}"#)
         XCTAssertFalse(board.decisionAnswerWritable)

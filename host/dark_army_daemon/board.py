@@ -163,6 +163,12 @@ logger = logging.getLogger("dark-army.board")
 #: left on a card's changed lines, held for its next run. Additive: no `cards`
 #: column, nothing in `_WRITABLE`, rows dropped with their card and after
 #: thirty days; a v41 build never reads it.
+#: `no_work_note` is added to `cards` through the ADD COLUMN list without a
+#: version of its own (the number gates no migration; the v36 note says why):
+#: the reason a refinement concluded that a Prep card needs no work
+#: (`flag_no_work`, `dark_army_nothing_to_plan`), `''` on every other card.
+#: Written by `flag_no_work` alone, cleared when the card is Refined again or
+#: leaves Prep; a v42 build INSERTs without it and never reads it.
 SCHEMA_VERSION = 42
 
 #: Ceiling for board.db-wal, applied per connection in `connect()`. SQLite
@@ -284,6 +290,18 @@ def has_live_run(card) -> bool:
     card = card or {}
     return (str(card.get("link_state") or "") in LIVE_RUN_STATES
             or str(card.get("refine_state") or "") in LIVE_RUN_STATES)
+
+
+def no_work_planning_only(card) -> bool:
+    """Whether the only live run on `card` is the planning session that
+    reported the card needs no work: a Prep card with a `no_work_note` and no
+    build link. The one exemption from `LIVE_RUN_DELETE_REFUSAL`, taken by
+    `BoardStore.delete(no_work_ok=True)` after the daemon has closed that
+    session's terminal; every other card keeps today's refusal."""
+    card = card or {}
+    return (str(card.get("column_name") or "") == "prep"
+            and bool(str(card.get("no_work_note") or "").strip())
+            and str(card.get("link_state") or "") not in LIVE_RUN_STATES)
 
 
 def live_run_clear_refusal(n: int) -> str:
@@ -649,6 +667,12 @@ CREATE TABLE IF NOT EXISTS cards (
     decision_question TEXT NOT NULL DEFAULT '',
     decision_answer TEXT NOT NULL DEFAULT '',
     decision_session_id TEXT NOT NULL DEFAULT '',
+    -- The refinement's "no work needed" reason (no version of its own): why a Prep card has
+    -- nothing to plan (already fixed, a duplicate). `flag_no_work` writes it
+    -- and nothing else moves; Refine or leaving Prep clears it. Never
+    -- `_WRITABLE`, never an API field. Deliberately single-spaced so the
+    -- CREATE and ALTER spellings can be pinned against each other by a grep.
+    no_work_note TEXT NOT NULL DEFAULT '',
     -- Retired at v22 as unused '' text. Kept so an older build's INSERT
     -- and SELECT still work. This build never reads or writes them.
     initiative_id   TEXT NOT NULL DEFAULT '',
@@ -1029,6 +1053,9 @@ SINGLE_WRITER = {
     "decision_question": "flag_decision",
     "decision_session_id": "flag_decision",
     "decision_answer": "answer_decision",
+    # The refinement's no-work reason: `flag_no_work` writes it, and the
+    # store itself clears it when the card is Refined again or leaves Prep.
+    "no_work_note": "flag_no_work",
     # Epics (v36): `set_card_epic` for a person's placement,
     # `apply_epic_regroup` for the helper's, whose every UPDATE carries
     # `epic_pinned=''` in its own WHERE.
@@ -1071,6 +1098,8 @@ REVISED_COLUMNS = frozenset({
     "manual_check_path",
     # The parked question and the person's answer, at v38: drawn on the card.
     "decision_question", "decision_answer",
+    # The no-work reason: drawn on the card, so a stale phone re-fetches.
+    "no_work_note",
 })
 
 #: What a save guarded by a stale `expected_revision` is refused with. The
@@ -1089,6 +1118,8 @@ CARD_CHANGED_REFUSAL = ("this card changed on the Mac while you were "
 MANUAL_CHECK_CHANGED_REFUSAL = "that check has changed or is already cleared"
 #: The longest question or answer kept on a needs-decision marker.
 MAX_DECISION_CHARS = 1000
+#: The longest reason a refinement may leave on a card that needs no work.
+MAX_NO_WORK_CHARS = 1000
 #: What a person's answer is refused with when the question it echoes is no
 #: longer the one on the card, or the card has none waiting.
 DECISION_CHANGED_REFUSAL = "that question has changed or is already answered"
@@ -1494,6 +1525,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         # Who filed the card, at v40. Same spelling as `_SCHEMA` above.
         ("filed_by", "TEXT NOT NULL DEFAULT ''"),
         ("finding_key", "TEXT NOT NULL DEFAULT ''"),
+        # The refinement's no-work reason (no version of its own). Same spelling as `_SCHEMA`
+        # above: a schema-42 build INSERTs without it and never reads it.
+        ("no_work_note", "TEXT NOT NULL DEFAULT ''"),
     ),
         # `card_runs` gains columns the same way (v24), keyed on its own
         # table: `_add_missing_columns` is PRAGMA-driven per table, so an
@@ -3012,6 +3046,14 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             # queued and dispatching.
             updates.setdefault("queue_state", "")
             updates.setdefault("queued_at", None)
+        # The refinement's no-work reason goes when the card is Refined again
+        # (`refine_state` written `dispatching`) or written to any column —
+        # leaving Prep ends the claim. `closed_by`'s bypass, safe in the same
+        # direction: it only ever removes a claim, never manufactures one.
+        if ("column_name" in updates
+                or updates.get("refine_state") == "dispatching"):
+            if str(current.get("no_work_note") or ""):
+                updates["no_work_note"] = ""
         if updates.get("queue_state") == "":
             # Leave-the-queue clear: `closed_by` / `close_note` /
             # `reviewed_at`'s bypass, safe in the same direction (clearing
@@ -3265,6 +3307,46 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         if not changed:
             return None, DECISION_CHANGED_REFUSAL
         return self.get(card_id), "answered"
+
+    def flag_no_work(self, card_id: str, session_id: str, note: str) -> tuple:
+        """A refinement reporting that a Prep card needs no work.
+        `(card_or_None, detail)`.
+
+        `flag_decision`'s guard turned to the refinement link: the caller must
+        be the card's own planning session (a non-empty `refine_session_id`
+        equal to `session_id`) and the card must stand in Prep, both pinned in
+        the UPDATE's own WHERE so a card dragged, reset or deleted while the
+        verb sat on the executor is not flagged. Writes the reason (clamped to
+        `MAX_NO_WORK_CHARS`, empty refused) and steps `revision`; **nothing
+        else moves** — no column, no link, no plan. The note rides the card to
+        Needs you and Delete (`board_queue.needs_you`); Refine again or any
+        column write clears it.
+        """
+        current = self.get(card_id)
+        if current is None:
+            return None, "no such card"
+        owner = str(current.get("refine_session_id") or "")
+        caller = str(session_id or "")
+        if not owner or not caller or owner != caller:
+            return None, "that card is not this session's to flag"
+        if str(current.get("column_name") or "") != "prep":
+            return None, "only a card in Prep can be flagged as needing no work"
+        text = _clamp(note, MAX_NO_WORK_CHARS).strip()
+        if not text:
+            return None, "say why no work is needed"
+        now = time.time()
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE cards SET no_work_note = ?,"
+                " updated_at = ?, revision = revision + 1"
+                " WHERE id = ? AND refine_session_id = ?"
+                " AND column_name = 'prep'",
+                (text, now, str(card_id), caller))
+            self._conn.commit()
+            changed = cur.rowcount
+        if not changed:
+            return None, "that card moved or was deleted — nothing was flagged"
+        return self.get(card_id), "flagged"
 
     def by_manual_check_path(self, path: str) -> list:
         """Every card whose flag named this check file, exact match.
@@ -4127,7 +4209,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                     (float(i), now, row["id"]))
             self._conn.commit()
 
-    def delete(self, card_id: str) -> tuple:
+    def delete(self, card_id: str, *, no_work_ok: bool = False) -> tuple:
         """Destroy a card. `(ok, detail)`. Nothing is archived — the board is the
         list, and a deleted card was written by the person deleting it.
 
@@ -4137,7 +4219,8 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         `DELETE`."""
         with self._lock:
             card = self.get(card_id)
-            if card is not None and has_live_run(card):
+            if (card is not None and has_live_run(card)
+                    and not (no_work_ok and no_work_planning_only(card))):
                 return False, LIVE_RUN_DELETE_REFUSAL
             with self._conn:
                 if card is not None:

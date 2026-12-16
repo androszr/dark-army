@@ -309,6 +309,8 @@ struct BoardCard {
     var doneAt: Double? = nil
     var startAskId = ""
     var startAskedAt: Double = 0
+    var noWorkNote = ""
+    var noWorkDue = false
 }
 enum BoardColumn: String { case backlog }
 

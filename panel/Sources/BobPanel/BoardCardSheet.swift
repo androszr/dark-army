@@ -417,6 +417,25 @@ struct BoardCardSheet: View {
     /// here and nowhere else on the screen.
     @ViewBuilder
     private func headerVerb(_ live: BoardCard) -> some View {
+        if live.noWorkDue {
+            // A refinement found nothing to plan: Delete is the window's one
+            // outlined verb (`CardActionWeight`'s `deleteOffered`), and
+            // `reach` offers no Refine or Start beside it. It arms; the pair
+            // under the header confirms, and the daemon closes the planning
+            // terminal with the card.
+            Button("Delete") {
+                state.disarm()
+                deleteArmed = true
+            }
+            .buttonStyle(AlarmOutline(variant: .primary))
+            .clickable()
+        } else {
+            nextActionVerb(live)
+        }
+    }
+
+    @ViewBuilder
+    private func nextActionVerb(_ live: BoardCard) -> some View {
         switch nextAction {
         case .refine:
             Button("Refine") {
@@ -1303,6 +1322,13 @@ struct BoardCardSheet: View {
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(stage == .manualCheck ? Theme.amber : Theme.phosphor)
                 .fixedSize(horizontal: false, vertical: true)
+            if live.noWorkDue {
+                // The planner's own reason, under the state; Delete leads.
+                Text("Nothing to do — \(live.noWorkNote)")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.amber)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             // In Done but not done: the root cause, first thing under the
             // state, so the journey's NOT DONE stop is never the only word.
             notDoneCallout(live)
@@ -1469,8 +1495,9 @@ struct BoardCardSheet: View {
     private var reach: CardSections.Reach {
         guard let live else { return CardSections.Reach() }
         return CardSections.Reach(
-            canRefine: canRefine(live),
+            canRefine: canRefine(live) && !live.noWorkDue,
             canStart: board.dispatchEnabled
+                && !live.noWorkDue
                 && live.column != BoardColumn.done.rawValue
                 && !live.tool.isEmpty
                 && live.sessionId.isEmpty

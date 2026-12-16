@@ -408,7 +408,14 @@ struct BoardCardView: View {
         switch CardActionWeight.primary(column: card.column, kind: card.kind,
                                         reviewMergeOffered: reviewMergeShown,
                                         fixOffered: fixOffered,
-                                        answerOffered: card.decisionDue) {
+                                        answerOffered: card.decisionDue,
+                                        deleteOffered: card.noWorkDue) {
+        case .delete:
+            // A refinement found nothing to plan: the line's one verb is
+            // clearing the card, armed then confirmed like the tile's.
+            lineBox("Delete", armed: false) {
+                state.armDelete(card.id)
+            }
         case .answer:
             // Opens the card window, where the answer field sits; writes nothing.
             lineBox("Answer", armed: false) {
@@ -699,6 +706,16 @@ struct BoardCardView: View {
     private var tileFace: some View {
         VStack(alignment: .leading, spacing: 6) {
             statusBanner
+            if card.noWorkDue {
+                // The planner found nothing to do: your turn to delete, in
+                // the same amber, with its reason in its own words.
+                Text("Nothing to do — \(card.noWorkNote)")
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.amber)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("Nothing to do: \(card.noWorkNote)")
+            }
             if card.decisionDue {
                 // The agent stopped and asked: your turn, in the check's
                 // amber and never the orange a refusal wears. Above the
@@ -1688,8 +1705,14 @@ struct BoardCardView: View {
                 // `CardActionWeight` outlines here. Start ▾ survives beside
                 // it as dim words because the gate is a confirmation, not a
                 // wall — the inline pair says what a press would skip.
-                if canRefine { refineButton }
-                if canStart { startSplit }
+                if card.noWorkDue {
+                    // The refinement found nothing to plan: Delete leads, and
+                    // closes the planning terminal with the card.
+                    noWorkDeleteButton
+                } else {
+                    if canRefine { refineButton }
+                    if canStart { startSplit }
+                }
                 Spacer(minLength: 0)
             }
             HStack(spacing: 8) {
@@ -1703,7 +1726,12 @@ struct BoardCardView: View {
                 }
                 if card.holdsBatchMark { small("Leave batch") { leaveBatch() } }
                 Spacer(minLength: 0)
-                deleteButton
+                if card.noWorkDue {
+                    // Delete is the primary above; Refine stays reachable.
+                    if canRefine { small("Refine") { refine() } }
+                } else {
+                    deleteButton
+                }
             }
         }
         .font(Theme.mono(10))
@@ -1933,6 +1961,16 @@ struct BoardCardView: View {
         .reportsKeyboardFocus()
     }
 
+    /// A Prep card whose refinement found nothing to plan: Delete is the
+    /// column's outlined primary (`CardActionWeight`'s `deleteOffered`). It
+    /// arms like the tile's own Delete and the inline pair confirms; the
+    /// daemon closes the planning terminal as the card goes.
+    private var noWorkDeleteButton: some View {
+        weighted(.delete) {
+            Button("Delete", action: { state.armDelete(card.id) })
+        }
+    }
+
     /// An armed irreversible verb: the question, the confirming word, and
     /// what the confirm does.
     private struct ConfirmAsk {
@@ -2061,7 +2099,8 @@ struct BoardCardView: View {
         if CardActionWeight.isPrimary(verb, column: card.column, kind: card.kind,
                                       reviewMergeOffered: reviewMergeShown,
                                       fixOffered: fixOffered,
-                                      answerOffered: card.decisionDue) {
+                                      answerOffered: card.decisionDue,
+                                      deleteOffered: card.noWorkDue) {
             button()
                 .buttonStyle(AlarmOutline(filled: true))
                 .disabled(!enabled)

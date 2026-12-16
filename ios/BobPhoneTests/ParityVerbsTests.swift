@@ -136,5 +136,9 @@ final class ParityVerbsTests: XCTestCase {
         XCTAssertEqual(W.primary(column: "in_progress", answerOffered: true), .answer)
         XCTAssertEqual(W.primary(column: "backlog", answerOffered: true), .start)
         XCTAssertFalse(W.isPrimary(.done, column: "in_progress", answerOffered: true))
+        // A Prep card whose refinement found nothing to plan outlines Delete.
+        XCTAssertEqual(W.primary(column: "prep", deleteOffered: true), .delete)
+        XCTAssertEqual(W.primary(column: "backlog", deleteOffered: true), .start)
+        XCTAssertFalse(W.isPrimary(.refine, column: "prep", deleteOffered: true))
     }
 }
