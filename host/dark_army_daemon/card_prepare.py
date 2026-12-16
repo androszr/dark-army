@@ -116,9 +116,10 @@ HELPER_MODELS = {
     "grok": "grok-4.5",
 }
 
-#: The cheap *worker* per assistant — the model the shunt skill's two
-#: wrappers (`.claude/skills/shunt/bulk_read.py`, `code_write.py`) run a
-#: bulk read or a boilerplate write on. Kept apart from `HELPER_MODELS`
+#: The cheap *worker* per assistant — the model the shunt skill's three
+#: wrappers (`.claude/skills/shunt/bulk_read.py`, `code_write.py`,
+#: `research.py`) run a bulk read, a boilerplate write or a research
+#: hand-off on. Kept apart from `HELPER_MODELS`
 #: because the two lists are not the same fact: the preparer's model is what
 #: turns a sentence into a card, this one is what a shunt helper runs on. They
 #: name the same Codex model today and may part again. Every cell here is
