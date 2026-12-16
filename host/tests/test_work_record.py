@@ -598,6 +598,80 @@ def test_ledger_name_is_the_wrappers_own_map_byte_for_byte(tmp_path, wrapper, se
     assert work_record.read_shunt_ledger(written) == (1, 12, None)
 
 
+def test_the_research_wrapper_writes_under_the_same_ledger_name(tmp_path):
+    module = _wrapper_module("research")
+    home = tmp_path / "home"
+    home.mkdir()
+    module.append_ledger({"HOME": str(home)}, module.ledger_record(
+        "claude", "haiku", ["scout/x/research/findings.md"], 0.5, 7, "success",
+        1.0, True, "a/b c"))
+    (written,) = list((home / ".dark-army" / "shunt").iterdir())
+    assert written.name == work_record.ledger_name("a/b c")
+    assert work_record.read_shunt_ledger(written) == (1, 0, 0.5)
+    assert work_record.research_delegations(written) == 1
+
+
+def test_research_delegations_counts_distinct_research_ids_only(tmp_path):
+    ledger = tmp_path / "s.jsonl"
+    ledger.write_text(
+        '{"delegation_id": "a", "mode": "research", "ok": true}\n'
+        '{"delegation_id": "a", "mode": "research", "ok": true}\n'
+        '{"delegation_id": "b", "mode": "bulk-read"}\n'
+        '{"delegation_id": "c", "mode": "code-write"}\n'
+        '{"mode": "research"}\n'
+        'not json\n'
+        '[1, 2]\n'
+        '{"delegation_id": "d", "mode": "research", "ok": false}\n')
+    assert work_record.research_delegations(ledger) == 2
+    # `delegations` still includes them: research is the subset.
+    assert work_record.read_shunt_ledger(ledger)[0] == 4
+
+
+def test_research_delegations_of_a_missing_file_is_zero(tmp_path):
+    assert work_record.research_delegations(tmp_path / "none.jsonl") == 0
+
+
+@pytest.mark.asyncio
+async def test_the_card_event_carries_the_research_count(tmp_path, monkeypatch):
+    from unittest.mock import AsyncMock
+    from dark_army_daemon import enrollment, paths
+    from dark_army_daemon.daemon import BobDaemon
+
+    ledgers = tmp_path / "shunt"
+    ledgers.mkdir()
+    monkeypatch.setattr(paths, "SHUNT_LEDGER_DIR", ledgers)
+    (ledgers / "s1.jsonl").write_text(
+        '{"delegation_id": "r1", "mode": "research", "lines_kept_out": 0, "ok": true}\n'
+        '{"delegation_id": "b1", "mode": "bulk-read", "lines_kept_out": 40, "ok": true}\n')
+    daemon = BobDaemon(sessions_path=tmp_path / "sessions.json")
+    store = board.BoardStore(tmp_path / "board.db")
+    store.connect()
+    daemon._board = store
+    try:
+        async def quiet_git(argv, root, *, truncate=False):
+            return True, b"", ""
+        daemon._run_git = quiet_git
+        daemon._publish_board = AsyncMock()
+        logged = []
+        monkeypatch.setattr(daemon, "_log_card_event",
+                            lambda card, kind, session_id="", **detail:
+                            logged.append((kind, detail)))
+        monkeypatch.setattr(enrollment, "root_enrolled", lambda cwd: "/tmp")
+        card, _ = store.create({"title": "t", "project": "p", "root": "/tmp",
+                                "tool": "claude"})
+        store.open_run(card["id"], 100.0, "/tmp", "abc")
+        await daemon._collect_work_record(card["id"], "s1", "/tmp", 100.0, "quiet", "", "")
+    finally:
+        store.close()
+    (detail,) = [d for k, d in logged if k == "card_work_recorded"]
+    assert detail["delegations"] == 2 and detail["research"] == 1
+
+
+def test_research_is_a_diary_detail_key():
+    from dark_army_daemon import analytics
+    assert "research" in analytics.DIARY_DETAIL_KEYS
+
+
 def test_ledger_name_refuses_an_empty_or_dot_id():
     assert work_record.ledger_name("") is None
     assert work_record.ledger_name(None) is None
