@@ -302,6 +302,8 @@ NO_BRANCH_REFUSAL = ("Dark Army has no branch on record for this card, so "
 NO_CARD_REFUSAL = "Dark Army has no such card."
 GOAL_CARD_REFUSAL = ("A goal card is not reviewed or merged — each of its "
                      "cards is merged on its own.")
+SCOUT_CARD_REFUSAL = ("A scout card is not reviewed or merged — it writes "
+                      "a report, never code.")
 BOARD_CLOSED_REFUSAL = "The board is not open."
 ALREADY_MERGED_REFUSAL = "This card is already merged into the main line."
 MANUAL_OPEN_REFUSAL = ("This card's hand-check is still open — record it as "

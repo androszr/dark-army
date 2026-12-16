@@ -15768,6 +15768,11 @@ class BoardVerbsMixin:
             # branch recorded on one (a pilot started before pilots stayed
             # in the project folder) holds nothing to review or merge.
             return (merges.GOAL_CARD_REFUSAL,) + out
+        if str(card.get("kind") or "") == board.KIND_SCOUT:
+            # A scout card writes a report under `scout/`, which git ignores
+            # and the folder's release brings home; its branch holds no code
+            # to review or merge, so neither surface offers REVIEW or MERGE.
+            return (merges.SCOUT_CARD_REFUSAL,) + out
         if not branch:
             return (merges.NO_BRANCH_REFUSAL,) + out
         if str(card.get("merge_state") or "") == "merged":
