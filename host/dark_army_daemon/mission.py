@@ -139,7 +139,25 @@ LOG_DIR = str(Path.home() / "Library" / "Logs" / "DarkArmy")
 EVENT_LOG = str(paths.EVENT_LOG_PATH)
 
 
-def allowed_tools(root) -> tuple:
+def project_read_rules(root, projects=()) -> tuple:
+    """`Read` rules for every enrolled project but Dark Army's own checkout
+    (`root`), sorted, so Mission Control can answer about — and, through the
+    ordinary prompt, change — the projects Dark Army runs. Never the home
+    folder or the filesystem root (a project enrolled there would grant
+    `~/.dark-army/api-token` and every other user file), never a relative
+    path, never a duplicate of the checkout's own rule."""
+    own = str(root or "").rstrip("/")
+    refused = {"", str(Path.home()).rstrip("/")}
+    out = set()
+    for project in projects or ():
+        path = str(project or "").rstrip("/")
+        if not path.startswith("/") or path in refused or path == own:
+            continue
+        out.add(f"Read(//{path.lstrip('/')}/**)")
+    return tuple(sorted(out))
+
+
+def allowed_tools(root, projects=()) -> tuple:
     """What the session may do without asking, as `--allowed-tools` rules —
     one rule per argv element (`dispatch.mission_argv`), built per spawn
     from the resolved checkout. **A narrowing, never a widening**, and
@@ -160,10 +178,15 @@ def allowed_tools(root) -> tuple:
     as well, and neither prompts on its own. Everything else — `Edit`,
     `Write`, `git`, `sqlite3`, `python` — raises the ordinary permission
     dialog — the same one a card session raises — which the brief tells
-    the session to reach for whenever a person asks it to act."""
+    the session to reach for whenever a person asks it to act.
+
+    `projects` are the enrolled project roots (`enrollment.enrolled_roots`);
+    each gets its own `Read` rule (`project_read_rules`), so a question about
+    another project's code or plan is answered without a prompt."""
     root = str(root or "").rstrip("/")
     return (
         f"Read(//{root.lstrip('/')}/**)",
+        *project_read_rules(root, projects),
         "Grep",
         "Glob",
         f"Read(//{STATE_SCRATCH.lstrip('/')})",

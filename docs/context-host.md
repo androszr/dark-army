@@ -401,9 +401,12 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     stamped `mission` wears `mission.NAME`, never a generated title.
     After an eviction and a `/clear`, `_mission_successor` resolves (never
     binds) the stamped session whose pid the terminal owns, so the record
-    and `ask_start` follow it. `mission.allowed_tools(root)`
+    and `ask_start` follow it. `mission.allowed_tools(root, projects)`
     builds the `--allowed-tools` grant (pre-approved reads) per spawn:
-    `Read(//<root>/**)`, `Read` of the scratch file and logs, bare `Grep` /
+    `Read(//<root>/**)`, one `Read(//<project>/**)` per enrolled project
+    (`project_read_rules`: never the home folder, `/` or a relative path,
+    so Mission Control can read and — through the ordinary prompt — change
+    every project Dark Army runs), `Read` of the scratch file and logs, bare `Grep` /
     `Glob`, one Bash rule, `mission.CURL_RULE` =
     `Bash(curl -s http://127.0.0.1:19874/*)` — the API door (`API_PORT`,
     never the hook door `hook.sock`), measured on CLI
