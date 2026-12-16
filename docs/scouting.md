@@ -95,6 +95,11 @@ a folder wins, and the key is the same either side, so a tick, plan or delete
 carries over when the folder comes home. An idea planned from a side folder
 names the side folder's report.
 
+**A scout card is never reviewed or merged.** It writes a report, never code,
+so `_merge_gate_sync` refuses every scout card (`merges.SCOUT_CARD_REFUSAL`,
+beside the goal card's rung): `merge_offered` and `review_merge_offered` are
+false, and neither the Mac nor the phone draws REVIEW or MERGE on it.
+
 ## Counted
 
 `scouting_page_added {ok, started, surface}`, `scouting_plans_created {ideas,

@@ -535,3 +535,13 @@ def test_newer_pages_read_the_same_day_are_on_top(tmp_path):
         "2026-12-16-scouting-alpha", "2026-12-16-scouting-zebra",
         "2026-12-10-scouting-old"]
     assert "written" not in json.dumps(reply)
+
+
+def test_a_scout_card_is_never_reviewed_or_merged(env):
+    from dark_army_daemon import merges
+    d, store, root, spawns, tracked = env
+    card = {"id": "s1", "kind": "scout", "column_name": "done",
+            "worktree_branch": "card/s1-scouting", "root": root}
+    assert d._merge_gate_sync(card)[0] == merges.SCOUT_CARD_REFUSAL
+    assert d._merge_gate_sync(card, busy=False, cached=True,
+                              open_ok=True)[0] == merges.SCOUT_CARD_REFUSAL
