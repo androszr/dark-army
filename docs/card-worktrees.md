@@ -625,6 +625,28 @@ exists; a registration whose folder is gone goes through the prune.
 exists. Neither half ever removes a folder, and the daemon's "no `--force`,
 anywhere" rule in `worktrees.py` is untouched.
 
+**A card folder's test environment (Dark Army's own checkout).** A fresh card
+folder has no `host/.venv` (git ignores it) while every gate calls
+`host/.venv/bin/pytest`, so the repo's `gate.sh snapshot` links the main
+checkout's environment there (`link_card_venv`). It acts only in a folder
+directly under the main checkout's `.worktrees/` with a real `host/`, only
+when nothing exists at `host/.venv` (a folder or a link, working or broken, is
+left exactly as it was; a broken link says so), only when the main checkout
+has `host/.venv/bin/pytest`, and never when the main environment holds an
+editable install, a `.pth`, an `__editable__*` or `*.egg-link` file or a
+`direct_url.json` naming the main checkout, which would make the card's tests
+run main's code; an unreadable file counts as a refusal. It also refuses unless
+`git check-ignore` already ignores the absent path, and removes the one link it
+just made if `git status` shows it. The ignore line is `host/.venv` with no
+trailing slash: a slash matches directories only, and git judges a link as a
+file. The link is a link, not a clone, so the "`.venv` is not relocatable"
+bullet does not apply; pytest imports the card folder's own `host/` because
+the environment has no editable install. A `pip install` through it writes
+into the main checkout's environment, shared by every card. `git worktree
+remove` and the release at Done do not follow the link, but `rm -rf
+host/.venv/` with a trailing slash does and empties the main environment. The
+daemon and the pack's generic `gate.sh` do not do this.
+
 ## The switch
 
 On by default for every git project. `board_isolation_by_root` in

@@ -38,7 +38,9 @@ and 5 and the opening banner cost no turn:
 A line here that still shows its command, shows a bracketed note instead
 of a value, or is empty was not filled in at load: run that step yourself,
 as written in Phase 0. A file missing from *Present* means it was not found
-from the session's folder. Confirm it before stopping on Phase 0 step 3 or 4.
+from the session's folder. Confirm it before stopping on Phase 0 step 3 or 4. A missing test
+environment (`host/.venv/bin/pytest`) in a card's own folder is confirmed only
+after step 2's snapshot, which links the main checkout's.
 
 **This file is the Claude adapter.** The workflow itself is written once, in
 three references beside this file, and this file carries only what differs
