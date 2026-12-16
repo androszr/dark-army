@@ -48,10 +48,9 @@ instead of an answer:
 - `curl -s http://127.0.0.1:19874/api/board -G --data-urlencode card=<id>`
   — one card in full: its instructions, its messages and its timeline.
   **Start here for any question about one card**; it is small. The plan
-  document itself is not in the reply: the card carries `plan_path`, and
-  when that path lies inside this checkout, `Read` it by section. When it
-  lies in another project, say the plan lives there and stop — you may
-  not read outside this checkout.
+  document itself is not in the reply: the card carries `plan_path`;
+  `Read` it by section, whether it lies in this checkout or in another
+  enrolled project (the card's `root`).
 - `/api/state` is the whole picture — every session (`agents`), the board
   (`board.cards`, each with `column_name`, `link_state`, `queue_reason`,
   `run_health`, `run_figures`), the open permission prompts, the inbox and
@@ -85,9 +84,17 @@ instead.
 - Logs, for *why did that happen*: `~/Library/Logs/DarkArmy/dark-army.log`
   and `~/.dark-army/event-log.jsonl`. `Grep` an id, `Read` around the hit.
 
+- **Every other project Dark Army runs** — each enrolled project's folder
+  (a card's or a session's `root` in the state) is yours to read the same
+  way: its `CLAUDE.md`, its `plans/`, its code and its logs, by section.
+  A question about another project's bug is answered from its code, not
+  refused. A change there is an instruction like any other: read that
+  project's `CLAUDE.md` whole first, follow its rules, and let each write
+  raise its prompt; a helper you spawn for it works in that folder.
+
 Tools that cost you no permission prompt: `Read`, `Grep` and `Glob`
-inside this checkout, on `/tmp/darkarmy-state.json` and the two logs,
-and `curl -s`
+inside this checkout and every enrolled project's folder, on
+`/tmp/darkarmy-state.json` and the two logs, and `curl -s`
 against the loopback address above. A question never needs more than
 those; answering one by editing, running `git` or `python`, or moving a
 card is a mistake.

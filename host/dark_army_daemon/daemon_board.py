@@ -8079,7 +8079,7 @@ class BoardVerbsMixin:
             executable,
             card_prepare.agents_json(
                 mission.AGENT_NAME, mission.AGENT_DESCRIPTION, brief),
-            mission.allowed_tools(canonical), mission.AGENT_NAME,
+            mission.allowed_tools(canonical, sorted(roots)), mission.AGENT_NAME,
             prompt if prompt is not None else mission.OPENING_PROMPT,
             display_name=mission.NAME, session_id=session_id)
         if account is not None:

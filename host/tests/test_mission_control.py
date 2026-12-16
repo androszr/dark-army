@@ -175,6 +175,25 @@ def test_the_grant_is_scoped_to_the_checkout_the_scratch_file_and_loopback():
     assert home_rule not in mission.allowed_tools(str(Path.home()) + "/dark-army")
 
 
+def test_enrolled_projects_are_readable_but_never_home_or_root():
+    """Mission Control reads every enrolled project, each by its own
+    absolute rule; the home folder, `/`, a relative path and the checkout's
+    own duplicate never become a rule."""
+    home = str(Path.home())
+    rules = mission.allowed_tools(
+        "/Users/x/dark-army",
+        ["/Users/x/stockHODL", "/Users/x/jar/", "/Users/x/dark-army",
+         home, "/", "", "relative/path", None])
+    assert "Read(//Users/x/stockHODL/**)" in rules
+    assert "Read(//Users/x/jar/**)" in rules
+    assert rules.count("Read(//Users/x/dark-army/**)") == 1
+    assert f"Read(//{home.lstrip('/')}/**)" not in rules
+    assert "Read(///**)" not in rules and "Read(//**)" not in rules
+    assert not any("relative" in r for r in rules)
+    assert mission.allowed_tools("/Users/x/dark-army") == mission.allowed_tools(
+        "/Users/x/dark-army", ())
+
+
 def test_the_api_port_is_the_api_door_not_the_hook_socket():
     """`DARK_ARMY_HOOK_SOCKET` (or, from an older broker, the bridge port
     `BOB_COMPANION_PORT`, `HOOK_IPC_PORT`) in the child's environment names
