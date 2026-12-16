@@ -43,27 +43,28 @@ if you need the tool-by-tool detail; do not duplicate it here.
 ## Step 0: refresh the map — do not ask
 
 **Do this first, every time, before any GitNexus call.** GitNexus answers from an
-index, not from the working tree. A stale index does not fail — it answers
-confidently about callers that no longer exist and misses ones that do. That is
-worse than no review, because it is a review you would act on.
+index, not the working tree. A stale index does not fail — it confidently names
+callers that are gone and misses new ones: a review you would act on, and wrong.
 
-**Refreshing is not a decision the user should be asked to make.** Asking put the
-choice in the wrong place: the person cannot tell from the question whether a
-stale map matters for *this* diff, the honest answer is almost always yes, and a
-prompt that is always answered the same way is a prompt that should not exist.
-Worse, "want me to?" is a turn that ends in a question — which parks the session
-under Dark Army's *Needs you* for a chore. So: check, and if it is behind, refresh it
-without asking.
+**Refreshing is not a decision the user should be asked to make**: the person
+cannot tell whether a stale map matters for *this* diff, and "want me to?" parks
+the session under Dark Army's *Needs you* for a chore. Check, and refresh unasked.
+
+**Where the map is.** CLI calls name the main checkout, `<main>`, by absolute
+path. *This folder* is `git rev-parse --show-toplevel`; `<main>` is the folder
+above `git rev-parse --path-format=absolute --git-common-dir` when that ends in
+`/.git`, else *This folder*. Any other `<main>` is a **card folder** (a linked
+worktree, such as a Dark Army card's folder): no map of its own, and `<main>`'s
+is the main line's, so a symbol only this branch adds is `UNKNOWN`, unresolved.
+Say that once, and never run `analyze` there: it rebuilds `<main>`'s.
 
 ```bash
-python3 -c "import json;print(json.load(open('.gitnexus/meta.json'))['lastCommit'][:12])"
-git rev-parse HEAD | cut -c1-12
+python3 -c "import json;print(json.load(open('<main>/.gitnexus/meta.json'))['lastCommit'][:12])"
+git -C "<main>" rev-parse HEAD | cut -c1-12
 ```
 
-- **Match** → carry on, say nothing. Silence is the correct output of a check
-  that passed; a line saying the map is current is noise on every single run.
-- **Differ** → refresh it, in the foreground, with one line saying what you are
-  doing and no question mark:
+- **Match** → carry on and say nothing: a line saying the map is current is noise.
+- **Differ** → in a card folder, label every graph claim *provisional*. Otherwise refresh it, in the foreground, with one line saying what you are doing:
 
   > The code map was a few commits behind — refreshing it first (about a minute).
 
@@ -71,13 +72,11 @@ git rev-parse HEAD | cut -c1-12
   node .gitnexus/run.cjs analyze
   ```
 
-  Then **re-check** `lastCommit` against `HEAD`. A refresh that ran is not a
-  refresh that worked, and the whole point of the gate is not to trust the index
-  blind.
-- **No `.gitnexus/`** → this is the one case that still asks. Building an index
-  from nothing is minutes, not one, and it writes a directory into a project that
-  has never had one — a different size of act from bringing an existing one up to
-  date. Say the project is not indexed, offer `npx gitnexus analyze`, and mean
+  Then **re-check** `lastCommit` against `HEAD`: a refresh that ran is not a
+  refresh that worked, and the gate exists not to trust the index blind.
+- **No `<main>/.gitnexus/`** → in a card folder, the diff-only review below, unasked. Otherwise this is the one case that still asks: building an index
+  from nothing takes minutes and writes a new directory into the project, a
+  bigger act than an update. Say the project is not indexed, offer `npx gitnexus analyze`, and mean
   while fall back to a diff-only review that does not claim blast radius at all.
 
 ### When the refresh fails
@@ -110,16 +109,16 @@ what*.
 
 ### Every repo the review touches
 
-A review in one repo can legitimately reach into another (a card filed against a
-second project, a cross-repo finding). Run this gate **per repo, at the moment
-you first make a GitNexus call against it** — not once at the top for the repo
-you happen to be sitting in.
+A review can reach into another repo (a card filed against a second project, a
+cross-repo finding). Run this gate **per repo, at the moment you first make a
+GitNexus call against it**, not once at the top for the repo you sit in.
 
 The repo's name for GitNexus comes from `.claude/review.md` (`gitnexus_repo`),
 and **it is often not the folder name**: an index is named after the *git
 remote*. If the profile does not state one, or the name
-it states errors, call `list_repos` and match on `path` — never guess from the
-directory. A wrong name fails loudly (`Repository "x" not found`), which is the
+it states errors, call `list_repos` or `node "<main>/.gitnexus/run.cjs" list`
+(no `--repo`; `--repo` takes that name or `<main>`) and match on `path` — never
+guess from the directory. A wrong name fails loudly (`Repository "x" not found`), which is the
 good case; the bad case is a plausible name that answers from another repo.
 
 ## Step 1: choose the target
@@ -210,23 +209,23 @@ caught immediately rather than after a page of analysis.
 
 ## Step 2: map the change
 
-`detect_changes({scope: "compare", base_ref: "<base>"})` or `node .gitnexus/run.cjs detect-changes --scope compare --base-ref "<base>" --repo .`
+`detect_changes({scope: "compare", base_ref: "<base>"})` or `node "<main>/.gitnexus/run.cjs" detect-changes --scope compare --base-ref "<base>" --repo "<main>"`
 
-Gives the changed symbols and the execution flows they sit in. For a working-tree
+Gives the changed symbols and their flows (in a card folder, the CLI form: it diffs this folder). For a working-tree
 review the graph lags, so treat its symbol list as a starting set and add
-anything the diff touches that it does not name.
+anything the diff touches it does not name.
 
 ## Step 3: blast radius
 
 For each **non-trivial** changed symbol (skip renames, comments, formatting,
 test-only edits):
 
-`impact({target: "<symbol>", direction: "upstream"})` or `node .gitnexus/run.cjs impact "<symbol>" --direction upstream --repo .`
+`impact({target: "<symbol>", direction: "upstream"})` or `node "<main>/.gitnexus/run.cjs" impact "<symbol>" --direction upstream --repo "<main>"`
 
 Callers that the change breaks and that are **not** in the diff are the highest
 value thing this skill produces — that is the bug nobody sees in review.
 
-Use `context({name: "<symbol>"})` or `node .gitnexus/run.cjs context "<symbol>" --repo .`
+Use `context({name: "<symbol>"})` or `node "<main>/.gitnexus/run.cjs" context "<symbol>" --repo "<main>"`
 on a symbol whose role is unclear before drawing any conclusion about it.
 Guessing here is how false findings are born.
 
@@ -391,13 +390,12 @@ Rules, each of which stops something specific:
 ## Step 8: leave the map where you found it — current
 
 Re-check `lastCommit` against `HEAD` one more time, in every repo the review
-touched.
+touched. In a card folder skip this step: the map is not this folder's to refresh.
 
 A review reads; it does not commit, so the usual answer is that nothing moved and
-this step does nothing and says nothing. It is here for the case that is not
-unusual at all on this machine: **another session committing while the review
-ran.** That happened during this skill's own build — a repo that passed step 0
-clean was stale forty minutes later, and the next review would have paid for it.
+this step does nothing and says nothing. It is here for **another session
+committing while the review ran** — during this skill's own build a repo that
+passed step 0 clean was stale forty minutes later.
 
 - **Still matching** → say nothing. Do not report a no-op.
 - **Moved** → refresh it, silently, the same way and with the same FTS recovery
@@ -406,13 +404,10 @@ clean was stale forty minutes later, and the next review would have paid for it.
   > (The project picked up new commits while I was reading; I refreshed the code
   > map so the next review starts current.)
 
-- **The refresh fails** → one line saying the map is now behind and naming
-  `node .gitnexus/run.cjs analyze`. Do not retry beyond the one repair attempt,
-  and never let this failure change the verdict above it — the review was done
-  against a map that was good at the time, and that is still true.
+- **The refresh fails** → one line saying the map is now behind, naming
+  `node .gitnexus/run.cjs analyze`. Retry only the one repair, and never let this change the verdict above it: the map was good when the review ran.
 
-This never blocks the findings. Print the report first, then refresh. The reader
-is waiting on the verdict, not on an index.
+This never blocks the findings: print the report first, then refresh.
 
 ## When Dark Army runs it
 
