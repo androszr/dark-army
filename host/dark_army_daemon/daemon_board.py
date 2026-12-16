@@ -550,6 +550,28 @@ MISSING_DEPENDENCY_REFUSAL = (
     "Depends on line), then press Start.")
 
 
+def _refine_dependency_refusal(unmet) -> str:
+    """Refine's answer for a Prep card whose dependencies are not met, or
+    ``""``. A plan written before its prerequisite lands is written against
+    a tree that lacks that work (the follow-up card of 16 Dec 2026 that was
+    planned while the plan it followed was still a Backlog draft), so
+    planning waits as starting does — but refuses rather than queues: Refine
+    has no queue, and nothing is started that nobody pressed."""
+    if not unmet:
+        return ""
+    waits, merging = _split_unmet_titles(unmet)
+    names = [t.strip() or "a card" for t in list(waits) + list(merging)]
+    quoted = " and ".join(f'"{t}"' for t in names)
+    if merging and not waits:
+        when = ("merged into main (press Review & merge on that card)"
+                if len(merging) == 1 else
+                "merged into main (press Review & merge on those cards)")
+    else:
+        when = "done"
+    return (f"Not planned — this card waits on {quoted}. Refine it once "
+            f"{'that is' if len(names) == 1 else 'those are'} {when}.")
+
+
 def _reflog_entry_is_not_work(subject: str) -> bool:
     """Whether one branch reflog subject (`%gs`) moved the branch without
     work of its own: its creation, or a fast-forward (a `merge`/`pull` onto
@@ -6432,6 +6454,20 @@ class BoardVerbsMixin:
         self._schedule_auto_start(attached)
         return attached
 
+    async def _refine_unmet_refusal(self, card: dict, all_cards: list) -> str:
+        """`_refine_dependency_refusal` over `card`'s unmet dependencies, or
+        ``""``. Runs the one resolver on the executor; no links, no refusal,
+        no store read."""
+        if not board.parse_ids((card or {}).get("blocked_by")):
+            return ""
+        loop = asyncio.get_running_loop()
+        unmet = await loop.run_in_executor(
+            None, functools.partial(
+                self._unmet_dependencies, card,
+                {c["id"]: c for c in all_cards or () if c.get("id")},
+                self._dependency_running_ids(self._agents_snapshot_cache)))
+        return _refine_dependency_refusal(unmet)
+
     async def _refine_card_locked(self, card_id: str) -> tuple:
         """The body of `refine_card`, under `_dispatch_lock`. No other caller."""
         card = await self._board_call("get", card_id)
@@ -6447,13 +6483,19 @@ class BoardVerbsMixin:
         # widening and the spawner cannot disagree.
         launcher = self._launcher_for(card_id, None)
         use_own = launcher == "own"
-        in_flight = self._launch_inflight(
-            await self._board_call("cards") or [])
+        all_cards = await self._board_call("cards") or []
+        in_flight = self._launch_inflight(all_cards)
         ok, detail = dispatch.refine_guard(
             card, roots=roots, in_flight=in_flight, now=time.time(),
             last_attempt=self._dispatch_attempts.get(str(card_id)))
         if not ok:
             return False, detail
+        # A card that waits on another is not planned before it lands
+        # (`_refine_dependency_refusal`): the same resolver the Start gate
+        # reads, so the tile's WAITS ON words and this refusal agree.
+        refusal = await self._refine_unmet_refusal(card, all_cards)
+        if refusal:
+            return False, refusal
 
         # A finished plan the notes already name is attached, not re-planned.
         # Every guard above has run, so this press could have launched a
@@ -6650,8 +6692,8 @@ class BoardVerbsMixin:
         roots = await loop.run_in_executor(None, self._known_project_roots)
         launcher = self._launcher_for("", None)
         use_own = launcher == "own"
-        in_flight = self._launch_inflight(
-            await self._board_call("cards") or [])
+        all_cards = await self._board_call("cards") or []
+        in_flight = self._launch_inflight(all_cards)
         now = time.time()
         for card in cards:
             ok, detail = dispatch.refine_guard(
@@ -6659,6 +6701,9 @@ class BoardVerbsMixin:
                 last_attempt=self._dispatch_attempts.get(str(card["id"])))
             if not ok:
                 return False, f"{title_of(card)}: {detail}"
+            refusal = await self._refine_unmet_refusal(card, all_cards)
+            if refusal:
+                return False, f"{title_of(card)}: {refusal}"
 
         # One prompt: the batch head and a block per card, then each card's
         # attachments under a line naming its place. The batch prompt bakes
