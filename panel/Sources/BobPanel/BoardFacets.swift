@@ -121,6 +121,22 @@ enum BoardFacets {
         }
     }
 
+    /// When the card was added, in full with its year and clock time, or `""`
+    /// where the Mac sent no date: nothing is drawn rather than 1970.
+    static func addedWhen(_ at: Double) -> String {
+        guard at > 0 else { return "" }
+        return "Added " + addedFormatter.string(from: Date(timeIntervalSince1970: at))
+    }
+
+    /// One formatter for every card; follows the system's zone and locale.
+    private static let addedFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.timeZone = .autoupdatingCurrent
+        formatter.locale = .autoupdatingCurrent
+        formatter.setLocalizedDateFormatFromTemplate("d MMM yyyy HH:mm")
+        return formatter
+    }()
+
     // MARK: what the filter keeps
 
     /// The kinds, in the menu's order.

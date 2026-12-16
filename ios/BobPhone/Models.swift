@@ -3349,6 +3349,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// nothing, `"0"` draws `P 0`. An absent key — a Mac older than the
     /// column — decodes `""`, which is the required direction.
     var priority = ""
+    /// When the card was added, epoch seconds; 0 where the Mac sent none.
+    var createdAt: Double = 0
     var area = ""
     /// Who added the card: `owner`, `workflow` or `analytics`, composed once
     /// by the Mac (`BoardFacets`). An absent key — a Mac older than the
@@ -3477,6 +3479,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case planApprovedAt = "plan_approved_at"
         case startWhenPlanned = "start_when_planned"
         case priority, area, kind, source
+        case createdAt = "created_at"
         case reportPath = "report_path"
         case reportVerdict = "report_verdict"
         case reportRecommendation = "report_recommendation"
@@ -3569,6 +3572,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         planApprovedAt = c.value(.planApprovedAt, 0)
         startWhenPlanned = c.value(.startWhenPlanned, "") == "1"
         priority = c.value(.priority, "")
+        createdAt = c.value(.createdAt, 0)
         area = c.value(.area, "")
         source = c.value(.source, "")
         kind = c.value(.kind, "")

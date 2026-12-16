@@ -27,6 +27,14 @@ final class BoardFacetsTests: XCTestCase {
         XCTAssertEqual(BoardFacets.addedLine(""), "")
     }
 
+    func testAddedWhenCarriesTheYearAndNothingForNoDate() {
+        XCTAssertEqual(BoardFacets.addedWhen(0), "")
+        let words = BoardFacets.addedWhen(1_797_197_114)
+        XCTAssertTrue(words.hasPrefix("Added "), words)
+        XCTAssertTrue(words.contains("2026"), words)
+        XCTAssertNotEqual(words, BoardFacets.addedWhen(1_797_197_114 + 60))
+    }
+
     func testOrWithinAFacetAndAcrossFacets() {
         var sel = BoardFacets.Selection()
         sel.toggle(facet: .source, value: "analytics")
