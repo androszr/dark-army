@@ -1062,6 +1062,14 @@ struct PhoneCardDetailView: View {
             .font(Theme.Text.meta.mono(.medium))
             .foregroundStyle(stage == .manualCheck ? Theme.amber : Theme.phosphor)
             .fixedSize(horizontal: false, vertical: true)
+        // A refinement found nothing to plan: the Mac's own line, its reason in
+        // the planner's words; Delete leads in the bar.
+        if card.noWorkDue {
+            Text(PhoneInbox.nothingToDoDetail(card.noWorkNote))
+                .font(Theme.Text.meta.mono(.medium))
+                .foregroundStyle(Theme.amber)
+                .fixedSize(horizontal: false, vertical: true)
+        }
         // In Done but not done: the root cause, the Mac's own box.
         notDoneCallout
         // Its place in a batch — the Mac's line, the tile's words.
@@ -1998,6 +2006,15 @@ struct PhoneCardDetailView: View {
     /// `verbs`, so the acting row never ends in the one press that destroys.
     @ViewBuilder
     private var dangerSection: some View {
+        // The bar carries it as the primary on a no-work card
+        // (`noWorkDeleteButton`): once on the screen, never twice.
+        if !card.noWorkDue { deleteControl(primary: false) }
+    }
+
+    /// Delete, armed then confirmed: the danger section's press, and the
+    /// bar's primary where a refinement found nothing to plan.
+    @ViewBuilder
+    private func deleteControl(primary: Bool) -> some View {
         // Delete always confirms (UI audit B2): the press arms, and the
         // inline `Delete card? [Cancel] [Delete]` pair takes its place.
         if arm.deleteCard != nil && pressed != .delete && !settlingHere {
@@ -2015,7 +2032,7 @@ struct PhoneCardDetailView: View {
             DecryptButton(deleteLabel) {
                 arm.arm(.deleteCard, id: card.id)
             }
-            .buttonStyle(AlarmOutline(variant: .danger))
+            .buttonStyle(primary ? weighted(.delete) : AlarmOutline(variant: .danger))
             .disabled(sending)
         }
         // The typed line under the verbs for as long as `deleteLabel`
@@ -2452,8 +2469,8 @@ struct PhoneCardDetailView: View {
     /// with.
     private var reach: CardSections.Reach {
         CardSections.Reach(
-            canRefine: canRefine,
-            canStart: canStart,
+            canRefine: canRefine && !card.noWorkDue,
+            canStart: canStart && !card.noWorkDue,
             canReply: canMessageSession,
             canMarkChecked: cardIsLive
                 && offersManualClear
@@ -2496,6 +2513,7 @@ struct PhoneCardDetailView: View {
     private var barShown: Bool {
         (nextAction != .none && nextAction != .reply && nextAction != .answer
             && !(nextAction == .done && showsDoneClose))
+            || card.noWorkDue
             || armedOffScreen
     }
 
@@ -2562,6 +2580,17 @@ struct PhoneCardDetailView: View {
 
     @ViewBuilder
     private var barVerb: some View {
+        if card.noWorkDue {
+            // A refinement found nothing to plan: Delete is the bar's one
+            // outlined verb (`CardActionWeight`'s `deleteOffered`).
+            noWorkDeleteButton
+        } else {
+            nextActionBarVerb
+        }
+    }
+
+    @ViewBuilder
+    private var nextActionBarVerb: some View {
         switch nextAction {
         case .refine:
             refineButton
@@ -2593,6 +2622,12 @@ struct PhoneCardDetailView: View {
             EmptyView()
         }
     }
+
+    /// Delete as the primary of a Prep card whose refinement found nothing to
+    /// plan: `deleteControl`'s press, outlined here and left out of the danger
+    /// section so it appears once. The daemon closes the planning terminal as
+    /// the card goes.
+    private var noWorkDeleteButton: some View { deleteControl(primary: true) }
 
     /// The sheet's menu beside Start (UI audit F6): Start in a new tab, a
     /// terminal Dark Army itself opens — the old START HERE.
@@ -2820,7 +2855,7 @@ struct PhoneCardDetailView: View {
         CardActionWeight.isPrimary(
             verb, column: card.column, kind: card.kind,
             reviewMergeOffered: showsReviewMerge, fixOffered: showsMergeFix,
-            answerOffered: answerOffered)
+            answerOffered: answerOffered, deleteOffered: card.noWorkDue)
             ? AlarmOutline() : AlarmOutline(color: Theme.dim)
     }
 

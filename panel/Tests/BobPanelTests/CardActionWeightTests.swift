@@ -53,6 +53,20 @@ final class CardActionWeightTests: XCTestCase {
                                                 answerOffered: true), .fix)
     }
 
+    /// A Prep card whose refinement found nothing to plan outlines Delete
+    /// instead of Refine (or a scout's Start); no other column takes it.
+    func testDeleteLeadsAPrepCardWhoseRefinementFoundNothingToPlan() {
+        XCTAssertEqual(CardActionWeight.primary(column: "prep", deleteOffered: true), .delete)
+        XCTAssertEqual(CardActionWeight.primary(column: "prep", kind: "scout", deleteOffered: true), .delete)
+        XCTAssertEqual(CardActionWeight.primary(column: "prep"), .refine)
+        XCTAssertFalse(CardActionWeight.isPrimary(.refine, column: "prep", deleteOffered: true))
+        XCTAssertTrue(CardActionWeight.isPrimary(.delete, column: "prep", deleteOffered: true))
+        XCTAssertFalse(CardActionWeight.isPrimary(.delete, column: "prep"))
+        XCTAssertEqual(CardActionWeight.primary(column: "backlog", deleteOffered: true), .start)
+        XCTAssertEqual(CardActionWeight.primary(column: "in_progress", deleteOffered: true), .done)
+        XCTAssertNil(CardActionWeight.primary(column: "done", deleteOffered: true))
+    }
+
     func testTheTable() {
         XCTAssertEqual(CardActionWeight.primary(column: "prep"), .refine)
         XCTAssertEqual(CardActionWeight.primary(column: "backlog"), .start)

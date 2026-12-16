@@ -50,6 +50,9 @@ HAND = (".clickable(", "TapToToggle")
 # line number, because line numbers drift. Cost of that key: a *second*
 # identical line in the same file would ride the exception unseen. Accepted.
 ALLOWED = {
+    # The no-work Delete is drawn through `weighted`, whose two branches each
+    # carry their own `.clickable(enabled)` (a call site adds none).
+    ("BoardCardView.swift", 'Button("Delete", action: { state.armDelete(card.id) })'),
     # The column background's full-surface cancel tap. Not a control — a hand
     # over the empty part of a column advertises a button that does not exist.
     ("BoardView.swift", ".onTapGesture { state.disarm() }"),
@@ -246,7 +249,8 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # (`CardMerge.swift`, gated on the verb in flight): 293 to 294.
     # 2026-12-16 the card window's Waits on rows gained an Open link to the
     # card waited on (`DependencyEditor.swift`): one more.
-    assert 80 <= count <= 295, (
+    # 16 Dec 2026 the card window's no-work Delete: one more.
+    assert 80 <= count <= 296, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

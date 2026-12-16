@@ -27,6 +27,19 @@ phone's board — and always on the conservative fallback
   attaches it (`_attach_named_plan`) and launches nothing: a finished plan
   named only in the notes is attached, not re-planned (the fit-app stall of
   23 Sep 2026). An agent files such a card with `dark_army_add_card`'s `plan`.
+- **A refinement that finds nothing to plan** ends in
+  `dark_army_nothing_to_plan`: `flag_no_work` writes `no_work_note`
+  (single-writer, revised) and moves nothing — the card stays in Prep.
+  `board_queue.no_work_pending` makes `needs_you` true ahead of the
+  In-progress rule; the snapshot adds `no_work_due`, and both clients list
+  *Nothing to do — <reason>* with `CardActionWeight`'s `deleteOffered`
+  outlining Delete over Refine. The store clears the note on a Refine or a
+  column write. **Delete closes the planning terminal**
+  (`_close_no_work_terminal`: the session by `refine_session_id`, never
+  `refine_state`, through `_close_session_terminal`'s identity re-check; a
+  refusal is logged, not blocking), and `delete(no_work_ok=True)` is the one
+  exemption from `LIVE_RUN_DELETE_REFUSAL`, for a Prep card with a note and
+  no build link.
 - **Start** (armed, then confirmed) or a card **dropped into In progress** →
   `dispatch_card` → `dispatch.spawner(launcher)` → a new terminal in Dark Army's
   own pty or a Terminal.app window; an *unplanned* card is refused by
@@ -575,6 +588,7 @@ real columns and to what the prompt builders send.
   | `evidence_path` | `declare_done` alone (v39) | a surface that could set it could attach proof nobody ran |
   | `manual_steps` | `flag_manual` alone (set) / `clear_manual` alone (empty) | a surface that could set it could hang a chore on a card nobody flagged |
   | `decision_question`, `decision_session_id` / `decision_answer` | `flag_decision` alone (a session, on its own card) / `answer_decision` alone (a person, with the question echoed) | a surface that could set the question could park a card nobody asked about, and one that could set the answer could decide for the person |
+  | `no_work_note` | `flag_no_work` alone (a refinement, on its own Prep card); the store clears it on a Refine or a column write | a surface that could set it could put a card on Needs you with Delete as its primary, and make its delete skip the live-run refusal |
   | `manual_check_path` | `flag_manual` alone (v26) | a surface that could set it could point a card's check at a file nobody wrote |
   | `project` (following a folder rename) | `relabel_root` alone | a rename is Dark Army observing, not a person's edit: one statement over every card of the root, never an `update()` per card |
 

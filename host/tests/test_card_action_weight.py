@@ -36,9 +36,10 @@ HELPER = "private func weighted<Content: View>("
 STATICS = (
     # Fix (30 Nov 2026) leads a Done card whose merge stands stopped; Answer
     # (13 Dec 2026) leads an In progress card waiting on a decision.
-    "enum Verb: String { case refine, start, startHere, done, reviewMerge, fix, answer }",
-    'static func primary(column: String, kind: String = "", reviewMergeOffered: Bool = false, fixOffered: Bool = false, answerOffered: Bool = false) -> Verb?',
-    'static func isPrimary(_ verb: Verb, column: String, kind: String = "", reviewMergeOffered: Bool = false, fixOffered: Bool = false, answerOffered: Bool = false) -> Bool',
+    # Delete (16 Dec 2026) leads a Prep card whose refinement found nothing to plan.
+    "enum Verb: String { case refine, start, startHere, done, reviewMerge, fix, answer, delete }",
+    'static func primary(column: String, kind: String = "", reviewMergeOffered: Bool = false, fixOffered: Bool = false, answerOffered: Bool = false, deleteOffered: Bool = false) -> Verb?',
+    'static func isPrimary(_ verb: Verb, column: String, kind: String = "", reviewMergeOffered: Bool = false, fixOffered: Bool = false, answerOffered: Bool = false, deleteOffered: Bool = false) -> Bool',
 )
 
 #: The table, as the plan states it: column → the verb outlined there.
@@ -59,6 +60,12 @@ TABLE = (
     ("answer:prep", "refine"),
     ("answer:backlog", "start"),
     ("answer:done", "none"),
+    # `delete:<column>` probes with Delete offered (the daemon's `no_work_due`):
+    # only Prep honours it, and it outranks a scout's Start there.
+    ("delete:prep", "delete"),
+    ("delete:backlog", "start"),
+    ("delete:in_progress", "done"),
+    ("delete:done", "none"),
 )
 
 COLUMNS = ("prep", "backlog", "in_progress", "done")
@@ -122,7 +129,9 @@ def test_the_table_by_running_the_rule(tmp_path):
     harness = (
         "import Foundation\n" + block + "\n"
         "for c in CommandLine.arguments.dropFirst() {\n"
-        "    if c.hasPrefix(\"answer:\") {\n"
+        "    if c.hasPrefix(\"delete:\") {\n"
+        "        print(CardActionWeight.primary(column: String(c.dropFirst(7)), deleteOffered: true)?.rawValue ?? \"none\")\n"
+        "    } else if c.hasPrefix(\"answer:\") {\n"
         "        print(CardActionWeight.primary(column: String(c.dropFirst(7)), answerOffered: true)?.rawValue ?? \"none\")\n"
         "    } else if c.hasPrefix(\"here:\") {\n"
         "        print(CardActionWeight.isPrimary(.startHere, column: String(c.dropFirst(5))))\n"
@@ -177,7 +186,7 @@ def test_the_panel_face_has_one_outline_site():
     assert ".buttonStyle(.plain)" in helper
     assert ("CardActionWeight.isPrimary(verb, column: card.column, kind: card.kind, "
             "reviewMergeOffered: reviewMergeShown, fixOffered: fixOffered, "
-            "answerOffered: card.decisionDue)") in " ".join(helper.split())
+            "answerOffered: card.decisionDue, deleteOffered: card.noWorkDue)") in " ".join(helper.split())
     # Each branch carries its own tracking area; the call sites add none.
     assert helper.count(".clickable(enabled)") == 2
     # F6: sentence-case verbs; HERE became the `Start ▾` split's menu item.
@@ -193,6 +202,7 @@ def test_the_panel_face_has_one_outline_site():
         ("doneButton", "weighted(.done,"),
         ("reviewMergeButton", "weighted(.reviewMerge,"),
         ("answerButton", "weighted(.answer)"),
+        ("noWorkDeleteButton", "weighted(.delete)"),
     ):
         block = _block(code, f"private var {name}: some View {{")
         assert call in block, name

@@ -9,9 +9,9 @@ paragraph was `CLAUDE.md`'s and is reproduced unchanged.
 
 `tools_for_host` is the single capability boundary and `call_tool` re-checks
 it, because omitting a tool from `tools/list` is not a guard. Claude gets all
-fifteen; `HOST_CODEX` gets `dark_army_add_card` + `dark_army_close_card` +
-`dark_army_attach_plan` + `dark_army_attach_report` + `dark_army_needs_manual_check`
-+ `dark_army_needs_decision` + `dark_army_next_card` + `dark_army_report_issue` + `dark_army_report_papercut` — the nine that write a board row and type nothing, all
+sixteen; `HOST_CODEX` gets `dark_army_add_card` + `dark_army_close_card` +
+`dark_army_attach_plan` + `dark_army_nothing_to_plan` + `dark_army_attach_report` + `dark_army_needs_manual_check`
++ `dark_army_needs_decision` + `dark_army_next_card` + `dark_army_report_issue` + `dark_army_report_papercut` — the ten that write a board row and type nothing, all
 attributed by `_board_request_session_fresh`; `channel_install`
 registers Grok for none of them, so a Grok session reaches none.
 
@@ -59,6 +59,13 @@ they did not have:
   (`Result: failed`) and `EVIDENCE_FILE_REFUSAL` (a listed file missing,
   linked or over 10 MiB); a side-folder copy is hoisted with its files.
   `declare_done` stores it as `evidence_path`; `docs/agent-checks.md`.
+- `dark_army_nothing_to_plan` — a refinement reporting its card needs no work.
+  One property, `reason` (≤ 1000 characters), no `card_id` or `session_id`:
+  `nothing_to_plan_by_session` resolves `attach_plan`'s refinement rung only
+  (never the authored rung; several, none or not-in-Prep fail closed) and
+  `BoardStore.flag_no_work` writes `no_work_note`, moving nothing. Liveness is
+  not consulted. Rides `board_no_work_request`; sends `card_nothing_to_plan`.
+  What the note does: `docs/context-board.md`.
 - `dark_army_attach_plan` — a refinement session attaching the plan it wrote,
   moving its card Prep → Backlog. Same no-`card_id` shape;
   `attach_plan_by_session` resolves in a two-rung ladder (the Prep card

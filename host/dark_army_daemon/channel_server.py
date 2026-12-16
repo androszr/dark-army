@@ -97,7 +97,8 @@ NAMES = (CURRENT_NAME, LEGACY_NAME)
 TOOL_PREFIX = {CURRENT_NAME: "dark_army_", LEGACY_NAME: "bob_"}
 
 #: The verbs, in the order `tools/list` offers them to Claude.
-VERBS = ("add_card", "close_card", "attach_plan", "attach_report",
+VERBS = ("add_card", "close_card", "attach_plan", "nothing_to_plan",
+         "attach_report",
          "needs_manual_check", "needs_decision", "answer_card",
          "knowledge_read",
          "knowledge_write", "request_start", "next_card", "create_project",
@@ -504,6 +505,39 @@ ATTACH_TOOL = {
                                      "relative to the project root.")},
         },
         "required": ["path"],
+    },
+}
+
+NOTHING_TOOL_NAME = tool_name("nothing_to_plan")
+
+#: `ATTACH_TOOL`'s sibling for the refinement that finds nothing to plan, and
+#: its security argument unchanged: **there is no `card_id`** and no
+#: `session_id`. The daemon resolves the card from the calling session — the
+#: Prep card whose `refine_session_id` is the caller, never the authored rung
+#: — and fails closed on none, several or a card no longer in Prep. All it
+#: writes is the reason on that card (`no_work_note`): the card stays in Prep,
+#: appears in Needs you with Delete as its primary verb, and nothing runs or
+#: moves. What a forger who wins the race achieves is a sentence asking the
+#: person to delete the card that session is already refining.
+NOTHING_TOOL = {
+    "name": NOTHING_TOOL_NAME,
+    "description": (
+        "Report that the Dark Army board card this session was started to "
+        "refine needs no work (already fixed, a duplicate, no longer wanted). "
+        "Give the reason in plain words. Write no plan and attach nothing: "
+        "the card stays in Prep, shows up under Needs you with Delete as its "
+        "primary action, and deleting it closes this terminal. Use "
+        "dark_army_attach_plan instead whenever there is work to plan."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "reason": {"type": "string", "maxLength": 1000,
+                       "description": ("Why no work is needed, in plain words "
+                                       "— e.g. already fixed by <commit>, or "
+                                       "a duplicate of <card>.")},
+        },
+        "required": ["reason"],
     },
 }
 
@@ -1212,9 +1246,14 @@ def _tools_for_host(host: str) -> list[dict]:
         #
         # `dark_army_report_papercut` joins on the same argument: it writes
         # one Prep card or note and types nothing.
-        return [CARD_TOOL, CLOSE_TOOL, ATTACH_TOOL, REPORT_TOOL, MANUAL_TOOL,
-                DECISION_TOOL, NEXT_TOOL, ISSUE_TOOL, PAPERCUT_TOOL]
-    return [CARD_TOOL, CLOSE_TOOL, ATTACH_TOOL, REPORT_TOOL, MANUAL_TOOL,
+        #
+        # `dark_army_nothing_to_plan` joins beside `dark_army_attach_plan`, the
+        # same argument: it writes one sentence on the card the session is
+        # refining, types nothing, and is attributed by the same fresh proof.
+        return [CARD_TOOL, CLOSE_TOOL, ATTACH_TOOL, NOTHING_TOOL, REPORT_TOOL,
+                MANUAL_TOOL, DECISION_TOOL, NEXT_TOOL, ISSUE_TOOL,
+                PAPERCUT_TOOL]
+    return [CARD_TOOL, CLOSE_TOOL, ATTACH_TOOL, NOTHING_TOOL, REPORT_TOOL, MANUAL_TOOL,
             DECISION_TOOL, ANSWER_TOOL, KNOWLEDGE_READ_TOOL, KNOWLEDGE_WRITE_TOOL,
             START_ASK_TOOL, NEXT_TOOL, CREATE_PROJECT_TOOL, PROPOSE_TOOL,
             ISSUE_TOOL, PAPERCUT_TOOL]
@@ -1844,6 +1883,8 @@ class ChannelServer:
             return self._call_close_card(args)
         if verb == "attach_plan":
             return self._call_attach_plan(args)
+        if verb == "nothing_to_plan":
+            return self._call_nothing_to_plan(args)
         if verb == "attach_report":
             return self._call_attach_report(args)
         if verb == "needs_manual_check":
@@ -2235,6 +2276,33 @@ class ChannelServer:
         return self._tool_result(
             f"Plan attached{where} — the card moved to Backlog with the plan "
             "on it. Do not create another card for this plan.")
+
+    def _call_nothing_to_plan(self, args: dict) -> dict:
+        """`dark_army_nothing_to_plan`. No card id crosses this boundary — see
+        `NOTHING_TOOL`. The empty-reason refusal is local as well as at the
+        store, `_call_close_card`'s reasoning."""
+        reason = " ".join(str(args.get("reason") or "").split())[:1000]
+        if not reason:
+            return self._tool_result("say why no work is needed", is_error=True)
+        reply = self.call_daemon({
+            "type": "board_no_work_request",
+            "port": self.port,
+            "pid": os.getppid(),
+            "reason": reason,
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — nothing was flagged.", is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused to flag the card."),
+                is_error=True)
+        title = str(reply.get("title") or "").strip()
+        where = f" ({title})" if title else ""
+        return self._tool_result(
+            f"Flagged{where} — the card stays in Prep under Needs you, where "
+            "the person can delete it, and deleting it closes this terminal. "
+            "Write no plan and do not file another card.")
 
     def _call_attach_report(self, args: dict) -> dict:
         """`dark_army_attach_report`. No card id crosses this boundary — see

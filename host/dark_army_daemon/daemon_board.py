@@ -1639,6 +1639,9 @@ class BoardVerbsMixin:
         # The one predicate the gate, the hold and the goal share, composed
         # once here; both clients draw it and never re-derive it.
         out["decision_due"] = board_queue.decision_pending(out)
+        # A refinement found nothing to plan: Delete is the card's primary
+        # verb on both clients, which draw this bit and never re-derive it.
+        out["no_work_due"] = board_queue.no_work_pending(out)
         out["manual_check_due"] = (
             bool(str(out.get("manual_steps") or "").strip())
             and not self._card_session_working(
@@ -4326,6 +4329,75 @@ class BoardVerbsMixin:
                 "card_id": card["id"], "column": card["column_name"],
                 "title": card["title"]}
 
+    async def nothing_to_plan_by_session(self, session_id: str, reason: str, *,
+                                         _author_guard=None) -> tuple:
+        """A refinement reporting that the card it was asked to plan needs no
+        work. `(card_or_None, detail)`.
+
+        `attach_plan_by_session`'s refinement rung and nothing else: the card
+        is resolved from the session and never named by the caller (the Prep
+        card whose `refine_session_id` is the caller — **not** the authored
+        rung, which only a hand-run `/buildidea` needs), a session refining
+        several cards at once or none fails closed, and a card no longer in
+        Prep is refused. A scheduled maintenance run is refused first, as
+        attach does. The effect is one field, `no_work_note`: nothing moves,
+        so the card stays in Prep, publishes `needs_you` and offers Delete
+        (`board_queue.no_work_pending`). The session's liveness is not
+        consulted: the registry may have evicted a planner that is still
+        waiting on a long test, and the binding is the identity.
+        """
+        if self._board is None:
+            return None, "the board is not open"
+        if not session_id:
+            return None, "Dark Army could not tell which session asked"
+        if self._maintenance_stamped(session_id):
+            return None, _MAINTENANCE_PREP_ONLY
+        refined = await self._board_call("by_refine_session", session_id) or []
+        if not refined:
+            return None, ("no Prep card on Dark Army's board is being refined "
+                          "by this session")
+        prep = [c for c in refined if str(c.get("column_name") or "") == "prep"]
+        if len(refined) > 1:
+            return None, ("this session matches more than one Prep card — "
+                          "a human has to sort that out on the board")
+        if not prep:
+            return None, "that card is no longer in Prep — nothing was flagged"
+        if _author_guard is not None and not _author_guard():
+            return None, "Dark Army could not tell which session asked"
+        card, detail = await self._board_call(
+            "flag_no_work", prep[0]["id"], session_id, reason)
+        if card is not None:
+            await self._publish_board()
+            self._log_card_event(card, "card_no_work", session_id=session_id)
+        return card, detail
+
+    async def _handle_board_no_work_request(self, msg: dict) -> dict:
+        """`dark_army_nothing_to_plan`, through Dark Army's channel.
+
+        `_handle_board_attach_request`'s attribution and scope: the hook
+        socket authenticates nothing, so the port is a claim and the session
+        is resolved by pid at the moment of use; **no card id crosses the
+        wire**. What a forger who wins the race achieves is a sentence on the
+        card that session is already refining, which asks the person to
+        delete it — nothing runs, nothing is typed, nothing moves.
+        """
+        port = int(msg.get("port") or 0)
+        session_id = (await self._board_request_session_fresh(port) or "") if port else ""
+        if not session_id:
+            return {"ok": False, "detail": "Dark Army could not tell which session asked"}
+        if self._board is None:
+            return {"ok": False, "detail": "the board is not open"}
+        card, detail = await self.nothing_to_plan_by_session(
+            session_id, str(msg.get("reason") or ""),
+            _author_guard=self._board_author_guard(port))
+        if card is None:
+            return {"ok": False, "detail": detail}
+        logger.info("session %s reported board card %s needs no work",
+                    session_id[:12], card["id"][:8])
+        return {"ok": True, "detail": "flagged — the card waits in Prep for a delete",
+                "card_id": card["id"], "column": card["column_name"],
+                "title": card["title"]}
+
     async def attach_report_by_session(self, session_id: str, path: str, *,
                                        _author_guard=None) -> tuple:
         """Attach a report to the scout this session is working on.
@@ -4543,11 +4615,16 @@ class BoardVerbsMixin:
             # moved the card while this waited. The batch judgement is made
             # on the card as it is now.
             current = await self._board_call("get", card_id)
+            # A Prep card its refinement flagged as needing no work: the
+            # person's Delete first closes that planning terminal, then
+            # deletes. The refusal for every other live run is untouched.
+            no_work_ok = await self._close_no_work_terminal(current)
             doomed = attachments.folders_of(
                 (current or {}).get("attachments")) if current else set()
             owns = await loop.run_in_executor(None, self._batch_owned_by,
                                               current)
-            ok, detail = await self._board_call("delete", card_id)
+            ok, detail = await self._board_call(
+                "delete", card_id, no_work_ok=no_work_ok)
             bid = str((current or {}).get("batch_id") or "")
             if ok and owns and (
                     self._batch_head_of(current)
@@ -4588,6 +4665,42 @@ class BoardVerbsMixin:
                 await loop.run_in_executor(
                     None, attachments.remove_unreferenced, doomed, keep)
         return ok, detail
+
+    async def _close_no_work_terminal(self, card: Optional[dict]) -> bool:
+        """Close the planning terminal of a Prep card flagged as needing no
+        work, ahead of its Delete. True when the store may then delete past
+        that card's refine link (`board.no_work_planning_only`); False for
+        every other card, which keeps `LIVE_RUN_DELETE_REFUSAL`.
+
+        Called by `delete_card` under its locks with the card it just read.
+        The session is resolved by `refine_session_id` — never by
+        `refine_state`, which the reconcile writes `ended` when the registry
+        evicts a planner that is still waiting on a long test — and the close
+        is `_close_session_terminal`, the act under Close terminal, whose
+        identity re-check (the recorded pid is still the harness) runs at the
+        moment it fires and which never touches the pty broker. A person's
+        Delete is its own review, so the stopped-category gate is off, as for
+        the other closes of a session Dark Army has finished with. A refusal
+        or a missing terminal is logged and never blocks the delete: the
+        person asked for the card gone.
+        """
+        if not card or not board_queue.no_work_pending(card):
+            return False
+        if str(card.get("link_state") or "") in board.LIVE_RUN_STATES:
+            return False
+        sid = str(card.get("refine_session_id") or "")
+        if sid:
+            try:
+                ok, detail = await self._close_session_terminal(
+                    sid, check_stopped=False)
+            except Exception:  # noqa: BLE001 — never raises into the delete
+                logger.exception("card %s: closing the planning terminal failed",
+                                 str(card.get("id") or "")[:8])
+                ok, detail = False, "close failed"
+            if not ok:
+                logger.info("card %s: planning terminal not closed (%s)",
+                            str(card.get("id") or "")[:8], detail)
+        return True
 
     async def clear_done_cards(self, expected_count: int,
                                expected_token: str) -> tuple:

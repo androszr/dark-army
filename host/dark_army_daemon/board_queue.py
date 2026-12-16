@@ -127,6 +127,19 @@ def decision_pending(card: Optional[Mapping]) -> bool:
             and not str(card.get("decision_answer") or "").strip())
 
 
+def no_work_pending(card: Optional[Mapping]) -> bool:
+    """Whether a refinement reported this Prep card needs no work and the
+    person has not yet deleted it (`board.py`, `flag_no_work`).
+
+    The one predicate the snapshot's `needs_you` and the clients' Delete
+    primary share. The note is cleared by the store when the card is Refined
+    again or leaves Prep, so a non-empty note on a Prep card is the whole test.
+    """
+    card = card or {}
+    return (str(card.get("column_name") or "") == "prep"
+            and bool(str(card.get("no_work_note") or "").strip()))
+
+
 def _manual_check_releases(card: Optional[Mapping]) -> bool:
     """Whether the card's hand-check flag releases its place.
 
@@ -213,6 +226,11 @@ def needs_you(card: Optional[Mapping],
     behaviour exactly.
     """
     card = card or {}
+    # A refinement that found nothing to plan says so (`flag_no_work`): the
+    # Prep card needs a person to delete it. Its own rung, ahead of and apart
+    # from the In-progress rule below, which is unchanged.
+    if no_work_pending(card):
+        return True
     sid = str(card.get("session_id") or "")
     if (card.get("column_name") != "in_progress"
             or card.get("closed_by") or not sid):

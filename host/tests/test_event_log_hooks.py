@@ -484,7 +484,7 @@ def test_the_diarys_kind_tuple_is_unchanged_by_the_auto_start():
         # A one-way question parked on a card and its answer.
         "card_decision", "card_decision_answered",
         "card_dispatch_failed", "card_plan_attached",
-        "card_plan_approved", "card_work_recorded",
+        "card_plan_approved", "card_no_work", "card_work_recorded",
         # The phone doors' burst alert (access_log.py) — its own event, not
         # a second name for the auto-start's.
         "access_burst",

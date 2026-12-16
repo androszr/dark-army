@@ -71,6 +71,7 @@ DIARY_EVENTS = {
     "card_dispatch_failed": "card_start_failed",
     "card_plan_attached": "card_plan_attached",
     "card_plan_approved": "card_plan_approved",
+    "card_no_work": "card_nothing_to_plan",
     "card_work_recorded": "card_work_recorded",
     "access_burst": "access_alert_raised",
     "card_merged": "card_merged",

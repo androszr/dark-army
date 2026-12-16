@@ -787,7 +787,7 @@ def test_tools_list_names_exactly_the_fifteen_verbs():
     tools = reply["result"]["tools"]
     assert [t["name"] for t in tools] == [
         "dark_army_add_card", "dark_army_close_card", "dark_army_attach_plan",
-        "dark_army_attach_report", "dark_army_needs_manual_check",
+        "dark_army_nothing_to_plan", "dark_army_attach_report", "dark_army_needs_manual_check",
         "dark_army_needs_decision", "dark_army_answer_card",
         "dark_army_knowledge_read", "dark_army_knowledge_write",
         "dark_army_request_start", "dark_army_next_card",
@@ -813,13 +813,13 @@ def test_codex_lists_only_the_board_verbs():
                            "method": "tools/list"}])[0]
     assert [tool["name"] for tool in reply["result"]["tools"]] == [
         "dark_army_add_card", "dark_army_close_card", "dark_army_attach_plan",
-        "dark_army_attach_report", "dark_army_needs_manual_check",
+        "dark_army_nothing_to_plan", "dark_army_attach_report", "dark_army_needs_manual_check",
         "dark_army_needs_decision", "dark_army_next_card",
         "dark_army_report_issue",
         "dark_army_report_papercut"]
     assert [tool["name"] for tool in cs.tools_for_host(cs.HOST_CODEX)] == [
         "dark_army_add_card", "dark_army_close_card", "dark_army_attach_plan",
-        "dark_army_attach_report", "dark_army_needs_manual_check",
+        "dark_army_nothing_to_plan", "dark_army_attach_report", "dark_army_needs_manual_check",
         "dark_army_needs_decision", "dark_army_next_card",
         "dark_army_report_issue",
         "dark_army_report_papercut"]
@@ -1069,7 +1069,8 @@ def test_tools_for_host_spells_every_verb_with_its_own_prefix(name, prefix):
     assert claude == [prefix + verb for verb in cs.VERBS]
     codex = [t["name"] for t in cs.tools_for_host(cs.HOST_CODEX, name)]
     assert codex == [prefix + verb for verb in
-                     ("add_card", "close_card", "attach_plan", "attach_report",
+                     ("add_card", "close_card", "attach_plan",
+                      "nothing_to_plan", "attach_report",
                       "needs_manual_check", "needs_decision", "next_card",
                       "report_issue", "report_papercut")]
     # The descriptions name siblings in the same spelling, never the other.
