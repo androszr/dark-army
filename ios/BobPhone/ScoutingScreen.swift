@@ -136,9 +136,10 @@ struct ScoutingIdeasView: View {
                     } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Image(systemName: isOpen ? "chevron.down" : "chevron.right")
-                                .font(.system(size: 11, weight: .semibold))
+                                .font(Theme.mono(11, weight: .semibold))
                                 .foregroundStyle(Theme.faint)
                                 .frame(width: 14)
+                                .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(source.title.isEmpty ? source.host : source.title)
                                     .font(Theme.Text.heading.prose(.semibold))

@@ -241,6 +241,7 @@ struct ScoutingPane: View {
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(Theme.faint)
                         .frame(width: 12)
+                        .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(source.title.isEmpty ? source.host : source.title)
                             .font(Theme.Text.heading.prose(.semibold))

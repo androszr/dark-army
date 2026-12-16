@@ -1572,6 +1572,14 @@ final class PhoneClient: ObservableObject {
         return ReceiptLedger.mark(for: scope, in: receipts.receipts)
     }
 
+    /// The press a scope's controls are wearing, whole — its verb and its
+    /// fields — so a control rebuilt mid-press (`AnswerBox` inside a chat
+    /// that reloads) can still tell which of its buttons was pressed.
+    func queuedReceipt(for scope: String) -> Receipt? {
+        guard !scope.isEmpty else { return nil }
+        return ReceiptLedger.marked(for: scope, in: receipts.receipts)
+    }
+
     /// The verb of the press a scope's controls are wearing, so a screen
     /// with several buttons on one subject can swap the right label.
     func queuedAction(for scope: String) -> String? {
