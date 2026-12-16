@@ -86,6 +86,15 @@ writes, when the board's page cards move, and every 15 s **only while** a page
 is pending. The phone reads on appear, on pull and after its own writes, never
 on the poll.
 
+**A finished run's list shows before its folder comes home.** A scouting card
+runs in its own card folder and closes to Done with nothing to merge, so its
+`scout/` output would otherwise stay invisible until Review & merge or Close
+released the folder. `scouting.scan(root, side_roots_of(cards))` also reads
+the `scout/` of every page card's `worktree_path`; the main checkout's copy of
+a folder wins, and the key is the same either side, so a tick, plan or delete
+carries over when the folder comes home. An idea planned from a side folder
+names the side folder's report.
+
 ## Counted
 
 `scouting_page_added {ok, started, surface}`, `scouting_plans_created {ideas,

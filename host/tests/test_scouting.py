@@ -472,3 +472,52 @@ async def test_a_queued_page_card_carries_the_snapshots_queue_reason(env):
     cards = await d._scouting_cards()
     page = [c for c in cards if c["id"] == body["card_id"]][0]
     assert page.get("queue_reason")
+
+
+# --- a finished run's list before its card folder comes home -----------------
+
+def _page_card(worktree, cid="p1", column="done"):
+    fields = scouting.page_card_fields("https://example.com/a", "2026-12-16")
+    return dict(fields, id=cid, column_name=column, worktree_path=worktree)
+
+
+def test_scan_reads_a_page_cards_folder_and_main_wins(tmp_path):
+    root = str(tmp_path.resolve() / "proj")
+    side = str(tmp_path.resolve() / "proj" / ".worktrees" / "card-p1")
+    _write_source(side, "2026-12-16-scouting-side-only")
+    _write_source(side, FOLDER, fetched="2026-12-01")
+    _write_source(root, FOLDER)
+    assert [s["folder"] for s in scouting.scan(root)] == [FOLDER]
+    found = scouting.scan(root, scouting.side_roots_of([_page_card(side)]))
+    assert [s["folder"] for s in found] == [
+        "2026-12-16-scouting-side-only", FOLDER]
+    main_copy = [s for s in found if s["folder"] == FOLDER][0]
+    assert main_copy["source"]["fetched"] != "2026-12-01"
+    assert main_copy["report_path"].startswith(root + os.sep + "scout")
+
+
+def test_side_roots_are_page_cards_only():
+    other = {"id": "x", "kind": "scout", "prompt": "Investigate",
+             "worktree_path": "/tmp/elsewhere"}
+    plain = {"id": "y", "kind": "feature", "worktree_path": "/tmp/y"}
+    assert scouting.side_roots_of([other, plain, _page_card(""),
+                                   _page_card("/w/a"), _page_card("/w/a")]
+                                  ) == ["/w/a"]
+
+
+@pytest.mark.asyncio
+async def test_view_and_delete_see_a_done_page_cards_folder(env):
+    d, store, root, spawns, tracked = env
+    status, body = await d.scouting_add("https://example.com/a", surface="desk")
+    assert status == 200, body
+    side = os.path.join(root, ".worktrees", "card-x")
+    _write_source(side)
+    store.record_worktree(body["card_id"], side, "card/x")
+    assert store.get(body["card_id"])["worktree_path"] == side
+    view = await d.scouting_view()
+    assert [s["id"] for s in view["sources"]] == [FOLDER]
+    assert side not in json.dumps(view)
+    status, out = await d.scouting_delete(KEYS[0], surface="desk")
+    assert status == 200, out
+    view = await d.scouting_view()
+    assert KEYS[0] not in json.dumps(view)
