@@ -521,3 +521,17 @@ async def test_view_and_delete_see_a_done_page_cards_folder(env):
     assert status == 200, out
     view = await d.scouting_view()
     assert KEYS[0] not in json.dumps(view)
+
+
+def test_newer_pages_read_the_same_day_are_on_top(tmp_path):
+    root = str(tmp_path.resolve())
+    older = _write_source(root, "2026-12-16-scouting-zebra")
+    newer = _write_source(root, "2026-12-16-scouting-alpha")
+    os.utime(older / "findings.json", (1000, 1000))
+    os.utime(newer / "findings.json", (2000, 2000))
+    _write_source(root, "2026-12-10-scouting-old", fetched="2026-12-10")
+    reply = scouting.listing(root, {}, [])
+    assert [s["id"] for s in reply["sources"]] == [
+        "2026-12-16-scouting-alpha", "2026-12-16-scouting-zebra",
+        "2026-12-10-scouting-old"]
+    assert "written" not in json.dumps(reply)

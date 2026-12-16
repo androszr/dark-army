@@ -291,8 +291,12 @@ def _scan_one(root: str) -> list:
         if os.path.islink(report) or not real.startswith(contained) \
                 or not os.path.isfile(real):
             real = ""
+        try:
+            written = os.stat(candidate).st_mtime
+        except OSError:
+            written = 0.0
         found.append({"folder": name, "source": source, "ideas": ideas,
-                      "report_path": real})
+                      "report_path": real, "written": written})
     return found
 
 
@@ -358,7 +362,13 @@ def listing(root: str, state: dict, cards, *, sources=None) -> dict:
             "host": _host(source["url"]), "fetched": source["fetched"],
             "open": len(ideas) - planned, "planned": planned,
             "ideas": ideas})
-    out_sources.sort(key=lambda s: (s["fetched"], s["id"]), reverse=True)
+    # Newest first: by the day the page was read, then by when its list was
+    # written (two pages read the same day keep the order they were added),
+    # then the folder. `written` stays inside the daemon.
+    written = {item["folder"]: float(item.get("written") or 0.0)
+               for item in scanned}
+    out_sources.sort(key=lambda s: (s["fetched"], written.get(s["id"], 0.0),
+                                    s["id"]), reverse=True)
     pending = []
     for card in cards or []:
         if is_page_card(card) and _column(card) != "done":

@@ -56,6 +56,9 @@ struct ScoutingIdeasView: View {
     @State private var pulling = false
     @State private var selection: Set<String> = []
     @State private var expanded: Set<String> = []
+    /// Scouted pages whose ideas are shown: every page starts folded each
+    /// time the screen is entered and opens on a tap on its heading.
+    @State private var openSources: Set<String> = []
     @State private var link = ""
     @State private var working = false
     @State private var words = ""
@@ -116,23 +119,43 @@ struct ScoutingIdeasView: View {
                     .listRowBackground(Theme.bg)
             }
             ForEach(list.sources) { source in
+                let isOpen = openSources.contains(source.id)
                 Section {
-                    ForEach(source.ideas) { idea in
-                        ideaRow(idea)
-                            .listRowInsets(EdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 14))
-                            .listRowSeparator(.hidden)
-                            .listRowBackground(Theme.bg)
+                    if isOpen {
+                        ForEach(source.ideas) { idea in
+                            ideaRow(idea)
+                                .listRowInsets(EdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 14))
+                                .listRowSeparator(.hidden)
+                                .listRowBackground(Theme.bg)
+                        }
                     }
                 } header: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(source.title.isEmpty ? source.host : source.title)
-                            .font(Theme.Text.heading.prose(.semibold))
-                            .foregroundStyle(Theme.text)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text("\(source.host) · \(source.fetched) · \(source.open) open · \(source.planned) planned")
-                            .font(Theme.mono(11))
-                            .foregroundStyle(Theme.faint)
+                    DecryptButton {
+                        if isOpen { openSources.remove(source.id) }
+                        else { openSources.insert(source.id) }
+                    } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Image(systemName: isOpen ? "chevron.down" : "chevron.right")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Theme.faint)
+                                .frame(width: 14)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(source.title.isEmpty ? source.host : source.title)
+                                    .font(Theme.Text.heading.prose(.semibold))
+                                    .foregroundStyle(Theme.text)
+                                    .multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Text("\(source.host) · \(source.fetched) · \(source.open) open · \(source.planned) planned")
+                                    .font(Theme.mono(11))
+                                    .foregroundStyle(Theme.faint)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(isOpen ? "Folds this page's ideas" : "Shows this page's ideas")
                     .textCase(nil)
                 }
             }

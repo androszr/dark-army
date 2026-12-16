@@ -61,3 +61,23 @@ def test_phone_add_button_is_not_held_by_a_write_in_flight():
     i = text.index('DecryptButton("Add")')
     line = text[i: text.index("\n", text.index(".disabled(", i))]
     assert "working" not in line
+
+
+def test_mac_pages_start_folded_and_open_on_a_click():
+    text = MAC.read_text()
+    body = text[text.index("private func sourceView"):
+                text.index("private func ideaRow")]
+    assert "page.openSources.contains(source.id)" in body
+    assert "if isOpen {" in body and "ForEach(source.ideas)" in body
+    assert ".onAppear { page.openSources = [] }" in text
+    state = (ROOT / "panel/Sources/BobPanel/ScoutingPageState.swift").read_text()
+    assert "@Published var openSources: Set<String> = []" in state
+
+
+def test_phone_pages_start_folded_and_open_on_a_tap():
+    text = PHONE.read_text()
+    assert "@State private var openSources: Set<String> = []" in text
+    i = text.index("ForEach(list.sources)")
+    body = text[i: text.index("} header:", i)]
+    assert "openSources.contains(source.id)" in body
+    assert "if isOpen {" in body
