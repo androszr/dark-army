@@ -14,6 +14,8 @@ final class ScoutingPageState: ObservableObject {
     @Published var list = ScoutingList()
     @Published var selection: Set<String> = []
     @Published var armed: Armed?
+    /// The scouted page whose whole-page Delete is armed (asks twice too).
+    @Published var armedSource: String?
     /// A write is in flight: every button draws held.
     @Published var working = false
     /// The daemon's words after the last press, drawn under the add line.
@@ -43,6 +45,7 @@ final class ScoutingPageState: ObservableObject {
         // A reload disarms, and a tick on an idea that is no longer open goes.
         selection = ScoutingRules.pruned(selection, open: Set(fetched.openKeys))
         armed = nil
+        armedSource = nil
     }
 
     func toggle(_ key: String) {
