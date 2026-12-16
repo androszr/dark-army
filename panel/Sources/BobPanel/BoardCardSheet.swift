@@ -1203,6 +1203,13 @@ struct BoardCardSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                 }
+                // When it was added, so an old card reads as old.
+                if !BoardFacets.addedWhen(live.createdAt).isEmpty {
+                    Text(BoardFacets.addedWhen(live.createdAt))
+                        .font(Theme.Text.meta.prose())
+                        .foregroundStyle(Theme.muted)
+                        .textSelection(.enabled)
+                }
                 // The assistant row is part of the lead on a saved card,
                 // and it is the *tile's* row: it reads the live card and
                 // writes at once through `setTool` (`boardUpdate`), never

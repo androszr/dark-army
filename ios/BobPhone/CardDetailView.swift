@@ -463,6 +463,12 @@ struct PhoneCardDetailView: View {
                 .font(Theme.Text.meta.mono())
                 .foregroundStyle(Theme.dim)
         }
+        // When it was added, so an old card reads as old.
+        if !BoardFacets.addedWhen(card.createdAt).isEmpty {
+            Text(BoardFacets.addedWhen(card.createdAt))
+                .font(Theme.Text.meta.mono())
+                .foregroundStyle(Theme.dim)
+        }
         if canRetool {
             assistantPicker
         } else if !card.tool.isEmpty {

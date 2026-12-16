@@ -1572,6 +1572,14 @@ final class PhoneClient: ObservableObject {
         return ReceiptLedger.mark(for: scope, in: receipts.receipts)
     }
 
+    /// The press a scope's controls are wearing, whole — its verb and its
+    /// fields — so a control rebuilt mid-press (`AnswerBox` inside a chat
+    /// that reloads) can still tell which of its buttons was pressed.
+    func queuedReceipt(for scope: String) -> Receipt? {
+        guard !scope.isEmpty else { return nil }
+        return ReceiptLedger.marked(for: scope, in: receipts.receipts)
+    }
+
     /// The verb of the press a scope's controls are wearing, so a screen
     /// with several buttons on one subject can swap the right label.
     func queuedAction(for scope: String) -> String? {
@@ -4342,6 +4350,27 @@ extension PhoneClient {
         guard record.token == self.record?.token, let answer,
               answer.failure.isEmpty, answer.status == 200 else { return nil }
         return answer.body
+    }
+
+    /// The Scouting page's ideas and pending pages — words composed on the
+    /// Mac (`scouting.py`). `autopilotAnswer`'s route and rule: a **read** on
+    /// the sealed home/away door (relay first when away), asked when the
+    /// Ideas tab appears and after the screen's own writes, never on the
+    /// poll or `backgroundRefresh`.
+    func scoutingList() async -> ScoutingList? {
+        guard let record, !backgroundRun else { return nil }
+        let answer: RelayChannel.Answer?
+        if knowsItIsAway, let channel {
+            answer = await channel.request(kind: "scouting", body: [:],
+                                           timeout: Self.relayLegCap)
+        } else if let home = homeChannel {
+            answer = await home.request(kind: "scouting", body: [:],
+                                        host: record.host, port: record.port,
+                                        timeout: 10)
+        } else { return nil }
+        guard record.token == self.record?.token, let answer,
+              answer.failure.isEmpty, answer.status == 200 else { return nil }
+        return try? JSONDecoder().decode(ScoutingList.self, from: answer.body)
     }
 
     func autopilotList() async -> AutopilotList? {

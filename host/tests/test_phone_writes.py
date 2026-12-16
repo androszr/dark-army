@@ -69,6 +69,10 @@ ARM_SLOTS = (
     "spawnTerminal",
     # Fix with an agent on an Autopilot goal's Trouble (13 Dec 2026): its own slot.
     "autopilotFix",
+    # The Scouting screen's Create plans and Delete (16 Dec 2026): each its
+    # own slot, armed on the joined idea keys.
+    "scoutingPlan",
+    "scoutingDelete",
     "wrapUp",
     "acceptOutcome",
     "requestRevision",

@@ -1376,6 +1376,10 @@ class BoardVerbsMixin:
             # one sends no key — which decodes false — so the phone's
             # menu hides the row rather than show an empty page.
             "autopilot_supported": True,
+            # And once more: this daemon serves the Scouting page (`GET
+            # /api/scouting`, the sealed `scouting` kind and its three verbs).
+            # An older one sends no key, so the phone shows Reports alone.
+            "scouting_supported": True,
             # And on `queue_writable`'s argument once more: this daemon
             # searches the reports' bodies when the list read carries `q`
             # (`scout_index.search`). An older one sends no key — which
@@ -15764,6 +15768,11 @@ class BoardVerbsMixin:
             # branch recorded on one (a pilot started before pilots stayed
             # in the project folder) holds nothing to review or merge.
             return (merges.GOAL_CARD_REFUSAL,) + out
+        if str(card.get("kind") or "") == board.KIND_SCOUT:
+            # A scout card writes a report under `scout/`, which git ignores
+            # and the folder's release brings home; its branch holds no code
+            # to review or merge, so neither surface offers REVIEW or MERGE.
+            return (merges.SCOUT_CARD_REFUSAL,) + out
         if not branch:
             return (merges.NO_BRANCH_REFUSAL,) + out
         if str(card.get("merge_state") or "") == "merged":

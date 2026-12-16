@@ -128,6 +128,7 @@ from .daemon_review import ReviewVerbsMixin
 from .daemon_deploy import DeployVerbsMixin
 from .daemon_analytics_review import AnalyticsReviewMixin
 from .daemon_repo_economy import RepoEconomyMixin
+from .daemon_scouting import ScoutingVerbsMixin
 
 @dataclass(frozen=True)
 class RefinementCloseReceipt:
@@ -1864,7 +1865,7 @@ class _HookStep(NamedTuple):
 class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 MaintenanceVerbsMixin, DeployVerbsMixin,
                 AnalyticsReviewMixin, RepoEconomyMixin, RecoveryMixin,
-                SteeringMixin, FlagsMixin, HandoffMixin):
+                SteeringMixin, FlagsMixin, HandoffMixin, ScoutingVerbsMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -2784,6 +2785,11 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # across the spawn on purpose: a second press waiting a few seconds is
         # the cost of the bound being real.
         self._dispatch_lock = asyncio.Lock()
+        # The Scouting page's writes (`daemon_scouting.py`): the asyncio lock
+        # serialises the three verbs, the thread lock guards the record file
+        # the executor's workers share.
+        self._scouting_lock = asyncio.Lock()
+        self._scouting_file_lock = threading.Lock()
         # Serialises the *read-then-write* of a board mutation, and nothing
         # more. `update_card` and `reorder_card` both have to know which column
         # a card was in immediately before the write in order to tell an

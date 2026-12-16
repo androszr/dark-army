@@ -247,10 +247,15 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # button): 290 to 293.
     # 2026-12-13 merge of main: a reviewed one-way SHIP leads with Merge
     # (`CardMerge.swift`, gated on the verb in flight): 293 to 294.
+    # 2026-12-16 the Scouting page (`ScoutingPane.swift`: the Add and the
+    # Create plans, Delete and Clear presses, a tick, a pending row, a planned
+    # chip and the steps toggle): 294 to 302; 303 on 16 Dec 2026 for the card
+    # window's no-work Delete.
     # 2026-12-16 the card window's Waits on rows gained an Open link to the
     # card waited on (`DependencyEditor.swift`): one more.
-    # 16 Dec 2026 the card window's no-work Delete: one more.
-    assert 80 <= count <= 296, (
+    # 2026-12-16 the Scouting page's pages fold under a heading that opens
+    # on a click (`ScoutingPane.swift`'s `sourceView`): 304 to 305.
+    assert 80 <= count <= 305, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

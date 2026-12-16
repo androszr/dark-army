@@ -237,3 +237,17 @@ def test_swift_keeps_agrees_with_the_stated_rule(probe):
     unknown = [k for c, k in zip(cases, out["kept"])
                if c["source"] == "" and c["sel"]["sources"]]
     assert unknown and not any(unknown)
+
+
+def test_both_card_screens_say_when_the_card_was_added():
+    sheet = (PANEL / "BoardCardSheet.swift").read_text()
+    lead = sheet.split("private var identityLine: some View {", 1)[1]
+    assert "Text(BoardFacets.addedWhen(live.createdAt))" in lead.split(
+        'field("Assistant"', 1)[0]
+    phone = _read("ios", "BobPhone", "CardDetailView.swift")
+    lead = phone.split("var identityLead: some View {", 1)[1]
+    assert "Text(BoardFacets.addedWhen(card.createdAt))" in lead.split(
+        "var body: some View {", 1)[0]
+    models = _read("ios", "BobPhone", "Models.swift")
+    assert 'case createdAt = "created_at"' in models
+    assert "createdAt = c.value(.createdAt, 0)" in models
