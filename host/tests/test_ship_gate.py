@@ -1309,3 +1309,174 @@ def test_verifier_and_implementer_name_reuse():
     assert "gate.sh reuse" in _flat(VERIFIER)
     assert "gate.sh reuse" in _flat(IMPLEMENT)
     assert "independent by design" not in _flat(IMPLEMENTER)
+
+
+# --- a card folder's test environment ---------------------------------------
+
+_LINKED = "this card folder had no host/.venv"
+
+
+def _card_main(repo: Path, tmp_path: Path, *, venv: bool = True,
+               ignore: str = "host/.venv") -> Path:
+    """Turn the `run` repository into a main checkout whose committed
+    .gitignore hides `.worktrees/` and `ignore`, with a fake main environment
+    whose bin/pytest is this test's pytest, and a card folder beside it. The
+    person's global ignore file can never hide a link: repo-local
+    `core.excludesFile` points at an empty file."""
+    empty = tmp_path / "empty-excludes"
+    empty.write_text("", encoding="utf-8")
+    _git(repo, "config", "core.excludesFile", str(empty))
+    (repo / ".gitignore").write_text(f".worktrees/\n{ignore}\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "ignore")
+    if venv:
+        bin_dir = repo / "host/.venv/bin"
+        bin_dir.mkdir(parents=True)
+        (bin_dir / "pytest").symlink_to(PYTEST)
+        (repo / "host/.venv/lib/python3.12/site-packages").mkdir(parents=True)
+    _git(repo, "worktree", "add", "-q", "-b", "card/x", ".worktrees/card-x")
+    return repo / ".worktrees/card-x"
+
+
+def _card_status(card: Path) -> str:
+    return _git(card, "status", "--porcelain", "--untracked-files=all")
+
+
+def test_card_folder_links_when_absent(run, tmp_path):
+    repo, scratch = run
+    card = _card_main(repo, tmp_path)
+    done = _gate(repo, scratch, "snapshot", cwd=card)
+    assert done.returncode == 0, done.stderr
+    link = card / "host/.venv"
+    assert link.is_symlink()
+    assert Path(os.readlink(link)).resolve() == (repo / "host/.venv").resolve()
+    assert _LINKED in done.stdout
+    assert _card_status(card) == ""
+    assert "host/.venv" not in (scratch / "pre-ship-status.txt").read_text(encoding="utf-8")
+    assert _git(card, "ls-files", "--others", "--exclude-standard") == ""
+
+
+def test_card_folder_tests_run_the_card_code(run, tmp_path):
+    repo, scratch = run
+    card = _card_main(repo, tmp_path)
+    (card / "host/tests/test_only_here.py").write_text(
+        "def test_here():\n    assert True\n", encoding="utf-8")
+    _git(card, "add", "-A")
+    _git(card, "commit", "-qm", "card only")
+    assert not (repo / "host/tests/test_only_here.py").exists()
+    done = _gate(repo, scratch, "snapshot", cwd=card)
+    assert done.returncode == 0, done.stderr
+    env = {**os.environ, "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"}
+    ran = subprocess.run(
+        [str(card / "host/.venv/bin/pytest"), "-q", "-p", "no:cacheprovider",
+         "tests/test_only_here.py"],
+        cwd=card / "host", env=env, capture_output=True, text=True)
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    assert "1 passed" in ran.stdout
+
+
+def test_card_folder_leaves_a_real_folder_alone(run, tmp_path):
+    repo, scratch = run
+    card = _card_main(repo, tmp_path)
+    (card / "host/.venv").mkdir()
+    (card / "host/.venv/mine.txt").write_text("x", encoding="utf-8")
+    done = _gate(repo, scratch, "snapshot", cwd=card)
+    assert done.returncode == 0, done.stderr
+    assert not (card / "host/.venv").is_symlink()
+    assert (card / "host/.venv/mine.txt").read_text(encoding="utf-8") == "x"
+    assert _LINKED not in done.stdout
+
+
+@pytest.mark.parametrize("working", [True, False])
+def test_card_folder_leaves_an_existing_link_alone(run, tmp_path, working):
+    repo, scratch = run
+    card = _card_main(repo, tmp_path)
+    target = tmp_path / "elsewhere"
+    if working:
+        target.mkdir()
+    (card / "host/.venv").symlink_to(target)
+    done = _gate(repo, scratch, "snapshot", cwd=card)
+    assert done.returncode == 0, done.stderr
+    assert os.readlink(card / "host/.venv") == str(target)
+    assert _LINKED not in done.stdout
+    assert ("leads nowhere" in done.stderr) is (not working)
+
+
+@pytest.mark.parametrize("kind", ["editable_pth", "plain_pth", "direct_url"])
+def test_card_folder_refuses_an_editable_install(run, tmp_path, kind):
+    repo, scratch = run
+    card = _card_main(repo, tmp_path)
+    site = repo / "host/.venv/lib/python3.12/site-packages"
+    if kind == "editable_pth":
+        name = "__editable__.dark_army-1.pth"
+        (site / name).write_text(f"{repo}/host\n", encoding="utf-8")
+    elif kind == "plain_pth":
+        name = "mine.pth"
+        (site / name).write_text(f"{repo}/host\n", encoding="utf-8")
+    else:
+        name = "direct_url.json"
+        dist = site / "dark_army-1.dist-info"
+        dist.mkdir()
+        (dist / name).write_text(
+            json.dumps({"url": f"file://{repo}/host", "dir_info": {"editable": True}}),
+            encoding="utf-8")
+    done = _gate(repo, scratch, "snapshot", cwd=card)
+    assert done.returncode == 0, done.stderr
+    assert not (card / "host/.venv").exists() and not (card / "host/.venv").is_symlink()
+    assert name in done.stderr
+    assert _LINKED not in done.stdout
+
+
+def test_card_folder_refuses_when_the_link_would_not_be_ignored(run, tmp_path):
+    repo, scratch = run
+    card = _card_main(repo, tmp_path, ignore="host/.venv/")
+    done = _gate(repo, scratch, "snapshot", cwd=card)
+    assert done.returncode == 0, done.stderr
+    assert not (card / "host/.venv").is_symlink()
+    assert "ignore rules" in done.stderr
+    assert _card_status(card) == ""
+
+
+def test_card_folder_says_so_when_main_has_no_environment(run, tmp_path):
+    repo, scratch = run
+    card = _card_main(repo, tmp_path, venv=False)
+    done = _gate(repo, scratch, "snapshot", cwd=card)
+    assert done.returncode == 0, done.stderr
+    assert not (card / "host/.venv").is_symlink()
+    assert "no host/.venv/bin/pytest to share" in done.stderr
+
+
+def test_card_folder_does_nothing_in_the_main_checkout(run, tmp_path):
+    repo, scratch = run
+    _card_main(repo, tmp_path, venv=False)
+    done = _gate(repo, scratch, "snapshot")
+    assert done.returncode == 0
+    assert not (repo / "host/.venv").exists()
+    assert done.stdout.strip().startswith("snapshot ")
+    assert len(done.stdout.strip().splitlines()) == 1
+    assert done.stderr == ""
+
+
+def test_card_folder_release_keeps_main_environment(run, tmp_path):
+    repo, scratch = run
+    card = _card_main(repo, tmp_path)
+    done = _gate(repo, scratch, "snapshot", cwd=card)
+    assert _LINKED in done.stdout
+    removed = subprocess.run(["git", "worktree", "remove", str(card)], cwd=repo,
+                             capture_output=True, text=True)
+    assert removed.returncode == 0, removed.stderr
+    assert (repo / "host/.venv/bin/pytest").exists()
+
+
+def test_card_folder_repo_gitignore_hides_the_link(tmp_path):
+    fresh = tmp_path / "fresh"
+    (fresh / "host").mkdir(parents=True)
+    empty = tmp_path / "empty-excludes"
+    empty.write_text("", encoding="utf-8")
+    _git(fresh, "init", "-q", ".")
+    _git(fresh, "config", "core.excludesFile", str(empty))
+    shutil.copy(REPO / ".gitignore", fresh / ".gitignore")
+    _git(fresh, "add", "-A")
+    _git(fresh, "commit", "-qm", "ignore")
+    (fresh / "host/.venv").symlink_to(tmp_path)
+    assert _git(fresh, "status", "--porcelain", "--untracked-files=all") == ""

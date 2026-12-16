@@ -13,7 +13,7 @@
 # is a person's switch: every gate and baseline replay otherwise runs at low
 # priority through low-priority.sh.
 #
-#   gate.sh snapshot                       Phase 0 text-only baseline (no binaries)
+#   gate.sh snapshot                       Phase 0 baseline (text only); links a card folder's host/.venv
 #   gate.sh dispatch <n> <reason>          the orchestrator's row at every spawn
 #   gate.sh run <gate> <dispatch> -- <cmd…> run a gate, log it, count it, stop it
 #   gate.sh baseline <id…> | --remove      replay failing ids at the pre-ship tree
@@ -289,8 +289,98 @@ sys.exit(1)
 ' "$1"
 }
 
+# A card's own folder (.worktrees/<card>/) is a fresh checkout and git ignores
+# host/.venv, so it has no test environment while every gate calls
+# host/.venv/bin/pytest. Link the main checkout's environment in, but only
+# where that is safe: never over anything that exists, never when the
+# environment is an editable install of the main checkout's code (the tests
+# would run main's code), and never unless git already ignores the link —
+# a pattern with a trailing slash matches directories only and git judges a
+# link as a file. Always returns 0; one line says what happened.
+link_card_venv() {
+    local gitdir common main hostreal
+    gitdir=$(git -C "$REPO" rev-parse --absolute-git-dir 2>/dev/null) || return 0
+    common=$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
+    [ "$(realpath "$gitdir")" = "$(realpath "$common")" ] && return 0
+    [ "$(basename "$common")" = ".git" ] || return 0
+    main=$(realpath "$(dirname "$common")")
+    [ "$(realpath "$(dirname "$REPO")")" = "$main/.worktrees" ] || return 0
+    [ -d "$REPO/host" ] && [ ! -L "$REPO/host" ] || return 0
+    hostreal=$(realpath "$REPO/host")
+    [ "$hostreal" = "$(realpath "$REPO")/host" ] || return 0
+    if [ -e "$REPO/host/.venv" ] || [ -L "$REPO/host/.venv" ]; then
+        if [ -L "$REPO/host/.venv" ] && [ ! -e "$REPO/host/.venv" ]; then
+            echo "gate.sh: not linking host/.venv: it is a link that leads nowhere — left alone" >&2
+        fi
+        return 0
+    fi
+    if [ ! -f "$main/host/.venv/bin/pytest" ] || [ ! -x "$main/host/.venv/bin/pytest" ]; then
+        echo "gate.sh: not linking host/.venv: the main checkout has no host/.venv/bin/pytest to share" >&2
+        return 0
+    fi
+    local editable
+    editable=$(python3 -I - "$main" <<'PY'
+import glob, json, os, sys
+main = sys.argv[1]
+names = {main, os.path.realpath(main)}
+sp = os.path.join(main, "host", ".venv", "lib")
+def read(path):
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        return os.read(fd, 65536).decode("utf-8", "replace")
+    finally:
+        os.close(fd)
+def names_main(text):
+    return any(n in text for n in names)
+cands = []
+for site in glob.glob(os.path.join(sp, "python*", "site-packages")):
+    cands += glob.glob(os.path.join(site, "*.pth"))
+    cands += glob.glob(os.path.join(site, "__editable__*"))
+    cands += glob.glob(os.path.join(site, "*.egg-link"))
+    for du in glob.glob(os.path.join(site, "*.dist-info", "direct_url.json")):
+        try:
+            data = json.loads(read(du))
+            if (data.get("dir_info") or {}).get("editable"):
+                cands.append(du)
+        except Exception:
+            print(du)
+            sys.exit(0)
+for c in cands:
+    try:
+        text = read(c)
+    except OSError:
+        print(c)
+        sys.exit(0)
+    if c.endswith("direct_url.json") or names_main(text):
+        if c.endswith("direct_url.json") and not names_main(text):
+            continue
+        print(c)
+        sys.exit(0)
+PY
+    ) || editable="unreadable"
+    if [ -n "$editable" ]; then
+        echo "gate.sh: not linking host/.venv: $editable is an editable install or cannot be read, so the tests would run the main checkout's code. Set one up: cd host && python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt" >&2
+        return 0
+    fi
+    if ! git -C "$REPO" check-ignore -q host/.venv; then
+        echo "gate.sh: not linking host/.venv: this folder's ignore rules would let a link be committed (a card branch older than the 'host/.venv' ignore line)" >&2
+        return 0
+    fi
+    if ! python3 -I -c 'import os,sys; os.symlink(sys.argv[1], sys.argv[2])' "$main/host/.venv" "$REPO/host/.venv" 2>/dev/null; then
+        return 0
+    fi
+    if [ -n "$(git -C "$REPO" status --porcelain --untracked-files=all -- host/.venv)" ]; then
+        [ -L "$REPO/host/.venv" ] && rm "$REPO/host/.venv"
+        echo "gate.sh: removed the host/.venv link it just made: git did not ignore it" >&2
+        return 0
+    fi
+    echo "gate.sh: this card folder had no host/.venv — linked the main checkout's ($main/host/.venv); git ignores the link"
+    return 0
+}
+
 cmd_snapshot() {
     prune_stale_worktrees
+    link_card_venv
     git -C "$REPO" diff -- . "${SNAPSHOT_EXCLUDES[@]}" > "$SCRATCH/pre-ship.patch"
     git -C "$REPO" diff --cached -- . "${SNAPSHOT_EXCLUDES[@]}" > "$SCRATCH/pre-ship-staged.patch"
     git -C "$REPO" status --porcelain --untracked-files=all > "$SCRATCH/pre-ship-status.txt"
