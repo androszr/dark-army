@@ -400,27 +400,22 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     Control**: spawned with `--name "Mission Control"`, and any row
     stamped `mission` wears `mission.NAME`, never a generated title.
     After an eviction and a `/clear`, `_mission_successor` resolves (never
-    binds) the stamped session whose pid the terminal owns, so the record
-    and `ask_start` follow it. `mission.allowed_tools(root, projects)`
+    binds) the stamped session the terminal's pid owns. `mission.allowed_tools(root, projects)`
     builds the `--allowed-tools` grant (pre-approved reads) per spawn:
     `Read(//<root>/**)`, one `Read(//<project>/**)` per enrolled project
-    (`project_read_rules`: never the home folder, `/` or a relative path,
-    so Mission Control can read and — through the ordinary prompt — change
-    every project Dark Army runs), `Read` of the scratch file and logs, bare `Grep` /
-    `Glob`, one Bash rule, `mission.CURL_RULE` =
+    (`project_read_rules`: never home, `/` or a relative path; writes there
+    take the ordinary prompt), `Read` of the scratch file and logs, bare
+    `Grep` / `Glob`, one Bash rule, `mission.CURL_RULE` =
     `Bash(curl -s http://127.0.0.1:19874/*)` — the API door (`API_PORT`,
-    never the hook door `hook.sock`), measured on CLI
-    2.1.278: `:*` misses a URL; a quoted URL, a `?` and a pipe into
-    `python3` are denied, `wc` / `head` is not, so the brief forbids
-    pipes. Never bare `Read` or `Bash(curl:*)`. The brief curls
-    `/api/state/pretty` (`_route`, loopback only; SSE stays one
-    line): `/api/state` is one ~100 KB line `Read` refuses
-    whole, and the rule carries no `?`. Loopback `/api/board?card=` has no
-    plan; `plan_path` is read in the checkout. **The identity is the
+    never `hook.sock`); on CLI 2.1.278 `:*` misses a URL and a quoted URL,
+    a `?` or a pipe into `python3` is denied, so the brief forbids pipes.
+    Never bare `Read` or `Bash(curl:*)`. The brief curls
+    `/api/state/pretty` (`_route`, loopback only; SSE stays one line):
+    `/api/state` is one line `Read` refuses whole. `/api/board?card=`
+    carries no plan; `plan_path` is read in place. **The identity is the
     terminal**: `mission.json` (`paths.MISSION_PATH`, private,
     forward-compatible) records the broker handle; the pty is named
-    `mission.PTY_NAME` (44 chars, longer than a card terminal's
-    `title[:40]`), and `_is_mission_terminal` — that name plus, for a
+    `mission.PTY_NAME` (44 chars, past a card's `title[:40]`), and `_is_mission_terminal` — that name plus, for a
     bound session, no **known foreign** origin stamp off state or
     tombstone (an absent stamp is accepted) — is what the adopt rung and
     `end_mission()` re-check. `open_mission()` (`open_adhoc_terminal`'s
@@ -435,9 +430,7 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     or a record with no digest (written by a daemon that compared
     nothing), closes the terminal and spawns the brief on disk; an
     unconfirmed close keeps what runs. An adopted terminal is stamped
-    current. This is how a Mission Control spawned "read-only" stopped
-    saying so once the brief that made it act landed. **So is the
-    folder**, on both rungs: a root that is not `_find_own_checkout()`
+    current. **So is the folder**, on both rungs: a root that is not `_find_own_checkout()`
     (the main checkout, never a card's side folder) is replaced.
     `end_mission()` closes the terminal
     alone: the record is blanked only on a confirmed close
