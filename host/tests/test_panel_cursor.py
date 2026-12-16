@@ -244,7 +244,9 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # button): 290 to 293.
     # 2026-12-13 merge of main: a reviewed one-way SHIP leads with Merge
     # (`CardMerge.swift`, gated on the verb in flight): 293 to 294.
-    assert 80 <= count <= 294, (
+    # 2026-12-16 the card window's Waits on rows gained an Open link to the
+    # card waited on (`DependencyEditor.swift`): one more.
+    assert 80 <= count <= 295, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )
