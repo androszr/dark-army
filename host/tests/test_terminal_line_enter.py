@@ -10,6 +10,7 @@ characters in one write were never submitted; the same 402 with the Enter
 same burst on 3 Oct."""
 import asyncio
 
+from dark_army_daemon import daemon as dm
 from dark_army_daemon import session_io
 from dark_army_daemon.daemon import BobDaemon
 
@@ -43,13 +44,62 @@ def _daemon(tmp_path, monkeypatch):
 
 def test_the_words_and_the_enter_are_two_writes_with_a_pause(tmp_path, monkeypatch):
     d, _ = _daemon(tmp_path, monkeypatch)
-    line = "x" * 300
+    line = "x" * 200
     ok, detail = asyncio.run(d._terminal_line_input("h-1", line))
     assert (ok, detail) == (True, "")
     assert d._pty.events == [
         ("write", line), ("drain",),
         ("sleep", session_io.PTY_ENTER_GAP_SECONDS),
         ("write", "\r"), ("drain",)]
+
+
+def test_a_long_line_goes_out_in_spaced_pieces(tmp_path, monkeypatch):
+    """16 Dec 2026: one burst past ~800 characters is read by Claude Code
+    2.1.332 as a paste and stored wrapped in `<pasted_content>` tags; the
+    same 2,500 characters in 256-character writes were stored clean."""
+    d, _ = _daemon(tmp_path, monkeypatch)
+    line = "".join(chr(97 + i % 26) for i in range(2000))
+    ok, detail = asyncio.run(d._terminal_line_input("h-1", line))
+    assert (ok, detail) == (True, "")
+    writes = [e[1] for e in d._pty.events if e[0] == "write"]
+    assert writes[-1] == "\r"
+    assert "".join(writes[:-1]) == line
+    assert all(len(w) <= dm.TERMINAL_WRITE_CHUNK for w in writes)
+    assert dm.TERMINAL_WRITE_CHUNK < 700
+    gaps = [e for e in d._pty.events
+            if e == ("sleep", dm.TERMINAL_WRITE_CHUNK_GAP_SECONDS)]
+    assert len(gaps) == len(writes) - 2
+
+
+def _screen_accepting_paste(d):
+    class Screen:
+        def accepts_paste(self):
+            return True
+    d._pty.screen = lambda handle: Screen()
+
+
+def test_a_multiline_line_to_claude_is_unfenced(tmp_path, monkeypatch):
+    """A fenced paste is what Claude Code wraps in `<pasted_content>`; it
+    reads a bare line feed as a line break in its input box."""
+    d, _ = _daemon(tmp_path, monkeypatch)
+    _screen_accepting_paste(d)
+    monkeypatch.setattr(d, "_session_provider", lambda sid: "claude")
+    ok, _ = asyncio.run(d._terminal_line_input("h-1", "one\r\ntwo", "s-1"))
+    assert ok
+    writes = [e[1] for e in d._pty.events if e[0] == "write"]
+    assert writes == ["one\ntwo", "\r"]
+
+
+def test_a_multiline_line_to_another_program_stays_fenced(tmp_path, monkeypatch):
+    d, _ = _daemon(tmp_path, monkeypatch)
+    _screen_accepting_paste(d)
+    for provider in ("codex", "grok", None):
+        d._pty.events.clear()
+        monkeypatch.setattr(d, "_session_provider", lambda sid, p=provider: p)
+        ok, _ = asyncio.run(d._terminal_line_input("h-1", "one\ntwo", "s-1"))
+        assert ok
+        writes = [e[1] for e in d._pty.events if e[0] == "write"]
+        assert writes == [dm.PASTE_START + "one\ntwo" + dm.PASTE_END, "\r"]
 
 
 def test_no_write_ever_carries_the_words_and_the_enter_together(tmp_path, monkeypatch):

@@ -350,8 +350,14 @@ async def test_the_whole_loop_from_start_to_done(daemon, project):
                        .read_text())
     assert picks["fix"] == [2, 3] and picks["skip"] == [1, 4]
     # The words, then Enter as its own write (`test_terminal_line_enter`).
-    handle, line = daemon._pty.written[-2]
+    # A long line goes out in pieces (`TERMINAL_WRITE_CHUNK`): rejoin them.
     assert daemon._pty.written[-1] == ("h-1", "\r")
+    pieces = []
+    for h, words in reversed(daemon._pty.written[:-1]):
+        if words == "\r":
+            break
+        pieces.insert(0, (h, words))
+    handle, line = pieces[0][0], "".join(w for _, w in pieces)
     assert handle == "h-1" and not line.endswith("\r")
     assert "picks.json" in line and "no others" in line
     assert _run(daemon, run_id)["state"] == "fixing"
