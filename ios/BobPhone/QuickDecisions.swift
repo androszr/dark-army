@@ -335,7 +335,7 @@ enum QuickDecisions {
     /// own words (`merge_line` verbatim).
     static func reviewLines(_ card: BoardCard) -> [String] {
         var lines: [String] = []
-        if let branch = CardMerge.branchLine(branch: card.worktreeBranch,
+        if let branch = CardMerge.branchLine(branch: CardMerge.workBranch(card.worktreeBranch, kind: card.kind),
                                              mergeState: card.mergeState) {
             lines.append(branch)
         }

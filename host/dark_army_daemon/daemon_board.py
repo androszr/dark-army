@@ -79,6 +79,7 @@ from . import scout_index
 from . import route_push
 from . import autopilot_view
 from . import scout_report
+from . import scouting
 from . import session_io
 from . import subprocess_env
 from . import taste_canvas
@@ -3205,6 +3206,17 @@ class BoardVerbsMixin:
                 closed_by=by or (self._nicknames_shown.get(session_id, "")
                                  or "its agent"),
                 note=str(note or "")[:200])
+            if scouting.is_page_card(card) and card.get("report_path"):
+                # A scouting run's ideas are read and handled on the Scouting
+                # page. Its card is never merged, and a landed merge is the
+                # only other thing that stamps a close reviewed, so without
+                # this every page card stood in Done until a hand press.
+                reviewed, why = await self.review_card(str(card["id"]))
+                if reviewed is not None:
+                    card = reviewed
+                else:
+                    logger.info("scouting card %s not marked reviewed (%s)",
+                                str(card["id"])[:8], why)
         return card, detail
 
     @staticmethod

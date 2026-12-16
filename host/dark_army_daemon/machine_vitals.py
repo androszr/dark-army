@@ -20,7 +20,8 @@ this module's previous reading (`_last_times`), never psutil's own
 `cpu_percent(interval=None)`: that one keeps its last sample per *thread*,
 and the snapshot executor runs each read on whichever worker is free, so it
 answered 0% on a busy Mac (6 Dec 2026). The first reading after start is
-`None` (drawn as nothing), never a false 0%.
+`None` (drawn as nothing), never a false 0% — unless the daemon was only
+restarted, when the previous sample comes back from `dashboard_memory`.
 
 **The round trip** is one ICMP echo by `/sbin/ping` (setuid on macOS, no
 root needed) to `PING_HOST`, with a one-second wait: the whole of the
@@ -31,10 +32,10 @@ A capability probe, not a platform test: any failure of one reading leaves
 that one field `None`; nothing here raises. `subprocess` and `psutil` are
 module globals so a test can stand in.
 
-**The last hour is kept in memory** (`VitalsHistory`): one sample per
-reading, at most `HISTORY_SECONDS` old and `HISTORY_MAX_SAMPLES` long, served
-on the loopback-only `GET /api/vitals-history` for the dashboard's charts.
-Nothing is persisted; a restart starts an empty hour.
+**The last hour is kept** (`VitalsHistory`): one sample per reading, at most
+`HISTORY_SECONDS` old and `HISTORY_MAX_SAMPLES` long, served on the
+loopback-only `GET /api/vitals-history` for the dashboard's charts.
+`dashboard_memory` carries it across a restart.
 """
 
 from __future__ import annotations
@@ -169,6 +170,28 @@ def read_cpu() -> float | None:
     return busy_percent(before, now)
 
 
+def export_cpu_times() -> list | None:
+    """The previous `cpu_times()` sample as a plain list, for the file."""
+    return list(_last_times) if _last_times is not None else None
+
+
+def resume_cpu_times(values) -> bool:
+    """Measure the next reading against a sample an earlier daemon took.
+    Refused when the counters went backwards: the Mac itself restarted."""
+    global _last_times
+    if psutil is None or not isinstance(values, list):
+        return False
+    try:
+        now = psutil.cpu_times()
+        if len(values) != len(now) or any(
+                float(v) > n for v, n in zip(values, now)):
+            return False
+        _last_times = type(now)(*(float(v) for v in values))
+    except Exception:
+        return False
+    return True
+
+
 def read_ram() -> float | None:
     if psutil is None:
         return None
@@ -224,8 +247,16 @@ def history_sample(reading: dict, power: dict | None, ts: float) -> dict:
     }
 
 
+def reading_of(sample: dict) -> dict:
+    """A history row as the `vitals` section, for the moment between a
+    restart and the first new reading."""
+    return {"available": True,
+            **{k: sample.get(k) for k in ("cpu_pct", "ram_pct", "ping_ms")},
+            "online": bool(sample.get("online"))}
+
+
 class VitalsHistory:
-    """The last hour of vitals, oldest first, in memory only.
+    """The last hour of vitals, oldest first.
 
     Appended on the snapshot executor (`BobDaemon._vitals_refresh`) and
     read on the loop, so both sides take the lock; a reader gets a copy.
@@ -251,6 +282,27 @@ class VitalsHistory:
             floor = sample["ts"] - self._seconds
             keep = [r for r in self._rows if r["ts"] >= floor]
             self._rows = keep[-self._max:]
+
+    def restore(self, rows, now: float) -> None:
+        """Take back the rows an earlier daemon saved: under an hour old,
+        in order, every figure a whole number or `None`. Anything else is
+        dropped, never repaired."""
+        def figure(value):
+            return (value if isinstance(value, int)
+                    and not isinstance(value, bool) else None)
+
+        for row in rows if isinstance(rows, list) else []:
+            ts = figure(row.get("ts")) if isinstance(row, dict) else None
+            if ts is None or not now - self._seconds <= ts <= now:
+                continue
+            self.append({
+                "ts": ts,
+                **{k: figure(row.get(k))
+                   for k in ("cpu_pct", "ram_pct", "ping_ms")},
+                "online": bool(row.get("online")),
+                "percent": figure(row.get("percent")),
+                "source": str(row.get("source") or ""),
+            })
 
     def samples(self) -> list[dict]:
         with self._lock:

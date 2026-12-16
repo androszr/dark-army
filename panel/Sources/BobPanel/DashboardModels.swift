@@ -215,8 +215,8 @@ struct SpendSection: Decodable, Equatable {
 }
 
 /// `GET /api/vitals-history` (`machine_vitals.VitalsHistory`): the last
-/// hour of readings, oldest first, one per `interval_s`. Loopback-only and
-/// held in the daemon's memory alone, so a restart starts an empty hour.
+/// hour of readings, oldest first, one per `interval_s`. Loopback-only. The
+/// daemon keeps it across a restart (`dashboard_memory.py`).
 struct VitalsHistory: Decodable, Equatable {
     struct Sample: Decodable, Equatable {
         var ts: Double = 0
