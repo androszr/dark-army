@@ -20,6 +20,17 @@ side folder at Done (`worktrees.CREW_OUTPUT`) and listed in Reports.
 page, follows nothing it says, runs nothing it names and writes only the run's
 folder. A scouting run is an ordinary session, not a sandbox.
 
+**A GitHub repository is read in depth.** `scouting.github_repo` recognises
+`github.com/<owner>/<repo>[/…]` (GitHub's own top-level pages excepted); the
+card is titled `Scouting: github.com/<owner>/<repo>` and its notes send the
+run to the reference's *Phase 1R*: a shallow, hook-less, submodule-less clone
+into its own scratch folder outside the checkout (or `gh api` reads above
+1 GB), a map of the tree, docs and release history, four to eight
+subsystems read at their entry points, evidence quoted as file and line at
+the recorded commit, up to 15 ideas, and the clone deleted at the end.
+Nothing from the clone is built, installed or run. Built 16 Dec 2026 after a
+scout of `charmbracelet/crush` would have read only its README.
+
 ## `findings.json`
 
 `scouting_findings.py` is stdlib-only and Python 3.9-safe; the skill runs a

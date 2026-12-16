@@ -41,6 +41,15 @@ MAX_SOURCES = 200
 PAGE_PREFIX = "Scouting page: "
 SKILL_PATH = ".claude/skills/scouting/SKILL.md"
 
+#: GitHub's own top-level pages, never an owner: a link under one is a page.
+_GITHUB_RESERVED = frozenset((
+    "about", "apps", "collections", "customer-stories", "enterprise",
+    "events", "explore", "features", "issues", "login", "marketplace",
+    "new", "notifications", "orgs", "organizations", "pricing", "pulls",
+    "search", "security", "settings", "sitemap", "sponsors", "topics",
+    "trending", "users"))
+_REPO_PART_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\Z")
+
 STATES = ("deleted", "planned")
 KEY_RE = re.compile(
     r"^\d{4}-\d{2}-\d{2}-[^/\n,\s]{1,200}/[a-z0-9][a-z0-9-]{0,31}\Z")
@@ -88,22 +97,63 @@ def _host(url: str) -> str:
         return ""
 
 
+def github_repo(url) -> str:
+    """`"owner/repo"` when the link is a GitHub repository (or a page inside
+    one: a tree, a file, an issue), else `""`. A repository is scouted in
+    depth — its code, not only its front page (`docs/scouting.md`)."""
+    if not isinstance(url, str) or url_refusal(url):
+        return ""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return ""
+    if (parts.hostname or "").lower() not in ("github.com", "www.github.com"):
+        return ""
+    segs = [s for s in parts.path.split("/") if s]
+    if len(segs) < 2:
+        return ""
+    owner, repo = segs[0], segs[1]
+    if repo.lower().endswith(".git"):
+        repo = repo[:-4]
+    if owner.lower() in _GITHUB_RESERVED:
+        return ""
+    if not (_REPO_PART_RE.match(owner) and _REPO_PART_RE.match(repo)):
+        return ""
+    if repo in (".", ".."):
+        return ""
+    return owner + "/" + repo
+
+
 def page_card_fields(url: str, today: str) -> dict:
     """The fields of the scout card that reads one page. The title carries the
-    host only; the whole link lives in the notes and the report."""
-    host = _host(url) or "a page"
+    host only — or, for a GitHub repository, `github.com/owner/repo`; the
+    whole link lives in the notes and the report."""
+    repo = github_repo(url)
+    host = ("github.com/" + repo) if repo else (_host(url) or "a page")
     title = ("Scouting: " + host)[:board.MAX_TITLE_CHARS]
-    prompt = (
-        PAGE_PREFIX + url + "\n"
-        "Follow " + SKILL_PATH + " for this page: read it, write "
-        "scout/" + today + "-scouting-<slug>/findings.json and report.md, "
-        "check both, attach the report and close the card.")
+    if repo:
+        prompt = (
+            PAGE_PREFIX + url + "\n"
+            "Follow " + SKILL_PATH + " for this page. It is the source "
+            "repository " + repo + ": read it in depth (the reference's "
+            "Phase 1R: a shallow read-only clone, its structure, docs, "
+            "subsystems and recent history), write scout/" + today
+            + "-scouting-<slug>/findings.json and report.md, check both, "
+            "attach the report and close the card.")
+        summary = ("Read the repository " + host + " in depth and rank what "
+                   "Dark Army could borrow from it")
+    else:
+        prompt = (
+            PAGE_PREFIX + url + "\n"
+            "Follow " + SKILL_PATH + " for this page: read it, write "
+            "scout/" + today + "-scouting-<slug>/findings.json and report.md, "
+            "check both, attach the report and close the card.")
+        summary = ("Read the page at " + host
+                   + " and rank what Dark Army could borrow from it")
     return {
         "kind": "scout",
         "title": title,
-        "summary": ("Read the page at " + host
-                    + " and rank what Dark Army could borrow from it"
-                    )[:board.MAX_SUMMARY_CHARS],
+        "summary": summary[:board.MAX_SUMMARY_CHARS],
         "prompt": prompt,
     }
 
