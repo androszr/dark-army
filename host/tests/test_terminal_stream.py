@@ -199,7 +199,7 @@ async def test_terminal_input_types_a_line_and_enter(tmp_path):
 @pytest.mark.asyncio
 async def test_a_message_with_line_breaks_goes_as_one_bracketed_paste(tmp_path):
     """The chat's Shift-Return: line breaks reach a program that asked for
-    bracketed paste inside its fences, then one Enter; a program that did
+    bracketed paste (inside its fences unless it is Claude Code), then one Enter; a program that did
     not is still refused, and an Escape never rides inside the fences."""
     d = dm.BobDaemon(headless=True)
     handle = await _cat_session(d, tmp_path)
@@ -212,7 +212,15 @@ async def test_a_message_with_line_breaks_goes_as_one_bracketed_paste(tmp_path):
         assert (ok, detail) == (True, "")
         assert await _wait_for(lambda: f"first {phone}".encode() in term.ring
                                and b"second" in term.ring)
-    assert b"[200~" in term.ring and b"[201~" in term.ring
+    # Claude Code wraps a fenced paste in `<pasted_content>` tags and reads a
+    # bare line feed as a line break, so a Claude session's words go unfenced;
+    # any other program still gets the fences (16 Dec 2026).
+    assert b"[200~" not in term.ring
+    d._session_states["s1"]["provider"] = "codex"
+    ok, detail = await d.terminal_input("s1", "third\nfourth")
+    assert (ok, detail) == (True, "")
+    assert await _wait_for(lambda: b"[200~" in term.ring and b"[201~" in term.ring)
+    d._session_states["s1"]["provider"] = "claude"
     assert await d.terminal_input("s1", "a\n\x1b[201~b") == (False, dm.TERMINAL_ONE_LINE_REFUSAL)
     # The phone's control-character rule still holds beside the line break.
     assert await d.terminal_input("s1", "a\n\x03", from_phone=True) == (

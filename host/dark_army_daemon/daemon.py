@@ -474,6 +474,10 @@ TERMINAL_ONE_LINE_REFUSAL = "One line at a time: the terminal reads a newline as
 #: input box rather than Enter. A message with line breaks goes inside them.
 PASTE_START = "\x1b[200~"
 PASTE_END = "\x1b[201~"
+#: A typed line goes out in pieces this long, this far apart, so no piece is
+#: a burst Claude Code reads as a large paste (`_terminal_line_input`).
+TERMINAL_WRITE_CHUNK = 256
+TERMINAL_WRITE_CHUNK_GAP_SECONDS = 0.03
 TERMINAL_TOO_LONG_REFUSAL = "That is too long for one line of terminal input."
 #: A question dialog (AskUserQuestion) is open on the session: typed words
 #: land in its picker and the Enter picks the highlighted option, so the
@@ -12295,7 +12299,14 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # The words as they were asked for, unfenced: what a retype after a
         # reload sends again (`_typed_line_fate`).
         line = text
-        if multiline:
+        # Claude Code takes a bare line feed as a line break in its input box,
+        # so a Claude session gets the words unfenced. A paste (fenced, or any
+        # burst past ~800 characters) is stored in its transcript wrapped in
+        # `<pasted_content>` tags, which the chat then drew around the whole
+        # message, and the model read as pasted material rather than the
+        # person's own words (16 Dec 2026, a Comm message to Mission Control).
+        if multiline and (not session_id
+                          or self._session_provider(session_id) != "claude"):
             text = PASTE_START + text + PASTE_END
         # The words, drained, a pause, then Enter as its own write — under
         # the handle's lock, so a second line cannot land in the pause. One
@@ -12305,14 +12316,22 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # phone is told ok (18 Oct 2026, a Comm message to Mission Control;
         # `session_io._type_into_pty` fixed the same burst on 3 Oct).
         async with session_io._pty_lock(handle):
-            if not self._pty.write(handle, text):
-                return False, TERMINAL_EXITED_REFUSAL
-            # A long line lands in halves on Darwin's ~1 KB pty queue; the
-            # remainder is drained on the loop and waited for here, with a
-            # bound. A wait that runs out is its own sentence — the process
-            # is alive and simply not reading — never "has ended".
-            if not await self._pty.drain(handle, TERMINAL_DRAIN_SECONDS):
-                return False, TERMINAL_BUSY_REFUSAL
+            # In pieces of TERMINAL_WRITE_CHUNK, each drained and spaced: one
+            # burst past ~800 characters is read by Claude Code as a paste
+            # and wrapped in `<pasted_content>` tags (measured 16 Dec 2026:
+            # 700 clean, 800 wrapped; 2,500 in 256-character writes clean).
+            for start in range(0, len(text), TERMINAL_WRITE_CHUNK):
+                if start:
+                    await asyncio.sleep(TERMINAL_WRITE_CHUNK_GAP_SECONDS)
+                if not self._pty.write(
+                        handle, text[start:start + TERMINAL_WRITE_CHUNK]):
+                    return False, TERMINAL_EXITED_REFUSAL
+                # A long line lands in halves on Darwin's ~1 KB pty queue; the
+                # remainder is drained on the loop and waited for here, with a
+                # bound. A wait that runs out is its own sentence — the
+                # process is alive and simply not reading — never "has ended".
+                if not await self._pty.drain(handle, TERMINAL_DRAIN_SECONDS):
+                    return False, TERMINAL_BUSY_REFUSAL
             await asyncio.sleep(session_io.PTY_ENTER_GAP_SECONDS)
             # A permission dialog that appeared during the drain or the pause
             # would read this Enter as "confirm the highlighted choice":
