@@ -100,7 +100,7 @@ DIARY_EVENTS = {
 DIARY_DETAIL_KEYS = frozenset({
     "provider", "tool", "via", "outcome", "closed_by", "verdict", "door",
     "status", "phase", "state", "session_kind", "step", "mode", "end_reason",
-    "kind", "count", "files", "added", "removed", "delegations",
+    "kind", "count", "files", "added", "removed", "delegations", "research",
     "duration_seconds", "window_seconds", "batch", "reason",
     "projects", "skipped", "taste",
 })

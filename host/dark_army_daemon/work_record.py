@@ -451,6 +451,39 @@ def read_shunt_ledger(path) -> tuple:
     return len(seen), lines_out, (round(cost, 4) if cost_known else None)
 
 
+def research_delegations(path) -> int:
+    """How many distinct delegations on one session's ledger were research
+    hand-offs (`mode == "research"`): the subset of `read_shunt_ledger`'s
+    count, read under the same rules - a line that is not a JSON object or has
+    no `delegation_id` is skipped, a duplicate id counts once, a missing or
+    unreadable file is 0, and the read stops at `MAX_SHUNT_LEDGER_BYTES`.
+    Stdlib only; runs on the executor."""
+    try:
+        with open(path, "rb") as fh:
+            raw = fh.read(MAX_SHUNT_LEDGER_BYTES)
+    except (OSError, TypeError, ValueError):
+        return 0
+    seen: set = set()
+    found: set = set()
+    for line in raw.decode("utf-8", "replace").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(record, dict):
+            continue
+        ident = record.get("delegation_id")
+        if not isinstance(ident, str) or not ident.strip() or ident in seen:
+            continue
+        seen.add(ident)
+        if record.get("mode") == "research":
+            found.add(ident)
+    return len(found)
+
+
 def shunt_words(record) -> str:
     """The one sentence both clients draw for the helper's work, or `""`
     where the run delegated nothing (a client draws nothing for it).

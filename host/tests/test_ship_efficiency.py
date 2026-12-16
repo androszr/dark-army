@@ -714,6 +714,17 @@ def test_a_bucket_where_every_record_measured_its_cost_reports_the_sum(tmp_path)
     assert se.shunt_report(empty)["worker_cost"] == "unavailable"
 
 
+def test_a_research_record_is_its_own_mode_bucket_with_its_measured_usd(tmp_path):
+    (tmp_path / "a.jsonl").write_text(
+        '{"delegation_id": "1", "provider": "claude", "mode": "research", "lines_kept_out": 0, "worker_cost_usd": 0.31, "turns": 12, "stop": "success", "ok": true}\n'
+        '{"delegation_id": "2", "provider": "claude", "mode": "bulk-read", "lines_kept_out": 10, "worker_cost_usd": 0.02, "ok": true}\n')
+    report = se.shunt_report(tmp_path)
+    assert report["per_mode"]["research"]["delegations"] == 1
+    assert report["per_mode"]["research"]["worker_cost"] == {"usd": 0.31}
+    assert report["per_mode"]["research"]["lines_kept_out"] == 0
+    assert report["per_mode"]["bulk-read"]["worker_cost"] == {"usd": 0.02}
+
+
 def test_a_failed_record_is_a_delegation_whose_lines_are_not_kept_out(tmp_path):
     (tmp_path / "a.jsonl").write_text(
         '{"delegation_id": "1", "provider": "claude", "mode": "bulk-read", "lines_kept_out": 10, "worker_cost_usd": 0.02, "ok": true}\n'

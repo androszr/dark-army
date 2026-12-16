@@ -61,6 +61,10 @@ REVIEW_NOT_BOUND_REFUSAL = ("the review's session has not connected yet — "
 #: How long a run may hold no terminal handle after Start before it is read
 #: as exited (the CLI died at spawn and nothing wears the run's name).
 HANDLE_BIND_SECONDS = 30.0
+#: How long a cleanly finished deploy's session must have been idle before
+#: Dark Army closes its terminal: room for the closing report and for a
+#: person to start typing.
+DEPLOY_CLOSE_IDLE_SECONDS = 30.0
 REVIEW_IDENTITY_REFUSAL = "that terminal is not this review's"
 REVIEW_TERMINAL_GONE_REFUSAL = "this review's terminal has ended"
 REVIEW_ROOT_REFUSAL = "that folder is not one of Dark Army's projects"
@@ -583,6 +587,79 @@ class ReviewVerbsMixin:
         self._review_notify()
         logger.info("ended review run %s", run_id)
         return True, "ended"
+
+    def _deploy_close_ready(self, rec: dict, now: float) -> bool:
+        """Whether a finished deploy's terminal may be closed unasked: clean
+        (`review_run.finished_clean`), its terminal open, its session neither
+        working nor waiting for `DEPLOY_CLOSE_IDLE_SECONDS`, and nobody typed
+        into it since it finished. A later prompt is remembered on the record
+        (`keep_open`), so a restart does not forget it. Loop only."""
+        run_id = str(rec.get("id") or "")
+        idle = self.__dict__.setdefault("_deploy_idle_since", {})
+        if rec.get("keep_open") or not review_run.finished_clean(rec) \
+                or not self._review_terminal_open(rec):
+            idle.pop(run_id, None)
+            return False
+        term = self._pty.get(str(rec.get("handle") or "")
+                             or self._review_named_handle(run_id))
+        sid = str(rec.get("session_id") or "") \
+            or str(getattr(term, "session_id", "") or "")
+        buckets = getattr(self, "_agents_snapshot_cache", None) or {}
+        for row in (r for rows in buckets.values()
+                    if isinstance(rows, list) for r in rows):
+            if sid and row.get("session_id") == sid and float(
+                    row.get("prompt_at") or 0.0) \
+                    > float(rec.get("finished_at") or 0.0):
+                self._review_set(run_id, keep_open=True)
+                asyncio.get_running_loop().run_in_executor(
+                    None, self._review_save)
+                idle.pop(run_id, None)
+                return False
+        if self._review_hold_active(rec):
+            idle.pop(run_id, None)
+            return False
+        return now - idle.setdefault(run_id, now) >= DEPLOY_CLOSE_IDLE_SECONDS
+
+    async def _flush_finished_deploys(self) -> None:
+        """Close the terminal of every deploy that finished cleanly, so the
+        next one is not held by it. Detached and single-flight: a close waits
+        for the process to go, and the snapshot push must not. Loop only."""
+        task = getattr(self, "_deploy_close_task", None)
+        if (task is not None and not task.done()) or not self._pty.connected:
+            return
+        now = time.time()
+        with self._review_lock:
+            done = [dict(r) for r in self._review_runs
+                    if r.get("state") == "done"]
+        ready = [r["id"] for r in done if self._deploy_close_ready(r, now)]
+        if ready:
+            self._deploy_close_task = asyncio.create_task(
+                self._close_finished_deploys(ready))
+
+    async def _close_finished_deploys(self, run_ids: list) -> None:
+        """`end_review`'s close for each, every condition read again under
+        `_dispatch_lock` at the moment it fires."""
+        for run_id in run_ids:
+            try:
+                async with self._dispatch_lock:
+                    with self._review_lock:
+                        rec = self._review_find(run_id)
+                        rec = dict(rec) if rec is not None else None
+                    if rec is None or not self._deploy_close_ready(
+                            rec, time.time()):
+                        continue
+                    ok, detail = await self._review_close_run(run_id, rec)
+                # Closed, or asked again only after another idle spell.
+                self._deploy_idle_since.pop(run_id, None)
+                if ok:
+                    logger.info("closed the terminal of finished deploy %s",
+                                run_id)
+                else:
+                    logger.warning("finished deploy %s stays open: %s",
+                                   run_id, detail)
+            except Exception:
+                logger.warning("closing finished deploy %s failed", run_id,
+                               exc_info=True)
 
     # --- observation -------------------------------------------------------
 

@@ -79,6 +79,7 @@ from . import scout_index
 from . import route_push
 from . import autopilot_view
 from . import scout_report
+from . import scouting
 from . import session_io
 from . import subprocess_env
 from . import taste_canvas
@@ -3205,6 +3206,17 @@ class BoardVerbsMixin:
                 closed_by=by or (self._nicknames_shown.get(session_id, "")
                                  or "its agent"),
                 note=str(note or "")[:200])
+            if scouting.is_page_card(card) and card.get("report_path"):
+                # A scouting run's ideas are read and handled on the Scouting
+                # page. Its card is never merged, and a landed merge is the
+                # only other thing that stamps a close reviewed, so without
+                # this every page card stood in Done until a hand press.
+                reviewed, why = await self.review_card(str(card["id"]))
+                if reviewed is not None:
+                    card = reviewed
+                else:
+                    logger.info("scouting card %s not marked reviewed (%s)",
+                                str(card["id"])[:8], why)
         return card, detail
 
     @staticmethod
@@ -13574,9 +13586,13 @@ class BoardVerbsMixin:
         ledger = work_record.ledger_name(session_id)
         if ledger is None:
             delegations, kept_out, worker_cost = 0, 0, None
+            research = 0
         else:
             delegations, kept_out, worker_cost = await loop.run_in_executor(
                 None, work_record.read_shunt_ledger,
+                paths.SHUNT_LEDGER_DIR / ledger)
+            research = await loop.run_in_executor(
+                None, work_record.research_delegations,
                 paths.SHUNT_LEDGER_DIR / ledger)
         record, detail = await self._board_call(
             "close_run", card_id, float(run_at), session_id, verdict,
@@ -13599,7 +13615,8 @@ class BoardVerbsMixin:
             files=int(record.get("files_total") or 0),
             added=int(record.get("lines_added") or 0),
             removed=int(record.get("lines_removed") or 0),
-            delegations=int(record.get("shunt_delegations") or 0))
+            delegations=int(record.get("shunt_delegations") or 0),
+            research=int(research))
         taste_count, taste_status = taste_canvas.made_in(files)
         if taste_count:
             self._log_card_event(

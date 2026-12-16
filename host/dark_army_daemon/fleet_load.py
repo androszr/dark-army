@@ -106,6 +106,28 @@ class FleetLoad:
         #: session whose tree holds a live process, plus Dark Army's own.
         self.owners: list = []
 
+    def export(self) -> dict:
+        """The previous sample, for `dashboard_memory`."""
+        return {"wall": self._last_wall, "owners": list(self.owners),
+                "pids": [[pid, created, total] for pid, (created, total)
+                         in dict(self._last).items()]}
+
+    def resume(self, data, now: float) -> None:
+        """Measure the next reading against an earlier daemon's sample. A pid
+        counts only with the same creation time (`read`), so a reused one is
+        never mistaken for the process that was sampled. `reading` stays
+        unknown: the load ceiling waits for a fresh one."""
+        try:
+            wall = float(data["wall"])
+            last = {int(pid): (float(created), float(total))
+                    for pid, created, total in data["pids"]}
+            owners = [dict(row) for row in data["owners"]]
+        except (KeyError, TypeError, ValueError):
+            return
+        if wall > now:
+            return
+        self._last, self._last_wall, self.owners = last, wall, owners
+
     def read(self, roots) -> dict:
         """`roots` is the session pids — a plain iterable, or a mapping
         `{session_id: pid}`, which also fills `owners` per session."""

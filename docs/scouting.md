@@ -119,6 +119,13 @@ names the side folder's report.
 so `_merge_gate_sync` refuses every scout card (`merges.SCOUT_CARD_REFUSAL`,
 beside the goal card's rung): `merge_offered` and `review_merge_offered` are
 false, and neither the Mac nor the phone draws REVIEW or MERGE on it.
+`CardMerge.workBranch` keeps the opened card from saying it waits for a merge.
+
+**A finished page card leaves Done by itself.** Its ideas are handled on the
+Scouting page, so when its run closes it with a report attached,
+`close_card_by_session` marks it reviewed at once (`_review_merged_closes`
+does the same at startup for older ones). A page card closed without a report,
+and any other scout card, stays in Done until somebody presses Reviewed.
 
 ## Counted
 

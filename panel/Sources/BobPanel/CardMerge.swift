@@ -63,6 +63,14 @@ enum CardMerge {
         }
     }
 
+    /// The branch a Done card's words may speak of: `""` for a scout (it
+    /// writes a report) and a goal (its cards merge one by one). Neither is
+    /// ever merged (`merges.SCOUT_CARD_REFUSAL`), so neither may say it waits
+    /// for one, or name a button that is not there.
+    static func workBranch(_ branch: String, kind: String) -> String {
+        kind == "scout" || kind == "goal" ? "" : branch
+    }
+
     /// Where the card's work lives, for the opened card: its branch while it
     /// is not on main, or that it is on main (and whether the branch is
     /// still kept). `nil` for a card that never had a branch.

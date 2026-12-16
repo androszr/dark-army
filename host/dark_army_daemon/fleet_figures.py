@@ -98,8 +98,8 @@ class BurnMeter:
     observation compares every live row's measured cost and token reading
     with the one last seen for that `session_id`; only growth counts. A
     session seen for the first time is a baseline, never a jump (a
-    restart must not book a whole session's lifetime into the
-    first minute), and a reading that fell (a reset) rebaselines. Rates are
+    restart must not book a whole session's lifetime into the first minute;
+    `dashboard_memory` brings the baselines back), and a reading that fell (a reset) rebaselines. Rates are
     the growth inside the last `BURN_WINDOW_SECONDS`, scaled to an hour
     while the meter has watched less than that, and `None` until it has
     watched `BURN_MIN_SPAN_SECONDS`. Observing the same snapshot twice adds
@@ -113,6 +113,43 @@ class BurnMeter:
         self._started: float | None = None
         self._cost_seen = False
         self._tokens_seen = False
+
+    def export(self) -> dict:
+        """The meter's state for `dashboard_memory`, growth summed by the
+        minute so the file stays small."""
+        with self._lock:
+            minutes: dict[int, list] = {}
+            for at, cost, tokens in self._growth:
+                row = minutes.setdefault(int(at // 60), [at, 0, 0])
+                row[0] = at
+                row[1] += cost
+                row[2] += tokens
+            return {"started": self._started,
+                    "last": {sid: list(v) for sid, v in self._last.items()},
+                    "growth": list(minutes.values()),
+                    "cost_seen": self._cost_seen,
+                    "tokens_seen": self._tokens_seen}
+
+    def resume(self, data, now: float) -> None:
+        """Carry on from the state saved before a restart; a malformed one is
+        ignored whole."""
+        def number(value):
+            return None if value is None else float(value)
+
+        try:
+            started = float(data["started"])
+            last = {str(sid): (number(cost), number(tokens), float(at))
+                    for sid, (cost, tokens, at) in data["last"].items()}
+            growth = deque((float(at), float(cost), float(tokens))
+                           for at, cost, tokens in data["growth"])
+            seen = bool(data["cost_seen"]), bool(data["tokens_seen"])
+        except (AttributeError, KeyError, TypeError, ValueError):
+            return
+        if started > now:
+            return
+        with self._lock:
+            self._started, self._last, self._growth = started, last, growth
+            self._cost_seen, self._tokens_seen = seen
 
     def observe(self, snapshot: dict, now: float) -> None:
         rows = live_rows(snapshot)

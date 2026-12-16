@@ -71,6 +71,7 @@ from . import jobs_store
 from . import lan_hosts
 from . import link_timing
 from . import bearings
+from . import dashboard_memory
 from . import fleet_figures
 from . import live_activity
 from . import maintenance
@@ -2353,6 +2354,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         self._inbox_acks = inbox_ack.InboxAckStore(
             path=self._sessions_path.parent / "inbox-acks.json")
         self._inbox_acks.load()
+        self._dashboard_memory_path = (
+            self._sessions_path.parent / paths_mod.DASHBOARD_MEMORY_NAME)
+        self._restore_dashboard_memory()
         # (session_id, opening request) the shop has just decided to name.
         self._title_queue: list[tuple[str, str]] = []
         #: Sessions whose title is asked for in `mission.TITLE_WORDS` words
@@ -2605,7 +2609,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         self.launch_account_seven_day_percent: int = 97
         self.account_handoff_enabled: bool = False
         # `UserPromptSubmit`s seen per session, stepped on the loop; memory
-        # only. The hand-off reads it to tell a person typing from its own ask.
+        # only. A helper's hand-back or a task notification is not counted
+        # (`machine_prompt`, the hook handler's word). The hand-off reads it to tell a person typing from its own ask.
         self._prompt_submits: dict = {}
         # The per-account readings ledger (`account-readings.json`), loaded
         # on the snapshot executor by `_observe_account_readings` and
@@ -3657,7 +3662,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 if event == "permission" and parent in self._session_states:
                     self._session_states[parent]["ask_note"] = (
                         "Raised inside a helper agent — answer it in the terminal.")
-        if session_id and event == "dismiss" and hook == "UserPromptSubmit":
+        if (session_id and event == "dismiss" and hook == "UserPromptSubmit"
+                and msg.get("machine_prompt") is not True):
             self._prompt_submits[session_id] = (
                 self._prompt_submits.get(session_id, 0) + 1)
         if session_id and session_id in self._typed_unconfirmed:
@@ -9913,7 +9919,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 and now - at < interval and 0 <= wall - wall_at < interval):
             return cache
         try:
-            reading = machine_vitals.read(first=at is None)
+            reading = machine_vitals.read(
+                first=at is None and not self.__dict__.get("_vitals_resumed"))
         except Exception:
             logger.debug("vitals read failed", exc_info=True)
             return cache
@@ -9931,7 +9938,40 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             "_vitals_history", machine_vitals.VitalsHistory()).append(
             machine_vitals.history_sample(
                 reading, self.__dict__.get("_power"), wall))
+        saved = self.__dict__.setdefault("_dashboard_saved_at", now)
+        if (now - saved >= dashboard_memory.SAVE_INTERVAL
+                and self.__dict__.get("_dashboard_memory_path") is not None):
+            self._save_dashboard_memory()
         return self._vitals
+
+    def _restore_dashboard_memory(self) -> None:
+        """Give the dashboard's meters back what the last daemon measured
+        (`dashboard_memory.py`). Once, while the daemon is built."""
+        now = time.time()
+        stored = dashboard_memory.load(self._dashboard_memory_path, now)
+        if not stored:
+            return
+        ring = self._vitals_history = machine_vitals.VitalsHistory()
+        ring.restore(stored.get("samples"), now)
+        if not stored["resume"]:
+            return
+        self._vitals_resumed = machine_vitals.resume_cpu_times(
+            stored.get("cpu_times"))
+        meter = self._fleet_load_meter = fleet_load.FleetLoad()
+        meter.resume(stored.get("load"), now)
+        self._burn_meter.resume(stored.get("burn"), now)
+        rows = ring.samples()
+        if rows:
+            self._vitals = machine_vitals.reading_of(rows[-1])
+
+    def _save_dashboard_memory(self) -> None:
+        """Write the meters down. Executor-only: it fsyncs."""
+        self._dashboard_saved_at = time.monotonic()
+        dashboard_memory.save(
+            self._dashboard_memory_path, time.time(),
+            history=self.__dict__.get("_vitals_history"),
+            load_meter=self.__dict__.get("_fleet_load_meter"),
+            burn_meter=self.__dict__.get("_burn_meter"))
 
     def vitals_snapshot(self) -> dict:
         """The `vitals` section of `/api/state`: `cpu_pct`, `ram_pct`,
@@ -9956,7 +9996,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
     def vitals_history_snapshot(self) -> dict:
         """The loopback-only `GET /api/vitals-history` body: the last hour
         of readings, oldest first (`machine_vitals.VitalsHistory`); an
-        empty hour before the first read. Never persisted."""
+        empty hour before the first read."""
         ring = self.__dict__.get("_vitals_history")
         if ring is None:
             return machine_vitals.VitalsHistory().snapshot()
@@ -13036,6 +13076,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             # reason: a few bounded git reads per project, reused for
             # `deploys.REFRESH_SECONDS`, published on the board.
             try:
+                await self._flush_finished_deploys()
+            except Exception:
+                logger.warning("finished deploy close failed", exc_info=True)
+            try:
                 self._deploy_note_terminals()
                 if await loop.run_in_executor(None, self._reconcile_deploy):
                     await self._publish_board()
@@ -15596,6 +15640,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         except Exception:
             logger.debug("review+merge state not saved at shutdown",
                          exc_info=True)
+        # Only a daemon that measured something has anything to write down.
+        if self.__dict__.get("_vitals_at") is not None:
+            await asyncio.get_running_loop().run_in_executor(
+                None, self._save_dashboard_memory)
         self._running = False
         self._shutdown_event.set()
         cpu = getattr(self, "_cpu_watch", None)
