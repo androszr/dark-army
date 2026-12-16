@@ -464,6 +464,26 @@ CI_REPAIR = (
 )
 
 
+#: The whole suite before anything leaves the Mac. The covering tests a
+#: fix selects never reach the repository-wide guards — a role's context
+#: budget, the tooltip allowlist, a document's byte cap — so a change that
+#: passed its own tests went red on CI twice on 16 Dec 2026. A deploy now
+#: runs every suite its CI runs, on the outgoing tree, before the security
+#: step reads it; a red suite is a BLOCK, and a BLOCK means no push.
+FULL_SUITE = (
+    "Then, before the first step, run every test suite the project's CI "
+    "runs, whole and on this working tree — read .github/workflows for the "
+    "exact commands (in Dark Army: cd host && .venv/bin/pytest -q, ruff "
+    "check ., and cd panel && swift build --build-tests && swift test) — "
+    "never only the tests that cover what changed, because repository-wide "
+    "guards (a context or byte budget, an allowlist, a name list) fail on "
+    "files nobody touched. Every failure is a BLOCK finding: fix it, then "
+    "run that suite whole again. A suite still red, or one you could not "
+    "run, means STEP push: skipped — <the suite and the failing test>, "
+    "and no push."
+)
+
+
 _CI_HOW = ci_how(CI_RERUNS)
 
 
@@ -526,6 +546,7 @@ def prompt(run: dict) -> str:
         "FIX finding you judge wrong is not fixed: say why in one line of "
         "`steps.md` as `STEP fix: skipped — <why>`. Run the tests that cover "
         "what you touched.",
+        "- " + FULL_SUITE,
         "- Then perform exactly these authorised steps, in order:",
         review_run.authorised_block(steps),
         "- The security step comes first and the push is authorised only "
