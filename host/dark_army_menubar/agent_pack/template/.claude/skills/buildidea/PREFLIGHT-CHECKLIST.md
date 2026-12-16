@@ -128,3 +128,41 @@ fi
 ```
 
 *Fix:* re-spawn the planner with `mode: iterate` to fill `## Analytics`.
+
+## 9. A screen plan with no look section — WARN
+
+The look is decided while planning; the canvas is the project's,
+`taste_canvas.py`'s word list and path pattern are the daemon's, and this check
+never BLOCKs.
+
+```bash
+canvas=""
+for f in taste/*/index.html; do
+  slug=$(basename "$(dirname "$f")")
+  printf '%s\n' "$slug" | grep -qxE '[a-z0-9][a-z0-9-]{0,47}' || continue
+  if [ -f "$f" ] && [ ! -L "$f" ] && [ ! -L "$(dirname "$f")" ]; then canvas="$f"; break; fi
+done
+[ -n "$canvas" ] || exit 0
+ui=""
+surf=$(head -60 "$PLAN" | grep -m1 -iE '^[[:space:]]*-?[[:space:]]*\*\*Surfaces:\*\*' | tr '[:upper:]' '[:lower:]' | sed -E 's/^.*\*\*surfaces:\*\*[[:space:]]*//')
+if [ -n "$surf" ] && printf '%s\n' "$surf" | tr '|,/' '\n\n\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' \
+    | grep -qxE 'screen|screens|ui|panel|phone|ios|web|frontend|page|pages|widget|widgets|menu bar|design'; then
+  ui=1
+fi
+if [ -z "$ui" ] && awk '/^## /{h=tolower($0); sub(/[[:space:]]+$/, "", h); t=(h=="## files to change" || h=="## new files"); next} t && /^[[:space:]]*\|/' "$PLAN" \
+    | grep -oE '`[^`]+`' | tr -d '`' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' \
+    | grep -qE '\.(tsx|jsx|vue|svelte|css|scss|sass|less|html|swift)$|(^|/)(components|pages|app|views|styles|ui)/'; then
+  ui=1
+fi
+[ -n "$ui" ] || exit 0
+if ! grep -qE '^## Look[[:space:]]*$' "$PLAN"; then
+  echo "WARN: this plan changes a screen and the project has a taste canvas ($canvas), but it has no ## Look section naming the canvas pieces it reuses"
+elif ! awk '/^## Look[[:space:]]*$/{f=1;next} /^## /{f=0} f' "$PLAN" | grep -qE 'taste/[a-z0-9][a-z0-9-]*/index\.html'; then
+  echo "WARN: the ## Look section names no taste/<slug>/index.html canvas"
+fi
+true
+```
+
+*Fix:* re-spawn the planner with `mode: iterate` to read the canvas and fill
+`## Look`; a plan that truly changes no screen can say so in its `Surfaces:`
+line.

@@ -46,13 +46,16 @@ FOLDERS = {
 #: Control's extra terminal tab names its close verb on hover (`CommRail`,
 #: `MissionTabRules.closeVerb`). 37 since 7 Dec 2026: the brand bar's Flags
 #: button is a glyph alone, so its hover says "Feature flags"
-#: (`plans/2026-12-06-feature-flags.md`).
+#: (`plans/2026-12-06-feature-flags.md`). 38 since 16 Dec 2026: the card
+#: window's Waits on row's Open link says on hover why it is dimmed ("Save or
+#: discard your changes first") (`DependencyEditor`).
 HELP_SITES = {
     "AgentDetailPane.swift": 1,
     "BoardCardView.swift": 3,
     "BoardProjectControls.swift": 2,
     "CommRail.swift": 1,
     "DashboardView.swift": 1,
+    "DependencyEditor.swift": 1,
     "DraftsSheet.swift": 2,
     "InboxView.swift": 2,
     "ProcessTable.swift": 4,
