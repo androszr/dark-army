@@ -70,7 +70,9 @@ jobs:
           # a shipping build never takes one. `|| true` keeps a list that is
           # all betas (grep drops every line) from ending the step under
           # pipefail, so the empty-pick error below fires instead.
-          newest=$(ls -d /Applications/Xcode*.app | { grep -viE 'beta|_rc|release_candidate' || true; } | sort -V | tail -1)
+          # Each name is resolved first: the image aliases a release candidate
+          # as a plain Xcode_27.3.app, which hid it from the filter.
+          newest=$(ls -d /Applications/Xcode*.app | while read -r app; do realpath "$app"; done | { grep -viE 'beta|_rc|release_candidate' || true; } | sort -V | tail -1)
           if [ -z "$newest" ]; then
             echo "::error::No release Xcode (beta and release candidates are skipped) under /Applications"
             exit 1

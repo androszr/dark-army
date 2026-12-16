@@ -304,6 +304,10 @@ BUZZ_LEDGER_NAME = "buzz-ledger.jsonl"
 # the machine's CPU went — thread names, program names, session titles, never
 # an argument or a path. Same one-name rule as the diary.
 CPU_WATCH_NAME = "cpu-watch.jsonl"
+# The dashboard's meters across a restart (dashboard_memory.py): the hour of
+# machine readings and the samples the rates are measured against. Session
+# ids, so in `_PRIVATE_FILES`; losing it only costs the past hour.
+DASHBOARD_MEMORY_NAME = "dashboard-memory.json"
 
 
 #: Files here that hold more than the fact that Dark Army is installed, and so are
@@ -410,6 +414,8 @@ _PRIVATE_FILES = (MAINTENANCE_PATH.name,
                   BUZZ_LEDGER_NAME,
                   # And the CPU ledger: session titles and program names.
                   CPU_WATCH_NAME,
+                  # The dashboard's meters: session ids.
+                  DASHBOARD_MEMORY_NAME,
                   "pty.pid",
                   # The hook door: bound 0600 already, narrowed again here
                   # in case a bind ever raced a looser umask.

@@ -96,6 +96,17 @@ older ones and removes their folders.
   `review_run.pty_name(run_id)` (`end_mission`'s rule); an unconfirmed close
   keeps the record (`REVIEW_CLOSE_FAILED_REFUSAL`); a second End is
   `REVIEW_ENDED_REFUSAL`.
+- **A clean deploy ends itself** (`_flush_finished_deploys`, on the full
+  snapshot push) → `ended`, by End's own close and identity check. Until
+  16 Dec 2026 only a press closed a finished run, so every deploy left its
+  terminal open. It fires only when `review_run.finished_clean` holds (the
+  push `done`, every step `done` or `skipped`), the session has been neither
+  working nor waiting for `DEPLOY_CLOSE_IDLE_SECONDS` (30 s), and nobody has
+  typed into it since it finished (`prompt_at` after `finished_at` sets
+  `keep_open` on the record, for good). All of it is read again under
+  `_dispatch_lock` before the close. A deploy with a failed, unfinished or
+  missing step or a skipped push, and every review or merge run, keeps its
+  terminal until somebody presses **End that run**.
 
 ## The tick is the permission
 

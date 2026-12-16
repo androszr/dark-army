@@ -1719,15 +1719,23 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         the same rule for cards merged before it did, and for a merge an
         older build recorded after a downgrade. On every open, idempotent:
         Reopen clears `merge_state` and `reviewed_at` together, so the rule
-        never re-stamps a close a person withdrew. `revision` does not move."""
+        never re-stamps a close a person withdrew. `revision` does not move.
+
+        A scouting page card with its report is stamped too: it has nothing to
+        merge and its ideas are handled on the Scouting page
+        (`close_card_by_session` does it at the close; the pattern is
+        `scouting.PAGE_PREFIX`, which imports this module)."""
         with self._lock:
             cur = self._conn.execute(
                 "UPDATE cards SET reviewed_at = COALESCE(done_at, updated_at)"
                 " WHERE column_name = 'done' AND closed_by != ''"
-                " AND reviewed_at IS NULL AND merge_state = 'merged'")
+                " AND reviewed_at IS NULL AND (merge_state = 'merged'"
+                "  OR (kind = 'scout' AND report_path != ''"
+                "      AND prompt LIKE 'Scouting page: %'))")
             self._conn.commit()
         if cur.rowcount:
-            logger.info("board.db: marked %d merged card(s) reviewed",
+            logger.info("board.db: marked %d merged or scouted card(s) "
+                        "reviewed",
                         cur.rowcount)
 
     def _sweep_orphan_messages(self) -> None:
