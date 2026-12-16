@@ -20,6 +20,10 @@ final class ScoutingPageState: ObservableObject {
     @Published var words = ""
     /// The add field.
     @Published var link = ""
+    /// Links sent and not yet answered. An add never holds the add line: the
+    /// field empties as a link is sent, so the next one can be pasted while
+    /// the daemon is still making the first one's card.
+    @Published var adding = 0
     /// Ideas whose steps are unfolded.
     @Published var expanded: Set<String> = []
     @Published var readAt: Date?

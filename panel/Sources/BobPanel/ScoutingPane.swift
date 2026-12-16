@@ -109,18 +109,23 @@ struct ScoutingPane: View {
     }
 
     private var addDisabled: Bool {
-        page.working || page.link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        page.link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// The field empties as the link is sent, so a second link pasted while
+    /// the first card is still being made is neither ignored nor wiped by the
+    /// first reply. A refused link goes back into the field if it is empty.
     private func add() {
         guard !addDisabled else { return }
         let url = page.link.trimmingCharacters(in: .whitespacesAndNewlines)
-        page.working = true
+        page.link = ""
+        page.adding += 1
+        page.words = page.adding > 1 ? "Adding \(page.adding) pages…" : "Adding that page…"
         Task { @MainActor in
             let reply = await client.scoutingAdd(url: url)
-            page.working = false
+            page.adding = max(0, page.adding - 1)
+            if !reply.ok, page.link.isEmpty { page.link = url }
             if reply.ok {
-                page.link = ""
                 page.words = reply.started
                     ? "Reading that page now."
                     : (reply.detail.isEmpty ? "Added; it is waiting to start." : reply.detail)

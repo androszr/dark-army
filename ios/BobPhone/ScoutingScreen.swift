@@ -175,7 +175,7 @@ struct ScoutingIdeasView: View {
                     .onSubmit { add() }
                 DecryptButton("Add") { add() }
                     .buttonStyle(AlarmOutline(color: Theme.phosphor, size: 12))
-                    .disabled(working || link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             if !words.isEmpty {
                 Text(words)
@@ -188,17 +188,18 @@ struct ScoutingIdeasView: View {
 
     private func add() {
         let url = link.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !working, !url.isEmpty else { return }
-        working = true
-        words = ""
-        task?.cancel()
-        task = Task { @MainActor in
+        guard !url.isEmpty else { return }
+        // The field empties as the link is sent and an add never holds the
+        // add line, so a second link pasted while the Mac is still making the
+        // first card is neither ignored nor wiped by the first reply. Its own
+        // task, never the shared one: a later add or load must not cancel it.
+        link = ""
+        words = "Adding that page…"
+        Task { @MainActor in
             let result = await client.post(action: PhoneActions.scoutingAdd,
                                            fields: ["url": url])
-            guard !Task.isCancelled else { return }
-            working = false
+            if !result.ok, link.isEmpty { link = url }
             if result.ok {
-                link = ""
                 words = result.detail.isEmpty ? "The Mac is reading that page." : result.detail
             } else {
                 words = result.detail

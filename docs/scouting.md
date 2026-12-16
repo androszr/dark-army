@@ -74,7 +74,10 @@ The Mac's Scouting page is a tucked tab beside History (`ScoutingPane`,
 Scouting tile gains an Ideas | Reports switch (`docs/phone-contract.md`). Both
 draw the daemon's words verbatim; `ScoutingRules.swift` (selectable, toggled,
 pruned, `maxPlan`, the button titles, `priorityWord`, `joined`) is byte-pinned
-between them.
+between them. **An add never holds the add line**: the field empties as the
+link is sent (the daemon's add takes seconds, worktree included), so a second
+link can be pasted at once; a refused link returns only to an empty field
+(`test_scouting_add_line.py`).
 
 **The re-read rule.** The list is files on disk and nothing is pushed when the
 agent writes one (they reach the main checkout when the card's side folder is
