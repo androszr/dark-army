@@ -1005,7 +1005,7 @@ struct MissionChatPane: View {
 
     private func answerCard(_ answers: CommAnswers) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(CommChat.askLead.uppercased())
+            Text(askLead.uppercased())
                 .font(Theme.mono(10, weight: .semibold))
                 .tracking(0.8)
                 .foregroundStyle(Theme.attention)
@@ -1037,7 +1037,7 @@ struct MissionChatPane: View {
 
     private var askCard: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(CommChat.askLead.uppercased())
+            Text(askLead.uppercased())
                 .font(Theme.mono(10, weight: .semibold))
                 .tracking(0.8)
                 .foregroundStyle(Theme.attention)
@@ -1077,6 +1077,9 @@ struct MissionChatPane: View {
 
     private var isMission: Bool { name == CommChat.title }
     private var placeholder: String { isMission ? CommChat.placeholder : "Message \(name)" }
+    /// The ask card's lead names whoever is asking: a card run's chat is not
+    /// Mission Control, and its card said so before this.
+    private var askLead: String { isMission ? CommChat.askLead : "\(name) is waiting on you" }
     private var unavailable: String {
         isMission ? "Mission Control is \(status)" : "\(name) cannot be typed into right now"
     }

@@ -8998,6 +8998,50 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         if roster:
             state["pid"] = roster
             return roster
+        # After a restart `session_store` drops every pid (the number may have
+        # been recycled) and `claude agents --json` lists only some sessions,
+        # so a session stopped on a question — which fires no hook until it is
+        # answered — stayed pid-less: `can_type` went false and its answer
+        # buttons became captions (16 Dec 2026). Claude's own registry still
+        # names it; adopt that pid once it is verified as a session process.
+        registered = self._registry_pid(session_id, state)
+        if registered:
+            state["pid"] = registered
+            return registered
+        return pid
+
+    def _registry_pid(self, session_id: str, state: dict) -> Optional[int]:
+        """The pid Claude Code's registry (`~/.claude/sessions/<pid>.json`)
+        gives `session_id`, or None. Read off the snapshot's registry memo
+        only — no file read here, so it is free on the loop. A Claude session
+        only; refused when another session already holds that pid, and when
+        the process is not a Claude session (a stale file over a recycled
+        number) — a refused pair is remembered so the process table is asked
+        once, not every push."""
+        if (state.get("provider") or "claude") != "claude":
+            return None
+        memo = getattr(self, "_registry_memo", None)
+        if not memo:
+            return None
+        reg = (memo[1] or {}).get(session_id)
+        pid = getattr(reg, "pid", None)
+        if not isinstance(pid, int) or pid <= 1:
+            return None
+        if any(other is not state and other.get("pid") == pid
+               for other in self._session_states.values()):
+            return None
+        refused = self.__dict__.setdefault("_registry_pid_refused", {})
+        if refused.get(session_id) == pid:
+            return None
+        try:
+            proc = psutil.Process(pid)
+            ok = pid_resolver.looks_like_session(
+                proc.name(), " ".join(proc.cmdline() or []), "claude")
+        except (psutil.Error, OSError):
+            ok = False
+        if not ok:
+            refused[session_id] = pid
+            return None
         return pid
 
     def _resolve_session_pid(self, session_id: str) -> Optional[int]:
