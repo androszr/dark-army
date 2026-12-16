@@ -257,7 +257,9 @@ struct MenuSectionScreen: View {
             // The list only against a Mac that serves it; an older Mac keeps
             // the page that says so rather than an empty list.
             if client.snapshot.board.scoutReportsSupported {
-                ScoutReportsView(client: client)
+                // The ideas first where the Mac serves them, the reports
+                // alone otherwise (`ScoutingScreen`).
+                ScoutingScreen(client: client)
             } else {
                 MenuNotYet(path: "~/scouting",
                            sentence: "Scout reports open here once the Mac's Dark Army lists them.")

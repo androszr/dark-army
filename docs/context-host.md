@@ -450,6 +450,7 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     nightly clock for card-less read-only chores, bounded seven ways, one Prep
     card a day each: `docs/maintenance-runs.md`.
   - **Deploy** (`deploys.py`, `daemon_deploy.py`): `docs/deploy.md`.
+  - **Scouting** (`scouting.py`, `daemon_scouting.py`, the /scouting skill): `docs/scouting.md`.
   - **Board backups** (`backups.py`, `_backup_keeper`) — one checked,
     gzipped copy of `board.db` (with `preferences.json`) a local day in
     `~/.dark-army/backups/`, seven kept, on its own one-worker executor;

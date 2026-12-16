@@ -50,7 +50,7 @@ REQUEST_KINDS = (
     "conversation", "done", "knowledge", "access_log", "bearings",
     "scout_reports", "scout_report", "autopilot", "manual_checks", "plans",
     "plan", "image", "history_week", "card_changes", "review_offer",
-    "worktrees", "project_git", "other",
+    "worktrees", "project_git", "scouting", "other",
 )
 
 #: The board filter's facets and values: the panel's set, byte for byte

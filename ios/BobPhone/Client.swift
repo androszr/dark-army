@@ -4344,6 +4344,27 @@ extension PhoneClient {
         return answer.body
     }
 
+    /// The Scouting page's ideas and pending pages — words composed on the
+    /// Mac (`scouting.py`). `autopilotAnswer`'s route and rule: a **read** on
+    /// the sealed home/away door (relay first when away), asked when the
+    /// Ideas tab appears and after the screen's own writes, never on the
+    /// poll or `backgroundRefresh`.
+    func scoutingList() async -> ScoutingList? {
+        guard let record, !backgroundRun else { return nil }
+        let answer: RelayChannel.Answer?
+        if knowsItIsAway, let channel {
+            answer = await channel.request(kind: "scouting", body: [:],
+                                           timeout: Self.relayLegCap)
+        } else if let home = homeChannel {
+            answer = await home.request(kind: "scouting", body: [:],
+                                        host: record.host, port: record.port,
+                                        timeout: 10)
+        } else { return nil }
+        guard record.token == self.record?.token, let answer,
+              answer.failure.isEmpty, answer.status == 200 else { return nil }
+        return try? JSONDecoder().decode(ScoutingList.self, from: answer.body)
+    }
+
     func autopilotList() async -> AutopilotList? {
         guard let data = await autopilotAnswer(goal: "") else { return nil }
         return try? JSONDecoder().decode(AutopilotList.self, from: data)

@@ -334,10 +334,13 @@ def test_the_refusal_is_the_senders_identity_never_a_payload_name():
 
 def test_the_bot_never_list_is_exactly_these_four():
     # Plus the three account dials (13 Dec 2026): which account bills is a
-    # person's call (`test_account_dials_door.py`).
+    # person's call (`test_account_dials_door.py`), and the Scouting page's
+    # three writes (16 Dec 2026, `test_scouting_api.py`): what to scout and
+    # which ideas to plan or drop is a person's decision.
     assert ApiServer.BOT_NEVER_ACTIONS == frozenset(BOT_NEVER) | {
         "set_launch_account_choice", "set_account_thresholds",
-        "set_account_handoff"}
+        "set_account_handoff", "scouting_add", "scouting_plan",
+        "scouting_delete"}
 
 
 @pytest.fixture

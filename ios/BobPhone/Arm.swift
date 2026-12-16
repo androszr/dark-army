@@ -75,6 +75,11 @@ final class Arm: ObservableObject {
         /// Fix with an agent on a goal's Trouble: starts an assistant in the
         /// goal's project. Its own slot, armed on the goal's id.
         case autopilotFix
+        /// Create plans and Delete on the Scouting screen. Each its own slot,
+        /// armed on the joined idea keys, so a changed tick re-arms rather
+        /// than fires and one can never confirm the other.
+        case scoutingPlan
+        case scoutingDelete
         /// Wrap up on an agent: closes the terminal and finishes its card.
         /// Its own slot, armed on the session, so Close terminal armed beside
         /// it can never confirm it.
@@ -114,6 +119,8 @@ final class Arm: ObservableObject {
     @Published private(set) var projectHide: String?
     @Published private(set) var spawnTerminal: String?
     @Published private(set) var autopilotFix: String?
+    @Published private(set) var scoutingPlan: String?
+    @Published private(set) var scoutingDelete: String?
     @Published private(set) var wrapUp: String?
     @Published private(set) var acceptOutcome: String?
     @Published private(set) var requestRevision: String?
@@ -154,6 +161,8 @@ final class Arm: ObservableObject {
         projectHide = nil
         spawnTerminal = nil
         autopilotFix = nil
+        scoutingPlan = nil
+        scoutingDelete = nil
         wrapUp = nil
         acceptOutcome = nil
         requestRevision = nil
@@ -185,6 +194,8 @@ final class Arm: ObservableObject {
         case .projectHide: projectHide = id
         case .spawnTerminal: spawnTerminal = id
         case .autopilotFix: autopilotFix = id
+        case .scoutingPlan: scoutingPlan = id
+        case .scoutingDelete: scoutingDelete = id
         case .wrapUp: wrapUp = id
         case .acceptOutcome: acceptOutcome = id
         case .requestRevision: requestRevision = id
@@ -237,6 +248,8 @@ final class Arm: ObservableObject {
         case .projectHide: armed = projectHide
         case .spawnTerminal: armed = spawnTerminal
         case .autopilotFix: armed = autopilotFix
+        case .scoutingPlan: armed = scoutingPlan
+        case .scoutingDelete: armed = scoutingDelete
         case .wrapUp: armed = wrapUp
         case .acceptOutcome: armed = acceptOutcome
         case .requestRevision: armed = requestRevision
@@ -279,6 +292,8 @@ final class Arm: ObservableObject {
         projectHide = nil
         spawnTerminal = nil
         autopilotFix = nil
+        scoutingPlan = nil
+        scoutingDelete = nil
         wrapUp = nil
         acceptOutcome = nil
         requestRevision = nil

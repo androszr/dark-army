@@ -164,6 +164,18 @@ an argument or a skill's text.
 |---|---|---|---|---|
 | `skill_invoked` | a skill run first seen by the transcript scan within a day of happening | `skill` (a shipped slug or `other`), `origin` (`typed` / `agent`), `new_version` (bool) | Which shipped skills run, typed or chosen, and how often does a skill's text change? | live |
 
+### Scouting
+
+Sent by the daemon (`daemon_scouting.py`) when a Scouting verb succeeds, from
+the Mac or the phone. Counts, bools and the surface only; never a link, a title
+or an idea's key (`docs/scouting.md`).
+
+| Event | When it fires | Properties | Question it answers | Status |
+|---|---|---|---|---|
+| `scouting_page_added` | a link is accepted on the Scouting page | `ok`, `started`, `surface` (`desk` / `phone`) | Is the Scouting page used, and do starts get refused? | live |
+| `scouting_plans_created` | Create plans is confirmed | `ideas`, `refine_ok`, `surface` | How many scouted ideas become planned work? | live |
+| `scouting_ideas_deleted` | Delete is confirmed | `ideas`, `surface` | How many scouted ideas are unwanted? | live |
+
 ### Planned (from backlog plans)
 
 | Event | When it fires | Properties | Question it answers | Status |
