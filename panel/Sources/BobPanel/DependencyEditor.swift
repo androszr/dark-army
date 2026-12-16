@@ -20,6 +20,13 @@ struct DependencyEditor: View {
     var emptyNote = ""
     /// False on a card in Done, which offers no **Add…**.
     var canAdd = true
+    /// The saved card's jump: an **Open ↗** link beside each row that
+    /// retargets the card window to the card waited on. Nil in the composer,
+    /// whose draft would be lost by leaving.
+    var onOpen: ((String) -> Void)? = nil
+    /// False while the open card holds unsaved edits: the link is dimmed,
+    /// because opening another card replaces the draft.
+    var canOpen = true
 
     /// The ids the rows show, in stored order: the daemon's resolved rows
     /// when given, else the draft's ids that still name a card on the board.
@@ -80,6 +87,16 @@ struct DependencyEditor: View {
                         Text(Self.word(dep))
                             .font(.system(size: 10))
                             .foregroundStyle(dep.met ? Theme.phosphor : Theme.dim)
+                    }
+                    if let onOpen, cards.contains(where: { $0.id == id }) {
+                        Button("Open \u{2197}") { onOpen(id) }
+                            .buttonStyle(.link)
+                            .font(.system(size: 10))
+                            .disabled(!canOpen)
+                            .help(canOpen ? "Open this card"
+                                  : "Save or discard your changes first")
+                            .accessibilityLabel("Open \(title)")
+                            .clickable(canOpen)
                     }
                     Spacer(minLength: 8)
                     Button("\u{2715}") {

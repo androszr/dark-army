@@ -4187,7 +4187,13 @@ struct BoardCardSheet: View {
                         set: { setDependencies(live, BoardCard.stages($0)) }),
                     root: live.root, cards: board.cards, selfId: live.id,
                     resolved: live.dependencies,
-                    canAdd: live.column != "done")
+                    canAdd: live.column != "done",
+                    onOpen: { id in
+                        guard let card = board.cards.first(where: { $0.id == id })
+                        else { return }
+                        state.openEditor(card, client: client)
+                    },
+                    canOpen: editedFields.isEmpty)
                 if !live.dependentsLine.isEmpty {
                     Text(live.dependentsLine)
                         .font(.system(size: 11))
