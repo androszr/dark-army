@@ -94,9 +94,9 @@ after a confirmed press per project.
   files and that the resolved text still names every stage.
 
 - **The shunt skill ships with the pack** (20 Sep 2026,
-  the *shunt delegation layer* plan): five placeholder-free
+  the *shunt delegation layer* plan): six placeholder-free
   files under `template/.claude/skills/shunt/` — `SKILL.md`, `bulk_read.py`,
-  `code_write.py`, `exempt.py`, `workers.json` — rendered by `_read_tree`
+  `code_write.py`, `exempt.py`, `research.py`, `workers.json` — rendered by `_read_tree`
   and mirrored under `.agents/skills/shunt/` plus `agents/openai.yaml` like
   every other skill. The wrappers land 0644 and run as `python3 <path>`
   (`executable_keys` is unchanged). `workers.json` is pinned like the
@@ -109,8 +109,8 @@ after a confirmed press per project.
   cell is Default; the wrappers' `worker_effort` reads it and passes the
   provider's effort flag, and `BOB_SHUNT_WORKER_EFFORT` overrides it for one
   call.
-  `settings.json` gains three owned `permissions.allow` rows
-  (`Bash(python3 .claude/skills/shunt/{bulk_read,code_write,exempt}.py:*)`),
+  `settings.json` gains four owned `permissions.allow` rows
+  (`Bash(python3 .claude/skills/shunt/{bulk_read,code_write,exempt,research}.py:*)`),
   replaced on resync by the owned-rows rule. The pack also owns narrow allow
   rows for the test runner, Swift
   builds/tests, npm build, Ruff and the two board MCP names (`mcp__dark-army`,

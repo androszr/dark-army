@@ -58,7 +58,7 @@ anonymous `distinct_id`.
 | `card_decision_answered` | the person answers it | — | Are decisions answered or left? | mapped |
 | `manual_check_flagged` | a run hands back a manual check | — | How much is left for people to check by hand? | mapped |
 | `manual_check_recorded` | a person records Passed or Failed | `status` | How often do manual checks fail? | mapped |
-| `card_work_recorded` | a run's work record is collected | `files`, `added`, `removed`, `delegations` | How big is a typical card's change? | mapped |
+| `card_work_recorded` | a run's work record is collected | `files`, `added`, `removed`, `delegations`, `research` | How big is a typical card's change? | mapped |
 | `card_review_finished` | a review gives its verdict | `verdict`, `door`, `mode` | How often does review say STOP? | mapped |
 | `card_merged` | Review & merge lands a card | — | How many cards reach main? | mapped |
 | `card_folder_seeded` | a new card folder is made in a project with a copy list (diary `card_seeded`) | `count`, `skipped`, `status` | Do card folders start with their heavy folders copied, and on which disks is the copy skipped? | mapped |
