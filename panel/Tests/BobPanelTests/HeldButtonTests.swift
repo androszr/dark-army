@@ -74,6 +74,41 @@ final class HeldButtonTests: XCTestCase {
         XCTAssertFalse(state.editor.draft.summaryTruncated)
     }
 
+    /// A card whose snapshot copy is truncated is not "edited" once the full
+    /// text lands: the baseline is the fetched text, so the Waits on Open
+    /// link stays live and Discard never writes the cut copy back.
+    @MainActor
+    func testOpenedDraftReadsTheFetchedFullText() {
+        let state = BoardState()
+        var live = BoardCard()
+        live.prompt = "cut copy"
+        live.promptTruncated = true
+        live.summary = "cut summary"
+        live.summaryTruncated = true
+        state.editor.draft = BoardDraft(live)
+        XCTAssertEqual(state.openedDraft(for: live).prompt, "cut copy")
+        var full = live
+        full.prompt = "the whole instructions"
+        full.promptTruncated = false
+        full.summary = "the whole summary"
+        full.summaryTruncated = false
+        state.applyFetchedCard(full)
+        let opened = state.openedDraft(for: live)
+        XCTAssertEqual(opened.prompt, state.editor.draft.prompt)
+        XCTAssertEqual(opened.summary, state.editor.draft.summary)
+        XCTAssertFalse(opened.promptTruncated)
+    }
+
+    /// A card sent whole ignores a stale fetched copy.
+    @MainActor
+    func testOpenedDraftIgnoresFetchedTextForAWholeCard() {
+        let state = BoardState()
+        state.editor.fetchedPrompt = "stale"
+        var live = BoardCard()
+        live.prompt = "whole"
+        XCTAssertEqual(state.openedDraft(for: live).prompt, "whole")
+    }
+
     @MainActor
     func testPreparingSaysBobIsStillWriting() {
         let state = BoardState()
