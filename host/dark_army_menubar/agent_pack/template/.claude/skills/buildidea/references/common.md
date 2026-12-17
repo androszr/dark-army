@@ -157,3 +157,24 @@ names the skill. The orchestrator opens a per-session exemption window
 and closes it (`exempt.py off`) before any implementer re-dispatch; a
 reviewer refused a read anyway runs `exempt.py on` itself — a reviewer
 reads by itself, never through a summary.
+
+## When a step fails
+
+Each row names the phase whose section states the rule in full; that section
+wins over the row.
+
+| Phase | What you see | What to do |
+|---|---|---|
+| 0 | `docs/context.md` is missing or has no `## Identity` table | Stop: the agents have no ground truth. Say so and name the file. |
+| 0 | A gate the Identity table names cannot run | Mark it *skipped*, never passed; every criterion that depends on it becomes MANUAL; say so. |
+| any | The role's custom agent is missing | Name the missing role and stop that stage; never act as that role yourself or report it as run. |
+| 4 | The preflight prints a `BLOCK:` line | Do not file the plan. Show the abstract and each BLOCK as one plain sentence, and offer `iterate` or `stop`. |
+| 4 | The same check BLOCKs after two iterate rounds | Show the raw matched lines, name the check and offer an explicit override, recorded in the plan's `## Iteration log`. |
+| 5 | The attach tool refuses on attribution or ownership, or answers something unknown | Report it and leave the existing card alone; never create a duplicate or guess another identity. |
+| 5 | The attach tool is absent | Create a card only for a known hand-run planning session; otherwise hand back the plan path and the missing tool. |
+| 5b | `close-out.sh --plan` prints a `close-out:` line | End the turn on that line, verbatim; never `/clear`, and never repeat a refused close. |
+| 6.5 | The implementer reports `partial` with a spent gate budget, or a seventh dispatch would be needed | Ask the person: **continue**, **stop** or **hand back**. |
+| 6f | The verifier returns `FAIL` | Close the shunt exemption window and re-dispatch the implementer with the FAIL list as `gaps`; after two verify cycles, put it to the person. |
+| 6f, 7 | A red test id the change did not touch | `gate.sh classify` names it `YOURS`, `PRE-EXISTING` or `IN-FLIGHT`; the last two are named in the handoff, never fixed in this run. |
+| 6.8 | A domain reviewer returns `BLOCK` in scope | Send it back to the implementer (it counts against the six dispatches), then re-run every reviewer whose regex still matches the delta; a `BLOCK` marked `In scope: no` is escalated, never sent back. |
+| 7b | `manual_check.py` does not print `ok` for the check file | Fix the lines it names and check the file again before calling `dark_army_close_card`. |
