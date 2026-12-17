@@ -420,6 +420,29 @@ async def test_start_near_limit_runs_on_ready_second_account(
 
 
 @pytest.mark.asyncio
+async def test_the_phone_picture_carries_the_account_line_and_no_folder(
+        daemon, folder, tmp_path, monkeypatch):
+    """The phone's card screen draws `account_line`; the sealed doors'
+    picture keeps it and never a folder (`docs/phone-contract.md`)."""
+    from dark_army_daemon import api_server
+    d, store = daemon
+    _accounts_on(d, folder)
+    _main_at(d, 92)
+    _record_spawns(monkeypatch, [])
+    card, ok, detail = await _start(d, store, monkeypatch, tmp_path)
+    assert ok, detail
+    decorated = d._decorate_card_for_snapshot(store.get(card["id"]), {})
+    picture = api_server.phone_picture(
+        {"board": {"available": True, "cards": [decorated]}})
+    kept = picture["board"]["cards"][0]
+    assert kept["account_line"] == "Ran on account Work"
+    assert set(kept) == set(decorated)
+    blob = json.dumps(picture)
+    assert str(folder) not in blob
+    assert "config_dir" not in blob
+
+
+@pytest.mark.asyncio
 async def test_pinned_choice_runs_on_named_account(
         daemon, folder, tmp_path, monkeypatch):
     """Pinned means pinned: Main has room and the account is at 95%."""

@@ -3142,6 +3142,11 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// from an older Mac, once the goal runs, and on every other card. A
     /// warning that never gates.
     var readiness: ProjectReadiness?
+    /// Which Claude account ran the card, the daemon's own words drawn
+    /// verbatim (`launch_accounts.card_line`, the Mac's sentence): `""`
+    /// on a Main run, on a card from before accounts and from an older Mac.
+    /// Read-only; the phone never composes it from `run_account`.
+    var accountLine = ""
     /// `blockedBy` as a list of ids, the store's own split.
     var dependencyIds: [String] {
         blockedBy.split(separator: "\n")
@@ -3509,6 +3514,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case goalOn = "goal_on"
         case goalMerging = "goal_merging"
         case readiness
+        case accountLine = "account_line"
     }
 
     init(from decoder: Decoder) throws {
@@ -3622,6 +3628,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         goalOn = c.value(.goalOn, false)
         goalMerging = c.value(.goalMerging, false)
         readiness = c.maybe(.readiness)
+        accountLine = c.value(.accountLine, "")
     }
 
     init() {}
