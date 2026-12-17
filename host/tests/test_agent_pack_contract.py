@@ -70,7 +70,7 @@ def test_vendored_tree_has_no_home_paths():
         assert (root / "template" / ".claude" / "skills" / "buildidea" / "references" / f"{name}.md").is_file()
     hits = []
     for path in root.rglob("*"):
-        if not path.is_file():
+        if not path.is_file() or "__pycache__" in path.parts:
             continue
         try:
             blob = path.read_bytes()

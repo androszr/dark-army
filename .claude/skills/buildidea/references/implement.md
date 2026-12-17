@@ -327,6 +327,9 @@ failure and rerun; report incomplete if a complete result cannot be obtained.
 Commit, push, install and release still require explicit authorization,
 but for the one commit of a card closed to Done (Phase 7).
 
+In a card worktree run it as `gate.sh gitnexus detect-changes --scope all`
+(main's index, this worktree's diff).
+
 ## Phase 7: handoff
 
 Close the shunt exemption window first: `python3 .claude/skills/shunt/exempt.py off`.
@@ -407,11 +410,10 @@ no outstanding manual work, or with every leftover check written down as a check
 file — call it when available and report its actual success or refusal; a
 check that is written down is checked as far as this run can take it, and no
 longer holds the card back (below). Never claim Done
-from a report, silence or session exit. When
-`dark_army_needs_manual_check` is unavailable (an older session, or Codex), still
-write the check file and close the card, list the exact unchecked steps and
-`Why not automated:` in `## Work done`, and
-do not claim a manual flag was written. When close is absent or refused, name
+from a report, silence or session exit. Dark Army
+takes no manual checks (`docs/agent-checks.md`): write the check file, close
+the card, list the unchecked steps and `Why not automated:` in
+`## Work done`, and do not claim a manual flag. When close is absent or refused, name
 the missing tool or returned reason on `**Card:**`. Tool lists last for the
 session lifetime; a newly installed tool needs a new session, not retries.
 Card closure and the private planning-terminal close are separate outcomes.
@@ -443,7 +445,7 @@ A finding marked `In scope: no` — filed or listed — never blocks the close; 
 `ESCALATE` row awaiting the person's answer does, because the run ended on that
 question.
 
-**What you ran is evidence; a leftover check is a file.** At every close, what you drove yourself is written as `manual-check/<YYYY-MM-DD>-<slug>/evidence.md`, `manual_check.py --evidence <file>` must print `ok`, and its absolute path goes to `dark_army_close_card` as `evidence`; `Result: failed` never closes a card. Every MANUAL item that survived the drive-it-first rule (*Before surfacing a MANUAL item, drive it first*, Phase 6f) is also written as a check file before any board call, flagged, and then the card is closed. Read `references/implement-check-file.md` at every close: the evidence file's shape, the check file's shape and checker, and the order of the two calls are there.
+**What you ran is evidence; a leftover check is a file.** At every close, what you drove yourself is written as `manual-check/<YYYY-MM-DD>-<slug>/evidence.md`, `manual_check.py --evidence <file>` must print `ok`, and its absolute path goes to `dark_army_close_card` as `evidence`; `Result: failed` never closes a card. Every MANUAL item that survived the drive-it-first rule (*Before surfacing a MANUAL item, drive it first*, Phase 6f) is also written as a check file before any board call, and then the card is closed. Read `references/implement-check-file.md` at every close: the evidence file's shape, the check file's shape and checker, and where its steps go in the report are there.
 
 **The `## Work done` report prints either way.** The gate decides what the
 `**Card:**` line *says*, never whether the report appears: on a close it reads

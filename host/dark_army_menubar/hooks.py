@@ -122,7 +122,7 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
     daemon message, and forwards it through Dark Army's private hook socket.
     No external dependencies.
     """
-    # NOTIFY_SCRIPT_VERSION: 2026-12-13-repo-facts
+    # NOTIFY_SCRIPT_VERSION: 2026-12-15-no-manual-flag
 
     import json
     import os
@@ -244,10 +244,10 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         "manual-check/<YYYY-MM-DD>-<slug>/check.md in the project - the "
         "answer block, the numbered steps and the reason - and run python3 "
         ".claude/skills/buildidea/manual_check.py on it where the project has "
-        "that checker; when a tool for flagging your card is available, "
-        "call it with those same numbered steps and the file's path so the "
-        "board shows the check is waiting on a person, then call the close "
-        "tool; the **Card:** line names the check file. No card or no such "
+        "that checker. Dark Army takes no manual checks, so there is "
+        "nothing to flag: the file and the Unchecked steps are the record. "
+        "Then call the close tool; the **Card:** line names the check file. "
+        "No card or no such "
         "tool means no Card line. "
         "Keep the whole report under 25 lines. This report ends the "
         "work: it is not a question, so put no bob-tldr and no bob-actions "
