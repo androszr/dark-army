@@ -45,11 +45,24 @@ def test_every_kind_has_a_sentence_case_here():
         "session_handed_off", "session_handoff_failed",
         "analytics_review", "analytics_proposal", "papercut_report",
         "card_diff_notes", "card_seeded", "card_taste_canvas",
+        "merge_trip", "merge_trip_resumed",
     }
     assert covered == set(KINDS)
     for kind in KINDS:
         assert sentence(kind, nickname="Vex", title="t", project="bob",
                         tool="Bash", outcome="allow") != ""
+
+
+def test_merge_trip_sentences_name_the_project_and_counts_only():
+    assert sentence("merge_trip", project="demo", title="Secret title",
+                    detail={"count": 3, "state": "conflict"}) \
+        == "Automatic starts in demo paused: 3 of the last 5 merges stopped"
+    assert sentence("merge_trip_resumed", project="demo",
+                    detail={"duration_seconds": 90, "count": 2}) \
+        == "Automatic starts in demo resumed"
+    assert "Secret" not in sentence("merge_trip", project="demo",
+                                    title="Secret title",
+                                    detail={"count": 4})
 
 
 def test_card_taste_canvas():
