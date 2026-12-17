@@ -99,8 +99,10 @@ Pass the same rule to every helper you spawn, in the packet.
 
 An adapter may show steps 1, 3, 4 and 5 and the banner already answered at
 load; a filled value counts as run, and an unfilled one is run as written.
+A step 4 that shows the test environment present counts; a missing one is
+confirmed after step 2, because in a card's own folder the snapshot links it.
 Step 2 may run in the same turn as the first reads, because it writes only to
-scratch.
+scratch and, in a card's own folder, the one git-ignored link.
 
 0. Announce the mode. Codex uses one line; other assistants may show `intro.txt`.
 1. `git rev-parse --abbrev-ref HEAD`. If `main`: **this user works directly on
@@ -125,6 +127,13 @@ scratch.
    and zip files are excluded, because `git apply` cannot replay a binary
    hunk (no full index line) and one dirty packaged binary would mark
    the whole baseline unbuildable.
+
+   In a card's own folder under `.worktrees/` with no `host/.venv`, the
+   snapshot also links the main checkout's test environment there and says so
+   in one line. Git ignores the link; nothing existing is ever replaced; it
+   refuses in one line when the main environment holds an editable install
+   pointing at the main checkout, or when the folder's ignore rules would not
+   hide the link. Step 4 is therefore asked after it.
 
    A **path** list cannot express "this file, but only those hunks", so a plan
    that touches an already-dirty file — the normal case — would put the
