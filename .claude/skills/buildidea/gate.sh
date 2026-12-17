@@ -23,6 +23,7 @@
 #   gate.sh fingerprint <gate>             the tree + toolchain fingerprint (pytest-full | swift); writes nothing
 #   gate.sh reuse <gate>                   REUSE <log> or RERUN <reason>: may this run's last green full run stand?
 #   gate.sh phone                          run or skip the phone's simulator tests, from the delta
+#   gate.sh venv                           in a card folder, link the main checkout's host/.venv when absent (0 ok, 1 refused)
 #
 # Exit codes of `run`: the gate's own, or 3 when the attempt budget is spent
 # and the gate did not run, or 4 when the same ids failed twice running —
@@ -289,8 +290,123 @@ sys.exit(1)
 ' "$1"
 }
 
+# card_main_checkout: print the main checkout's path and return 0 only when
+# $REPO is a Dark Army card folder — <main>/.worktrees/<name>, a linked
+# worktree of <main>'s own repository. The main checkout, the scratch
+# baseline worktree and any other repository's folder print nothing, return 1.
+card_main_checkout() {
+    local top main common
+    top="$(cd "$REPO" 2>/dev/null && pwd -P)" || return 1
+    [ "$(basename "$(dirname "$top")")" = ".worktrees" ] || return 1
+    main="$(dirname "$(dirname "$top")")"
+    common="$(cd "$REPO" && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)" || return 1
+    [ "$common" = "$main/.git" ] || return 1
+    [ "$top" != "$main" ] || return 1
+    printf '%s\n' "$main"
+}
+
+# unlink_ours: remove $REPO/host/.venv only when it is a link whose target is
+# exactly the string we wrote. rm on the link itself, never rm -r, never
+# through the link.
+unlink_ours() {
+    local main="$1"
+    if [ -L "$REPO/host/.venv" ] && [ "$(readlink "$REPO/host/.venv")" = "$main/host/.venv" ]; then
+        rm "$REPO/host/.venv"
+    fi
+}
+
+# ensure_card_venv: in a card folder with no host/.venv, link the main
+# checkout's, keeping the link only when git ignores it and the project's
+# code imports from this folder. Prints at most one `venv:` line; returns 0
+# (linked, already there or not a card folder) or 1 (refused, no link left).
+# Why: docs/card-worktrees.md, ".venv is not relocatable".
+ensure_card_venv() {
+    local main top bad first proof line
+    main="$(card_main_checkout)" || return 0
+    [ -d "$REPO/host" ] || return 0
+    if [ -e "$REPO/host/.venv" ] || [ -L "$REPO/host/.venv" ]; then
+        return 0
+    fi
+    top="$(cd "$REPO" && pwd -P)"
+    if [ ! -x "$main/host/.venv/bin/python" ]; then
+        echo "venv: not linked — the main checkout has no host/.venv to share; make it there (cd host && python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt)"
+        return 1
+    fi
+    # (a) an editable install or a .pth naming main's source would make the
+    # shared environment test main's code.
+    bad="$(python3 - "$main" <<'PY'
+import glob, os, sys
+main = os.path.realpath(sys.argv[1])
+venv = os.path.join(main, "host", ".venv")
+pattern = os.path.join(main, "host", ".venv", "lib", "python*", "site-packages", "*.pth")
+for path in sorted(glob.glob(pattern)):
+    if os.path.basename(path).startswith("__editable__"):
+        print(path)
+        break
+    try:
+        lines = open(path, encoding="utf-8", errors="replace").read().splitlines()
+    except OSError:
+        continue
+    hit = False
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#") or line.startswith("import"):
+            continue
+        real = os.path.realpath(os.path.join(os.path.dirname(path), line))
+        inside_main = real == main or real.startswith(main + os.sep)
+        inside_venv = real == venv or real.startswith(venv + os.sep)
+        if inside_main and not inside_venv:
+            hit = True
+            break
+    if hit:
+        print(path)
+        break
+PY
+)"
+    if [ -n "$bad" ]; then
+        echo "venv: not linked — $bad names the main checkout's source, so a shared environment would test main's code, not this card's (docs/card-worktrees.md, .venv is not relocatable)"
+        return 1
+    fi
+    ln -s "$main/host/.venv" "$REPO/host/.venv" || return 1
+    # (b) git must ignore the link: a trailing-slash rule misses a symlink.
+    if ! git -C "$REPO" check-ignore -q host/.venv; then
+        unlink_ours "$main"
+        echo "venv: link removed — git does not ignore host/.venv in this folder, so the card's commit would carry it; add /host/.venv to .gitignore"
+        return 1
+    fi
+    # (c) the import proof: find_spec locates the packages without running them.
+    bad="$( (cd "$REPO/host" && ./.venv/bin/python -c 'import importlib.util as u, os; [print(os.path.realpath(u.find_spec(m).origin)) for m in ("dark_army_daemon", "dark_army_menubar")]') 2>/dev/null)"
+    proof=$?
+    first=""
+    if [ "$proof" -ne 0 ] || [ -z "$bad" ]; then
+        first="nowhere"
+    else
+        while IFS= read -r line; do
+            case "$line" in
+                "$top/host/"*) ;;
+                *) first="$line"; break ;;
+            esac
+        done <<EOF
+$bad
+EOF
+    fi
+    if [ -n "$first" ]; then
+        unlink_ours "$main"
+        echo "venv: link removed — through the shared environment the project's code loads from $first, not this card folder"
+        return 1
+    fi
+    echo "venv: linked host/.venv -> $main/host/.venv"
+    return 0
+}
+
+cmd_venv() {
+    ensure_card_venv
+    exit $?
+}
+
 cmd_snapshot() {
     prune_stale_worktrees
+    ensure_card_venv || true
     git -C "$REPO" diff -- . "${SNAPSHOT_EXCLUDES[@]}" > "$SCRATCH/pre-ship.patch"
     git -C "$REPO" diff --cached -- . "${SNAPSHOT_EXCLUDES[@]}" > "$SCRATCH/pre-ship-staged.patch"
     git -C "$REPO" status --porcelain --untracked-files=all > "$SCRATCH/pre-ship-status.txt"
@@ -891,5 +1007,6 @@ case "${1:-}" in
     fingerprint) shift; fingerprint "${1:-}" ;;
     reuse) shift; cmd_reuse "$@" ;;
     phone) cmd_phone ;;
-    *) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    venv) cmd_venv ;;
+    *) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
