@@ -326,10 +326,9 @@ when the work does**), the predicate the snapshot publishes as
 `work_active`, never a second walk over `link_state`; a fresh press joins the
 back of the line, and a queued replay is held only by cards queued *before* it.
 
-**A project whose merges keep stopping starts nothing by itself**
-(`_auto_start_hold`, the seam every automatic start asks; released by a
-person's Resume): `docs/card-worktrees.md`, *Merges that keep stopping pause a
-project's automatic starts*.
+**A project whose merges keep stopping starts nothing by itself** until a
+person's Resume (`_auto_start_hold`, asked by every automatic start):
+`docs/card-worktrees.md`, *Merges that keep stopping*.
 
 **One press gets a whole project moving.** `board_start_project` →
 `BobDaemon.start_project(root)` takes `_dispatch_lock` once and calls
