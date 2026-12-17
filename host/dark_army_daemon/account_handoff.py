@@ -463,6 +463,10 @@ class HandoffPolicy:
             return WAIT
         if ep.state == ARMED:
             if ep.mode == "rate_limit" or facts.limit_card:
+                # Nothing was asked, so "typed since" counts from here: what
+                # was submitted while the episode only waited (the prompt that
+                # met the limit among it) is no objection to the move.
+                ep.asked_submits = facts.submits
                 ep.state = LAUNCHING
                 return COMPOSE
             if not facts.idle:

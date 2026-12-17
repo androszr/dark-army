@@ -13586,9 +13586,13 @@ class BoardVerbsMixin:
         ledger = work_record.ledger_name(session_id)
         if ledger is None:
             delegations, kept_out, worker_cost = 0, 0, None
+            research = 0
         else:
             delegations, kept_out, worker_cost = await loop.run_in_executor(
                 None, work_record.read_shunt_ledger,
+                paths.SHUNT_LEDGER_DIR / ledger)
+            research = await loop.run_in_executor(
+                None, work_record.research_delegations,
                 paths.SHUNT_LEDGER_DIR / ledger)
         record, detail = await self._board_call(
             "close_run", card_id, float(run_at), session_id, verdict,
@@ -13611,7 +13615,8 @@ class BoardVerbsMixin:
             files=int(record.get("files_total") or 0),
             added=int(record.get("lines_added") or 0),
             removed=int(record.get("lines_removed") or 0),
-            delegations=int(record.get("shunt_delegations") or 0))
+            delegations=int(record.get("shunt_delegations") or 0),
+            research=int(research))
         taste_count, taste_status = taste_canvas.made_in(files)
         if taste_count:
             self._log_card_event(

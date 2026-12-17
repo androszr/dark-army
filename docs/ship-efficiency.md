@@ -466,6 +466,18 @@ invented. The same fold puts three figures on a card's *What changed* record
 finished card sees "3 delegations kept 2,140 lines out of the main model;
 helper cost unknown" in the daemon's own words.
 
+**Research hand-offs.** `research.py` (the shunt skill's third wrapper, Claude
+sessions only) appends a record with `mode: "research"`, so `per_mode`
+buckets it under `research` with no change to the counter. Beside the common
+fields it carries `turns` (the helper's turn count) and `stop` (its stop
+reason, `subtype` in Claude's JSON), and `worker_cost_usd` is the measured
+`total_cost_usd` or null. `lines_kept_out` is 0 by design: the lead reads and
+checks the helper's findings instead of redoing the reading. A card's record
+counts them in `delegations`, and the diary's `card_work_recorded` carries
+`research`, the count of research hand-offs (a number, never a cost). The
+ledger records what the helper cost; the lead's own saving is **unmeasured**
+here and shows only in a comparison of two runs' card costs.
+
 **Not measured on this landing.** No ledger exists yet — the skill is being
 installed by this change — so there is no delegation figure here, and the
 figures that would come are counts of what the wrappers recorded, **not** a
@@ -707,6 +719,7 @@ against the tree on that date; the digests are the bound, the counts a reading.
 | `602f3af9a2c4` | The inbox routes; it does not answer | `docs/context-panel.md` (the phone's Needs you row answers a permission ask, 14 Nov 2026) | 209 → 233 |
 | `184597b10778` | Host dependencies (rumps, psutil, etc.) live in | `docs/context-development.md` (tightened for the role-load floor, 6 Dec 2026: the *tests speed fast tier* plan) | 16 → 14 |
 | `54785d73681c` | The phone does not clip prose | `docs/context-development.md` (same tightening, 6 Dec 2026) | 31 → 23 |
+| `ac1e783183f6` | `/review` reviews a commit (`/review <sh | `docs/context-development.md` (the review reads the main checkout's code map from a card folder, 16 Dec 2026) | 119 → 138 |
 
 | Old section | Paragraphs | Where they are now |
 |---|---:|---|
@@ -1188,7 +1201,7 @@ comes out; permissions are never widened to rescue it.
 
 | Skill | Verdict | Why |
 |---|---|---|
-| `review` | converted | Step 0's code-map commit and Step 1's count and five commits are tiny, read-only and needed before the first question. |
+| `review` | converted | Step 0's code-map commit **and folder**, and Step 1's count and five commits are tiny, read-only and needed before the first question. |
 | `buildidea` | converted | Phase 0 steps 1, 3, 4, 5 and the `intro.txt` banner. Step 2's snapshot writes scratch files, so it stays a model step. |
 | `scout` | converted | Phase S0 is Phase 0 minus the snapshot, plus the same banner. |
 | `daemon-probe` | not converted | Reads sockets, processes and `~/.dark-army/`, outside the project and the read-only set. |
