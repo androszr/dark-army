@@ -82,7 +82,7 @@ and the app icon are **generated** (`tools/pixelgrid_ingest.py`,
 `tools/menubar_cast_icons.py`, `tools/portrait_ingest.py`,
 `tools/app_icon_bake.py`); never hand-edit a PNG under `assets/`.
 
-`ruff check .` and both test suites run in CI on every
+`ruff check .` (error-class rules) and both test suites run in CI on every
 push.
 
 ## Architecture

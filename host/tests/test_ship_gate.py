@@ -1342,7 +1342,7 @@ def _card_status(card: Path) -> str:
     return _git(card, "status", "--porcelain", "--untracked-files=all")
 
 
-def test_card_folder_links_when_absent(run, tmp_path):
+def test_card_folder_venv_links_when_absent(run, tmp_path):
     repo, scratch = run
     card = _card_main(repo, tmp_path)
     done = _gate(repo, scratch, "snapshot", cwd=card)
@@ -1356,7 +1356,7 @@ def test_card_folder_links_when_absent(run, tmp_path):
     assert _git(card, "ls-files", "--others", "--exclude-standard") == ""
 
 
-def test_card_folder_tests_run_the_card_code(run, tmp_path):
+def test_card_folder_venv_tests_run_the_card_code(run, tmp_path):
     repo, scratch = run
     card = _card_main(repo, tmp_path)
     (card / "host/tests/test_only_here.py").write_text(
@@ -1375,7 +1375,7 @@ def test_card_folder_tests_run_the_card_code(run, tmp_path):
     assert "1 passed" in ran.stdout
 
 
-def test_card_folder_leaves_a_real_folder_alone(run, tmp_path):
+def test_card_folder_venv_leaves_a_real_folder_alone(run, tmp_path):
     repo, scratch = run
     card = _card_main(repo, tmp_path)
     (card / "host/.venv").mkdir()
@@ -1388,7 +1388,7 @@ def test_card_folder_leaves_a_real_folder_alone(run, tmp_path):
 
 
 @pytest.mark.parametrize("working", [True, False])
-def test_card_folder_leaves_an_existing_link_alone(run, tmp_path, working):
+def test_card_folder_venv_leaves_an_existing_link_alone(run, tmp_path, working):
     repo, scratch = run
     card = _card_main(repo, tmp_path)
     target = tmp_path / "elsewhere"
@@ -1403,7 +1403,7 @@ def test_card_folder_leaves_an_existing_link_alone(run, tmp_path, working):
 
 
 @pytest.mark.parametrize("kind", ["editable_pth", "plain_pth", "direct_url"])
-def test_card_folder_refuses_an_editable_install(run, tmp_path, kind):
+def test_card_folder_venv_refuses_an_editable_install(run, tmp_path, kind):
     repo, scratch = run
     card = _card_main(repo, tmp_path)
     site = repo / "host/.venv/lib/python3.12/site-packages"
@@ -1427,7 +1427,7 @@ def test_card_folder_refuses_an_editable_install(run, tmp_path, kind):
     assert _LINKED not in done.stdout
 
 
-def test_card_folder_refuses_when_the_link_would_not_be_ignored(run, tmp_path):
+def test_card_folder_venv_refuses_when_the_link_would_not_be_ignored(run, tmp_path):
     repo, scratch = run
     card = _card_main(repo, tmp_path, ignore="host/.venv/")
     done = _gate(repo, scratch, "snapshot", cwd=card)
@@ -1437,7 +1437,7 @@ def test_card_folder_refuses_when_the_link_would_not_be_ignored(run, tmp_path):
     assert _card_status(card) == ""
 
 
-def test_card_folder_says_so_when_main_has_no_environment(run, tmp_path):
+def test_card_folder_venv_says_so_when_main_has_no_environment(run, tmp_path):
     repo, scratch = run
     card = _card_main(repo, tmp_path, venv=False)
     done = _gate(repo, scratch, "snapshot", cwd=card)
@@ -1446,7 +1446,7 @@ def test_card_folder_says_so_when_main_has_no_environment(run, tmp_path):
     assert "no host/.venv/bin/pytest to share" in done.stderr
 
 
-def test_card_folder_does_nothing_in_the_main_checkout(run, tmp_path):
+def test_card_folder_venv_does_nothing_in_the_main_checkout(run, tmp_path):
     repo, scratch = run
     _card_main(repo, tmp_path, venv=False)
     done = _gate(repo, scratch, "snapshot")
@@ -1457,7 +1457,7 @@ def test_card_folder_does_nothing_in_the_main_checkout(run, tmp_path):
     assert done.stderr == ""
 
 
-def test_card_folder_release_keeps_main_environment(run, tmp_path):
+def test_card_folder_venv_release_keeps_main_environment(run, tmp_path):
     repo, scratch = run
     card = _card_main(repo, tmp_path)
     done = _gate(repo, scratch, "snapshot", cwd=card)
@@ -1468,7 +1468,7 @@ def test_card_folder_release_keeps_main_environment(run, tmp_path):
     assert (repo / "host/.venv/bin/pytest").exists()
 
 
-def test_card_folder_repo_gitignore_hides_the_link(tmp_path):
+def test_card_folder_venv_repo_gitignore_hides_the_link(tmp_path):
     fresh = tmp_path / "fresh"
     (fresh / "host").mkdir(parents=True)
     empty = tmp_path / "empty-excludes"
