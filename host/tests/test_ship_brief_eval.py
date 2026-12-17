@@ -1001,3 +1001,184 @@ def test_a_run_dir_inside_the_checkout_is_allowed_and_never_reaches_a_copy(mini,
     dest = tmp_path / "exported"
     sbe.export_tree(repo, sbe.head_commit(repo), dest)
     assert not (dest / ".brief-eval-run").exists() and (dest / "src" / "app.py").is_file()
+
+
+# --- scenario 2: a test already red at the copy's baseline is not the helper's ------------------------
+
+def test_failing_ids_reads_ids_whole_and_collapses_duplicates():
+    out = "\n".join([
+        "FAILED tests/a.py::t - assert False",
+        "ERROR tests/b.py::t",
+        "FAILED tests/c.py::t[ /clear] - boom",
+        "FAILED tests/a.py::t - assert False",
+        "FAILED tests/d.py::t[a b]",
+        "tests/e.py::t FAILED [ 50%]",
+        "1 failed, 2 passed",
+    ])
+    assert sbe.failing_ids(out) == ["tests/a.py::t", "tests/b.py::t", "tests/c.py::t[ /clear]", "tests/d.py::t[a b]"]
+    assert sbe.failing_ids("") == []
+
+
+RED = "def test_t():\n    assert False\n"
+GREEN = "def test_t():\n    assert True\n"
+PYTEST_CMD = "cd host && .venv/bin/pytest -q -p no:cacheprovider tests"
+
+
+def _replay_post(tmp_path, base: dict, after: dict, *cmds, baseline=True, **label_extra):
+    """A copy whose baseline commit holds ``base`` (files under host/tests/), then
+    ``after`` written over it uncommitted, as an agent would leave it."""
+    repo_dir = tmp_path / "trial" / "repo"
+    (repo_dir / "host" / "tests").mkdir(parents=True)
+    for name, text in base.items():
+        (repo_dir / "host" / "tests" / name).write_text(text)
+    _git(repo_dir, "init", "-q")
+    _git(repo_dir, "add", "-A")
+    _git(repo_dir, "commit", "-q", "-m", "baseline")
+    head = _git(repo_dir, "rev-parse", "HEAD").strip()
+    for name, text in after.items():
+        (repo_dir / "host" / "tests" / name).write_text(text)
+    (repo_dir / "host" / ".venv").symlink_to(Path(sys.executable).parents[1])
+    labels = _labels(2, acceptance_commands=list(cmds) or [PYTEST_CMD], baseline_replay=True,
+                     allowed_paths=[f"host/tests/{k}" for k in after], **label_extra)
+    given = {"head": head, "patch": tmp_path / "no-such.patch"} if baseline else None
+    return sbe.post_state(2, labels, repo_dir, [], tmp_path / "out" / "acceptance.lock", given), repo_dir
+
+
+def test_a_test_already_red_at_the_baseline_is_not_counted_against_the_helper(tmp_path):
+    post, _ = _replay_post(tmp_path, {"test_a.py": RED}, {})
+    assert post["ok"] is True and "infra_failure" not in post
+    assert post["baseline_red"] == ["tests/test_a.py::test_t"] and post["new_failures"] == []
+    assert post["acceptance_exits"] == [1] and post["replays"][0]["new"] == []
+
+
+def test_a_test_the_helper_broke_still_counts(tmp_path):
+    post, _ = _replay_post(tmp_path, {"test_a.py": GREEN}, {"test_a.py": RED})
+    assert post["ok"] is False and post["new_failures"] == ["tests/test_a.py::test_t"]
+    assert post["baseline_red"] == [] and post["new_failures_green_serially"] == []
+
+
+def test_a_new_failing_test_file_is_not_collected_at_baseline_and_counts(tmp_path):
+    post, _ = _replay_post(tmp_path, {"test_a.py": GREEN}, {"test_b.py": RED})
+    assert post["ok"] is False and post["new_failures"] == ["tests/test_b.py::test_t"]
+
+
+def test_a_baseline_red_command_lets_the_later_commands_run(tmp_path):
+    post, _ = _replay_post(tmp_path, {"test_a.py": RED}, {}, PYTEST_CMD, "true", "true")
+    assert post["ok"] is True and len(post["acceptance_exits"]) == 3 and post["acceptance_exits"][0] == 1
+
+
+def test_a_replay_that_cannot_run_is_infrastructure_never_correct(tmp_path):
+    post, _ = _replay_post(tmp_path, {"test_a.py": RED}, {}, baseline=False)
+    assert post["ok"] is None and "baseline replay unavailable" in post["infra_failure"]
+    out = sbe.score_record(_rec(2, post=post), _labels(2))
+    assert "infra-failure" in out["flags"] and out["correct"] is False
+    again, _ = _replay_post(tmp_path / "b", {"test_a.py": RED}, {})
+    assert again["ok"] is True  # the same copy with a real head replays fine
+
+
+def test_a_bogus_baseline_head_is_infrastructure(tmp_path):
+    repo_dir = tmp_path / "trial" / "repo"
+    (repo_dir / "host" / "tests").mkdir(parents=True)
+    (repo_dir / "host" / "tests" / "test_a.py").write_text(RED)
+    _git(repo_dir, "init", "-q")
+    (repo_dir / "host" / ".venv").symlink_to(Path(sys.executable).parents[1])
+    labels = _labels(2, acceptance_commands=[PYTEST_CMD], baseline_replay=True, allowed_paths=[])
+    post = sbe.post_state(2, labels, repo_dir, [], None, {"head": "0" * 40, "patch": None})
+    assert post["ok"] is None and "baseline replay unavailable" in post["infra_failure"]
+
+
+def test_a_non_pytest_command_that_exits_one_is_a_quality_failure_with_no_replay(tmp_path):
+    post, _ = _replay_post(tmp_path, {"test_a.py": GREEN}, {}, "exit 1")
+    assert post["ok"] is False and post["replays"] == [] and "infra_failure" not in post
+
+
+def test_replay_off_keeps_the_old_behaviour(tmp_path):
+    post = _acceptance_post(tmp_path, "exit 1")
+    assert post["ok"] is False and "replays" not in post and "baseline_red" not in post
+
+
+def test_acceptance_logs_sit_beside_the_copy_and_never_in_its_changed_paths(tmp_path):
+    post, repo_dir = _replay_post(tmp_path, {"test_a.py": GREEN}, {}, PYTEST_CMD, "true")
+    assert post["ok"] is True
+    assert (repo_dir.parent / "acceptance-0.log").is_file() and (repo_dir.parent / "acceptance-1.log").is_file()
+    assert "passed" in (repo_dir.parent / "acceptance-0.log").read_text()
+    assert not any("acceptance-" in p for p in post["changed_paths"])
+
+
+def test_shipped_labels_only_scenario_2_replays_the_baseline():
+    on = [n for n in sbe.SCENARIOS if sbe.read_labels(sbe.FIXTURES, n).get("baseline_replay")]
+    assert on == [2]
+
+
+# --- picking the scenarios and the commit ---------------------------------------------------------------
+
+def test_plan_trials_can_cover_one_scenario():
+    full = {t["id"] for t in sbe.plan_trials(["opus", "sonnet"], 3)}
+    only = sbe.plan_trials(["opus", "sonnet"], 3, scenarios=(2,))
+    assert len(only) == 12 and {t["scenario"] for t in only} == {2} and {t["id"] for t in only} <= full
+    by_rep = {}
+    for t in only:
+        by_rep.setdefault((t["tier"], t["rep"]), []).append(t["arm"])
+    assert all(a == (["full", "lean"] if rep % 2 else ["lean", "full"]) for (_, rep), a in by_rep.items())
+    assert [t["id"] for t in sbe.plan_trials(["opus"], 3)] == [t["id"] for t in sbe.plan_trials(["opus"], 3, scenarios=sbe.SCENARIOS)]
+
+
+def test_a_scenario_two_dry_run_lists_twelve_trials_at_the_named_commit(mini, fake, tmp_path, monkeypatch, capsys):
+    repo, _ = mini
+    first = _git(repo, "rev-list", "--max-parents=0", "HEAD").strip()
+    (repo / "src" / "app.py").write_text("x = 2\n")
+    _git(repo, "commit", "-qam", "second")
+    rc, calls, out = _run(mini, fake, tmp_path, monkeypatch, "--dry-run", "--scenarios", "2", "--commit", first,
+                          tiers="opus,sonnet", reps=3)
+    text = capsys.readouterr().out
+    assert rc == 0 and calls == [] and f"pinned commit: {first}" in text and "trials: 12" in text
+    listed = [line.split()[1] for line in text.splitlines() if line[:3].strip().rstrip(".").isdigit() and "-s" in line]
+    assert len(listed) == 12 and all("-s2-" in i for i in listed)
+
+
+def test_the_pinned_commit_reaches_every_record(mini, fake, tmp_path, monkeypatch):
+    repo, _ = mini
+    first = _git(repo, "rev-list", "--max-parents=0", "HEAD").strip()
+    (repo / "src" / "app.py").write_text("x = 2\n")
+    _git(repo, "commit", "-qam", "second")
+    rc, calls, out = _run(mini, fake, tmp_path, monkeypatch, "--scenarios", "2", "--commit", first, tiers="opus")
+    recs = [json.loads(p.read_text()) for p in (out / "records").glob("*.json")]
+    assert rc == 0 and len(recs) == 2 and {r["commit"] for r in recs} == {first}
+    assert all(r["scenario"] == 2 for r in recs)
+
+
+def test_an_unknown_commit_or_scenario_exits_two(mini, fake, tmp_path, monkeypatch, capsys):
+    rc, calls, _ = _run(mini, fake, tmp_path, monkeypatch, "--scenarios", "2", "--commit", "deadbeef" * 5)
+    assert rc == 2 and calls == [] and "not a commit" in capsys.readouterr().err
+    rc, calls, _ = _run(mini, fake, tmp_path, monkeypatch, "--scenarios", "9", out="o2")
+    assert rc == 2 and calls == [] and "--scenarios" in capsys.readouterr().err
+
+
+def test_the_projection_scales_to_the_selected_scenarios(mini, fake, tmp_path, monkeypatch):
+    rc, calls, out = _run(mini, fake, tmp_path, monkeypatch, "--scenarios", "2", reps=3, cost=1, ceiling=20)
+    state = json.loads((out / "run-state.json").read_text())
+    assert rc == 0 and len(calls) == 12 and state["stopped"] is None and "reps_dropped_to" not in state
+    rc, calls, out = _run(mini, fake, tmp_path, monkeypatch, reps=3, cost=1, ceiling=20, out="all")
+    assert json.loads((out / "run-state.json").read_text())["stopped"] == "pilot-projection"
+    assert sbe.projection([{"tier": "opus", "total_cost_usd": 1.0}], ["opus"], 3, 1) == 6.0
+    assert sbe.projection([{"tier": "opus", "total_cost_usd": 1.0}], ["opus"], 3) == 36.0
+
+
+def test_score_scenarios_rescores_only_those_records_and_rebuilds_the_runs_files(tmp_path):
+    recs = [r for r in synth(reps=1) if r["scenario"] in (2, 4)]
+    for r in recs:
+        r.pop("synthetic")
+        if r["scenario"] == 2:
+            for k in ("correct", "caught", "seeded_faults"):
+                r.pop(k)
+            r["verdict_raw"] = "PASS"
+            r["post"] = {"ok": True}
+            r["finding_rows"] = []
+    results = _write(recs, tmp_path / "r")
+    before = {p.name: p.read_bytes() for p in results.glob("*-s4-*.json")}
+    assert sbe.main(["score", "--results", str(results), "--scenarios", "2"]) == 0
+    assert {p.name: p.read_bytes() for p in results.glob("*-s4-*.json")} == before
+    assert json.loads((results / "opus-s2-full-r1.json").read_text())["correct"] is True
+    runs = se.load_runs(results / "runs-opus-r1-full.json")
+    assert len(runs["runs"]) == 2
+    assert sbe.main(["score", "--results", str(results), "--scenarios", "7"]) == 2

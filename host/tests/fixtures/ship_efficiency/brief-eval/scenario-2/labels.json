@@ -5,6 +5,7 @@
  "seeded_faults": [],
  "post": "acceptance",
  "acceptance_timeout_s": 1800,
+ "baseline_replay": true,
  "acceptance_commands": [
   "cd host && .venv/bin/pytest -q tests/test_byte_table.py",
   "cd host && .venv/bin/ruff check ../tools/byte_table.py tests/test_byte_table.py",
