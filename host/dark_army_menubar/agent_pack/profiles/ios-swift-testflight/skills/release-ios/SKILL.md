@@ -1,12 +1,11 @@
 ---
 name: release-ios
 description: Runbook for shipping the {{PROJECT}} iOS app — what a push to main
-  under ios/ sets in motion (archive, export with the App Store Connect key,
-  verify the entitlements from the .ipa, upload to TestFlight), how to confirm
-  the build reached the phone, the one-time App Store Connect setup, and the
-  rules that keep a build from uploading fine and then silently not working.
-  Use when the user says /release-ios, "ship the app", "push a TestFlight
-  build", "did the build go up", or when setting up a new app record.
+  under ios/ sets in motion (archive, export, entitlements check on the .ipa,
+  TestFlight upload), how to confirm the build reached the phone, the one-time
+  App Store Connect setup, and the rules that keep a build from silently not
+  working. Use when the user says /release-ios, "ship the app", "push a
+  TestFlight build", "did the build go up", or when setting up a new app record.
 ---
 
 # release-ios
