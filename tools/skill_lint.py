@@ -92,13 +92,7 @@ _NO_RECOVERY = (
 )
 
 # (subject path, rule id) -> reason naming the follow-up card.
-ALLOWLIST = {
-    (".claude/skills/releasing/SKILL.md", "numbered-steps"): (
-        "the release procedure is one fenced block; its twin is pinned by "
-        "a host test (the one on release notes). Follow-up card: Skill lint: numbered steps and a "
-        "failure table for /releasing"
-    ),
-}
+ALLOWLIST = {}
 for _skill in (
     "analytics",
     "autopilot",
@@ -106,12 +100,11 @@ for _skill in (
     "daemon-probe",
     "goal",
     "integration-pass",
-    "releasing",
     "review",
     "security-audit-update",
 ):
     ALLOWLIST[(".claude/skills/%s/SKILL.md" % _skill, "recovery-table")] = _NO_RECOVERY
-ALLOWLIST_CEILING = 10
+ALLOWLIST_CEILING = 8
 
 RULES = (
     "frontmatter",
