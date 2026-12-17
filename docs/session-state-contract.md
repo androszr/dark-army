@@ -177,7 +177,11 @@ nothing from the menu bar, spawns nothing, reads no file); the daemon half is
 - **The person outranks it.** Nothing advances while a permission prompt, a
   question or a reply the person has not read is up; a second
   `UserPromptSubmit` after the ask (`_prompt_submits`, in memory) ends the
-  episode as `person_typed`. One episode per session; a lineage is not moved
+  episode as `person_typed`. A prompt Claude Code submits by itself (a
+  helper's hand-back, a task notification) is not a person: the hook handler
+  marks it `machine_prompt` and it is not counted. When a usage limit ends
+  the wait before any ask, the count starts at that moment. One episode per
+  session; a lineage is not moved
   again for 30 minutes; one hand-off at a time.
 - **The quiet reply rung.** The ask's own `Stop` would raise a Needs-you card
   and a push; `_handoff_reply(sid)` — beside `_mission_reply` — withholds it

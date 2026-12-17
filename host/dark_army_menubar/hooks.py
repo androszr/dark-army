@@ -1245,8 +1245,22 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         return None
 
 
+    # How a prompt Claude Code submits by itself opens: a helper's hand-back or
+    # a background task's result. Nobody typed those.
+    _MACHINE_PROMPTS = (
+        "<task-notification>",
+        "<agent-message ",
+        "Another Claude session sent a message:\\n<agent-message ",
+    )
+
+
     def _on_prompt(hook, seen):
-        return _stamped(seen, {"event": "dismiss", "hook": "UserPromptSubmit"})
+        body = {"event": "dismiss", "hook": "UserPromptSubmit"}
+        # Only the verdict travels, never the prompt's words.
+        prompt = _get(hook, "prompt")
+        if isinstance(prompt, str) and prompt.lstrip().startswith(_MACHINE_PROMPTS):
+            body["machine_prompt"] = True
+        return _stamped(seen, body)
 
 
     def _on_session_end(hook, seen):
