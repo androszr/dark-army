@@ -1640,14 +1640,28 @@ final class PhoneClient: ObservableObject {
     /// True only when the Mac answered 200.
     func quietPost(record: PairingRecord, channel: RelayChannel?,
                    home: HomeChannel?,
-                   action: String, fields: [String: String]) async -> Bool {
+                   action: String, fields: [String: String],
+                   deadline: Date? = nil) async -> Bool {
         var body = fields
         body["action"] = action
+        // With no deadline every timeout is exactly what it always was; the
+        // voice ask alone passes one, and each leg is then the lesser of its
+        // own timeout and what is left.
+        func cap(_ seconds: TimeInterval) -> TimeInterval {
+            guard let deadline else { return seconds }
+            return min(seconds, max(0.5, deadline.timeIntervalSinceNow))
+        }
+        func spent() -> Bool {
+            guard let deadline else { return false }
+            return deadline.timeIntervalSinceNow <= 0.5
+        }
         // The same sealed rung `post` rides, minus the RemoteAuth prompt
         // (the whole reason this method exists) — and, away, run before the
         // home walk rather than after it.
         func viaRelay(_ channel: RelayChannel) async -> Bool {
-            let answer = await channel.request(kind: "action", body: body)
+            let answer = deadline == nil
+                ? await channel.request(kind: "action", body: body)
+                : await channel.request(kind: "action", body: body, timeout: cap(45))
             return answer.failure.isEmpty && answer.status == 200
         }
         if knowsItIsAway, let channel {
@@ -1655,11 +1669,12 @@ final class PhoneClient: ObservableObject {
         }
         if let home {
             for (index, host) in hostCandidates(record).enumerated() {
+                if spent() { return false }
                 guard case .ok = PhoneActions.homeURL(host: host, port: record.port)
                 else { continue }
                 guard let answer = await home.request(
                     kind: "action", body: body, host: host, port: record.port,
-                    timeout: index == 0 ? 8 : Self.directProbe) else { continue }
+                    timeout: cap(index == 0 ? 8 : Self.directProbe)) else { continue }
                 // A tunnel host the door does not serve: skip it (the
                 // four other walks' rule).
                 if answer.misdirected { continue }
@@ -1669,7 +1684,7 @@ final class PhoneClient: ObservableObject {
             }
         }
         // The home walk found nothing — the same sealed rung, as the fallback.
-        guard let channel else { return false }
+        guard let channel, !spent() else { return false }
         return await viaRelay(channel)
     }
 
@@ -1722,6 +1737,106 @@ final class PhoneClient: ObservableObject {
     /// more than `RelaySocket.readyGrace`, and the mailbox it would fall to
     /// can cost `relay_client.IDLE_GAP_MAX`.
     static let lockScreenLineGrace: TimeInterval = 3
+
+    /// "Ask Dark Army" (`VoiceIntents.swift`): one check-in, then
+    /// `VoiceAskFlow.run` over this client's own quiet walk — `lockScreenWrite`'s
+    /// shape, a fresh client, its own socket line wanted for this run only and
+    /// closed before returning, no Face ID sheet (the intent demanded the
+    /// unlock), no receipt, no outbox. The line is one `terminal_input` text
+    /// write to Mission Control's session, a fresh `command_token`; this walk
+    /// has no way to post anything else, and `mission_open` is never among
+    /// its words. The reply is read off the sealed `conversation` kind on a
+    /// timer: a background run holds no event stream.
+    func voiceAsk(record: PairingRecord?, text: String,
+                  mayWrite: Bool) async -> (VoiceAskRules.Outcome, String?) {
+        var line: RelaySocket?
+        let result = await VoiceAskFlow.run(
+            question: text, mayWrite: mayWrite, paired: record != nil,
+            checkIn: { [self] budget in
+                guard let record else { return nil }
+                guard await backgroundRefresh(
+                    record: record, budget: budget) else { return nil }
+                let mission = snapshot.mission
+                let found = VoiceAskFlow.Mission(
+                    available: mission.available, alive: mission.alive,
+                    exited: mission.exited, sessionId: mission.sessionId,
+                    rowState: snapshot.agents.row(session: mission.sessionId)?.1 ?? "",
+                    conversationSupported: snapshot.board.conversationSupported)
+                // The walk for the write and the reads, built once the Mac
+                // has answered: the direction the check-in learned.
+                self.record = record
+                homeChannel = buildHomeChannel(record)
+                channel = buildChannel(record, socket: true)
+                channel?.onCounters = { [weak self, token = record.token] send, recv in
+                    self?.noteCounters(token: token, send: send, recv: recv)
+                }
+                homeChannel?.onCounters = { [weak self, token = record.token] send, recv in
+                    self?.noteHomeCounters(token: token, send: send, recv: recv)
+                }
+                seedRouteFromLastPoll()
+                line = channel?.socket
+                line?.wanted = true
+                return found
+            },
+            send: { [self] sessionId, words, budget in
+                guard let record else { return .refused }
+                // The write is bounded by what the whole Ask has left.
+                let deadline = Date().addingTimeInterval(budget)
+                let landed = await quietPost(
+                    record: record, channel: channel, home: homeChannel,
+                    action: PhoneActions.terminalInput,
+                    fields: ["session_id": sessionId, "text": words,
+                             "command_token": UUID().uuidString],
+                    deadline: deadline)
+                if landed { return .landed }
+                // A refusal that came with the budget spent may have landed.
+                return deadline.timeIntervalSinceNow <= 1 ? .unknown : .refused
+            },
+            read: { [self] since, key, timeout in
+                await voiceRead(since: since, key: key, timeout: timeout)
+            },
+            now: { Date() },
+            sleep: { seconds in
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            })
+        line?.wanted = false
+        flushCounters()
+        flushHomeCounters()
+        stop()
+        return result
+    }
+
+    /// One sealed `conversation` read for `voiceAsk`: Mission Control's own
+    /// session, from `since`. Nil when the Mac did not answer a page.
+    private func voiceRead(since: Int, key: String,
+                           timeout: TimeInterval) async -> VoiceAskFlow.Page? {
+        guard let record, !record.token.isEmpty else { return nil }
+        let sid = snapshot.mission.sessionId
+        guard !sid.isEmpty else { return nil }
+        let body: [String: Any] = [
+            "query": ConversationSubject.query(key: sid, since: since, cursorKey: key)]
+        let answer: RelayChannel.Answer?
+        if knowsItIsAway, let channel {
+            answer = await channel.request(kind: "conversation", body: body, timeout: timeout)
+        } else if let home = homeChannel {
+            answer = await home.request(
+                kind: "conversation", body: body,
+                host: hostCandidates(record).first ?? record.host,
+                port: record.port, timeout: timeout)
+        } else {
+            return nil
+        }
+        guard let answer, answer.failure.isEmpty, answer.status == 200,
+              let page = try? JSONDecoder().decode(ConversationPage.self, from: answer.body)
+        else { return nil }
+        return VoiceAskFlow.Page(
+            available: page.available,
+            turns: page.turns.map {
+                CommChat.Turn(seq: $0.seq, kind: $0.kind, ts: $0.ts, text: $0.text,
+                              tool: $0.tool, brief: $0.brief)
+            },
+            nextSeq: page.nextSeq, total: page.total, key: page.key, reset: page.reset)
+    }
 
     /// The registration send, on the client's own live record and channels.
     /// False (never a prompt, never an error surface) when unpaired.
