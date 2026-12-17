@@ -18,8 +18,8 @@ the original Codex session". Always the same three options:
   again on the next spend.
 - **stop** — hand off now with `STATUS: partial`, the card left open, never
   `dark_army_close_card`.
-- **hand back** — stop, and `dark_army_needs_manual_check` with the failing ids as
-  the steps where the tool exists.
+- **hand back** — stop, the card left open, the failing ids listed as the
+  **Unchecked:** steps in `## Work done`, and no manual flag (Dark Army takes none).
 
 The message summarises the ledger in plain words — which gate, how many
 attempts, which tests are still red — and says the question puts the session

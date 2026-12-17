@@ -34,7 +34,7 @@ panel route) is on `LAN_ACTIONS` or `REMOTE_ACTIONS`. Three **dial** verbs
 joined both tuples on 13 Dec 2026 (*The phone's Accounts page*), and the
 state frame carries an `accounts` section; it names accounts by id and label
 only, never a folder, email or reset clock. A phone otherwise sees an account
-as a row's `account` label and a card's `account_line`.
+as a row's `account` label and a card's `account_line`, which the phone's card screen draws verbatim (`docs/phone-contract.md`, *The card screen says which account ran it*).
 
 ## The three choices
 

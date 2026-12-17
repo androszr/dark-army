@@ -50,7 +50,8 @@ run time (`launcher.py`); `test_frozen_bundle.py` pins both.
 ### Tests
 
 Host dependencies (`rumps`, `psutil`, etc.) live in `host/.venv`, Python
-**3.11+** (3.9 cannot install `pyobjc-core`).
+**3.11+** (3.9 cannot install `pyobjc-core`). A card worktree borrows it
+(`docs/card-worktrees.md`).
 
 ```bash
 # Python tests (host daemon)
