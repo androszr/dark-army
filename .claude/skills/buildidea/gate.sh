@@ -23,6 +23,7 @@
 #   gate.sh fingerprint <gate>             the tree + toolchain fingerprint (pytest-full | swift); writes nothing
 #   gate.sh reuse <gate>                   REUSE <log> or RERUN <reason>: may this run's last green full run stand?
 #   gate.sh phone                          run or skip the phone's simulator tests, from the delta
+#   gate.sh venv                           link a card folder's host/.venv to the main checkout's (needs no SCRATCH)
 #
 # Exit codes of `run`: the gate's own, or 3 when the attempt budget is spent
 # and the gate did not run, or 4 when the same ids failed twice running —
@@ -31,15 +32,96 @@
 # 75 is that wait running out — nothing ran, and it is not an attempt.
 set -u
 
+REPO="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+
+# main_checkout: print the main checkout's root when $REPO is a linked
+# worktree (a card's folder); return 1 for the main checkout itself, an
+# unusual layout or no repository. Never guesses on a git without
+# --path-format=absolute.
+main_checkout() {
+    local common gdir
+    common="$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
+    gdir="$(git -C "$REPO" rev-parse --path-format=absolute --git-dir 2>/dev/null)" || return 1
+    [ -n "$common" ] && [ -n "$gdir" ] || return 1
+    [ "$common" != "$gdir" ] || return 1
+    [ "$(basename "$common")" = ".git" ] || return 1
+    dirname "$common"
+}
+
+# resolve_venv: the worktree's own host/.venv wins, then the main checkout's,
+# else the worktree's (absent, today's behaviour).
+resolve_venv() {
+    local main
+    if [ -x "$REPO/host/.venv/bin/python" ]; then
+        echo "$REPO/host/.venv"
+    elif main="$(main_checkout)" && [ -x "$main/host/.venv/bin/python" ]; then
+        echo "$main/host/.venv"
+    else
+        echo "$REPO/host/.venv"
+    fi
+}
+
+# link_worktree_venv: in a linked worktree with nothing at host/.venv, make
+# host/.venv a symlink to the main checkout's venv, so every literal
+# `.venv/bin/pytest` works. Only when the link would be git-ignored; never
+# replaces anything, never writes in the main checkout. Sets LINK_NOTE to the
+# reason it did not link, when it did not.
+LINK_NOTE=""
+link_worktree_venv() {
+    local main
+    LINK_NOTE=""
+    main="$(main_checkout)" || return 0
+    if [ -e "$REPO/host/.venv" ] || [ -L "$REPO/host/.venv" ]; then return 0; fi
+    [ -d "$REPO/host" ] || return 0
+    [ -x "$main/host/.venv/bin/python" ] || return 0
+    if ! git -C "$REPO" check-ignore -q host/.venv 2>/dev/null; then
+        LINK_NOTE="not ignored at this commit"
+        return 0
+    fi
+    ln -s "$main/host/.venv" "$REPO/host/.venv" 2>/dev/null || LINK_NOTE="could not link"
+    return 0
+}
+
+VENV="$(resolve_venv)"
+PYTEST="${SHIP_PYTEST:-$VENV/bin/pytest}"
+
+cmd_venv() {
+    local main kind path
+    link_worktree_venv
+    VENV="$(resolve_venv)"
+    PYTEST="${SHIP_PYTEST:-$VENV/bin/pytest}"
+    path="$VENV"
+    if [ -L "$REPO/host/.venv" ] && main="$(main_checkout)" \
+        && [ "$(readlink "$REPO/host/.venv")" = "$main/host/.venv" ] && [ -x "$path/bin/python" ]; then
+        kind=linked
+        path="$main/host/.venv"
+    elif [ -x "$REPO/host/.venv/bin/python" ]; then
+        kind=own
+    elif [ "$path" != "$REPO/host/.venv" ]; then
+        kind="fallback"
+        path="$path (${LINK_NOTE:-not linkable} — run $path/bin/pytest)"
+    else
+        echo "VENV absent $REPO/host/.venv"
+        echo "PYTEST $PYTEST"
+        echo "no host/.venv anywhere: cd host && python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt" >&2
+        return 1
+    fi
+    echo "VENV $kind $path"
+    echo "PYTEST $PYTEST"
+}
+
+if [ "${1:-}" = venv ]; then
+    cmd_venv
+    exit $?
+fi
+
 SCRATCH="${SCRATCH:-}"
 if [ -z "$SCRATCH" ]; then
     echo "gate.sh: SCRATCH is not set — export the run's scratch directory first" >&2
     exit 2
 fi
 mkdir -p "$SCRATCH"
-REPO="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 LEDGER="$SCRATCH/ship-attempts.json"
-PYTEST="${SHIP_PYTEST:-$REPO/host/.venv/bin/pytest}"
 # The priority policy lives in low-priority.sh, found beside this script
 # (never through $REPO, which is the cwd's repository, not this checkout).
 LOW_PRIORITY="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/low-priority.sh"
@@ -92,9 +174,9 @@ delta_digest() {
 # is not git-ignored changes the fingerprint on every log write: always RERUN,
 # which is safe.
 fingerprint() {
-    python3 - "$REPO" "${1:-}" <<'PY'
+    python3 - "$REPO" "${1:-}" "$VENV" <<'PY'
 import glob, hashlib, os, subprocess, sys
-repo, gate = sys.argv[1:3]
+repo, gate, venv = sys.argv[1:4]
 env = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
 
 def out(argv, cwd=repo):
@@ -127,8 +209,8 @@ for raw in sorted(set(p for p in listing.split(b"\0") if p)):
     else:
         put("path", raw, "D")
 if gate == "pytest-full":
-    put("python", out([os.path.join(repo, "host/.venv/bin/python"), "-VV"]))
-    dists = sorted(os.path.basename(d) for d in glob.glob(os.path.join(repo, "host/.venv/lib/python*/site-packages/*.dist-info")))
+    put("python", out([os.path.join(venv, "bin/python"), "-VV"]))
+    dists = sorted(os.path.basename(d) for d in glob.glob(os.path.join(venv, "lib/python*/site-packages/*.dist-info")))
     put("dists", "\n".join(dists), "addopts", os.environ.get("PYTEST_ADDOPTS", ""))
 elif gate == "swift":
     put("swift", out(["swift", "--version"]), "xcode", out(["xcode-select", "-p"]))
@@ -295,6 +377,7 @@ cmd_snapshot() {
     git -C "$REPO" diff --cached -- . "${SNAPSHOT_EXCLUDES[@]}" > "$SCRATCH/pre-ship-staged.patch"
     git -C "$REPO" status --porcelain --untracked-files=all > "$SCRATCH/pre-ship-status.txt"
     git -C "$REPO" rev-parse HEAD > "$SCRATCH/pre-ship-head.txt"
+    link_worktree_venv
     echo "snapshot $SCRATCH/pre-ship.patch"
 }
 
@@ -342,6 +425,7 @@ cmd_run() {
     echo "gate $gate · dispatch $dispatch · attempt $attempt · log $log"
     # Pytest lives in host/.venv. A run from the repo root 127s on
     # `.venv/bin/pytest`. cd here for pytest* gates when host/ exists.
+    if [[ "$gate" == pytest* ]]; then link_worktree_venv; fi
     if [[ "$gate" == pytest* ]] && [ -d "$REPO/host" ]; then
         cd "$REPO/host" || exit 2
     fi
@@ -891,5 +975,6 @@ case "${1:-}" in
     fingerprint) shift; fingerprint "${1:-}" ;;
     reuse) shift; cmd_reuse "$@" ;;
     phone) cmd_phone ;;
-    *) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    venv) cmd_venv ;;
+    *) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
