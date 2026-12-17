@@ -351,6 +351,8 @@ after a confirmed press per project.
   `THIRD_PARTY_NOTICES.md` under *Ported source*. Pinned by
   `test_taste_skill.py`, `test_taste_canvas.py` and `test_taste_planning.py`.
 
+- **The rendered skills and briefs pass the skill lint** (16 Dec 2026): `test_skill_lint_pack.py`, rules in `docs/agents.md`, *The lint every skill and brief passes*.
+
 Pinned by `host/tests/test_agent_pack_*.py`.
 
 ## Where an agent may search
