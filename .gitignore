@@ -2,6 +2,7 @@
 .worktrees/
 
 # The host's Python: its virtualenvs, direnv state and bytecode, anywhere.
+# host/.venv has no trailing slash: a card folder's is a symlink, and git counts a link as a file.
 host/.envrc
 host/venv/
 host/.venv
