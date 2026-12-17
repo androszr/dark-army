@@ -88,21 +88,21 @@ git log "$(git describe --tags --abbrev=0)"..main --oneline
 
 ## Release workflow
 
-```
-- [ ] 1. Merge the feature branch to main
-- [ ] 2. Sync local main
-- [ ] 3. Confirm the version number (patch vs minor)
-- [ ] 4. Verify the tree is clean
-- [ ] 5. Tag vX.Y.Z on main HEAD and push the tag
-- [ ] 6. Build the .app locally, zip it, write the release notes, create the GitHub release with the asset
-- [ ] 7. Verify the release + asset
-```
+1. Merge the feature branch to main
+2. Sync local main
+3. Confirm the version number (patch vs minor)
+4. Verify the tree is clean
+5. Tag vX.Y.Z on main HEAD and push the tag
+6. Build the .app locally, zip it, write the release notes, create the GitHub release with the asset
+7. Verify the release + asset
 
 **1–2. Merge and sync** (via a pull request, or fast-forward if you own the branch):
 ```bash
 # after the PR is merged on GitHub:
 git checkout main && git pull --ff-only
 ```
+
+**3. Confirm the version number.** Patch or minor, by the rule under *How versioning works* above; ask the person if unsure.
 
 **4. Clean-tree check.** `_version_info.py`, `host/dist/`, `host/build/` and
 `panel/.build/` are gitignored, so they don't dirty the tree:
@@ -180,23 +180,7 @@ why the strict build scans the finished bundle (`build_check home`) and refuses
 before signing if your home folder appears anywhere, inside `python312.zip`
 included. Your own machine still gets the stamp, from `./build.sh --install`.
 
-**If the build refuses.** A `REFUSED` line names the component and stops before
-anything is packaged, which is the point — nothing stale ships.
-
-- *panel build failed* or *no Swift toolchain*: install/select Xcode
-  (`xcode-select -p`) and rerun.
-- *panel is stale*: `swift build` left an older binary than its sources.
-  `rm -rf panel/.build` and rerun.
-- *version*: HEAD is untagged, the tree is dirty, or this is not a checkout.
-  Tag it, or commit what is outstanding — see step 4. This is the one refusal
-  `--check-only` will show you on any ordinary working day, which is the point:
-  `./build.sh --check-only` is the pre-release rehearsal. To build a
-  development copy without reaching for `--dev`, pass `--allow-untagged`: it
-  gets past this refusal and nothing else.
-
-Never pass `--dev` to get past a refusal in a release; that is exactly the
-silent-stale-ship this gate exists to prevent. `./build.sh --check-only` runs
-the gates and stops before the slow steps if you just want to see them pass.
+If the build refuses, its REFUSED line has a row in *When a step fails* below.
 
 **Two manifests ship in `Contents/Resources`, and their rules differ on
 purpose.** `release-manifest.json` is numbers only — no timestamps, no paths,
@@ -213,6 +197,32 @@ add the title, and paste `host/dist/release-notes.md` as the description →
 ```bash
 gh release view vX.Y.Z --repo androszr/dark-army   # expect the .zip asset listed
 ```
+
+## When a step fails
+
+A `REFUSED` line names the component and stops before anything is packaged,
+which is the point — nothing stale ships.
+
+| Step | What you see | What to do |
+|---|---|---|
+| 1–2 | `git pull --ff-only` stops because local `main` has diverged | Stop. Show the person `git log --oneline origin/main..main`. Those commits reach GitHub through a pull request first. Never reset `main` to get past it. |
+| 4 | `git status --porcelain` prints lines | Commit what belongs in the release through a pull request (steps 1–2), or set it aside with `git stash -u`, then check again. Build output (`host/dist/`, `host/build/`, `panel/.build`) never shows here, so a line that does is real work. |
+| 5 | `git tag` says the tag already exists | The number is taken. Pick the next one (step 3). Never move or delete a tag that was pushed. |
+| 5 | `git push origin vX.Y.Z` is rejected | `git remote -v` must show `github.com/androszr/dark-army` as `origin`, and your Git credentials must be able to push there. Step 6 fetches the tag from GitHub, so nothing can be built until the push succeeds. |
+| 6 | *panel build failed* or *no Swift toolchain* | Install or select Xcode (`xcode-select -p`) and rerun the build. |
+| 6 | *panel is stale*: `swift build` left an older binary than its sources | `rm -rf panel/.build` and rerun the build. |
+| 6 | *version*: HEAD is not on an exact tag, or the work tree has uncommitted changes | Tag it, or commit what is outstanding — see step 4. This is the one refusal `--check-only` will show you on any ordinary working day, which is the point: `./build.sh --check-only` is the pre-release rehearsal. To build a development copy without reaching for `--dev`, pass `--allow-untagged`: it gets past this refusal and nothing else. |
+| 6 | The checkout is inside your home folder | Build from `/Users/Shared/dark-army-release` with its own `host/.venv`, using the two `# once:` lines at the top of step 6's block. |
+| 6 | The bundle carries your home folder in N file(s), from the scan after packaging | The listed files name the folder the build ran from. Build again from the neutral checkout and its own venv, as the refusal says. |
+| 6 | The phone project declares more than one MARKETING_VERSION | Make the values in `ios/BobPhone.xcodeproj/project.pbxproj` agree in a commit through a pull request. The tag is already pushed, so the release goes out under the next number: steps 1–5 again. |
+| 6 | `host/dist/release-notes.md` is missing when publishing | `build.sh` empties `host/dist/` when it starts, so the notes were written before the build. Run the `# release-notes` block from the release checkout's root after the build has finished. |
+| 6 | `gh release create` reports `gh` is missing or not logged in | `brew install gh && gh auth login` (see Prerequisites), or publish through the web UI fallback. |
+| 6 | `gh release create` reports a release for the tag already exists | Do not create a second one. `gh release view vX.Y.Z --repo androszr/dark-army` shows it. Attach a missing zip with `gh release upload vX.Y.Z host/dist/dark-army-macos-arm64.zip --repo androszr/dark-army`. |
+| 7 | `gh release view` lists no `.zip` asset | Run the `gh release upload` command in the row above, then check step 7 again. |
+
+Never pass `--dev` to get past a refusal in a release; that is exactly the
+silent-stale-ship this gate exists to prevent. `./build.sh --check-only` runs
+the gates and stops before the slow steps if you just want to see them pass.
 
 ## Optional: update your own machine
 
