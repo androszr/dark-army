@@ -200,8 +200,14 @@ def test_there_is_no_opening_intent_and_no_other_app_intent():
     whichever process runs the control; no other App Intent exists."""
     assert {name for name, _, _ in _intents()} == {
         "AllowAskIntent", "DenyAskIntent", "AcknowledgeAgentIntent"}
+    # The one other file: Siri's two phrases (`docs/phone-contract.md`,
+    # *Siri asks Dark Army*), in the app target and nowhere else.
+    voice = IOS / "BobPhone" / "VoiceIntents.swift"
+    assert set(re.findall(r"struct (\w+)\s*:\s*AppIntent\b", voice.read_text())) == {
+        "WhatNeedsMeIntent", "AskMissionControlIntent"}
+    assert "LiveActivityIntent" not in voice.read_text().replace("`", "").replace("///", "")
     for path in IOS.glob("**/*.swift"):
-        if path == INTENTS:
+        if path in (INTENTS, voice):
             continue
         text = path.read_text()
         assert not re.search(r":\s*(LiveActivityIntent|AppIntent)\b", text), path.name
