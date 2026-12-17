@@ -65,6 +65,11 @@ enum PhoneActions {
     /// Route: the same, taking a project off the list. Starts, closes and
     /// moves nothing; behind the same marker.
     static let boardProjectHide = "board_project_hide"
+    /// Route: `BobDaemon.resume_merge_trip` — let a project's automatic starts
+    /// carry on after its merges kept stopping. `root` verbatim from
+    /// `merge_trips`; the Mac refuses in words when the project is not paused.
+    /// Behind the `merge_trip_resume_writable` marker. Never the helper bot's.
+    static let boardMergeTripResume = "board_merge_trip_resume"
     /// Route: `BobDaemon.move_queued_card` — place one queued card before
     /// another (`before_id`; empty appends). The store's own guard refuses a
     /// card that is not queued, which is what makes a stale screen safe.
@@ -160,6 +165,10 @@ enum PhoneActions {
     /// of this verb, and its words are shown verbatim.
     static let boardMessage = "board_message"
     static let hideSession = "hide_session"
+    /// Route: `BobDaemon.dismiss_finished_session` — drops the tombstone of a
+    /// finished (known-ended) agent, re-checked at the press. On both phone
+    /// tuples; never `dismiss` (that word is the notification and `inbox_ack`).
+    static let dismissFinished = "dismiss_finished"
     static let stopSession = "stop_session"
     static let deleteAgent = "delete_agent"
     /// Route: `BobDaemon.answer_question` — digit-then-Enter typed into the

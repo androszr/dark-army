@@ -154,6 +154,12 @@ TOOL_USAGE_PATH = STATE_DIR / 'tool-usage.json'
 # turn, so a restart picks them up instead of offering the card again. Card
 # ids, session ids and branch tips, so 0600 in the private ring below.
 REVIEW_MERGE_STATE_PATH = STATE_DIR / 'review-merge.json'
+# The merge-conflict trip (merge_trip.py, daemon_merge_trip.py): per project
+# root, the last five merge verdicts and whether its automatic starts are
+# paused until a person's Resume. Roots and card ids, never a title, so 0600 in
+# the private ring below; a missing or damaged file reads as nothing paused.
+# Not in the nightly backup: losing it only forgets a pause.
+MERGE_TRIP_PATH = STATE_DIR / 'merge-trip.json'
 # The board's project strip (daemon_board.py, `set_board_project_shown`): the
 # enrolled roots a person added with + and the ones they removed with ×, so the
 # strip says what they chose across a restart. Project roots, so 0600 in the
@@ -352,6 +358,9 @@ _PRIVATE_FILES = (MAINTENANCE_PATH.name,
                   # Review & merge in flight (daemon_board.py): card and
                   # session ids, so the same ring.
                   "review-merge.json",
+                  # The merge-conflict trip (merge_trip.py): project roots
+                  # and card ids, so the same ring.
+                  "merge-trip.json",
                   # The board strip's added and removed projects
                   # (daemon_board.py): project roots, so the same ring.
                   "board-projects.json",

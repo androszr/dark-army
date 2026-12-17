@@ -1408,6 +1408,12 @@ struct Agent: Decodable, Identifiable {
     var askNote = ""
     var canType = false
     var canHide = false
+    /// A finished agent a person may clear off Fleet (`dismiss_finished`);
+    /// the daemon decides, the client only offers it.
+    var canDismiss = false
+    /// When a finished row finished (`finished_at`); 0 when the daemon did
+    /// not send it, and the age then counts from `startedAt` as before.
+    var finishedAt: Double = 0
     var canStop = false
     var canClose = false
     /// The Low priority button's reach, decided by the Mac per refresh. An
@@ -1477,6 +1483,8 @@ struct Agent: Decodable, Identifiable {
         case askNote = "ask_note"
         case canType = "can_type"
         case canHide = "can_hide"
+        case canDismiss = "can_dismiss"
+        case finishedAt = "finished_at"
         case canStop = "can_stop"
         case canClose = "can_close"
         case canLowPriority = "can_low_priority"
@@ -1530,6 +1538,8 @@ struct Agent: Decodable, Identifiable {
         askNote = c.value(.askNote, "")
         canType = c.value(.canType, false)
         canHide = c.value(.canHide, false)
+        canDismiss = c.value(.canDismiss, false)
+        finishedAt = c.value(.finishedAt, 0)
         canStop = c.value(.canStop, false)
         canClose = c.value(.canClose, false)
         canLowPriority = c.value(.canLowPriority, false)
@@ -1896,6 +1906,15 @@ struct Board: Decodable {
     /// argument, and absent means **false**: an older Mac 404s the pair inside
     /// the sealed reply, so the + and Hide from the list are drawn absent.
     var projectShowWritable = false
+    /// The projects whose automatic starts are paused because their merges
+    /// kept stopping (`merge_trips`): the Mac's list, drawn verbatim. Absent
+    /// decodes empty, so an older Mac draws no entry.
+    var mergeTrips: [MergeTrip] = []
+    /// Whether this Mac accepts `board_merge_trip_resume` from a paired phone.
+    /// A version marker on `projectShowWritable`'s argument, and absent means
+    /// **false**: an older Mac 404s the verb inside the sealed reply, so
+    /// Resume is drawn absent rather than present and inert.
+    var mergeTripResumeWritable = false
     /// Whether this Mac accepts the 3 Dec 2026 parity verbs from a paired
     /// phone: `spawn_terminal`, `wrap_up`, `board_reorder`,
     /// `board_accept_outcome`, `board_request_revision` and
@@ -2138,6 +2157,8 @@ struct Board: Decodable {
         case startProjectWritable = "start_project_writable"
         case addableProjects = "addable_projects"
         case projectShowWritable = "project_show_writable"
+        case mergeTrips = "merge_trips"
+        case mergeTripResumeWritable = "merge_trip_resume_writable"
         case parityVerbsWritable = "parity_verbs_writable"
         case cardMessageWritable = "card_message_writable"
         case startWhenPlannedSupported = "start_when_planned_supported"
@@ -2221,6 +2242,8 @@ struct Board: Decodable {
         startProjectWritable = c.value(.startProjectWritable, false)
         addableProjects = c.value(.addableProjects, [])
         projectShowWritable = c.value(.projectShowWritable, false)
+        mergeTrips = c.value(.mergeTrips, [])
+        mergeTripResumeWritable = c.value(.mergeTripResumeWritable, false)
         parityVerbsWritable = c.value(.parityVerbsWritable, false)
         cardMessageWritable = c.value(.cardMessageWritable, false)
         startWhenPlannedSupported = c.value(.startWhenPlannedSupported, false)
@@ -2430,6 +2453,62 @@ struct BoardProject: Decodable, Identifiable, Hashable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         name = c.value(.name, "")
         root = c.value(.root, "")
+    }
+
+    init() {}
+}
+
+/// One project whose automatic starts are paused because three of its last
+/// five merge attempts stopped on a conflict or failed checks. Copied from the
+/// panel's `MergeTrip`: the Mac composes every field, `line` included, and
+/// both clients draw them verbatim.
+struct MergeTrip: Decodable, Identifiable, Hashable {
+    var root = ""
+    var project = ""
+    var trippedAt: Double = 0
+    var bad = 0
+    var window = 5
+    var cards: [MergeTripCard] = []
+    var line = ""
+
+    var id: String { root }
+
+    /// The Needs you entry's fingerprint material: the root and the whole
+    /// second, the Mac's `inbox_ack.merge_trip_material`.
+    var material: String { "\(root):\(Int(trippedAt))" }
+
+    enum CodingKeys: String, CodingKey {
+        case root, project, bad, window, cards, line
+        case trippedAt = "tripped_at"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        root = c.value(.root, "")
+        project = c.value(.project, "")
+        trippedAt = c.value(.trippedAt, 0)
+        bad = c.value(.bad, 0)
+        window = c.value(.window, 5)
+        cards = c.value(.cards, [])
+        line = c.value(.line, "")
+    }
+
+    init() {}
+}
+
+/// A card whose merge stopped, as the trip names it.
+struct MergeTripCard: Decodable, Hashable {
+    var id = ""
+    var title = ""
+    var state = ""
+
+    enum CodingKeys: String, CodingKey { case id, title, state }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = c.value(.id, "")
+        title = c.value(.title, "")
+        state = c.value(.state, "")
     }
 
     init() {}

@@ -340,7 +340,10 @@ def test_the_bot_never_list_is_exactly_these_four():
     assert ApiServer.BOT_NEVER_ACTIONS == frozenset(BOT_NEVER) | {
         "set_launch_account_choice", "set_account_thresholds",
         "set_account_handoff", "scouting_add", "scouting_plan",
-        "scouting_delete"}
+        "scouting_delete",
+        # The merge-conflict trip's Resume (this card): the andon cord is
+        # reset by a person (`test_merge_trip_api.py`).
+        "board_merge_trip_resume"}
 
 
 @pytest.fixture

@@ -112,7 +112,10 @@ struct AgentRowActions: ViewModifier {
             for: agent, wrapUpWritable: client.snapshot.board.parityVerbsWritable)
     }
     private var closes: Bool { verbs.contains(.close) }
-    private var others: [InboxAgentVerb] { verbs.filter { $0 != .close } }
+    private var dismisses: Bool { verbs.contains(.dismissFinished) }
+    private var others: [InboxAgentVerb] {
+        verbs.filter { $0 != .close && $0 != .dismissFinished }
+    }
 
     func body(content: Content) -> some View {
         content
@@ -122,6 +125,13 @@ struct AgentRowActions: ViewModifier {
                         Label(Verbs.closeTerminal.label, systemImage: "xmark.square")
                     }
                     .tint(SwipeInk.close)
+                }
+                if swipe && dismisses {
+                    // One press, no arm: the word table's rule for Dismiss.
+                    DecryptButton(action: { press(.dismissFinished) }) {
+                        Label(Verbs.dismiss.label, systemImage: "xmark.circle")
+                    }
+                    .tint(SwipeInk.dismiss)
                 }
                 if swipe && !others.isEmpty {
                     DecryptButton(action: { moreOpen = true }) {
@@ -139,13 +149,16 @@ struct AgentRowActions: ViewModifier {
                 }
                 ForEach(verbs) { verb in
                     DecryptButton(verb.label, role: verb.destructive ? .destructive : nil) {
-                        pending = verb
+                        if verb == .dismissFinished { press(.dismissFinished) } else { pending = verb }
                     }
                 }
             }
             .accessibilityActions {
                 if swipe && closes {
                     DecryptButton(InboxAgentVerb.close.label) { pending = .close }
+                }
+                if swipe && dismisses {
+                    DecryptButton(InboxAgentVerb.dismissFinished.label) { press(.dismissFinished) }
                 }
                 if swipe && !others.isEmpty {
                     DecryptButton("More actions") { moreOpen = true }

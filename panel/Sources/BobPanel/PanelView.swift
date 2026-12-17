@@ -418,7 +418,8 @@ struct PanelView: View {
                     now: snapshot.agentsStamp,
                     acks: snapshot.inbox.available ? snapshot.inbox.acks : [],
                     fleet: snapshot.agents,
-                    review: snapshot.review)
+                    review: snapshot.review,
+                    trips: snapshot.board.mergeTrips)
     }
 
     /// The face an inbox entry wears: the fleet's own row for the session it
@@ -471,6 +472,23 @@ struct PanelView: View {
                 return
             }
             show(row)
+        case .project(let root):
+            // A paused project opens on the board with its banner and Resume
+            // button: the filter widens to the project (never narrowing an
+            // empty one) and a selected agent's detail closes, as
+            // `showCard(card:)` does.
+            guard let trip = snapshot.board.mergeTrips.first(where: { $0.root == root })
+            else {
+                Trace.log("inbox — trip gone")
+                return
+            }
+            board.includeProjectInFilter(trip.project)
+            if selected != nil {
+                deselect()
+                Trace.log("show trip — detail closed")
+            }
+            revealedForCard = true
+            NotificationCenter.default.post(name: .panelOpenBoard, object: nil)
         }
     }
 
