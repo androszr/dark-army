@@ -141,4 +141,18 @@ final class ParityVerbsTests: XCTestCase {
         XCTAssertEqual(W.primary(column: "backlog", deleteOffered: true), .start)
         XCTAssertFalse(W.isPrimary(.refine, column: "prep", deleteOffered: true))
     }
+
+    func testDismissFinishedIsOfferedOnlyWhenTheRowSaysSo() throws {
+        let plain = try JSONDecoder().decode(
+            Agent.self, from: Data(#"{"session_id": "s"}"#.utf8))
+        XCTAssertFalse(InboxAgentVerb.offered(for: plain).contains(.dismissFinished))
+        let finished = try JSONDecoder().decode(
+            Agent.self, from: Data(#"{"session_id": "s", "can_dismiss": true}"#.utf8))
+        XCTAssertEqual(InboxAgentVerb.offered(for: finished).last, .dismissFinished)
+        let verb = InboxAgentVerb.dismissFinished
+        XCTAssertEqual(verb.action, "dismiss_finished")
+        XCTAssertEqual(verb.fields(session: "s"), ["session_id": "s"])
+        XCTAssertEqual(verb.label, "Dismiss")
+        XCTAssertFalse(verb.destructive)
+    }
 }

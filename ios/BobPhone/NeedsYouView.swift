@@ -181,8 +181,11 @@ struct NeedsYouView: View {
               let (agent, _) = PhoneInbox.uniqueAgent(
                   session: item.sessionId, agents: snapshot.agents)
         else { return [] }
+        // Needs you's own Dismiss (`inbox_ack`) already sits on the row; the
+        // finished-row Dismiss is Fleet's, so one verb keeps one meaning here.
         return InboxAgentVerb.offered(
             for: agent, wrapUpWritable: snapshot.board.parityVerbsWritable)
+            .filter { $0 != .dismissFinished }
     }
 
     /// Queued under the agent, like the agent screen's own press, so the
@@ -705,7 +708,7 @@ private struct InboxSwipeModifier: ViewModifier {
 /// agent screen (a permission verdict is the row's own, below the ask:
 /// `verdictRow`), and an abandoned row's removal is never offered here.
 enum InboxAgentVerb: String, Identifiable, CaseIterable {
-    case close, wrapUp, hide, lowPriority, stop
+    case close, wrapUp, hide, lowPriority, stop, dismissFinished
 
     var id: String { rawValue }
 
@@ -716,6 +719,7 @@ enum InboxAgentVerb: String, Identifiable, CaseIterable {
         if agent.canHide { verbs.append(.hide) }
         if agent.canLowPriority { verbs.append(.lowPriority) }
         if agent.canStop { verbs.append(.stop) }
+        if agent.canDismiss { verbs.append(.dismissFinished) }
         return verbs
     }
 
@@ -726,6 +730,7 @@ enum InboxAgentVerb: String, Identifiable, CaseIterable {
         case .hide: return PhoneActions.hideSession
         case .lowPriority: return PhoneActions.lowPriority
         case .stop: return PhoneActions.stopSession
+        case .dismissFinished: return PhoneActions.dismissFinished
         }
     }
 
@@ -734,7 +739,7 @@ enum InboxAgentVerb: String, Identifiable, CaseIterable {
     func fields(session: String) -> [String: String] {
         switch self {
         case .close, .wrapUp: return ["session_id": session, "by_person": "1"]
-        case .hide, .lowPriority, .stop: return ["session_id": session]
+        case .hide, .lowPriority, .stop, .dismissFinished: return ["session_id": session]
         }
     }
 
@@ -745,6 +750,7 @@ enum InboxAgentVerb: String, Identifiable, CaseIterable {
         case .hide: return Verbs.hide.label
         case .lowPriority: return Verbs.lowPriority.label
         case .stop: return Verbs.stop.label
+        case .dismissFinished: return Verbs.dismiss.label
         }
     }
 

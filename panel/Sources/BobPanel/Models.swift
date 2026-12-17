@@ -786,6 +786,12 @@ struct Agent: Decodable, Identifiable, Equatable {
     /// process has exited is still reachable.
     var isJumpable: Bool { canJump || ownTerminal }
     var canHide = false
+    /// A finished agent a person may clear off Fleet (`dismiss_finished`);
+    /// the daemon decides, the client only offers it.
+    var canDismiss = false
+    /// When a finished row finished (`finished_at`); 0 when the daemon did
+    /// not send it, and the age then counts from `startedAt` as before.
+    var finishedAt: Double = 0
     var alive: Bool?
     var endReason = ""
     var stats = Stats()
@@ -877,6 +883,8 @@ struct Agent: Decodable, Identifiable, Equatable {
         case canStop = "can_stop"
         case canJump = "can_jump"
         case canHide = "can_hide"
+        case canDismiss = "can_dismiss"
+        case finishedAt = "finished_at"
         case question
         case questions
         case lastText = "last_text"
@@ -952,6 +960,8 @@ struct Agent: Decodable, Identifiable, Equatable {
         canStop = c.value(.canStop, false)
         canJump = c.value(.canJump, false)
         canHide = c.value(.canHide, false)
+        canDismiss = c.value(.canDismiss, false)
+        finishedAt = c.value(.finishedAt, 0)
         alive = c.maybe(.alive)
         endReason = c.value(.endReason, "")
         stats = c.value(.stats, Stats())

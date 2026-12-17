@@ -948,7 +948,7 @@ permission or question waits or once the person types, and it never starts a
 card, moves a column or pushes, so a stolen lease only shuffles work between
 the person's own accounts in the same folder. Thresholds parse `[0-9]{2}`. The state frame's
 `accounts` section (an omittable section, carried by the phone's picture)
-names accounts by id and label only.
+names accounts by id and label only. **`dismiss_finished`** (`session_id`, else 400) is on both tuples, as `hide_session`: it drops the record of an ended run, re-checked at the press (refused if it runs again, was `evicted` or has a prompt open), 200 or 409 `{ok, detail}`; the bot may send it, no agent. Never `dismiss`.
 
 ## Usage bars name their account, never its email
 

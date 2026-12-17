@@ -15,6 +15,7 @@
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -118,7 +119,7 @@ def test_dismiss_all_covers_exactly_the_macs_dismissable_rows():
     assert "if dismissAllArmed != fresh { dismissAllArmed = [] }" in row
     clear = _block(view, "private func dismissAll(_ rows: [PhoneInboxItem])")
     assert "PhoneActions.inboxAck" in clear
-    assert "PhoneActions.dismiss" not in view
+    assert not re.search(r"PhoneActions\.dismiss\b", view)  # not `dismissFinished`
     # A press is queued, not awaited (20 Sep 2026): each row's ack is
     # written into the queue under its own subject, and no refresh is
     # forced behind it.

@@ -773,8 +773,11 @@ def test_sheets_and_action_boundary():
     assert "PhoneInboxVerdict.offered" in needs
     assert "pressPermission" not in needs
     for verb in ("boardUpdate", "boardReset", "boardDelete", "boardManualClear",
-                 "boardReview", "PhoneActions.dismiss"):
+                 "boardReview"):
         assert verb not in needs, verb
+    # The acknowledge action, never; `dismissFinished` is the finished row's
+    # own verb and is filtered out of Needs you's list.
+    assert not re.search(r"PhoneActions\.dismiss\b", needs)
     assert needs.count("PhoneActions.inboxAck") == 2
     inbox = PHONE_INBOX.read_text()
     assert 'linkState == "ended"' not in inbox

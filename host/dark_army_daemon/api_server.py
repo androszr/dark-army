@@ -2296,6 +2296,16 @@ class ApiServer:
             ok, detail = self._daemon.hide_codex_session(session_id)
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
+
+        if action == "dismiss_finished":
+            if not isinstance(session_id, str) or not session_id.strip():
+                return 400, "application/json", json.dumps(
+                    {"error": "unknown action", "action": action}
+                ).encode()
+            ok, detail = self._daemon.dismiss_finished_session(
+                session_id, via="panel")
+            body = json.dumps({"ok": ok, "detail": detail}).encode()
+            return (200 if ok else 409), "application/json", body
         return 400, "application/json", json.dumps(
             {"error": "unknown action", "action": action}
         ).encode()
@@ -4219,6 +4229,11 @@ class ApiServer:
         # The Live Activity update token, `register_push_token`'s twin:
         # the caller's own channel alone, an empty token unregisters.
         "register_activity_token",
+        # Clear a finished agent off Fleet: drops the display record of a run
+        # that is over, re-checked at the press, refused for a run that is
+        # live again or one Dark Army only lost sight of. Not an answer.
+        # No parenthesis in this block.
+        "dismiss_finished",
         # Hide a Needs you subject until it changes; on a session subject
         # the card is dropped too, so the row goes quiet everywhere. Not an
         # answer. No parenthesis in this block:
@@ -4519,6 +4534,10 @@ class ApiServer:
         "reply", "permission_verdict", "dismiss", "close_terminal", "low_priority",
         "stop_session", "hide_session", "delete_agent", "answer_question", "answer_questions",
         "prepare_card", "register_push_token",
+        # Away as well as at home, and its own decision: it drops only the
+        # record of an ended run, re-checked at the press, and starts nothing.
+        # No parenthesis in this block.
+        "dismiss_finished",
         # Away too: ActivityKit mints a token per activity, and the
         # activity that matters is the one started away from the desk.
         "register_activity_token",
@@ -4785,6 +4804,16 @@ class ApiServer:
                     {"error": "unknown action", "action": action}
                 ).encode()
             ok, detail = self._daemon.hide_codex_session(session_id)
+            return (200 if ok else 409), "application/json", json.dumps(
+                {"ok": ok, "detail": detail}).encode()
+        if action == "dismiss_finished":
+            session_id = payload.get("session_id")
+            if not isinstance(session_id, str) or not session_id.strip():
+                return 400, "application/json", json.dumps(
+                    {"error": "unknown action", "action": action}
+                ).encode()
+            ok, detail = self._daemon.dismiss_finished_session(
+                session_id, via="phone")
             return (200 if ok else 409), "application/json", json.dumps(
                 {"ok": ok, "detail": detail}).encode()
         if action == "reply":
