@@ -46,6 +46,11 @@ def test_the_good_fixture_checks_ok():
     (lambda o: o["ideas"][0].update(who_benefits="x" * 1001), "who_benefits"),
     (lambda o: o["ideas"][0].update(id="Bad Id"), "id must match"),
     (lambda o: o.update(ideas=[]), "ideas must number"),
+    (lambda o: o.pop("inspiration"), "inspiration must be"),
+    (lambda o: o.update(inspiration="too short"), "inspiration must be"),
+    (lambda o: o["ideas"][1].pop("kind"), "idea cost-badge: kind must be"),
+    (lambda o: o["ideas"][1].update(kind="big"), "kind must be one of"),
+    (lambda o: o["ideas"][0].update(kind="feature"), "no direction idea"),
     (lambda o: o.update(ideas=[copy.deepcopy(o["ideas"][0])
                                for _ in range(21)]), "ideas must number"),
 ])
@@ -65,6 +70,19 @@ def test_parse_reads_the_good_file_in_rank_order():
     assert source["fetched"] == "2026-12-16" and dropped == 0
     assert [i["rank"] for i in ideas] == [1, 2, 3]
     assert ideas[2]["who_benefits"] == ""
+
+
+def test_parse_carries_inspiration_and_kind_and_tolerates_their_absence():
+    source, ideas, _ = sf.parse(_good())
+    assert source["inspiration"].startswith("The article's bet")
+    assert [i["kind"] for i in ideas] == ["direction", "feature", "polish"]
+    old = _good()
+    old.pop("inspiration")
+    old["ideas"][0].pop("kind")
+    old["ideas"][1]["kind"] = "a-kind-from-a-newer-build"
+    source, ideas, dropped = sf.parse(old)
+    assert source["inspiration"] == "" and dropped == 0
+    assert [i["kind"] for i in ideas] == ["", "", "polish"]
 
 
 def test_parse_drops_one_bad_idea_and_keeps_the_rest():
