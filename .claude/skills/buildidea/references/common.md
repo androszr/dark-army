@@ -136,8 +136,9 @@ scratch.
    for hunks absent from the baseline patch.*
    Also capture the tracked and untracked file bytes required by **Review delta**.
 3. Confirm `CLAUDE.md` exists — it is the agents' ground truth. If not, stop.
-4. Confirm `host/.venv/bin/pytest` exists. If not, say so and offer the setup
-   line from CONTRIBUTING.md; the gates cannot run without it.
+4. Confirm `host/.venv/bin/pytest` exists. In a card's folder without one, run
+   `bash .claude/skills/buildidea/gate.sh venv`; only on `absent`, say so and
+   offer the setup line from CONTRIBUTING.md; the gates cannot run without it.
 5. Note whether `swift` is on PATH. Without a toolchain the panel gate is
    *skipped*, not passed, and any panel-facing criterion becomes MANUAL.
 6. If a task modifies a symbol, obey the GitNexus impact requirement in

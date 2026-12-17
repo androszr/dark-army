@@ -241,6 +241,8 @@ without the file nothing is copied, and Dark Army never creates it.
   environment. List it only if the setup script calls it as
   `.venv/bin/python -m …` and re-runs an editable install with
   `.venv/bin/python -m pip install -e .`, which rewrites the card's own `.pth`.
+  A buildidea run does not need the venv listed: `gate.sh venv` links it
+  (*The buildidea tools in a card folder*).
 - **What an agent-written list could do.** An agent runs as the person, so the
   ownership rule does not stop it; the deny row `Edit(**/.dark-army/worktree-copy.txt)`
   in the pack's `.claude/settings.json` stops Claude Code only. The worst such a
@@ -624,6 +626,47 @@ exists; a registration whose folder is gone goes through the prune.
 `close-out.sh` runs it whenever `SCRATCH` is set, not only while the folder
 exists. Neither half ever removes a folder, and the daemon's "no `--force`,
 anywhere" rule in `worktrees.py` is untouched.
+
+## The buildidea tools in a card folder
+
+A card's folder has no `host/.venv` (`.gitignore` ignores it and the folder is
+made at the base commit) and no `.gitnexus/` (ignored too). The buildidea
+tooling, not the daemon, supplies both; the daemon stays project-agnostic and
+creates no default copy.
+
+- **The venv link.** `bash .claude/skills/buildidea/gate.sh venv` (it needs no
+  `SCRATCH`; `gate.sh snapshot` and a `pytest*` `gate.sh run` call the same
+  step) makes `host/.venv` a symlink to the main checkout's venv, found through
+  `git rev-parse --path-format=absolute --git-common-dir`, so every literal
+  `cd host && .venv/bin/pytest` works unchanged. It answers `VENV
+  <own|linked|fallback|absent> <path>` and `PYTEST <path>`. Five guards, all
+  required: the folder is a linked worktree; nothing exists at `host/.venv`
+  (a real folder, a file or a dangling link is never replaced, and `ln` never
+  takes `-f`); `host/` is a directory; the main checkout's venv has an
+  executable `bin/python`; and `git check-ignore host/.venv` already holds. The
+  last is why `.gitignore` says `host/.venv` with no trailing slash: a slash
+  pattern matches directories only, git sees a symlink as a file, and the link
+  would show as untracked, ride the card's `git add -A` commit and block the
+  no-`--force` release. A base commit from before that change gets `fallback`
+  and the explicit `<main>/host/.venv/bin/pytest`. A card's own venv wins, and
+  `SHIP_PYTEST` wins over both. `gate.sh fingerprint` reads the resolved venv.
+- **Safe to link.** The main venv holds no editable install, so its pytest,
+  run from the card's `host/`, imports the card's own source (the rootdir
+  `conftest.py` puts the invoking `host/` first on `sys.path`);
+  `test_ship_worktree_tools.py` fails if the suite ever loads the main
+  checkout's code. Releasing the card removes the link without following it
+  (`git worktree remove`, no `--force`), leaving the main venv alone. Never
+  `pip install` through the link: it writes into the main checkout's
+  environment (and an editable install would break the point above).
+- **GitNexus.** `bash tools/gitnexus.sh <command> … --repo .` runs the main
+  checkout's `.gitnexus/run.cjs` and rewrites `--repo .` (or `--repo=.`) to
+  `--repo <main>`, the only form the runner accepts from a card's folder. It
+  refuses `analyze` there (an index built from a card branch would describe
+  the wrong tree) and says where to run it. The index describes the main
+  checkout: `impact` and `context` do not know a symbol the card added
+  (unresolved, never an all-clear), while `detect-changes` diffs the card's own
+  tree and maps it onto main's graph. `CLAUDE.md`'s tool-managed GitNexus block
+  keeps its `--repo .` forms; `AGENTS.md` carries the card-folder note.
 
 ## The switch
 

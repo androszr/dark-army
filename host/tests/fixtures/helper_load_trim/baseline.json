@@ -1446,6 +1446,16 @@
    "home": ".claude/skills/buildidea/references/implement.md",
    "anchor": "the rows go under **`Follow-ups not filed`** in the Phase 7 handoff",
    "why": "Reworded in the bug-report merge; the Grok fallback rule is unchanged."
+  },
+  "575e39fbc73f": {
+   "home": ".claude/skills/buildidea/references/common.md",
+   "anchor": "In a card's folder without one, run `bash .claude/skills/buildidea/gate.sh venv`",
+   "why": "Reworded for card worktrees; the rule to confirm the venv and offer the setup line is unchanged."
+  },
+  "d3c78fe0a3ce": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "`bash tools/gitnexus.sh detect-changes --scope all --repo .`",
+   "why": "The CLI fallback now goes through tools/gitnexus.sh so it works from a card's folder; the rule is unchanged."
   }
  }
 }

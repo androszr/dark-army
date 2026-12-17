@@ -52,6 +52,8 @@ run time (`launcher.py`); `test_frozen_bundle.py` pins both.
 Host dependencies (`rumps`, `psutil`, etc.) live in `host/.venv`, Python
 **3.11+** (3.9 cannot install `pyobjc-core`).
 
+A card's folder borrows main's venv and GitNexus: `docs/card-worktrees.md`.
+
 ```bash
 # Python tests (host daemon)
 cd host && .venv/bin/pytest -v

@@ -4,7 +4,8 @@
 # The host's Python: its virtualenvs, direnv state and bytecode, anywhere.
 host/.envrc
 host/venv/
-host/.venv/
+# No trailing slash on purpose: also ignores the link a card folder gets to the main checkout's venv.
+host/.venv
 host/.direnv/
 *.pyc
 __pycache__/
