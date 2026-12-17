@@ -165,6 +165,10 @@ enum PhoneActions {
     /// of this verb, and its words are shown verbatim.
     static let boardMessage = "board_message"
     static let hideSession = "hide_session"
+    /// Route: `BobDaemon.dismiss_finished_session` — drops the tombstone of a
+    /// finished (known-ended) agent, re-checked at the press. On both phone
+    /// tuples; never `dismiss` (that word is the notification and `inbox_ack`).
+    static let dismissFinished = "dismiss_finished"
     static let stopSession = "stop_session"
     static let deleteAgent = "delete_agent"
     /// Route: `BobDaemon.answer_question` — digit-then-Enter typed into the

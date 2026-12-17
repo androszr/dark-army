@@ -254,8 +254,21 @@ final class RowActions: ObservableObject {
         }
     }
 
+    /// Clear a finished agent off Fleet (`dismiss_finished`); a refusal is
+    /// shown in the daemon's own words by `run`. Never the `"dismiss"` wire
+    /// name, which is the notification's.
+    func dismissFinished(_ agent: Agent, client: DaemonClient) {
+        Task {
+            await run("dismiss_finished", agent, client)
+        }
+    }
+
     func dismiss(_ agent: Agent, client: DaemonClient) {
         PanelUsage.shared.sessionVerb(.dismiss)
+        if agent.canDismiss {
+            dismissFinished(agent, client: client)
+            return
+        }
         Task {
             await run(agent.canHide ? "hide_session" : "dismiss", agent, client)
         }

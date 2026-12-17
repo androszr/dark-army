@@ -325,6 +325,11 @@ def test_an_agent_row_offers_its_own_verbs_beside_dismiss():
         assert gate in detail, gate
     for action in ("closeTerminal", "hideSession", "lowPriority", "stopSession"):
         assert f"return PhoneActions.{action}" in verbs, action
+    # The finished row's Dismiss: its own wire name, last in the offer, and
+    # Needs you's own Dismiss (`inbox_ack`) stays the only one on that tab.
+    assert "return PhoneActions.dismissFinished" in verbs
+    assert "if agent.canDismiss { verbs.append(.dismissFinished) }" in offered
+    assert ".filter { $0 != .dismissFinished }" in source
     # Only a person's close finishes the card: the same assertion the agent
     # screen sends.
     assert '["session_id": session, "by_person": "1"]' in verbs

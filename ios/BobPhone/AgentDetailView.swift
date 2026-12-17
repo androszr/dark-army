@@ -540,7 +540,7 @@ struct AgentDetailView: View {
                 StateMarkView(mark: AgentStateMark(bucket: liveCategory.rawValue), size: 11)
                 Text(AgentSheetLead.statusLine(
                     head: head,
-                    age: FleetAge.text(startedAt: agent.startedAt, now: now),
+                    age: FleetAge.text(startedAt: ageStart, now: now),
                     ctx: AgentSheetLead.ctxText(pct: agent.metrics.ctxUsedPct,
                                                 marker: agent.trend.pace?.marker ?? "")))
                     .font(Theme.mono(11))
@@ -548,7 +548,7 @@ struct AgentDetailView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel(AgentSheetLead.spokenStatus(
                         head: head,
-                        age: FleetAge.spoken(startedAt: agent.startedAt, now: now),
+                        age: FleetAge.spoken(startedAt: ageStart, now: now),
                         ctx: AgentSheetLead.spokenCtx(pct: agent.metrics.ctxUsedPct,
                                                       pace: agent.trend.pace?.spoken ?? "")))
             }
@@ -1350,6 +1350,7 @@ struct AgentDetailView: View {
     private var hasVerbs: Bool {
         !note.isEmpty || !cards.isEmpty || !prompts.isEmpty
             || agent.canLowPriority || agent.canClose || agent.canHide
+            || agent.canDismiss
             || (agent.rebuildOffered && client.snapshot.rebuild.available)
             || agent.canStop || liveCategory == .abandoned
             || reviewMergeShown
@@ -1425,8 +1426,15 @@ struct AgentDetailView: View {
 
     /// Whether any of Review & merge, Close, Hide, Stop and Delete is offered.
     private var hasQuietVerbs: Bool {
-        agent.canClose || agent.canHide || agent.canStop || liveCategory == .abandoned
-            || reviewMergeShown
+        agent.canClose || agent.canHide || agent.canDismiss || agent.canStop
+            || liveCategory == .abandoned || reviewMergeShown
+    }
+
+    /// The instant the status line's age counts from: a finished row's finish
+    /// (`FleetAge.anchor`), the same rule as the Fleet row.
+    private var ageStart: Double? {
+        FleetAge.anchor(startedAt: agent.startedAt, finishedAt: agent.finishedAt,
+                        finished: liveCategory == .finished)
     }
 
     /// This session's own Done card — bound to it, never a card it is only
@@ -1548,6 +1556,21 @@ struct AgentDetailView: View {
                             outAction == PhoneActions.hideSession || hideAccepted
                             ? "Hiding" : "Hide \(nickname) until this thread changes")
                         .accessibilityHint("Hides this row on the Mac and phone until Codex writes to the thread again.")
+                    }
+                    if agent.canDismiss {
+                        DecryptButton(outAction == PhoneActions.dismissFinished || hideAccepted
+                               ? "DISMISSING…" : Verbs.dismiss.label) {
+                            Task {
+                                if await send(PhoneActions.dismissFinished,
+                                              ["session_id": agent.sessionId]) {
+                                    hideAccepted = true
+                                    leaveHiddenDetail()
+                                }
+                            }
+                        }
+                        .buttonStyle(AlarmOutline(size: 12))
+                        .disabled(busy)
+                        .accessibilityHint("Clears this finished agent from the list until it runs again.")
                     }
                     if agent.canStop {
                         DecryptButton(stopLabel) {
