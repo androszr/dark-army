@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from dark_army_daemon import analytics, devices, paths, phone_analytics, relay
+from dark_army_daemon import analytics, devices, paths, phone_analytics, refusals, relay
 from dark_army_daemon import api_server as api_mod
 from dark_army_daemon.api_server import ApiServer
 from dark_army_daemon.daemon import BobDaemon
@@ -329,3 +329,21 @@ def test_swift_events_equal_the_allow_list_and_the_catalogue():
     catalogue = (ROOT / "analytics" / "events.md").read_text(encoding="utf-8")
     for name in phone_analytics.PHONE_EVENTS:
         assert re.search(r"^\| `%s` \|" % name, catalogue, re.M), name
+
+
+def test_refusal_and_the_new_save_event_are_admitted_only_as_listed():
+    clean = phone_analytics.clean_event
+    for code in refusals.CODES + ("none",):
+        out = clean("phone_request_failed",
+                    {"kind": "action", "door": "home", "reason": "conflict",
+                     "refusal": code})
+        assert out["refusal"] == code
+    forged = clean("phone_request_failed",
+                   {"kind": "action", "door": "home", "reason": "conflict",
+                    "refusal": "rm_rf"})
+    assert "refusal" not in forged
+    assert clean("phone_retry_pressed", {"screen": "board", "refusal": "busy"})[
+        "refusal"] == "busy"
+    assert "refusal" not in clean("phone_retry_pressed", {"screen": "board"})
+    assert clean("phone_save_merged", {"outcome": "merged"}) == {"outcome": "merged"}
+    assert "outcome" not in (clean("phone_save_merged", {"outcome": "a title"}) or {})

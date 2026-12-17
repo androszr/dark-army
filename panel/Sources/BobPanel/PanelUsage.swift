@@ -390,19 +390,39 @@ final class PanelUsage {
 
     /// A write was turned down or got no answer. `track_event` itself is never
     /// reported, or a dead daemon would multiply events.
-    func requestFailed(kind: String?, code: Int) {
+    func requestFailed(kind: String?, code: Int, refusal: String = "") {
         guard kind != "track_event" else { return }
-        report(kind: PanelUsageRules.identifier(kind) ?? "other", write: true, code: code)
+        report(kind: PanelUsageRules.identifier(kind) ?? "other", write: true,
+               code: code, refusal: refusal)
     }
 
     func readFailed(_ kind: PanelReadKind, code: Int) {
         report(kind: kind.rawValue, write: false, code: code)
     }
 
-    private func report(kind: String, write: Bool, code: Int) {
+    private func report(kind: String, write: Bool, code: Int, refusal: String = "") {
         let reason = PanelUsageRules.reason(status: code).rawValue
-        guard throttle.allow("\(kind):\(reason)", now: now) else { return }
-        track("panel_request_failed", ["kind": kind, "write": write, "reason": reason])
+        // The kind of refusal the Mac named (`refusals.CODES`) on a 409;
+        // `none` otherwise. `reason: conflict` keeps meaning "answered 409".
+        let split = code == 409 ? RefusalRecovery.code(refusal) : "none"
+        guard throttle.allow("\(kind):\(reason):\(split)", now: now) else { return }
+        track("panel_request_failed", ["kind": kind, "write": write,
+                                        "reason": reason, "refusal": split])
+    }
+
+    // MARK: retry and merge
+
+    /// Retry was pressed under a refusal on a card.
+    func retryPressed(kind: String?, refusal: String) {
+        track("panel_retry_pressed", [
+            "kind": PanelUsageRules.identifier(kind) ?? "other",
+            "refusal": RefusalRecovery.code(refusal)])
+    }
+
+    /// A guarded Save met a concurrent change: `merged`, `collided` or
+    /// `refused_again`.
+    func saveMerged(_ outcome: String) {
+        track("card_save_merged", ["outcome": outcome])
     }
 
     /// The daemon's reachability changed. A gap starts only while the panel

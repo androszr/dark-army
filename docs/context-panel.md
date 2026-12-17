@@ -12,8 +12,8 @@ conservative fallback (`docs/agent-context.json`). The board's *rules* are in
 
 Flags: `docs/feature-flags.md`. `FlagRules` (`FlagsModels.swift`) is
 byte-pinned to `ios/BobPhone/FlagRules.swift` from `enum FlagRules {` down
-and run against `feature_flags.enabled` on one table
-(`test_feature_flag_rules.py`): edit both copies together.
+and run on one table (`test_feature_flag_rules.py`); `RefusalRecovery` too
+(`test_refusal_recovery.py`): edit both together.
 
 ## Panel (`panel/`)
 

@@ -163,6 +163,11 @@ final class PhoneCardDraftState: ObservableObject {
     /// untouched. What a guarded Save quotes, so a restored edit is still
     /// refused against a card changed since.
     @Published var editRevision: Int?
+    /// The fields of the copy the editors were seeded from, pinned beside
+    /// `editRevision` at the first keystroke: the base of the automatic merge
+    /// (`CardSaveMerge`). nil while untouched and on a restored draft, which
+    /// has no base and so never merges.
+    @Published var editBase: [String: String]?
     @Published var editing = false
     @Published var conflict: CardStated?
     @Published var cachedPlanText: String?

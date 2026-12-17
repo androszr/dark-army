@@ -248,6 +248,12 @@ struct OutcomeActionReply: Decodable {
     /// that number rather than drawing the other copy, because on the Mac
     /// the other copy is one refresh away.
     var currentRevision: Int?
+    /// The same `current`, every stated field as a string (the Mac's
+    /// `STATED_FIELDS`), and the kind of refusal the Mac named
+    /// (`RefusalRecovery.codes`): what the guarded Save's merge reads. Absent
+    /// and empty from an older Mac.
+    var currentFields: [String: String]?
+    var refusalCode = ""
 
     /// The refusal a `board_update` is given when it was judged against a
     /// change number the store has already moved past. Matched on its
@@ -258,6 +264,7 @@ struct OutcomeActionReply: Decodable {
 
     enum CodingKeys: String, CodingKey {
         case ok, detail, current
+        case refusalCode = "refusal_code"
         case revision = "outcome_revision"
         case cardRevision = "revision"
     }
@@ -270,6 +277,19 @@ struct OutcomeActionReply: Decodable {
         revision = c.maybe(.revision)
         cardRevision = c.maybe(.cardRevision)
         currentRevision = (try? c.decode(CurrentCard.self, forKey: .current))?.revision
+        currentFields = (try? c.decode([String: LooseText].self, forKey: .current))?
+            .mapValues(\.text)
+        refusalCode = c.value(.refusalCode, "")
+    }
+
+    /// A string or a whole number, read as text; anything else reads empty.
+    private struct LooseText: Decodable {
+        var text = ""
+        init(from decoder: Decoder) throws {
+            let c = try decoder.singleValueContainer()
+            if let word = try? c.decode(String.self) { text = word }
+            else if let number = try? c.decode(Int.self) { text = String(number) }
+        }
     }
 
     /// Only the field the sheet acts on; every other key is ignored, which
