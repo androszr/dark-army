@@ -23,6 +23,8 @@
 #   gate.sh fingerprint <gate>             the tree + toolchain fingerprint (pytest-full | swift); writes nothing
 #   gate.sh reuse <gate>                   REUSE <log> or RERUN <reason>: may this run's last green full run stand?
 #   gate.sh phone                          run or skip the phone's simulator tests, from the delta
+#   gate.sh venv                           print the host venv's folder (own, else the main checkout's); needs no SCRATCH
+#   gate.sh host -- <cmd…>                 run <cmd> from host/ with .venv/bin/… resolved the same way; no ledger, no log
 #
 # Exit codes of `run`: the gate's own, or 3 when the attempt budget is spent
 # and the gate did not run, or 4 when the same ids failed twice running —
@@ -31,15 +33,84 @@
 # 75 is that wait running out — nothing ran, and it is not an attempt.
 set -u
 
+REPO="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+
+# host_venv: print the one absolute folder the host tests run from, or print
+# nothing and return 1. This checkout's own host/.venv wins (a folder or a
+# link: a card folder that made its own keeps it). Else, in a linked worktree
+# (a card folder), the main checkout's — found through the git common dir, so
+# nothing is linked or copied into the card's folder. A borrowed venv still
+# tests this folder's code: see docs/card-worktrees.md, *What a card folder
+# borrows from the main checkout*.
+host_venv() {
+    if [ -e "$REPO/host/.venv" ]; then
+        printf '%s\n' "$REPO/host/.venv"
+        return 0
+    fi
+    local common main
+    common="$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
+    case "$common" in */.git) main="${common%/.git}" ;; *) return 1 ;; esac
+    [ "$(cd -P "$main" 2>/dev/null && pwd)" != "$(cd -P "$REPO" 2>/dev/null && pwd)" ] || return 1
+    if [ -e "$main/host/.venv" ]; then
+        printf '%s\n' "$main/host/.venv"
+        return 0
+    fi
+    return 1
+}
+
+# borrowed_venv: print the main checkout's venv folder when the cwd is this
+# checkout's host/, it has no ./.venv of its own and host_venv found main's.
+borrowed_venv() {
+    local v
+    [ ! -e ./.venv ] || return 1
+    [ "$(pwd -P)" = "$(cd -P "$REPO/host" 2>/dev/null && pwd)" ] || return 1
+    v="$(host_venv)" || return 1
+    [ "$v" != "$REPO/host/.venv" ] || return 1
+    printf '%s\n' "$v"
+}
+
+# rewrite_venv_argv <venv> <argv…>: set REWRITTEN to the argv with every word
+# that begins `.venv/bin/` pointing into <venv>. A `.venv/bin/` buried inside
+# a `sh -c` string is not rewritten.
+rewrite_venv_argv() {
+    local v="$1" w
+    shift
+    REWRITTEN=()
+    for w in "$@"; do
+        case "$w" in
+            .venv/bin/*) REWRITTEN+=("$v/${w#.venv/}") ;;
+            *) REWRITTEN+=("$w") ;;
+        esac
+    done
+}
+
+case "${1:-}" in
+    venv)
+        if host_venv; then exit 0; fi
+        echo "gate.sh: no host/.venv here or in the main checkout — cd host && python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt" >&2
+        exit 1
+        ;;
+    host)
+        shift
+        [ "${1:-}" = "--" ] && shift
+        [ $# -gt 0 ] || { echo "gate.sh host: no command after --" >&2; exit 2; }
+        cd "$REPO/host" || exit 2
+        if v="$(borrowed_venv)"; then
+            rewrite_venv_argv "$v" "$@"
+            exec "${REWRITTEN[@]}"
+        fi
+        exec "$@"
+        ;;
+esac
+
 SCRATCH="${SCRATCH:-}"
 if [ -z "$SCRATCH" ]; then
     echo "gate.sh: SCRATCH is not set — export the run's scratch directory first" >&2
     exit 2
 fi
 mkdir -p "$SCRATCH"
-REPO="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 LEDGER="$SCRATCH/ship-attempts.json"
-PYTEST="${SHIP_PYTEST:-$REPO/host/.venv/bin/pytest}"
+PYTEST="${SHIP_PYTEST:-$(host_venv || echo "$REPO/host/.venv")/bin/pytest}"
 # The priority policy lives in low-priority.sh, found beside this script
 # (never through $REPO, which is the cwd's repository, not this checkout).
 LOW_PRIORITY="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/low-priority.sh"
@@ -92,9 +163,9 @@ delta_digest() {
 # is not git-ignored changes the fingerprint on every log write: always RERUN,
 # which is safe.
 fingerprint() {
-    python3 - "$REPO" "${1:-}" <<'PY'
+    python3 - "$REPO" "${1:-}" "$(host_venv || echo "$REPO/host/.venv")" <<'PY'
 import glob, hashlib, os, subprocess, sys
-repo, gate = sys.argv[1:3]
+repo, gate, venv = sys.argv[1:4]
 env = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
 
 def out(argv, cwd=repo):
@@ -127,8 +198,9 @@ for raw in sorted(set(p for p in listing.split(b"\0") if p)):
     else:
         put("path", raw, "D")
 if gate == "pytest-full":
-    put("python", out([os.path.join(repo, "host/.venv/bin/python"), "-VV"]))
-    dists = sorted(os.path.basename(d) for d in glob.glob(os.path.join(repo, "host/.venv/lib/python*/site-packages/*.dist-info")))
+    put("venv", venv)
+    put("python", out([os.path.join(venv, "bin/python"), "-VV"]))
+    dists = sorted(os.path.basename(d) for d in glob.glob(os.path.join(venv, "lib/python*/site-packages/*.dist-info")))
     put("dists", "\n".join(dists), "addopts", os.environ.get("PYTEST_ADDOPTS", ""))
 elif gate == "swift":
     put("swift", out(["swift", "--version"]), "xcode", out(["xcode-select", "-p"]))
@@ -368,6 +440,15 @@ cmd_run() {
     case "$gate" in pytest-full|swift) fp0="$(fingerprint "$gate")" ;; esac
     echo "argv: $*" > "$log"
     echo "cwd: $(pwd)" >> "$log"
+    # A card folder has no host/.venv of its own: run the argv with `.venv/bin/…`
+    # words resolved to the main checkout's venv. The `argv:` line above keeps
+    # the command as given, so `reuse` still sees the canonical one.
+    local borrowed
+    if borrowed="$(borrowed_venv)"; then
+        echo "venv: $borrowed" >> "$log"
+        rewrite_venv_argv "$borrowed" "$@"
+        set -- "${REWRITTEN[@]}"
+    fi
     [ -n "$fp0" ] && echo "fingerprint-start: $fp0" >> "$log"
     "$LOW_PRIORITY" "$@" 2>&1 | tee -a "$log"
     local code="${PIPESTATUS[0]}"
@@ -390,7 +471,7 @@ cmd_run() {
             if [ "$code" != "0" ]; then
                 # Past the header lines (argv, cwd, fingerprint-start), which
                 # name the command and never an error.
-                ids="$(tail -n +3 "$log" | grep -v '^fingerprint-start: ' | grep -m1 -iE 'error' || true)"
+                ids="$(tail -n +3 "$log" | grep -v -e '^fingerprint-start: ' -e '^venv: ' | grep -m1 -iE 'error' || true)"
             fi
             ;;
     esac
@@ -891,5 +972,5 @@ case "${1:-}" in
     fingerprint) shift; fingerprint "${1:-}" ;;
     reuse) shift; cmd_reuse "$@" ;;
     phone) cmd_phone ;;
-    *) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

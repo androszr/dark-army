@@ -1309,3 +1309,159 @@ def test_verifier_and_implementer_name_reuse():
     assert "gate.sh reuse" in _flat(VERIFIER)
     assert "gate.sh reuse" in _flat(IMPLEMENT)
     assert "independent by design" not in _flat(IMPLEMENTER)
+
+
+# --- a card folder borrows the main checkout's venv -----------------------------
+#
+# `gate.sh venv`, `gate.sh host --` and `gate.sh run` resolve `.venv/bin/…` to
+# the main checkout's host/.venv in a linked worktree that has none of its own
+# (docs/card-worktrees.md, *What a card folder borrows from the main checkout*).
+
+STUB_BORROW_PYTEST = (
+    "#!/bin/sh\n"
+    'echo "STUB $0"\n'
+    'echo "cwd $(pwd -P)"\n'
+    'echo "5 passed in 0.10s"\n'
+    "exit ${STUB_EXIT:-0}\n"
+)
+STUB_BORROW_PYTHON = "#!/bin/sh\necho \"${STUB_PY_VV:-Python 3.12.0}\"\n"
+
+
+def _stub_venv(root: Path) -> Path:
+    venv = root / "host/.venv"
+    (venv / "bin").mkdir(parents=True)
+    for name, body in (("pytest", STUB_BORROW_PYTEST), ("python", STUB_BORROW_PYTHON)):
+        (venv / "bin" / name).write_text(body, encoding="utf-8")
+        (venv / "bin" / name).chmod(0o755)
+    return venv
+
+
+@pytest.fixture
+def borrow(run, tmp_path):
+    """The `run` repository as main, with a stub venv, plus a linked worktree
+    with none. Returns (main, worktree, scratch, main_venv)."""
+    repo, scratch = run
+    (repo / ".gitignore").write_text(".venv/\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "ignore venv")
+    venv = _stub_venv(repo)
+    worktree = tmp_path / "wt"
+    _git(repo, "worktree", "add", "-q", "--detach", str(worktree))
+    return repo, worktree, scratch, venv
+
+
+def _no_scratch(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    env = {k: v for k, v in os.environ.items() if k != "SCRATCH"}
+    return subprocess.run(["bash", str(GATE), *args], cwd=cwd, env=env, capture_output=True, text=True)
+
+
+def test_a_worktree_without_a_venv_runs_the_main_checkouts(borrow):
+    repo, worktree, scratch, venv = borrow
+    done = _gate(worktree, scratch, "run", "pytest-targeted", "1", "--", ".venv/bin/pytest", "-q", "x")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert f"STUB {venv}/bin/pytest" in done.stdout
+    assert f"cwd {(worktree / 'host').resolve()}" in done.stdout
+    lines = (scratch / "gate-pytest-targeted-d1-a0.log").read_text(encoding="utf-8").splitlines()
+    assert lines[0] == "argv: .venv/bin/pytest -q x"
+    assert lines[1] == f"cwd: {worktree / 'host'}" or lines[1].endswith("/host")
+    assert lines[2] == f"venv: {venv}"
+
+
+def test_a_worktree_with_its_own_venv_keeps_it(borrow):
+    repo, worktree, scratch, venv = borrow
+    own = _stub_venv(worktree)
+    done = _gate(worktree, scratch, "run", "pytest-targeted", "1", "--", ".venv/bin/pytest", "-q", "x")
+    assert f"STUB {own}/bin/pytest" in done.stdout or "STUB .venv/bin/pytest" in done.stdout
+    assert str(venv) not in done.stdout
+    assert "venv: " not in (scratch / "gate-pytest-targeted-d1-a0.log").read_text(encoding="utf-8")
+
+
+def test_the_main_checkout_runs_the_argv_as_given_without_borrowing(borrow):
+    repo, worktree, scratch, venv = borrow
+    done = _gate(repo, scratch, "run", "pytest-targeted", "1", "--", ".venv/bin/pytest", "-q", "x")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "STUB .venv/bin/pytest" in done.stdout
+    assert "venv: " not in (scratch / "gate-pytest-targeted-d1-a0.log").read_text(encoding="utf-8")
+
+
+def test_venv_prints_the_folder_without_scratch(borrow, tmp_path):
+    repo, worktree, scratch, venv = borrow
+    done = _no_scratch(worktree, "venv")
+    assert done.returncode == 0 and done.stdout.strip() == str(venv)
+    done = _no_scratch(repo, "venv")
+    assert done.returncode == 0 and done.stdout.strip() == str(venv)
+    shutil.rmtree(venv)
+    done = _no_scratch(worktree, "venv")
+    assert done.returncode == 1 and done.stdout == "" and "no host/.venv" in done.stderr
+
+
+def test_host_runs_from_host_and_writes_nothing(borrow):
+    repo, worktree, scratch, venv = borrow
+    done = _gate(worktree, scratch, "host", "--", ".venv/bin/pytest", "-q", "y", extra_env={"STUB_EXIT": "3"})
+    assert done.returncode == 3
+    assert f"STUB {venv}/bin/pytest" in done.stdout
+    assert f"cwd {(worktree / 'host').resolve()}" in done.stdout
+    assert not (scratch / "ship-attempts.json").exists()
+
+
+def test_the_fingerprint_follows_the_borrowed_venv(borrow):
+    repo, worktree, scratch, venv = borrow
+    a = _gate(worktree, scratch, "fingerprint", "pytest-full", extra_env={"STUB_PY_VV": "Python 3.12.1"}).stdout
+    b = _gate(worktree, scratch, "fingerprint", "pytest-full", extra_env={"STUB_PY_VV": "Python 3.12.2"}).stdout
+    assert a.strip() and b.strip() and a != b
+
+
+def test_reuse_accepts_a_borrowed_canonical_run(borrow):
+    repo, worktree, scratch, venv = borrow
+    done = _gate(worktree, scratch, "run", "pytest-full", "1", "--", *PYTEST_CANON)
+    assert done.returncode == 0, done.stdout + done.stderr
+    reuse = _gate(worktree, scratch, "reuse", "pytest-full")
+    assert reuse.returncode == 0 and reuse.stdout.startswith("REUSE "), reuse.stdout
+
+
+def test_the_baseline_replay_uses_the_borrowed_pytest(borrow):
+    repo, worktree, scratch, venv = borrow
+    (venv / "bin/pytest").write_text(
+        "#!/bin/sh\nfor a; do id=\"$a\"; done\necho \"$id PASSED\"\n", encoding="utf-8")
+    done = _gate(worktree, scratch, "classify", "tests/test_thing.py::test_a", extra_env={"SHIP_PYTEST": ""})
+    assert "UNAVAILABLE" not in done.stdout, done.stdout
+    assert "tests/test_thing.py::test_a" in done.stdout and "YOURS" in done.stdout
+
+
+def test_borrowed_venv_imports_the_worktree_code(tmp_path):
+    """The real pytest, reached through a stub main venv, imports the
+    worktree's own `dark_army_daemon`, not main's."""
+    main = tmp_path / "main"
+    (main / "host/tests").mkdir(parents=True)
+    (main / "host/dark_army_daemon").mkdir()
+    (main / "host/dark_army_daemon/__init__.py").write_text("", encoding="utf-8")
+    (main / "host/conftest.py").write_text("", encoding="utf-8")
+    (main / "host/tests/test_probe.py").write_text(
+        "from pathlib import Path\nimport dark_army_daemon\n\n\n"
+        "def test_probe():\n    assert Path(dark_army_daemon.__file__).resolve().parents[2].name == 'wt'\n",
+        encoding="utf-8")
+    (main / ".gitignore").write_text(".venv/\n", encoding="utf-8")
+    _git(main, "init", "-q", ".")
+    _git(main, "add", "-A")
+    _git(main, "commit", "-qm", "init")
+    (main / "host/.venv/bin").mkdir(parents=True)
+    shim = main / "host/.venv/bin/pytest"
+    shim.write_text(f'#!/bin/sh\nexec "{PYTEST}" "$@"\n', encoding="utf-8")
+    shim.chmod(0o755)
+    worktree = tmp_path / "wt"
+    try:
+        _git(main, "worktree", "add", "-q", "--detach", str(worktree))
+    except subprocess.CalledProcessError:
+        pytest.skip("git worktree add is unavailable")
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    done = _gate(worktree, scratch, "host", "--", ".venv/bin/pytest", "-q", "-p", "no:cacheprovider", "tests/test_probe.py")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert not (worktree / "host/.venv").exists()
+
+
+def test_the_briefs_name_the_borrowing_route():
+    refs = REPO / ".claude/skills/buildidea/references"
+    assert "tools/gitnexus.sh" in (refs / "implement.md").read_text(encoding="utf-8")
+    assert "gate.sh venv" in (refs / "common.md").read_text(encoding="utf-8")
+    assert "gate.sh host --" in (REPO / ".claude/agents/bc-verifier.md").read_text(encoding="utf-8")

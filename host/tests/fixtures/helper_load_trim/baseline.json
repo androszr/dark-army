@@ -1446,6 +1446,16 @@
    "home": ".claude/skills/buildidea/references/implement.md",
    "anchor": "the rows go under **`Follow-ups not filed`** in the Phase 7 handoff",
    "why": "Reworded in the bug-report merge; the Grok fallback rule is unchanged."
+  },
+  "575e39fbc73f": {
+   "home": ".claude/skills/buildidea/references/common.md",
+   "anchor": "Confirm the host environment: `bash .claude/skills/buildidea/gate.sh venv` prints a folder",
+   "why": "step 4 now asks gate.sh for the venv (own, else the main checkout's) instead of testing the bare path, which is absent in every card folder"
+  },
+  "d3c78fe0a3ce": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "`node .gitnexus/run.cjs detect-changes --scope all --repo .` (card folder: `bash tools/gitnexus.sh detect-changes --scope all --repo .`)",
+   "why": "the same paragraph with the card folder's wrapper named beside the CLI fallback"
   }
  }
 }
