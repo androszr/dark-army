@@ -630,7 +630,8 @@ final class RelayChannel {
             kind: kind, status: answer.status,
             totalSeconds: answer.legs.totalSeconds,
             postSeconds: answer.legs.postSeconds,
-            macTiming: answer.macTiming))
+            macTiming: answer.macTiming,
+            refusal: answer.status == 409 ? RefusalRecovery.code(in: answer.body) : ""))
     }
 
     // MARK: - The socket lane

@@ -310,6 +310,7 @@ async def test_the_409_body_carries_what_the_store_holds(store):
     assert status == 409
     payload = json.loads(body)
     assert payload["detail"] == CARD_CHANGED_REFUSAL
+    assert payload["refusal_code"] == "stale"
     assert payload["current"]["title"] == "renamed"
     assert payload["current"]["summary"] == "the real one"
     assert payload["current"]["revision"] == 1

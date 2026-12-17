@@ -349,7 +349,8 @@ async def test_api_board_delete_of_a_bound_card_is_409_with_the_sentence(
     status, body = await _api(
         {"action": "board_delete", "card_id": card["id"]}, srv.token)
     assert status == 409
-    assert body == {"ok": False, "detail": board.LIVE_RUN_DELETE_REFUSAL}
+    assert body == {"ok": False, "detail": board.LIVE_RUN_DELETE_REFUSAL,
+                    "refusal_code": "not_allowed"}
     assert store.get(card["id"]) is not None
 
 

@@ -24,6 +24,11 @@ Structural rules bind every skill, copied-in ones included; style rules
 Today's shortfalls sit on `ALLOWLIST`, listed with a reason and ceilinged by
 `ALLOWLIST_CEILING`; the test refuses an entry that has started passing.
 
+The agent pack's skills and briefs are linted as `pack_render.render` fills
+them in, through `lint_rendered`, by `host/tests/test_skill_lint_pack.py`,
+which owns the render because the render needs `dark_army_menubar`; the
+pack's exceptions live in that test.
+
 Standard library only, Python 3.9 or newer.
 """
 
@@ -34,6 +39,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -398,7 +404,7 @@ def _mcp_json_files(root):
     return sorted(found)
 
 
-def lint(root):
+def lint(root, git_ignore=True):
     root = Path(root)
     violations = []
     pending_refs = []  # (subject, candidate)
@@ -446,7 +452,7 @@ def lint(root):
             for hit in _bare_retry_items(outside):
                 add(subject.rel, "bare-retry", "recovery step %r is only a retry" % hit)
 
-    _check_references(root, pending_refs, add)
+    _check_references(root, pending_refs, add, git_ignore)
 
     for mcp in _mcp_json_files(root):
         add(mcp.relative_to(root).as_posix(), "no-mcp-json",
@@ -455,6 +461,47 @@ def lint(root):
     for v in violations:
         v.allowed = (v.path, v.rule) in ALLOWLIST
     return violations
+
+
+def lint_rendered(mapping):
+    """Lint a rendered tree held in memory: `{relative path: bytes}`.
+
+    The files are written under a temporary folder that is deleted on return;
+    nothing is git-ignored there. Violation paths are relative to that root.
+    """
+    for key in mapping:
+        if not key or key.startswith("/") or ".." in key.split("/"):
+            raise ValueError("rendered path %r is outside its folder" % (key,))
+    with tempfile.TemporaryDirectory(prefix="skill-lint-pack-") as d:
+        tmp = Path(d).resolve()
+        for key, data in mapping.items():
+            target = tmp / key
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+        return lint(tmp, git_ignore=False)
+
+
+def pack_master_path(vendor, rel, prefix, profile_dirs):
+    """The file to edit for a rendered path, relative to `vendor`, or None."""
+    vendor = Path(vendor)
+    parts = rel.split("/")
+    master_rel = rel
+    prefixed = rel
+    if len(parts) >= 3 and parts[:2] == [".claude", "agents"]:
+        if parts[-1].startswith(prefix + "-"):
+            parts[-1] = "{{P}}-" + parts[-1][len(prefix) + 1:]
+        master_rel = "/".join(parts)
+        prefixed = master_rel
+    for name in reversed(list(profile_dirs)):
+        for kind, folder in ((".claude/skills/", "skills"), (".claude/agents/", "agents")):
+            if prefixed.startswith(kind):
+                cand = Path("profiles") / name / folder / prefixed[len(kind):]
+                if (vendor / cand).is_file():
+                    return cand.as_posix()
+    cand = Path("template") / master_rel
+    if (vendor / cand).is_file():
+        return cand.as_posix()
+    return None
 
 
 def _style_rules(root, subject, outside, tags, cands, add):
@@ -498,7 +545,7 @@ def _style_rules(root, subject, outside, tags, cands, add):
             "a workflow skill needs a failure heading followed by a table of what to do")
 
 
-def _check_references(root, pending, add):
+def _check_references(root, pending, add, git_ignore=True):
     excused = {(s, string) for s, string, _reason in NOT_REFERENCES}
     missing = []
     for subject, cand in pending:
@@ -510,7 +557,7 @@ def _check_references(root, pending, add):
     asked = sorted({c.rstrip("/") for _s, c in missing})
     # A directory pattern such as `dist/` only matches a path that ends in a
     # slash when the directory itself is absent, so ask both ways.
-    ignored = _git_ignored(root, asked + [c + "/" for c in asked])
+    ignored = _git_ignored(root, asked + [c + "/" for c in asked]) if git_ignore else set()
     for subject, cand in missing:
         bare = cand.rstrip("/")
         if bare in ignored or bare + "/" in ignored:
