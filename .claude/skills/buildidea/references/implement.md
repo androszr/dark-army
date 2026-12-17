@@ -445,7 +445,7 @@ A finding marked `In scope: no` — filed or listed — never blocks the close; 
 `ESCALATE` row awaiting the person's answer does, because the run ended on that
 question.
 
-**What you ran is evidence; a leftover check is a file.** At every close, what you drove yourself is written as `manual-check/<YYYY-MM-DD>-<slug>/evidence.md`, `manual_check.py --evidence <file>` must print `ok`, and its absolute path goes to `dark_army_close_card` as `evidence`; `Result: failed` never closes a card. Every MANUAL item that survived the drive-it-first rule (*Before surfacing a MANUAL item, drive it first*, Phase 6f) is also written as a check file before any board call, and then the card is closed. Read `references/implement-check-file.md` at every close: the evidence file's shape, the check file's shape and checker, and the order of the two calls are there.
+**What you ran is evidence; a leftover check is a file.** At every close, what you drove yourself is written as `manual-check/<YYYY-MM-DD>-<slug>/evidence.md`, `manual_check.py --evidence <file>` must print `ok`, and its absolute path goes to `dark_army_close_card` as `evidence`; `Result: failed` never closes a card. Every MANUAL item that survived the drive-it-first rule (*Before surfacing a MANUAL item, drive it first*, Phase 6f) is also written as a check file before any board call, and then the card is closed. Read `references/implement-check-file.md` at every close: the evidence file's shape, the check file's shape and checker, and where its steps go in the report are there.
 
 **The `## Work done` report prints either way.** The gate decides what the
 `**Card:**` line *says*, never whether the report appears: on a close it reads
