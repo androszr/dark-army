@@ -1847,6 +1847,11 @@ struct Board: Decodable, Equatable {
     /// The enrolled projects not on the strip: what its + offers
     /// (`addable_projects`). Absent from an older daemon, so no + menu.
     var addableProjects: [BoardProject] = []
+    /// The projects whose automatic starts are paused because their merges
+    /// kept stopping (`merge_trips`, the daemon's `merge_trip.py`), one per
+    /// paused project, oldest first. Empty from an older daemon. Drawn
+    /// verbatim: the panel counts nothing itself.
+    var mergeTrips: [MergeTrip] = []
     /// Whether Dark Army will start the head of a project's queue by itself. Drives
     /// a queued card's *wording*, not a button: "Dark Army will start it when the
     /// files are free" against "press Start when the files are free".
@@ -2099,6 +2104,7 @@ struct Board: Decodable, Equatable {
         case cardSourceSupported = "card_source_supported"
         case openCounts = "open_counts"
         case addableProjects = "addable_projects"
+        case mergeTrips = "merge_trips"
         case doneClearToken = "done_clear_token"
         case doneViewToken = "done_view_token"
         case generatedAt = "generated_at"
@@ -2153,9 +2159,81 @@ struct Board: Decodable, Equatable {
         efforts = c.value(.efforts, [:])
         projects = c.value(.projects, [])
         addableProjects = c.value(.addableProjects, [])
+        mergeTrips = c.value(.mergeTrips, [])
     }
 
     init() {}
+}
+
+/// One project whose automatic starts are paused because three of its last
+/// five merge attempts stopped on a conflict or failed checks. The daemon
+/// composes every field, `line` included; both clients draw them verbatim.
+struct MergeTrip: Decodable, Equatable, Identifiable, Hashable {
+    var root = ""
+    var project = ""
+    /// UTC epoch of the pause; the whole second is the Needs you entry's
+    /// fingerprint, so a dismissed entry returns only with a new trip.
+    var trippedAt: Double = 0
+    var bad = 0
+    var window = 5
+    var cards: [MergeTripCard] = []
+    var line = ""
+
+    var id: String { root }
+
+    enum CodingKeys: String, CodingKey {
+        case root, project, bad, window, cards, line
+        case trippedAt = "tripped_at"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        root = c.value(.root, "")
+        project = c.value(.project, "")
+        trippedAt = c.value(.trippedAt, 0)
+        bad = c.value(.bad, 0)
+        window = c.value(.window, 5)
+        cards = c.value(.cards, [])
+        line = c.value(.line, "")
+    }
+
+    init(root: String = "", project: String = "", trippedAt: Double = 0,
+         bad: Int = 0, window: Int = 5, cards: [MergeTripCard] = [],
+         line: String = "") {
+        self.root = root
+        self.project = project
+        self.trippedAt = trippedAt
+        self.bad = bad
+        self.window = window
+        self.cards = cards
+        self.line = line
+    }
+
+    /// The Needs you entry's fingerprint material, spelled as the daemon's
+    /// `inbox_ack.merge_trip_material`: the root and the whole second.
+    var material: String { "\(root):\(Int(trippedAt))" }
+}
+
+/// A card whose merge stopped, as the trip names it.
+struct MergeTripCard: Decodable, Equatable, Hashable {
+    var id = ""
+    var title = ""
+    var state = ""
+
+    enum CodingKeys: String, CodingKey { case id, title, state }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = c.value(.id, "")
+        title = c.value(.title, "")
+        state = c.value(.state, "")
+    }
+
+    init(id: String = "", title: String = "", state: String = "") {
+        self.id = id
+        self.title = title
+        self.state = state
+    }
 }
 
 /// The five board-wide facts a card face reads, and nothing else: whether

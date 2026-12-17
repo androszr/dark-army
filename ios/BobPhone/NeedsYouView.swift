@@ -20,6 +20,7 @@ import SwiftUI
 /// finished agent is acknowledged and closed without opening it.
 struct NeedsYouView: View {
     @EnvironmentObject private var sheets: PhoneSheetRouter
+    @EnvironmentObject private var projectChoice: PhoneProjectChoice
     @ObservedObject var client: PhoneClient
     /// A refused dismiss, in the Mac's words, under the row it was about.
     @State private var notes: [String: String] = [:]
@@ -313,7 +314,8 @@ struct NeedsYouView: View {
         VStack(alignment: .leading, spacing: 4) {
             if opens {
                 DecryptButton(action: {
-                    PhoneInboxRoute.open(item, snapshot: snapshot, sheets: sheets)
+                    PhoneInboxRoute.open(item, snapshot: snapshot, sheets: sheets,
+                                     choice: projectChoice)
                 }) {
                     InboxRow(item: item, face: face(item), mark: mark(item))
                 }
@@ -358,7 +360,8 @@ struct NeedsYouView: View {
         .contextMenu {
             if opens {
                 DecryptButton("Open") {
-                    PhoneInboxRoute.open(item, snapshot: snapshot, sheets: sheets)
+                    PhoneInboxRoute.open(item, snapshot: snapshot, sheets: sheets,
+                                     choice: projectChoice)
                 }
             }
             if let card = item.card(in: snapshot) {
@@ -785,17 +788,34 @@ enum PhoneInboxRoute {
                       session: run.sessionId, agents: snapshot.agents)
             else { return nil }
             return .agent(agent, category)
+        case .project:
+            // A paused project has no sheet: its entry pushes the project's
+            // own screen, where the Resume button sits (`open`).
+            return nil
         }
     }
 
     /// Whether a press on this entry has anywhere to go — false for an
-    /// orphan permission, which is read where it is.
+    /// orphan permission, which is read where it is. A paused project's
+    /// entry opens while the board still publishes that trip.
     static func opens(_ item: PhoneInboxItem, snapshot: Snapshot) -> Bool {
-        sheet(for: item, snapshot: snapshot) != nil
+        if case .project(let root) = item.target {
+            return snapshot.board.mergeTrips.contains { $0.root == root }
+        }
+        return sheet(for: item, snapshot: snapshot) != nil
     }
 
     static func open(_ item: PhoneInboxItem, snapshot: Snapshot,
-                     sheets: PhoneSheetRouter) {
+                     sheets: PhoneSheetRouter,
+                     choice: PhoneProjectChoice? = nil) {
+        if case .project(let root) = item.target {
+            // The chip's own `(tab, name)` push, on the Dashboard tab that
+            // holds Needs you.
+            guard let trip = snapshot.board.mergeTrips.first(where: { $0.root == root })
+            else { return }
+            choice?.push(project: trip.project, on: .dashboard)
+            return
+        }
         if let sheet = sheet(for: item, snapshot: snapshot) {
             sheets.show(sheet)
         }
