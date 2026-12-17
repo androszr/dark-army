@@ -239,6 +239,7 @@ def test_the_generic_briefs_route_every_gate_through_the_helper():
     assert "Never write a ledger row by hand" in implementer
     assert 'IN-FLIGHT: <ids or "none">' in implementer
     assert "printf" not in implementer
+    assert "not counted" in implementer
     assert "A `YOURS` id is a FAIL" in verifier
     assert "### Phase 6.6: the lane" in implement
     assert "gate.sh lane" in implement and "LANE: fast" in implement
@@ -247,6 +248,60 @@ def test_the_generic_briefs_route_every_gate_through_the_helper():
     assert "printf" not in implement and "grep -qE" not in implement
     assert "gate.sh" in adapter
     assert '"Bash(bash .claude/skills/buildidea/gate.sh:*)"' in settings
+
+
+# --- a failed run red only on PRE-EXISTING ids is not counted ----------------------
+
+def _classed(run, *ids):
+    (run.scratch / "pre-existing.txt").write_text("".join(i + "\n" for i in ids))
+
+
+def _full_run(run, fail, gate="test_gate-full", dispatch="1"):
+    return run("run", gate, dispatch, "--", "tests/runner.sh", "test_a", "test_b", env={"FAIL_IDS": fail})
+
+
+def test_a_run_red_only_on_pre_existing_ids_is_not_counted(run):
+    _classed(run, "test_b")
+    for _ in range(2):
+        out = _full_run(run, "test_b")
+        assert out.returncode == 1 and "PRE-EXISTING ONLY" in out.stdout
+    assert run("run", "test_gate-full", "1", "--", "tests/runner.sh", "test_a").returncode == 0
+    assert run("run", "test_gate-full", "1", "--", "tests/runner.sh", "test_a").returncode == 0
+    assert run("run", "test_gate-full", "1", "--", "tests/runner.sh", "test_a").returncode == 3
+
+
+def test_a_pre_existing_only_run_never_trips_the_same_failure_stop(run):
+    _classed(run, "test_b")
+    assert _full_run(run, "test_b").returncode == 1
+    assert _full_run(run, "test_b").returncode == 1
+    rows = _rows(run.scratch)
+    assert [r["failing_ids"] for r in rows] == [[], []], "no made-up error line"
+    assert rows[0]["all_failing_ids"] == ["test_b"]
+
+
+def test_a_mixed_red_still_counts_and_stops(run):
+    _classed(run, "test_b")
+    assert _full_run(run, "test_a test_b").returncode == 1
+    out = _full_run(run, "test_a test_b")
+    assert out.returncode == 4 and "SAME FAILURE TWICE" in out.stdout
+
+
+def test_free_runs_are_capped_at_two(run):
+    _classed(run, "test_b")
+    _full_run(run, "test_b")
+    _full_run(run, "test_b")
+    third = _full_run(run, "test_b")
+    assert third.returncode == 1 and "this run is counted" in third.stdout
+    assert _full_run(run, "test_b").returncode == 1
+    assert _full_run(run, "test_b").returncode == 3
+
+
+def test_a_failure_with_no_parsed_id_still_records_its_error_line(run):
+    boom = run.repo / "boom.sh"
+    boom.write_text("#!/bin/bash\necho 'something error here'\nexit 1\n")
+    boom.chmod(0o755)
+    assert run("run", "build_gate", "1", "--", "./boom.sh").returncode == 1
+    assert _rows(run.scratch)[-1]["failing_ids"] == ["something error here"]
 
 
 # --- dead worktree registrations ---------------------------------------------------

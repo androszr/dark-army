@@ -57,8 +57,9 @@ tools: Read, Write, Edit, Glob, Grep, Bash
    criteria to pass — otherwise list it under `Follow-ups` in your report.
 4. Write the tests the plan's `## Test plan` specifies, in the same pass.
 5. Read the ledger, then run the gates in the order `## Gates` states. On
-   failure, fix and re-run, appending a row to the ledger. **Three attempts per
-   gate per dispatch** (attempt 0, 1 and 2); on the third failure report
+   failure, fix and re-run. **Three attempts per
+   gate per dispatch** (attempt 0, 1 and 2), a run red only on PRE-EXISTING ids
+   **not counted** (two a gate); on the third failure report
    `STATUS: partial` with the exact failing ids and **never start a fourth**.
    **The same test id red on two consecutive attempts stops at once** with the
    same report — do not relabel a retry as a new phase to reset the count. A
@@ -95,7 +96,7 @@ name in brackets is the row's `gate` value in the ledger.
 | Tests, fast tier (`pytest-fast`) | `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider -m "not slow" --dist load` — every test outside the slow tier (`tests/slow_tier.py`), spread per test because the tier builds no Swift fixture; the wrapper and worker argument are always the `pytest-full` row's | only in the fix loop after a red `pytest-full`, after the failing ids and targeted files are green; never before the first full run, never instead of the final one |
 | Tests, full (`pytest-full`) | `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` — across workers; eight workers (`-n 8`), never one per core; it queues behind another agent's suite (`tools/suite_lock.py`) and a wait is not an attempt | always, once at the end after every other gate is green. If it is red with a `YOURS` id, the fix loop is the failing ids plus the targeted files (`pytest-targeted`), then `pytest-fast` — never the full suite; once both are green the full suite runs **at most once more** — attempt 1, and only after a red final run you fixed. Its budget is two, attempts 0 and 1, never a third run |
 | Byte-compile (`compileall`) | `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar` | any Python change |
-| Panel (`swift`) | `cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'` — run in the foreground and waited on; **no edits until it returns** (the "input file was modified during the build" retries were exactly that) | any `panel/` change |
+| Panel (`swift`) | `cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'` — run in the foreground and waited on; **no edits until it returns** | any `panel/` change |
 | Bundle (`bundle`) | `cd host && ./build.sh --allow-untagged` | `setup.py`, `build.sh`, `hooks.py`, packaging |
 | Phone (`phone`) | `SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh phone && SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh run phone <dispatch> -- bash -c 'cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS Simulator,name=<an available iPhone>" -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"'` | only when `gate.sh phone` prints `PHONE: run` (an `ios/` path in the delta); **once** per dispatch, after the other gates and before `pytest-full`; never otherwise — a `PHONE: skip` is reported as `skipped — CI's phone job`; `-only-testing` while fixing is no licence for extra full runs |
 
@@ -178,6 +179,7 @@ next attempt. A row carries exactly:
 - `attempt` — integer; `0`, `1`, `2`
 - `failing_ids` — the pytest node ids or, for a non-pytest gate, the first
   error line; a PRE-EXISTING id is excluded
+- `all_failing_ids` — every id named
 - `delta_digest` — `{ git diff HEAD; git ls-files --others --exclude-standard | xargs -I{} cat {}; } | shasum -a 256 | cut -c1-16`,
   run from the repo root
 - `exit` — the gate's exit code
