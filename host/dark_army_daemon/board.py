@@ -163,13 +163,20 @@ logger = logging.getLogger("dark-army.board")
 #: left on a card's changed lines, held for its next run. Additive: no `cards`
 #: column, nothing in `_WRITABLE`, rows dropped with their card and after
 #: thirty days; a v41 build never reads it.
+#: v43 adds `cards.with_partner` (`''` / `'1'`, ring 1, a thing a person
+#: states: the *Run with a partner* switch, Claude cards only, never renamed
+#: or dropped) and six `card_runs` columns - `partner_on`, `partner_handoffs`,
+#: `partner_done`, `partner_stuck`, `partner_turns`, `partner_cost_usd` - what
+#: the partner did, folded off the shunt ledger's `mode: check` lines. Each
+#: has a DEFAULT, so a v42 build's INSERT and `close_run` UPDATE still land
+#: and it never reads them (`docs/agents.md`, *Running a card with a partner*).
 #: `no_work_note` is added to `cards` through the ADD COLUMN list without a
 #: version of its own (the number gates no migration; the v36 note says why):
 #: the reason a refinement concluded that a Prep card needs no work
 #: (`flag_no_work`, `dark_army_nothing_to_plan`), `''` on every other card.
 #: Written by `flag_no_work` alone, cleared when the card is Refined again or
 #: leaves Prep; a v42 build INSERTs without it and never reads it.
-SCHEMA_VERSION = 42
+SCHEMA_VERSION = 43
 
 #: Ceiling for board.db-wal, applied per connection in `connect()`. SQLite
 #: reuses a WAL file from its start after a checkpoint but never shrinks
@@ -584,6 +591,12 @@ CREATE TABLE IF NOT EXISTS cards (
     -- spellings can be pinned against each other by a grep, `model`'s own
     -- comment.
     start_when_planned TEXT NOT NULL DEFAULT '',
+    -- The "Run with a partner" switch, at v43: `'1'` lets the implementer hand
+    -- fix-and-check loops to the cheap helper. A thing a person states (ring
+    -- 1, `_WRITABLE`), `start_when_planned`'s side of the line; Claude cards
+    -- only, and the sealed doors refuse it. Deliberately single-spaced so the
+    -- CREATE and ALTER spellings can be pinned against each other by a grep.
+    with_partner TEXT NOT NULL DEFAULT '',
     -- How important this piece of work is, 0..100, at v18. A thing a person
     -- states (ring 1, `_WRITABLE`), on `model`'s and `tool`'s side of the
     -- line: Dark Army suggests one once per card and a person may retype or empty
@@ -797,6 +810,8 @@ CREATE INDEX IF NOT EXISTS messages_by_card ON card_messages(card_id, created_at
 -- The three `shunt_*` columns are what the shunt skill's helper did during
 -- the run (v24), folded off the session's delegation ledger by `close_run`.
 -- The cost is NULL — never 0 — where any delegation reported no figure.
+-- The six `partner_*` columns (v43) are what the partner did on a run, folded
+-- off the same ledger's check lines, with the same NULL rule.
 -- No comment sits inside the column list on purpose: SQLite's `DROP
 -- COLUMN` rewrites this text, and Ubuntu 24.04's 3.45 chokes on an
 -- apostrophe in a `--` line it has just cut around ("incomplete input";
@@ -820,7 +835,13 @@ CREATE TABLE IF NOT EXISTS card_runs (
     recorded_at REAL DEFAULT NULL,
     shunt_delegations INTEGER NOT NULL DEFAULT 0,
     shunt_lines_kept_out INTEGER NOT NULL DEFAULT 0,
-    shunt_worker_cost_usd REAL DEFAULT NULL
+    shunt_worker_cost_usd REAL DEFAULT NULL,
+    partner_on INTEGER NOT NULL DEFAULT 0,
+    partner_handoffs INTEGER NOT NULL DEFAULT 0,
+    partner_done INTEGER NOT NULL DEFAULT 0,
+    partner_stuck INTEGER NOT NULL DEFAULT 0,
+    partner_turns INTEGER DEFAULT NULL,
+    partner_cost_usd REAL DEFAULT NULL
 );
 """
 
@@ -958,6 +979,9 @@ KIND_SCOUT = "scout"
 KIND_GOAL = "goal"
 KINDS = ("", "scout", "goal")
 KIND_REFUSAL = "kind must be build, scout or goal"
+#: The partner switch asked for on a card that does not run on Claude.
+PARTNER_TOOL_REFUSAL = "a partner runs on Claude cards only"
+
 KIND_LOCKED_REFUSAL = ("a card's kind is chosen in Prep — move it back to "
                        "change it")
 SCOUT_PLAN_REFUSAL = "a scout takes a report, not a plan"
@@ -1084,7 +1108,7 @@ REVISED_COLUMNS = frozenset({
     "title", "summary", "prompt", "workflow", "column_name", "tool",
     "model", "effort", "project", "root", "blocked_by",
     "attachments", "plan_path", "closed_by", "close_note", "manual_steps",
-    "evidence_path", "start_when_planned",
+    "evidence_path", "start_when_planned", "with_partner",
     # The importance number, at v18. In here because it is drawn on the card
     # face: a change to it must move the card's change number, or a phone
     # holding a stale copy would never re-fetch it. The
@@ -1266,6 +1290,10 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         # to `'1'` / `''` at both `create` and `_update_locked`, so the
         # API layer's `str()` coercion cannot store garbage.
         "start_when_planned",
+        # The partner switch, at v43: a person's statement like the tick above
+        # it, normalised to `'1'` / `''` and refused on a card that is not a
+        # Claude card (`PARTNER_TOOL_REFUSAL`).
+        "with_partner",
         # The importance number, at v18 — `model`'s own line of argument: a
         # thing a person states about their own card. Deliberately **not**
         # in `SINGLE_WRITER`: a person edits it, and Dark Army's one suggestion
@@ -1441,6 +1469,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         # start_when_planned TEXT NOT NULL DEFAULT '' — `_add_missing_columns`
         # is PRAGMA-driven and only ever sees this list.
         ("start_when_planned", "TEXT NOT NULL DEFAULT ''"),
+        # The partner switch, at v43. Spelled identically to the CREATE path
+        # above, both reading with_partner TEXT NOT NULL DEFAULT ''.
+        ("with_partner", "TEXT NOT NULL DEFAULT ''"),
         # The importance number, at v18. Same DEFAULT rule and `model`'s
         # precedent for the type: a schema-17 build opening this file goes
         # on INSERTing without naming it, and its surfaces simply draw no
@@ -1540,6 +1571,13 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             ("shunt_delegations", "INTEGER NOT NULL DEFAULT 0"),
             ("shunt_lines_kept_out", "INTEGER NOT NULL DEFAULT 0"),
             ("shunt_worker_cost_usd", "REAL DEFAULT NULL"),
+            # v43: what the partner did, apart from the helper's figures above.
+            ("partner_on", "INTEGER NOT NULL DEFAULT 0"),
+            ("partner_handoffs", "INTEGER NOT NULL DEFAULT 0"),
+            ("partner_done", "INTEGER NOT NULL DEFAULT 0"),
+            ("partner_stuck", "INTEGER NOT NULL DEFAULT 0"),
+            ("partner_turns", "INTEGER DEFAULT NULL"),
+            ("partner_cost_usd", "REAL DEFAULT NULL"),
         )}
 
     def __init__(self, path: Path = BOARD_PATH):
@@ -2122,7 +2160,8 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                   files_available: bool, files_reason: str = "",
                   files_total: Optional[int] = None, *,
                   shunt_delegations: int = 0, shunt_lines_kept_out: int = 0,
-                  shunt_worker_cost_usd: Optional[float] = None) -> tuple:
+                  shunt_worker_cost_usd: Optional[float] = None,
+                  partner: Optional[dict] = None) -> tuple:
         """Write down what Dark Army saw this run do. `(record_or_None, detail)`.
 
         `report` and `summary` are **clamped**, `close_note`'s rule: Dark Army is
@@ -2147,6 +2186,11 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         folded off the session's delegation ledger; the defaults are "no
         delegation, no cost known", which is what a caller that never read
         a ledger means. The cost is stored as NULL, never 0, when unknown.
+
+        `partner` is `{on, handoffs, done, stuck, turns, cost_usd}`: whether
+        the card was opted in and what `work_record.read_partner_ledger`
+        folded off the ledger's `mode: check` lines. Absent means no partner;
+        `turns` and `cost_usd` stay NULL where unknown, never 0.
         """
         cid = str(card_id or "")
         if not cid:
@@ -2178,6 +2222,24 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         if isinstance(shunt_worker_cost_usd, (int, float)) \
                 and not isinstance(shunt_worker_cost_usd, bool):
             cost = float(shunt_worker_cost_usd)
+        pdata = partner if isinstance(partner, dict) else {}
+
+        def _count(key):
+            try:
+                return max(int(pdata.get(key) or 0), 0)
+            except (TypeError, ValueError):
+                return 0
+
+        p_turns = pdata.get("turns")
+        if isinstance(p_turns, bool) or not isinstance(p_turns, int):
+            p_turns = None
+        p_cost = pdata.get("cost_usd")
+        if isinstance(p_cost, bool) or not isinstance(p_cost, (int, float)):
+            p_cost = None
+        else:
+            p_cost = float(p_cost)
+        pvals = (1 if pdata.get("on") else 0, _count("handoffs"),
+                 _count("done"), _count("stuck"), p_turns, p_cost)
         now = time.time()
         with self._lock:
             cur = self._conn.execute(
@@ -2186,14 +2248,16 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 " files_reason = ?, files_changed = ?, files_total = ?,"
                 " lines_added = ?, lines_removed = ?, recorded_at = ?,"
                 " shunt_delegations = ?, shunt_lines_kept_out = ?,"
-                " shunt_worker_cost_usd = ?"
+                " shunt_worker_cost_usd = ?, partner_on = ?,"
+                " partner_handoffs = ?, partner_done = ?, partner_stuck = ?,"
+                " partner_turns = ?, partner_cost_usd = ?"
                 " WHERE card_id = ? AND run_at = ?",
                 (str(session_id or ""), str(verdict or ""),
                  work_record.clamp_report(report),
                  work_record.clamp_summary(summary), payload,
                  1 if available else 0, str(files_reason or ""),
                  len(rows), total, added, removed, now,
-                 delegations, kept_out, cost, cid, when))
+                 delegations, kept_out, cost) + pvals + (cid, when))
             changed = cur.rowcount
             if not changed:
                 existing = self._conn.execute(
@@ -2208,15 +2272,17 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                     "  report, summary, files, files_available, files_reason,"
                     "  files_changed, files_total, lines_added, lines_removed,"
                     "  recorded_at, shunt_delegations, shunt_lines_kept_out,"
-                    "  shunt_worker_cost_usd)"
+                    "  shunt_worker_cost_usd, partner_on, partner_handoffs,"
+                    "  partner_done, partner_stuck, partner_turns,"
+                    "  partner_cost_usd)"
                     " VALUES (?, ?, ?, '', '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,"
-                    "  ?, ?, ?)",
+                    "  ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (cid, when, str(session_id or ""), str(verdict or ""),
                      work_record.clamp_report(report),
                      work_record.clamp_summary(summary), payload,
                      1 if available else 0, str(files_reason or ""),
                      len(rows), total, added, removed, now,
-                     delegations, kept_out, cost))
+                     delegations, kept_out, cost) + pvals)
             self._conn.commit()
         return self.run_for(cid), "recorded"
 
@@ -2260,6 +2326,19 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         out["shunt_worker_cost_usd"] = (
             float(usd) if isinstance(usd, (int, float))
             and not isinstance(usd, bool) else None)
+        # The v43 partner figures, the same way: absent or NULL counts read as
+        # zero, and turns and cost stay `None` where NULL.
+        out["partner_on"] = int(out.get("partner_on") or 0)
+        for key in ("partner_handoffs", "partner_done", "partner_stuck"):
+            out[key] = int(out.get(key) or 0)
+        turns = out.get("partner_turns")
+        out["partner_turns"] = (
+            int(turns) if isinstance(turns, int)
+            and not isinstance(turns, bool) else None)
+        spend = out.get("partner_cost_usd")
+        out["partner_cost_usd"] = (
+            float(spend) if isinstance(spend, (int, float))
+            and not isinstance(spend, bool) else None)
         return out
 
     def run_headlines(self) -> dict:
@@ -2706,6 +2785,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         effort = str(fields.get("effort") or "")
         if effort and effort not in efforts_for(tool, model):
             return None, f"this card names an effort Dark Army does not offer for {tool}"
+        partner = normalise_flag(fields.get("with_partner"))
+        if partner and tool != "claude":
+            return None, PARTNER_TOOL_REFUSAL
         if self.total() >= MAX_CARDS:
             return None, f"the board is full ({MAX_CARDS} cards)"
         attached = "\n".join(attachments.split_field(fields.get("attachments")))
@@ -2754,6 +2836,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             "model": model,
             "effort": effort,
             "start_when_planned": normalise_flag(fields.get("start_when_planned")),
+            "with_partner": partner,
             "priority": priority,
             "area": area,
             "kind": kind,
@@ -2914,6 +2997,8 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 # `true` arriving as `"True"`, a bare `"1"`, an empty
                 # string, `None`) has to land on one of them.
                 value = normalise_flag(value)
+            elif key == "with_partner":
+                value = normalise_flag(value)
             elif key == "area":
                 value, refusal = areas.normalise(value)
                 if refusal:
@@ -2974,6 +3059,16 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         # manufacture one. Without it a grok model would survive onto a claude
         # card and `guard()` would refuse the next Start in words the presser
         # did not cause.
+        if "with_partner" in updates or "tool" in updates:
+            # The partner runs on Claude only: asked for on any other tool it
+            # is refused in words, and a retool away from Claude clears a
+            # stored `'1'` (a stale claim removed, never one manufactured).
+            new_tool = str(updates.get("tool", current.get("tool")) or "")
+            if new_tool != "claude":
+                if updates.get("with_partner"):
+                    return None, PARTNER_TOOL_REFUSAL
+                if str(current.get("with_partner") or ""):
+                    updates["with_partner"] = ""
         if "model" in updates or "tool" in updates:
             new_tool = str(updates.get("tool", current.get("tool")) or "")
             named = str(updates.get("model") or "")

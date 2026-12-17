@@ -44,6 +44,8 @@ tools: Read, Write, Edit, Glob, Grep, Bash
 - `dispatch` — this dispatch's ordinal in the run: 1 for the first, counting
   verify re-dispatches, audit iterations and integration/security `BLOCK`
   repairs together
+- (optional) `partner` — `on` or `off` (absent is off): the card's *Run with a
+  partner* switch, from the opening prompt's `Partner: on` line
 - (re-dispatch only) `gaps` — verifier FAILs, bug-auditor or integration findings
 
 ## Method
@@ -81,6 +83,15 @@ match a named exemplar: `python3 .claude/skills/shunt/code_write.py --spec '…'
 --reference <exemplar> --out <new path>`. **Never** for an edit (read the exact
 section with `sed -n`), for debugging, or for anything security-relevant; a
 delegation costs 10–30 s, so never for a file under the threshold.
+
+**Partner.** Only when the packet says `partner: on`, and only on Claude: hand
+off broad searches (`bulk_read.py`) and long fix-and-check loops on the plan's
+own named checks with `python3 .claude/skills/shunt/check_loop.py --plan <plan>
+--check '<cmd>'` (shunt skill, *When to hand off a check loop*). If it would
+take two or three turns, do it yourself; never hand off judgement, a design
+question or anything security-relevant. Read its `diff:` with `sed -n` and keep
+it or run `--undo`. A `stuck:` is taken over, never re-sent. Its `outcome: done`
+is evidence for you, never for the verifier, which runs its own gates.
 
 ## Gates
 

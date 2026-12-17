@@ -172,3 +172,18 @@ def test_both_views_draw_the_daemons_sentence_and_compose_none():
         # `work_record.shunt_words` alone.
         assert "out of the main model" not in text, path
         assert "helper cost" not in text, path
+
+
+def test_both_clients_decode_and_draw_the_partner_sentence_and_compose_none():
+    """The partner's line is the daemon's (`work_record.partner_words`): both
+    Swift twins decode `partner_handoffs` / `partner_words` tolerantly and
+    draw the sentence under the helper's, only where a hand-off ran."""
+    for path in (MODELS, PANEL_MODELS):
+        record = _block(_block(_read(path), "struct WorkRecord:"), "enum CodingKeys")
+        assert '= "partner_handoffs"' in record and '= "partner_words"' in record, path
+        assert "c.value(.partnerWords, \"\")" in _read(path), path
+    for path in (VIEW, PANEL_SHEET):
+        text = _read(path)
+        assert "record.partnerWords" in text, path
+        assert "record.partnerHandoffs > 0" in text, path
+        assert "The partner took" not in text, path

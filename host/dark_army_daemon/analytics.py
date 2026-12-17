@@ -92,6 +92,8 @@ DIARY_EVENTS = {
     "card_diff_notes": "diff_notes_sent",
     "card_seeded": "card_folder_seeded",
     "card_taste_canvas": "taste_canvas_made",
+    "card_partner_switched": "card_partner_switched",
+    "card_partner_handoffs": "card_partner_handoffs_recorded",
     "merge_trip": "merge_trip_raised",
     "merge_trip_resumed": "merge_trip_resumed",
 }
@@ -105,6 +107,8 @@ DIARY_DETAIL_KEYS = frozenset({
     "kind", "count", "files", "added", "removed", "delegations", "research",
     "duration_seconds", "window_seconds", "batch", "reason",
     "projects", "skipped", "taste",
+    "done", "stuck", "budget", "refused", "failed", "turns", "cost_bucket",
+    "opted_in",
 })
 
 #: A refusal's sentence (`dispatch.*_REFUSAL`) → a stable reason. The
