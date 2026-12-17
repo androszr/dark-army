@@ -171,18 +171,17 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
   session and simply lacks a new verb; `test_channel_install.py` asserts the
   freshly written copy carries every named verb. Two verbs ride the channel outward:
   `answer_permission` and `reply_to_session`, the latter pushing
-  `kind="user"`. **The reply has two routes.** With `typed_reply` on
-  (default off) `reply_to_session` tries `_reply_by_typing` first — Ctrl-U +
-  text + Enter via `session_io.send_text`, stopped rows only, refusing
-  multi-line (never collapsed), a `/!#` first character, an open prompt or
-  question, a busy `_answering`, Codex and no typing window, every check
-  before the first keystroke — then the channel as fallback. The row's
+  `kind="user"`. **The reply's routes.** With `typed_reply` on (default
+  off) `_reply_by_typing` goes first — Ctrl-U + text + Enter via
+  `session_io.send_text`, stopped rows only, refusing multi-line, a `/!#`
+  first character, an open prompt or question, a busy `_answering`, Codex
+  and no typing window, before the first keystroke — then the channel; with
+  no channel, a hosted pty's line leg (`_reply_to_hosted_terminal`). Row
   `channel` means *reachable by some route*; `reply_via`
   (`typed`/`channel`/`""`) says which; both surfaces read, never derive.
-  Codex replies instead take a strict, stopped-native branch with two fresh
+  Codex replies take a strict, stopped-native branch with two fresh
   journal/holder observations and one attempt per turn; no channel fallback.
-  `_session_reachable` is **not** widened; a mid-turn push stays the
-  channel's alone.
+  `_session_reachable` is **not** widened.
   `wrap_up_session` and `low_priority_session` do **not** ride
   it: a slash command is expanded by the client on the input line, so both go
   through `session_io.send_text`. Permission prompts are in `/api/state`
