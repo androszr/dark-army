@@ -39,7 +39,8 @@ A line here that still shows its command, shows a bracketed note instead
 of a value, or is empty was not filled in at load: run that step yourself,
 as written in Phase 0. A file missing from *Present* means it was not found
 from the session's folder. Confirm it before stopping on Phase 0 step 3 or 4.
-In a card worktree step 4 settles a missing `host/.venv`.
+In a card worktree step 2's snapshot links the main checkout's `host/.venv`
+and step 4 settles one still missing.
 
 **This file is the Claude adapter.** The workflow itself is written once, in
 three references beside this file, and this file carries only what differs

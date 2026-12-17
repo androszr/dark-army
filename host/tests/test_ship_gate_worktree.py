@@ -67,6 +67,20 @@ def test_worktree_venv_is_the_main_checkouts(world):
     assert lines[1].startswith("borrowed:")
 
 
+def test_a_link_to_mains_venv_still_counts_as_borrowed(world):
+    """The snapshot links main's venv into a card folder; the requirements
+    warning must still fire through that link."""
+    main, wt, scratch, _, node = world
+    (wt / "host/.venv").symlink_to(main / "host/.venv")
+    (wt / "host/requirements-dev.txt").write_text("pytest\nnew-dep\n", encoding="utf-8")
+    done = _gate(wt, scratch, node, "venv")
+    lines = done.stdout.splitlines()
+    assert done.returncode == 0
+    assert lines[0] == str(wt / "host/.venv")
+    assert lines[1].startswith("borrowed:") and "is a link" in lines[1]
+    assert "warning: host/requirements*.txt differ" in done.stdout
+
+
 def test_main_checkout_venv_is_its_own(world):
     main, _, scratch, _, node = world
     done = _gate(main, scratch, node, "venv")
