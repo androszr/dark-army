@@ -357,3 +357,86 @@ def test_session_reachable_is_not_widened(monkeypatch):
     daemon._session_states["s1"] = {"pid": 4242, "last_event": 0,
                                     "provider": "claude"}
     assert daemon._session_reachable("s1") is False
+
+
+# --- a started card: no channel, but Dark Army owns its terminal ---------------
+
+def _hosted(monkeypatch, daemon, exited=False):
+    """17 Dec 2026: a message from the phone to a started card was refused as
+    "not started with Dark Army's channel" while its raw terminal took keys."""
+    writes = []
+
+    class Pty:
+        def write(self, handle, text="", data=None):
+            writes.append((handle, text))
+            return True
+
+        async def drain(self, handle, timeout):
+            return True
+
+        def __len__(self):
+            return 1
+
+    daemon._pty = Pty()
+    monkeypatch.setattr(daemon, "_pty_handle_for", lambda sid, row=None: "h1")
+    monkeypatch.setattr(daemon, "_pty_exited", lambda handle: exited)
+    return writes
+
+
+@pytest.mark.parametrize("typed", [False, True])
+def test_a_working_card_with_no_channel_is_typed_at_in_its_terminal(monkeypatch, typed):
+    daemon = _daemon(monkeypatch, [], typed=typed, category="running")
+    writes = _hosted(monkeypatch, daemon)
+    assert _reply(daemon, "resume") == (True, "")
+    assert writes == [("h1", "resume"), ("h1", "\r")]
+
+
+def test_a_channel_still_wins_over_the_hosted_terminal(monkeypatch):
+    pushed = []
+    daemon = _daemon(monkeypatch, [], typed=False, channel=True, pushed=pushed)
+    writes = _hosted(monkeypatch, daemon)
+    assert _reply(daemon, "resume") == (True, "")
+    assert pushed and writes == []
+
+
+def test_the_hosted_route_never_types_over_a_dialog_or_a_command(monkeypatch):
+    daemon = _daemon(monkeypatch, [], typed=False,
+                     prompts={"s1": {"request_id": "r1"}})
+    writes = _hosted(monkeypatch, daemon)
+    assert _reply(daemon) == (False, dm.TERMINAL_PROMPT_REFUSAL)
+    daemon = _daemon(monkeypatch, [], typed=False)
+    later = _hosted(monkeypatch, daemon)
+    daemon._questions["s1"] = {"text": "Which?", "options": ["a", "b"]}
+    assert _reply(daemon) == (False, dm.TERMINAL_QUESTION_REFUSAL)
+    daemon._questions.clear()
+    assert "command" in _reply(daemon, "!ls")[1]
+    daemon._answering.add("s1")
+    assert "Already typing" in _reply(daemon)[1]
+    assert writes == [] and later == []
+
+
+def test_an_ended_terminal_keeps_the_channel_refusal(monkeypatch):
+    daemon = _daemon(monkeypatch, [], typed=False)
+    writes = _hosted(monkeypatch, daemon, exited=True)
+    ok, detail = _reply(daemon)
+    assert ok is False and "not started with Dark Army's channel" in detail
+    assert writes == []
+
+
+@pytest.mark.parametrize("category", ["running", "waiting"])
+def test_a_hosted_row_with_no_channel_publishes_the_typed_route(monkeypatch, category):
+    real = BobDaemon._enrich_agent_stubs
+
+    def enrich(self, stubs):
+        _hosted(monkeypatch, self)
+        return real(self, stubs)
+
+    monkeypatch.setattr(BobDaemon, "_enrich_agent_stubs", enrich)
+    stub = dict(WAITING, _category=category)
+    row = _row(monkeypatch, stub=stub, typed=False)
+    assert (row["channel"], row["reply_via"]) == (True, "typed")
+    row = _row(monkeypatch, stub=stub, typed=False, prompts={"s1": {"request_id": "r"}})
+    assert (row["channel"], row["reply_via"]) == (False, "")
+    row = _row(monkeypatch, stub=stub, typed=False,
+               question={"id": "q1", "text": "Which?", "options": ["a", "b"]})
+    assert (row["channel"], row["reply_via"]) == (False, "")

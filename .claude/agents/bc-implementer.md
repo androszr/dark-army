@@ -99,6 +99,9 @@ name in brackets is the row's `gate` value in the ledger.
 | Bundle (`bundle`) | `cd host && ./build.sh --allow-untagged` | `setup.py`, `build.sh`, `hooks.py`, packaging |
 | Phone (`phone`) | `SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh phone && SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh run phone <dispatch> -- bash -c 'cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS Simulator,name=<an available iPhone>" -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"'` | only when `gate.sh phone` prints `PHONE: run` (an `ios/` path in the delta); **once** per dispatch, after the other gates and before `pytest-full`; never otherwise — a `PHONE: skip` is reported as `skipped — CI's phone job`; `-only-testing` while fixing is no licence for extra full runs |
 
+In a card worktree with no `host/.venv`, `gate.sh run` borrows the main checkout's;
+elsewhere `.venv/bin/` means the folder `gate.sh venv` prints.
+
 The development bundle gate bypasses only the version gate. Panel
 freshness stays strict: never substitute `--dev` or `--install`. Release builds
 still require the strict tagged, clean version gate.
@@ -249,11 +252,9 @@ the closing note's second sentence states how the result meets, or does not
 meet, that criterion. One plain sentence; the verifier's `Success criterion`
 row is its source, and the person, not you, decides whether it is accepted.
 
-**And flag the card, then close it.** On a Dark Army board card, a check left
-is flagged with `dark_army_needs_manual_check` (its steps and the file's
-absolute path) when available, **then** `dark_army_close_card` with `evidence`,
-`evidence.md`'s absolute path. Flag first, close second; never one instead of
-the other. Born before the rename: `bob_*`.
+**Then close it.** Dark Army takes no manual checks, so no check is flagged:
+a check left is a file, listed under **Unchecked:** in the report. Call
+`dark_army_close_card` with `evidence`, `evidence.md`'s absolute path. Born before the rename: `bob_*`.
 
 ## Releasing is not your job
 
