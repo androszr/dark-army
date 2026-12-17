@@ -19,5 +19,11 @@ it. The list's checker is `scouting_check.py` beside this file:
 `ok` or one problem per line. The report's checker is
 `python3 .claude/skills/scout/scout_check.py <report.md>`.
 
+Read for the big picture first (the reference's *Phase 1B*): the source's
+bet, what using it feels like and where Dark Army stands, written as the
+file's `inspiration`, with at least one `direction` idea beside the
+`feature` and `polish` ones. Never drop the source's central idea because
+Dark Army has nothing like it — that is the gap.
+
 No plan, no implementation. Turning ideas into cards is the person's, from
 the Scouting page's Create plans.

@@ -15,6 +15,8 @@ struct ScoutingIdea: Decodable, Equatable, Identifiable {
     var rank = 0
     /// `high`, `medium` or `low`.
     var priority = ""
+    /// `direction`, `feature`, `polish`, or empty on an older list.
+    var kind = ""
     var title = ""
     var summary = ""
     var insights: [String] = []
@@ -30,7 +32,7 @@ struct ScoutingIdea: Decodable, Equatable, Identifiable {
     var id: String { key }
 
     enum CodingKeys: String, CodingKey {
-        case key, rank, priority, title, summary, insights, touches, effort
+        case key, rank, priority, kind, title, summary, insights, touches, effort
         case evidence, state
         case ideaId = "id"
         case cardId = "card_id"
@@ -45,6 +47,7 @@ struct ScoutingIdea: Decodable, Equatable, Identifiable {
         ideaId = c.value(.ideaId, "")
         rank = c.value(.rank, 0)
         priority = c.value(.priority, "")
+        kind = c.value(.kind, "")
         title = c.value(.title, "")
         summary = c.value(.summary, "")
         insights = c.value(.insights, [String]())
@@ -64,12 +67,15 @@ struct ScoutingSource: Decodable, Equatable, Identifiable {
     var url = ""
     var host = ""
     var fetched = ""
+    /// The page's big picture: its bet and what it means for Dark Army.
+    /// Empty on a list written before it existed.
+    var inspiration = ""
     var open = 0
     var planned = 0
     var ideas: [ScoutingIdea] = []
 
     enum CodingKeys: String, CodingKey {
-        case id, title, url, host, fetched, open, planned, ideas
+        case id, title, url, host, fetched, inspiration, open, planned, ideas
     }
 
     init() {}
@@ -81,6 +87,7 @@ struct ScoutingSource: Decodable, Equatable, Identifiable {
         url = c.value(.url, "")
         host = c.value(.host, "")
         fetched = c.value(.fetched, "")
+        inspiration = c.value(.inspiration, "")
         open = c.value(.open, 0)
         planned = c.value(.planned, 0)
         ideas = c.value(.ideas, [ScoutingIdea]())
