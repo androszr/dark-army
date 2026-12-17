@@ -884,6 +884,7 @@ class BoardVerbsMixin:
                     # starting pick and what a card naming none is given.
                     "default_tool": self._default_tool(),
                     "installed": dispatch.installed_tools(), "projects": [],
+                    "merge_trips": [],
                     # The model catalogue rides beside `tools` for the same
                     # reason and under `counts`' never-missing-key rule. It is
                     # static — identical JSON every frame — so it never differs
@@ -1057,6 +1058,7 @@ class BoardVerbsMixin:
                                                    getattr(self, "board_isolation_overrides", None) or {}),
                                                "available": False, "tools": [],
                                                "installed": dispatch.installed_tools(),
+                                               "merge_trips": [],
                                                "models": {},
                                                "efforts": {},
                                                "done_clear_token": "",
@@ -1137,6 +1139,11 @@ class BoardVerbsMixin:
             # and a folder typed by hand is refused at the moment somebody
             # presses Start, which is the worst place to learn it was wrong.
             "projects": projects,
+            # The projects whose automatic starts are paused because their
+            # merges keep stopping (`merge_trip.py`): composed once here and
+            # drawn verbatim by both clients, which count nothing
+            # themselves. `[]` when none; changes on a trip or a Resume only.
+            "merge_trips": self._merge_trips_snapshot(projects, cards),
             # The enrolled projects the strip's + can add back: every one
             # not in `projects`. A client with no + ignores the key.
             "addable_projects": self._addable_projects(projects),
@@ -1184,6 +1191,13 @@ class BoardVerbsMixin:
             # drawn *absent* rather than present and 404ing inside the sealed
             # reply.
             "start_project_writable": True,
+            # And one for the merge-conflict trip: this daemon carries
+            # `board_merge_trip_resume` on both phone tuples, and an older
+            # one simply sends no key, which decodes false, so Resume is
+            # drawn *absent* rather than present and 404ing inside the
+            # sealed reply (`docs/card-worktrees.md`, *Merges that keep
+            # stopping pause a project's automatic starts*).
+            "merge_trip_resume_writable": True,
             # And a project-list marker: this daemon carries
             # `board_project_show` and `board_project_hide` on both phone
             # tuples, and an older one simply sends no key, which decodes
@@ -1678,6 +1692,15 @@ class BoardVerbsMixin:
                         and str(out.get("queue_state") or "") == "queued"):
                     out["queue_reason"] = _D._dependency_reason(
                         unmet, bool(self.board_autostart_enabled), merging)
+        # A paused project's queued card says why, last: while the project's
+        # merges keep stopping neither a free place nor a met dependency
+        # would start it. With the drain off the card waits for a press
+        # anyway and keeps its own sentence.
+        if (str(out.get("queue_state") or "") == "queued"
+                and self.board_autostart_enabled):
+            tripped = self._auto_start_hold(out.get("root"))
+            if tripped:
+                out["queue_reason"] = tripped
         kids = (dependents or {}).get(str(out.get("id") or ""))
         if kids:
             out["dependents"] = [dict(k) for k in kids]
@@ -6495,6 +6518,15 @@ class BoardVerbsMixin:
             return
         for card_id in candidates:
             try:
+                # The hold, asked a third time at the moment of the start: a
+                # candidate named a second before a project's merges tripped
+                # must not start a second after (`_auto_start_hold`). The
+                # card stays queued; no dequeue, no write.
+                held = await self._auto_start_hold_for_card(card_id)
+                if held:
+                    logger.info("queue held card %s: %s", card_id[:8],
+                                held[:80])
+                    continue
                 ok, detail = await self.dispatch_card(
                     card_id, queued_replay=True)
             except Exception:
@@ -9679,6 +9711,10 @@ class BoardVerbsMixin:
                 rows = board_queue.eligible(rows, held)
                 if not rows:
                     continue
+                # The one seam every automatic start asks: a project whose
+                # merges keep stopping starts nothing by itself.
+                if self._auto_start_hold(rows[0].get("root"), cards):
+                    continue
                 running = len(board_queue.claims(cards, project, active))
                 # The head is the card that would start, so its own root is
                 # the one to resolve — never a label-to-root guess. Within a
@@ -12223,6 +12259,11 @@ class BoardVerbsMixin:
                         snapshot, self._goal_share(goal))
                 if not self._goal_allows(goal, len(kids), pct, resets_at, now):
                     continue
+                # A project whose merges keep stopping starts nothing by
+                # itself: no start, no relaunch, no nudge. The wakes above
+                # still go, so the pilot hears a card stopped.
+                if self._auto_start_hold(goal_root, cards):
+                    continue
                 # Any card of the goal In progress (starting, its work folder
                 # still being prepared, working, or stopped short of Done),
                 # waiting in the queue, or waiting for the person's MERGE
@@ -12334,7 +12375,12 @@ class BoardVerbsMixin:
                     stopped = str(kid.get("review_verdict") or "") == "stop"
                     cap = (self.GOAL_STOP_TRIES if stopped
                            else self.GOAL_MERGE_TRIES)
+                    # Held: each automatic press opens a reviewer on a
+                    # branch whose project is already conflicting. The
+                    # person's own presses stay open.
                     if (goals.auto_merge_ready(kid)
+                            and not self._auto_start_hold(
+                                kid.get("root"), cards)
                             and not self._goal_merge_busy(kid_id)
                             and count < cap
                             and now - last > self.GOAL_RETRY_SECONDS):
@@ -12634,6 +12680,10 @@ class BoardVerbsMixin:
                     "get", str(card.get("goal_id") or ""))
                     if card and card.get("goal_id") else None)
                 if not goal:
+                    continue
+                # A trip landing between the decision and this start holds
+                # it (`_auto_start_hold`, asked again at the moment).
+                if self._auto_start_hold(card.get("root")):
                     continue
                 kids = goals.goal_children(
                     str(goal.get("id") or ""),
@@ -13261,6 +13311,28 @@ class BoardVerbsMixin:
             # broadcast limiter.
             await self._board_call("update", card_id,
                                    {"start_when_planned": ""}, bump=False)
+            # A standing instruction is not a press at this moment: in a
+            # project whose merges keep stopping the card joins the line
+            # instead, wearing the trip's reason, and Resume's drain starts
+            # it. Not a refusal — nothing is dequeued or written as an error.
+            planned = await self._board_call("get", card_id)
+            # With launching off `dispatch_card` refuses in words, so the
+            # normal path below runs instead.
+            if (planned is not None and self.board_dispatch_enabled
+                    and self._auto_start_hold(planned.get("root"))):
+                _queued, why = await self._enqueue_card(
+                    planned, queued_replay=False)
+                after = await self._board_call("get", card_id)
+                if (after is not None
+                        and str(after.get("queue_state") or "") != "queued"):
+                    # The line was full: the ask must not vanish silently.
+                    await self._board_call("update", card_id,
+                                           {"dispatch_error": why},
+                                           bump=False)
+                    self._log_card_event(after, "card_dispatch_failed",
+                                         error=why)
+                await self._publish_board()
+                return
             ok, detail = await self.dispatch_card(card_id)
             if ok:
                 # `_dispatch_card_locked` has already published and logged
@@ -16415,6 +16487,9 @@ class BoardVerbsMixin:
         card = await self._board_call("get", card_id)
         if card is not None:
             self._log_card_event(card, "card_merge_blocked", state=state)
+            # The conflict-rate trip counts this verdict (`blocked` is a
+            # no-op inside the rule).
+            await self._note_merge_outcome(card, state)
         logger.info("merge of card %s stopped (%s): %s", card_id[:8], state,
                     note[:200])
 
@@ -16789,6 +16864,7 @@ class BoardVerbsMixin:
         done = await self._board_call("get", cid)
         if done is not None:
             self._log_card_event(done, "card_merged", trunk=trunk)
+            await self._note_merge_outcome(done, "merged")
         logger.info("card %s: merged %s into %s", cid[:8], branch, trunk)
         # The merge may be what a queued card waits on: start it now.
         await self._drain_queue_now()

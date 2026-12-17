@@ -436,6 +436,13 @@ extension DaemonClient {
         await post(["action": "board_start_project", "root": root])
     }
 
+    /// Resume a project whose automatic starts paused because its merges kept
+    /// stopping (`board_merge_trip_resume`, keyed on `root`). A person's press
+    /// only; the daemon refuses in words when the project is not paused.
+    func boardMergeTripResume(root: String) async -> ActionResult {
+        await post(["action": "board_merge_trip_resume", "root": root])
+    }
+
     /// The project strip's + (`show`) and confirmed × (not `show`): which
     /// enrolled projects the strip above the board lists. It starts, closes
     /// and moves nothing; a removed project's cards stay under ALL.

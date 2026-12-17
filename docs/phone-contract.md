@@ -376,7 +376,13 @@ the poll). Each row opens what it names. At the foot, where `project_show_writab
 is set and the project is on the board's list, **Hide from the list** is armed
 then confirmed in its own `Arm` slot and sends `board_project_hide` with the
 project's `root` through `post`; the screen steps back once the board stops
-listing it.
+listing it. A project whose automatic starts are paused (`board.merge_trips`)
+draws, above its sessions, the Mac's own line and — where
+`merge_trip_resume_writable` is set (absent, never inert, against an older Mac)
+— a **Resume** that sends `board_merge_trip_resume` with the project's `root`
+through `post`, the Mac's refusal in words under it; the line goes on the next
+refresh (`docs/card-worktrees.md`, *Merges that keep stopping pause a project's
+automatic starts*).
 
 ## The Board tab draws one line per card
 
@@ -628,14 +634,21 @@ the scroll view is the one thing only a real phone confirms.
 Needs you is the live decision list, not a second waiting-only feed and not
 Catch up (Catch up remains a historical episode list behind its own link,
 which sits on the **Fleet** tab, not above the decisions). Each subject is
-one row: `s:<sessionId>` or `c:<cardId>`, stable as the reason changes.
+one row: `s:<sessionId>`, `c:<cardId>`, `r:<run id>` (a review run waiting on
+picks) or `p:<root>` (a project whose automatic starts are paused), stable as
+the reason changes.
 Classification matches the Mac Inbox's **three kinds, named by what you
 do**, in this rank: **Answer** (a permission ask or a question), **Look at**
 (a card whose assistant has gone, or a hand-check somebody asked for),
 **Stopped** (an agent waiting on somebody). The finer wire name
 (`PhoneInboxWireKind`: `permission`, `question`, `ended_work`,
-`manual_check`, `waiting`) is what `inbox_ack` is keyed on and ranks inside
-a kind. **Nothing FYI is listed**: a ready plan is the Board's, a closed card
+`manual_check`, `waiting`, `start_asked`, `review_picks`, `merge_trip`) is what
+`inbox_ack` is keyed on and ranks inside a kind. `merge_trip` is a **Look at**:
+one entry per `board.merge_trips` row, the Mac's `line` under it, fingerprinted
+on the root and the trip's whole second; it has no sheet — a press pushes that
+project's screen on the Dashboard tab (`PhoneInboxRoute.open`,
+`PhoneProjectChoice.push`) and `opens` is true only while the board still
+publishes the trip. **Nothing FYI is listed**: a ready plan is the Board's, a closed card
 awaiting review is its Done column's, a burst alert is the Profile screen's
 Access log (gated on `board.accessLogSupported`). A session is admitted on
 the Mac's own rule (`needsHuman`): it is a **live** row — running, waiting

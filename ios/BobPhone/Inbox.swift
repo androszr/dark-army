@@ -43,6 +43,10 @@ enum PhoneInboxWireKind: Int, Hashable {
     /// A review run waiting on the person's picks — the Mac's
     /// `InboxWireKind.reviewPicks`, last for the same reason.
     case reviewPicks
+    /// A project whose automatic starts are paused because its merges keep
+    /// stopping — the Mac's `InboxWireKind.mergeTrip`, last for the same
+    /// reason; its kind is LOOK AT.
+    case mergeTrip
 
     var name: String {
         switch self {
@@ -53,13 +57,14 @@ enum PhoneInboxWireKind: Int, Hashable {
         case .waiting: return "waiting"
         case .startAsked: return "start_asked"
         case .reviewPicks: return "review_picks"
+        case .mergeTrip: return "merge_trip"
         }
     }
 
     var kind: PhoneInboxKind {
         switch self {
         case .permission, .question, .startAsked, .reviewPicks: return .answer
-        case .endedWork, .manualCheck: return .look
+        case .endedWork, .manualCheck, .mergeTrip: return .look
         case .waiting: return .stopped
         }
     }
@@ -74,12 +79,15 @@ enum PhoneInboxTarget: Hashable {
     case card(String)
     /// A review run (`r:<run id>`).
     case review(String)
+    /// A paused project (`p:<root>`).
+    case project(String)
 
     var key: String {
         switch self {
         case .session(let id): return "s:" + id
         case .card(let id): return "c:" + id
         case .review(let id): return "r:" + id
+        case .project(let root): return "p:" + root
         }
     }
 }
@@ -155,7 +163,7 @@ enum InboxFingerprint {
             return value(kind: name, material: card?.manualSteps ?? "")
         case .startAsked:
             return value(kind: name, material: card?.startAskId ?? "")
-        case .reviewPicks:
+        case .reviewPicks, .mergeTrip:
             return value(kind: name, material: material)
         case .permission, .endedWork:
             return value(kind: name, material: "")
@@ -226,6 +234,7 @@ enum PhoneInbox {
         out.append(contentsOf: sessionItems(from: snapshot))
         out.append(contentsOf: cardItems(from: snapshot))
         out.append(contentsOf: reviewItems(from: snapshot))
+        out.append(contentsOf: tripItems(from: snapshot))
         let acks = snapshot.inbox.available ? snapshot.inbox.acks : []
         if !acks.isEmpty {
             out.removeAll { item in
@@ -507,6 +516,21 @@ enum PhoneInbox {
                 since: run.findingsAt > 0 ? run.findingsAt : run.startedAt,
                 material: ReviewRules.fingerprintMaterial(
                     runId: run.id, findingsAt: run.findingsAt)))
+        }
+        return out
+    }
+
+    /// One entry per paused project — the Mac's `Inbox.items(..., trips:)`,
+    /// rule for rule: the Mac's own line under it, the root and the whole
+    /// second as the fingerprint's material.
+    private static func tripItems(from snapshot: Snapshot) -> [PhoneInboxItem] {
+        var out: [PhoneInboxItem] = []
+        for trip in snapshot.board.mergeTrips where !trip.root.isEmpty {
+            out.append(PhoneInboxItem(
+                wire: .mergeTrip, project: trip.project,
+                title: "Automatic starts paused", detail: trip.line,
+                target: .project(trip.root), cardId: "", sessionId: "",
+                category: nil, since: trip.trippedAt, material: trip.material))
         }
         return out
     }

@@ -65,6 +65,11 @@ enum PhoneActions {
     /// Route: the same, taking a project off the list. Starts, closes and
     /// moves nothing; behind the same marker.
     static let boardProjectHide = "board_project_hide"
+    /// Route: `BobDaemon.resume_merge_trip` — let a project's automatic starts
+    /// carry on after its merges kept stopping. `root` verbatim from
+    /// `merge_trips`; the Mac refuses in words when the project is not paused.
+    /// Behind the `merge_trip_resume_writable` marker. Never the helper bot's.
+    static let boardMergeTripResume = "board_merge_trip_resume"
     /// Route: `BobDaemon.move_queued_card` — place one queued card before
     /// another (`before_id`; empty appends). The store's own guard refuses a
     /// card that is not queued, which is what makes a stale screen safe.
