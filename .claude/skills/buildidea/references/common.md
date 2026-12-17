@@ -99,8 +99,10 @@ Pass the same rule to every helper you spawn, in the packet.
 
 An adapter may show steps 1, 3, 4 and 5 and the banner already answered at
 load; a filled value counts as run, and an unfilled one is run as written.
+A step 4 that shows the test environment present counts; a missing one is
+confirmed after step 2, because in a card's own folder the snapshot links it.
 Step 2 may run in the same turn as the first reads, because it writes only to
-scratch and, in a card folder, an ignored `host/.venv` link.
+scratch and, in a card's own folder, the one git-ignored link.
 
 0. Announce the mode. Codex uses one line; other assistants may show `intro.txt`.
 1. `git rev-parse --abbrev-ref HEAD`. If `main`: **this user works directly on
@@ -126,6 +128,13 @@ scratch and, in a card folder, an ignored `host/.venv` link.
    hunk (no full index line) and one dirty packaged binary would mark
    the whole baseline unbuildable.
 
+   In a card's own folder under `.worktrees/` with no `host/.venv`, the
+   snapshot also links the main checkout's test environment there and says so
+   in one line. Git ignores the link; nothing existing is ever replaced; it
+   refuses in one line when the main environment holds an editable install
+   pointing at the main checkout, or when the folder's ignore rules would not
+   hide the link. Step 4 is therefore asked after it.
+
    A **path** list cannot express "this file, but only those hunks", so a plan
    that touches an already-dirty file — the normal case — would put the
    implementer in contradiction with its own dispatch. The baseline patch can:
@@ -136,10 +145,9 @@ scratch and, in a card folder, an ignored `host/.venv` link.
    for hunks absent from the baseline patch.*
    Also capture the tracked and untracked file bytes required by **Review delta**.
 3. Confirm `CLAUDE.md` exists — it is the agents' ground truth. If not, stop.
-4. Confirm `host/.venv/bin/pytest` exists (in a card folder step 2 links the
-   main checkout's; its `venv:` line says why when it cannot; `gate.sh venv`
-   retries). If not, say so and offer the setup
-   line from CONTRIBUTING.md; the gates cannot run without it.
+4. Run `bash .claude/skills/buildidea/gate.sh venv` (`SCRATCH` set): the gates'
+   venv, borrowed from main in a card worktree. Exit 2: none; offer
+   CONTRIBUTING.md's setup line.
 5. Note whether `swift` is on PATH. Without a toolchain the panel gate is
    *skipped*, not passed, and any panel-facing criterion becomes MANUAL.
 6. If a task modifies a symbol, obey the GitNexus impact requirement in
@@ -148,7 +156,8 @@ scratch and, in a card folder, an ignored `host/.venv` link.
    callers and dynamic entry points; proceed only when that evidence bounds
    the change, otherwise report the unresolved dependency. Warn before any
    HIGH or CRITICAL change. Packet the evidence and source revision to the
-   implementer; repeat only when the target or its dependencies changed.
+   implementer; repeat only when the target or its dependencies changed. In a
+   card worktree use `gate.sh gitnexus <command>`.
 
 **Point every reviewer at the delta identity, never a branch range.** On
 `main` there is no `main...HEAD`; on a card branch nothing is committed until

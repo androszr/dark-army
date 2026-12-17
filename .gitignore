@@ -4,9 +4,7 @@
 # The host's Python: its virtualenvs, direnv state and bytecode, anywhere.
 host/.envrc
 host/venv/
-host/.venv/
-# /host/.venv: a symlinked venv (a card folder's, made by gate.sh venv) is a file to git, which host/.venv/ does not match.
-/host/.venv
+host/.venv
 host/.direnv/
 *.pyc
 __pycache__/

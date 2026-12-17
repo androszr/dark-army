@@ -4678,10 +4678,16 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 # would deliver the reply twice.
                 return False, detail
             if self._channel_for_session(session_id) is None:
-                return False, detail
+                hosted = await self._reply_to_hosted_terminal(session_id, text)
+                return hosted if hosted is not None else (False, detail)
             logger.info("Typed reply to %s refused (%s); falling back to the channel",
                         session_id[:12], detail)
         if self._channel_for_session(session_id) is None:
+            hosted = await self._reply_to_hosted_terminal(session_id, text)
+            if hosted is not None:
+                if hosted[0] and capture and episode:
+                    capture.submit("finish", "question:" + session_id, "delivered_unconfirmed", text, "reply typed into terminal", episode_id=episode)
+                return hosted
             return False, ("That session was not started with Dark Army's channel, "
                            "so it cannot be reached from here.")
         # `kind="user"` is what tells the agent this is its own person typing,
@@ -4805,6 +4811,31 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 # The hook's own record: `_questions` trails it by a snapshot
                 # refresh, and a dialog can open during the drain.
                 and not self._pending_questions.get(session_id))
+
+    async def _reply_to_hosted_terminal(
+            self, session_id: str, text: str) -> Optional[tuple[bool, str]]:
+        """A reply for a session with no channel whose terminal Dark Army
+        owns — every started card — typed there as Comm types its lines; None
+        where Dark Army owns no live terminal for it.
+
+        Needs no `typed_reply_enabled`: that switch is about typing into a
+        stopped row's input line through `session_io`, and this is the line
+        the person could type in the raw terminal beside the box. It goes out
+        mid-turn too, where Claude Code queues it. The line leg
+        (`_terminal_line_input`) holds the prompt, question and control
+        character refusals; a command prefix is refused here because a reply
+        may be one of the agent's own offered answers."""
+        handle = self._pty_handle_for(session_id)
+        if handle is None or self._pty_exited(handle):
+            return None
+        if text[0] in TYPED_REPLY_REFUSED_PREFIXES:
+            return False, (f"Starts with '{text[0]}', which the terminal would "
+                           "run as a command rather than send as words.")
+        if session_id in self._answering:
+            return False, ("Already typing an answer into that session — "
+                           "wait for it to finish.")
+        return await self._terminal_line_input(
+            handle, text, session_id, from_phone=True)
 
     async def _reply_by_typing(self, session_id: str,
                                text: str) -> tuple[bool, str]:
@@ -10550,6 +10581,14 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 entry["own_terminal"] = False
                 entry["terminal_app"] = False
                 entry["can_terminal_input"] = False
+            # A started card has no channel, but Dark Army owns its terminal:
+            # the reply is typed there (`_reply_to_hosted_terminal`), working
+            # or stopped, so the box has a route and says which.
+            if (not entry["channel"] and entry["can_terminal_input"]
+                    and (stub.get("provider") or "claude") == "claude"
+                    and not self._question_open(sid)):
+                entry["channel"] = True
+                entry["reply_via"] = "typed"
             # The Low priority button's reach. `can_type` goes first: it
             # already carries the stopped-category gate and the one shared
             # `ps`, so the `ps` is never asked twice and never for a running

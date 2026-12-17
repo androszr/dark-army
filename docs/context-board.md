@@ -481,9 +481,11 @@ has merged or marked reviewed, in those words.
 branch is contained, never moved by a commit and its worktree clean; a card
 in the main checkout, a batch or a flagged manual check finishes as before.
 **A card with an open manual check goes to Done** (25 Sep 2026): the check
-is a file under `manual-check/`, the flag names it (`manual_check_path`)
-and the close follows (`docs/channel-tools.md`); agents try first and attach
-evidence — `docs/agent-checks.md`. It inherits `close_card_by_session`'s three exclusions: a refining session is
+is a file under `manual-check/` and the close follows. Manual checks are off
+(`MANUAL_CHECKS_TAKEN`, `docs/agent-checks.md`): the flag is declined, so the
+file and the report's Unchecked steps are the record; the flag machinery
+(`manual_check_path`, `docs/channel-tools.md`) stays for the day they return.
+Agents try first and attach evidence — `docs/agent-checks.md`. It inherits `close_card_by_session`'s three exclusions: a refining session is
 invisible to `by_session`; the Done-arrival hook is unreachable (no
 `_wrap_up_for_done`); a card already in Done is a no-op. Codex is **not** excluded — this writes a board row, types nothing. The cost: `update` does not clear `session_id`
 when a card leaves In progress, so closing a terminal can finish a card

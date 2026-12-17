@@ -246,11 +246,9 @@ the closing note's second sentence states how the result meets, or does not
 meet, that criterion. One plain sentence; the verifier's `Success criterion`
 row is its source, and the person, not you, decides whether it is accepted.
 
-**And flag the card, then close it.** On a Dark Army board card, a check left
-is flagged with `dark_army_needs_manual_check` (its steps and the file's
-absolute path) when available, **then** `dark_army_close_card` with `evidence`,
-`evidence.md`'s absolute path. Flag first, close second; never one instead of
-the other. A session started before the rename carries the same verbs as
+**Then close it.** Dark Army takes no manual checks, so no check is flagged:
+a check left is a file, listed under **Unchecked:** in the report. Call
+`dark_army_close_card` with `evidence`, `evidence.md`'s absolute path. A session started before the rename carries the same verbs as
 `bob_*`; a session keeps the tool list it was born with.
 
 ## Releasing is not your job

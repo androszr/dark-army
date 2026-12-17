@@ -960,6 +960,22 @@ It never shows or sends a folder, an email or a reset clock, and there is no
 `handoff_line` under its `originLine`. Tests: `AccountsRulesTests`,
 `DecodeToleranceTests`, `test_phone_accounts.py`.
 
+## The card screen says which account ran it
+
+The Mac's card window says which Claude account a card's work ran on ("Ran on
+account Work"); the phone's card screen says it in the same words. The
+daemon's `account_line` (`launch_accounts.card_line`, emitted by
+`_decorate_card_for_snapshot`) is decoded as `BoardCard.accountLine` with the
+tolerant `c.value(.accountLine, "")` and drawn verbatim by `statusSection`
+directly after the cost-and-time line: faint, wrapping, no `.lineLimit`. The
+phone never composes the sentence from `run_account`. Absent or empty means
+nothing to draw (a Main run, a card from before accounts, an older Mac), so
+the line needs no `*_supported` marker. It is read-only: no verb, no press,
+and the choice stays on Menu > Accounts. The board line deliberately does not
+carry it. The label is the only account fact that reaches the phone, never a
+folder, an email or a sign-in. Tests: `DecodeToleranceTests`,
+`test_phone_card_account_line.py`, `test_launch_accounts.py`.
+
 ## The Menu tab gathers Usage, Scouting and Manual checks
 
 Its grid also lights Accounts (*The Menu tab's Accounts page*).
