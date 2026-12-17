@@ -290,6 +290,7 @@ def test_fleet_view_is_not_byte_pinned_to_the_panel():
 
 _TEXT_NEEDLE = "static func text(startedAt"
 _SPOKEN_NEEDLE = "static func spoken(startedAt"
+_ANCHOR_NEEDLE = "static func anchor(startedAt"
 _TICK = "TimelineView(.periodic(from: .now, by: 1))"
 
 
@@ -335,6 +336,16 @@ def test_fleet_age_text_and_spoken_match_the_panel():
     assert "< 3600" in phone_spoken
     assert 's == 1 ? "1 second"' in phone_spoken
     assert "spokenAge" not in panel
+
+
+def test_fleet_age_anchor_matches_the_panel_and_both_rows_read_it():
+    phone = _read(PROCESS)
+    panel = _read(PANEL_PROCESS)
+    assert _func(phone, _ANCHOR_NEEDLE) == _func(panel, _ANCHOR_NEEDLE)
+    assert phone.count(_ANCHOR_NEEDLE) == 1 and panel.count(_ANCHOR_NEEDLE) == 1
+    assert "FleetAge.anchor(" in _struct(phone, "PhoneProcessRow")
+    assert "FleetAge.anchor(" in _struct(panel, "ProcessRow")
+    assert "FleetAge.anchor(" in _read(PHONE / "AgentDetailView.swift")
 
 
 def test_phone_age_column_uses_one_width():

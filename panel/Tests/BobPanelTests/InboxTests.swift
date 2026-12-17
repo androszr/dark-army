@@ -415,3 +415,73 @@ extension InboxTests {
         XCTAssertTrue(Inbox.items(rows: [], prompts: [], cards: []).isEmpty)
     }
 }
+
+// MARK: a project whose automatic starts are paused
+
+extension InboxTests {
+    private func trip(_ json: String) throws -> MergeTrip {
+        try JSONDecoder().decode(MergeTrip.self, from: Data(json.utf8))
+    }
+
+    private var tripJSON: String {
+        #"{"root":"/p/alpha","project":"alpha","tripped_at":1700000000.9,"bad":3,"window":5,"cards":[{"id":"a","title":"One","state":"conflict"}],"line":"Automatic starts are paused: 3 of the last 5 merges stopped (One). Press Resume to let them carry on."}"#
+    }
+
+    func testATripMakesOneLookAtEntryTargetingTheProject() throws {
+        let items = Inbox.items(rows: [], prompts: [], cards: [],
+                                trips: [try trip(tripJSON)])
+        XCTAssertEqual(items.map(\.wire), [.mergeTrip])
+        let item = items[0]
+        XCTAssertEqual(item.kind, .look)
+        XCTAssertEqual(item.target, .project("/p/alpha"))
+        XCTAssertEqual(item.target.key, "p:/p/alpha")
+        XCTAssertEqual(item.title, "Automatic starts paused")
+        XCTAssertEqual(item.project, "alpha")
+        XCTAssertTrue(item.detail.hasPrefix("Automatic starts are paused"))
+        XCTAssertEqual(item.since, 1_700_000_000.9, accuracy: 0.001)
+        XCTAssertEqual(item.material, "/p/alpha:1700000000")
+        XCTAssertEqual(item.cardId, "")
+        XCTAssertEqual(item.sessionId, "")
+    }
+
+    func testTheWireNameAndDismissAreThePinnedOnes() {
+        XCTAssertEqual(InboxWireKind.mergeTrip.name, "merge_trip")
+        XCTAssertTrue(InboxWireKind.mergeTrip.dismissable)
+        XCTAssertGreaterThan(InboxWireKind.mergeTrip.rawValue,
+                             InboxWireKind.reviewPicks.rawValue)
+    }
+
+    func testAMatchingAckHidesTheTripAndANewStampUnhidesIt() throws {
+        let first = try trip(tripJSON)
+        let fp = InboxFingerprint.value(wire: .mergeTrip, material: first.material)
+        let ack = InboxAckRecord(key: "p:/p/alpha", kind: "merge_trip", fp: fp)
+        XCTAssertTrue(Inbox.items(rows: [], prompts: [], cards: [],
+                                  acks: [ack], trips: [first]).isEmpty)
+        let again = try trip(tripJSON.replacingOccurrences(
+            of: "1700000000.9", with: "1700000500.2"))
+        XCTAssertEqual(Inbox.items(rows: [], prompts: [], cards: [],
+                                   acks: [ack], trips: [again]).map(\.wire),
+                       [.mergeTrip])
+    }
+
+    func testTheFingerprintIsTheDaemonsSpelling() throws {
+        // `inbox_ack.fingerprint("merge_trip", "/p/alpha:1700000000")`.
+        let fp = InboxFingerprint.value(wire: .mergeTrip,
+                                        material: "/p/alpha:1700000000")
+        XCTAssertTrue(fp.hasPrefix("merge_trip:"))
+        XCTAssertEqual(fp, InboxFingerprint.value(
+            kind: "merge_trip", material: "/p/alpha:1700000000"))
+    }
+
+    func testABoardWithoutTripsDecodesToNone() throws {
+        let board = try JSONDecoder().decode(Board.self, from: Data("{}".utf8))
+        XCTAssertTrue(board.mergeTrips.isEmpty)
+        let withTrips = try JSONDecoder().decode(
+            Board.self, from: Data(#"{"merge_trips":[\#(tripJSON)]}"#.utf8))
+        XCTAssertEqual(withTrips.mergeTrips.map(\.root), ["/p/alpha"])
+        XCTAssertEqual(withTrips.mergeTrips[0].cards.map(\.title), ["One"])
+        let junk = try JSONDecoder().decode(
+            Board.self, from: Data(#"{"merge_trips":"nope"}"#.utf8))
+        XCTAssertTrue(junk.mergeTrips.isEmpty)
+    }
+}

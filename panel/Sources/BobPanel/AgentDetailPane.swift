@@ -315,6 +315,7 @@ struct AgentDetailPane: View {
     private var showsActions: Bool {
         if prompt != nil { return true }
         if agent.canHide { return true }
+        if agent.canDismiss { return true }
         let stopped = category == .waiting || category == .sleeping
         let layout = StdoutPane.answerLayout(
             hasOptions: !agent.question.options.isEmpty,

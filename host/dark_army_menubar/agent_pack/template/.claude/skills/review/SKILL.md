@@ -51,12 +51,16 @@ cannot tell whether a stale map matters for *this* diff, and "want me to?" parks
 the session under Dark Army's *Needs you* for a chore. Check, and refresh unasked.
 
 **Where the map is.** CLI calls name the main checkout, `<main>`, by absolute
-path. *This folder* is `git rev-parse --show-toplevel`; `<main>` is the folder
-above `git rev-parse --path-format=absolute --git-common-dir` when that ends in
-`/.git`, else *This folder*. Any other `<main>` is a **card folder** (a linked
-worktree, such as a Dark Army card's folder): no map of its own, and `<main>`'s
-is the main line's, so a symbol only this branch adds is `UNKNOWN`, unresolved.
-Say that once, and never run `analyze` there: it rebuilds `<main>`'s.
+path. *This folder* is `git rev-parse --show-toplevel`, and `<main>` too unless this
+is a **card folder** (a linked worktree, such as a Dark Army card's folder):
+`git rev-parse --path-format=absolute --git-common-dir` differs from the same with
+`--git-dir` (git before 2.31: no flag, each answer read from the current folder).
+Its `<main>` is the folder above the common dir when that ends in `/.git`; else,
+for a submodule, what `git -C "<common dir>" rev-parse --show-toplevel` prints;
+else the folder above `.worktrees/` when this folder sits in one; else *This
+folder* (a bare repository). It has no map of its own and `<main>`'s is the main
+line's, so a symbol only this branch adds is `UNKNOWN`, unresolved. Say that once,
+and never run `analyze` there: it rebuilds `<main>`'s.
 
 ```bash
 python3 -c "import json;print(json.load(open('<main>/.gitnexus/meta.json'))['lastCommit'][:12])"

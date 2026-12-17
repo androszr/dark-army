@@ -509,7 +509,8 @@ def test_lan_actions_is_a_chosen_tuple_not_a_prefix():
         "board_dispatch", "board_refine", "board_clear_done",
         "reply", "permission_verdict", "dismiss", "close_terminal",
         "low_priority",
-        "stop_session", "hide_session", "delete_agent", "prepare_card",
+        "stop_session", "hide_session", "dismiss_finished", "delete_agent",
+        "prepare_card",
         # The queue's order and the two pipeline dials, chosen 5 Sep 2026.
         # Both queue verbs are clear-never-set; neither dial is applied by
         # the daemon (see `BobDaemon.request_preference`).

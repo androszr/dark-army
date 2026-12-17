@@ -109,3 +109,21 @@ def test_the_phone_reducer_carries_the_same_review_entry():
     assert "ReviewRules.picksEntry(" in PHONE_INBOX
     assert "ReviewRules.fingerprintMaterial(" in PHONE_INBOX
     assert "reviewPicks" in PHONE_INBOX.split("static func value(wire:")[1]
+
+
+def test_merge_trip_is_the_seventh_wire_name_a_look_at_and_dismissable_on_both():
+    """A project whose automatic starts are paused (`p:<root>`): appended last
+    so every stored id is unchanged, LOOK AT, dismissable (the `dismissable`
+    line is untouched), fingerprinted on the root and the trip's whole second
+    — the daemon's `merge_trip_material` — and never re-derived: both clients
+    build the entry from the published `merge_trips`."""
+    for name, text in (("panel", INBOX), ("phone", PHONE_INBOX)):
+        assert 'case .mergeTrip: return "merge_trip"' in text, name
+        assert 'case .project(let root): return "p:" + root' in text, name
+        assert ".endedWork, .manualCheck, .mergeTrip: return .look" in text, name
+        assert ".reviewPicks, .mergeTrip:" in text, name
+        assert text.count("var dismissable: Bool { self != .permission }") == 1, name
+        # The wire raw value sits after review picks, so stored ids do not move.
+        assert text.index("case reviewPicks") < text.index("case mergeTrip"), name
+    assert "trips: [MergeTrip]" in INBOX
+    assert "snapshot.board.mergeTrips" in PHONE_INBOX

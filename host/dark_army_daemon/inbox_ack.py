@@ -31,8 +31,11 @@ logger = logging.getLogger("dark-army")
 # `review_picks` is a review run waiting on the person's picks (key `r:<run id>`,
 # docs/review-runs.md); its fingerprint is `review_picks_material`, so a run
 # whose findings arrive again unhides.
+# `merge_trip` is a project whose automatic starts are paused (key `p:<root>`,
+# `docs/card-worktrees.md`); its fingerprint is `merge_trip_material`, so a
+# dismissed entry returns only with a new trip.
 ACK_KINDS = frozenset({"question", "waiting", "ended_work", "manual_check",
-                       "start_asked", "review_picks"})
+                       "start_asked", "review_picks", "merge_trip"})
 NEVER_KINDS = frozenset({"permission"})
 # Above `BobDaemon.BOARD_MANUAL_CHECK_LIMIT` with room for sessions: a
 # dismissed manual check stays a live subject until its steps are cleared,
@@ -60,6 +63,16 @@ def review_picks_material(run_id: str, findings_at) -> str:
     except (TypeError, ValueError):
         stamp = 0
     return f"{run_id}:{stamp}"
+
+
+def merge_trip_material(root: str, tripped_at) -> str:
+    """The fingerprint material of a paused project: the root and the whole
+    second it tripped, spelled the same on both clients."""
+    try:
+        stamp = int(float(tripped_at or 0))
+    except (TypeError, ValueError):
+        stamp = 0
+    return f"{root}:{stamp}"
 
 
 def question_material(questions: list) -> str:
@@ -114,7 +127,8 @@ def ack_set(records) -> set[tuple[str, str, str]]:
 def valid_key(key: str) -> bool:
     return isinstance(key, str) and (
         (key.startswith("s:") or key.startswith("c:")
-         or key.startswith("r:")) and len(key) > 2)
+         or key.startswith("r:") or key.startswith("p:"))
+        and len(key) > 2)
 
 
 def session_kind_and_fp(*, permission: bool, questions: list,
@@ -285,7 +299,7 @@ __all__ = [
     "ACK_KINDS", "NEVER_KINDS", "MAX_INBOX_ACKS",
     "INBOX_ACK_STALE_REFUSAL", "INBOX_ACK_KIND_REFUSAL",
     "INBOX_ACK_MISSING_REFUSAL",
-    "fingerprint", "question_material", "question_list", "ack_set",
+    "fingerprint", "merge_trip_material", "question_material", "question_list", "ack_set",
     "valid_key",
     "session_kind_and_fp", "card_kind_and_fp", "InboxAckStore",
 ]
