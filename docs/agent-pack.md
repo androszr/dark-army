@@ -158,7 +158,7 @@ after a confirmed press per project.
 - **The gate helper ships with the pack** (21 Sep 2026, the ship-run audit):
   `template/.claude/skills/buildidea/gate.sh` is the generic twin of Dark Army's
   own `.claude/skills/buildidea/gate.sh` — the attempt ledger (`dispatch`, `run`
-  with the two-and-three budgets and the same-failure stop), the delta
+  with the two-and-three budgets, the same-failure stop and the exception that a run red only on `pre-existing.txt` ids is not counted, two per gate per dispatch), the delta
   (`delta`: the tree minus the Phase 0 baseline, since the pack has no
   delta identity of its own), the baseline replay (`baseline`, driven by
   `SHIP_BASELINE_CMD` with `{id}`, since the pack knows no runner), the
