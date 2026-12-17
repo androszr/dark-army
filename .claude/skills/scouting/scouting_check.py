@@ -6,7 +6,8 @@ with a readable `report.md` and this file beside it:
 
     {"schema": 1,
      "source": {"url": "https://...", "title": "...", "fetched": "2026-12-16"},
-     "ideas": [{"id": "i1", "rank": 1, "priority": "high",
+     "inspiration": "The source's big idea and what it means for Dark Army.",
+     "ideas": [{"id": "i1", "rank": 1, "priority": "high", "kind": "feature",
                 "title": "...", "summary": "...",
                 "insights": ["..."], "touches": ["host/..."],
                 "effort": "S", "evidence": "...",
@@ -45,6 +46,10 @@ MIN_IDEAS = 1
 MAX_IDEAS = 20
 PRIORITIES = ("high", "medium", "low")
 EFFORTS = ("S", "M", "L")
+#: What scale an idea works at: `direction` is the source's bigger bet taken
+#: seriously (a new way for Dark Army to work), `feature` one capability,
+#: `polish` a small touch a person notices (a word, a default, a shortcut).
+KINDS = ("direction", "feature", "polish")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}\Z")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\Z")
 
@@ -58,6 +63,10 @@ MAX_TOUCHES = 10
 MAX_TOUCH = 160
 MAX_EVIDENCE = 800
 MAX_OBJECTIVE = 1000
+#: The page-level paragraph: what the source is really about, its central
+#: bet, and where Dark Army stands against it.
+MIN_INSPIRATION = 40
+MAX_INSPIRATION = 1500
 OBJECTIVE_KEYS = ("who_benefits", "intended_benefit", "success_criterion")
 
 OK = "ok"
@@ -152,6 +161,10 @@ def check(obj) -> list:
     if obj.get("schema") != SCHEMA:
         problems.append("schema must be %d" % SCHEMA)
     problems.extend(_source_problems(obj.get("source")))
+    if _text(obj.get("inspiration"), MIN_INSPIRATION, MAX_INSPIRATION) is None:
+        problems.append("inspiration must be %d to %d characters: the"
+                        " source's big idea and what it means for Dark Army"
+                        % (MIN_INSPIRATION, MAX_INSPIRATION))
     ideas = obj.get("ideas")
     if not isinstance(ideas, list):
         problems.append("missing ideas")
@@ -167,6 +180,9 @@ def check(obj) -> list:
             and isinstance(idea.get("id"), str) and idea.get("id")
             else "#%d" % position)
         problems.extend(_idea_problems(idea, label))
+        if isinstance(idea, dict) and idea.get("kind") not in KINDS:
+            problems.append("%s: kind must be one of %s"
+                            % (label, ", ".join(KINDS)))
         if isinstance(idea, dict):
             ident = idea.get("id")
             if isinstance(ident, str):
@@ -178,13 +194,19 @@ def check(obj) -> list:
                 ranks.append(rank)
     if ranks and sorted(ranks) != list(range(1, len(ideas) + 1)):
         problems.append("ranks are not 1..%d" % len(ideas))
+    if not any(isinstance(i, dict) and i.get("kind") == "direction"
+               for i in ideas):
+        problems.append("no direction idea: take the source's bigger bet"
+                        " seriously at least once, even at low priority")
     return problems
 
 
 def parse(obj):
     """`(source, ideas, dropped)` from a findings object, tolerantly.
 
-    `source` is `{"url", "title", "fetched"}` or `None`; `ideas` the valid
+    `source` is `{"url", "title", "fetched", "inspiration"}` or `None`
+    (`inspiration` is `""` in a file written before it existed, or out of
+    bounds); each idea's `kind` is `""` when absent; `ideas` the valid
     ideas sorted by rank (unknown keys removed); `dropped` how many ideas
     failed their own bounds or repeated an id. No valid source or no valid
     idea reads as `(None, [], dropped)` — nothing. Never raises."""
@@ -195,7 +217,9 @@ def parse(obj):
         return None, [], 0
     clean_source = {"url": source["url"],
                     "title": source["title"].strip(),
-                    "fetched": source["fetched"]}
+                    "fetched": source["fetched"],
+                    "inspiration": _text(obj.get("inspiration"), 1,
+                                         MAX_INSPIRATION) or ""}
     raw = obj.get("ideas")
     if not isinstance(raw, list):
         return None, [], 0
@@ -211,6 +235,8 @@ def parse(obj):
             "id": idea["id"],
             "rank": idea["rank"],
             "priority": idea["priority"],
+            # A kind this build does not know reads as none, never a drop.
+            "kind": idea.get("kind") if idea.get("kind") in KINDS else "",
             "title": idea["title"].strip(),
             "summary": idea["summary"].strip(),
             "insights": [i.strip() for i in idea["insights"]],
