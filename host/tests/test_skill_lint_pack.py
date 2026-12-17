@@ -35,13 +35,6 @@ _SHARED = "Follow-up card: Skill lint: failure tables for the pack's shared skil
 _PROFILE = "Follow-up card: Skill lint: failure tables for the web and iOS profile skills"
 
 PACK_EXCEPTIONS = {
-    (".claude/skills/analytics/SKILL.md", "recovery-table"): (
-        "byte-equal to the checkout's copy, whose .agents twin the sandbox cannot write. "
-        + _SHARED),
-    (".claude/skills/autopilot/SKILL.md", "recovery-table"): (
-        "pinned beside the checkout copy by test_goal_autopilot_skills.py. " + _SHARED),
-    (".claude/skills/goal/SKILL.md", "recovery-table"): (
-        "pinned beside the checkout copy by test_goal_autopilot_skills.py. " + _SHARED),
     (".claude/skills/review/SKILL.md", "recovery-table"): (
         "pinned with the canonical copy by test_review_skill.py. " + _SHARED),
     (".claude/skills/buildidea/SKILL.md", "recovery-table"): (
@@ -59,7 +52,7 @@ PACK_EXCEPTIONS = {
     (".claude/skills/release-ios/SKILL.md", "recovery-table"): (
         "a release runbook's failure table needs its failure history. " + _PROFILE),
 }
-PACK_EXCEPTIONS_CEILING = 10
+PACK_EXCEPTIONS_CEILING = 7
 
 _WEB = "web-next-vercel"
 _IOS = "ios-swift-testflight"

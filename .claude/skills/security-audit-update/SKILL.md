@@ -57,6 +57,17 @@ anything under `upstream/` by hand.
    `apply` names, and report the results honestly:
    `node --test host/dark_army_menubar/agent_pack/template/.claude/skills/security-audit/upstream/validate-findings.test.cjs host/dark_army_menubar/agent_pack/template/.claude/skills/security-audit/upstream/validate-coverage-ledger.test.cjs`
 
+## When a step fails
+
+| What you see | What to do |
+|---|---|
+| `check` exits 2 (Cloudflare could not be reached) | Say so in plain words and stop. |
+| `fetch` refuses a non-empty directory | Give it a fresh, empty directory under the session's scratch. |
+| `apply` refuses: nothing differs, not Cloudflare's clone, no `skills/security-audit/SKILL.md`, a symlink or non-regular file, a placeholder or home path in a new file, or no `LICENSE` | Report the reason to the person. It is their decision, never a byte to patch, and nothing under `upstream/` is edited by hand. |
+| The person declines `apply`'s permission prompt | Stop. Nothing was applied. |
+| The `node --test` line or a pytest file `apply` names fails | Report the failing names honestly. Do not edit `upstream/`, and never commit. |
+| `apply`'s sync step cannot write `.agents` | Name `python3 tools/sync_security_audit_skill.py` for the person to run from a normal terminal. |
+
 ## Never
 
 Never commit, push, tag, install or release. Tell the person that projects
