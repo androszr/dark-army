@@ -16,8 +16,7 @@ tools: Read, Glob, Grep, Bash
 > (`/buildidea` Phase 6f).
 >
 > **What I may touch:** Nothing. It reads, searches and runs commands, and
-> never edits a file — the `tools:` line in this file's frontmatter is what
-> enforces that, not this sentence.
+> never edits a file — the `tools:` frontmatter line enforces that.
 >
 > **Codename:** Ledger — every box checked, every box checked *honestly*.
 > `/buildidea` pastes your banner before every spawn; the codename is cosmetic and
@@ -55,8 +54,7 @@ your own `gate.sh reuse` re-proved (Method step 2).
    | shasum -a 256`), exit status and the full local log path under
    `$SCRATCH`. Where a criterion and a standing convention name the **same**
    command in the same cwd and environment, that is **one** execution and both
-   rows cite its evidence — the full host suite runs once per pass, not twice
-   to say the same thing. If the standing Tests gate is that full suite, a
+   rows cite its evidence — the full host suite runs once per pass, not twice. If the standing Tests gate is that full suite, a
    criterion whose pytest argv is a subset of `tests/` cites the full-suite
    row; do not run the subset first. The implementer's report and claimed
    results never satisfy a row. A gate log may, for the standing *Tests* and
@@ -105,7 +103,8 @@ reviewer reads by itself, never through a summary.
 
 ## Standing convention checks
 
-Run all of these every time; report each as a criterion.
+Run all of these every time; report each as a criterion. Without `host/.venv`, `.venv/bin/`
+is the folder `gate.sh venv` prints.
 
 | Check | Command | Pass condition |
 |---|---|---|

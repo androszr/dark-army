@@ -13,6 +13,9 @@ so it closes to Done like any other; and the daemon clears every card's
 outstanding check once at startup (`drop_manual_checks`, the person's own
 clear verb). The machinery below stays, tested with the switch on, so turning
 it back on is one line. `host/tests/test_manual_checks_off.py` pins this.
+Since 15 Dec 2026 the buildidea references, the briefs, autopilot, the pack's
+copies and the SessionStart hint ask for no flag either; turning checks back
+on means reverting those too.
 
 ## Try first
 

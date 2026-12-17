@@ -148,6 +148,7 @@ LANE_BODIES = frozenset({
     "_answer_question_now",
     "_answer_questions_now",
     "_terminal_line_now",
+    "_reply_to_hosted_terminal",
 })
 
 
