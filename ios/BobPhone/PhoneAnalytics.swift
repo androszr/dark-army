@@ -494,9 +494,13 @@ final class PhoneAnalytics {
         track("phone_refreshed", ["screen": .word(current.rawValue)])
     }
 
-    func retryPressed() {
+    /// `refusal` empty (the connectivity bar's Retry now) leaves the property
+    /// off, today's note unchanged; a Retry under a refusal names its kind.
+    func retryPressed(refusal: String = "") {
         guard foreground else { return }
-        track("phone_retry_pressed", ["screen": .word(current.rawValue)])
+        var props: [String: PhoneAnalyticsValue] = ["screen": .word(current.rawValue)]
+        if !refusal.isEmpty { props["refusal"] = .word(RefusalRecovery.code(refusal)) }
+        track("phone_retry_pressed", props)
     }
 
     func connectionLost(door: String) {
@@ -524,14 +528,34 @@ final class PhoneAnalytics {
         ])
     }
 
+    /// A Siri phrase ended (`VoiceIntents.swift`). `kind` is `needs` or
+    /// `ask`, `outcome` one of `VoiceAskRules.Outcome`'s words, and the
+    /// duration whole seconds. Never the question, the reply or a name.
+    func voiceAsked(kind: String, outcome: String, durationSeconds: Int) {
+        track("phone_voice_asked", [
+            "kind": .word(kind), "outcome": .word(outcome),
+            "duration_seconds": .number(max(0, min(60, durationSeconds))),
+        ])
+    }
+
     /// A request the Mac turned down or that came back empty; throttled.
-    func requestFailed(kind: String, door: String, status: Int) {
+    func requestFailed(kind: String, door: String, status: Int, refusal: String = "") {
         guard PhoneAnalyticsRules.noteworthy(kind: kind, status: status) else { return }
         let reason = PhoneAnalyticsRules.reason(forStatus: status)
         let word = PhoneAnalyticsRules.requestKind(kind)
-        guard throttle.allows(kind: word, reason: reason, now: now()) else { return }
+        // The kind of refusal the Mac named on a 409 (`refusals.CODES`);
+        // `none` for any other status. `reason: conflict` keeps its meaning.
+        let split = status == 409 ? RefusalRecovery.code(refusal) : "none"
+        guard throttle.allows(kind: word, reason: reason, refusal: split, now: now()) else { return }
         track("phone_request_failed", [
             "kind": .word(word), "door": .word(door), "reason": .word(reason),
+            "refusal": .word(split),
         ])
+    }
+
+    /// A guarded Save met a concurrent change and the phone tried to merge it:
+    /// `merged`, `collided` or `refused_again`.
+    func saveMerged(_ outcome: String) {
+        track("phone_save_merged", ["outcome": .word(outcome)])
     }
 }

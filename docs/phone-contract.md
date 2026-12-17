@@ -1910,6 +1910,29 @@ a health record, absent when no line is wanted). Pinned by
 
 **The relay asks the phone for a pass, and the phone's pass comes from the Mac** (7 Dec 2026). Both relays turn away a request without `X-Dark-Army-Pass` before they touch storage or a held line (`docs/transport-contract.md`, *The relay asks for a pass before it touches storage*), so the phone holds one per pairing: `PairingRecord.relayPass`, 64 hex, tolerant decode (absent is `""`), never shown. A fresh pair reply carries `relay_pass`; a phone paired before collects it from the next home `state` reply's envelope (`HomeChannel.request` reads `relay_pass` beside `timing` into `Answer.relayPass`, shape-checked, and `PhoneClient.takeRelayPass` puts it on the live `RelayChannel` and its `RelaySocket` and hands it to `onRelayPass` → `PairingStore.persistRelayPass`, `persistCounters`' token guard, never a publish). **`PairingIdentity` deliberately does not include the pass** — a learned pass must not restart the poller (`BackgroundGrace.keepsPoller`) — and `promote` / `learnHosts` carry the Keychain's pass forward so a published copy never winds it back. `RelayPass.swift` (Foundation and CryptoKit only) makes the per-request tag (`RelayPass.header`), byte-equal to the Mac's and both relays' (`RelayPassTests.swift`, `test_relay_pass.py` through `swiftc`). `RelayChannel.send` with no pass returns `Trouble.noPass` and builds no request; the POST and every held GET carry a fresh tag; a 401 or 503 reads its body and ends the poll at once (`Trouble.passRefused`, `clockRefused`, `relayUnconfigured`: a pass refusal does not heal inside a request), the four sentences being "This phone has no relay pass yet — open Dark Army once on home Wi-Fi.", "The relay refused this phone's pass — open Dark Army once on home Wi-Fi to refresh it.", "The relay refused this phone's clock — check Date & Time in Settings." and "The relay has no push password set, so away access is off — see Relay address on your Mac." `RelaySocket` signs each upgrade afresh and stays `.off` without a pass. The profile's AWAY section draws one row, `relay pass` — `held` or `none yet — collected on home Wi-Fi` (`AwayState.passHeld`, stamped by `PhoneClient` alone; a word, never the pass). An older build's rewrite of the record drops `relayPass`; the next home check-in collects it again.
 
+## A refusal names its kind
+
+**A refusal names its kind.** `refusals.py` (pure, stdlib-only) sorts every
+409's words into the closed `refusals.CODES`, each needle pinned to its
+constant by `test_refusals.py`; `ApiServer._with_refusal_code` stamps it as
+**`refusal_code`** at `_respond` and in `_sealed_run` right after `_lan_run`,
+**before** `_receipts.record`, so a replay carries it. Additive: an older Mac
+sends none (clients read `other`), an older client ignores it.
+
+## A refused press says what to do next
+
+**A refused press says what to do next.** `RefusalRecovery` (byte-pinned
+between the panel's and the phone's `RefusalRecovery.swift` from `enum
+RefusalRecovery {` down, `test_refusal_recovery.py`) maps a kind to a move.
+`already` **reads as done** (`ReceiptLedger.refuse(…refusal:)` closes it
+`.done`, no error tap). `stale` on the guarded Save (`board_update`, the one
+verb on `autoRetryVerbs`) **merges once**: when the other change touched
+different fields (`CardSaveMerge.resend`), only the person's fields are resent
+at the Mac's revision as a **new** press (`phone_save_merged`); a same-field
+change shows both versions. `busy`, and `stale` elsewhere, **offer Retry**: an
+armed verb re-arms its own confirmation, never a send by itself; an unarmed
+one calls `retryReceipt`. Retry is counted (`phone_retry_pressed`).
+
 ## A press is queued, not awaited
 
 **Every press from the phone is written down and released, never awaited.** The receipt (`ReceiptLedger`,
@@ -2384,6 +2407,64 @@ every write intent demanding the unlock, the openers writing nothing),
 running an intent from a locked phone, the unlock prompt and the Lock Screen
 rendering — checked on a device.
 
+## Siri asks Dark Army
+
+(17 Dec 2026, `plans/2026-12-17-siri-ask-dark-army.md`.) Two App Shortcuts in
+`ios/BobPhone/VoiceIntents.swift` (`DarkArmyShortcuts`, the one
+`AppShortcutsProvider`; BobPhone target only, never the widget or the
+notification extension), so Siri, the Shortcuts app and the Action button
+offer them with no setup. Every phrase carries `\(.applicationName)`.
+The decisions are `VoiceAskRules.swift`'s (Foundation only, run under
+`swiftc` by `test_phone_voice_ask.py`); the intents only wire them.
+
+- **"What needs me in Dark Army"** (`WhatNeedsMeIntent`, `.alwaysAllowed`):
+  answers on a locked phone from `FleetSummary` alone: the count
+  (`needsYou`, the strip's number), the working count, the top waiter's name
+  and its kind words (`NeedsYouAttributes.ContentState.askLine(kind:toolClass:)`,
+  the Lock Screen card's own rule), **never the ask's words**. "2 agents need
+  you. Vex wants to run a command." A note older than `freshSeconds` (60 s)
+  earns one check-in of `checkInSeconds` (6 s) first; a note still older than
+  its own `dimAfter` starts "As of 12 minutes ago, ". No note: "Open Dark
+  Army once on this phone first." It makes no write.
+- **"Ask Dark Army"** (`AskMissionControlIntent`, `.requiresAuthentication`):
+  Apple's phrases cannot carry free speech, so Siri asks "What should I ask
+  Mission Control?" and the answer is Siri's own dictation (not the app's
+  on-device mic). `VoiceAskFlow.run` then: the
+  `IntentWrite.mayWrite` wall (a locked phone sends nothing), a pairing, a
+  non-empty question within `CommRules.maxChars` (refused, never clamped), one
+  check-in, and `CommRules.status` / `canAsk` over `snapshot.mission`. **Off,
+  ended, older Mac or still starting sends nothing, and `mission_open` is never
+  posted: a phone never starts Mission Control.** Otherwise one
+  `terminal_input` text line to the mission session with a fresh
+  `command_token`, through `quietPost` (`PhoneClient.voiceAsk`), and no new
+  verb, tuple, route or door.
+- **The reply** is read on a timer (a background run holds no event stream):
+  the sealed `conversation` kind every `readEverySeconds` (1 s) until the last
+  agent turn after the person's landed turn (`CommChat.landed`, its clock
+  slack) is the newest turn and a later read brought nothing new (a "Let me
+  check" before the tool steps is not the answer), or `replyWaitSeconds` (20 s)
+  after the write, or `askBudgetSeconds` (25 s) overall. The reply is spoken as
+  "Mission Control says: " and at most three sentences / 300 characters (code
+  fences become "There is code in Comm."; the rest is "The rest is in
+  Comm."). No reply in time, or a Mac without `conversation_supported`:
+  "Sent to Mission Control. The reply will be in Comm." Never "sent" before the
+  write's own 200. The write is bounded by what the 25 s has left (`quietPost`'s
+  optional deadline; every other caller is unchanged); if it ends with no
+  answer it may have landed, so the line is "I could not confirm Mission
+  Control got it. Check Comm." (`unconfirmed`), never "Nothing was sent".
+- **Siri hears and speaks it.** The question, and the start of Mission
+  Control's reply as dialog text, pass through Siri and are spoken aloud
+  (AirPods, CarPlay). Siri's "Allow when locked" switch is the person's off
+  switch for What needs me.
+- **Counted** as `phone_voice_asked` (`kind` needs or ask, `outcome` one of
+  `phone_analytics.VOICE_OUTCOMES`, `duration_seconds`); the write itself is
+  counted at the sealed door by `phone_action_sent` and `comm_message_sent`.
+
+Pinned by `test_phone_voice_ask.py` and `test_phone_buttons_without_opening.py`
+(exactly these two App Intents outside `WriteIntents.swift`). Device-only:
+Siri's voice path, the unlock prompt, whether Siri waits the full 25 seconds
+(else the constants are one line each) and the Shortcuts gallery.
+
 ## The phone honours the text size you chose, with no ceiling
 
 **The phone honours the text size you chose, with no ceiling, and every
@@ -2688,11 +2769,15 @@ only) keeps short anonymous notes and hands them to the Mac, which passes
 each through its one sender (`docs/transport-contract.md`, *The phone's usage
 rides a sealed kind*; `docs/analytics.md`).
 
-- **Ten events** (`analytics/events.md`, *Phone*): `phone_app_opened`,
+- **Twelve events** (`analytics/events.md`, *Phone*): `phone_app_opened`,
   `phone_screen_viewed`, `phone_card_opened`, `phone_sheet_closed`,
   `phone_composer_closed`, `phone_refreshed`, `phone_retry_pressed`,
   `phone_connection_lost`, `phone_connection_restored`,
-  `phone_request_failed`. A property is an enum word, a whole number or a bool.
+  `phone_request_failed`, `phone_board_filter_changed` and
+  `phone_voice_asked` (a Siri phrase's kind, ending and seconds; the one note
+  made with no screen in front, so on a locked phone whose app was not
+  running the queue file cannot open and the note is lost, accepted rather
+  than weaken the file's protection). A property is an enum word, a whole number or a bool.
   **Never sent:** a card id, title, project, session, prompt, typed text, URL,
   address, the batch id or any phone identifier.
 - **Screens.** `ContentView` reports its tab, menu section and sheets;

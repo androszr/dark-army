@@ -12,8 +12,8 @@ conservative fallback (`docs/agent-context.json`). The board's *rules* are in
 
 Flags: `docs/feature-flags.md`. `FlagRules` (`FlagsModels.swift`) is
 byte-pinned to `ios/BobPhone/FlagRules.swift` from `enum FlagRules {` down
-and run against `feature_flags.enabled` on one table
-(`test_feature_flag_rules.py`): edit both copies together.
+and run on one table (`test_feature_flag_rules.py`); `RefusalRecovery` too
+(`test_refusal_recovery.py`): edit both together.
 
 ## Panel (`panel/`)
 
@@ -251,7 +251,7 @@ beside it, never added; no price is a dash, never $0.00); fetched on open
 and on a range or project change, not on the SSE loop; `GET /api/lifecycle`
 stays, undrawn. The phone's History is the week and its limit pressure, folded by
 `LedgerWeek` and `LimitPressure`, byte-pinned (`test_ledger_week.py`,
-`test_limit_pressure.py`); `CardActionWeight` too, on the phone's card screen (`test_phone_parity_verbs.py`); `BoardCardDelta` likewise (`test_board_card_delta.py`). `PrepareClock` too. The card window fetches one
+`test_limit_pressure.py`); `CardActionWeight` too, on the phone's card screen (`test_phone_parity_verbs.py`); `BoardCardDelta` likewise (`test_board_card_delta.py`). `PrepareClock` (the setup step's running time), byte-pinned in `BoardModels.swift` / the phone's `Models.swift` (`test_prepare_clock.py`; `docs/card-worktrees.md`). The card window fetches one
 session's record through `SessionRecord.swift`. Every rail section — Active, Recently
 finished, Abandoned — folds through the one `SectionHeader`
 (`RailWidgets.swift`; buckets and sections are `RailSections.swift`). The inbox is grouped under project
@@ -326,7 +326,7 @@ The phone restores the tab, Menu section, sheet trail and drafts after the
 lock and a cold launch, and reopens each agent on the page it was last left on (`docs/phone-contract.md`,
 *The phone comes back where you left it*). The phone's Comm tab, its shared
 project choice and project screen: `docs/phone-contract.md`, *The Comm tab talks
-to Mission Control*, *One project choice across every tab*.
+to Mission Control*, *One project choice across every tab*, *Siri asks Dark Army*.
 An unchanged check-in redraws no phone tab (`docs/phone-contract.md`).
 
 **The rail uses Signal** (`Theme.swift`, `docs/design-system.md`). Generated

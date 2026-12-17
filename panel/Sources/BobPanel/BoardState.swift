@@ -644,6 +644,15 @@ final class BoardState: ObservableObject {
     /// moves when a launch does not happen, so a discarded `detail` reads as a
     /// press that did not register.
     @Published var refusals: [String: String] = [:]
+    /// A Retry the Mac's refusal makes sense of, per card
+    /// (`RefusalRecovery.move == .offerRetry`): the verb and the kind of
+    /// refusal. Drawn beside `refusals[id]` and cleared with it. A Retry on
+    /// Start arms Start's own confirmation and never sends by itself.
+    struct RetryOffer: Equatable {
+        let verb: String
+        let code: String
+    }
+    @Published var retryOffers: [String: RetryOffer] = [:]
     /// The epics a person folded (`BoardEpics`), persisted to the habit file.
     @Published var epicFolds: Set<String> = []
     /// The epic whose heading is showing its name field, and the epic whose
@@ -871,10 +880,95 @@ final class BoardState: ObservableObject {
                         planChanged: result.isPlanChangedRefusal,
                         ownTerminal: ownTerminal)
                 } else {
-                    refusals[card.id] = result.detail
+                    noteRefusal(card.id, verb: "board_dispatch", result: result)
                 }
             }
             await client.refresh()
+        }
+    }
+
+    /// The fields a Save sends, as the editor was seeded with them — the base
+    /// of `mergedResend`. The card's stated fields (`STATED_FIELDS`) plus the
+    /// few a Save also sends; a changed field outside the Mac's `current`
+    /// makes the merge return nothing, and show-both runs as before.
+    nonisolated static func seedFields(_ d: BoardDraft) -> [String: String] {
+        ["title": d.title, "summary": d.summary, "prompt": d.prompt,
+         "project": d.project, "root": d.root, "tool": d.tool,
+         "model": d.model, "effort": d.effort, "priority": d.priority,
+         "workflow": d.workflow, "area": d.area, "kind": d.kind]
+    }
+
+    /// A guarded Save the Mac refused as stale (`first`, with its `current`):
+    /// when the person's changes and the other change touch different things
+    /// (`CardSaveMerge`), resend **only the person's fields**, once, at the
+    /// Mac's revision, as a new press, and count it (`card_save_merged`).
+    /// Returns that second answer, or `nil` where nothing was resent (the
+    /// caller shows both versions, as before). A second refusal is the
+    /// caller's to draw as the stale refusal it is.
+    func mergedResend(cardId: String, sent: [String: String],
+                      first: OutcomeActionReply,
+                      client: DaemonClient) async -> OutcomeActionReply? {
+        guard first.isCardChangedRefusal || first.refusalCode == "stale",
+              let theirs = first.currentFields,
+              let theirRevision = Int(theirs["revision"] ?? ""),
+              editing == cardId, !editor.seeded.isEmpty,
+              RefusalRecovery.move(verb: "board_update", refusal: "stale",
+                                   attempt: 0) == .autoRetryOnce else { return nil }
+        var mine = sent
+        mine["expected_revision"] = nil
+        guard let fields = CardSaveMerge.resend(base: editor.seeded, mine: mine,
+                                                theirs: theirs) else {
+            PanelUsage.shared.saveMerged("collided")
+            return nil
+        }
+        var body = fields
+        body["expected_revision"] = String(theirRevision)
+        let second = await client.outcomeWrite(
+            action: "board_update", cardId: cardId, fields: body)
+        if second.ok {
+            PanelUsage.shared.saveMerged("merged")
+            for (key, value) in theirs where key != "revision" { editor.seeded[key] = value }
+            for (key, value) in fields { editor.seeded[key] = value }
+        } else {
+            PanelUsage.shared.saveMerged("refused_again")
+        }
+        return second
+    }
+
+    /// One refusal's reading (`RefusalRecovery.move`): an already-done one
+    /// reads as done (no red line, the board refreshes after); a stale or busy
+    /// one keeps its words and offers Retry; the rest show the words.
+    func noteRefusal(_ cardId: String, verb: String, result: ActionResult) {
+        switch RefusalRecovery.move(verb: verb, refusal: result.refusalCode,
+                                    attempt: 0) {
+        case .readAsDone:
+            refusals[cardId] = ""
+            retryOffers[cardId] = nil
+        case .offerRetry:
+            refusals[cardId] = result.detail
+            retryOffers[cardId] = RetryOffer(
+                verb: verb, code: RefusalRecovery.code(result.refusalCode))
+        case .autoRetryOnce, .confirm, .showReason:
+            refusals[cardId] = result.detail
+            retryOffers[cardId] = nil
+        }
+    }
+
+    /// Retry under a refusal. Counted first. An armed verb (Start) arms its
+    /// own confirmation, so the second press, which re-runs every Mac guard
+    /// as a fresh press, is the person's; an unarmed one sends again.
+    func retry(_ card: BoardCard, client: DaemonClient) {
+        guard let offer = retryOffers[card.id] else { return }
+        PanelUsage.shared.retryPressed(kind: offer.verb, refusal: offer.code)
+        retryOffers[card.id] = nil
+        refusals[card.id] = ""
+        switch offer.verb {
+        case "board_dispatch":
+            arm(card.id)
+        case "board_refine":
+            refineCard(card, client: client)
+        default:
+            break
         }
     }
 
@@ -888,6 +982,7 @@ final class BoardState: ObservableObject {
                        skipPlanGate: Bool = false,
                        ownTerminal: Bool = false) async -> ActionResult {
         refusals[cardId] = ""
+        retryOffers[cardId] = nil
         starting.insert(cardId)
         startRequests.insert(cardId)
         let result = await client.boardDispatch(
@@ -906,12 +1001,13 @@ final class BoardState: ObservableObject {
     /// reconciled against the snapshot's own `refineState`.
     func refineCard(_ card: BoardCard, client: DaemonClient) {
         refusals[card.id] = ""
+        retryOffers[card.id] = nil
         refining.insert(card.id)
         Task { @MainActor in
             let result = await client.boardRefine(card.id)
             if !result.ok {
                 refining.remove(card.id)
-                refusals[card.id] = result.detail
+                noteRefusal(card.id, verb: "board_refine", result: result)
             }
             await client.refresh()
         }
@@ -1176,6 +1272,7 @@ final class BoardState: ObservableObject {
         disarm()
         prepareGeneration += 1
         editor.draft = BoardDraft(card)
+        editor.seeded = Self.seedFields(editor.draft)
         editor.fetchedPrompt = nil
         editor.fetchedSummary = nil
         editing = card.id
@@ -1203,6 +1300,7 @@ final class BoardState: ObservableObject {
         editor.stagedAttachments = []
         refusals[BoardState.newCard] = ""
         editor.draft = BoardDraft()
+        editor.seeded = [:]
         editor.fetchedPrompt = nil
         editor.fetchedSummary = nil
         PanelAnalytics.track("composer_opened")
@@ -1423,6 +1521,7 @@ final class BoardState: ObservableObject {
         next.blockedBy = d.blockedBy
         next.expanded = d.expanded
         editor.draft = next
+        editor.seeded = [:]
         editor.fetchedPrompt = nil
         editor.fetchedSummary = nil
         refusals[BoardState.newCard] = ""
@@ -1613,10 +1712,12 @@ final class BoardState: ObservableObject {
         if editor.draft.promptTruncated {
             editor.draft.prompt = full.prompt
             editor.draft.promptTruncated = false
+            if editor.seeded["prompt"] != nil { editor.seeded["prompt"] = full.prompt }
         }
         if editor.draft.summaryTruncated {
             editor.draft.summary = full.summary
             editor.draft.summaryTruncated = false
+            if editor.seeded["summary"] != nil { editor.seeded["summary"] = full.summary }
         }
     }
 

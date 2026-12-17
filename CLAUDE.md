@@ -82,7 +82,7 @@ and the app icon are **generated** (`tools/pixelgrid_ingest.py`,
 `tools/menubar_cast_icons.py`, `tools/portrait_ingest.py`,
 `tools/app_icon_bake.py`); never hand-edit a PNG under `assets/`.
 
-`ruff check .` and both test suites run in CI on every
+`ruff check .` (error-class rules) and both test suites run in CI on every
 push.
 
 ## Architecture
@@ -214,7 +214,7 @@ stated in full, with its reasons, in the subject document named.
   together**: `BoardRowFold` (folds persisted as `board_row_flips`),
   `BoardEpics`, `DetailTab` / `TerminalWhereabouts`, `CardSections`, `CardTimeline`, `PrepareClock`,
   `ProviderChoice`, `Markdown`, `Areas`, `Specialists`, `AgentChatter`,
-  `LedgerWeek`, `LimitPressure`, `CastQuotes`, `WorkReport`, `AgentStateMark`, `BoardCardDelta`, `Inbox.oneEntryPerSubject`, `FlagRules`; each pair's pinning test is in `docs/context-panel.md`.
+  `LedgerWeek`, `LimitPressure`, `RefusalRecovery`, `CastQuotes`, `WorkReport`, `AgentStateMark`, `BoardCardDelta`, `Inbox.oneEntryPerSubject`, `FlagRules`; each pair's pinning test is in `docs/context-panel.md`.
 - **A card outlines one verb, chosen by its column** (`CardActionWeight`,
   the board tile's rule, byte-equal on the phone's card screen):
   Refine in Prep, Start in Backlog, Done in In progress (Answer while a decision waits), Review & merge in

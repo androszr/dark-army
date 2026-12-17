@@ -510,6 +510,7 @@ struct ProfileView: View {
                             Task {
                                 retryingReceipt = id
                                 defer { retryingReceipt = "" }
+                                PhoneAnalytics.shared.retryPressed(refusal: receipt.refusalCode)
                                 await client.retryReceipt(id)
                             }
                         }

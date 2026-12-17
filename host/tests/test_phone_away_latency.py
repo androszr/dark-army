@@ -78,8 +78,9 @@ def test_no_bare_numeric_secondary_timeout_survives():
 def test_every_walk_goes_through_hostCandidates():
     """`post` and `poll` built their candidate lists inline, so a change to
     the order of addresses reached three call sites and missed two. One
-    builder, seven callers — including background check-in and catch-up reads."""
-    assert _read(CLIENT).count("hostCandidates(record)") == 7
+    builder, eight callers — including background check-in, catch-up reads and
+    the voice ask's journal read."""
+    assert _read(CLIENT).count("hostCandidates(record)") == 8
 
 
 # --- away means the relay leg runs first --------------------------------------

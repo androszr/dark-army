@@ -22,6 +22,7 @@ import time
 from typing import Callable, Optional
 
 from .analytics import clean_props
+from .refusals import CODES as _REFUSAL_CODES
 
 MAX_BATCH_EVENTS = 50
 MAX_BATCH_BYTES = 16_384
@@ -62,6 +63,14 @@ FILTER_VALUES = (
     "universal", "claude", "codex", "grok", "other", "none",
 )
 
+# How a spoken ask or answer ended (`VoiceAskRules.Outcome`'s raw values).
+VOICE_OUTCOMES = ("answered", "stale", "no_picture", "replied", "sent", "off",
+                  "starting", "unreachable", "not_sent", "unconfirmed", "empty", "locked",
+                  "unpaired")
+
+#: The kind of refusal (`refusals.CODES`), plus `none` for a non-409.
+REFUSAL_CODES = _REFUSAL_CODES + ("none",)
+
 _DOORS = frozenset({"home", "away"})
 _SCREENS = frozenset(PHONE_SCREENS)
 _VIA = frozenset({"tap", "link", "notification", "restore"})
@@ -85,16 +94,23 @@ PHONE_EVENTS: dict = {
         "outcome": frozenset({"saved", "kept_draft", "discarded", "left"}),
         "prepared": bool, "duration_seconds": (0, 3600)},
     "phone_refreshed": {"screen": _SCREENS},
-    "phone_retry_pressed": {"screen": _SCREENS},
+    "phone_retry_pressed": {"screen": _SCREENS,
+                            "refusal": frozenset(REFUSAL_CODES)},
     "phone_connection_lost": {"door": _DOORS},
     "phone_connection_restored": {"door": _DOORS,
                                   "duration_seconds": (0, 86400),
                                   "attempts": (0, 10000)},
     "phone_request_failed": {"kind": frozenset(REQUEST_KINDS), "door": _DOORS,
-                             "reason": _REASONS},
+                             "reason": _REASONS,
+                             "refusal": frozenset(REFUSAL_CODES)},
+    "phone_save_merged": {
+        "outcome": frozenset({"merged", "collided", "refused_again"})},
     "phone_board_filter_changed": {"facet": frozenset(FILTER_FACETS),
                                    "value": frozenset(FILTER_VALUES),
                                    "on": bool, "active": (0, 20)},
+    "phone_voice_asked": {"kind": frozenset({"needs", "ask"}),
+                          "outcome": frozenset(VOICE_OUTCOMES),
+                          "duration_seconds": (0, 60)},
 }
 
 _BATCH_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")

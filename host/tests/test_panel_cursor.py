@@ -265,7 +265,11 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # both branches).
     # 2026-12-17 the talk bubble's × and Open Comm (`TalkWindows.swift`,
     # `docs/comm-composer.md`): 309 to 311.
-    assert 80 <= count <= 311, (
+    # 2026-12-17 Retry under a refusal that says "this changed" or "busy right
+    # now" (`BoardCardView.swift`'s tile, `BoardCardSheet.swift`'s footer;
+    # `plans/2026-12-14-cut-conflict-refusals-phone-panel.md`): 311 to 313
+    # (merge of both branches).
+    assert 80 <= count <= 313, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )
