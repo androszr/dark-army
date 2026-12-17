@@ -366,7 +366,7 @@ def test_every_final_answer_closes_the_receipt():
     start = client.index("func post(action: String")
     body = client[start:client.index("func quietPost(")]
     # The 409 is no longer the only close.
-    assert "receipts.refuse(mark, detail: refusal, surfaced: firstPress)" in body
+    assert "receipts.refuse(mark, detail: refusal, surfaced: firstPress," in body
     assert "receipts.refuse(mark, detail: PhoneActions.olderMac," in body
     assert body.count("receipts.refuse(") >= 3
     # Transport loss keeps `holdOff`, which is what leaves it resendable.
@@ -553,7 +553,7 @@ def test_a_refusal_the_person_read_is_not_filed_as_pending():
     assert "let firstPress = token.isEmpty" in client
     assert client.count("surfaced: firstPress") == 3
     receipts = _text("Receipts.swift")
-    assert "func refuse(_ id: String, detail: String, surfaced: Bool = false)" \
+    assert "func refuse(_ id: String, detail: String, surfaced: Bool = false,\n" \
         in receipts
     assert "$0.state = surfaced ? .refused : .stuck" in receipts
 

@@ -29,4 +29,9 @@ import SwiftUI
     /// composer is opened.
     var fetchedPrompt: String?
     var fetchedSummary: String?
+    /// The fields of the copy this editor was seeded from, as `Save` sends
+    /// them (`BoardState.seedFields`) — the base of the automatic merge
+    /// (`CardSaveMerge`). Memory only: never on `BoardDraft` / `CardDraft`,
+    /// which are banked. Empty on the composer, where there is no guard.
+    var seeded: [String: String] = [:]
 }
