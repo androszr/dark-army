@@ -4,7 +4,7 @@
 # The host's Python: its virtualenvs, direnv state and bytecode, anywhere.
 host/.envrc
 host/venv/
-host/.venv/
+host/.venv
 host/.direnv/
 *.pyc
 __pycache__/
