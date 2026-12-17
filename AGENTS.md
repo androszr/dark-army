@@ -91,10 +91,10 @@ folders; exact paths are fine. Plan and card files come from the board
 
 <!-- gitnexus:start -->
 <!-- gitnexus:keep -->
-**GitNexus.** The code-graph rules for this checkout — impact before an
-edit, change detection before a commit, `UNKNOWN` read as unresolved — are
-the GitNexus block at the end of `CLAUDE.md`, which every role reads beside
-this file; the keep line above stops `gitnexus analyze` writing a second
-copy here.
+**GitNexus.** Its rules — impact before an edit, change detection before a
+commit, `UNKNOWN` unresolved — are the block at the end of `CLAUDE.md`; the
+keep line stops `gitnexus analyze` writing a second copy here. In a card's
+folder `bash .claude/skills/buildidea/gate.sh gitnexus` (with `SCRATCH` set)
+stands in for `node .gitnexus/run.cjs` (main's graph).
 
 <!-- gitnexus:end -->

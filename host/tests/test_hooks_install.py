@@ -690,7 +690,7 @@ def test_the_notify_script_carries_the_current_version_stamp():
     every session on the machine: the installed script would go on sending no
     enrolment key. `install_notify_script()` rewrites on any content change,
     so the window is one launch wide — but only if the stamp is real."""
-    assert "# NOTIFY_SCRIPT_VERSION: 2026-12-13-repo-facts" in NOTIFY_SCRIPT
+    assert "# NOTIFY_SCRIPT_VERSION: 2026-12-15-no-manual-flag" in NOTIFY_SCRIPT
 
 
 def test_installing_replaces_an_older_notify_script(tmp_path, monkeypatch):

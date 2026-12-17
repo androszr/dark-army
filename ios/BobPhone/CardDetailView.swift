@@ -1180,6 +1180,15 @@ struct PhoneCardDetailView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel(figures)
         }
+        // Which Claude account ran it, the Mac's words verbatim; absent on a
+        // Main run (`account_line`, `docs/launch-accounts.md`).
+        if !card.accountLine.isEmpty {
+            Text(card.accountLine)
+                .font(Theme.Text.meta.mono())
+                .foregroundStyle(Theme.faint)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(card.accountLine)
+        }
         // An agent-filed bug report's place on GitHub: the Mac's sentence
         // verbatim and a link once it is open. No press here — opening is
         // the Mac's alone (`docs/agent-issues.md`).
