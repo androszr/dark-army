@@ -859,6 +859,8 @@ def test_the_briefs_name_the_helper_and_the_three_classes():
     assert "gate.sh" in _flat(ADAPTER)
     assert "gate.sh snapshot" in _flat(COMMON)
     assert "gate.sh snapshot" in _flat(IMPLEMENT)
+    assert "gate.sh venv" in _flat(COMMON)
+    assert "not counted" in _flat(IMPLEMENTER)
 
 
 def test_the_implement_reference_has_the_lane_and_one_copy_of_the_floors():
@@ -1342,7 +1344,7 @@ def _card_status(card: Path) -> str:
     return _git(card, "status", "--porcelain", "--untracked-files=all")
 
 
-def test_card_folder_links_when_absent(run, tmp_path):
+def test_card_folder_venv_links_when_absent(run, tmp_path):
     repo, scratch = run
     card = _card_main(repo, tmp_path)
     done = _gate(repo, scratch, "snapshot", cwd=card)
@@ -1356,7 +1358,7 @@ def test_card_folder_links_when_absent(run, tmp_path):
     assert _git(card, "ls-files", "--others", "--exclude-standard") == ""
 
 
-def test_card_folder_tests_run_the_card_code(run, tmp_path):
+def test_card_folder_venv_tests_run_the_card_code(run, tmp_path):
     repo, scratch = run
     card = _card_main(repo, tmp_path)
     (card / "host/tests/test_only_here.py").write_text(
@@ -1375,7 +1377,7 @@ def test_card_folder_tests_run_the_card_code(run, tmp_path):
     assert "1 passed" in ran.stdout
 
 
-def test_card_folder_leaves_a_real_folder_alone(run, tmp_path):
+def test_card_folder_venv_leaves_a_real_folder_alone(run, tmp_path):
     repo, scratch = run
     card = _card_main(repo, tmp_path)
     (card / "host/.venv").mkdir()
@@ -1388,7 +1390,7 @@ def test_card_folder_leaves_a_real_folder_alone(run, tmp_path):
 
 
 @pytest.mark.parametrize("working", [True, False])
-def test_card_folder_leaves_an_existing_link_alone(run, tmp_path, working):
+def test_card_folder_venv_leaves_an_existing_link_alone(run, tmp_path, working):
     repo, scratch = run
     card = _card_main(repo, tmp_path)
     target = tmp_path / "elsewhere"
@@ -1403,7 +1405,7 @@ def test_card_folder_leaves_an_existing_link_alone(run, tmp_path, working):
 
 
 @pytest.mark.parametrize("kind", ["editable_pth", "plain_pth", "direct_url"])
-def test_card_folder_refuses_an_editable_install(run, tmp_path, kind):
+def test_card_folder_venv_refuses_an_editable_install(run, tmp_path, kind):
     repo, scratch = run
     card = _card_main(repo, tmp_path)
     site = repo / "host/.venv/lib/python3.12/site-packages"
@@ -1427,7 +1429,7 @@ def test_card_folder_refuses_an_editable_install(run, tmp_path, kind):
     assert _LINKED not in done.stdout
 
 
-def test_card_folder_refuses_when_the_link_would_not_be_ignored(run, tmp_path):
+def test_card_folder_venv_refuses_when_the_link_would_not_be_ignored(run, tmp_path):
     repo, scratch = run
     card = _card_main(repo, tmp_path, ignore="host/.venv/")
     done = _gate(repo, scratch, "snapshot", cwd=card)
@@ -1437,7 +1439,7 @@ def test_card_folder_refuses_when_the_link_would_not_be_ignored(run, tmp_path):
     assert _card_status(card) == ""
 
 
-def test_card_folder_says_so_when_main_has_no_environment(run, tmp_path):
+def test_card_folder_venv_says_so_when_main_has_no_environment(run, tmp_path):
     repo, scratch = run
     card = _card_main(repo, tmp_path, venv=False)
     done = _gate(repo, scratch, "snapshot", cwd=card)
@@ -1446,7 +1448,7 @@ def test_card_folder_says_so_when_main_has_no_environment(run, tmp_path):
     assert "no host/.venv/bin/pytest to share" in done.stderr
 
 
-def test_card_folder_does_nothing_in_the_main_checkout(run, tmp_path):
+def test_card_folder_venv_does_nothing_in_the_main_checkout(run, tmp_path):
     repo, scratch = run
     _card_main(repo, tmp_path, venv=False)
     done = _gate(repo, scratch, "snapshot")
@@ -1457,7 +1459,7 @@ def test_card_folder_does_nothing_in_the_main_checkout(run, tmp_path):
     assert done.stderr == ""
 
 
-def test_card_folder_release_keeps_main_environment(run, tmp_path):
+def test_card_folder_venv_release_keeps_main_environment(run, tmp_path):
     repo, scratch = run
     card = _card_main(repo, tmp_path)
     done = _gate(repo, scratch, "snapshot", cwd=card)
@@ -1468,7 +1470,7 @@ def test_card_folder_release_keeps_main_environment(run, tmp_path):
     assert (repo / "host/.venv/bin/pytest").exists()
 
 
-def test_card_folder_repo_gitignore_hides_the_link(tmp_path):
+def test_card_folder_venv_repo_gitignore_hides_the_link(tmp_path):
     fresh = tmp_path / "fresh"
     (fresh / "host").mkdir(parents=True)
     empty = tmp_path / "empty-excludes"
@@ -1480,3 +1482,117 @@ def test_card_folder_repo_gitignore_hides_the_link(tmp_path):
     _git(fresh, "commit", "-qm", "ignore")
     (fresh / "host/.venv").symlink_to(tmp_path)
     assert _git(fresh, "status", "--porcelain", "--untracked-files=all") == ""
+
+
+# --- a run red only on PRE-EXISTING ids is not counted ---------------------------
+
+def _red_on(repo, scratch, *ids, gate="pytest-full", dispatch="1", code=1):
+    """A gate run printing a pytest `FAILED` line per id and exiting `code`."""
+    lines = " ".join(f'"FAILED {i} - boom"' for i in ids)
+    return _gate(repo, scratch, "run", gate, dispatch, "--", "sh", "-c",
+                 f'for l in {lines}; do echo "$l"; done; exit {code}')
+
+
+def _green(repo, scratch, gate="pytest-full", dispatch="1"):
+    return _gate(repo, scratch, "run", gate, dispatch, "--", "sh", "-c", "echo ok")
+
+
+B = "tests/test_thing.py::test_b"
+Z = "tests/test_thing.py::test_z"
+
+
+def test_a_run_red_only_on_pre_existing_ids_is_not_counted(run):
+    repo, scratch = run
+    (scratch / "pre-existing.txt").write_text(B + "\n", encoding="utf-8")
+    for _ in range(2):
+        done = _red_on(repo, scratch, B)
+        assert done.returncode == 1 and "PRE-EXISTING ONLY" in done.stdout
+        assert "is not counted" in done.stdout
+    assert _green(repo, scratch).returncode == 0
+    assert _green(repo, scratch).returncode == 0
+    assert _green(repo, scratch).returncode == 3, "two counted runs spent the budget"
+
+
+def test_a_classified_pre_existing_red_refunds_its_attempt_and_never_asks(run):
+    """The friction run's shape: red, classify, red again, then green."""
+    repo, scratch = run
+    first = _red_on(repo, scratch, B)
+    assert first.returncode == 1
+    assert _gate(repo, scratch, "classify", B).stdout.startswith("PRE-EXISTING")
+    second = _red_on(repo, scratch, B)
+    assert second.returncode == 1 and "PRE-EXISTING ONLY" in second.stdout
+    assert "SAME FAILURE TWICE" not in second.stdout
+    assert _green(repo, scratch).returncode == 0
+    rows = _ledger(scratch)
+    assert [r["attempt"] for r in rows] == [0, 1, 2]
+    assert rows[0]["all_failing_ids"] == [B]
+
+
+def test_free_runs_are_capped_at_two_per_gate_per_dispatch(run):
+    repo, scratch = run
+    (scratch / "pre-existing.txt").write_text(B + "\n", encoding="utf-8")
+    _red_on(repo, scratch, B)
+    _red_on(repo, scratch, B)
+    third = _red_on(repo, scratch, B)
+    assert third.returncode == 1 and "this run is counted" in third.stdout
+    assert _red_on(repo, scratch, B).returncode == 1
+    assert _red_on(repo, scratch, B).returncode == 3
+
+
+def test_a_mixed_red_still_spends_an_attempt(run):
+    repo, scratch = run
+    (scratch / "pre-existing.txt").write_text(B + "\n", encoding="utf-8")
+    first = _red_on(repo, scratch, B, Z)
+    assert first.returncode == 1 and "PRE-EXISTING ONLY" not in first.stdout
+    row = _ledger(scratch)[-1]
+    assert row["failing_ids"] == [Z] and sorted(row["all_failing_ids"]) == [B, Z]
+    assert _red_on(repo, scratch, B, Z).returncode == 4
+
+
+def test_the_same_failure_stop_ignores_ids_classified_after_the_first_run(run):
+    repo, scratch = run
+    _red_on(repo, scratch, B, Z)
+    (scratch / "pre-existing.txt").write_text(B + "\n", encoding="utf-8")
+    assert _red_on(repo, scratch, B, Z).returncode == 4, "z repeated"
+    # Inverse, on a fresh dispatch: only the id classed later was red.
+    _red_on(repo, scratch, B, dispatch="2")
+    (scratch / "pre-existing.txt").write_text(B + "\n", encoding="utf-8")
+    assert _red_on(repo, scratch, B, dispatch="2").returncode == 1
+
+
+def test_a_pre_existing_only_run_with_another_exit_code_still_counts(run):
+    repo, scratch = run
+    (scratch / "pre-existing.txt").write_text(B + "\n", encoding="utf-8")
+    done = _red_on(repo, scratch, B, code=2)
+    assert done.returncode == 2 and "PRE-EXISTING ONLY" not in done.stdout
+    _red_on(repo, scratch, Z)
+    assert _green(repo, scratch).returncode == 3
+
+
+def test_an_in_flight_only_red_still_counts(run):
+    repo, scratch = run
+    (scratch / "in-flight.txt").write_text(B + "\n", encoding="utf-8")
+    done = _red_on(repo, scratch, B)
+    assert done.returncode == 1 and "PRE-EXISTING ONLY" not in done.stdout
+    _red_on(repo, scratch, B)
+    assert _green(repo, scratch).returncode == 3
+
+
+def test_a_ledger_row_from_an_older_helper_still_counts(run):
+    repo, scratch = run
+    (scratch / "pre-existing.txt").write_text(B + "\n", encoding="utf-8")
+    old = {"gate": "pytest-full", "attempt": 0, "failing_ids": [], "delta_digest": "x" * 16,
+           "exit": 1, "dispatch": 1}
+    (scratch / "ship-attempts.json").write_text(json.dumps(old) + "\n" + json.dumps({**old, "attempt": 1}) + "\n",
+                                                encoding="utf-8")
+    assert _green(repo, scratch).returncode == 3
+
+
+def test_reuse_finds_the_green_log_after_a_free_run(reuse_env):
+    repo, scratch, env = reuse_env
+    (scratch / "pre-existing.txt").write_text(B + "\n", encoding="utf-8")
+    red = _full(repo, scratch, env, STUB_EXIT="1", STUB_SUMMARY=f"FAILED {B} - boom")
+    assert red.returncode == 1 and "PRE-EXISTING ONLY" in red.stdout
+    assert _full(repo, scratch, env).returncode == 0
+    done = _reuse(repo, scratch, env)
+    assert _first(done).startswith("REUSE ") and _first(done).endswith("gate-pytest-full-d1-a1.log")

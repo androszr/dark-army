@@ -1379,8 +1379,11 @@ final class PhoneClient: ObservableObject {
             // sheet per relay attempt, a PENDING line contradicting the
             // refusal already on screen, and the press finally executing
             // hours later when the lease was renewed at home.
-            if tap && refusal != AwayKeys.slowDown { receipts.tapRefusal(refusal) }
-            receipts.refuse(mark, detail: refusal, surfaced: firstPress)
+            if tap && refusal != AwayKeys.slowDown {
+                receipts.tapRefusal(refusal, refusal: parsed.refusalCode)
+            }
+            receipts.refuse(mark, detail: refusal, surfaced: firstPress,
+                            refusal: parsed.refusalCode)
             // Away keys the Mac refused for pace alone are the terminal
             // pane's to retry (`AwayKeys`), in order and unasked: they are
             // not a refused press, so no REFUSED line and no note on the
@@ -1396,7 +1399,8 @@ final class PhoneClient: ObservableObject {
             // included, which views recognise by `leaseRefusalPrefix`.
             return PhoneActionResult(ok: false, detail: refusal,
                                      revision: parsed.revision,
-                                     current: parsed.current)
+                                     current: parsed.current,
+                                     refusalCode: parsed.refusalCode)
         }
 
         // Away, the relay is the only route that can work: the home
@@ -1459,11 +1463,12 @@ final class PhoneClient: ObservableObject {
                 } else {
                     // `viaRelay`'s rule on this leg: any non-200 is final.
                     if tap && parsed.detail != AwayKeys.slowDown {
-                        receipts.tapRefusal(parsed.detail)
+                        receipts.tapRefusal(parsed.detail, refusal: parsed.refusalCode)
                     }
                     receipts.refuse(mark, detail: parsed.detail.isEmpty
                         ? "The Mac refused (HTTP \(answer.status))."
-                        : parsed.detail, surfaced: firstPress)
+                        : parsed.detail, surfaced: firstPress,
+                                    refusal: parsed.refusalCode)
                 }
                 if answer.status == 409 || (answer.status == 200 && refreshAfter) {
                     await refreshAfterWrite()
@@ -3897,7 +3902,8 @@ final class PhoneClient: ObservableObject {
     private func noteTripForUsage(_ sample: LinkTimingSample) {
         guard usageNotesAllowed else { return }
         let door = sample.route == LinkTimingRoute.away ? LinkTimingRoute.away : LinkTimingRoute.home
-        PhoneAnalytics.shared.requestFailed(kind: sample.kind, door: door, status: sample.status)
+        PhoneAnalytics.shared.requestFailed(kind: sample.kind, door: door,
+                                            status: sample.status, refusal: sample.refusal)
     }
 
     /// After a live check-in: tell `PhoneAnalytics` what the Mac wants, and

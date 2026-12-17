@@ -145,13 +145,31 @@ rounded up to the next 1,000 bytes:
 | `bc-integration-reviewer` | cross-surface | 149,399 | 165,000 | 15,601 |
 | `bc-security-reviewer` | cross-surface | 147,867 | 163,000 | 15,133 |
 
+**15 Dec 2026 — the budgets re-measured.** The implementer had about 20 bytes
+of room and a run trimmed contract text to fit, the failure the budgets were
+meant to stop. On the person's instruction (the card's idea asks for headroom)
+all eight were reset by the same rule on the card's own tree, after the two
+trimmed sentences were restored: six rose, `parent/plan` and
+`parent/implement` came down.
+
+| Reader | Largest scenario | Bytes on 15 Dec 2026 | Budget | Room |
+|---|---|---:|---:|---:|
+| `parent/plan` | plan-only | 70,401 | 78,000 | 7,599 |
+| `parent/implement` | python-only / cross-surface | 81,666 | 90,000 | 8,334 |
+| `bc-planner` | plan-only | 57,444 | 64,000 | 6,556 |
+| `bc-implementer` | python-only / cross-surface | 167,129 | 184,000 | 16,871 |
+| `bc-verifier` | python-only / cross-surface | 163,132 | 180,000 | 16,868 |
+| `bc-bug-auditor` | python-only / cross-surface | 159,359 | 176,000 | 16,641 |
+| `bc-integration-reviewer` | cross-surface | 160,717 | 177,000 | 16,283 |
+| `bc-security-reviewer` | cross-surface | 159,578 | 176,000 | 16,422 |
+
 The budgets are **a ceiling to lower, not a target to grow into**: once the
 fixed load is trimmed, re-measure and reset the table by the same rule, so
 the trim's savings are kept rather than turned into headroom. Changing the
 rule is a one-line edit to one table. `test_ship_context.py` holds the
 shape: every reader inside its budget, the budgets covering exactly the
 measured readers, and each budget equal to the rule applied to the figure
-it was set from — `ROLE_BUDGET_BASIS`, the "Bytes on 6 Dec 2026" column,
+it was set from — `ROLE_BUDGET_BASIS`, the "Bytes on 15 Dec 2026" column,
 recorded beside the budgets — and at least 5% above it (so a red check
 cannot be "fixed" by setting a budget to the current size without editing
 the basis, which the reviewer sees; the live tree's growth answers to the

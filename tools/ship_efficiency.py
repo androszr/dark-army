@@ -109,35 +109,35 @@ ROOT_CEILING = 30_000
 RUNTIME_TARGET = 0.15
 #: Each role's own load budget in bytes, and the parent's per mode: the
 #: largest load set it reads across the mandatory ``SCENARIOS`` (``role_loads``)
-#: may not exceed it. Set on 6 Dec 2026 at the committed tree's figure plus
-#: ``BUDGET_HEADROOM``, rounded up to the next 1,000 bytes; it replaced the
+#: may not exceed it. Set on 15 Dec 2026 at the card's tree figure (six raised, two lowered)
+#: plus ``BUDGET_HEADROOM``, rounded up to the next 1,000 bytes; it replaced the
 #: aggregate floor against the September baseline, which every brief edit
 #: turned red. A ceiling to lower once the fixed load is trimmed, never a
 #: target to grow into (``docs/ship-efficiency.md``, *Static measurements*).
 ROLE_BUDGETS = {
-    "parent/plan": 79_000,
-    "parent/implement": 98_000,
-    "bc-planner": 63_000,
-    "bc-implementer": 169_000,
-    "bc-verifier": 165_000,
-    "bc-bug-auditor": 163_000,
-    "bc-integration-reviewer": 165_000,
-    "bc-security-reviewer": 163_000,
+    "parent/plan": 78_000,
+    "parent/implement": 90_000,
+    "bc-planner": 64_000,
+    "bc-implementer": 184_000,
+    "bc-verifier": 180_000,
+    "bc-bug-auditor": 176_000,
+    "bc-integration-reviewer": 177_000,
+    "bc-security-reviewer": 176_000,
 }
-#: The measured loads ``ROLE_BUDGETS`` were set from (the committed tree at
-#: ``59bb02d2``, 6 Dec 2026). The headroom test holds each budget to the rule
+#: The measured loads ``ROLE_BUDGETS`` were set from (the card's tree on
+#: 15 Dec 2026). The headroom test holds each budget to the rule
 #: against these figures, never against the live tree, so growth inside a
 #: budget is answered by ``inventory --check`` alone. Re-measure and update
 #: both tables together when the budgets are reset.
 ROLE_BUDGET_BASIS = {
-    "parent/plan": 71_393,
-    "parent/implement": 88_349,
-    "bc-planner": 56_367,
-    "bc-implementer": 153_402,
-    "bc-verifier": 149_291,
-    "bc-bug-auditor": 147_802,
-    "bc-integration-reviewer": 149_399,
-    "bc-security-reviewer": 147_867,
+    "parent/plan": 70_401,
+    "parent/implement": 81_666,
+    "bc-planner": 57_444,
+    "bc-implementer": 167_129,
+    "bc-verifier": 163_132,
+    "bc-bug-auditor": 159_359,
+    "bc-integration-reviewer": 160_717,
+    "bc-security-reviewer": 159_578,
 }
 #: The rule the budgets were set by — ``ceil(measured * (1 + BUDGET_HEADROOM)
 #: / 1000) * 1000`` — stated for the reader and the headroom test; the gate

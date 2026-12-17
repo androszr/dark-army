@@ -534,13 +534,17 @@ struct PhoneActionResult {
     /// signal and a second fetch may not be possible, so the answer carries
     /// the other side of the conflict with it.
     var current: CardStated?
+    /// The kind of refusal the Mac named (`RefusalRecovery.codes`), `""` from
+    /// an older Mac that sends none.
+    var refusalCode = ""
 
     init(ok: Bool, detail: String, revision: Int? = nil,
-         current: CardStated? = nil) {
+         current: CardStated? = nil, refusalCode: String = "") {
         self.ok = ok
         self.detail = detail
         self.revision = revision
         self.current = current
+        self.refusalCode = refusalCode
     }
 
     var isPlanGateRefusal: Bool {
@@ -553,6 +557,7 @@ struct PhoneActionResult {
 
     var isCardChangedRefusal: Bool {
         detail.hasPrefix(PhoneActions.cardChangedPrefix)
+            || (refusalCode == "stale" && current != nil)
     }
 
     static func parse(data: Data, code: Int) -> PhoneActionResult {
@@ -576,7 +581,8 @@ struct PhoneActionResult {
                                      revision: revision, current: current)
         }
         return PhoneActionResult(ok: false, detail: detail, revision: revision,
-                                 current: current)
+                                 current: current,
+                                 refusalCode: obj?["refusal_code"] as? String ?? "")
     }
 }
 
