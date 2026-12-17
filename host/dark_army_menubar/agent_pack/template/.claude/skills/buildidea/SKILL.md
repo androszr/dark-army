@@ -1,13 +1,12 @@
 ---
 name: buildidea
 description: Turn a request for a change in {{PROJECT}} into a written plan on
-  Dark Army's Kanban board, and stop there. Asks a short clarifying interview, spawns
-  {{P}}-planner to write a structured plan with acceptance criteria to plans/,
-  runs a deterministic preflight, files the plan as a Backlog card and closes
-  its own planning tab — it does not wait for an approval and it does not implement.
-  Implementation is a separate run, entered as `/buildidea implement <plan path>`,
-  which is what pressing Start on that card dispatches. Use when the user says
-  /buildidea, "build X", "add X", "fix Y", or describes a change to implement.
+  Dark Army's Kanban board, and stop there — a short interview, a {{P}}-planner
+  plan with acceptance criteria under plans/, a deterministic preflight, a
+  Backlog card, then the planning tab closes. It never implements;
+  /buildidea implement <plan path> is the separate run Start dispatches. Use
+  when the user says /buildidea, "build X", "add X", "fix Y", or describes a
+  change to implement.
 ---
 
 <!-- This file is the canonical /buildidea skill. `.agents/skills/buildidea/` (Codex and

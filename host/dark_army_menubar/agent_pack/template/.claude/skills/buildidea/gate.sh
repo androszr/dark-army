@@ -26,7 +26,8 @@
 #
 # Exit codes of `run`: the gate's own, or 3 when the attempt budget is spent
 # and the gate did not run, or 4 when the same ids failed twice running —
-# both mean stop and report `STATUS: partial`, never a fourth try.
+# both mean stop and report `STATUS: partial`, never a fourth try; a failed run
+# red only on PRE-EXISTING ids is not counted (two per gate per dispatch).
 set -u
 
 SCRATCH="${SCRATCH:-}"
@@ -39,6 +40,8 @@ REPO="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 LEDGER="$SCRATCH/ship-attempts.json"
 PRE_EXISTING="$SCRATCH/pre-existing.txt"
 IN_FLIGHT="$SCRATCH/in-flight.txt"
+# A failed run red only on PRE-EXISTING ids is not counted, this many per gate per dispatch.
+FREE_RUNS=2
 DELTA_PATHS="$SCRATCH/ship-delta-paths.txt"
 DELTA_PATCH="$SCRATCH/ship-delta.patch"
 FAST_LINES="${SHIP_FAST_LINES:-150}"
@@ -60,13 +63,22 @@ delta_digest() {
         | shasum -a 256 | cut -c1-16)
 }
 
-# ledger_field <gate> <dispatch> <what>: `attempts` (rows so far) or `last`
-# (the last row's failing ids, one per line). The ledger is JSON Lines; a
-# reader that expects one document is wrong, so this one reads a line at a time.
+# ledger_field <gate> <dispatch> <what>: `attempts` (rows so far, names the
+# log), `spent` (rows that count against the budget: a failed run red only on
+# ids on pre-existing.txt as read now is free, the first FREE_RUNS per gate)
+# or `last` (the last row's failing ids minus every id classed since, one per
+# line). The ledger is JSON Lines; a reader that expects one document is
+# wrong, so this one reads a line at a time.
 ledger_field() {
-    python3 - "$LEDGER" "$1" "$2" "$3" <<'PY'
+    python3 - "$LEDGER" "$1" "$2" "$3" "$PRE_EXISTING" "$IN_FLIGHT" "$FREE_RUNS" <<'PY'
 import json, sys
-path, gate, dispatch, what = sys.argv[1:]
+path, gate, dispatch, what, pre_path, fly_path, free_cap = sys.argv[1:]
+def read_ids(p):
+    try:
+        with open(p, encoding="utf-8") as fh:
+            return set(l.rstrip("\n") for l in fh if l.strip())
+    except (OSError, IOError):
+        return set()
 rows = []
 try:
     with open(path, encoding="utf-8") as fh:
@@ -84,8 +96,19 @@ except FileNotFoundError:
     pass
 if what == "attempts":
     print(len(rows))
+elif what == "spent":
+    pre = read_ids(pre_path)
+    free = 0
+    for row in rows:
+        all_ids = row.get("all_failing_ids")
+        if (row.get("exit") not in (0, 127, None)
+                and isinstance(all_ids, list) and all_ids and all(i in pre for i in all_ids)
+                and free < int(free_cap)):
+            free += 1
+    print(len(rows) - free)
 elif rows:
-    print("\n".join(rows[-1].get("failing_ids") or []))
+    skip = read_ids(pre_path) | read_ids(fly_path)
+    print("\n".join(i for i in (rows[-1].get("failing_ids") or []) if i not in skip))
 PY
 }
 
@@ -101,6 +124,9 @@ row = {"gate": gate,
        "dispatch": int(dispatch)}
 if len(sys.argv) > 8:
     row["reason"] = sys.argv[8]
+import os
+if os.environ.get("ROW_ALL_IDS"):
+    row["all_failing_ids"] = [i for i in os.environ["ROW_ALL_IDS"].split("\n") if i]
 with open(path, "a", encoding="utf-8") as fh:
     fh.write(json.dumps(row) + "\n")
 PY
@@ -229,10 +255,11 @@ cmd_run() {
     if [ -z "$budget" ]; then
         case "$gate" in *-full) budget=2 ;; *) budget=3 ;; esac
     fi
-    local attempt
+    local attempt spent
     attempt="$(ledger_field "$gate" "$dispatch" attempts)"
-    if [ "$attempt" -ge "$budget" ]; then
-        echo "BUDGET SPENT: $gate has used its $budget attempt(s) in dispatch $dispatch — stop and report STATUS: partial"
+    spent="$(ledger_field "$gate" "$dispatch" spent)"
+    if [ "$spent" -ge "$budget" ]; then
+        echo "BUDGET SPENT: $gate has used its $budget counted attempt(s) in dispatch $dispatch — stop and report STATUS: partial"
         exit 3
     fi
     local log="$SCRATCH/gate-$gate-d$dispatch-a$attempt.log"
@@ -244,9 +271,10 @@ cmd_run() {
     echo "cwd: $(pwd)" >> "$log"
     "$@" 2>&1 | tee -a "$log"
     local code="${PIPESTATUS[0]}"
-    local ids="" id
+    local ids="" id raw=""
     while IFS= read -r id; do
         [ -n "$id" ] || continue
+        raw="${raw}${id}"$'\n'
         excluded "$id" && continue
         ids="${ids}${id}"$'\n'
     done < <(failing_ids "$log")
@@ -257,16 +285,31 @@ cmd_run() {
         echo "OPERATOR: the command was not found (exit 127) — fix cwd/argv; this run is not an attempt"
         exit "$code"
     fi
-    if [ -z "$ids" ] && [ "$code" != "0" ]; then
+    if [ -z "$ids" ] && [ -z "$raw" ] && [ "$code" != "0" ]; then
+        # No test id parsed at all; an id that was only excluded is not this case.
         # No test id to name: the first error line past the two header lines.
         ids="$(tail -n +3 "$log" | grep -m1 -iE 'error' || true)"
     fi
     local previous
     previous="$(ledger_field "$gate" "$dispatch" last)"
-    append_row "$gate" "$attempt" "$(delta_digest)" "$code" "$dispatch" "$ids"
+    ROW_ALL_IDS="$raw" append_row "$gate" "$attempt" "$(delta_digest)" "$code" "$dispatch" "$ids"
     local count
     count="$(printf '%s' "$ids" | grep -c . || true)"
     echo "gate $gate · attempt $attempt · exit $code · $count failing id(s) counted · ledger $LEDGER"
+    if [ "$code" != "0" ] && [ -n "$raw" ] && [ -f "$PRE_EXISTING" ]; then
+        local all_pre=1
+        while IFS= read -r id; do
+            [ -n "$id" ] || continue
+            grep -qxF -- "$id" "$PRE_EXISTING" || all_pre=""
+        done <<< "$raw"
+        if [ -n "$all_pre" ]; then
+            if [ "$(ledger_field "$gate" "$dispatch" spent)" -le "$spent" ]; then
+                echo "PRE-EXISTING ONLY: every red id was red at the baseline too — this run is not counted (free run, at most $FREE_RUNS per gate per dispatch); list them under PRE-EXISTING: and carry on"
+            else
+                echo "PRE-EXISTING ONLY: every red id was red at the baseline too, but the $FREE_RUNS free runs are used — this run is counted"
+            fi
+        fi
+    fi
     # An empty id list is never "the same ids twice".
     if [ "$count" -gt 0 ] && [ "$(printf '%s' "$ids" | sort)" = "$(printf '%s\n' "$previous" | sort)" ]; then
         echo "SAME FAILURE TWICE: the same ids were red on attempt $((attempt - 1)) — stop and report STATUS: partial"
@@ -591,5 +634,5 @@ case "${1:-}" in
     classify) shift; cmd_classify "$@" ;;
     lane) shift; cmd_lane "$@" ;;
     digest) delta_digest ;;
-    *) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

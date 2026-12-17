@@ -405,6 +405,7 @@ def listing(root: str, state: dict, cards, *, sources=None) -> dict:
         out_sources.append({
             "id": folder, "title": source["title"], "url": source["url"],
             "host": _host(source["url"]), "fetched": source["fetched"],
+            "inspiration": source.get("inspiration") or "",
             "open": len(ideas), "planned": planned,
             "ideas": ideas})
     # Newest first: by the day the page was read, then by when its list was
@@ -465,9 +466,10 @@ def idea_card_fields(source: dict, idea: dict, report_path: str) -> dict:
     if report_path:
         lines.append("From report: %s" % one_line(report_path))
     lines.extend([
-        "Scouting idea: %s — rank %d, %s priority, effort %s" % (
+        "Scouting idea: %s — rank %d, %s priority, effort %s%s" % (
             one_line(idea["id"]), idea["rank"], one_line(idea["priority"]),
-            one_line(idea["effort"])),
+            one_line(idea["effort"]),
+            (", " + one_line(idea["kind"])) if idea.get("kind") else ""),
         "Source: %s — %s" % (one_line(source["url"]),
                              one_line(source["title"])),
         UNTRUSTED_NOTE,
@@ -478,6 +480,9 @@ def idea_card_fields(source: dict, idea: dict, report_path: str) -> dict:
         lines.append("Touches: " + ", ".join(
             one_line(t) for t in idea["touches"]))
     lines.append("Evidence: " + one_line(idea["evidence"]))
+    # The page's bigger picture, so the planner sees why the idea matters.
+    if source.get("inspiration"):
+        lines.append("Big picture: " + one_line(source["inspiration"]))
     prompt = "\n".join(lines)[:board.MAX_PROMPT_CHARS]
     fields = {
         "title": one_line(idea["title"], board.MAX_TITLE_CHARS),
