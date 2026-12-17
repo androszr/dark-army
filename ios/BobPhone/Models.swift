@@ -1408,6 +1408,12 @@ struct Agent: Decodable, Identifiable {
     var askNote = ""
     var canType = false
     var canHide = false
+    /// A finished agent a person may clear off Fleet (`dismiss_finished`);
+    /// the daemon decides, the client only offers it.
+    var canDismiss = false
+    /// When a finished row finished (`finished_at`); 0 when the daemon did
+    /// not send it, and the age then counts from `startedAt` as before.
+    var finishedAt: Double = 0
     var canStop = false
     var canClose = false
     /// The Low priority button's reach, decided by the Mac per refresh. An
@@ -1477,6 +1483,8 @@ struct Agent: Decodable, Identifiable {
         case askNote = "ask_note"
         case canType = "can_type"
         case canHide = "can_hide"
+        case canDismiss = "can_dismiss"
+        case finishedAt = "finished_at"
         case canStop = "can_stop"
         case canClose = "can_close"
         case canLowPriority = "can_low_priority"
@@ -1530,6 +1538,8 @@ struct Agent: Decodable, Identifiable {
         askNote = c.value(.askNote, "")
         canType = c.value(.canType, false)
         canHide = c.value(.canHide, false)
+        canDismiss = c.value(.canDismiss, false)
+        finishedAt = c.value(.finishedAt, 0)
         canStop = c.value(.canStop, false)
         canClose = c.value(.canClose, false)
         canLowPriority = c.value(.canLowPriority, false)

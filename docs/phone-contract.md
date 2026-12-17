@@ -748,7 +748,8 @@ one no-undo sentence Close terminal carries — the Close dialog's title. The
 agent screen's quiet verbs, `InboxAgentVerb.label` and the Needs you swipe
 read it; the Mac's `WrapUpBar`, `LowPriorityBar`, `StopBar`, `DeleteBar`, the
 row's Hide and the triage legend do too. What a press does is still each
-caller's, with the same actions and fields; only the words moved. Pinned by
+caller's, with the same actions and fields; only the words moved. Dismiss
+also clears a finished Fleet row (`dismiss_finished`). Pinned by
 `host/tests/test_verbs_shared.py`, which runs the table under `swiftc`.
 
 ## The terminal is a real emulator, and it is the one exception
@@ -2539,7 +2540,10 @@ Six comfort rules, pinned by `host/tests/test_phone_usability_pass.py` and
   verbs are `InboxAgentVerb.offered(for:)` — the same `can_*`-gated set Needs
   you swipes — queued through `client.enqueue` under the agent. Every
   destructive item **arms**: a menu or swipe item only opens the confirmation
-  dialog, and the second press sends. Board card lines have no context menu: a long hold there
+  dialog, and the second press sends. **A finished row's Dismiss** sends
+  `dismiss_finished` at once (swipe, menu, agent screen; `can_dismiss`);
+  Needs you filters it out (`inbox_ack` is its Dismiss). Finished rows age
+  from `finished_at` (`FleetAge.anchor`). Board card lines have no context menu: a long hold there
   is select mode (`CardHold.swift`).
 - **Search on the long lists.** Fleet, Needs you and Terminals carry the
   Board's `>` line (`ListSearchLine`), filtering live
