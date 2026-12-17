@@ -260,7 +260,10 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # 2026-12-17 a finished agent's Dismiss button on the detail pane
     # (`ProcessTable.swift`, `plans/2026-12-13-dismiss-finished-agents.md`):
     # 307 to 308.
-    assert 80 <= count <= 308, (
+    # 2026-12-17 the board's paused-project banner (`MergeTripBanner.swift`):
+    # its Resume button, gated on the press in flight: 308 to 309 (merge of
+    # both branches).
+    assert 80 <= count <= 309, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

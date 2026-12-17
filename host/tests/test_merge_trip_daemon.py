@@ -1,0 +1,470 @@
+"""The merge-conflict trip through the daemon: the count at the recorded-merge
+seams, the hold every automatic start asks, the reason on a waiting card,
+Resume and the restart (`daemon_merge_trip.py`, `merge_trip.py`)."""
+
+import asyncio
+import json
+import os
+import time
+
+import pytest
+
+from dark_army_daemon import dispatch, merge_trip, paths
+from dark_army_daemon.board import BoardStore
+from dark_army_daemon.daemon import BobDaemon
+from dark_army_daemon.event_log import EventLog
+
+
+@pytest.fixture
+def daemon(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "MERGE_TRIP_PATH", tmp_path / "merge-trip.json")
+    d = BobDaemon(sessions_path=tmp_path / "sessions.json")
+    d.board_dispatch_enabled = True
+    d.board_autostart_enabled = True
+    store = BoardStore(tmp_path / "board.db")
+    store.connect()
+    d._board = store
+    d._event_log = EventLog(tmp_path / "events.db")
+
+    async def _noop(*a, **kw):
+        return None
+    monkeypatch.setattr(d, "_publish_board", _noop)
+    try:
+        yield d, store
+    finally:
+        store.close()
+
+
+def _card(store, project, title, **kw):
+    fields = {"title": title, "project": project, "root": f"/tmp/{project}",
+              "prompt": "go", "tool": "claude", "column_name": "backlog"}
+    fields.update(kw)
+    card, detail = store.create(fields)
+    assert card is not None, detail
+    return card
+
+
+def _queue(store, card):
+    store.update(card["id"], {"queue_state": "queued",
+                              "queued_at": time.time()})
+
+
+def _done(store, project, title):
+    return _card(store, project, title, column_name="done",
+                 worktree_branch=f"card/{title}")
+
+
+async def _trip(d, store, project, n=3, state="conflict"):
+    cards = []
+    for i in range(n):
+        card = _done(store, project, f"{project}-done-{i}")
+        cards.append(card)
+        await d._merge_stop(card["id"], state, "stopped")
+    return cards
+
+
+def _events(d, kind):
+    return [e for e in d._event_log.recent(200) if e.get("kind") == kind]
+
+
+@pytest.mark.asyncio
+async def test_three_conflicts_hold_this_project_and_not_another(daemon):
+    d, store = daemon
+    done = await _trip(d, store, "alpha")
+    waiting_a = _card(store, "alpha", "waiting in alpha")
+    waiting_b = _card(store, "beta", "waiting in beta")
+    _queue(store, waiting_a)
+    _queue(store, waiting_b)
+    root_a = dispatch.normalise_root("/tmp/alpha")
+    assert merge_trip.held(d._merge_trips, root_a)
+    assert d._merge_trips[root_a]["cards"] == [c["id"] for c in done]
+
+    d._decide_queue_dispatches(store.cards())
+    assert d._queue_candidates == [waiting_b["id"]]
+
+    drawn = d._decorate_card_for_snapshot(store.get(waiting_a["id"]), {})
+    assert drawn["queue_reason"] == merge_trip.queue_reason(
+        d._merge_trips[root_a])
+    assert drawn["queue_reason"].startswith("Queued — paused")
+    other = d._decorate_card_for_snapshot(store.get(waiting_b["id"]), {})
+    assert not other["queue_reason"].startswith("Queued — paused")
+
+
+@pytest.mark.asyncio
+async def test_two_conflicts_hold_nothing(daemon):
+    d, store = daemon
+    await _trip(d, store, "alpha", n=2)
+    waiting = _card(store, "alpha", "waiting")
+    _queue(store, waiting)
+    d._decide_queue_dispatches(store.cards())
+    assert d._queue_candidates == [waiting["id"]]
+
+
+@pytest.mark.asyncio
+async def test_a_blocked_stop_and_one_card_repeating_do_not_trip(daemon):
+    d, store = daemon
+    for i in range(4):
+        await d._merge_stop(_done(store, "alpha", f"b{i}")["id"],
+                            "blocked", "refused")
+    one = _done(store, "alpha", "same")
+    for _ in range(4):
+        await d._merge_stop(one["id"], "conflict", "again")
+    assert d._auto_start_hold("/tmp/alpha") == ""
+
+
+@pytest.mark.asyncio
+async def test_a_root_through_a_symlink_or_slash_is_the_same_project(
+        daemon, tmp_path):
+    d, store = daemon
+    real = tmp_path / "real"
+    real.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(real)
+    for i in range(3):
+        card = _card(store, "alpha", f"d{i}", root=str(link) + "/",
+                     column_name="done")
+        await d._merge_stop(card["id"], "checks_failed", "red")
+    assert d._auto_start_hold(str(real))
+    assert d._auto_start_hold(str(link))
+    assert d._auto_start_hold(str(real) + "/")
+
+
+@pytest.mark.asyncio
+async def test_flush_skips_a_candidate_tripped_after_the_decision(
+        daemon, monkeypatch):
+    d, store = daemon
+    waiting = _card(store, "alpha", "waiting")
+    _queue(store, waiting)
+    d._decide_queue_dispatches(store.cards())
+    assert d._queue_candidates == [waiting["id"]]
+    await _trip(d, store, "alpha")
+    started: list = []
+
+    async def fake_dispatch(card_id, **kw):
+        started.append(card_id)
+        return True, ""
+    monkeypatch.setattr(d, "dispatch_card", fake_dispatch)
+    await d._flush_queue_dispatches()
+    assert started == []
+    assert store.get(waiting["id"])["queue_state"] == "queued"
+
+
+@pytest.mark.asyncio
+async def test_the_drain_started_card_still_flows_after_resume(
+        daemon, monkeypatch):
+    d, store = daemon
+    await _trip(d, store, "alpha")
+    waiting = _card(store, "alpha", "waiting")
+    _queue(store, waiting)
+    started: list = []
+
+    async def fake_dispatch(card_id, **kw):
+        started.append(card_id)
+        return True, ""
+    monkeypatch.setattr(d, "dispatch_card", fake_dispatch)
+    ok, detail = await d.resume_merge_trip("/tmp/alpha")
+    assert ok, detail
+    assert started == [waiting["id"]]
+
+
+@pytest.mark.asyncio
+async def test_merged_counts_as_a_verdict_and_heals_a_place(daemon):
+    d, store = daemon
+    cards = await _trip(d, store, "alpha", n=2)
+    root = dispatch.normalise_root("/tmp/alpha")
+    await d._note_merge_outcome(store.get(cards[0]["id"]), "merged")
+    assert [r["state"] for r in d._merge_trips[root]["results"]] == [
+        "conflict", "merged"]
+    third = _done(store, "alpha", "third")
+    await d._merge_stop(third["id"], "conflict", "x")
+    assert not d._auto_start_hold("/tmp/alpha")
+
+
+@pytest.mark.asyncio
+async def test_the_table_is_replaced_never_mutated(daemon):
+    d, store = daemon
+    first = _done(store, "alpha", "one")
+    await d._merge_stop(first["id"], "conflict", "x")
+    seen = d._merge_trips
+    snapshot = json.dumps(seen, sort_keys=True)
+    await d._merge_stop(_done(store, "alpha", "two")["id"], "conflict", "x")
+    assert json.dumps(seen, sort_keys=True) == snapshot
+    assert d._merge_trips is not seen
+
+
+def _goal(root, **kw):
+    card = {"id": "g1", "kind": "goal", "title": "Goal", "root": root,
+            "column_name": "in_progress", "plan_path": "",
+            "session_id": "pilot"}
+    card.update(kw)
+    return card
+
+
+def _kid(cid, root, column="backlog", **kw):
+    card = {"id": cid, "goal_id": "g1", "title": f"card {cid}", "root": root,
+            "column_name": column, "plan_path": f"/p/{cid}.md",
+            "link_state": "", "queue_state": "", "dispatch_error": ""}
+    card.update(kw)
+    return card
+
+
+@pytest.mark.asyncio
+async def test_a_goal_in_a_paused_project_starts_nothing_and_merges_nothing(
+        daemon, monkeypatch):
+    d, store = daemon
+    await _trip(d, store, "alpha")
+    monkeypatch.setattr(d, "_goal_allows", lambda *a, **k: True)
+    cards = [_goal("/tmp/alpha"), _kid("a", "/tmp/alpha")]
+    starts, wakes = d._goal_decision(cards, active=set(), now=1000.0)
+    assert starts == []
+    cards_b = [_goal("/tmp/beta"), _kid("a", "/tmp/beta")]
+    starts, _ = d._goal_decision(cards_b, active=set(), now=1000.0)
+    assert starts == ["a"]
+
+    def done_kid(root):
+        return _kid("d", root, "done", worktree_branch="card/d",
+                    merge_state="")
+    assert d._goal_merge_picks([_goal("/tmp/alpha"), done_kid("/tmp/alpha")],
+                               now=1000.0) == []
+    assert d._goal_merge_picks([_goal("/tmp/beta"), done_kid("/tmp/beta")],
+                               now=1000.0) == ["d"]
+
+
+@pytest.mark.asyncio
+async def test_a_wake_still_goes_in_a_paused_project(daemon, monkeypatch):
+    d, store = daemon
+    await _trip(d, store, "alpha")
+    monkeypatch.setattr(d, "_goal_allows", lambda *a, **k: True)
+    goal = _goal("/tmp/alpha")
+    d._goal_decision([goal, _kid("a", "/tmp/alpha", "in_progress",
+                                  link_state="live")], active=set(), now=1.0)
+    ended = [goal, _kid("a", "/tmp/alpha", "in_progress",
+                        link_state="ended")]
+    _, wakes = d._goal_decision(ended, active=set(), now=2.0)
+    assert len(wakes) == 1 and "stopped before reaching Done" in wakes[0][1]
+
+
+@pytest.mark.asyncio
+async def test_start_when_planned_in_a_paused_project_joins_the_line(
+        daemon, monkeypatch):
+    d, store = daemon
+    await _trip(d, store, "alpha")
+    card = _card(store, "alpha", "planned", start_when_planned="1")
+    started: list = []
+
+    async def fake_dispatch(card_id, **kw):
+        started.append(card_id)
+        return True, ""
+    monkeypatch.setattr(d, "dispatch_card", fake_dispatch)
+    await d._auto_start_after_refine(card["id"])
+    got = store.get(card["id"])
+    assert started == []
+    assert got["queue_state"] == "queued"
+    assert not got.get("dispatch_error")
+    assert got.get("start_when_planned") in ("", None, 0)
+    drawn = d._decorate_card_for_snapshot(got, {})
+    assert drawn["queue_reason"].startswith("Queued — paused")
+
+
+@pytest.mark.asyncio
+async def test_start_when_planned_elsewhere_still_dispatches(
+        daemon, monkeypatch):
+    d, store = daemon
+    await _trip(d, store, "alpha")
+    card = _card(store, "beta", "planned", start_when_planned="1")
+    started: list = []
+
+    async def fake_dispatch(card_id, **kw):
+        started.append(card_id)
+        return True, ""
+    monkeypatch.setattr(d, "dispatch_card", fake_dispatch)
+    await d._auto_start_after_refine(card["id"])
+    assert started == [card["id"]]
+
+
+@pytest.mark.asyncio
+async def test_a_persons_start_in_a_paused_project_still_starts_it(
+        daemon, tmp_path, monkeypatch):
+    d, store = daemon
+    root = tmp_path / "alpha"
+    root.mkdir()
+    for i in range(3):
+        card = _card(store, "alpha", f"d{i}", root=str(root),
+                     column_name="done")
+        await d._merge_stop(card["id"], "conflict", "x")
+    assert d._auto_start_hold(str(root))
+    waiting = _card(store, "alpha", "mine", root=str(root))
+    opened: list = []
+    monkeypatch.setattr(d, "_known_project_roots", lambda: {str(root)})
+    monkeypatch.setattr(d, "_isolation_for", lambda root: False)
+    monkeypatch.setattr(d, "_schedule_work_baseline", lambda *a, **k: None)
+    monkeypatch.setattr(dispatch, "resolve_executable",
+                        lambda tool: "/bin/claude")
+
+    async def accept(root, argv, name, **_kw):
+        opened.append(name)
+        return True, "bob", None
+    monkeypatch.setattr(dispatch, "spawn_local", accept)
+    ok, detail = await d.dispatch_card(waiting["id"], allow_unplanned=True)
+    assert ok, detail
+    assert opened
+
+
+@pytest.mark.asyncio
+async def test_resume_releases_logs_and_a_second_is_refused(
+        daemon, monkeypatch):
+    d, store = daemon
+    await _trip(d, store, "alpha")
+    waiting = _card(store, "alpha", "waiting")
+    _queue(store, waiting)
+    started: list = []
+
+    async def fake_dispatch(card_id, **kw):
+        started.append(card_id)
+        return True, ""
+    monkeypatch.setattr(d, "dispatch_card", fake_dispatch)
+    ok, detail = await d.resume_merge_trip("/tmp/alpha/")
+    assert ok
+    assert not d._auto_start_hold("/tmp/alpha")
+    assert started == [waiting["id"]]
+    await asyncio.sleep(0.2)
+    resumed = _events(d, "merge_trip_resumed")
+    assert len(resumed) == 1
+    assert resumed[0]["detail"]["count"] == 1
+    ok, detail = await d.resume_merge_trip("/tmp/alpha")
+    assert not ok and detail == merge_trip.RESUME_NOT_TRIPPED_REFUSAL
+    ok, detail = await d.resume_merge_trip("  ")
+    assert not ok and detail == merge_trip.RESUME_NO_ROOT_REFUSAL
+    # The window starts afresh: one more conflict does not pause again.
+    await d._merge_stop(_done(store, "alpha", "x")["id"], "conflict", "x")
+    assert not d._auto_start_hold("/tmp/alpha")
+
+
+@pytest.mark.asyncio
+async def test_the_diary_hears_each_trip_once(daemon):
+    d, store = daemon
+    await _trip(d, store, "alpha", n=5)
+    await asyncio.sleep(0.2)
+    rows = _events(d, "merge_trip")
+    assert len(rows) == 1
+    assert rows[0]["detail"] == {"count": 3, "state": "conflict"}
+
+
+@pytest.mark.asyncio
+async def test_a_fresh_daemon_still_holds_the_project(daemon, tmp_path):
+    d, store = daemon
+    await _trip(d, store, "alpha")
+    assert paths.MERGE_TRIP_PATH.is_file()
+    assert oct(paths.MERGE_TRIP_PATH.stat().st_mode & 0o777) == "0o600"
+    fresh = BobDaemon(sessions_path=tmp_path / "sessions2.json")
+    assert not fresh._auto_start_hold("/tmp/alpha")
+    fresh._restore_merge_trips()
+    assert fresh._auto_start_hold("/tmp/alpha")
+    ok, _ = await _resume_without_board(fresh)
+    assert ok
+
+
+async def _resume_without_board(fresh):
+    async def _noop(*a, **kw):
+        return None
+    fresh._publish_board = _noop
+    fresh._drain_queue_now = _noop
+    return await fresh.resume_merge_trip("/tmp/alpha")
+
+
+@pytest.mark.asyncio
+async def test_the_snapshot_publishes_the_trip_and_nothing_per_pass(daemon):
+    d, store = daemon
+    assert d._merge_trips_snapshot([], store.cards()) == []
+    done = await _trip(d, store, "alpha")
+    projects = [{"name": "alpha", "root": dispatch.normalise_root(
+        "/tmp/alpha")}]
+    rows = d._merge_trips_snapshot(projects, store.cards())
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["project"] == "alpha" and row["bad"] == 3 and row["window"] == 5
+    assert [c["id"] for c in row["cards"]] == [c["id"] for c in done]
+    assert all(c["state"] == "conflict" for c in row["cards"])
+    assert row["line"].startswith("Automatic starts are paused")
+    assert row == d._merge_trips_snapshot(projects, store.cards())[0]
+    store.delete(done[0]["id"])
+    gone = d._merge_trips_snapshot(projects, store.cards())[0]
+    assert gone["cards"][0]["title"] == "a deleted card"
+
+
+@pytest.mark.asyncio
+async def test_the_inbox_knows_the_project_while_it_is_paused(daemon):
+    from dark_army_daemon import inbox_ack
+    d, store = daemon
+    await _trip(d, store, "alpha")
+    root = dispatch.normalise_root("/tmp/alpha")
+    key = "p:" + root
+    assert key in d._inbox_live_keys()
+    kind, fp = d._inbox_live(key)
+    assert kind == "merge_trip"
+    assert fp == inbox_ack.fingerprint(
+        "merge_trip", inbox_ack.merge_trip_material(
+            root, d._merge_trips[root]["tripped_at"]))
+    ok, _ = await d.ack_inbox(key, kind, fp)
+    assert ok
+    await d.resume_merge_trip(root)
+    assert d._inbox_live(key) is None
+    assert key not in d._inbox_live_keys()
+
+
+def test_the_workable_marker_is_published(daemon):
+    d, _ = daemon
+    assert d._pipeline_writable()["merge_trip_resume_writable"] is True
+    assert d._build_board_state_unmemoised()["merge_trips"] == []
+
+
+@pytest.mark.asyncio
+async def test_start_when_planned_in_a_paused_project_with_a_full_line_says_so(
+        daemon, monkeypatch):
+    d, store = daemon
+    await _trip(d, store, "alpha")
+    for i in range(8):
+        _queue(store, _card(store, "alpha", f"q{i}"))
+    card = _card(store, "alpha", "planned", start_when_planned="1")
+    started: list = []
+
+    async def fake_dispatch(card_id, **kw):
+        started.append(card_id)
+        return True, ""
+    monkeypatch.setattr(d, "dispatch_card", fake_dispatch)
+    await d._auto_start_after_refine(card["id"])
+    got = store.get(card["id"])
+    assert started == []
+    assert got["queue_state"] != "queued"
+    assert got["dispatch_error"]          # the orange line, not a silent drop
+
+
+@pytest.mark.asyncio
+async def test_start_when_planned_with_launching_off_takes_the_normal_refusal(
+        daemon, monkeypatch):
+    d, store = daemon
+    await _trip(d, store, "alpha")
+    d.board_dispatch_enabled = False
+    card = _card(store, "alpha", "planned", start_when_planned="1")
+    await d._auto_start_after_refine(card["id"])
+    got = store.get(card["id"])
+    assert got["queue_state"] != "queued"
+    assert "not allowed to start" in got["dispatch_error"]
+
+
+def test_a_late_write_never_puts_an_older_table_on_disk(daemon):
+    """Two saves queued on different workers may take the file lock in either
+    order: whichever writes last must write the table as it stands then, so a
+    fresh pause is never overwritten by the copy before it."""
+    d, _store = daemon
+    root = dispatch.normalise_root("/tmp/alpha")
+    before, _ = merge_trip.note({}, root, "c1", "conflict", 1.0)
+    paused = before
+    for cid in ("c2", "c3"):
+        paused, tripped = merge_trip.note(paused, root, cid, "conflict", 2.0)
+    assert tripped
+    d._merge_trips = paused
+    # The save submitted for the older table runs after the newer one.
+    d._write_merge_trips()
+    d._write_merge_trips()
+    assert merge_trip.held(merge_trip.load(paths.MERGE_TRIP_PATH), root)

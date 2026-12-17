@@ -60,9 +60,13 @@ def test_the_daemon_names_the_column_start_when_planned_everywhere():
                 continue
             if "auto_start" not in line:
                 continue
+            # `_auto_start_hold` is the one seam every automatic start asks
+            # (`daemon_merge_trip.py`): named for the hold, touching no
+            # snapshot key.
             assert "_schedule_auto_start" in line \
                 or "_auto_start_after_refine" in line \
-                or "_auto_start_tasks" in line, (py.name, line)
+                or "_auto_start_tasks" in line \
+                or "_auto_start_hold" in line, (py.name, line)
 
 
 # --- both clients decode the flag and the marker ------------------------------
