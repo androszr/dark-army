@@ -41,6 +41,10 @@ extension DaemonClient {
         /// blocking banners, launchd declining) corrects the switch rather than
         /// leaving it lying about the state of the app.
         var settings = Settings()
+        /// The status item's frame in screen coordinates (origin bottom-left),
+        /// from the menu bar's context push: where the talk pill and bubble
+        /// hang. Nil until a push carries one; the panel keeps the last.
+        var statusAnchor: CGRect?
     }
 
     struct Settings {
@@ -152,6 +156,11 @@ extension DaemonClient {
         /// The recorded dictation hotkey's drawing label. Empty means none
         /// has been recorded, so Dictate is absent.
         var dictationShortcutLabel = ""
+        /// Hold-to-talk to Mission Control from any app. Off until a person
+        /// turns it on; the key defaults to Control-Option-Space. Not the
+        /// dictation shortcut above — that one is MacWhisper's.
+        var talkEnabled = false
+        var talkShortcut = TalkShortcut.Combo.standard
         /// Live Accessibility grant for the menu-bar process, which is the
         /// bundle that posts the key. Read on every context push, not latched.
         var accessibilityTrusted = false
@@ -268,6 +277,8 @@ extension DaemonClient {
             if let shortcut = raw["dictation_shortcut"] as? [String: Any] {
                 dictationShortcutLabel = shortcut["label"] as? String ?? ""
             }
+            if let v = raw["talk_enabled"] as? Bool { talkEnabled = v }
+            if let combo = TalkShortcut.Combo(raw: raw["talk_shortcut"]) { talkShortcut = combo }
             if let v = raw["accessibility_trusted"] as? Bool { accessibilityTrusted = v }
             if let v = raw["macwhisper_installed"] as? Bool { macwhisperInstalled = v }
             if let v = raw["hooks_installed"] as? Bool { hooksInstalled = v }

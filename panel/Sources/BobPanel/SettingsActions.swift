@@ -16,6 +16,10 @@ final class SettingsWindowState: ObservableObject {
     /// the echo must not snap the switch back to the stale value.
     @Published var pendingToggles: [String: Bool] = [:]
     @Published var recordingShortcut = false
+    /// The talk key's recorder is waiting for a press, and what the Mac has
+    /// answered about the microphone and speech recognition.
+    @Published var recordingTalkShortcut = false
+    @Published var talkConsent = TalkEngine.consent()
     @Published var unenrolArmed: String?
     @Published var unpairArmed: String?
     @Published var awayOffArmed: String?
@@ -161,6 +165,7 @@ final class SettingsActions {
     private var pairingWindow: PairingWindowController?
     private var relayWindow: RelaySheetController?
     private var shortcutHolder: ShortcutMonitor?
+    private var talkHolder: ShortcutMonitor?
 
     init(client: DaemonClient, state: SettingsWindowState) {
         self.client = client
@@ -209,7 +214,13 @@ final class SettingsActions {
             scratchMeasuring: state.scratchMeasuring,
             scratchFreeing: state.scratchFreeing,
             scratchFreeArmed: state.scratchFreeArmed,
-            scratchFreeNote: state.scratchFreeNote)
+            scratchFreeNote: state.scratchFreeNote,
+            recordingTalkShortcut: state.recordingTalkShortcut,
+            talkConsent: state.talkConsent,
+            talkClash: client.context.settings.talkEnabled
+                && TalkShortcut.clashesNow(combo: client.context.settings.talkShortcut),
+            talkRegistrationRefusal: client.context.settings.talkEnabled
+                ? TalkHotKey.shared.registrationRefusal : "")
     }
 
     // MARK: - Temporary folders
@@ -252,6 +263,12 @@ final class SettingsActions {
         let payload = SettingsMenuModel.togglePayload(action: action, wanted: wanted)
         Panel.send(action: action, value: payload.boxed)
         state.pendingToggles[action] = wanted
+        if action == "set_talk_enabled" && wanted {
+            // The person's own press is the moment the system asks, once.
+            Task { @MainActor in
+                state.talkConsent = await TalkEngine.requestConsent()
+            }
+        }
         if action == SettingsMenuModel.handoffToggleAction {
             PanelAnalytics.track("account_handoff_switched", ["on": wanted])
         }
@@ -311,6 +328,16 @@ final class SettingsActions {
             state.packArmed = nil
             state.stopSyncArmed = nil
             beginRecordingShortcut()
+        case .recordTalkShortcut:
+            state.killArmed = false
+            state.deskTokenArmed = false
+            state.packArmed = nil
+            state.stopSyncArmed = nil
+            beginRecordingTalkShortcut()
+        case .openPrivacySettings:
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
+                NSWorkspace.shared.open(url)
+            }
         case .unenrol(let root):
             state.killArmed = false
             state.deskTokenArmed = false
@@ -711,6 +738,55 @@ final class SettingsActions {
             ] as [String: Any])
             return nil
         }
+    }
+
+    /// Record the talk key. Unlike the dictation recorder it waits for a real
+    /// key: a modifier-only press is ignored and a key with no modifier is
+    /// refused (`TalkShortcut.accepts`). Escape cancels.
+    func beginRecordingTalkShortcut() {
+        guard !state.recordingTalkShortcut else { return }
+        state.recordingTalkShortcut = true
+        let holder = ShortcutMonitor()
+        talkHolder = holder
+        holder.token = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
+            guard let self else { return event }
+            if event.keyCode == 53 {
+                self.finishTalkMonitor(holder)
+                return nil
+            }
+            let mods = event.modifierFlags.intersection([.shift, .control, .option, .command])
+            guard TalkShortcut.accepts(keyCode: Int(event.keyCode), modifiers: mods.rawValue) else {
+                return nil
+            }
+            self.finishTalkMonitor(holder)
+            let label = TalkShortcut.label(
+                keyCode: Int(event.keyCode), modifiers: mods.rawValue,
+                chars: event.charactersIgnoringModifiers ?? "")
+            Panel.send(action: "set_talk_shortcut", value: [
+                "key_code": Int(event.keyCode),
+                "modifiers": Int(mods.rawValue),
+                "label": label,
+            ] as [String: Any])
+            return nil
+        }
+    }
+
+    /// Abandon a talk-key capture in flight (the window closing mid-capture).
+    func cancelTalkShortcutRecording() {
+        guard let holder = talkHolder else {
+            state.recordingTalkShortcut = false
+            return
+        }
+        finishTalkMonitor(holder)
+    }
+
+    private func finishTalkMonitor(_ holder: ShortcutMonitor) {
+        if let token = holder.token {
+            NSEvent.removeMonitor(token)
+            holder.token = nil
+        }
+        state.recordingTalkShortcut = false
+        talkHolder = nil
     }
 
     /// Abandon a capture in flight. The one-shot local `NSEvent` monitor
