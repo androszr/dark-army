@@ -115,6 +115,8 @@ struct BoardView: View {
     /// happens once per reveal and never re-runs on every frame the scroll
     /// itself changes.
     @State private var pendingScrollCard: String?
+    /// The tripped projects whose Resume press is in flight (`resume`).
+    @State private var resumingTrips: Set<String> = []
     /// Where each epic and row heading sits in the viewport, and the one a
     /// fold just pressed (`BoardScrollAnchor`). A reference held in `@State`
     /// and never observed: a heading reporting its frame on every scroll step
@@ -182,6 +184,7 @@ struct BoardView: View {
             } else {
                 searchBar
                 createRow
+                mergeTripBanners
                 if visible.anyVisible || board.doneCount > 0 {
                     rows
                 } else {
@@ -266,6 +269,34 @@ struct BoardView: View {
                      : "No interview, no written plan, no acceptance checklist — "
                        + "the card moves with nothing behind it.")
             }
+        }
+    }
+
+    // MARK: - Paused projects
+
+    /// One banner per tripped project the filter shows, above the rows: the
+    /// daemon's line and a Resume button (`MergeTripBanner`).
+    @ViewBuilder
+    private var mergeTripBanners: some View {
+        ForEach(board.mergeTrips.filter { state.showsProject($0.project) }) { trip in
+            MergeTripBanner(trip: trip,
+                            refusal: state.refusals[trip.root] ?? "",
+                            busy: resumingTrips.contains(trip.root)) {
+                resume(trip)
+            }
+        }
+    }
+
+    /// The press: one request, the refusal kept against the project, then a
+    /// fresh reading (`InboxView.write`'s shape).
+    private func resume(_ trip: MergeTrip) {
+        guard !resumingTrips.contains(trip.root) else { return }
+        resumingTrips.insert(trip.root)
+        Task { @MainActor in
+            let result = await client.boardMergeTripResume(root: trip.root)
+            state.refusals[trip.root] = result.ok ? "" : result.detail
+            resumingTrips.remove(trip.root)
+            await client.refresh()
         }
     }
 

@@ -629,4 +629,20 @@ extension DecodeToleranceTests {
         XCTAssertEqual(snapshot.accounts.accounts.first?.badge, "")
         XCTAssertTrue(snapshot.accounts.accounts.contains { $0.id == "ab12" })
     }
+
+    // MARK: - the merge-conflict trip
+
+    func testABoardWithoutTripsOrTheMarkerDecodesToNoneAndFalse() throws {
+        let board = try decode(Board.self, "{}")
+        XCTAssertTrue(board.mergeTrips.isEmpty)
+        XCTAssertFalse(board.mergeTripResumeWritable)
+        let junk = try decode(
+            Board.self, #"{"merge_trips": "nope", "merge_trip_resume_writable": "yes"}"#)
+        XCTAssertTrue(junk.mergeTrips.isEmpty)
+        XCTAssertFalse(junk.mergeTripResumeWritable)
+        let thin = try decode(Board.self, #"{"merge_trips": [{"root": "/p"}, {}]}"#)
+        XCTAssertEqual(thin.mergeTrips.map(\.root), ["/p", ""])
+        XCTAssertEqual(thin.mergeTrips[0].window, 5)
+        XCTAssertTrue(thin.mergeTrips[0].cards.isEmpty)
+    }
 }

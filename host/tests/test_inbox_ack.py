@@ -60,7 +60,7 @@ def test_never_kinds_and_ack_kinds_partition():
     assert NEVER_KINDS == frozenset({"permission"})
     assert ACK_KINDS == frozenset(
         {"question", "waiting", "ended_work", "manual_check", "start_asked",
-         "review_picks"})
+         "review_picks", "merge_trip"})
     assert ACK_KINDS.isdisjoint(NEVER_KINDS)
     assert "plan_ready" not in ACK_KINDS | NEVER_KINDS
     assert "awaiting_review" not in ACK_KINDS | NEVER_KINDS
@@ -72,6 +72,8 @@ def test_never_kinds_and_ack_kinds_partition():
 def test_valid_key():
     assert valid_key("s:abc")
     assert valid_key("c:card-1")
+    assert valid_key("p:/Users/x/proj")
+    assert not valid_key("p:")
     assert not valid_key("s:")
     assert not valid_key("c:")
     assert not valid_key("x:abc")
@@ -335,3 +337,26 @@ def test_a_new_prompt_forgets_the_sessions_waiting_hide(tmp_path):
     BobDaemon._step_prompt(fake, "sid", 100.0)
     assert store.records() == []
     assert fake._session_states["sid"]["state"] == "thinking"
+
+
+def test_merge_trip_material_is_the_root_and_the_whole_second():
+    from dark_army_daemon.inbox_ack import merge_trip_material
+    assert merge_trip_material("/p", 1700000000.9) == "/p:1700000000"
+    assert merge_trip_material("/p", None) == "/p:0"
+    assert merge_trip_material("/p", "junk") == "/p:0"
+    assert fingerprint("merge_trip", merge_trip_material("/p", 5)) \
+        != fingerprint("merge_trip", merge_trip_material("/p", 6))
+
+
+def test_a_file_with_a_project_key_loads_and_prune_drops_it(tmp_path):
+    """An older build that does not know `p:` keys loads the file whole and
+    its prune drops the row; the other rows survive."""
+    path = tmp_path / "inbox-acks.json"
+    path.write_text(json.dumps({"schema": 1, "acks": [
+        {"key": "p:/proj", "kind": "merge_trip", "fp": "merge_trip:abc"},
+        {"key": "c:one", "kind": "manual_check", "fp": "manual_check:x"}]}))
+    store = InboxAckStore(path)
+    store.load()
+    assert {r["key"] for r in store.records()} == {"p:/proj", "c:one"}
+    store.prune({"c:one"})
+    assert [r["key"] for r in store.records()] == ["c:one"]

@@ -92,6 +92,8 @@ DIARY_EVENTS = {
     "card_diff_notes": "diff_notes_sent",
     "card_seeded": "card_folder_seeded",
     "card_taste_canvas": "taste_canvas_made",
+    "merge_trip": "merge_trip_raised",
+    "merge_trip_resumed": "merge_trip_resumed",
 }
 
 #: The only diary detail keys that may become properties, each still

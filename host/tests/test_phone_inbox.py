@@ -284,6 +284,15 @@ struct ReviewRun {
 struct ReviewSection {
     var runs: [ReviewRun] = []
 }
+// A paused project's shape `Inbox.items(trips:)` reads. The fixtures carry
+// none, so the list stays empty here.
+struct MergeTrip {
+    var root = ""
+    var project = ""
+    var trippedAt: Double = 0
+    var line = ""
+    var material: String { "\(root):\(Int(trippedAt))" }
+}
 struct PermissionPrompt {
     var sessionId = ""
     var requestId = ""

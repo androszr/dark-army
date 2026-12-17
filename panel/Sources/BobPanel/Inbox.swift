@@ -63,6 +63,11 @@ enum InboxWireKind: Int, Hashable {
     /// Last so every earlier raw value is unchanged; its kind is ANSWER, the
     /// person is choosing the fixes.
     case reviewPicks
+    /// A project whose automatic starts are paused because its merges keep
+    /// stopping (`MergeTrip`). Last so every earlier raw value is unchanged;
+    /// its kind is LOOK AT, and the entry routes to the project, where Resume
+    /// lives — the inbox routes and does not answer.
+    case mergeTrip
 
     var name: String {
         switch self {
@@ -73,13 +78,14 @@ enum InboxWireKind: Int, Hashable {
         case .waiting: return "waiting"
         case .startAsked: return "start_asked"
         case .reviewPicks: return "review_picks"
+        case .mergeTrip: return "merge_trip"
         }
     }
 
     var kind: InboxKind {
         switch self {
         case .permission, .question, .startAsked, .reviewPicks: return .answer
-        case .endedWork, .manualCheck: return .look
+        case .endedWork, .manualCheck, .mergeTrip: return .look
         case .waiting: return .stopped
         }
     }
@@ -132,7 +138,7 @@ enum InboxFingerprint {
             return value(kind: name, material: card?.manualSteps ?? "")
         case .startAsked:
             return value(kind: name, material: card?.startAskId ?? "")
-        case .reviewPicks:
+        case .reviewPicks, .mergeTrip:
             return value(kind: name, material: material)
         case .permission, .endedWork:
             return value(kind: name, material: "")
@@ -147,12 +153,15 @@ enum InboxTarget: Hashable {
     case card(String)
     /// A review run (`r:<run id>`).
     case review(String)
+    /// A paused project (`p:<root>`).
+    case project(String)
 
     var key: String {
         switch self {
         case .session(let id): return "s:" + id
         case .card(let id): return "c:" + id
         case .review(let id): return "r:" + id
+        case .project(let root): return "p:" + root
         }
     }
 }
@@ -227,7 +236,8 @@ enum Inbox {
                       now: Double = 0,
                       acks: [InboxAckRecord] = [],
                       fleet: Agents = Agents(),
-                      review: ReviewSection = ReviewSection()) -> [InboxItem] {
+                      review: ReviewSection = ReviewSection(),
+                      trips: [MergeTrip] = []) -> [InboxItem] {
         var out: [InboxItem] = []
 
         for row in rows {
@@ -338,6 +348,16 @@ enum Inbox {
                 since: run.findingsAt > 0 ? run.findingsAt : run.startedAt,
                 material: ReviewRules.fingerprintMaterial(
                     runId: run.id, findingsAt: run.findingsAt)))
+        }
+
+        // One entry per paused project, the daemon's own line under it. The
+        // entry opens the project on the board, where Resume sits.
+        for trip in trips where !trip.root.isEmpty {
+            out.append(InboxItem(
+                wire: .mergeTrip, project: trip.project,
+                title: "Automatic starts paused", detail: trip.line,
+                target: .project(trip.root), cardId: "", sessionId: "",
+                since: trip.trippedAt, material: trip.material))
         }
 
         if !acks.isEmpty {
