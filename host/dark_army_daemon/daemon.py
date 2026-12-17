@@ -47,6 +47,7 @@ from . import backups
 from . import analytics as analytics_mod
 from . import cpu_watch
 from . import board
+from . import merge_trip
 from . import buzz_ledger
 from . import board_workflow
 from . import board_queue
@@ -130,6 +131,7 @@ from .daemon_deploy import DeployVerbsMixin
 from .daemon_analytics_review import AnalyticsReviewMixin
 from .daemon_repo_economy import RepoEconomyMixin
 from .daemon_scouting import ScoutingVerbsMixin
+from .daemon_merge_trip import MergeTripMixin
 
 @dataclass(frozen=True)
 class RefinementCloseReceipt:
@@ -1628,6 +1630,13 @@ DEFAULT_SESSION_STALENESS_SECONDS = 300.0
 # while it ran, short enough that the section is about *this* stretch of work and
 # not a second graveyard — the abandoned bucket already covers the long tail.
 FINISHED_RETENTION_SECONDS = 30 * 60.0
+# `dismiss_finished_session`'s refusals, in words (`docs/session-state-contract.md`,
+# *Finished sessions*).
+DISMISS_LIVE_REFUSAL = "This agent is running again, so there is nothing to dismiss."
+DISMISS_EVICTED_REFUSAL = (
+    "Dark Army only lost sight of this agent and it may still be running, so it "
+    "stays listed until it is known to have ended.")
+DISMISS_PROMPT_REFUSAL = "A permission prompt from this agent is still open."
 
 
 # How long a live session must be quiet before it reads as finished rather than
@@ -1866,7 +1875,8 @@ class _HookStep(NamedTuple):
 class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 MaintenanceVerbsMixin, DeployVerbsMixin,
                 AnalyticsReviewMixin, RepoEconomyMixin, RecoveryMixin,
-                SteeringMixin, FlagsMixin, HandoffMixin, ScoutingVerbsMixin):
+                SteeringMixin, FlagsMixin, HandoffMixin, ScoutingVerbsMixin,
+                MergeTripMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -2160,6 +2170,11 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # daemon restart legitimately forgets, and sessions.json is for recovering
         # what is *live*. See _record_finished.
         self._finished: dict[str, dict] = {}
+        # Tombstones a person dismissed: sid -> (monotonic stamp, the dismissed
+        # run's `finished_at`). `_record_finished` skips a second report of the
+        # same run (a `last_event` no newer than the stamp). Memory only,
+        # pruned with `_finished`.
+        self._dismissed_finished: dict[str, tuple[float, float]] = {}
         self._last_metrics_push: float = 0.0
         # When `_reconciled_categories` last refreshed the Grok/Codex rosters
         # (monotonic). None forces the first call to refresh.
@@ -2795,6 +2810,12 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # the executor's workers share.
         self._scouting_lock = asyncio.Lock()
         self._scouting_file_lock = threading.Lock()
+        # The merge-conflict trip (`daemon_merge_trip.py`): project root ->
+        # its last merge verdicts and whether its automatic starts are
+        # paused. Replaced, never mutated; the executor reads the one
+        # reference. Taken back from `merge-trip.json` in `run()`.
+        self._merge_trips: dict = {}
+        self._merge_trip_file_lock = threading.Lock()
         # Serialises the *read-then-write* of a board mutation, and nothing
         # more. `update_card` and `reorder_card` both have to know which column
         # a card was in immediately before the write in order to tell an
@@ -3028,6 +3049,12 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         with self._review_lock:
             for rec in self._review_runs:
                 keys.add("r:" + str(rec.get("id") or ""))
+        # A paused project is a live subject, or its dismissal would be
+        # pruned the moment it was made.
+        trips = getattr(self, "_merge_trips", None) or {}
+        for root in trips:
+            if merge_trip.held(trips, root):
+                keys.add("p:" + root)
         return keys
 
     def _inbox_session_entry(self, sid: str):
@@ -3109,6 +3136,14 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             return "review_picks", inbox_ack.fingerprint(
                 "review_picks", inbox_ack.review_picks_material(
                     rid, rec.get("findings_at")))
+        if key.startswith("p:"):
+            root = key[2:]
+            trips = getattr(self, "_merge_trips", None) or {}
+            if not merge_trip.held(trips, root):
+                return None
+            return "merge_trip", inbox_ack.fingerprint(
+                "merge_trip", inbox_ack.merge_trip_material(
+                    root, (trips.get(root) or {}).get("tripped_at")))
         return None
 
     async def ack_inbox(self, key, kind, fingerprint) -> tuple[bool, str]:
@@ -9511,6 +9546,59 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             "on_activity_change", c["working"], c["idle"], c["attention"], c["subagents"]
         )
 
+    def _tombstone_superseded(self, sid: str) -> bool:
+        """True when a session with a tombstone is live again: some source
+        reports it, so the live stub wins and the tombstone is not drawn."""
+        return bool(
+            sid in self._session_states or sid in self._agent_records
+            or sid in self._grok_records
+            or (sid in self._codex_records and not self._closed_by_bob(sid)))
+
+    @staticmethod
+    def _finished_dismissible(stub: dict) -> bool:
+        """A row a person may clear: a real tombstone (the session is gone),
+        never a live-quiet promoted row, never an `evicted` one (wall-clock
+        staleness, not a known end: `recent_owners` and `_mid_turn_quiet_ids`
+        read those)."""
+        return (stub.get("_category") == "finished"
+                and stub.get("alive") is False
+                and stub.get("end_reason") != "evicted")
+
+    def dismiss_finished_session(self, session_id: str,
+                                 via: str = "panel") -> tuple[bool, str]:
+        """Drop a finished row's tombstone at a person's request, re-checking
+        at the moment it fires (by category: the run must still be a
+        known-ended tombstone). Runs on the loop; does no I/O."""
+        sid = str(session_id or "")
+        if self._tombstone_superseded(sid):
+            return False, DISMISS_LIVE_REFUSAL
+        tomb = self._finished.get(sid)
+        if tomb is None:
+            self._schedule_agents_push()
+            return True, "already dismissed"
+        if tomb.get("end_reason") == "evicted":
+            return False, DISMISS_EVICTED_REFUSAL
+        if any(row.get("session_id") == sid
+               for row in self._permission_requests.values()):
+            return False, DISMISS_PROMPT_REFUSAL
+        self._finished.pop(sid, None)
+        finished_at = float(tomb.get("finished_at") or 0.0)
+        self._dismissed_finished[sid] = (time.monotonic(), finished_at)
+        try:
+            provider = str((tomb.get("stub") or {}).get("provider") or "claude")
+            reason = str(tomb.get("end_reason") or "ended").replace(" ", "_")
+            self.analytics().track("finished_row_dismissed", {
+                "provider": provider,
+                "end_reason": reason,
+                "via": "phone" if via == "phone" else "panel",
+                "minutes_since_finish": int(
+                    max(0.0, time.time() - finished_at) // 60),
+            })
+        except Exception:
+            logger.debug("finished_row_dismissed not counted", exc_info=True)
+        self._schedule_agents_push()
+        return True, "dismissed"
+
     def _session_capabilities(self, stub: dict) -> dict[str, bool]:
         """The controls this exact row may advertise; actions still re-check."""
         provider = stub.get("provider") or "claude"
@@ -9745,9 +9833,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # what being over means — so they come from the tombstone store, and their
         # duration counts from when work stopped rather than from removal.
         for sid, record in self._finished.items():
-            if (sid in self._session_states or sid in self._agent_records
-                    or sid in self._grok_records
-                    or (sid in self._codex_records and not self._closed_by_bob(sid))):
+            if self._tombstone_superseded(sid):
                 continue        # it came back; the live stub above wins
             emit({
                 **record["stub"],
@@ -9781,6 +9867,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             if (d := details.get(stub.get("session_id"))):
                 stub["message_queue"] = d
             stub.update(self._session_capabilities(stub))
+            # Beside the capabilities, never inside them: their return value is
+            # compared by exact dict equality in several tests.
+            stub["can_dismiss"] = self._finished_dismissible(stub)
             # The moment the row went quiet, as one absolute stamp beside the
             # age: `idle_seconds` is an age as of *this* build, and a client
             # that subtracts it from a later clock (the frame's `generated_at`,
@@ -15065,6 +15154,14 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         direction un-enrolment already points for live rows."""
         rec = self._agent_records.get(sid)
         subs = state.get("subagents") or set()
+        dismissed = self._dismissed_finished.get(sid)
+        if dismissed is not None and dismissed[1] >= float(
+                state.get("last_event") or time.time()):
+            # A person dismissed this very run and a second path reports it
+            # again; a session that really ran again has a newer last_event.
+            # The diary's finish line still runs (its own pop guard).
+            self._log_session_end(sid, reason, state)
+            return
         place_cwd, place_project = self._session_place(sid)
         self._finished[sid] = {
             "finished_at": state.get("last_event", time.time()),
@@ -15185,6 +15282,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         for sid, record in list(self._finished.items()):
             if now_mono - record["finished_mono"] > FINISHED_RETENTION_SECONDS:
                 del self._finished[sid]
+        for sid, stamp in list(self._dismissed_finished.items()):
+            if now_mono - stamp[0] > FINISHED_RETENTION_SECONDS:
+                del self._dismissed_finished[sid]
         for sid, note in list(self._closed_ids.items()):
             if now_mono - note[0] > FINISHED_RETENTION_SECONDS:
                 del self._closed_ids[sid]
@@ -15868,6 +15968,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # Review & merge in flight when the last run stopped (a Rebuild &
         # restart mid-batch): taken back before the first snapshot.
         self._restore_review_merge_state()
+        # Paused projects stay paused across a restart until a Resume.
+        self._restore_merge_trips()
 
         self._staleness_task = asyncio.create_task(self._staleness_checker())
         self._liveness_task = asyncio.create_task(self._liveness_checker())

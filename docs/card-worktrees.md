@@ -248,6 +248,46 @@ without the file nothing is copied, and Dark Army never creates it.
   ignores, inside the same project, never under a reserved name — files the
   agent could already read by absolute path. That is the accepted residual.
 
+## What a card run borrows from the main checkout
+
+A card folder is cut without `host/.venv` (`.venv` is not relocatable, and
+there is no default copy list) and without `.gitnexus/` (git-ignored, written
+by `gitnexus analyze`). `gate.sh` lends both from the main checkout, found as
+the parent of `git rev-parse --path-format=absolute --git-common-dir`.
+The code graph is lent read-only with nothing placed in the folder; the venv
+is lent two ways, a git-ignored link made at the run's opening snapshot and,
+where no link could be made, the argv rewrite below.
+
+- **The link.** `gate.sh snapshot` links the main checkout's `host/.venv`
+  into a card folder that has none, so a plain `cd host && .venv/bin/pytest`
+  works there too; its guards are under *A card folder's test environment*
+  below. With the link in place `gate.sh venv` still reports the venv as
+  borrowed.
+
+- **The venv.** With no `host/.venv/bin/pytest` of its own, `gate.sh run`
+  rewrites every argv word beginning `.venv/bin/` (never inside an `sh -c`
+  string) to the main checkout's folder, logs the command as given (so
+  `gate.sh reuse` still matches the canonical text) plus a `venv:` line, and
+  the fingerprint reads the borrowed folder. `gate.sh venv` prints the folder
+  and says when it is borrowed; exit 2 means neither exists. The venv has no
+  editable install, so the tests import the card's own `host/` code.
+- **Why not a copy.** A copied venv runs main's interpreter and `pip`
+  writes into main's environment. A link is safe only because the tracked
+  `.gitignore` line is `host/.venv`, without a trailing slash: `host/.venv/`
+  matches only a directory, so a link would show as untracked, block the
+  no-`--force` release at Done and ride `git add -A` onto the card branch. A
+  card branch cut before that line has the old rule, and the snapshot refuses
+  to link there.
+- **Never `pip install` through it.** A change to `host/requirements*.txt`
+  cannot be tested on the borrowed venv; `gate.sh venv` warns when the files
+  differ, and the run reports the gap.
+- **The code graph.** `gate.sh gitnexus <command> …` runs main's
+  `.gitnexus/run.cjs` with `--repo <main checkout>` (the registry has no entry
+  for the card's path, so `--repo .` fails there). `analyze`, `clean` and `wiki`
+  are refused: they would rewrite main's index from the card's tree. The index
+  is main's at its last analyze, so a symbol only on the card's branch is
+  `UNKNOWN`; `detect-changes` reads the card's own diff.
+
 ## The setup script
 
 `<root>/.dark-army/worktree-setup.sh`, optional, the person's own file (Dark
@@ -625,6 +665,28 @@ exists; a registration whose folder is gone goes through the prune.
 exists. Neither half ever removes a folder, and the daemon's "no `--force`,
 anywhere" rule in `worktrees.py` is untouched.
 
+**A card folder's test environment (Dark Army's own checkout).** A fresh card
+folder has no `host/.venv` (git ignores it) while every gate calls
+`host/.venv/bin/pytest`, so the repo's `gate.sh snapshot` links the main
+checkout's environment there (`link_card_venv`). It acts only in a folder
+directly under the main checkout's `.worktrees/` with a real `host/`, only
+when nothing exists at `host/.venv` (a folder or a link, working or broken, is
+left exactly as it was; a broken link says so), only when the main checkout
+has `host/.venv/bin/pytest`, and never when the main environment holds an
+editable install, a `.pth`, an `__editable__*` or `*.egg-link` file or a
+`direct_url.json` naming the main checkout, which would make the card's tests
+run main's code; an unreadable file counts as a refusal. It also refuses unless
+`git check-ignore` already ignores the absent path, and removes the one link it
+just made if `git status` shows it. The ignore line is `host/.venv` with no
+trailing slash: a slash matches directories only, and git judges a link as a
+file. The link is a link, not a clone, so the "`.venv` is not relocatable"
+bullet does not apply; pytest imports the card folder's own `host/` because
+the environment has no editable install. A `pip install` through it writes
+into the main checkout's environment, shared by every card. `git worktree
+remove` and the release at Done do not follow the link, but `rm -rf
+host/.venv/` with a trailing slash does and empties the main environment. The
+daemon and the pack's generic `gate.sh` do not do this.
+
 ## The switch
 
 On by default for every git project. `board_isolation_by_root` in
@@ -981,8 +1043,10 @@ nothing (the message stays on the thread). `review_running` is a `_consults`
 lookup; the card reads *Review: SHIP* or *Review: STOP*, with "reviewed at an
 earlier version" in the Changes view when the branch moved since. A running
 review blocks `ask_card` on that card, as any consult does. The review reads
-the main checkout's code map from the card's folder (`<main>`, the parent of
-`git rev-parse --path-format=absolute --git-common-dir`); it never refreshes the
+the main checkout's code map from the card's folder (`<main>`: a linked worktree's
+`--git-common-dir` differs from its `--git-dir`, and `<main>` is that common
+dir's parent, a submodule's checkout, or the folder holding `.worktrees/` in a
+bare layout; `.claude/skills/review/SKILL.md`, *Where the map is*); it never refreshes the
 map or asks about it there, and treats a symbol only the branch adds as `UNKNOWN`.
 
 **Review & merge** (`review_merge_card`, `board_review_merge`, 15 Nov 2026) is
@@ -1169,6 +1233,96 @@ holds it (`merge pending`), queued with the sentence that names Review &
 merge. A landed merge releases it at once; a merge done by hand is noticed by
 a once-a-minute containment look while some queued card is held by it
 (`docs/card-dependencies.md`, *What "met" means*).
+
+## Merges that keep stopping pause a project's automatic starts
+
+Plan: `plans/2026-12-16-merge-conflict-trip.md`. When three of a project's
+last five merge attempts stopped on a conflict or on failed checks, two runs
+are writing the same things; Dark Army stops starting new work in that project
+**by itself**, says why on every waiting card and under Needs you, and waits
+for a person's **Resume**. The rule is `merge_trip.py` (pure); the state, the
+seam and the verb are `daemon_merge_trip.py`'s `MergeTripMixin`.
+
+**The window.** Per project root (`dispatch.normalise_root`, so a symlink or a
+trailing slash is the same project): the last five attempts that **reached a
+verdict**, `merged`, `conflict` or `checks_failed`, recorded at the two
+places every attempt ends, `_merge_stop` and `_merge_land`
+(`_note_merge_outcome`). `blocked` is a refusal that says nothing about two
+runs writing the same code (a refused check script, `TRUNK_MOVED`, unsaved
+edits, a dirty folder, a moved tip), so it neither counts nor takes a place; a
+review STOP alone does not count; the backfill and nothing-to-merge rows are
+observations, not attempts. **One place per card**: a card's newer result
+replaces its older one, so "3 of 5" means three different cards (Review &
+merge's automatic rounds, up to `REVIEW_MERGE_MAX_ROUNDS`, are one place) and a
+card merged after its conflict heals its own bad place. At three bad results the
+project trips: `tripped_at` is stamped, the bad cards are named oldest first,
+and the window is frozen until Resume. No setting, no timer, always on.
+
+**What is held, and what is not.** Held: the queue drain
+(`_queue_decision`, and `_flush_queue_dispatches` again at the moment it
+fires), goal starts, goal pilot relaunches and the idle nudge
+(`_goal_decision`, after `_goal_allows`; wakes still go, so a pilot hears a
+card stopped; `_flush_goal_starts` asks again), goal **auto Review & merge**
+(`_goal_merge_picks`: each press opens a reviewer on a branch in a project that
+is already conflicting) and `start_when_planned` (`_auto_start_after_refine`
+enqueues the card instead of dispatching it, so it waits wearing the reason and
+Resume's drain starts it). Not held: a person's Start, START HERE, a drop
+into In progress, `start_project` (its first card starts; the rest queue and
+are held), Refine, the person's own Review & merge, MERGE and Fix, the
+maintenance chores and the daily analytics review. Nothing running is stopped.
+**The trip is a hold decided before a start, never a refusal**: it is never
+raised from `_slot_refusal`, `dispatch.guard` or `_dispatch_card_locked`, where a
+refusal would dequeue the card or refuse a person's press.
+
+**One seam.** Every automatic start asks `BobDaemon._auto_start_hold(root,
+cards=None, unmerged=None) -> str` (empty when free). The trip is its first
+rung and its words win; a later rung (the review-backlog hold) goes after it,
+never inline at a call site. It reads `self._merge_trips`, one dict
+**replaced, never mutated**, with no git and no file read, so the executor's
+decisions and the snapshot's decoration may call it freely.
+
+**The reason.** `_decorate_card_for_snapshot` sets a queued card's
+`queue_reason` last (after the load ceiling and the dependency sentence) while
+the drain is on: `Queued — paused: merges in this project keep stopping (N of
+the last 5). Press Resume on the board to let Dark Army start it, or press
+Start yourself.` It never begins with the plan gate's two refusals, which both
+clients match by prefix.
+
+**Needs you and the board.** `/api/state["board"]["merge_trips"]` lists each
+paused project: `{root, project, tripped_at, bad, window, cards: [{id, title,
+state}], line}`; the `line` is the daemon's sentence, drawn verbatim, and the
+list changes only on a trip or a Resume (no clock in it). Each trip is one
+Needs you entry, wire kind `merge_trip` (LOOK AT, raw value after
+`review_picks`), subject `p:<root>`, dismissable and fingerprinted on the root
+and the whole second of `tripped_at` (`inbox_ack.merge_trip_material`), so a
+dismissed entry returns only with a new trip. It routes and does not answer:
+on the Mac it opens that project on the board, under a `MergeTripBanner` with
+the line and **Resume**; on the phone it pushes the project's screen, where
+the same line and a **Resume** button (behind `merge_trip_resume_writable`,
+absent-never-inert) sit. No buzz, no Live Activity.
+
+**Resume.** `board_merge_trip_resume` with one field, `root`: on
+`BOARD_ACTIONS` (loopback, `X-Bob-Token`), `LAN_ACTIONS`, `REMOTE_ACTIONS` and
+`_LAN_BOARD`, handled above the `no card_id` line, and on `BOT_NEVER_ACTIONS`:
+the andon cord is reset by a person, never by an agent with a Write grant.
+`MergeTripMixin.resume_merge_trip(root)` refuses in words an empty root
+(`RESUME_NO_ROOT_REFUSAL`) or a project that is not paused
+(`RESUME_NOT_TRIPPED_REFUSAL`, 409), else empties the window (so the same old
+stops cannot pause it again straight away), saves, logs `merge_trip_resumed`,
+publishes and drains the queue at once.
+
+**The file.** `~/.dark-army/merge-trip.json` (`paths.MERGE_TRIP_PATH`, in
+`_PRIVATE_FILES`; not in the nightly backup, since losing it only forgets a
+pause), written with `atomic_write_json` on the executor under a lock and read
+at start beside the review-merge state, so a paused project stays paused across
+a restart until Resume. Roots and card ids, never a title; at most 64 roots,
+the least recently active dropped (a paused one last); a missing key reads as
+its default, an unknown key is ignored, a damaged file reads empty. An older
+build ignores it, and prunes a `p:` row from `inbox-acks.json`.
+
+**Measured.** Diary kinds `merge_trip` and `merge_trip_resumed` map to
+`merge_trip_raised` (`count`, `state`) and `merge_trip_resumed`
+(`duration_seconds`, `count`): numbers and enums only.
 
 ## Several finished cards merge one after another
 

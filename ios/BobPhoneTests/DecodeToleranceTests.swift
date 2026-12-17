@@ -208,6 +208,22 @@ final class DecodeToleranceTests: XCTestCase {
         XCTAssertTrue(agent.canLowPriority)
     }
 
+    func testTheFinishedRowKeysDecodeAndDefaultWithoutBlankingTheRow() throws {
+        let present = try decode(
+            Agent.self, #"{"session_id": "s", "can_dismiss": true, "finished_at": 13480.5}"#)
+        XCTAssertTrue(present.canDismiss)
+        XCTAssertEqual(present.finishedAt, 13_480.5)
+        let absent = try decode(Agent.self, #"{"session_id": "s"}"#)
+        XCTAssertFalse(absent.canDismiss)
+        XCTAssertEqual(absent.finishedAt, 0)
+        let wrong = try decode(
+            Agent.self,
+            #"{"session_id": "s", "project": "app", "can_dismiss": "yes", "finished_at": "soon"}"#)
+        XCTAssertFalse(wrong.canDismiss)
+        XCTAssertEqual(wrong.finishedAt, 0)
+        XCTAssertEqual(wrong.project, "app")
+    }
+
     /// A session in a plain Terminal window says so, rather than "runs in the
     /// editor" (there is no editor launcher any more); an older daemon that
     /// never sends the key keeps the old words.
@@ -612,5 +628,21 @@ extension DecodeToleranceTests {
         XCTAssertEqual(snapshot.accounts.sevenDayPercent, 97)
         XCTAssertEqual(snapshot.accounts.accounts.first?.badge, "")
         XCTAssertTrue(snapshot.accounts.accounts.contains { $0.id == "ab12" })
+    }
+
+    // MARK: - the merge-conflict trip
+
+    func testABoardWithoutTripsOrTheMarkerDecodesToNoneAndFalse() throws {
+        let board = try decode(Board.self, "{}")
+        XCTAssertTrue(board.mergeTrips.isEmpty)
+        XCTAssertFalse(board.mergeTripResumeWritable)
+        let junk = try decode(
+            Board.self, #"{"merge_trips": "nope", "merge_trip_resume_writable": "yes"}"#)
+        XCTAssertTrue(junk.mergeTrips.isEmpty)
+        XCTAssertFalse(junk.mergeTripResumeWritable)
+        let thin = try decode(Board.self, #"{"merge_trips": [{"root": "/p"}, {}]}"#)
+        XCTAssertEqual(thin.mergeTrips.map(\.root), ["/p", ""])
+        XCTAssertEqual(thin.mergeTrips[0].window, 5)
+        XCTAssertTrue(thin.mergeTrips[0].cards.isEmpty)
     }
 }

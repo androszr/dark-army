@@ -2296,6 +2296,16 @@ class ApiServer:
             ok, detail = self._daemon.hide_codex_session(session_id)
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
+
+        if action == "dismiss_finished":
+            if not isinstance(session_id, str) or not session_id.strip():
+                return 400, "application/json", json.dumps(
+                    {"error": "unknown action", "action": action}
+                ).encode()
+            ok, detail = self._daemon.dismiss_finished_session(
+                session_id, via="panel")
+            body = json.dumps({"ok": ok, "detail": detail}).encode()
+            return (200 if ok else 409), "application/json", body
         return 400, "application/json", json.dumps(
             {"error": "unknown action", "action": action}
         ).encode()
@@ -4071,6 +4081,12 @@ class ApiServer:
                      # One press, one project: Start on every startable
                      # Backlog card that project has, in board order.
                      "board_start_project",
+                     # A person's Resume on a project whose merges kept
+                     # stopping and whose automatic starts paused; keyed on
+                     # `root`, handled above the `no card_id` line
+                     # (`docs/card-worktrees.md`). On both phone tuples,
+                     # `_LAN_BOARD` and `BOT_NEVER_ACTIONS`.
+                     "board_merge_trip_resume",
                      "board_accept_outcome", "board_request_revision",
                      # Person-only knowledge review. Loopback only: not on
                      # LAN_ACTIONS / REMOTE_ACTIONS / _LAN_BOARD. Handled
@@ -4171,6 +4187,11 @@ class ApiServer:
         # carries no `skip_plan_gate`, it spawns at most one process per
         # press, and it is refused outright when `board_dispatch` is off.
         "board_start_project",
+        # Resuming a project whose automatic starts paused because its merges
+        # kept stopping, on `board_start_project`'s argument: it starts
+        # nothing itself and a person could have started every card it
+        # releases. Keyed on `root`, handled above the `card_id` check.
+        "board_merge_trip_resume",
         # Showing a project on the board's list from the phone. Keyed on
         # `root`, handled above the card_id check, and the enrolment is
         # re-read at the write. It starts and moves nothing.
@@ -4219,6 +4240,11 @@ class ApiServer:
         # The Live Activity update token, `register_push_token`'s twin:
         # the caller's own channel alone, an empty token unregisters.
         "register_activity_token",
+        # Clear a finished agent off Fleet: drops the display record of a run
+        # that is over, re-checked at the press, refused for a run that is
+        # live again or one Dark Army only lost sight of. Not an answer.
+        # No parenthesis in this block.
+        "dismiss_finished",
         # Hide a Needs you subject until it changes; on a session subject
         # the card is dropped too, so the row goes quiet everywhere. Not an
         # answer. No parenthesis in this block:
@@ -4461,6 +4487,10 @@ class ApiServer:
         # not have started one card at a time. Away it rides the lease like
         # every other write.
         "board_start_project",
+        # Away as well as at home, on `board_start_project`'s argument: it
+        # starts nothing itself, and away it rides the 24-hour lease like
+        # every other write.
+        "board_merge_trip_resume",
         # Away as well as at home, on `board_start_project`'s argument: a
         # list of names on a screen changes nothing a person could not
         # undo with the opposite press.
@@ -4519,6 +4549,10 @@ class ApiServer:
         "reply", "permission_verdict", "dismiss", "close_terminal", "low_priority",
         "stop_session", "hide_session", "delete_agent", "answer_question", "answer_questions",
         "prepare_card", "register_push_token",
+        # Away as well as at home, and its own decision: it drops only the
+        # record of an ended run, re-checked at the press, and starts nothing.
+        # No parenthesis in this block.
+        "dismiss_finished",
         # Away too: ActivityKit mints a token per activity, and the
         # activity that matters is the one started away from the desk.
         "register_activity_token",
@@ -4705,7 +4739,11 @@ class ApiServer:
         "board_decision_answer",
         # Which account bills is a person's call, never an agent's.
         "set_launch_account_choice", "set_account_thresholds",
-        "set_account_handoff"})
+        "set_account_handoff",
+        # The andon cord is reset by a person, never by an agent with a
+        # Write grant (`docs/card-worktrees.md`, *Merges that keep stopping
+        # pause a project's automatic starts*).
+        "board_merge_trip_resume"})
 
     #: The board names inside `LAN_ACTIONS`. Membership, not a prefix.
     _LAN_BOARD = frozenset({
@@ -4713,6 +4751,8 @@ class ApiServer:
         "board_dispatch", "board_refine", "board_clear_done",
         "board_approve_plan",
         "board_unqueue", "board_queue_move", "board_start_project",
+        # Keyed on `root`, handled above the `card_id` check.
+        "board_merge_trip_resume",
         # The two project-list verbs reach `_board_action` with `root` intact.
         "board_project_show", "board_project_hide",
         # `_lan_run` hands these straight to `_board_action` with the payload
@@ -4785,6 +4825,16 @@ class ApiServer:
                     {"error": "unknown action", "action": action}
                 ).encode()
             ok, detail = self._daemon.hide_codex_session(session_id)
+            return (200 if ok else 409), "application/json", json.dumps(
+                {"ok": ok, "detail": detail}).encode()
+        if action == "dismiss_finished":
+            session_id = payload.get("session_id")
+            if not isinstance(session_id, str) or not session_id.strip():
+                return 400, "application/json", json.dumps(
+                    {"error": "unknown action", "action": action}
+                ).encode()
+            ok, detail = self._daemon.dismiss_finished_session(
+                session_id, via="phone")
             return (200 if ok else 409), "application/json", json.dumps(
                 {"ok": ok, "detail": detail}).encode()
         if action == "reply":
@@ -7006,6 +7056,16 @@ class ApiServer:
             if not root:
                 return 400, "application/json", b'{"error":"no root"}'
             ok, detail = await self._daemon.start_project(root)
+            body = json.dumps({"ok": ok, "detail": detail}).encode()
+            return (200 if ok else 409), "application/json", body
+        if action == "board_merge_trip_resume":
+            # Project-scoped, so above the `no card_id` line for
+            # `board_start_project`'s reason. Always `{ok, detail}`: 409 with
+            # the refusal in words when the project is not paused.
+            root = str(payload.get("root") or "").strip()
+            if not root:
+                return 400, "application/json", b'{"error":"no root"}'
+            ok, detail = await self._daemon.resume_merge_trip(root)
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action in ("knowledge_confirm", "knowledge_stale", "knowledge_edit"):
