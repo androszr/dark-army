@@ -282,6 +282,19 @@ struct ScoutingPane: View {
             }
             Rectangle().fill(Theme.rule).frame(height: 1)
             if isOpen {
+                if !source.inspiration.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("THE BIG PICTURE")
+                            .font(Theme.mono(10, weight: .semibold))
+                            .foregroundStyle(Theme.faint)
+                        Text(source.inspiration)
+                            .font(Theme.Text.body.prose())
+                            .foregroundStyle(Theme.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                    }
+                    .padding(.leading, 20)
+                }
                 ForEach(source.ideas) { idea in ideaRow(idea) }
             }
         }
@@ -349,6 +362,11 @@ struct ScoutingPane: View {
                     .overlay(RoundedRectangle(cornerRadius: 3)
                         .stroke(idea.priority == "high" ? Theme.amber : Theme.control,
                                 lineWidth: 1))
+                if !ScoutingRules.kindWord(idea.kind).isEmpty {
+                    Text(ScoutingRules.kindWord(idea.kind))
+                        .font(Theme.mono(10, weight: .semibold))
+                        .foregroundStyle(idea.kind == "direction" ? Theme.accent : Theme.muted)
+                }
                 Text(idea.title)
                     .font(Theme.Text.body.prose(.medium))
                     .foregroundStyle(Theme.text)
