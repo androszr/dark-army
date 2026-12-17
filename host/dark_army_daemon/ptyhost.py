@@ -13,7 +13,10 @@ identity rather than an elimination, and
 menu bar.** A terminal buffer on disk is every secret an agent ever printed,
 so nothing here goes near `paths._PRIVATE_FILES`. The broker process
 (`pty_broker.py`) holds the fds; a Dark Army restart reconnects and restores
-the screen from that process. Close terminal still SIGHUPs that child.
+the screen from that process. Close terminal SIGHUPs that child's process
+group; each child resets SIGHUP to the default at spawn (the broker itself
+ignores it), so the hangup lands, and SIGKILL follows only for a child that
+ignores it on purpose.
 Quit of Dark Army leaves the broker up while anything is still live.
 
 Hooks and the transcript were never the terminal's doing — the CLI reads
@@ -83,7 +86,8 @@ CONNECT_UNREADABLE = "unreadable"
 BROKER_RPC_TIMEOUT = 8.0
 BROKER_TIMEOUT_DETAIL = "the terminal host did not answer in time"
 BROKER_LOST_DETAIL = "the terminal host connection was lost"
-#: How long SIGHUP gets before SIGKILL on `close()`.
+#: How long SIGHUP gets before SIGKILL on `close()`: the wait is for a child
+#: that ignores SIGHUP on purpose (`nohup`, `trap '' HUP`).
 CLOSE_GRACE_SECONDS = 2.0
 #: How long an exited terminal's last screen is kept for the pane to draw.
 EXITED_RETENTION_SECONDS = 120.0
@@ -290,9 +294,16 @@ class PtyHost:
             pass
 
         def _controlling_tty() -> None:
-            # Runs in the child after setsid: make the slave (already dup'd
+            # Runs in the child after setsid. The broker ignores SIGHUP
+            # (pty_broker.main) and an ignored disposition survives fork and
+            # exec, so reset it here: without this every Close ended in
+            # SIGKILL after the grace. Then make the slave (already dup'd
             # onto fd 0) the controlling terminal, so job control and
             # SIGHUP-on-close both work.
+            try:
+                signal.signal(signal.SIGHUP, signal.SIG_DFL)
+            except (ValueError, OSError):
+                pass
             try:
                 fcntl.ioctl(0, termios.TIOCSCTTY, 0)
             except OSError:
@@ -612,7 +623,10 @@ class PtyHost:
 
     async def close(self, handle: str, grace: float = CLOSE_GRACE_SECONDS) -> bool:
         """SIGHUP the process group, SIGKILL after `grace`, close the master
-        and forget the terminal. True when there was one to close."""
+        and forget the terminal. True when there was one to close. A child
+        started by code that resets SIGHUP at spawn ends on the hangup at
+        once; only one that ignores SIGHUP on purpose (or was started by an
+        older broker) reaches the SIGKILL leg."""
         if self.persist:
             reply = await self._rpc("close", handle=handle, grace=grace)
             term = self._terms.pop(handle, None)
@@ -1099,7 +1113,9 @@ class PtyHost:
         and never the uncatchable one, so `_signal_group` is deliberately not
         reused here. The stray's pty children get their SIGHUP from the
         master fds closing when it dies, which is what its own `close_all()`
-        would have done. Its own method so a test can replace it rather than
+        would have done. That holds for a broker running this code, whose
+        children reset SIGHUP at spawn; a broker started before that reset
+        keeps children that ignore it. Its own method so a test can replace it rather than
         patch the global `os`.
 
         The argv is proved again here, immediately before the signal: the
