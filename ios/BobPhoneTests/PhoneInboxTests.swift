@@ -706,4 +706,73 @@ final class PhoneInboxTests: XCTestCase {
         ]
         XCTAssertEqual(Set(spoken).count, 6)
     }
+
+    // MARK: - a project whose automatic starts are paused
+
+    private let tripBoard = """
+    {"board": {"merge_trip_resume_writable": true,
+      "merge_trips": [{"root":"/p/alpha","project":"alpha",
+        "tripped_at":1700000000.9,"bad":3,"window":5,
+        "cards":[{"id":"a","title":"One","state":"conflict"}],
+        "line":"Automatic starts are paused: 3 of the last 5 merges stopped (One). Press Resume to let them carry on."}]}}
+    """
+
+    func testATripIsOneLookAtEntryTargetingTheProject() throws {
+        let snap = try snapshot(tripBoard)
+        let items = snap.decisionItems
+        XCTAssertEqual(items.map(\.wire), [.mergeTrip])
+        let item = items[0]
+        XCTAssertEqual(item.kind, .look)
+        XCTAssertEqual(item.target, .project("/p/alpha"))
+        XCTAssertEqual(item.target.key, "p:/p/alpha")
+        XCTAssertEqual(item.title, "Automatic starts paused")
+        XCTAssertEqual(item.project, "alpha")
+        XCTAssertTrue(item.detail.hasPrefix("Automatic starts are paused"))
+        XCTAssertEqual(item.since, 1_700_000_000.9, accuracy: 0.001)
+        XCTAssertEqual(item.material, "/p/alpha:1700000000")
+        XCTAssertEqual(PhoneInboxWireKind.mergeTrip.name, "merge_trip")
+        XCTAssertTrue(PhoneInboxWireKind.mergeTrip.dismissable)
+    }
+
+    func testAMatchingAckHidesTheTripAndANewStampUnhidesIt() throws {
+        let snap = try snapshot(tripBoard)
+        let item = try XCTUnwrap(snap.decisionItems.first)
+        let fp = InboxFingerprint.value(wire: .mergeTrip, material: item.material)
+        let acked = try snapshot("""
+        {"inbox": {"available": true, "acks": [
+          {"key":"p:/p/alpha","kind":"merge_trip","fp":"\(fp)"}]},
+         "board": \(boardJSON(stamp: "1700000000.9"))}
+        """)
+        XCTAssertTrue(acked.decisionItems.isEmpty)
+        let later = try snapshot("""
+        {"inbox": {"available": true, "acks": [
+          {"key":"p:/p/alpha","kind":"merge_trip","fp":"\(fp)"}]},
+         "board": \(boardJSON(stamp: "1700000500.2"))}
+        """)
+        XCTAssertEqual(later.decisionItems.map(\.wire), [.mergeTrip])
+    }
+
+    private func boardJSON(stamp: String) -> String {
+        """
+        {"merge_trips": [{"root":"/p/alpha","project":"alpha",
+          "tripped_at":\(stamp),"line":"paused"}]}
+        """
+    }
+
+    func testTheRouteHasNoSheetAndOpensWhileTheBoardPublishesTheTrip() throws {
+        let snap = try snapshot(tripBoard)
+        let item = try XCTUnwrap(snap.decisionItems.first)
+        XCTAssertNil(PhoneInboxRoute.sheet(for: item, snapshot: snap))
+        XCTAssertTrue(PhoneInboxRoute.opens(item, snapshot: snap))
+        let resumed = try snapshot(#"{"board": {"merge_trips": []}}"#)
+        XCTAssertFalse(PhoneInboxRoute.opens(item, snapshot: resumed))
+
+        let router = PhoneSheetRouter()
+        let choice = PhoneProjectChoice(
+            defaults: UserDefaults(suiteName: "merge-trip-route")!)
+        PhoneInboxRoute.open(item, snapshot: snap, sheets: router, choice: choice)
+        XCTAssertTrue(router.stack.isEmpty)
+        XCTAssertEqual(choice.open[.dashboard], "alpha")
+        XCTAssertNil(choice.open[.board])
+    }
 }

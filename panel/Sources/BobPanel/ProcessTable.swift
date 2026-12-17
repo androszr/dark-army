@@ -20,6 +20,13 @@ enum FleetAge {
         if s < 3600 { return s / 60 == 1 ? "1 minute" : "\(s / 60) minutes" }
         return s / 3600 == 1 ? "1 hour" : "\(s / 3600) hours"
     }
+
+    /// Where a row's age counts from: a finished row from the moment it
+    /// finished (`finished_at`), every other row, and a finished row an older
+    /// Mac sent no stamp for, from its start. Byte-equal in both apps.
+    static func anchor(startedAt: Double?, finishedAt: Double, finished: Bool) -> Double? {
+        finished && finishedAt > 0 ? finishedAt : startedAt
+    }
 }
 
 /// `CodexReviewOutput` that parses its source only when the source changes:
@@ -235,8 +242,14 @@ struct ProcessRow: View, Equatable {
         }
     }
 
+    /// The instant the age counts from: finish for a finished row, else start.
+    private var ageStart: Double? {
+        FleetAge.anchor(startedAt: agent.startedAt, finishedAt: agent.finishedAt,
+                        finished: category == .finished)
+    }
+
     private var dated: Bool {
-        guard let start = agent.startedAt else { return false }
+        guard let start = ageStart else { return false }
         return start > 0
     }
 
@@ -257,8 +270,8 @@ struct ProcessRow: View, Equatable {
     }
 
     private func ageText(now: Double) -> some View {
-        let label = FleetAge.text(startedAt: agent.startedAt, now: now)
-        let spoken = FleetAge.spoken(startedAt: agent.startedAt, now: now)
+        let label = FleetAge.text(startedAt: ageStart, now: now)
+        let spoken = FleetAge.spoken(startedAt: ageStart, now: now)
         return Text(label)
             .font(Theme.mono(10).monospacedDigit())
             .foregroundStyle(label == "—" ? Theme.faint : Theme.dim)
@@ -698,6 +711,17 @@ struct StdoutPane: View {
                     .reportsKeyboardFocus()
                     .font(Theme.mono(11))
                     .accessibilityHint("Hide this row until the session changes")
+            }
+            if agent.canDismiss {
+                Button { actions.dismiss(agent, client: client) } label: {
+                    Text(Verbs.dismiss.label)
+                        .contentShape(Rectangle().inset(by: -6))
+                }
+                    .buttonStyle(.plain)
+                    .clickable()
+                    .reportsKeyboardFocus()
+                    .font(Theme.mono(11))
+                    .accessibilityHint("Clear this finished agent from the list until it runs again")
             }
             // Dark Army's own refusal sentence, verbatim. This slot is
             // written by `answerQuestion`, `reply` and

@@ -614,6 +614,7 @@ final class PhoneClient: ObservableObject {
         PhoneActions.stopSession, PhoneActions.closeTerminal,
         PhoneActions.wrapUp,
         PhoneActions.deleteAgent, PhoneActions.hideSession,
+        PhoneActions.dismissFinished,
     ]
     /// The verbs whose success means the row's *question* should shortly
     /// go — a separate set from `settlingActions` because the session

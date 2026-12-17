@@ -525,7 +525,8 @@ struct DashboardView: View {
 
     private func open(_ item: PhoneInboxItem) {
         if PhoneInboxRoute.opens(item, snapshot: snapshot) {
-            PhoneInboxRoute.open(item, snapshot: snapshot, sheets: sheets)
+            PhoneInboxRoute.open(item, snapshot: snapshot, sheets: sheets,
+                                     choice: choice)
         } else {
             // An orphan permission is answered where it is listed.
             showingInbox = true
