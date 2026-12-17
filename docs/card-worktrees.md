@@ -262,7 +262,7 @@ where no link could be made, the argv rewrite below.
   into a card folder that has none, so a plain `cd host && .venv/bin/pytest`
   works there too; its guards are under *A card folder's test environment*
   below. With the link in place `gate.sh venv` still reports the venv as
-  borrowed.
+  borrowed. Never `pip install` through it: that writes into the main checkout's environment (the *`.venv` is not relocatable* bullet above). For a card that needs its own packages, run `python3 -m venv .venv` inside the card folder.
 
 - **The venv.** With no `host/.venv/bin/pytest` of its own, `gate.sh run`
   rewrites every argv word beginning `.venv/bin/` (never inside an `sh -c`
