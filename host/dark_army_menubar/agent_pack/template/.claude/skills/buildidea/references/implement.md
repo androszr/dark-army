@@ -63,8 +63,8 @@ implement` run, verify cycles, audit iterations and domain `BLOCK` repairs count
 together. "Max 2 verify cycles" and "Max 3 iterations" stay as written; the six
 sit above them.
 
-When the implementer reports `partial` with a spent gate budget (three attempts
-on one gate, or the same test red on two consecutive attempts — its `LEDGER:`
+When the implementer reports `partial` with a spent gate budget (three counted
+attempts on one gate, or the same test red on two consecutive attempts — its `LEDGER:`
 line says which), **or** a seventh dispatch would be needed, **stop and ask the
 person**. Choose the route from the tools actually callable, exactly as Phase 1
 states: Claude `AskUserQuestion`; Grok `ask_user_question`; Codex
