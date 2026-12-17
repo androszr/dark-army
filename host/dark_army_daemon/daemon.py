@@ -1498,7 +1498,7 @@ CHILD_WORK_EVENTS = frozenset({
 CHANNEL_MESSAGE_TYPES = (
     "channel_attach", "channel_permission_request",
     "board_card_request", "board_issue_request", "board_close_request",
-    "board_papercut_request",
+    "board_papercut_request", "board_route_request",
     "board_attach_request", "board_attach_report_request",
     "board_manual_request", "board_decision_request", "board_answer_request",
     "board_no_work_request",
@@ -3483,7 +3483,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                         "board_answer_request", "board_no_work_request",
                         "knowledge_read_request", "knowledge_write_request",
                         "board_start_ask_request", "board_next_request",
-                        "project_create_request", "board_propose_request"):
+                        "project_create_request", "board_propose_request",
+                        "board_route_request"):
                 # These ride a `tools/call`. Refused *with a reply*: an
                 # unanswered id is a session waiting for ever, which is worse
                 # than the thing being prevented.
@@ -3521,6 +3522,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # tests. Both board verbs sit here for that one reason.
         if msg.get("type") == "board_card_request":
             return await self._handle_board_card_request(msg)
+        if msg.get("type") == "board_route_request":
+            return await self._handle_board_route_request(msg)
         if msg.get("type") == "board_issue_request":
             return await self._handle_board_issue_request(msg)
         if msg.get("type") == "board_papercut_request":

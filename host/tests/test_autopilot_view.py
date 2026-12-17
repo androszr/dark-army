@@ -341,3 +341,127 @@ def test_fix_prompt_is_bounded_scrubbed_and_never_starts_with_a_dash():
     assert text.count("\n- ") <= av.FIX_PROMPT_LINES
     assert not text.startswith("-")
     assert dispatch.prompt_refusal("claude", text) is None
+
+
+# ── a routed goal's page (`plans/2026-12-17-daemon-walks-goal-route.md`) ──
+
+
+def step(n, place, column="backlog", **over):
+    card = {"id": f"s{n}", "goal_id": "g1", "title": f"Step {n}",
+            "column_name": column, "created_at": NOW - 4000 - n,
+            "route_step": str(place), "plan_path": f"/p/{n}.md"}
+    card.update(over)
+    return card
+
+
+def _by_id(page):
+    return {row["card_id"]: row for row in page["cards"]}
+
+
+def test_a_routed_goal_lists_the_route_in_order_with_states_and_words():
+    kids = [
+        step(5, 5, blocked_by="s4"),
+        step(4, 4, "in_progress", link_state="ended"),
+        step(3, 3, blocked_by="s2\ns1"),
+        step(2, 2, "done", worktree_branch="card/s2", merge_state="merged"),
+        step(1, 1, "done", worktree_branch="card/s1", merge_state="merged"),
+        step(6, 6),
+        kid(7, id="plain", route_step="", created_at=NOW),
+        step(8, "replaced", "done", route_step="replaced"),
+    ]
+    page = detail(kids)
+    assert [r["card_id"] for r in page["cards"]] == [
+        "s1", "s2", "s3", "s4", "s5", "s6", "plain", "s8"]
+    rows = _by_id(page)
+    assert (rows["s1"]["route_state"], rows["s1"]["route_words"]) == (
+        "done", "Step 1 · done")
+    assert rows["s3"]["route_state"] == "next"
+    assert rows["s3"]["route_words"] == "Step 3 · next"
+    assert rows["s4"]["route_state"] == "held"
+    assert rows["s4"]["route_words"] == "Step 4 · stopped short"
+    assert rows["s5"]["route_state"] == "held"
+    assert rows["s5"]["route_words"] == "Step 5 · held by step 4 (stopped short)"
+    assert rows["s6"]["route_state"] == "waiting"
+    assert rows["s6"]["route_words"] == "Step 6 · waiting"
+    assert rows["plain"]["route_state"] == "" and rows["plain"]["step"] == 0
+    assert rows["s8"]["route_state"] == "replaced"
+    assert rows["s8"]["route_words"] == "Replaced by a later route"
+    assert rows["s8"]["chip"] == "replaced"
+    assert rows["s3"]["step"] == 3
+
+
+def test_a_waiting_step_names_the_step_it_builds_on():
+    kids = [step(1, 1), step(2, 2, blocked_by="s1")]
+    rows = _by_id(detail(kids))
+    assert rows["s1"]["route_words"] == "Step 1 · next"
+    assert rows["s2"]["route_state"] == "waiting"
+    assert rows["s2"]["route_words"] == "Step 2 · after step 1"
+
+
+def test_a_transitive_hold_names_the_stuck_step():
+    kids = [step(1, 1, "in_progress", link_state="ended"),
+            step(2, 2, blocked_by="s1"), step(3, 3, blocked_by="s2")]
+    rows = _by_id(detail(kids))
+    assert rows["s3"]["route_words"] == "Step 3 · held by step 1 (stopped short)"
+
+
+def test_the_header_route_words_and_counts_leave_replaced_steps_out():
+    kids = [step(1, 1, "done", worktree_branch="card/s1", merge_state="merged"),
+            step(2, 2, "in_progress", link_state="live"),
+            step(3, 3, blocked_by="s2"),
+            step(4, 4, "in_progress", link_state="ended"),
+            step(9, "replaced", "done", route_step="replaced")]
+    header = detail(kids)["header"]
+    assert header["route_words"] == "Route: 1 of 4 done · 1 running · 1 held"
+    assert header["total"] == 4 and header["done"] == 1
+
+
+def test_the_header_names_the_next_step():
+    kids = [step(1, 1, "done", worktree_branch="card/s1", merge_state="merged"),
+            step(2, 2, blocked_by="s1")]
+    header = detail(kids)["header"]
+    assert header["route_words"] == 'Route: 1 of 2 done · next: "Step 2"'
+
+
+def test_a_goal_without_a_route_is_unchanged():
+    kids = [kid(1), kid(2, column_name="backlog", merge_state="",
+                        worktree_branch="")]
+    page = detail(kids)
+    assert page["header"]["route_words"] == ""
+    for row in page["cards"]:
+        assert "route_state" not in row and "step" not in row
+        assert "route_words" not in row
+
+
+def test_the_goal_list_leaves_replaced_steps_out_of_its_counts():
+    cards = [goal(), step(1, 1, "done", worktree_branch="card/s1",
+                          merge_state="merged"),
+             step(2, "replaced", "done", route_step="replaced")]
+    (row,) = av.goal_list(cards, NOW)
+    assert row["total"] == 1 and row["done"] == 1
+
+
+def test_the_two_autopilot_models_files_are_byte_equal():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    panel = root / "panel/Sources/BobPanel/AutopilotModels.swift"
+    phone = root / "ios/BobPhone/AutopilotModels.swift"
+    assert panel.read_bytes() == phone.read_bytes()
+
+
+def test_a_step_whose_start_was_refused_holds_its_dependents():
+    kids = [step(1, 1, dispatch_error="the project is not enrolled"),
+            step(2, 2, blocked_by="s1"), step(3, 3)]
+    page = detail(kids)
+    rows = _by_id(page)
+    assert rows["s1"]["route_state"] == "held"
+    assert rows["s1"]["route_words"] == "Step 1 · could not start"
+    assert rows["s2"]["route_words"] == "Step 2 · held by step 1 (could not start)"
+    assert rows["s3"]["route_state"] == "next"
+    assert page["header"]["route_words"].endswith("2 held")
+
+
+def test_the_no_assistant_refusal_is_not_a_stuck_step():
+    from dark_army_daemon import dispatch
+    kids = [step(1, 1, dispatch_error=dispatch.NO_TOOL_REFUSAL)]
+    assert _by_id(detail(kids))["s1"]["route_state"] == "next"
