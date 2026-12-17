@@ -1310,8 +1310,8 @@
   },
   "dafa874233b8": {
    "home": ".claude/skills/buildidea/references/common.md",
-   "anchor": "obey the GitNexus impact requirement in `CLAUDE.md` before editing it",
-   "why": "the impact requirement is the GitNexus block in CLAUDE.md, no longer a second copy in AGENTS.md"
+   "anchor": "If a task modifies a symbol, obey the GitNexus impact requirement in `CLAUDE.md` before editing it.",
+   "why": "card-worktree fallback: one clause added, the step is otherwise unchanged, 15 Dec 2026"
   },
   "1f97894298a7": {
    "home": ".claude/skills/buildidea/references/implement-questions.md"
@@ -1323,7 +1323,9 @@
    "home": ".claude/skills/buildidea/references/implement-questions.md"
   },
   "8366fd185f42": {
-   "home": ".claude/skills/buildidea/references/implement-questions.md"
+   "home": ".claude/skills/buildidea/references/implement-questions.md",
+   "anchor": "**hand back** — stop, the card left open, the failing ids listed as the",
+   "why": "manual checks are off, 13 Dec 2026: no flag on a hand back"
   },
   "0cc89dd4271a": {
    "home": ".claude/skills/buildidea/references/implement-questions.md"
@@ -1379,10 +1381,14 @@
    "why": "the run-order and classify paragraph restated bc-implementer.md's Gates; the reuse rule stays here and the rest is a pointer"
   },
   "eeea972ff3ad": {
-   "home": ".claude/skills/buildidea/references/implement-check-file.md"
+   "home": ".claude/skills/buildidea/references/implement-check-file.md",
+   "anchor": "Dark Army takes no manual checks, so nothing is flagged",
+   "why": "manual checks are off, 13 Dec 2026: the flag-then-close order is gone"
   },
   "0f56bab6dd68": {
-   "home": ".claude/skills/buildidea/references/implement-check-file.md"
+   "home": ".claude/skills/buildidea/references/implement-check-file.md",
+   "anchor": "A MANUAL item that is only a sentence in the terminal does not qualify",
+   "why": "manual checks are off, 13 Dec 2026: the badge and Checks section no longer exist"
   },
   "3a5490c38e53": {
    "home": ".claude/skills/buildidea/references/implement-release.md"
@@ -1406,7 +1412,9 @@
    "home": ".claude/skills/buildidea/references/implement-batch.md"
   },
   "a56f8a39c972": {
-   "home": ".claude/skills/buildidea/references/implement-batch.md"
+   "home": ".claude/skills/buildidea/references/implement-batch.md",
+   "anchor": "`dark_army_close_card`, then commit that card's work on the batch's",
+   "why": "manual checks are off, 13 Dec 2026: no flag before the close"
   },
   "9213933414a8": {
    "home": ".claude/skills/buildidea/references/implement-batch.md"
@@ -1446,6 +1454,16 @@
    "home": ".claude/skills/buildidea/references/implement.md",
    "anchor": "the rows go under **`Follow-ups not filed`** in the Phase 7 handoff",
    "why": "Reworded in the bug-report merge; the Grok fallback rule is unchanged."
+  },
+  "575e39fbc73f": {
+   "home": ".claude/skills/buildidea/references/common.md",
+   "anchor": "the gates' venv, borrowed from main in a card worktree. Exit 2: none; offer",
+   "why": "card-worktree fallback: the venv is confirmed through gate.sh venv, 15 Dec 2026"
+  },
+  "d39e1a6a269a": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "takes no manual checks (`docs/agent-checks.md`): write the check file, close",
+   "why": "manual checks are off, 13 Dec 2026: the unavailable-tool sentence became the rule"
   }
  }
 }

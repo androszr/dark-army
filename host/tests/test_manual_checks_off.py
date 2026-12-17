@@ -2,6 +2,8 @@
 touching the card, the tool reply is not an error, and checks already on
 cards are cleared at startup."""
 
+from pathlib import Path
+
 import pytest
 
 from dark_army_daemon import channel_server as cs
@@ -62,3 +64,28 @@ def test_the_tool_reply_to_a_decline_is_not_an_error():
     out = server._call_needs_manual_check({"steps": "1. look"})
     assert not out.get("isError")
     assert "nothing was flagged" in str(out)
+
+
+_ROOT = Path(__file__).resolve().parents[2]
+_PACK = _ROOT / "host/dark_army_menubar/agent_pack/template/.claude"
+
+
+def test_no_instruction_asks_a_run_to_flag():
+    """Manual checks are off, so no instruction a run reads asks for a flag
+    (15 Dec 2026). Turning checks back on means reverting these too
+    (docs/agent-checks.md)."""
+    files = [_ROOT / ".claude/skills/buildidea/SKILL.md",
+             *sorted((_ROOT / ".claude/skills/buildidea/references").glob("*.md")),
+             *sorted((_ROOT / ".claude/agents").glob("*.md")),
+             _ROOT / ".claude/skills/autopilot/SKILL.md",
+             _PACK / "skills/autopilot/SKILL.md",
+             _PACK / "skills/buildidea/references/implement.md",
+             *sorted((_PACK / "agents").glob("*.md"))]
+    asking = [str(f.relative_to(_ROOT)) for f in files
+              if "dark_army_needs_manual_check" in f.read_text()]
+    assert asking == []
+    for f in (_ROOT / ".claude/skills/buildidea/references/implement-check-file.md",
+              _ROOT / ".claude/agents/bc-implementer.md"):
+        assert "takes no manual checks" in " ".join(f.read_text().split()), f
+    from dark_army_menubar import hooks
+    assert "takes no manual checks" in hooks.NOTIFY_SCRIPT

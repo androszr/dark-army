@@ -136,8 +136,9 @@ scratch.
    for hunks absent from the baseline patch.*
    Also capture the tracked and untracked file bytes required by **Review delta**.
 3. Confirm `CLAUDE.md` exists — it is the agents' ground truth. If not, stop.
-4. Confirm `host/.venv/bin/pytest` exists. If not, say so and offer the setup
-   line from CONTRIBUTING.md; the gates cannot run without it.
+4. Run `bash .claude/skills/buildidea/gate.sh venv` (`SCRATCH` set): the gates'
+   venv, borrowed from main in a card worktree. Exit 2: none; offer
+   CONTRIBUTING.md's setup line.
 5. Note whether `swift` is on PATH. Without a toolchain the panel gate is
    *skipped*, not passed, and any panel-facing criterion becomes MANUAL.
 6. If a task modifies a symbol, obey the GitNexus impact requirement in
@@ -146,7 +147,8 @@ scratch.
    callers and dynamic entry points; proceed only when that evidence bounds
    the change, otherwise report the unresolved dependency. Warn before any
    HIGH or CRITICAL change. Packet the evidence and source revision to the
-   implementer; repeat only when the target or its dependencies changed.
+   implementer; repeat only when the target or its dependencies changed. In a
+   card worktree use `gate.sh gitnexus <command>`.
 
 **Point every reviewer at the delta identity, never a branch range.** On
 `main` there is no `main...HEAD`; on a card branch nothing is committed until
