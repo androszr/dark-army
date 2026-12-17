@@ -53,6 +53,8 @@ Host dependencies (`rumps`, `psutil`, etc.) live in `host/.venv`, Python
 **3.11+** (3.9 cannot install `pyobjc-core`). A card worktree borrows it
 (`docs/card-worktrees.md`).
 
+In a card folder `gate.sh snapshot` links `host/.venv` to the main checkout's, for running gates only (`docs/card-worktrees.md`, *What a card run borrows from the main checkout*).
+
 ```bash
 # Python tests (host daemon)
 cd host && .venv/bin/pytest -v

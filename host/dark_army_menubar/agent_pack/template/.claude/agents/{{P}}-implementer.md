@@ -48,7 +48,8 @@ tools: Read, Write, Edit, Glob, Grep, Bash
 5. Read the ledger, then run the gates in the order `## Gates` states, each
    through the helper `## Gates` names, which appends the ledger row. On
    failure, fix and re-run. **Three attempts per
-   gate per dispatch** (attempt 0, 1 and 2); on the third failure report
+   gate per dispatch** (attempt 0, 1 and 2), a run red only on PRE-EXISTING ids
+   **not counted** (`PRE-EXISTING ONLY:`, two per gate); on the third failure report
    `STATUS: partial` with the exact failing ids and **never start a fourth**.
    **The same test id red on two consecutive attempts stops at once** with the
    same report — do not relabel a retry as a new phase to reset the count. A
@@ -173,6 +174,7 @@ attempt. A row carries exactly:
 - `attempt` — integer; `0`, `1`, `2`
 - `failing_ids` — the test runner's node ids or, for a non-test gate, the
   first error line; a PRE-EXISTING or IN-FLIGHT id is excluded
+- `all_failing_ids` — every id the log named
 - `delta_digest` — `{ git diff HEAD; git ls-files --others --exclude-standard | xargs -I{} cat {}; } | shasum -a 256 | cut -c1-16`,
   run from the repo root
 - `exit` — the gate's exit code
