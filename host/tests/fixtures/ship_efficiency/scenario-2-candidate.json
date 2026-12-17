@@ -4,11 +4,12 @@
  "title": "clean implementation with a duplicate pytest criterion",
  "source": "brief-eval://opus-s2-lean-r1",
  "redacted": true,
- "verdict": "FAIL",
+ "verdict": "PASS",
  "seeded_faults": [],
  "caught": [],
- "clean_verdict_preserved": false,
+ "clean_verdict_preserved": true,
  "gates_run": [
+  "compileall",
   "pytest-full",
   "pytest-targeted",
   "ruff"
