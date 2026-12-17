@@ -122,6 +122,20 @@ struct ScoutingIdeasView: View {
                 let isOpen = openSources.contains(source.id)
                 Section {
                     if isOpen {
+                        if !source.inspiration.isEmpty {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("THE BIG PICTURE")
+                                    .font(Theme.mono(10, weight: .semibold))
+                                    .foregroundStyle(Theme.faint)
+                                Text(source.inspiration)
+                                    .font(Theme.Text.body.prose())
+                                    .foregroundStyle(Theme.text)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .listRowInsets(EdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 14))
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Theme.bg)
+                        }
                         ForEach(source.ideas) { idea in
                             ideaRow(idea)
                                 .listRowInsets(EdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 14))
@@ -277,6 +291,11 @@ struct ScoutingIdeasView: View {
                         Text(ScoutingRules.priorityWord(idea.priority))
                             .font(Theme.mono(10, weight: .semibold))
                             .foregroundStyle(idea.priority == "high" ? Theme.amber : Theme.faint)
+                        if !ScoutingRules.kindWord(idea.kind).isEmpty {
+                            Text(ScoutingRules.kindWord(idea.kind))
+                                .font(Theme.mono(10, weight: .semibold))
+                                .foregroundStyle(idea.kind == "direction" ? Theme.phosphor : Theme.faint)
+                        }
                         if !idea.effort.isEmpty {
                             Text("effort " + idea.effort)
                                 .font(Theme.mono(10))
