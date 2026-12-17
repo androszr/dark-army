@@ -260,8 +260,7 @@ there is more than one project**, and draws **three kinds, named by what
 you do**, which are also their rank: `answer` (a permission ask or a
 question), `look` (a card whose assistant has gone, or a hand-check
 somebody asked for), `stopped` (an agent waiting on somebody).
-`InboxWireKind` (`permission`, `question`, `ended_work`, `manual_check`,
-`waiting`, `start_asked`, `review_picks`, `merge_trip`) is the name `inbox_ack` is keyed on and ranks inside a kind. **Nothing FYI is listed**: a ready plan
+`InboxWireKind` (eight names, `permission` to `merge_trip`) is the name `inbox_ack` is keyed on and ranks inside a kind. **Nothing FYI is listed**: a ready plan
 is the Backlog tab's, a closed card awaiting review the Done column's, a
 burst of refused knocks the access-log window's. No tag, every edge red,
 and the count is the length of the list on every surface.
