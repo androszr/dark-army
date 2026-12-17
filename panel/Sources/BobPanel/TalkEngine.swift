@@ -152,6 +152,11 @@ final class TalkEngine: TalkListening {
     /// answer the whole text. Idempotent with `cancel()`.
     func finish() async -> String {
         guard request != nil else { return text }
+        // The key is up: the listening cap no longer applies. Left running,
+        // a release just under the cap would be refused as held too long
+        // while the recogniser hands back its last words.
+        capTask?.cancel()
+        capTask = nil
         stopAudio()
         request?.endAudio()
         for _ in 0..<10 where !finalSeen {
