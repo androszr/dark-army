@@ -99,7 +99,14 @@ extension AppDelegate {
                             // Qualified: SwiftUI has its own `Settings`, a Scene.
                             ctx.settings = DaemonClient.Settings(raw, base: ctx.settings)
                         }
+                        // The status item's frame, for the talk pill and bubble:
+                        // four finite numbers, else the last one is kept.
+                        if let anchor = TalkRules.anchor(from: obj["status_anchor"]) {
+                            ctx.statusAnchor = anchor
+                        }
                         self.client.context = ctx
+                        TalkController.shared.apply(settings: ctx.settings,
+                                                    anchor: ctx.statusAnchor)
                         DictationFocus.logGate(
                             whisper: ctx.settings.macwhisperInstalled,
                             trusted: ctx.settings.accessibilityTrusted,

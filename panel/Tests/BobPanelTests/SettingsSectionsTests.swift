@@ -140,7 +140,7 @@ final class SettingsSectionsTests: XCTestCase {
         let general = pages.first { $0.id == .general }!
         XCTAssertEqual(general.groups.map(\.id),
                        ["submenu:notifications", "submenu:panel-size", "submenu:terminal", "submenu:analytics",
-                        "submenu:dictation"])
+                        "submenu:dictation", "submenu:talk"])
         let sessions = pages.first { $0.id == .sessions }!
         XCTAssertEqual(sessions.groups.first?.entries.map(\.id),
                        ["toggle:set_channel", "toggle:set_auto_compact",

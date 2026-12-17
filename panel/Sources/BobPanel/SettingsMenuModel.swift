@@ -54,6 +54,10 @@ struct SettingsRow: Equatable, Identifiable {
     enum CustomAction: Equatable {
         case enrolFolder
         case recordShortcut
+        /// Record the talk key again (`TalkShortcut.accepts`).
+        case recordTalkShortcut
+        /// Open System Settings on Privacy ▸ Microphone.
+        case openPrivacySettings
         case unenrol(root: String)
         case pairDevice
         case unpair(deviceId: String)
@@ -201,6 +205,7 @@ enum SettingsMenuModel {
         "set_comm_chat",
         "set_analytics_enabled",
         "set_analytics_review_enabled",
+        "set_talk_enabled",
         "set_lan_access",
         "set_remote_access",
         "set_relay_ws",
@@ -238,7 +243,11 @@ enum SettingsMenuModel {
         scratchMeasuring: Bool = false,
         scratchFreeing: Bool = false,
         scratchFreeArmed: Bool = false,
-        scratchFreeNote: String = ""
+        scratchFreeNote: String = "",
+        recordingTalkShortcut: Bool = false,
+        talkConsent: TalkConsent = .unknown,
+        talkClash: Bool = false,
+        talkRegistrationRefusal: String = ""
     ) -> [SettingsRow] {
         let s = settings
         // The table rides the settings push; a caller may hand a different
@@ -517,6 +526,11 @@ enum SettingsMenuModel {
 
         out.append(submenu("Dictation", id: "submenu:dictation",
                            rows: dictationRows(s, recordingShortcut: recordingShortcut)))
+
+        out.append(submenu("Talk to Mission Control", id: "submenu:talk",
+                           rows: talkRows(s, recordingTalkShortcut: recordingTalkShortcut,
+                                          consent: talkConsent, clash: talkClash,
+                                          registrationRefusal: talkRegistrationRefusal)))
 
         out.append(divider("after-board"))
 
@@ -997,6 +1011,48 @@ enum SettingsMenuModel {
                 "Open Accessibility Settings",
                 action: "open_accessibility_settings",
                 tooltip: "Dark Army needs permission to press keys on your behalf."))
+        }
+        return rows
+    }
+
+    /// The "Talk to Mission Control" group: the switch, the key, and a line
+    /// for each thing that can keep it from working — the Mac's own use of
+    /// the combo, another app holding it, a refused permission.
+    static func talkRows(_ s: DaemonClient.Settings,
+                         recordingTalkShortcut: Bool,
+                         consent: TalkConsent,
+                         clash: Bool,
+                         registrationRefusal: String = "") -> [SettingsRow] {
+        let recordTitle = recordingTalkShortcut
+            ? "Press the new shortcut…"
+            : "\(s.talkShortcut.label) — record again"
+        var rows: [SettingsRow] = [
+            toggle("Hold a key to talk to Mission Control", action: "set_talk_enabled",
+                   isOn: s.talkEnabled,
+                   tooltip: "Hold the key in any app, speak, let go. Speech is recognised "
+                       + "on this Mac and the words go to Mission Control's chat."),
+            SettingsRow(
+                id: "custom:recordTalkShortcut",
+                title: recordTitle,
+                kind: .custom(.recordTalkShortcut),
+                tooltip: "The key you hold to talk. It needs at least one modifier."),
+        ]
+        if clash {
+            rows.append(info("The Mac uses this key to switch keyboard languages. Record "
+                             + "another, or turn that off in Keyboard Shortcuts.",
+                             id: "info:talk-clash"))
+        }
+        if !registrationRefusal.isEmpty {
+            rows.append(info(registrationRefusal, id: "info:talk-registration"))
+        }
+        if consent == .denied {
+            rows.append(info("The Mac has not allowed the microphone or speech recognition "
+                             + "for Dark Army.", id: "info:talk-consent"))
+            rows.append(SettingsRow(
+                id: "custom:openPrivacySettings",
+                title: "Open Privacy Settings",
+                kind: .custom(.openPrivacySettings),
+                tooltip: "Allow Dark Army under Microphone and Speech Recognition."))
         }
         return rows
     }
