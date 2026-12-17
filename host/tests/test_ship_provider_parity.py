@@ -250,7 +250,7 @@ def _check_development_and_graph_gates(gates):
     assert 'Never use `--dev` or `--install`' in gates
     assert 'Release builds keep their strict tagged, clean version gate' in gates
     assert 'Before any explicitly authorized commit, run GitNexus `detect_changes({scope: "all"})`' in gates
-    assert '`bash tools/gitnexus.sh detect-changes --scope all --repo .`' in gates
+    assert '`node .gitnexus/run.cjs detect-changes --scope all --repo .`' in gates
     assert 'cannot replace the all-changes check' in gates
     assert '`partial`, `truncated`, unavailable and `UNKNOWN` results are unresolved: do not commit on any of them' in gates
     assert 'Commit, push, install and release still require explicit authorization' in gates
