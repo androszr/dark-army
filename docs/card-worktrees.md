@@ -241,6 +241,16 @@ without the file nothing is copied, and Dark Army never creates it.
   environment. List it only if the setup script calls it as
   `.venv/bin/python -m …` and re-runs an editable install with
   `.venv/bin/python -m pip install -e .`, which rewrites the card's own `.pth`.
+- **Dark Army's own checkout links instead.** `.claude/skills/buildidea/gate.sh
+  snapshot` (and `gate.sh venv`), run in a `.worktrees/card-*` folder with no
+  `host/.venv`, symlinks the main checkout's, so the gates run at once. It never
+  replaces a `host/.venv` that is there (a directory, a link or a dangling
+  link). It refuses, leaving no link, when an editable `.pth` names main's
+  source, when git does not ignore the link (the `/host/.venv` line;
+  `host/.venv/` alone misses a symlink), or when `dark_army_daemon` /
+  `dark_army_menubar` would not import from the card folder. The link goes at
+  release like any ignored file. A `pip install` through it writes into the
+  main checkout's environment, for every card.
 - **What an agent-written list could do.** An agent runs as the person, so the
   ownership rule does not stop it; the deny row `Edit(**/.dark-army/worktree-copy.txt)`
   in the pack's `.claude/settings.json` stops Claude Code only. The worst such a

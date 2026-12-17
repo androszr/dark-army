@@ -100,7 +100,7 @@ Pass the same rule to every helper you spawn, in the packet.
 An adapter may show steps 1, 3, 4 and 5 and the banner already answered at
 load; a filled value counts as run, and an unfilled one is run as written.
 Step 2 may run in the same turn as the first reads, because it writes only to
-scratch.
+scratch and, in a card folder, an ignored `host/.venv` link.
 
 0. Announce the mode. Codex uses one line; other assistants may show `intro.txt`.
 1. `git rev-parse --abbrev-ref HEAD`. If `main`: **this user works directly on
@@ -136,7 +136,9 @@ scratch.
    for hunks absent from the baseline patch.*
    Also capture the tracked and untracked file bytes required by **Review delta**.
 3. Confirm `CLAUDE.md` exists — it is the agents' ground truth. If not, stop.
-4. Confirm `host/.venv/bin/pytest` exists. If not, say so and offer the setup
+4. Confirm `host/.venv/bin/pytest` exists (in a card folder step 2 links the
+   main checkout's; its `venv:` line says why when it cannot; `gate.sh venv`
+   retries). If not, say so and offer the setup
    line from CONTRIBUTING.md; the gates cannot run without it.
 5. Note whether `swift` is on PATH. Without a toolchain the panel gate is
    *skipped*, not passed, and any panel-facing criterion becomes MANUAL.

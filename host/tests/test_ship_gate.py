@@ -1309,3 +1309,189 @@ def test_verifier_and_implementer_name_reuse():
     assert "gate.sh reuse" in _flat(VERIFIER)
     assert "gate.sh reuse" in _flat(IMPLEMENT)
     assert "independent by design" not in _flat(IMPLEMENTER)
+
+
+# --- the card folder's venv link ---------------------------------------------
+# `gate.sh venv` (and `gate.sh snapshot`, which calls it) links the main
+# checkout's host/.venv into a `.worktrees/card-*` folder that has none, behind
+# two guards: git must ignore the link and the project's code must import from
+# the card folder. `docs/card-worktrees.md`, ".venv is not relocatable".
+
+_GIT_QUIET = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
+_IGNORE_FULL = "/.worktrees/\nhost/.venv/\n/host/.venv\n"
+_SITE = "host/.venv/lib/python3.12/site-packages"
+
+
+def _qgit(cwd: Path, *args: str) -> str:
+    env = {**os.environ, **_GIT_QUIET}
+    return subprocess.run(
+        ["git", "-c", "user.email=t@t", "-c", "user.name=t", *args],
+        cwd=cwd, check=True, capture_output=True, text=True, env=env,
+    ).stdout
+
+
+def _make_card_folder(tmp_path: Path, *, ignore: str = _IGNORE_FULL, venv: bool = True):
+    """A throwaway main repository, its card worktree and (optionally) a fake
+    main venv whose python is the running interpreter. Returns (main, card, scratch)."""
+    main = tmp_path / "main"
+    (main / "host/dark_army_daemon").mkdir(parents=True)
+    (main / "host/dark_army_menubar").mkdir(parents=True)
+    (main / "host/tests").mkdir(parents=True)
+    (main / "host/dark_army_daemon/__init__.py").write_text("", encoding="utf-8")
+    (main / "host/dark_army_menubar/__init__.py").write_text("", encoding="utf-8")
+    (main / "host/tests/test_thing.py").write_text("def test_a():\n    assert True\n", encoding="utf-8")
+    (main / ".gitignore").write_text(ignore, encoding="utf-8")
+    _qgit(main, "init", "-q", ".")
+    _qgit(main, "add", "-A")
+    _qgit(main, "commit", "-qm", "init")
+    main = main.resolve()
+    card = main / ".worktrees" / "card-abcd1234"
+    _qgit(main, "worktree", "add", "-q", str(card), "-b", "card/abcd1234-x")
+    if venv:
+        (main / "host/.venv/bin").mkdir(parents=True)
+        (main / "host/.venv/bin/python").symlink_to(sys.executable)
+        (main / _SITE).mkdir(parents=True)
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    return main, card.resolve(), scratch
+
+
+def _vgate(card: Path, scratch: Path, *args: str, cwd: Path | None = None):
+    return _gate(card, scratch, *args, cwd=cwd or card, extra_env=_GIT_QUIET)
+
+
+@pytest.fixture
+def card_folder(tmp_path):
+    return _make_card_folder(tmp_path)
+
+
+def test_venv_links_the_main_checkouts_environment_in_a_card_folder(card_folder):
+    main, card, scratch = card_folder
+    done = _vgate(card, scratch, "venv")
+    assert done.returncode == 0, done.stdout + done.stderr
+    link = card / "host/.venv"
+    assert link.is_symlink()
+    assert os.readlink(link) == str(main / "host/.venv")
+    assert "venv: linked" in done.stdout
+
+
+def _entry_real_dir(card: Path, main: Path, tmp: Path):
+    path = card / "host/.venv"
+    path.mkdir()
+    (path / "sentinel").write_text("keep", encoding="utf-8")
+
+
+def _entry_link_elsewhere(card: Path, main: Path, tmp: Path):
+    other = tmp / "elsewhere-venv"
+    other.mkdir()
+    (card / "host/.venv").symlink_to(other)
+
+
+def _entry_dangling(card: Path, main: Path, tmp: Path):
+    (card / "host/.venv").symlink_to(tmp / "nowhere-at-all")
+
+
+@pytest.mark.parametrize("make", [_entry_real_dir, _entry_link_elsewhere, _entry_dangling])
+def test_venv_leaves_an_existing_environment_alone(tmp_path, make):
+    main, card, scratch = _make_card_folder(tmp_path)
+    make(card, main, tmp_path)
+    path = card / "host/.venv"
+    before = (path.is_symlink(), os.readlink(path) if path.is_symlink() else None)
+    done = _vgate(card, scratch, "venv")
+    assert done.returncode == 0
+    assert done.stdout == ""
+    assert (path.is_symlink(), os.readlink(path) if path.is_symlink() else None) == before
+    if not path.is_symlink():
+        assert (path / "sentinel").read_text(encoding="utf-8") == "keep"
+
+
+@pytest.mark.parametrize("pth_name,line", [
+    ("dark_army.pth", "{main}/host\n"),
+    ("__editable__.dark_army-0.pth", "import something\n"),
+])
+def test_venv_refuses_when_an_editable_install_names_the_main_checkout(tmp_path, pth_name, line):
+    main, card, scratch = _make_card_folder(tmp_path)
+    (main / _SITE / pth_name).write_text(line.format(main=main), encoding="utf-8")
+    done = _vgate(card, scratch, "venv")
+    assert done.returncode == 1
+    assert not (card / "host/.venv").exists() and not (card / "host/.venv").is_symlink()
+    assert pth_name in done.stdout
+
+
+def test_venv_refuses_and_unlinks_when_git_does_not_ignore_the_link(tmp_path):
+    main, card, scratch = _make_card_folder(tmp_path, ignore="/.worktrees/\nhost/.venv/\n")
+    done = _vgate(card, scratch, "venv")
+    assert done.returncode == 1
+    assert not (card / "host/.venv").is_symlink()
+    assert "host/.venv" not in _qgit(card, "status", "--porcelain")
+    assert (main / "host/.venv/bin/python").exists()
+    assert "git does not ignore" in done.stdout
+
+
+def test_venv_refuses_and_unlinks_when_the_import_proof_points_outside_the_card_folder(card_folder):
+    main, card, scratch = card_folder
+    python = main / "host/.venv/bin/python"
+    python.unlink()
+    python.write_text(f"#!/bin/bash\necho {main}/host/dark_army_daemon/__init__.py\n", encoding="utf-8")
+    python.chmod(0o755)
+    done = _vgate(card, scratch, "venv")
+    assert done.returncode == 1
+    assert not (card / "host/.venv").is_symlink()
+    assert f"{main}/host/dark_army_daemon/__init__.py" in done.stdout
+
+
+def test_venv_refuses_when_the_main_checkout_has_no_environment(tmp_path):
+    main, card, scratch = _make_card_folder(tmp_path, venv=False)
+    done = _vgate(card, scratch, "venv")
+    assert done.returncode == 1
+    assert "has no host/.venv" in done.stdout
+    assert not (card / "host/.venv").exists() and not (card / "host/.venv").is_symlink()
+
+
+@pytest.mark.parametrize("where", ["main", "baseline"])
+def test_venv_is_a_no_op_outside_a_card_folder(tmp_path, where):
+    main, card, scratch = _make_card_folder(tmp_path, venv=False)
+    if where == "main":
+        target = main
+    else:
+        target = tmp_path / "elsewhere" / "baseline"
+        _qgit(main, "worktree", "add", "-q", "--detach", str(target))
+        target = target.resolve()
+    done = _vgate(target, scratch, "venv")
+    assert done.returncode == 0
+    assert done.stdout == ""
+    assert not (target / "host/.venv").exists() and not (target / "host/.venv").is_symlink()
+
+
+def test_venv_snapshot_in_a_card_folder_links_and_leaves_status_clean(card_folder):
+    main, card, scratch = card_folder
+    done = _vgate(card, scratch, "snapshot")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert (card / "host/.venv").is_symlink()
+    assert "host/.venv" not in (scratch / "pre-ship-status.txt").read_text(encoding="utf-8")
+    assert done.stdout.strip().splitlines()[-1].startswith("snapshot ")
+
+
+def test_venv_snapshot_still_succeeds_when_the_link_is_refused(tmp_path):
+    main, card, scratch = _make_card_folder(tmp_path, ignore="/.worktrees/\nhost/.venv/\n")
+    done = _vgate(card, scratch, "snapshot")
+    assert done.returncode == 0
+    for name in ("pre-ship.patch", "pre-ship-staged.patch", "pre-ship-status.txt", "pre-ship-head.txt"):
+        assert (scratch / name).exists()
+    assert "venv: link removed" in done.stdout
+    assert not (card / "host/.venv").is_symlink()
+
+
+def test_venv_link_survives_a_non_forced_worktree_release(card_folder):
+    main, card, scratch = card_folder
+    assert _vgate(card, scratch, "venv").returncode == 0
+    _qgit(main, "worktree", "remove", str(card))
+    assert not card.exists()
+    assert (main / "host/.venv/bin/python").exists()
+
+
+def test_venv_usage_names_the_subcommand_and_keeps_the_whole_header(tmp_path):
+    done = _gate(tmp_path, tmp_path / "s")
+    assert done.returncode == 2
+    assert "gate.sh venv" in done.stdout
+    assert "not an attempt" in done.stdout.strip().splitlines()[-1]
