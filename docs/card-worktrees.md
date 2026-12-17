@@ -762,45 +762,6 @@ GitNexus needs no exclude of its own: `analyze --index-only` run with a
 throwaway `.worktrees/x/` file (28 Sep 2026) indexed no symbol from it — the
 analyzer honours `.gitignore`.
 
-## What a card folder borrows from the main checkout
-
-Two git-ignored things are never in a card folder: `host/.venv` and
-`.gitnexus/run.cjs` (written by `gitnexus analyze`). Nothing is linked or
-copied into the folder for them; two tools find the main checkout's instead,
-through `git rev-parse --git-common-dir` (a common dir ending `/.git` whose
-folder differs from this one). The folder's own wins when it has one — a
-hand-made `host/.venv` link included.
-
-- **`gate.sh`** (`.claude/skills/buildidea/gate.sh`): `host_venv` picks the
-  folder; `gate.sh venv` prints it (no `SCRATCH` needed) and `gate.sh host --
-  <cmd…>` runs a command from `host/` with every argv word that begins
-  `.venv/bin/` resolved to it. `gate.sh run` does the same rewrite for its
-  execution only: the log's `argv:` line stays the command as given (so
-  `reuse` still sees the canonical one) and a `venv:` line follows `cwd:`. A
-  `.venv/bin/` inside a `sh -c` string is not rewritten. The fingerprint and
-  the baseline replay use the resolved venv.
-- **`tools/gitnexus.sh`**: runs the folder's own `.gitnexus/run.cjs`, else the
-  main checkout's, and in the second case turns `--repo .` (`./`, `=.`) into
-  the main checkout's absolute path — GitNexus refuses `.` in a worktree. It
-  never changes directory, so `detect-changes` diffs the card's own changes.
-  It refuses `analyze` and `clean` there: they would index the card's branch,
-  register a second repository and rewrite the GitNexus block in `CLAUDE.md`
-  on the card's branch. Rebuild the map from the main checkout.
-
-**Why the borrowed venv tests the card's code.** `host/.venv` holds one
-`distutils-precedence.pth` and no `dark_army*`, `__editable__*` or `.egg-link`
-entry, so no path names main's source; `host/conftest.py` is a rootdir
-conftest and pytest's default prepend import mode puts the cwd's `host/` first
-on `sys.path`. An editable install into `host/.venv` would end that: a module
-present only on main would import from main. (The *`.venv` is not relocatable*
-caveat above is about a cloned venv, not this.)
-
-**Limits.** The code map is main's last index: a symbol the card added is
-`not found` or `UNKNOWN`, which stays unresolved. `detect-changes` relies on
-GitNexus's own worktree rule (`resolveWorktreeCwd`, 1.6.12); a release that
-diffs the registered path would report main's changes. The agent pack's
-generic `gate.sh` is unchanged.
-
 ## What a downgrade sees
 
 An older build reads past the six columns (`SELECT *` into a dict) and never

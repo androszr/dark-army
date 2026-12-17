@@ -68,7 +68,7 @@ decision. Dependencies: `afplay`, `rumps`/PyObjC, `py2app`.
 Requires Xcode for the panel and Python **3.11+** for the host (`host/.venv`;
 system Python 3.9 cannot install `pyobjc-core`). The reasoning behind the
 strict build, the flags, the phone job and the asset pipelines is
-`docs/context-development.md`. Card folders: `tools/gitnexus.sh`.
+`docs/context-development.md`.
 
 ```bash
 cd panel && swift build --build-tests && swift test   # check the panel (debug); build.sh makes the release
