@@ -183,7 +183,8 @@ func runScript(_ steps: [[String: String]], snapshot: Snapshot?) {
         case "accept": ledger.accept(id(step), revision: step["revision"].flatMap(Int.init))
         case "refuse":
             ledger.refuse(id(step), detail: step["detail"] ?? "",
-                          surfaced: step["surfaced"] == "1")
+                          surfaced: step["surfaced"] == "1",
+                          refusal: step["refusal"] ?? "")
         case "holdOff": ledger.holdOff(id(step))
         case "gaveUp": ledger.gaveUp(id(step), why: step["why"] ?? ReceiptLedger.gaveUpLine)
         case "faceNeeded": ledger.gaveUp(id(step), why: ReceiptLedger.faceNeededLine)
@@ -1215,6 +1216,25 @@ def test_an_acknowledgement_of_an_item_already_gone_closes_done_not_refused(queu
     assert rows["moved"]["state"] == "done" and rows["moved"]["lastError"] == ""
     assert rows["other"]["state"] == "stuck"
     assert rows["other"]["lastError"] == "that item cannot be acknowledged"
+
+
+def test_a_refusal_the_mac_names_already_closes_done_and_a_busy_one_keeps_its_kind(queue_bin):
+    """`refusal_code: already` generalises the two-sentence literal list from
+    the daemon's side; any other kind rides the record so the card screen can
+    offer Retry for it."""
+    rows = _ledger(queue_bin, [
+        {"op": "enqueue", "as": "done", "scope": "s1", "action": "board_dispatch"},
+        {"op": "markSending", "ref": "done"},
+        {"op": "refuse", "ref": "done", "detail": "this card is already being worked on",
+         "refusal": "already"},
+        {"op": "enqueue", "as": "busy", "scope": "s2", "action": "board_dispatch"},
+        {"op": "markSending", "ref": "busy"},
+        {"op": "refuse", "ref": "busy", "detail": "2 sessions are already starting",
+         "refusal": "busy"},
+    ])
+    assert rows["done"]["state"] == "done" and rows["done"]["lastError"] == ""
+    assert rows["busy"]["state"] == "stuck"
+    assert rows["busy"]["lastError"] == "2 sessions are already starting"
 
 
 def test_the_goal_met_sentences_are_the_macs_own():

@@ -280,6 +280,16 @@ final class PhoneAnalyticsTests: XCTestCase {
         XCTAssertTrue(throttle.allows(kind: "card", reason: "server", now: t0.addingTimeInterval(600)))
     }
 
+    func testTheThrottleSplitsOnTheKindOfRefusal() {
+        var throttle = PhoneAnalyticsRules.FailureThrottle()
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        XCTAssertTrue(throttle.allows(kind: "action", reason: "conflict", refusal: "busy", now: t0))
+        XCTAssertFalse(throttle.allows(kind: "action", reason: "conflict", refusal: "busy",
+                                       now: t0.addingTimeInterval(5)))
+        XCTAssertTrue(throttle.allows(kind: "action", reason: "conflict", refusal: "stale",
+                                      now: t0.addingTimeInterval(5)))
+    }
+
     func testDurationsClampIntoTheMacsRange() {
         XCTAssertEqual(PhoneAnalyticsRules.clampSeconds(-4), 0)
         XCTAssertEqual(PhoneAnalyticsRules.clampSeconds(.nan), 0)

@@ -58,7 +58,8 @@ plan from.
 - **The phone** never talks to PostHog and holds no key. Every sealed press
   is counted where it lands (`_track_phone_action` in `_sealed_run`) as
   `phone_action_sent` with the verb's name, the door (`phone_home` /
-  `phone_away`) and the status. Its own use (screens, how the app was opened,
+  `phone_away`), the status and, on a 409, its `refusal_code` (the failure events
+  carry `refusal`). Its own use (screens, how the app was opened,
   failures, abandoned sheets) is kept on the phone as anonymous notes and sent
   to the Mac in a bundle of the sealed `analytics` kind; `phone_analytics.py`
   checks each against a closed allow-list (a phone can never pose as the Mac
