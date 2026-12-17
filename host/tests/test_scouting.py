@@ -189,6 +189,8 @@ def test_listing_orders_hides_and_decorates(tmp_path):
     older = reply["sources"][0]
     assert [i["rank"] for i in older["ideas"]] == [1, 2, 3]
     assert older["host"] == "example.com" and older["ideas"][0]["state"] == "open"
+    assert older["inspiration"].startswith("The article's bet")
+    assert older["ideas"][0]["kind"] == "direction"
     text = json.dumps(reply)
     assert root not in text and "report_path" not in text
 
@@ -242,6 +244,8 @@ def test_idea_card_fields_lead_with_the_report_and_skip_stub_text():
     assert dispatch.named_plan({"prompt": fields["prompt"]}) == ""
     assert "Plan:" not in fields["prompt"]
     assert fields["beneficiary"].startswith("The person")
+    assert lines[1].endswith(", direction")
+    assert lines[-1].startswith("Big picture: The article's bet")
     stub = dict(ideas[1])
     stub.update(who_benefits="none", intended_benefit="<x>",
                 success_criterion="  ")

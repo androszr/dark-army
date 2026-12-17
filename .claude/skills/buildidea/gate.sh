@@ -33,7 +33,8 @@
 #
 # Exit codes of `run`: the gate's own, or 3 when the attempt budget is spent
 # and the gate did not run, or 4 when the same ids failed twice running —
-# both mean stop and report `STATUS: partial`, never a fourth try. `pytest-full`,
+# both mean stop and report `STATUS: partial`, never a fourth try; a pytest run
+# red only on PRE-EXISTING ids is not counted (two per gate per dispatch). `pytest-full`,
 # `pytest-fast` and `swift` queue on the machine-wide suite lock (tools/suite_lock.py); exit
 # 75 is that wait running out — nothing ran, and it is not an attempt.
 set -u
@@ -74,6 +75,8 @@ PYTEST="${SHIP_PYTEST:-${VENV:-$REPO/host/.venv}/bin/pytest}"
 LOW_PRIORITY="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/low-priority.sh"
 PRE_EXISTING="$SCRATCH/pre-existing.txt"
 IN_FLIGHT="$SCRATCH/in-flight.txt"
+# A pytest run red only on PRE-EXISTING ids is not counted, this many per gate per dispatch.
+FREE_RUNS=2
 FAST_LINES="${SHIP_FAST_LINES:-150}"
 # Binary artifacts a `git diff` cannot replay with `git apply` (no full
 # index line); a dirty packaged binary must not poison the baseline patch.
@@ -165,13 +168,22 @@ print(h.hexdigest()[:16])
 PY
 }
 
-# ledger_field <gate> <dispatch> <what>: `attempts` (rows so far) or `last`
-# (the last row's failing ids, one per line). The ledger is JSON Lines; a
-# reader that expects one document is wrong, so this one reads a line at a time.
+# ledger_field <gate> <dispatch> <what>: `attempts` (rows so far, names the
+# log), `spent` (rows that count against the budget: a pytest row red only on
+# ids on pre-existing.txt as read now is free, the first FREE_RUNS per gate)
+# or `last` (the last row's failing ids minus every id classed since, one per
+# line). The ledger is JSON Lines; a reader that expects one document is
+# wrong, so this one reads a line at a time.
 ledger_field() {
-    python3 - "$LEDGER" "$1" "$2" "$3" <<'PY'
+    python3 - "$LEDGER" "$1" "$2" "$3" "$PRE_EXISTING" "$IN_FLIGHT" "$FREE_RUNS" <<'PY'
 import json, sys
-path, gate, dispatch, what = sys.argv[1:]
+path, gate, dispatch, what, pre_path, fly_path, free_cap = sys.argv[1:]
+def read_ids(p):
+    try:
+        with open(p, encoding="utf-8") as fh:
+            return set(l.rstrip("\n") for l in fh if l.strip())
+    except (OSError, IOError):
+        return set()
 rows = []
 try:
     with open(path, encoding="utf-8") as fh:
@@ -189,8 +201,19 @@ except FileNotFoundError:
     pass
 if what == "attempts":
     print(len(rows))
+elif what == "spent":
+    pre = read_ids(pre_path)
+    free = 0
+    for row in rows:
+        all_ids = row.get("all_failing_ids")
+        if (str(row.get("gate", "")).startswith("pytest") and row.get("exit") == 1
+                and isinstance(all_ids, list) and all_ids and all(i in pre for i in all_ids)
+                and free < int(free_cap)):
+            free += 1
+    print(len(rows) - free)
 elif rows:
-    print("\n".join(rows[-1].get("failing_ids") or []))
+    skip = read_ids(pre_path) | read_ids(fly_path)
+    print("\n".join(i for i in (rows[-1].get("failing_ids") or []) if i not in skip))
 PY
 }
 
@@ -209,6 +232,8 @@ if len(sys.argv) > 8:
 import os
 if os.environ.get("ROW_FINGERPRINT"):
     row["fingerprint"] = os.environ["ROW_FINGERPRINT"]
+if os.environ.get("ROW_ALL_IDS"):
+    row["all_failing_ids"] = [i for i in os.environ["ROW_ALL_IDS"].split("\n") if i]
 with open(path, "a", encoding="utf-8") as fh:
     fh.write(json.dumps(row) + "\n")
 PY
@@ -451,10 +476,11 @@ cmd_run() {
     if [ -z "$budget" ]; then
         case "$gate" in pytest-full) budget=2 ;; *) budget=3 ;; esac
     fi
-    local attempt
+    local attempt spent
     attempt="$(ledger_field "$gate" "$dispatch" attempts)"
-    if [ "$attempt" -ge "$budget" ]; then
-        echo "BUDGET SPENT: $gate has used its $budget attempt(s) in dispatch $dispatch — stop and report STATUS: partial"
+    spent="$(ledger_field "$gate" "$dispatch" spent)"
+    if [ "$spent" -ge "$budget" ]; then
+        echo "BUDGET SPENT: $gate has used its $budget counted attempt(s) in dispatch $dispatch — stop and report STATUS: partial"
         exit 3
     fi
     local log="$SCRATCH/gate-$gate-d$dispatch-a$attempt.log"
@@ -515,11 +541,12 @@ cmd_run() {
         echo "fingerprint-end: $fp1" >> "$log"
         echo "exit: $code" >> "$log"
     fi
-    local ids="" id
+    local ids="" id raw=""
     case "$gate" in
         pytest*)
             while IFS= read -r id; do
                 [ -n "$id" ] || continue
+                raw="${raw}${id}"$'\n'
                 excluded "$id" && continue
                 ids="${ids}${id}"$'\n'
             done < <(failing_ids "$log")
@@ -547,8 +574,22 @@ cmd_run() {
     fi
     local previous
     previous="$(ledger_field "$gate" "$dispatch" last)"
-    ROW_FINGERPRINT="$fp1" append_row "$gate" "$attempt" "$(delta_digest)" "$code" "$dispatch" "$ids"
+    ROW_FINGERPRINT="$fp1" ROW_ALL_IDS="$raw" append_row "$gate" "$attempt" "$(delta_digest)" "$code" "$dispatch" "$ids"
     echo "gate $gate · attempt $attempt · exit $code · $count failing id(s) counted · ledger $LEDGER"
+    if [[ "$gate" == pytest* ]] && [ "$code" = "1" ] && [ -n "$raw" ] && [ -f "$PRE_EXISTING" ]; then
+        local all_pre=1
+        while IFS= read -r id; do
+            [ -n "$id" ] || continue
+            grep -qxF -- "$id" "$PRE_EXISTING" || all_pre=""
+        done <<< "$raw"
+        if [ -n "$all_pre" ]; then
+            if [ "$(ledger_field "$gate" "$dispatch" spent)" -le "$spent" ]; then
+                echo "PRE-EXISTING ONLY: every red id was red at the baseline too — this run is not counted (free run, at most $FREE_RUNS per gate per dispatch); list them under PRE-EXISTING: and carry on"
+            else
+                echo "PRE-EXISTING ONLY: every red id was red at the baseline too, but the $FREE_RUNS free runs are used — this run is counted"
+            fi
+        fi
+    fi
     # Empty id lists never count as "the same ids twice" (a 127 or a
     # missing file is not a test failure).
     if [ "$count" -gt 0 ] && [ "$(printf '%s' "$ids" | sort)" = "$(printf '%s\n' "$previous" | sort)" ]; then
@@ -1095,5 +1136,5 @@ case "${1:-}" in
     phone) cmd_phone ;;
     venv) cmd_venv ;;
     gitnexus) shift; cmd_gitnexus "$@" ;;
-    *) sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

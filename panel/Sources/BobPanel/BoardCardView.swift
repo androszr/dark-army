@@ -967,6 +967,16 @@ struct BoardCardView: View {
                     .font(.system(size: 10))
                     .foregroundStyle(Theme.attention)
                     .fixedSize(horizontal: false, vertical: true)
+                if facts.offersRetry {
+                    // The Mac's reason says "this changed" or "busy right
+                    // now". Retry on Start arms Start's own confirmation:
+                    // nothing is sent until the person presses that.
+                    Button("Retry") { state.retry(card, client: client) }
+                        .buttonStyle(.link)
+                        .font(.system(size: 10))
+                        .clickable()
+                        .accessibilityLabel("Retry")
+                }
             }
             if !card.batchLine.isEmpty {
                 // Where this card stands in a batch session — the daemon's

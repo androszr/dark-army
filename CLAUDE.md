@@ -214,7 +214,7 @@ stated in full, with its reasons, in the subject document named.
   together**: `BoardRowFold` (folds persisted as `board_row_flips`),
   `BoardEpics`, `DetailTab` / `TerminalWhereabouts`, `CardSections`, `CardTimeline`, `PrepareClock`,
   `ProviderChoice`, `Markdown`, `Areas`, `Specialists`, `AgentChatter`,
-  `LedgerWeek`, `LimitPressure`, `CastQuotes`, `WorkReport`, `AgentStateMark`, `BoardCardDelta`, `Inbox.oneEntryPerSubject`, `FlagRules`; each pair's pinning test is in `docs/context-panel.md`.
+  `LedgerWeek`, `LimitPressure`, `RefusalRecovery`, `CastQuotes`, `WorkReport`, `AgentStateMark`, `BoardCardDelta`, `Inbox.oneEntryPerSubject`, `FlagRules`; each pair's pinning test is in `docs/context-panel.md`.
 - **A card outlines one verb, chosen by its column** (`CardActionWeight`,
   the board tile's rule, byte-equal on the phone's card screen):
   Refine in Prep, Start in Backlog, Done in In progress (Answer while a decision waits), Review & merge in

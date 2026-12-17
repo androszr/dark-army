@@ -63,6 +63,17 @@ enum ScoutingRules {
         }
     }
 
+    /// The kind badge's word: how big a step the idea is. A kind this build
+    /// does not know, or none (a list written before kinds), draws nothing.
+    static func kindWord(_ kind: String) -> String {
+        switch kind {
+        case "direction": return "DIRECTION"
+        case "feature": return "FEATURE"
+        case "polish": return "POLISH"
+        default: return ""
+        }
+    }
+
     /// The comma-joined keys the daemon takes, in the page's own order.
     static func joined(_ selection: Set<String>, order: [String]) -> String {
         order.filter { selection.contains($0) }.joined(separator: ",")

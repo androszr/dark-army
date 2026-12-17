@@ -73,6 +73,7 @@ out["delete"] = [ScoutingRules.deleteTitle(count: 3, armed: false),
                  ScoutingRules.deleteTitle(count: 3, armed: true),
                  ScoutingRules.deleteTitle(count: 1, armed: true)]
 out["priority"] = ["high", "medium", "low", "?"].map { ScoutingRules.priorityWord($0) }
+out["kind"] = ["direction", "feature", "polish", "", "later"].map { ScoutingRules.kindWord($0) }
 out["joined"] = ScoutingRules.joined(["c", "a"], order: ["a", "b", "c"])
 let data = try! JSONSerialization.data(withJSONObject: out, options: [.sortedKeys])
 FileHandle.standardOutput.write(data)
@@ -105,6 +106,7 @@ def test_the_rule_run_under_swiftc(table):
                                "Confirm: delete 1 idea"]
     assert table["priority"] == ["HIGH", "MEDIUM", "LOW", "UNRANKED"]
     assert table["joined"] == "a,c"
+    assert table["kind"] == ["DIRECTION", "FEATURE", "POLISH", "", ""]
 
 
 def test_the_daemons_batch_limit_is_the_rules_limit():

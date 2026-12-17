@@ -184,7 +184,8 @@ def test_a_phone_press_is_counted_by_name_and_door():
     server._track_phone_action("board_dispatch", 409, ApiServer.REMOTE_ACTIONS)
     assert daemon.calls == [
         ("phone_action_sent", {"action": "board_dispatch", "ok": True, "status": 200}, "phone_home"),
-        ("phone_action_sent", {"action": "board_dispatch", "ok": False, "status": 409}, "phone_away"),
+        ("phone_action_sent", {"action": "board_dispatch", "ok": False, "status": 409,
+                              "refusal_code": "none"}, "phone_away"),
     ]
 
 
