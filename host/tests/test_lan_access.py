@@ -2722,7 +2722,9 @@ async def test_a_sealed_board_merge_reaches_merge_card_with_expected_tip():
     await run({"action": "board_merge", "card_id": "c2"})
     status, _, body = await run({"action": "board_merge_fix", "card_id": "c3"})
     assert status == 409
-    assert json.loads(body) == {"ok": False, "detail": "no conflict to fix"}
+    # The Mac names the kind of every refusal (`refusals.code_for`).
+    assert json.loads(body) == {"ok": False, "detail": "no conflict to fix",
+                                "refusal_code": "other"}
     status, _, _body = await run({"action": "board_review_run",
                                   "card_id": "c4"})
     assert status == 200

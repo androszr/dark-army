@@ -20,6 +20,22 @@ final class ActionReplyTests: XCTestCase {
         PhoneActionResult.parse(data: Data(json.utf8), code: code)
     }
 
+    // MARK: - the kind of refusal
+
+    func testARefusalNamesItsKindAndAnOlderMacNamesNone() {
+        let named = result(#"{"ok":false,"detail":"a new sentence","refusal_code":"busy"}"#, 409)
+        XCTAssertEqual(named.refusalCode, "busy")
+        XCTAssertEqual(result(#"{"ok":false,"detail":"x"}"#, 409).refusalCode, "")
+    }
+
+    func testStaleWithTheMacsCopyIsTheCardGuardWhateverTheWords() {
+        let answer = result(
+            #"{"ok":false,"detail":"reworded","refusal_code":"stale","current":{"revision":3,"title":"t"}}"#,
+            409)
+        XCTAssertTrue(answer.isCardChangedRefusal)
+        XCTAssertFalse(result(#"{"detail":"reworded","refusal_code":"stale"}"#, 409).isCardChangedRefusal)
+    }
+
     // MARK: - the ordinary answers
 
     func testAnEmptyTwoHundredIsPlainSuccess() {

@@ -93,6 +93,10 @@ struct PhoneCardDetailView: View {
     /// The receipt whose refusal this screen last acted on, so a plan-gate
     /// refusal arms Start once per press and not on every redraw.
     @State private var armedForNote = ""
+    /// A Retry the Mac's refusal makes sense of (`RefusalRecovery.move ==
+    /// .offerRetry`): the receipt, its verb and the kind of refusal. Drawn
+    /// under the note; cleared with it.
+    @State private var retryOffer: QueueNote?
     /// A confirmed Delete is in the queue. Written down is not landed: the
     /// screen stays while the press is in play, so a refusal from the Mac's
     /// re-check has a screen to land on, and pops once the board stops
@@ -145,8 +149,10 @@ struct PhoneCardDetailView: View {
             // (`PhonePlace.CardDraft.baseRevision`). Untouched, nothing is.
             if newValue, !retained.draftTouched, retained.editRevision == nil {
                 retained.editRevision = seedRevision
+                retained.editBase = seededStated
             }
             if !newValue { retained.editRevision = nil }
+            if !newValue { retained.editBase = nil }
             retained.draftTouched = newValue
         }
     }
@@ -507,6 +513,9 @@ struct PhoneCardDetailView: View {
                     Text(note)
                         .font(Theme.Text.meta.mono())
                         .foregroundStyle(Theme.attention)
+                    if let offer = retryOffer {
+                        retryButton(offer)
+                    }
                 }
                 if let notice = client.boardNotices[card.id], !notice.isEmpty {
                     Text(notice)
@@ -1240,6 +1249,7 @@ struct PhoneCardDetailView: View {
                 // resumes at the step that failed. The plan gate's
                 // confirmation arrives on the receipt, as for Start.
                 DecryptButton {
+                    PhoneAnalytics.shared.retryPressed()
                     Task {
                         await dispatchStart(skipPlanGate: false,
                                             ownTerminal: prep.ownTerminal)
@@ -3107,6 +3117,7 @@ struct PhoneCardDetailView: View {
         pendingModel = nil
         pendingEffort = nil
         note = queued.text
+        retryOffer = Self.offersRetry(queued) ? queued : nil
         client.readQueueNote(for: card.id)
         let result = PhoneActionResult(ok: false, detail: queued.text)
         guard result.isPlanGateRefusal || result.isPlanChangedRefusal else {
@@ -3119,6 +3130,58 @@ struct PhoneCardDetailView: View {
             && (client.receipts.receipts.first { $0.id == queued.id }?
                 .fields["own_terminal"] != nil)
         arm.arm(ownTerminal ? .startHere : .start, id: card.id)
+    }
+
+    // MARK: - Retry under a refusal
+
+    /// The confirmation an armed verb's Retry re-arms: the card screen's own
+    /// slot for it, or nil where this screen has none (so no Retry is drawn
+    /// for a verb that would otherwise have to send by itself).
+    private static func retrySlot(for action: String) -> Arm.Slot? {
+        switch action {
+        case PhoneActions.boardDispatch: return .start
+        case PhoneActions.boardRefine: return .refine
+        case PhoneActions.boardDelete: return .deleteCard
+        case PhoneActions.boardMerge: return .merge
+        case PhoneActions.boardMergeFix: return .mergeFix
+        case PhoneActions.boardReviewMerge: return .reviewMerge
+        default: return nil
+        }
+    }
+
+    /// Whether this refusal draws Retry: the Mac named a kind where trying
+    /// again makes sense, and the verb is either unarmed (a Retry re-sends
+    /// it as a new press) or has a confirmation here to re-arm.
+    private static func offersRetry(_ queued: QueueNote) -> Bool {
+        guard RefusalRecovery.move(verb: queued.action, refusal: queued.refusal,
+                                   attempt: 0) == .offerRetry else { return false }
+        if RefusalRecovery.armedVerbs.contains(queued.action) {
+            return retrySlot(for: queued.action) != nil
+        }
+        return true
+    }
+
+    private func retryButton(_ offer: QueueNote) -> some View {
+        DecryptButton {
+            PhoneAnalytics.shared.retryPressed(refusal: RefusalRecovery.code(offer.refusal))
+            retryOffer = nil
+            if RefusalRecovery.armedVerbs.contains(offer.action) {
+                // The same confirmation as the first press; the Mac re-runs
+                // every guard when it is confirmed. Never a send by itself.
+                note = ""
+                if let slot = Self.retrySlot(for: offer.action) {
+                    arm.arm(slot, id: card.id)
+                }
+            } else {
+                Task { await client.retryReceipt(offer.id) }
+            }
+        } label: {
+            Text("Retry")
+                .font(Theme.Text.meta.mono(.medium))
+                .foregroundStyle(Theme.phosphor)
+                .frame(minHeight: 44, alignment: .leading)
+        }
+        .accessibilityLabel("Retry")
     }
 
     // MARK: - Done & close
@@ -3234,6 +3297,19 @@ struct PhoneCardDetailView: View {
         // with the text too.
         if let row = fetched { return row.revision }
         return cached?.revision ?? card.revision
+    }
+
+    /// The fields of the copy the editors were seeded from, exactly as
+    /// `discardEdits` seeds them: the fetched row where the phone holds it,
+    /// else the frame. Captured where `shownRevision` is, so the merge base
+    /// and the guard's number name the same copy.
+    private var seededStated: [String: String] {
+        let row = cardFull?.card
+        return ["title": row?.title ?? card.title,
+                "summary": row?.summary ?? fullSummary,
+                "prompt": row?.prompt ?? fullPrompt,
+                "priority": row?.priority ?? card.priority,
+                "area": row?.area ?? card.area]
     }
 
     /// The fetched card, but only while it is still *this* card — the read is
@@ -3743,7 +3819,34 @@ struct PhoneCardDetailView: View {
                       "priority": draftPriority,
                       "expected_revision": String(expecting ?? shownRevision)]
         if board.areasSupported { fields["area"] = draftArea }
-        let result = await send(PhoneActions.boardUpdate, fields, as: .save)
+        var result = await send(PhoneActions.boardUpdate, fields, as: .save)
+        // The Mac refused as stale. When the other change touched different
+        // fields (`CardSaveMerge`), resend only the person's own, once, at
+        // the Mac's revision, as a **new** press (`send` mints a new token),
+        // and count it. A same-field change falls through to show-both.
+        if expecting == nil, result.isCardChangedRefusal,
+           let theirs = result.current, let base = retained.editBase,
+           RefusalRecovery.move(verb: PhoneActions.boardUpdate, refusal: "stale",
+                                attempt: 0) == .autoRetryOnce {
+            var mine = ["title": draftTitle, "summary": draftSummary,
+                        "prompt": draftPrompt, "priority": draftPriority]
+            if board.areasSupported { mine["area"] = draftArea }
+            let stated = ["title": theirs.title, "summary": theirs.summary,
+                          "prompt": theirs.prompt, "priority": theirs.priority,
+                          "area": theirs.area]
+            if let resend = CardSaveMerge.resend(base: base, mine: mine,
+                                                 theirs: stated) {
+                var again = resend
+                again["card_id"] = card.id
+                again["expected_revision"] = String(theirs.revision)
+                let second = await send(PhoneActions.boardUpdate, again, as: Pressed.save)
+                PhoneAnalytics.shared.saveMerged(second.ok ? "merged" : "refused_again")
+                result = second
+                if second.ok { retained.editBase = nil }
+            } else {
+                PhoneAnalytics.shared.saveMerged("collided")
+            }
+        }
         if result.isCardChangedRefusal {
             // Every typed field is kept exactly as it was written. The
             // Mac's own words go in the note; its version is drawn beneath
@@ -3818,6 +3921,7 @@ struct PhoneCardDetailView: View {
     }
 
     private func apply(_ result: PhoneActionResult, pop: Bool = false) {
+        retryOffer = nil
         if result.ok {
             note = ""
             pendingSkip = false
@@ -3826,6 +3930,10 @@ struct PhoneCardDetailView: View {
             // Written down is not landed: the screen leaves when the card
             // does (`leaveDeletedCard`), never on the queue's own `ok`.
             if pop { deleteQueued = true }
+        } else if result.refusalCode == "already" {
+            // The thing asked for is already so: not a failure. The refusal
+            // path has already refreshed the board.
+            note = ""
         } else if !result.detail.isEmpty {
             note = result.detail
         }
