@@ -450,3 +450,21 @@ async def test_start_when_planned_with_launching_off_takes_the_normal_refusal(
     got = store.get(card["id"])
     assert got["queue_state"] != "queued"
     assert "not allowed to start" in got["dispatch_error"]
+
+
+def test_a_late_write_never_puts_an_older_table_on_disk(daemon):
+    """Two saves queued on different workers may take the file lock in either
+    order: whichever writes last must write the table as it stands then, so a
+    fresh pause is never overwritten by the copy before it."""
+    d, _store = daemon
+    root = dispatch.normalise_root("/tmp/alpha")
+    before, _ = merge_trip.note({}, root, "c1", "conflict", 1.0)
+    paused = before
+    for cid in ("c2", "c3"):
+        paused, tripped = merge_trip.note(paused, root, cid, "conflict", 2.0)
+    assert tripped
+    d._merge_trips = paused
+    # The save submitted for the older table runs after the newer one.
+    d._write_merge_trips()
+    d._write_merge_trips()
+    assert merge_trip.held(merge_trip.load(paths.MERGE_TRIP_PATH), root)

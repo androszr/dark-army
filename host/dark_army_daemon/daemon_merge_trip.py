@@ -191,10 +191,14 @@ class MergeTripMixin:
             logger.debug("merge trips unreadable", exc_info=True)
             self._merge_trips = {}
 
-    def _write_merge_trips(self, trips: dict) -> None:
-        """Executor only."""
+    def _write_merge_trips(self) -> None:
+        """Executor only. Writes the table as it stands **when the lock is
+        taken**, never a copy handed over at submit time: two saves queued on
+        different workers may take the lock in either order, and a stale copy
+        written last would drop a fresh pause from the file."""
         with self._merge_trip_file_lock:
             try:
+                trips = self.__dict__.get("_merge_trips") or {}
                 path = paths.MERGE_TRIP_PATH
                 path.parent.mkdir(parents=True, exist_ok=True)
                 paths.atomic_write_json(path, merge_trip.to_json(trips))
@@ -203,5 +207,4 @@ class MergeTripMixin:
 
     async def _save_merge_trips(self) -> None:
         loop = asyncio.get_running_loop()
-        await loop.run_in_executor(
-            None, self._write_merge_trips, self._merge_trips)
+        await loop.run_in_executor(None, self._write_merge_trips)
