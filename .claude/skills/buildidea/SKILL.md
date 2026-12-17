@@ -39,6 +39,7 @@ A line here that still shows its command, shows a bracketed note instead
 of a value, or is empty was not filled in at load: run that step yourself,
 as written in Phase 0. A file missing from *Present* means it was not found
 from the session's folder. Confirm it before stopping on Phase 0 step 3 or 4.
+In a card worktree step 4 settles a missing `host/.venv`.
 
 **This file is the Claude adapter.** The workflow itself is written once, in
 three references beside this file, and this file carries only what differs
@@ -134,7 +135,7 @@ for that agent — the banner marks *a spawn*, not *a phase*.
 - **Questions:** `AskUserQuestion`, for the interview and for the run-budget
   question alike.
 - **The board:** `mcp__dark-army__dark_army_attach_plan`, `…_nothing_to_plan`, `…_add_card`,
-  `dark_army_close_card`, `dark_army_needs_manual_check` and a batch's
+  `dark_army_close_card` and a batch's
   `dark_army_next_card` are in every session; only the channel needs
   `server:dark-army`. Born before the
   rename, a session has them as `mcp__bob__bob_*`, and keeps that list.

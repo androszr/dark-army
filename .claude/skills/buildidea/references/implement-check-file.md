@@ -14,15 +14,12 @@ folder (`manual_check.py --template` prints the shape), git-ignored, its first
 line under `## Why not automated` beginning `feel:`, `device:`, `judgement:`,
 `outside:` or `no-driver:` (what was tried); `manual_check.py <file>` and
 `--reason <file>` must both print `ok`. The run's checks share one file unless
-they are genuinely separate. Then, in this order:
-`dark_army_needs_manual_check` with the same numbered steps and the `Why not
-automated:` line as `steps` and the file's absolute path as `path`; **then**
-`dark_army_close_card`. The card goes to Done wearing a manual-check badge; the
-check waits in the Checks section of both apps, open, until a person records
-**Passed** or **Failed**, which Dark Army writes into the file's `Status`,
-`Outcome` and `Checked at` lines — Dark Army's to rewrite, never the agent's. The
+they are genuinely separate. Dark Army takes no manual checks, so nothing is
+flagged: the file's absolute path and its numbered steps with the `Why not
+automated:` line go under **Unchecked:** in `## Work done`; then
+`dark_army_close_card`. The
 `**Card:**` line reads `Moved to Done: <note> — check: <absolute path>`.
 
 A MANUAL item that is only a sentence in the terminal does not qualify: what
-nobody has verified must be somewhere a person will find it, which is the file,
-the badge and the Checks section — not the last message of a terminal.
+nobody has verified must be somewhere a person will find it, which is the file
+and the report's **Unchecked:** steps — not the last message of a terminal.

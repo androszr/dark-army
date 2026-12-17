@@ -137,8 +137,8 @@ the goal's finished cards, and only then is the goal over.
    numbered walk through each Done-when outcome (open what, press what,
    see what), each step naming the card's own check file for the details.
    Check it with `python3 .claude/skills/buildidea/manual_check.py <file>`,
-   then call `dark_army_needs_manual_check` with those steps (shortened to
-   fit) and the file's path. It lands on the person's Needs you list.
+   then name the checklist's path in `report.md` and in the close note of
+   step 4; Dark Army takes no manual checks, so nothing is flagged.
 3. **File the follow-ups.** For each follow-up the report names (work the
    plans or the cards said was left for later), call `dark_army_add_card`
    with a `title`, a plain `summary` and the details as `notes`, and **no

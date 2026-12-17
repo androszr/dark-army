@@ -415,8 +415,8 @@ stage starts/results. Missing question tools use one plain question and the
 existing waiting-summary marker in the original session. Attachment is first;
 only confirmed no-refinement attribution permits a new card. Completion calls
 available `dark_army_close_card` only after every gate with no outstanding manual
-work, reporting the actual column/refusal. Without `dark_army_needs_manual_check`,
-manual steps are named in `## Work done` and the card stays open; no flag is
+work, reporting the actual column/refusal. Dark Army takes no manual checks:
+manual steps are named in `## Work done`, the card is closed, and no flag is
 claimed. Tool availability lasts for the native session lifetime.
 
 Codex rows publish a bounded `interaction_note` explaining replies/questions

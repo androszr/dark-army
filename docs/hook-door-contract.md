@@ -105,9 +105,10 @@ paragraph as `3171734ffe6d`).
 > steps** — what to open, what to press, what the person should see —
 > followed by one required line beginning `Why not automated:`, written
 > to its own file at `manual-check/<YYYY-MM-DD>-<slug>/check.md`, and a
-> session working a board card flags it with that path
-> (`dark_army_needs_manual_check`) and **then** closes the card — the
-> close is the last act whether or not a check is left. A
+> session working a board card flags nothing — Dark Army takes no manual
+> checks (15 Dec 2026), so the file and the Unchecked steps are the record
+> — and **then** closes the card; the close is the last act whether or not a
+> check is left. A
 > machine-wide `~/.claude/CLAUDE.md`, outside the repo, carries the same
 > two rules for sessions Dark Army's hooks do not reach. Contract tests pin the
 > wording.
