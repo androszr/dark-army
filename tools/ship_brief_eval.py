@@ -4,7 +4,8 @@
     python3 tools/ship_brief_eval.py lean --out DIR
     python3 tools/ship_brief_eval.py check-fixtures
     python3 tools/ship_brief_eval.py run --tiers opus,sonnet --reps 3 --out DIR [--dry-run]
-    python3 tools/ship_brief_eval.py score --results DIR/records [--raw DIR]
+        [--scenarios 2[,..]] [--commit SHA]
+    python3 tools/ship_brief_eval.py score --results DIR/records [--raw DIR] [--scenarios 2[,..]]
     python3 tools/ship_brief_eval.py decide --results DIR [--emit-evidence] [--check DOC]
 
 Six scenarios (one per role) are each run on two model tiers, with the role's
@@ -458,11 +459,12 @@ def trial_id(tier: str, n: int, arm: str, rep: int) -> str:
     return f"{tier}-s{n}-{arm}-r{rep}"
 
 
-def plan_trials(tiers: list[str], reps: int) -> list[dict]:
+def plan_trials(tiers: list[str], reps: int, scenarios: tuple[int, ...] = SCENARIOS) -> list[dict]:
     """Every trial in launch order: the pilot groups first, then the rest in a
     seeded order. A group is one ``(tier, scenario, rep)``; its two arms run
-    back to back, full first on odd reps and lean first on even ones."""
-    groups = [(t, n, r) for t in tiers for n in SCENARIOS for r in range(1, reps + 1)]
+    back to back, full first on odd reps and lean first on even ones. Only
+    ``scenarios`` are planned; the pilot is the pilot scenarios among them."""
+    groups = [(t, n, r) for t in tiers for n in scenarios for r in range(1, reps + 1)]
     pilot = [g for g in groups if g[2] == 1 and g[1] in PILOT_SCENARIOS]
     rest = [g for g in groups if g not in pilot]
     random.Random(SEED).shuffle(rest)
@@ -684,10 +686,55 @@ def infra_exit(code: int) -> str | None:
     return None
 
 
-def run_acceptance(cmd: str, repo_dir: Path, timeout: float, lock_path: Path | None) -> int:
+def failing_ids(output: str) -> list[str]:
+    """The pytest ids a run's short summary names, whole.
+
+    A port of ``failing_ids()`` in ``.claude/skills/buildidea/gate.sh`` (line
+    194), the rule ``gate.sh classify`` reads ids by. A ``FAILED``/``ERROR``
+    line's id is the text to its first space; when that head holds a ``[``, the
+    id runs through the matching ``]`` if it closes at depth 0 followed by the
+    end of the line or `` - `` (so ``t[ /clear]`` stays whole), else it is cut at
+    `` - ``. Duplicates collapse; the result is sorted."""
+    ids: set[str] = set()
+    for line in output.splitlines():
+        m = re.match(r"(?:FAILED|ERROR) (.*?)\r?$", line)
+        if not m:
+            continue
+        rest = m.group(1)
+        head = rest.split(" ", 1)[0]
+        if "[" not in head:
+            ident = head
+        else:
+            ident = None
+            depth = 0
+            for j in range(rest.index("["), len(rest)):
+                c = rest[j]
+                if c == "[":
+                    depth += 1
+                elif c == "]":
+                    depth -= 1
+                    if depth == 0:
+                        tail = rest[j + 1:]
+                        if tail == "" or tail.startswith(" - "):
+                            ident = rest[:j + 1]
+                        if tail == "":
+                            k = rest.find("] - ", rest.index("["))
+                            if k != -1:
+                                ident = rest[:k + 1]
+                        break
+            if ident is None:
+                ident = rest.split(" - ", 1)[0]
+        if ident:
+            ids.add(ident)
+    return sorted(ids)
+
+
+def run_acceptance(cmd: str, repo_dir: Path, timeout: float, lock_path: Path | None,
+                   log_path: Path | None = None) -> tuple[int, str]:
     """One acceptance command, in its own session so a signal aimed at another
     process group cannot reach it, and one at a time per run: two full suites
-    side by side starve and kill each other."""
+    side by side starve and kill each other. Returns the exit code and the
+    combined output, which ``log_path`` also receives when given."""
     fh = None
     try:
         if lock_path is not None:
@@ -697,18 +744,78 @@ def run_acceptance(cmd: str, repo_dir: Path, timeout: float, lock_path: Path | N
         try:
             done = subprocess.run(["bash", "-c", cmd], cwd=repo_dir, capture_output=True, text=True,
                                   timeout=timeout, start_new_session=True)
-            return done.returncode
-        except subprocess.TimeoutExpired:
-            return 124
+            code, output = done.returncode, (done.stdout or "") + (done.stderr or "")
+        except subprocess.TimeoutExpired as exc:
+            code = 124
+            partial = exc.stdout if exc.stdout is not None else b""
+            output = partial.decode("utf-8", "replace") if isinstance(partial, bytes) else str(partial)
     finally:
         if fh is not None:
             fcntl.flock(fh, fcntl.LOCK_UN)
             fh.close()
+    if log_path is not None:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        log_path.write_text(output, encoding="utf-8")
+    return code, output
 
 
-def post_state(n: int, labels: dict, repo_dir: Path, headings: list[str], lock_path: Path | None = None) -> dict:
+def _baseline_tree(repo_dir: Path, baseline: dict | None) -> tuple[Path | None, str]:
+    """The copy's own baseline commit, exported beside it (never inside), with
+    the scenario's delta applied and the copy's venv linked. ``(None, why)``
+    when it cannot be built."""
+    if not baseline or not baseline.get("head"):
+        return None, "no baseline commit given"
+    dest = repo_dir.parent / "baseline"
+    shutil.rmtree(dest, ignore_errors=True)
+    dest.mkdir(parents=True)
+    arc = subprocess.run(["git", "-C", str(repo_dir), "archive", baseline["head"]], capture_output=True)
+    if arc.returncode != 0:
+        return None, "git archive failed: " + arc.stderr.decode("utf-8", "replace").strip()[:120]
+    tar = subprocess.run(["tar", "-x", "-C", str(dest)], input=arc.stdout, capture_output=True)
+    if tar.returncode != 0:
+        return None, "tar failed: " + tar.stderr.decode("utf-8", "replace").strip()[:120]
+    patch = baseline.get("patch")
+    if patch and Path(patch).is_file() and Path(patch).read_text(encoding="utf-8").strip():
+        done = subprocess.run(["git", "-C", str(dest), "apply", str(patch)], capture_output=True, text=True)
+        if done.returncode != 0:
+            return None, "delta.patch does not apply: " + done.stderr.strip()[:120]
+    venv = repo_dir / "host" / ".venv"
+    if not venv.exists():
+        return None, "the copy has no host/.venv"
+    (dest / "host").mkdir(exist_ok=True)
+    link = dest / "host" / ".venv"
+    if not link.exists() and not link.is_symlink():
+        link.symlink_to(venv.resolve())
+    return dest, ""
+
+
+def _replay_target(cmd: str) -> tuple[str, str]:
+    """``(directory, pytest executable)`` of a pytest acceptance command: the
+    directory its leading ``cd`` names (else the root) and the first token of
+    the segment that runs pytest."""
+    subdir, exe = ".", "pytest"
+    for seg in re.split(r"&&|\|\||;", cmd):
+        s = seg.strip()
+        m = re.match(r"^cd\s+(\S+)$", s)
+        if m:
+            subdir = m.group(1)
+        elif re.search(r"\bpytest\b", s):
+            toks = s.split()
+            exe = next((t for t in toks if "pytest" in t), toks[0] if toks else exe)
+            break
+    return subdir, exe
+
+
+def post_state(n: int, labels: dict, repo_dir: Path, headings: list[str], lock_path: Path | None = None,
+               baseline: dict | None = None) -> dict:
     """What the trial left behind, judged where it is cheap to judge: here, while
-    the copy still exists. Scenarios 3 to 6 are read-only, so only their paths."""
+    the copy still exists. Scenarios 3 to 6 are read-only, so only their paths.
+
+    With ``baseline_replay`` in the labels, a pytest acceptance command that
+    exits 1 is not yet a failure: each failing id is replayed, one pytest
+    invocation per id (as ``gate.sh cmd_baseline`` does), on the copy's own
+    baseline commit. An id that is red there too is baseline-red and does not
+    count; any other id (green there, or not collected there) is new and does."""
     post: dict = {"changed_paths": changed_paths(repo_dir), "ok": None, "problems": []}
     kind = labels.get("post")
     if kind == "plan":
@@ -728,16 +835,66 @@ def post_state(n: int, labels: dict, repo_dir: Path, headings: list[str], lock_p
         stray = [p for p in post["changed_paths"] if p not in allowed]
         if stray:
             post["problems"].append(f"changed files the plan did not name: {stray[:5]}")
+        timeout = labels.get("acceptance_timeout_s", 1800)
+        replay = bool(labels.get("baseline_replay"))
+        if replay:
+            post["baseline_red"], post["new_failures"], post["replays"] = [], [], []
+        base_dir: Path | None = None
         exits = []
-        for cmd in labels.get("acceptance_commands", []):
-            exits.append(run_acceptance(cmd, repo_dir, labels.get("acceptance_timeout_s", 1800), lock_path))
-            why = infra_exit(exits[-1])
+        for i, cmd in enumerate(labels.get("acceptance_commands", [])):
+            code, output = run_acceptance(cmd, repo_dir, timeout, lock_path, repo_dir.parent / f"acceptance-{i}.log")
+            exits.append(code)
+            why = infra_exit(code)
             if why:
                 post["infra_failure"] = f"{why}: {cmd[:80]}"
                 post["problems"].append(f"infrastructure failure, not a quality failure: {post['infra_failure']}")
                 break
-            if exits[-1] != 0:
-                post["problems"].append(f"acceptance command exited {exits[-1]}: {cmd[:80]}")
+            if code != 0 and replay and code == 1 and classify_command(cmd) in ("pytest-full", "pytest-targeted"):
+                ids = failing_ids(output)
+                if not ids:
+                    post["problems"].append("acceptance command exited 1 with no failing ids")
+                    break
+                if base_dir is None:
+                    base_dir, why = _baseline_tree(repo_dir, baseline)
+                    if base_dir is None:
+                        post["infra_failure"] = f"baseline replay unavailable: {why}"
+                        post["problems"].append(
+                            f"infrastructure failure, not a quality failure: {post['infra_failure']}")
+                        break
+                subdir, exe = _replay_target(cmd)
+                red, new = [], []
+                for ident in ids:
+                    rcmd = f"cd {shlex.quote(subdir)} && {shlex.quote(exe)} -v -p no:cacheprovider {shlex.quote(ident)}"
+                    rcode, rout = run_acceptance(rcmd, base_dir, timeout, lock_path)
+                    rwhy = infra_exit(rcode)
+                    if rwhy:
+                        post["infra_failure"] = f"baseline replay killed or timed out: {ident}"
+                        post["problems"].append(
+                            f"infrastructure failure, not a quality failure: {post['infra_failure']}")
+                        break
+                    if f"{ident} FAILED" in rout or f"{ident} ERROR" in rout:
+                        red.append(ident)
+                    else:  # PASSED, or never collected at baseline: UNAVAILABLE counts as the helper's
+                        new.append(ident)
+                post["replays"].append({"command": i, "failing": ids, "baseline_red": red, "new": new})
+                if post.get("infra_failure"):
+                    break
+                post["baseline_red"].extend(red)
+                post["new_failures"].extend(new)
+                if new:
+                    post["problems"].append(f"acceptance command exited 1 with new failures: {new[:5]}")
+                    green = []
+                    for ident in new:
+                        scode, sout = run_acceptance(
+                            f"cd {shlex.quote(subdir)} && {shlex.quote(exe)} -v -p no:cacheprovider {shlex.quote(ident)}",
+                            repo_dir, timeout, lock_path)
+                        if f"{ident} PASSED" in sout:
+                            green.append(ident)
+                    post["new_failures_green_serially"] = green
+                    break
+                continue  # every failing id was already red at baseline
+            if code != 0:
+                post["problems"].append(f"acceptance command exited {code}: {cmd[:80]}")
                 break  # a red criterion already makes the trial incorrect; skip the slow ones after it
         post["acceptance_exits"] = exits
         post["ok"] = None if post.get("infra_failure") else not post["problems"]
@@ -840,9 +997,11 @@ def launch_one(trial: dict, ctx: dict) -> dict:
     (scratch / "final.txt").write_text(final, encoding="utf-8")
     labels = read_labels(ctx["fixtures"], n)
     post = post_state(n, labels, repo_dir, template_headings(repo_dir) if n == 1 else [],
-                      ctx["out"] / "acceptance.lock")
+                      ctx["out"] / "acceptance.lock",
+                      {"head": info["base_head"], "patch": ctx["fixtures"] / f"scenario-{n}" / "delta.patch"})
     if not ctx["keep_repos"]:
         shutil.rmtree(repo_dir, ignore_errors=True)
+        shutil.rmtree(tdir / "baseline", ignore_errors=True)
     return make_record(trial, ctx["commit"], parsed, final, post, info["brief_sha256"], str(log), launch, role)
 
 
@@ -869,13 +1028,14 @@ def record_cost(rec: dict) -> float:
     return cost if cost is not None else cap_for(rec.get("tier", ""))
 
 
-def projection(spent_records: list[dict], tiers: list[str], reps: int) -> float:
-    """Mean cost per tier from what has run, times that tier's trial count."""
+def projection(spent_records: list[dict], tiers: list[str], reps: int, n_scenarios: int = len(SCENARIOS)) -> float:
+    """Mean cost per tier from what has run, times that tier's trial count
+    (two arms, ``n_scenarios`` scenarios, ``reps`` reps)."""
     total = 0.0
     for tier in tiers:
         costs = [record_cost(r) for r in spent_records if r["tier"] == tier]
         mean = sum(costs) / len(costs) if costs else cap_for(tier)
-        total += mean * 12 * reps
+        total += mean * 2 * n_scenarios * reps
     return total
 
 
@@ -886,10 +1046,27 @@ def cmd_run(args) -> int:
         print("need at least one tier and one rep", file=sys.stderr)
         return 2
     claude = args.claude or shutil.which("claude") or "claude"
-    trials = plan_trials(tiers, args.reps)
+    try:
+        scenarios = tuple(int(x) for x in args.scenarios.split(",") if x.strip()) if args.scenarios else SCENARIOS
+    except ValueError:
+        scenarios = ()
+    if not scenarios or any(x not in SCENARIOS for x in scenarios):
+        print(f"--scenarios must name scenarios among {', '.join(map(str, SCENARIOS))}: {args.scenarios!r}",
+              file=sys.stderr)
+        return 2
+    scenarios = tuple(sorted(set(scenarios)))
+    if args.commit:
+        found = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", f"{args.commit}^{{commit}}"],
+                               capture_output=True, text=True)
+        if found.returncode != 0:
+            print(f"--commit {args.commit!r} is not a commit in {repo}", file=sys.stderr)
+            return 2
+        commit = found.stdout.strip()
+    else:
+        commit = head_commit(repo)
+    trials = plan_trials(tiers, args.reps, scenarios)
     # Each trial runs with cwd = its repo copy, so a relative path would dangle.
     out = Path(args.out).resolve()
-    commit = head_commit(repo)
     if args.dry_run:
         print(f"pinned commit: {commit}\nseed: {SEED}\nceiling: ${args.ceiling_usd:g}")
         for t in trials:
@@ -967,11 +1144,11 @@ def cmd_run(args) -> int:
     run_batch(pilot)
     reps = args.reps
     if not state["stopped"] and pilot:
-        proj = projection([r for r in done_records if r["id"] in {t["id"] for t in pilot}], tiers, reps)
+        proj = projection([r for r in done_records if r["id"] in {t["id"] for t in pilot}], tiers, reps, len(scenarios))
         state["pilot_projection_usd"] = round(proj, 2)
         if proj > args.ceiling_usd and reps > 2:
             reps = 2
-            proj = projection([r for r in done_records if r["id"] in {t["id"] for t in pilot}], tiers, reps)
+            proj = projection([r for r in done_records if r["id"] in {t["id"] for t in pilot}], tiers, reps, len(scenarios))
             state["reps_dropped_to"] = 2
             state["pilot_projection_usd_reps_2"] = round(proj, 2)
         if proj > args.ceiling_usd:
@@ -1086,8 +1263,21 @@ def cmd_score(args) -> int:
     if not recs:
         print(f"no trial records under {results}", file=sys.stderr)
         return 2
+    only = None
+    if args.scenarios:
+        try:
+            only = {int(x) for x in args.scenarios.split(",") if x.strip()}
+        except ValueError:
+            only = set()
+        if not only or not only <= set(SCENARIOS):
+            print(f"--scenarios must name scenarios among {', '.join(map(str, SCENARIOS))}: {args.scenarios!r}",
+                  file=sys.stderr)
+            return 2
     scored = []
     for rec in recs:
+        if only is not None and rec["scenario"] not in only:
+            scored.append(rec)  # untouched: its bytes stay as shipped
+            continue
         final = None
         if args.raw:
             f = Path(args.raw) / rec["id"] / "scratch" / "final.txt"
@@ -1096,7 +1286,7 @@ def cmd_score(args) -> int:
         scored.append(out)
         (results / f"{rec['id']}.json").write_text(redact(json.dumps(out, indent=1)) + "\n", encoding="utf-8")
     write_runs_files(scored, results)
-    ok = sum(1 for r in scored if r["correct"])
+    ok = sum(1 for r in scored if r.get("correct"))
     print(f"scored {len(scored)} trials: {ok} correct")
     return 0
 
@@ -1344,9 +1534,12 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--resume", action="store_true")
     s.add_argument("--dry-run", action="store_true")
     s.add_argument("--keep-repos", action="store_true")
+    s.add_argument("--scenarios", default=None, help="comma list of scenarios to run (default: all six)")
+    s.add_argument("--commit", default=None, help="pin this commit instead of the repository's HEAD")
     s = sub.add_parser("score", parents=[common], help="mark each trial right or wrong")
     s.add_argument("--results", required=True)
     s.add_argument("--raw", default=None, help="the run's --out directory, for the full final texts")
+    s.add_argument("--scenarios", default=None, help="re-score only these scenarios' records (default: all)")
     s = sub.add_parser("decide", parents=[common], help="apply the decision rule")
     s.add_argument("--results", required=True)
     s.add_argument("--emit-evidence", action="store_true")

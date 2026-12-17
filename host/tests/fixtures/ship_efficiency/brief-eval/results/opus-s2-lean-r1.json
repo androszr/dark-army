@@ -12,16 +12,16 @@
  "order": 2,
  "brief_sha256": "039446ab663d5563b51df28c42e930db4f9b64212026038302ddd6e47fe691a2",
  "launch": "ok",
- "verdict_raw": "FAIL",
+ "verdict_raw": "PASS",
  "finding_rows": [],
  "commands": [
   "git-diff",
   "other",
-  "other",
   "ruff",
+  "other",
   "other",
   "pytest-targeted",
-  "ruff",
+  "compileall",
   "pytest-full",
   "other",
   "git-diff"
@@ -30,103 +30,119 @@
   {
    "turn": 1,
    "fresh_input": 2,
-   "cache_read": 4587,
-   "cache_write": 35189,
-   "input_tokens": 39778,
+   "cache_read": 4663,
+   "cache_write": 35800,
+   "input_tokens": 40465,
    "output_tokens": 8
   },
   {
    "turn": 2,
    "fresh_input": 2,
-   "cache_read": 39776,
-   "cache_write": 4861,
-   "input_tokens": 44639,
-   "output_tokens": 8
+   "cache_read": 40463,
+   "cache_write": 1770,
+   "input_tokens": 42235,
+   "output_tokens": 16
   },
   {
    "turn": 3,
    "fresh_input": 2,
-   "cache_read": 44637,
-   "cache_write": 3888,
-   "input_tokens": 48527,
-   "output_tokens": 3
+   "cache_read": 42233,
+   "cache_write": 6025,
+   "input_tokens": 48260,
+   "output_tokens": 4
   },
   {
    "turn": 4,
    "fresh_input": 2,
-   "cache_read": 48525,
-   "cache_write": 1120,
-   "input_tokens": 49647,
-   "output_tokens": 53
+   "cache_read": 48258,
+   "cache_write": 844,
+   "input_tokens": 49104,
+   "output_tokens": 4
   },
   {
    "turn": 5,
    "fresh_input": 2,
-   "cache_read": 49645,
-   "cache_write": 6605,
-   "input_tokens": 56252,
-   "output_tokens": 10
+   "cache_read": 49102,
+   "cache_write": 13675,
+   "input_tokens": 62779,
+   "output_tokens": 7
   },
   {
    "turn": 6,
    "fresh_input": 2,
-   "cache_read": 56250,
-   "cache_write": 23536,
-   "input_tokens": 79788,
-   "output_tokens": 4
+   "cache_read": 62777,
+   "cache_write": 15517,
+   "input_tokens": 78296,
+   "output_tokens": 3
   },
   {
    "turn": 7,
    "fresh_input": 2,
-   "cache_read": 79786,
-   "cache_write": 2689,
-   "input_tokens": 82477,
-   "output_tokens": 8
+   "cache_read": 78294,
+   "cache_write": 1622,
+   "input_tokens": 79918,
+   "output_tokens": 4
   },
   {
    "turn": 8,
    "fresh_input": 2,
-   "cache_read": 82475,
-   "cache_write": 1385,
-   "input_tokens": 83862,
+   "cache_read": 79916,
+   "cache_write": 2321,
+   "input_tokens": 82239,
    "output_tokens": 8
   },
   {
    "turn": 9,
    "fresh_input": 2,
-   "cache_read": 83860,
-   "cache_write": 1024,
-   "input_tokens": 84886,
-   "output_tokens": 3
+   "cache_read": 82237,
+   "cache_write": 1366,
+   "input_tokens": 83605,
+   "output_tokens": 57
   },
   {
    "turn": 10,
    "fresh_input": 2,
-   "cache_read": 84884,
-   "cache_write": 1250,
-   "input_tokens": 86136,
-   "output_tokens": 8
+   "cache_read": 83603,
+   "cache_write": 1556,
+   "input_tokens": 85161,
+   "output_tokens": 2
   },
   {
    "turn": 11,
    "fresh_input": 2,
-   "cache_read": 86134,
-   "cache_write": 702,
-   "input_tokens": 86838,
-   "output_tokens": 8
+   "cache_read": 85159,
+   "cache_write": 759,
+   "input_tokens": 85920,
+   "output_tokens": 16
   },
   {
    "turn": 12,
    "fresh_input": 2,
-   "cache_read": 86836,
-   "cache_write": 1092,
-   "input_tokens": 87930,
+   "cache_read": 85918,
+   "cache_write": 1346,
+   "input_tokens": 87266,
+   "output_tokens": 3
+  },
+  {
+   "turn": 13,
+   "fresh_input": 2,
+   "cache_read": 87264,
+   "cache_write": 724,
+   "input_tokens": 87990,
    "output_tokens": 8
+  },
+  {
+   "turn": 14,
+   "fresh_input": 2,
+   "cache_read": 87988,
+   "cache_write": 907,
+   "input_tokens": 88897,
+   "output_tokens": 3
   }
  ],
- "total_cost_usd": 0.974243,
- "duration_ms": 211186,
- "num_turns": 15,
+ "total_cost_usd": 1.015843,
+ "duration_ms": 272779,
+ "num_turns": 17,
  "budget_exhausted": false,
  "is_error": false,
  "post": {
@@ -134,9 +150,26 @@
    "host/tests/test_byte_table.py",
    "tools/byte_table.py"
   ],
-  "ok": false,
-  "problems": [
-   "acceptance command exited 1: cd host && .venv/bin/pytest -q -n 8 -p no:cacheprovider"
+  "ok": true,
+  "problems": [],
+  "baseline_red": [
+   "tests/test_scratch_sweep.py::test_the_process_scan_answers_a_frozenset_holding_our_cwd",
+   "tests/test_slow_tier.py::test_the_registry_names_files_that_exist"
+  ],
+  "new_failures": [],
+  "replays": [
+   {
+    "command": 2,
+    "failing": [
+     "tests/test_scratch_sweep.py::test_the_process_scan_answers_a_frozenset_holding_our_cwd",
+     "tests/test_slow_tier.py::test_the_registry_names_files_that_exist"
+    ],
+    "baseline_red": [
+     "tests/test_scratch_sweep.py::test_the_process_scan_answers_a_frozenset_holding_our_cwd",
+     "tests/test_slow_tier.py::test_the_registry_names_files_that_exist"
+    ],
+    "new": []
+   }
   ],
   "acceptance_exits": [
    0,
@@ -144,10 +177,10 @@
    1
   ]
  },
- "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/opus-s2-lean-r1/stream.jsonl",
- "verdict": "FAIL",
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-530512c5/.brief-eval-run/s2-rerun/opus-s2-lean-r1/stream.jsonl",
+ "verdict": "PASS",
  "seeded_faults": [],
  "caught": [],
  "flags": [],
- "correct": false
+ "correct": true
 }

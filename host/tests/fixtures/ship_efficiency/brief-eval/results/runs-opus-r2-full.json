@@ -41,7 +41,7 @@
    "scenario": 2,
    "complete": true,
    "cache_state": "warm",
-   "elapsed_seconds": 221.811,
+   "elapsed_seconds": 171.94,
    "roles": [
     {
      "role": "bc-implementer",
@@ -51,12 +51,12 @@
       {
        "provider": "claude",
        "session": "opus-s2-full-r2",
-       "turn": 14,
+       "turn": 12,
        "kind": "cumulative",
-       "input_tokens": 1033225,
-       "output_tokens": 89,
-       "cache_read_tokens": 952807,
-       "cache_write_tokens": 80390
+       "input_tokens": 850130,
+       "output_tokens": 215,
+       "cache_read_tokens": 774431,
+       "cache_write_tokens": 75675
       }
      ]
     }
@@ -65,7 +65,7 @@
    "commands": [],
    "repairs": 0,
    "cost": {
-    "amount": 1.0125334,
+    "amount": 0.8923222000000001,
     "currency": "USD",
     "provenance": "claude -p result.total_cost_usd (provider-computed list price, not a bill)"
    }
