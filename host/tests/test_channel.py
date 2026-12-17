@@ -472,6 +472,28 @@ def test_a_session_id_for_a_session_bob_does_not_have_resolves_to_nothing():
     assert daemon._board_request_session(51000) == "ghost"
 
 
+def test_a_board_call_after_clear_resolves_to_the_successor_in_the_same_pid():
+    """`/clear` gives the Claude process a new id but the channel keeps the
+    one it announced at launch. Board calls must land on the live successor
+    — Mission Control's analytics review was refused as "not Mission
+    Control" because the dead id was trusted."""
+    daemon = _daemon()
+    _attach(daemon, pid=4242, session_id="before-clear")
+    daemon._session_states["after-clear"] = {"pid": 4242, "provider": "claude",
+                                             "last_event": 0}
+    assert daemon._board_request_session(51000) == "after-clear"
+    # A Grok leader's pid is shared by every window: never resolved by pid.
+    daemon._session_states["after-clear"]["provider"] = "grok"
+    assert daemon._board_request_session(51000) == "before-clear"
+    # No stamp is not a Claude stamp.
+    del daemon._session_states["after-clear"]["provider"]
+    assert daemon._board_request_session(51000) == "before-clear"
+    # Two Claude sessions at one pid is ambiguous: the announced id stands.
+    daemon._session_states["after-clear"]["provider"] = "claude"
+    daemon._session_states["other"] = {"pid": 4242, "provider": "claude"}
+    assert daemon._board_request_session(51000) == "before-clear"
+
+
 @pytest.mark.asyncio
 async def test_a_grok_channel_files_a_card_before_hooks_know_the_session(tmp_path):
     """Measured live: GROK_SESSION_ID is unique per MCP child, the leader's
