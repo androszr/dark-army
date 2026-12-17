@@ -66,7 +66,8 @@ from . import (access_log, agent_report, attachments, bearings, board,
                devices, enrollment, event_log, fleet_figures, grok_billing,
                goals, image_preview,
                lan_hosts, limits, live_activity, manual_check, merges,
-               maintenance, mission, phone_analytics, relay, scout_index, srp,
+               maintenance, mission, phone_analytics, refusals, relay,
+               scout_index, srp,
                steering,
                terminal_stream,
                vtgrid,
@@ -2214,8 +2215,33 @@ class ApiServer:
         tracker("comm_message_sent", {"surface": "phone", "target": target,
                                       "chars_bucket": bucket}, source=source)
 
+    @staticmethod
+    def _with_refusal_code(status: int, ctype: str, body: bytes) -> bytes:
+        """Stamp the kind of a refusal on its body (`refusals.code_for`;
+        `docs/transport-contract.md`, *A refusal names its kind*). Only a 409
+        whose body is a JSON object with a non-empty string `detail` (else
+        `error`) and no `refusal_code` of its own is touched; every other
+        answer is returned byte for byte. Pure and small: one decode and one
+        encode on a refusal, never on a 200."""
+        if status != 409 or ctype != "application/json":
+            return body
+        try:
+            obj = json.loads(body)
+        except (ValueError, TypeError):
+            return body
+        if not isinstance(obj, dict) or obj.get("refusal_code"):
+            return body
+        text = obj.get("detail")
+        if not isinstance(text, str) or not text:
+            text = obj.get("error")
+        if not isinstance(text, str) or not text:
+            return body
+        obj["refusal_code"] = refusals.code_for(text)
+        return json.dumps(obj).encode()
+
     def _track_phone_action(self, action: str, status: int, actions: tuple,
-                            payload: Optional[dict] = None) -> None:
+                            payload: Optional[dict] = None,
+                            body: bytes = b"") -> None:
         """Count one phone press for product analytics (`docs/analytics.md`):
         the verb's name (already on the door's list), the door, and whether it
         worked. Never the payload's words: Comm sends add only a length
@@ -2225,8 +2251,18 @@ class ApiServer:
             return
         source = "phone_home" if actions is self.LAN_ACTIONS else "phone_away"
         try:
-            tracker("phone_action_sent", {"action": str(action), "ok": status == 200,
-                                          "status": int(status)}, source=source)
+            props = {"action": str(action), "ok": status == 200,
+                     "status": int(status)}
+            if status == 409:
+                props["refusal_code"] = "none"
+                # The kind of refusal, read from the body `_with_refusal_code`
+                # already stamped; `none` where the body names none.
+                try:
+                    props["refusal_code"] = str(
+                        json.loads(body).get("refusal_code") or "none")
+                except (ValueError, TypeError, AttributeError):
+                    pass
+            tracker("phone_action_sent", props, source=source)
             if action == "terminal_input" and status == 200 and isinstance(payload, dict):
                 self._track_phone_comm(tracker, source, payload)
         except Exception:  # noqa: BLE001 - analytics never breaks a press
@@ -5703,7 +5739,8 @@ class ApiServer:
                 status, ctype, body = await self._lan_run(
                     action, self._door_payload(action, payload, actions),
                     device_id=device_id)
-            self._track_phone_action(action, status, actions, payload)
+            body = self._with_refusal_code(status, ctype, body)
+            self._track_phone_action(action, status, actions, payload, body)
             if token and status in (200, 409):
                 # Both are final answers about this press; a person's RETRY
                 # mints a new token, so recording a refusal freezes nobody
@@ -7258,6 +7295,7 @@ class ApiServer:
                 # second fetch may not be possible. Only on *this* refusal,
                 # and only the stated fields — the body is sealed.
                 answer["current"] = await self._daemon.card_stated_fields(card_id)
+                answer["refusal_code"] = "stale"
             body = json.dumps(answer).encode()
             return (200 if card is not None else 409), "application/json", body
         if action == "board_reset":
@@ -8981,6 +9019,7 @@ class ApiServer:
         return 200, "application/json", json.dumps(report).encode()
 
     async def _respond(self, writer, status: int, ctype: str, body: bytes) -> None:
+        body = self._with_refusal_code(status, ctype, body)
         head = (
             f"HTTP/1.1 {status} {_STATUS_TEXT.get(status, 'OK')}\r\n"
             f"Content-Type: {ctype}\r\n"

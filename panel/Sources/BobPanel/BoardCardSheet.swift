@@ -646,6 +646,14 @@ struct BoardCardSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                 Spacer(minLength: 0)
+                if let live, state.retryOffers[live.id] != nil {
+                    // A refusal that says "this changed" or "busy right now":
+                    // Start's Retry arms Start's own confirmation.
+                    Button("Retry") { state.retry(live, client: client) }
+                        .buttonStyle(.link)
+                        .clickable()
+                        .reportsKeyboardFocus()
+                }
                 if let live, let prep = live.worktreePrepare, prep.failed,
                    prep.retry {
                     // Retry is Start: the same verb and the same gates; the
@@ -1291,10 +1299,15 @@ struct BoardCardSheet: View {
         if tool == live.tool { return }
         state.disarm()
         Task { @MainActor in
-            let result = await client.outcomeWrite(
+            var result = await client.outcomeWrite(
                 action: "board_update", cardId: live.id,
                 fields: ["tool": tool,
                          "expected_revision": String(editor.draft.revision)])
+            // A different field changed on the Mac: merge and resend once.
+            if let second = await state.mergedResend(
+                cardId: live.id, sent: ["tool": tool], first: result, client: client) {
+                result = second
+            }
             await client.refresh()
             // The refusal lands only while this window still shows the
             // card: a Save that closed the editor mid-flight has nothing
@@ -1309,6 +1322,11 @@ struct BoardCardSheet: View {
             editor.draft.tool = tool
             editor.draft.model = ""
             editor.draft.effort = ""
+            if !editor.seeded.isEmpty {
+                editor.seeded["tool"] = tool
+                editor.seeded["model"] = ""
+                editor.seeded["effort"] = ""
+            }
             if let revision = result.cardRevision {
                 editor.draft.revision = revision
             }
@@ -4258,10 +4276,18 @@ struct BoardCardSheet: View {
     private func setDependencies(_ live: BoardCard, _ ids: [String]) {
         state.disarm()
         Task { @MainActor in
-            let result = await client.outcomeWrite(
+            // `blocked_by` is not among the Mac's stated fields, so a
+            // refusal here never merges: the editor was seeded with no copy
+            // of it, and `mergedResend` returns nothing for it.
+            var result = await client.outcomeWrite(
                 action: "board_update", cardId: live.id,
                 fields: ["blocked_by": ids.joined(separator: "\n"),
                          "expected_revision": String(editor.draft.revision)])
+            if let second = await state.mergedResend(
+                cardId: live.id, sent: ["blocked_by": ids.joined(separator: "\n")],
+                first: result, client: client) {
+                result = second
+            }
             await client.refresh()
             guard state.editing == live.id else { return }
             state.refusals[live.id] = result.ok ? "" : result.detail
@@ -4728,7 +4754,14 @@ struct BoardCardSheet: View {
             fields["kind"] = draft.kind
             fields.merge(draft.objectiveFields()) { _, new in new }
             fields["expected_revision"] = String(expecting ?? draft.revision)
-            let result = await client.outcomeWrite(action: "board_update", cardId: existing.id, fields: fields)
+            var result = await client.outcomeWrite(action: "board_update", cardId: existing.id, fields: fields)
+            // Not on **Save anyway**: that press is the person's own answer
+            // to a refusal already shown.
+            if expecting == nil,
+               let second = await state.mergedResend(
+                cardId: existing.id, sent: fields, first: result, client: client) {
+                result = second
+            }
             if state.editing == existing.id {
                 if result.isCardChangedRefusal {
                     // Every typed field is kept. The daemon's own words go

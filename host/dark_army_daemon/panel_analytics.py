@@ -21,6 +21,7 @@ import re
 from typing import Optional
 
 from .analytics import clean_props
+from .refusals import CODES as _REFUSAL_CODES
 
 #: Where a held event's age is capped: one hour, as the panel's hold is.
 MAX_AGE_MS = 3_600_000
@@ -70,6 +71,8 @@ READ_KINDS = ("state", "events", "card", "reports", "autopilot", "history",
 #: The phone's set, byte for byte (``phone_analytics._REASONS``).
 REASONS = ("refused", "conflict", "too_large", "rate", "server", "no_answer",
            "other")
+#: The kind of refusal (`refusals.CODES`), plus `none` for a non-409.
+REFUSAL_CODES = _REFUSAL_CODES + ("none",)
 COMM_SURFACES = ("mac", "phone")
 COMM_TARGETS = ("mission", "agent", "unknown")
 COMM_COMPLETIONS = ("slash", "file")
@@ -141,7 +144,12 @@ PANEL_EVENTS: dict = {
     "setting_changed": {"setting": IDENTIFIER, "control": _set(CONTROLS),
                         "on": bool},
     "panel_request_failed": {"kind": IDENTIFIER, "write": bool,
-                             "reason": _set(REASONS)},
+                             "reason": _set(REASONS),
+                             "refusal": _set(REFUSAL_CODES)},
+    "panel_retry_pressed": {"kind": IDENTIFIER,
+                            "refusal": _set(REFUSAL_CODES)},
+    "card_save_merged": {
+        "outcome": _set(("merged", "collided", "refused_again"))},
     "comm_message_sent": {"surface": _set(COMM_SURFACES),
                           "target": _set(COMM_TARGETS),
                           "chars_bucket": _set(CHARS_BUCKETS)},

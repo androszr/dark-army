@@ -1138,17 +1138,17 @@ and `test_relay_latency_bench.py`.
 
 ## A press carries a one-time mark
 
-**A press carries a one-time mark.** `command_receipts.CommandReceipts`
-is a bounded (256), TTL'd (900s), **memory-only** `(device, token) ->
-(status, ctype, body)` map on `ApiServer`, consulted inside
-`_sealed_run`'s `action` branch **below** the allow-list and **below**
-the lease check — a lookup above either would let a token minted at
-home replay from a lapsed away window. 200 and 409 are both recorded
-(both are final answers about that press; a RETRY mints a fresh token);
-an absent or malformed token is no dedupe and today's behaviour exactly.
-A restart forgets every receipt, and what covers that window is the
-phone's own effect test, `OutboxStore.alreadyLanded`'s argument one rung
-on: never resend what you can check. Steering verbs: `docs/steering-queue.md`.
+**A press carries a one-time mark.** `command_receipts.CommandReceipts` is a
+bounded (256), TTL'd (900s), **memory-only** `(device, token) -> (status,
+ctype, body)` map on `ApiServer`, consulted inside `_sealed_run`'s `action`
+branch **below** the allow-list and **below** the lease check — a lookup above
+either would let a token minted at home replay from a lapsed away window. 200
+and 409 are both recorded (both are final answers about that press; a RETRY
+mints a fresh token), the 409 stamped with its `refusal_code`; an absent or
+malformed token is no dedupe and today's behaviour exactly. A restart forgets
+every receipt, and what covers that window is the phone's own effect test,
+`OutboxStore.alreadyLanded`'s argument one rung on: never resend what you can
+check. Steering verbs: `docs/steering-queue.md`.
 
 **The helper bot carries one too.** `relay_bot._marked` mints a
 `secrets.token_hex(8)` mark per action, keeps a well-formed caller mark and

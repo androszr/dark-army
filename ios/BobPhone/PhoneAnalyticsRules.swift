@@ -210,8 +210,9 @@ enum PhoneAnalyticsRules {
     struct FailureThrottle {
         private var last: [String: Date] = [:]
 
-        mutating func allows(kind: String, reason: String, now: Date) -> Bool {
-            let key = kind + "/" + reason
+        mutating func allows(kind: String, reason: String, refusal: String = "",
+                             now: Date) -> Bool {
+            let key = kind + "/" + reason + (refusal.isEmpty ? "" : "/" + refusal)
             if let before = last[key], now.timeIntervalSince(before) < PhoneAnalyticsRules.failureThrottle,
                now >= before {
                 return false

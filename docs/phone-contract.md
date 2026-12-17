@@ -1910,6 +1910,29 @@ a health record, absent when no line is wanted). Pinned by
 
 **The relay asks the phone for a pass, and the phone's pass comes from the Mac** (7 Dec 2026). Both relays turn away a request without `X-Dark-Army-Pass` before they touch storage or a held line (`docs/transport-contract.md`, *The relay asks for a pass before it touches storage*), so the phone holds one per pairing: `PairingRecord.relayPass`, 64 hex, tolerant decode (absent is `""`), never shown. A fresh pair reply carries `relay_pass`; a phone paired before collects it from the next home `state` reply's envelope (`HomeChannel.request` reads `relay_pass` beside `timing` into `Answer.relayPass`, shape-checked, and `PhoneClient.takeRelayPass` puts it on the live `RelayChannel` and its `RelaySocket` and hands it to `onRelayPass` → `PairingStore.persistRelayPass`, `persistCounters`' token guard, never a publish). **`PairingIdentity` deliberately does not include the pass** — a learned pass must not restart the poller (`BackgroundGrace.keepsPoller`) — and `promote` / `learnHosts` carry the Keychain's pass forward so a published copy never winds it back. `RelayPass.swift` (Foundation and CryptoKit only) makes the per-request tag (`RelayPass.header`), byte-equal to the Mac's and both relays' (`RelayPassTests.swift`, `test_relay_pass.py` through `swiftc`). `RelayChannel.send` with no pass returns `Trouble.noPass` and builds no request; the POST and every held GET carry a fresh tag; a 401 or 503 reads its body and ends the poll at once (`Trouble.passRefused`, `clockRefused`, `relayUnconfigured`: a pass refusal does not heal inside a request), the four sentences being "This phone has no relay pass yet — open Dark Army once on home Wi-Fi.", "The relay refused this phone's pass — open Dark Army once on home Wi-Fi to refresh it.", "The relay refused this phone's clock — check Date & Time in Settings." and "The relay has no push password set, so away access is off — see Relay address on your Mac." `RelaySocket` signs each upgrade afresh and stays `.off` without a pass. The profile's AWAY section draws one row, `relay pass` — `held` or `none yet — collected on home Wi-Fi` (`AwayState.passHeld`, stamped by `PhoneClient` alone; a word, never the pass). An older build's rewrite of the record drops `relayPass`; the next home check-in collects it again.
 
+## A refusal names its kind
+
+**A refusal names its kind.** `refusals.py` (pure, stdlib-only) sorts every
+409's words into the closed `refusals.CODES`, each needle pinned to its
+constant by `test_refusals.py`; `ApiServer._with_refusal_code` stamps it as
+**`refusal_code`** at `_respond` and in `_sealed_run` right after `_lan_run`,
+**before** `_receipts.record`, so a replay carries it. Additive: an older Mac
+sends none (clients read `other`), an older client ignores it.
+
+## A refused press says what to do next
+
+**A refused press says what to do next.** `RefusalRecovery` (byte-pinned
+between the panel's and the phone's `RefusalRecovery.swift` from `enum
+RefusalRecovery {` down, `test_refusal_recovery.py`) maps a kind to a move.
+`already` **reads as done** (`ReceiptLedger.refuse(…refusal:)` closes it
+`.done`, no error tap). `stale` on the guarded Save (`board_update`, the one
+verb on `autoRetryVerbs`) **merges once**: when the other change touched
+different fields (`CardSaveMerge.resend`), only the person's fields are resent
+at the Mac's revision as a **new** press (`phone_save_merged`); a same-field
+change shows both versions. `busy`, and `stale` elsewhere, **offer Retry**: an
+armed verb re-arms its own confirmation, never a send by itself; an unarmed
+one calls `retryReceipt`. Retry is counted (`phone_retry_pressed`).
+
 ## A press is queued, not awaited
 
 **Every press from the phone is written down and released, never awaited.** The receipt (`ReceiptLedger`,

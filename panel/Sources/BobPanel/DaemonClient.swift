@@ -831,7 +831,8 @@ final class DaemonClient: ObservableObject {
         // events (`PanelUsage.requestFailed`).
         if !result.ok {
             PanelUsage.shared.requestFailed(kind: body["action"] as? String,
-                                            code: result.status)
+                                            code: result.status,
+                                            refusal: result.refusalCode)
         }
         return result
     }
@@ -856,10 +857,13 @@ final class DaemonClient: ObservableObject {
             refused = ActionResult(ok: false, detail: detail,
                                    current: AreaWireFields.accepts(data)
                                     ? obj["current"] as? [String: Any] : nil)
+            refused.refusalCode = obj["refusal_code"] as? String ?? ""
         } else {
             Trace.log("action refused http=\(code)")
             refused = ActionResult(ok: false,
                                    detail: ActionResult.refusalText(detail: ""))
+            refused.refusalCode = (try? JSONSerialization.jsonObject(with: data))
+                .flatMap { $0 as? [String: Any] }?["refusal_code"] as? String ?? ""
         }
         refused.status = code
         return refused
@@ -881,8 +885,12 @@ final class DaemonClient: ObservableObject {
         }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         noteAuthRefused(code)
-        if code != 200 { PanelUsage.shared.requestFailed(kind: body["action"], code: code) }
-        return Self.reportingResult(code: code, data: data)
+        let result = Self.reportingResult(code: code, data: data)
+        if code != 200 {
+            PanelUsage.shared.requestFailed(kind: body["action"], code: code,
+                                            refusal: result.refusalCode)
+        }
+        return result
     }
 
     /// `postReporting`'s reading of a reply, pure: a 200 is ok and carries the
@@ -890,8 +898,16 @@ final class DaemonClient: ObservableObject {
     nonisolated static func reportingResult(code: Int, data: Data) -> ActionResult {
         let detail = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["detail"] as? String
         if code == 200 { return ActionResult(ok: true, detail: detail ?? "") }
-        if let detail, !detail.isEmpty { return ActionResult(ok: false, detail: detail) }
-        return ActionResult(ok: false, detail: ActionResult.refusalText(detail: ""))
+        let refusal = (try? JSONSerialization.jsonObject(with: data))
+            .flatMap { $0 as? [String: Any] }?["refusal_code"] as? String ?? ""
+        if let detail, !detail.isEmpty {
+            var refused = ActionResult(ok: false, detail: detail)
+            refused.refusalCode = refusal
+            return refused
+        }
+        var refused = ActionResult(ok: false, detail: ActionResult.refusalText(detail: ""))
+        refused.refusalCode = refusal
+        return refused
     }
 }
 
