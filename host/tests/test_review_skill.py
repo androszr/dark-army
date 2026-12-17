@@ -203,6 +203,11 @@ def test_card_folder_route_is_written_in_both_texts(path):
     flat = " ".join(path.read_text(encoding="utf-8").split())
     for needle in (
         "--path-format=absolute --git-common-dir",
+        "the same with `--git-dir`",
+        'git -C "<common dir>" rev-parse --show-toplevel',
+        "`.worktrees/`",
+        "git before 2.31",
+        "(a bare repository)",
         "card folder",
         "never run `analyze` there",
         "UNKNOWN",
@@ -213,42 +218,122 @@ def test_card_folder_route_is_written_in_both_texts(path):
     assert "!`git rev-parse --path-format" not in flat  # never injected at load
 
 
-def _git(cwd, *argv):
+_GIT_ENV = {**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
+
+
+def _git(cwd, *argv, check=True):
+    """Run git isolated from the person's global and system config."""
     import subprocess
 
     return subprocess.run(
-        ["git", "-C", str(cwd), *argv], check=True, capture_output=True, text=True
+        ["git", "-c", "user.email=t@example.com", "-c", "user.name=t",
+         "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
+         "-c", "protocol.file.allow=always", "-C", str(cwd), *argv],
+        check=check, capture_output=True, text=True, env=_GIT_ENV,
     ).stdout.strip()
 
 
+def _main_for(here, old=False):
+    """(is_card, <main>) by the rule *Where the map is* writes down."""
+    import subprocess
+
+    if old:  # git before 2.31: no flag, each answer read from the current folder
+        git_dir, common = (
+            os.path.realpath(os.path.join(here, ln))
+            for ln in _git(here, "rev-parse", "--git-dir", "--git-common-dir").splitlines()
+        )
+    else:
+        git_dir = _git(here, "rev-parse", "--path-format=absolute", "--git-dir")
+        common = _git(here, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    top = _git(here, "rev-parse", "--show-toplevel")
+    if git_dir == common:
+        return False, top
+    if common.endswith("/.git"):
+        return True, str(Path(common).parent)
+    done = subprocess.run(
+        ["git", "-C", common, "rev-parse", "--show-toplevel"],
+        capture_output=True, text=True, env=_GIT_ENV,
+    )
+    if done.returncode == 0 and done.stdout.strip():
+        return True, done.stdout.strip()
+    if Path(top).parent.name == ".worktrees":
+        return True, str(Path(top).parent.parent)
+    return True, top
+
+
+def _commit(folder, name, msg):
+    (folder / name).write_text(name)
+    _git(folder, "add", name)
+    _git(folder, "commit", "-q", "-m", msg)
+
+
+def _map(folder, common):
+    """A map folder holding the checkout's HEAD, excluded through the common dir."""
+    sha = _git(folder, "rev-parse", "HEAD")
+    (folder / ".gitnexus").mkdir()
+    (folder / ".gitnexus/meta.json").write_text(json.dumps({"lastCommit": sha}))
+    (folder / ".gitnexus/run.cjs").write_text("")
+    (Path(common) / "info").mkdir(exist_ok=True)
+    with open(Path(common) / "info/exclude", "a", encoding="utf-8") as fh:
+        fh.write(".gitnexus/\n.worktrees/\n")
+    return sha
+
+
+def _layout(kind, tmp_path):
+    """Returns [(folder, is_card, main)] to check and the no-map folder (or None)."""
+    if kind == "linked":
+        proj = tmp_path / "proj"
+        proj.mkdir()
+        _git(proj, "init", "-q")
+        _commit(proj, "a.txt", "one")
+        _map(proj, proj / ".git")
+        card = proj / ".worktrees/card-1"
+        _git(proj, "worktree", "add", "-q", "-b", "card/x", str(card))
+        _commit(card, "b.txt", "two")
+        return [(card, True, proj), (proj, False, proj)], None
+    if kind == "bare":
+        src = tmp_path / "src"
+        src.mkdir()
+        _git(src, "init", "-q")
+        _commit(src, "a.txt", "one")
+        bare = tmp_path / "b.git"
+        _git(tmp_path, "clone", "-q", "--bare", str(src), str(bare))
+        proj = tmp_path / "bproj"
+        _git(bare, "worktree", "add", "-q", "-b", "card/main", str(proj))
+        _map(proj, bare)
+        card = proj / ".worktrees/card-1"
+        _git(proj, "worktree", "add", "-q", "-b", "card/x", str(card))
+        _commit(card, "b.txt", "two")
+        loose = tmp_path / "loose"
+        _git(bare, "worktree", "add", "-q", "-b", "card/loose", str(loose))
+        return [(card, True, proj), (proj, True, proj)], loose
+    sub = tmp_path / "subsrc"
+    sub.mkdir()
+    _git(sub, "init", "-q")
+    _commit(sub, "a.txt", "one")
+    sup = tmp_path / "super"
+    sup.mkdir()
+    _git(sup, "init", "-q")
+    _commit(sup, "s.txt", "s")
+    _git(sup, "submodule", "add", "-q", str(sub), "sub")
+    inner = sup / "sub"
+    common = _git(inner, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    _map(inner, common)
+    card = inner / ".worktrees/card-1"
+    _git(inner, "worktree", "add", "-q", "-b", "card/x", str(card))
+    _commit(card, "b.txt", "two")
+    return [(card, True, inner), (inner, False, inner)], None
+
+
 @pytest.mark.slow
+@pytest.mark.parametrize("kind", ["linked", "bare", "submodule"])
 @pytest.mark.parametrize("path", _BOTH)
-def test_the_cli_lines_reach_the_main_checkout_from_a_card_folder(path, tmp_path):
+def test_the_cli_lines_reach_the_main_checkout_from_a_card_folder(path, kind, tmp_path):
     import shlex
     import subprocess
 
     text = path.read_text(encoding="utf-8")
-    main = tmp_path / "proj"
-    main.mkdir()
-    _git(main, "init", "-q")
-    _git(main, "config", "user.email", "t@example.com")
-    _git(main, "config", "user.name", "t")
-    (main / "a.txt").write_text("a")
-    _git(main, "add", "a.txt")
-    _git(main, "commit", "-q", "-m", "one")
-    main_sha = _git(main, "rev-parse", "HEAD")
-    (main / ".gitnexus").mkdir()
-    meta = main / ".gitnexus/meta.json"
-    meta.write_text(json.dumps({"lastCommit": main_sha}))
-    (main / ".gitnexus/run.cjs").write_text("")
-    (main / ".git/info/exclude").write_text(".gitnexus/\n.worktrees/\n")
-    card = main / ".worktrees/card-1"
-    _git(main, "worktree", "add", "-q", "-b", "card/x", str(card))
-    (card / "b.txt").write_text("b")
-    _git(card, "add", "b.txt")
-    _git(card, "commit", "-q", "-m", "two")
-    assert _git(card, "rev-parse", "HEAD") != main_sha
-    meta_bytes = meta.read_bytes()
+    checks, loose = _layout(kind, tmp_path)
 
     step0 = text[text.index("## Step 0"):]
     block = re.search(r"```bash\n(.*?)```", step0, re.S).group(1)
@@ -260,34 +345,40 @@ def test_the_cli_lines_reach_the_main_checkout_from_a_card_folder(path, tmp_path
     fake = tmp_path / "bin"
     fake.mkdir()
     argv_file = tmp_path / "argv.txt"
-    (fake / "node").write_text(
-        '#!/bin/bash\nprintf "%s\\n" "$@" > "$ARGV_FILE"\n'
-    )
+    (fake / "node").write_text('#!/bin/bash\nprintf "%s\\n" "$@" > "$ARGV_FILE"\n')
     (fake / "node").chmod(0o755)
-    env = {**os.environ, "PATH": f"{fake}:{os.environ['PATH']}", "ARGV_FILE": str(argv_file)}
+    env = {**_GIT_ENV, "PATH": f"{fake}:{os.environ['PATH']}", "ARGV_FILE": str(argv_file)}
 
-    for here in (card, main):
-        common = _git(here, "rev-parse", "--path-format=absolute", "--git-common-dir")
-        resolved = str(Path(common).parent)
-        assert resolved == str(main.resolve())
+    for here, want_card, want_main in checks:
+        is_card, main = _main_for(here)
+        assert (is_card, main) == (want_card, str(want_main.resolve())), here
+        assert _main_for(here, old=True) == (is_card, main), here
+        meta = Path(main) / ".gitnexus/meta.json"
+        meta_bytes = meta.read_bytes()
+        main_sha = json.loads(meta_bytes)["lastCommit"]
         for line in check_lines:
             out = subprocess.run(
-                ["/bin/bash", "-c", line.replace("<main>", resolved)],
+                ["/bin/bash", "-c", line.replace("<main>", main)],
                 cwd=here, env=env, check=True, capture_output=True, text=True,
             ).stdout.strip()
             assert out == main_sha[:12]
         for span in spans:
-            cmd = (span.replace("<main>", resolved).replace("<symbol>", "Foo")
+            cmd = (span.replace("<main>", main).replace("<symbol>", "Foo")
                    .replace("<base>", "HEAD"))
             subprocess.run(["/bin/bash", "-c", cmd], cwd=here, env=env, check=True)
             argv = argv_file.read_text().splitlines()
-            assert argv[0] == f"{resolved}/.gitnexus/run.cjs", shlex.quote(cmd)
+            assert argv[0] == f"{main}/.gitnexus/run.cjs", shlex.quote(cmd)
             if " list" in span.split("run.cjs", 1)[1][:6]:
                 assert "--repo" not in argv
             else:
-                assert argv[argv.index("--repo") + 1] == resolved
-        assert _git(card, "status", "--porcelain", "--untracked-files=all") == ""
+                assert argv[argv.index("--repo") + 1] == main
+        assert _git(here, "status", "--porcelain", "--untracked-files=all") == ""
         assert meta.read_bytes() == meta_bytes
+
+    if loose is not None:  # a side copy with no main copy and no map: diff-only, unasked
+        assert _main_for(loose) == (True, str(loose.resolve()))
+        assert _main_for(loose, old=True) == (True, str(loose.resolve()))
+        assert not (loose / ".gitnexus").exists()
 
 
 def test_card_call_is_the_bare_tool_name():
