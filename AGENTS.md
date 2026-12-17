@@ -94,6 +94,7 @@ folders; exact paths are fine. Plan and card files come from the board
 **GitNexus.** Its rules — impact before an edit, change detection before a
 commit, `UNKNOWN` unresolved — are the block at the end of `CLAUDE.md`; the
 keep line stops `gitnexus analyze` writing a second copy here. In a card's
-folder `bash tools/gitnexus.sh` stands in for `node .gitnexus/run.cjs` (main's graph).
+folder `bash .claude/skills/buildidea/gate.sh gitnexus` (with `SCRATCH` set)
+stands in for `node .gitnexus/run.cjs` (main's graph).
 
 <!-- gitnexus:end -->
