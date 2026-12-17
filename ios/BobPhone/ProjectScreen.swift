@@ -29,6 +29,10 @@ struct ProjectScreen: View {
     @State private var worktreesFailed = false
     /// A pull is out: the one line that says so while the worktrees read runs.
     @State private var refreshing = false
+    /// The paused projects whose Resume press is in flight, and the Mac's
+    /// refusal in its own words under the line it was about.
+    @State private var resumingRoots: Set<String> = []
+    @State private var tripRefusals: [String: String] = [:]
 
     private var snapshot: Snapshot { client.snapshot }
     private var board: Board { snapshot.board }
@@ -59,6 +63,7 @@ struct ProjectScreen: View {
                         .id("refresh")
                 }
                 header
+                tripGroup
                 sessionsGroup
                 cardsGroup
                 terminalsGroup
@@ -120,6 +125,63 @@ struct ProjectScreen: View {
                 .font(Theme.mono(11))
                 .foregroundStyle(Theme.faint)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    // MARK: a pause
+
+    /// The project's paused-starts line — the Mac's own, verbatim — and, where
+    /// the Mac honours it (`merge_trip_resume_writable`), a **Resume** button.
+    /// Absent where nothing is paused; the button is absent, never inert,
+    /// against an older Mac. The press goes through `post` (it reads the
+    /// refusal), never banked.
+    @ViewBuilder
+    private var tripGroup: some View {
+        ForEach(board.mergeTrips.filter { $0.project == name }) { trip in
+            VStack(alignment: .leading, spacing: 6) {
+                Text("AUTOMATIC STARTS PAUSED")
+                    .font(Theme.mono(11, weight: .semibold))
+                    .foregroundStyle(Theme.attention)
+                    .accessibilityAddTraits(.isHeader)
+                Text(trip.line)
+                    .font(Theme.mono(12))
+                    .foregroundStyle(Theme.phosphorBright)
+                    .fixedSize(horizontal: false, vertical: true)
+                if board.mergeTripResumeWritable {
+                    let busy = resumingRoots.contains(trip.root)
+                    DecryptButton(action: { resume(trip) }) {
+                        Text(busy ? "Resuming…" : "Resume")
+                            .font(Theme.mono(13, weight: .semibold))
+                            .foregroundStyle(Theme.phosphor)
+                            .frame(minHeight: 44)
+                    }
+                    .disabled(busy)
+                    .accessibilityLabel("Resume automatic starts in \(name)")
+                }
+                if let refusal = tripRefusals[trip.root], !refusal.isEmpty {
+                    Text(refusal)
+                        .font(Theme.mono(12))
+                        .foregroundStyle(Theme.attention)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityLabel("Dark Army says: \(refusal)")
+                }
+            }
+            .accessibilityElement(children: .contain)
+        }
+    }
+
+    private func resume(_ trip: MergeTrip) {
+        guard !resumingRoots.contains(trip.root) else { return }
+        resumingRoots.insert(trip.root)
+        tripRefusals[trip.root] = ""
+        Task { @MainActor in
+            let result = await client.post(
+                action: PhoneActions.boardMergeTripResume,
+                fields: ["root": trip.root])
+            if !result.ok { tripRefusals[trip.root] = result.detail }
+            // `post` reads the board again after a write, so the line goes
+            // on the next refresh without a poll of this screen's own.
+            resumingRoots.remove(trip.root)
         }
     }
 

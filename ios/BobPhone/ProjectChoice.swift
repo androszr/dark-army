@@ -99,6 +99,15 @@ final class PhoneProjectChoice: ObservableObject {
         }
     }
 
+    /// Push a named project's screen on `tab`'s stack — the second press on a
+    /// chosen chip, made from elsewhere (a Needs you entry about a paused
+    /// project). The same `open` slot `binding(for:)` reads, so the tab's
+    /// own destination does the push; the shared choice is left as it was.
+    func push(project name: String, on tab: PhoneTab) {
+        guard !name.isEmpty else { return }
+        open[tab] = name
+    }
+
     /// The push's binding for one tab: it reads a project name only when the
     /// press was made on that tab.
     func binding(for tab: PhoneTab) -> Binding<String?> {

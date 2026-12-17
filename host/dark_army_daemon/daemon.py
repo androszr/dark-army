@@ -47,6 +47,7 @@ from . import backups
 from . import analytics as analytics_mod
 from . import cpu_watch
 from . import board
+from . import merge_trip
 from . import buzz_ledger
 from . import board_workflow
 from . import board_queue
@@ -130,6 +131,7 @@ from .daemon_deploy import DeployVerbsMixin
 from .daemon_analytics_review import AnalyticsReviewMixin
 from .daemon_repo_economy import RepoEconomyMixin
 from .daemon_scouting import ScoutingVerbsMixin
+from .daemon_merge_trip import MergeTripMixin
 
 @dataclass(frozen=True)
 class RefinementCloseReceipt:
@@ -1866,7 +1868,8 @@ class _HookStep(NamedTuple):
 class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 MaintenanceVerbsMixin, DeployVerbsMixin,
                 AnalyticsReviewMixin, RepoEconomyMixin, RecoveryMixin,
-                SteeringMixin, FlagsMixin, HandoffMixin, ScoutingVerbsMixin):
+                SteeringMixin, FlagsMixin, HandoffMixin, ScoutingVerbsMixin,
+                MergeTripMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -2795,6 +2798,12 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # the executor's workers share.
         self._scouting_lock = asyncio.Lock()
         self._scouting_file_lock = threading.Lock()
+        # The merge-conflict trip (`daemon_merge_trip.py`): project root ->
+        # its last merge verdicts and whether its automatic starts are
+        # paused. Replaced, never mutated; the executor reads the one
+        # reference. Taken back from `merge-trip.json` in `run()`.
+        self._merge_trips: dict = {}
+        self._merge_trip_file_lock = threading.Lock()
         # Serialises the *read-then-write* of a board mutation, and nothing
         # more. `update_card` and `reorder_card` both have to know which column
         # a card was in immediately before the write in order to tell an
@@ -3028,6 +3037,12 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         with self._review_lock:
             for rec in self._review_runs:
                 keys.add("r:" + str(rec.get("id") or ""))
+        # A paused project is a live subject, or its dismissal would be
+        # pruned the moment it was made.
+        trips = getattr(self, "_merge_trips", None) or {}
+        for root in trips:
+            if merge_trip.held(trips, root):
+                keys.add("p:" + root)
         return keys
 
     def _inbox_session_entry(self, sid: str):
@@ -3109,6 +3124,14 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             return "review_picks", inbox_ack.fingerprint(
                 "review_picks", inbox_ack.review_picks_material(
                     rid, rec.get("findings_at")))
+        if key.startswith("p:"):
+            root = key[2:]
+            trips = getattr(self, "_merge_trips", None) or {}
+            if not merge_trip.held(trips, root):
+                return None
+            return "merge_trip", inbox_ack.fingerprint(
+                "merge_trip", inbox_ack.merge_trip_material(
+                    root, (trips.get(root) or {}).get("tripped_at")))
         return None
 
     async def ack_inbox(self, key, kind, fingerprint) -> tuple[bool, str]:
@@ -15868,6 +15891,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # Review & merge in flight when the last run stopped (a Rebuild &
         # restart mid-batch): taken back before the first snapshot.
         self._restore_review_merge_state()
+        # Paused projects stay paused across a restart until a Resume.
+        self._restore_merge_trips()
 
         self._staleness_task = asyncio.create_task(self._staleness_checker())
         self._liveness_task = asyncio.create_task(self._liveness_checker())

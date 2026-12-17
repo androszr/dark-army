@@ -257,7 +257,9 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # on a click (`ScoutingPane.swift`'s `sourceView`): 304 to 305.
     # 2026-12-16 each scouted page's heading gained Source (opens the
     # article in the browser) and Delete page: 305 to 307.
-    assert 80 <= count <= 307, (
+    # 2026-12-17 the board's paused-project banner (`MergeTripBanner.swift`):
+    # its Resume button, gated on the press in flight: 307 to 308.
+    assert 80 <= count <= 308, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )
