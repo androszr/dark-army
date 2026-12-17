@@ -528,6 +528,16 @@ final class PhoneAnalytics {
         ])
     }
 
+    /// A Siri phrase ended (`VoiceIntents.swift`). `kind` is `needs` or
+    /// `ask`, `outcome` one of `VoiceAskRules.Outcome`'s words, and the
+    /// duration whole seconds. Never the question, the reply or a name.
+    func voiceAsked(kind: String, outcome: String, durationSeconds: Int) {
+        track("phone_voice_asked", [
+            "kind": .word(kind), "outcome": .word(outcome),
+            "duration_seconds": .number(max(0, min(60, durationSeconds))),
+        ])
+    }
+
     /// A request the Mac turned down or that came back empty; throttled.
     func requestFailed(kind: String, door: String, status: Int, refusal: String = "") {
         guard PhoneAnalyticsRules.noteworthy(kind: kind, status: status) else { return }
