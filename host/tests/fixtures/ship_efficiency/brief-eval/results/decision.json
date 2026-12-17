@@ -1,27 +1,27 @@
 {
  "schema": 1,
  "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
- "ceiling_usd": 230.0,
- "total_spent_usd": 48.9583,
+ "ceiling_usd": 250.0,
+ "total_spent_usd": 48.5265,
  "trial_count": 72,
  "tiers": {
   "opus": {
    "verdict": "LEAN-EQUAL",
    "reps": 3,
    "trials": 36,
-   "q_full": 12,
-   "q_lean": 13,
+   "q_full": 15,
+   "q_lean": 16,
    "of": 18,
    "regressions": [],
    "improvements": [],
    "fault_regressions": [],
-   "cost_delta": 0.07835947542025695,
-   "input_delta": 0.23033426628589065,
+   "cost_delta": 0.0488634760701408,
+   "input_delta": 0.20482724518669077,
    "bad_fraction": 0.0,
-   "median_cost_full": 1.0716042999999997,
-   "median_cost_lean": 0.9703084,
-   "median_input_full": 954869.0,
-   "median_input_lean": 830620.5,
+   "median_cost_full": 1.0571449,
+   "median_cost_lean": 0.9592143,
+   "median_input_full": 921472.5,
+   "median_input_lean": 836639.0,
    "cache_states": {
     "full": {
      "cold": 2,
@@ -41,7 +41,7 @@
     },
     "warm": {
      "pairs": 16,
-     "median_input_reduction": 0.2643699772195881
+     "median_input_reduction": 0.1184638724460576
     }
    }
   },
@@ -49,16 +49,16 @@
    "verdict": "LEAN-BETTER",
    "reps": 3,
    "trials": 36,
-   "q_full": 10,
-   "q_lean": 10,
+   "q_full": 13,
+   "q_lean": 13,
    "of": 18,
    "regressions": [],
    "improvements": [
     1
    ],
    "fault_regressions": [],
-   "cost_delta": 0.04432869493850805,
-   "input_delta": 0.0543708427599186,
+   "cost_delta": 0.05845091023942378,
+   "input_delta": 0.1088624385674749,
    "bad_fraction": 0.0,
    "median_cost_full": 0.26523335,
    "median_cost_lean": 0.2499342,
@@ -83,7 +83,7 @@
     },
     "warm": {
      "pairs": 16,
-     "median_input_reduction": 0.06127792372193125
+     "median_input_reduction": 0.11099331769770898
     }
    }
   }

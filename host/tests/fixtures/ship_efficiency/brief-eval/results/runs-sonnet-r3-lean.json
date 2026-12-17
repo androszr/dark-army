@@ -41,7 +41,7 @@
    "scenario": 2,
    "complete": true,
    "cache_state": "warm",
-   "elapsed_seconds": 170.055,
+   "elapsed_seconds": 189.083,
    "roles": [
     {
      "role": "bc-implementer",
@@ -51,12 +51,12 @@
       {
        "provider": "claude",
        "session": "sonnet-s2-lean-r3",
-       "turn": 11,
+       "turn": 13,
        "kind": "cumulative",
-       "input_tokens": 754639,
-       "output_tokens": 1045,
-       "cache_read_tokens": 674543,
-       "cache_write_tokens": 80074
+       "input_tokens": 726653,
+       "output_tokens": 158,
+       "cache_read_tokens": 673026,
+       "cache_write_tokens": 53601
       }
      ]
     }
@@ -65,7 +65,7 @@
    "commands": [],
    "repairs": 0,
    "cost": {
-    "amount": 0.44935430000000004,
+    "amount": 0.35525860000000004,
     "currency": "USD",
     "provenance": "claude -p result.total_cost_usd (provider-computed list price, not a bill)"
    }
