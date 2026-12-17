@@ -87,6 +87,7 @@ anonymous `distinct_id`.
 | `card_window_closed` | a card's window closes or swaps to another card | `column`, `duration_seconds`, `verbs` | How long are cards read, and are verbs pressed from the window? | live |
 | `card_verb_pressed` | a card verb is sent (never an arm) | `verb`, `via`, `column`, `card_source` | Which card verbs are used, and from the tile, the card window, a menu, a drag or a row? | live |
 | `session_verb_pressed` | an agent verb is sent | `verb`, `via` | Which agent verbs are used, by key, button or palette? | live |
+| `finished_row_dismissed` | a finished agent's row is cleared off Fleet by a person (`dismiss_finished_session`) | `provider`, `end_reason`, `via`, `minutes_since_finish` | Do people clear finished agents by hand, which kinds, and how soon after they finish? | live |
 | `panel_shortcut_used` | a keyboard shortcut is pressed (arrows ride `arrow_moves`) | `shortcut` | How much of the panel is driven from the keyboard? | live |
 | `panel_composer_closed` | the new-card composer ends | `outcome`, `prepared`, `resumed`, `failed_saves`, `duration_seconds` | Are new cards saved, kept as drafts or abandoned? | live |
 | `settings_section_viewed` | a Settings section is left or the window closes | `section`, `via`, `duration_seconds` | Which Settings sections are opened, and how long are they read? | live |

@@ -78,4 +78,21 @@ final class FleetAgeTests: XCTestCase {
     func testWidthIsThirtyTwo() {
         XCTAssertEqual(FleetAge.width, 32)
     }
+
+    // MARK: - the anchor a row's age counts from
+
+    func testAnchorReadsFinishedAtOnAFinishedRow() {
+        let anchor = FleetAge.anchor(startedAt: 1_000, finishedAt: 13_480, finished: true)
+        XCTAssertEqual(anchor, 13_480)
+        XCTAssertEqual(FleetAge.text(startedAt: anchor, now: 13_600), "2m")
+    }
+
+    func testAnchorFallsBackToTheStartWhenAFinishedRowHasNoStamp() {
+        XCTAssertEqual(FleetAge.anchor(startedAt: 1_000, finishedAt: 0, finished: true), 1_000)
+        XCTAssertNil(FleetAge.anchor(startedAt: nil, finishedAt: 0, finished: true))
+    }
+
+    func testAnchorIgnoresTheStampOnAnyRowThatIsNotFinished() {
+        XCTAssertEqual(FleetAge.anchor(startedAt: 1_000, finishedAt: 13_480, finished: false), 1_000)
+    }
 }
