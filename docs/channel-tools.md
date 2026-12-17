@@ -102,7 +102,9 @@ they did not have:
   the executor (`scout_report.read_header`), and stores its verdict and
   recommendation beside the path (`report_verdict` /
   `report_recommendation`); a report with no block stores empty values.
-- `dark_army_needs_manual_check` — the same session as `dark_army_close_card`, saying
+- `dark_army_needs_manual_check` — **while manual checks are off the daemon
+  declines with `MANUAL_CHECKS_OFF_DETAIL` and writes nothing**
+  (`docs/agent-checks.md`); no instruction asks for the flag. The same session as `dark_army_close_card`, saying
   the opposite thing about the same card: same no-`card_id` shape, same
   resolution, same four refusals. There is no verb for *clearing* it; the
   only route out is `board_manual_clear` on the API and **Mark checked** in
