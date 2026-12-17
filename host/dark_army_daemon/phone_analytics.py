@@ -62,6 +62,11 @@ FILTER_VALUES = (
     "universal", "claude", "codex", "grok", "other", "none",
 )
 
+# How a spoken ask or answer ended (`VoiceAskRules.Outcome`'s raw values).
+VOICE_OUTCOMES = ("answered", "stale", "no_picture", "replied", "sent", "off",
+                  "starting", "unreachable", "not_sent", "unconfirmed", "empty", "locked",
+                  "unpaired")
+
 _DOORS = frozenset({"home", "away"})
 _SCREENS = frozenset(PHONE_SCREENS)
 _VIA = frozenset({"tap", "link", "notification", "restore"})
@@ -95,6 +100,9 @@ PHONE_EVENTS: dict = {
     "phone_board_filter_changed": {"facet": frozenset(FILTER_FACETS),
                                    "value": frozenset(FILTER_VALUES),
                                    "on": bool, "active": (0, 20)},
+    "phone_voice_asked": {"kind": frozenset({"needs", "ask"}),
+                          "outcome": frozenset(VOICE_OUTCOMES),
+                          "duration_seconds": (0, 60)},
 }
 
 _BATCH_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
