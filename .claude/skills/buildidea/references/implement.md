@@ -319,7 +319,8 @@ The implementer runs them through `gate.sh run`, in its brief's order (`bc-imple
 
 Before any explicitly authorized commit, run GitNexus
 `detect_changes({scope: "all"})`, or the CLI fallback
-`node .gitnexus/run.cjs detect-changes --scope all --repo .`.
+`node .gitnexus/run.cjs detect-changes --scope all --repo .` (card folder:
+`bash tools/gitnexus.sh detect-changes --scope all --repo .`).
 Compare mode may supplement branch regression review; it cannot replace the
 all-changes check on this checkout. `partial`, `truncated`, unavailable and
 `UNKNOWN` results are unresolved: do not commit on any of them. Resolve the
