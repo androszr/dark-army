@@ -103,26 +103,13 @@ git -C "<main>" rev-parse HEAD | cut -c1-12
 
 ### When the refresh fails
 
-Two failures are known and they are handled differently.
-
-**A corrupted full-text index.** The incremental pass dies with
-`FTS index 'file_fts' is inconsistent: document for node offset N is missing
-during delete`. Measured here on 22 Aug 2026. It is recoverable and the recovery
-is not destructive to the graph:
-
-```bash
-node .gitnexus/run.cjs analyze --repair-fts   # then the normal analyze again
-```
-
-Do that once, automatically. It is the documented remedy for exactly this error,
-not a guess. If it fails a second time, stop retrying.
-
-**Anything else, or a repair that did not take.** Do not loop, and do not
-silently proceed as if the map were good. Fall back to the stale-map behaviour
-the old step 0 described: say once at the top that the map could not be
-refreshed and why, and label **every** graph-derived claim *provisional*. A
-review from a map you know is wrong is still worth something as long as the
-reader knows which half to distrust.
+| What you see | What to do |
+|---|---|
+| `FTS index 'file_fts' is inconsistent: document for node offset N is missing during delete` (a corrupted full-text index; the graph is untouched) | Run `node .gitnexus/run.cjs analyze --repair-fts` once, automatically, then the normal analyze. A second failure is the next row. |
+| Any other analyze failure, a repair that did not take, or `lastCommit` still behind `HEAD` after a refresh | Do not loop, and do not proceed as if the map were good. Say once, at the top, that the map could not be refreshed and why, and label every graph-derived claim *provisional*. |
+| No `<main>/.gitnexus/` | The one case that asks (in a card folder, review from the diff unasked): offer `bunx gitnexus@latest analyze`, and meanwhile review from the diff alone, with no blast-radius claim. |
+| `Repository "x" not found` | Run `list_repos` or `node .gitnexus/run.cjs list` and match on `path`. Never guess from the folder name. |
+| Step 8's refresh fails | One line naming `node .gitnexus/run.cjs analyze`. The verdict stands. |
 
 Uncommitted changes are invisible to the index by definition, and no refresh
 changes that — `analyze` reads commits. For a working-tree review, read the
