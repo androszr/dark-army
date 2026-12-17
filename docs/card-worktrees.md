@@ -1043,8 +1043,10 @@ nothing (the message stays on the thread). `review_running` is a `_consults`
 lookup; the card reads *Review: SHIP* or *Review: STOP*, with "reviewed at an
 earlier version" in the Changes view when the branch moved since. A running
 review blocks `ask_card` on that card, as any consult does. The review reads
-the main checkout's code map from the card's folder (`<main>`, the parent of
-`git rev-parse --path-format=absolute --git-common-dir`); it never refreshes the
+the main checkout's code map from the card's folder (`<main>`: a linked worktree's
+`--git-common-dir` differs from its `--git-dir`, and `<main>` is that common
+dir's parent, a submodule's checkout, or the folder holding `.worktrees/` in a
+bare layout; `.claude/skills/review/SKILL.md`, *Where the map is*); it never refreshes the
 map or asks about it there, and treats a symbol only the branch adds as `UNKNOWN`.
 
 **Review & merge** (`review_merge_card`, `board_review_merge`, 15 Nov 2026) is
