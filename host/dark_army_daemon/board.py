@@ -169,6 +169,12 @@ logger = logging.getLogger("dark-army.board")
 #: (`flag_no_work`, `dark_army_nothing_to_plan`), `''` on every other card.
 #: Written by `flag_no_work` alone, cleared when the card is Refined again or
 #: leaves Prep; a v42 build INSERTs without it and never reads it.
+#: `route_step` is added the same way, with no version of its own: a goal
+#: card's place in its pilot's filed route (`file_route`), `''` for a card
+#: that is no route step, a positive integer as text, or `'replaced'` once a
+#: later revision of the route replaced it before it started. Written by
+#: `file_route` alone; a v42 build INSERTs without it, never reads it and
+#: walks a routed goal the old way.
 SCHEMA_VERSION = 42
 
 #: Ceiling for board.db-wal, applied per connection in `connect()`. SQLite
@@ -673,6 +679,9 @@ CREATE TABLE IF NOT EXISTS cards (
     -- `_WRITABLE`, never an API field. Deliberately single-spaced so the
     -- CREATE and ALTER spellings can be pinned against each other by a grep.
     no_work_note TEXT NOT NULL DEFAULT '',
+    -- A goal's route step (no version of its own): '' for a card that is no
+    -- step, a place as text, or 'replaced'. `file_route` writes it alone.
+    route_step TEXT NOT NULL DEFAULT '',
     -- Retired at v22 as unused '' text. Kept so an older build's INSERT
     -- and SELECT still work. This build never reads or writes them.
     initiative_id   TEXT NOT NULL DEFAULT '',
@@ -1056,6 +1065,9 @@ SINGLE_WRITER = {
     # The refinement's no-work reason: `flag_no_work` writes it, and the
     # store itself clears it when the card is Refined again or leaves Prep.
     "no_work_note": "flag_no_work",
+    # A goal's route step: `file_route` alone numbers a step and marks a
+    # replaced one, in one transaction with the cards it files.
+    "route_step": "file_route",
     # Epics (v36): `set_card_epic` for a person's placement,
     # `apply_epic_regroup` for the helper's, whose every UPDATE carries
     # `epic_pinned=''` in its own WHERE.
@@ -1528,6 +1540,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         # The refinement's no-work reason (no version of its own). Same spelling as `_SCHEMA`
         # above: a schema-42 build INSERTs without it and never reads it.
         ("no_work_note", "TEXT NOT NULL DEFAULT ''"),
+        # A goal's route step (no version of its own). Same spelling as
+        # `_SCHEMA` above.
+        ("route_step", "TEXT NOT NULL DEFAULT ''"),
     ),
         # `card_runs` gains columns the same way (v24), keyed on its own
         # table: `_add_missing_columns` is PRAGMA-driven per table, so an
@@ -2658,6 +2673,29 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 existing = self._card_by_create_token_locked(token)
                 if existing is not None:
                     return existing, ALREADY_CREATED
+        card, refusal = self._build_card(fields, token)
+        if card is None:
+            return None, refusal
+        with self._lock:
+            try:
+                with self._conn:
+                    self._conn.execute(
+                        "INSERT INTO cards (%s) VALUES (%s)" % (
+                            ", ".join(card), ", ".join("?" * len(card))),
+                        tuple(card.values()))
+                    self._outcome_seed(card)
+                    self._lifecycle_seed(card)
+            except sqlite3.IntegrityError:
+                existing = self._card_by_create_token_locked(token)
+                if existing is None:
+                    raise
+                return existing, ALREADY_CREATED
+        return card, "created"
+
+    def _build_card(self, fields: dict, token: str = "") -> tuple:
+        """`create`'s validation and the card dict it would INSERT:
+        `(card_or_None, refusal)`. Writes nothing; `file_route` builds each
+        step of a route the same way and inserts them in one transaction."""
         refusal = board_outcomes.objective_refusal(fields)
         if refusal:
             return None, refusal
@@ -2787,21 +2825,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             card["id"], fields.get("blocked_by"), card["root"])
         if refusal:
             return None, refusal
-        with self._lock:
-            try:
-                with self._conn:
-                    self._conn.execute(
-                        "INSERT INTO cards (%s) VALUES (%s)" % (
-                            ", ".join(card), ", ".join("?" * len(card))),
-                        tuple(card.values()))
-                    self._outcome_seed(card)
-                    self._lifecycle_seed(card)
-            except sqlite3.IntegrityError:
-                existing = self._card_by_create_token_locked(token)
-                if existing is None:
-                    raise
-                return existing, ALREADY_CREATED
-        return card, "created"
+        return card, ""
 
     def update(self, card_id: str, fields: dict, *, bump: bool = True) -> tuple:
         """Change some of a card's fields. `(card_or_None, detail)`.
@@ -3676,23 +3700,152 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             return None, "a plan needs a path"
         now = time.time()
         with self._lock:
-            cur = self._conn.execute(
-                "UPDATE cards SET plan_path = ?, column_name = 'backlog',"
-                " refine_state = '', refine_session_id = ?, updated_at = ?,"
-                " batch_id = '', batch_rank = '',"
-                " revision = revision + 1"
-                " WHERE id = ? AND column_name = 'prep' AND plan_path = ''",
-                (text, str(session_id or current.get("refine_session_id") or ""),
-                 now, str(card_id)))
-            changed = cur.rowcount
-            if changed:
-                # The exit of Prep as a moment on the card's timeline, in a
-                # SAVEPOINT so a ledger failure can never refuse the attach.
-                self._lifecycle_try(self._plan_attached_locked, current, now)
+            changed = self._attach_plan_locked(current, text, session_id, now)
             self._conn.commit()
         if not changed:
             return None, "that card moved — nothing was attached"
         return self.get(card_id), "attached"
+
+    def _attach_plan_locked(self, current: dict, text: str, session_id: str,
+                            now: float) -> int:
+        """`attach_plan`'s one statement, lock held, nothing committed: the
+        rows it changed (0 when the card moved). `file_route` runs it inside
+        its own transaction, so `plan_path` still has one statement."""
+        cur = self._conn.execute(
+            "UPDATE cards SET plan_path = ?, column_name = 'backlog',"
+            " refine_state = '', refine_session_id = ?, updated_at = ?,"
+            " batch_id = '', batch_rank = '',"
+            " revision = revision + 1"
+            " WHERE id = ? AND column_name = 'prep' AND plan_path = ''",
+            (text, str(session_id or current.get("refine_session_id") or ""),
+             now, str(current["id"])))
+        changed = cur.rowcount
+        if changed:
+            # The exit of Prep as a moment on the card's timeline, in a
+            # SAVEPOINT so a ledger failure can never refuse the attach.
+            self._lifecycle_try(self._plan_attached_locked, current, now)
+        return changed
+
+    #: What a route refused because a step it would replace moved on.
+    ROUTE_MOVED_REFUSAL = ("a step of this goal started while the route was "
+                           "being filed — read the board and file it again")
+
+    def file_route(self, goal_id: str, root: str, steps: list,
+                   retire_ids, author: str, now: float, *,
+                   tool: str = "", max_children: int = 0,
+                   note_author: str = "user") -> tuple:
+        """A goal's pilot files its whole route. `(result_or_None, words)`;
+        `result` is `{"cards": [...], "retired": [ids]}`.
+
+        **One transaction**: every step is created in Backlog with its plan
+        attached, its `blocked_by` and its `route_step`, and every waiting step
+        named in `retire_ids` is closed; any refusal rolls all of it back, so
+        a route is never half-filed. A `steps` item is
+        `{"key", "title", "summary", "plan", "depends_on"}`, where a
+        `depends_on` entry is another step's key or the id of an existing card.
+
+        A retire is guarded by **category** in its own UPDATE's `WHERE` — a
+        Backlog step of this goal, numbered, with no session, no link, not
+        queued, never dispatched and not being refined — so a step that
+        started since the pilot read the board makes the whole call refuse
+        (`ROUTE_MOVED_REFUSAL`) rather than retire it. The replaced step goes
+        to Done with a note by `note_author` (the daemon's own voice, as
+        `_close_superseded_for` writes it), `revision` untouched.
+        """
+        gid = str(goal_id or "")
+        steps = list(steps or [])
+        retire = [str(i) for i in (retire_ids or ())]
+        if not gid or not steps:
+            return None, "a route needs a goal and at least one step"
+        with self._lock:
+            goal = self.get(gid)
+            if goal is None:
+                return None, "no such goal"
+            kids = [c for c in self.cards() if str(c.get("goal_id") or "") == gid]
+            if max_children and len(kids) + len(steps) > max_children:
+                return None, (f"this goal has {len(kids)} cards and the route "
+                              f"adds {len(steps)}; one goal may file "
+                              f"{max_children}")
+            if self.total() + len(steps) > MAX_CARDS:
+                return None, f"the board is full ({MAX_CARDS} cards)"
+            places = [int(c["route_step"]) for c in kids
+                      if str(c.get("route_step") or "").isdigit()]
+            place = max(places or [0])
+            built = []
+            for step in steps:
+                place += 1
+                card, refusal = self._build_card({
+                    "title": step.get("title"), "summary": step.get("summary"),
+                    "prompt": step.get("summary"), "root": root,
+                    "column_name": "prep", "goal_id": gid, "tool": tool,
+                    "author": author}, "")
+                if card is None:
+                    return None, refusal
+                card["route_step"] = str(place)
+                built.append((step, card))
+            by_key = {str(step.get("key") or ""): card["id"]
+                      for step, card in built}
+            retired = []
+            try:
+                self._conn.execute("BEGIN IMMEDIATE")
+                for old_id in retire:
+                    before = self.get(old_id)
+                    cur = self._conn.execute(
+                        "UPDATE cards SET column_name = 'done', done_at = ?,"
+                        " route_step = 'replaced', updated_at = ?"
+                        " WHERE id = ? AND goal_id = ?"
+                        " AND column_name = 'backlog' AND session_id = ''"
+                        " AND link_state = '' AND queue_state <> 'queued'"
+                        " AND dispatched_at IS NULL AND refine_state = ''"
+                        " AND route_step NOT IN ('', 'replaced')",
+                        (now, now, old_id, gid))
+                    if not cur.rowcount or before is None:
+                        self._conn.rollback()
+                        return None, self.ROUTE_MOVED_REFUSAL
+                    after = self.get(old_id)
+                    self._outcome_transition(before, after)
+                    self._lifecycle_transition(before, after)
+                    self._conn.execute(
+                        "INSERT INTO card_messages "
+                        "(id, card_id, author, kind, via, text, created_at) "
+                        "VALUES (?, ?, ?, 'note', '', ?, ?)",
+                        (uuid.uuid4().hex, old_id, str(note_author), _clamp(
+                            "Replaced by a revision of the goal's route under "
+                            f"\"{goal.get('title')}\". Move it back if it is "
+                            "still wanted.", MAX_MESSAGE_CHARS), now))
+                    retired.append(old_id)
+                for step, card in built:
+                    self._conn.execute(
+                        "INSERT INTO cards (%s) VALUES (%s)" % (
+                            ", ".join(card), ", ".join("?" * len(card))),
+                        tuple(card.values()))
+                    self._outcome_seed(card)
+                    self._lifecycle_seed(card)
+                    current = self.get(card["id"])
+                    if not self._attach_plan_locked(
+                            current, str(step.get("plan") or ""), author, now):
+                        self._conn.rollback()
+                        return None, "a step could not take its plan"
+                for step, card in built:
+                    refs = []
+                    for ref in step.get("depends_on") or ():
+                        ref = str(ref)
+                        refs.append(by_key.get(ref, ref))
+                    joined, refusal = self._blocked_by_refusal(
+                        card["id"], refs, card["root"])
+                    if refusal:
+                        self._conn.rollback()
+                        return None, refusal
+                    if joined:
+                        self._conn.execute(
+                            "UPDATE cards SET blocked_by = ? WHERE id = ?",
+                            (joined, card["id"]))
+                self._conn.commit()
+            except Exception:
+                self._conn.rollback()
+                raise
+            filed = [self.get(card["id"]) for _step, card in built]
+        return {"cards": filed, "retired": retired}, "filed"
 
     def attach_report(self, card_id: str, path: str, session_id: str, *,
                       verdict: str = "", recommendation: str = "") -> tuple:

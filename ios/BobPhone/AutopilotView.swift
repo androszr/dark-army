@@ -426,6 +426,12 @@ struct AutopilotGoalView: View {
                     .foregroundStyle(Theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if !h.routeWords.isEmpty {
+                Text(h.routeWords)
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -459,7 +465,8 @@ struct AutopilotGoalView: View {
 
     private var cards: some View {
         VStack(alignment: .leading, spacing: 10) {
-            heading("Cards", count: detail.cards.count)
+            heading(detail.header.routeWords.isEmpty ? "Cards" : "Route",
+                    count: detail.cards.filter { $0.chip != "replaced" }.count)
             if loaded, detail.cards.isEmpty {
                 Text("The pilot has not filed any cards yet.")
                     .font(Theme.Text.body.prose())
@@ -498,6 +505,12 @@ struct AutopilotGoalView: View {
                                           tone: card.door == "one-way" ? .waiting : .neutral)
                     }
                 }
+                if !card.routeWords.isEmpty {
+                    Text(card.routeWords)
+                        .font(Theme.mono(11))
+                        .foregroundStyle(card.routeState == "held" ? Theme.amber : Theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 let meta = [card.runHealth, card.figures].filter { !$0.isEmpty }
                 if !meta.isEmpty {
                     Text(meta.joined(separator: " · "))
@@ -516,7 +529,8 @@ struct AutopilotGoalView: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Card \(card.number), \(card.title), \(card.chipWords)")
+        .accessibilityLabel("Card \(card.number), \(card.title), \(card.chipWords)"
+            + (card.routeWords.isEmpty ? "" : ", \(card.routeWords)"))
         .accessibilityHint("Opens the card")
     }
 
