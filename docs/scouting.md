@@ -31,14 +31,31 @@ the recorded commit, up to 15 ideas, and the clone deleted at the end.
 Nothing from the clone is built, installed or run. Built 16 Dec 2026 after a
 scout of `charmbracelet/crush` would have read only its README.
 
+**The big picture comes first.** Runs before 17 Dec 2026 mined sources for
+small mechanisms and waved off each source's central idea ("Dark Army has
+nothing like this"). The reference's *Phase 1B* now asks, before any
+mechanism, for the source's bet, what using it is like, where Dark Army
+stands and what Dark Army would look like if it took the bet seriously. That
+becomes the file's `inspiration`. Every idea carries a `kind` — `direction`
+(the bet taken seriously, at least one per run), `feature` or `polish` (a
+small touch a person notices). A value test keeps a mechanism with no
+person-visible benefit at `low`. A spread rule allows at most a third of the
+ideas from one theme. The report ends with *Considered and set aside*. A link
+scouted before is re-read from its earlier `findings.json`, and ideas already
+built or planned are left out.
+
 ## `findings.json`
 
 `scouting_findings.py` is stdlib-only and Python 3.9-safe; the skill runs a
 byte copy, `scouting_check.py` (pinned by `test_scouting_findings.py`). Schema
-1: `source {url, title, fetched}` and 1..20 `ideas`, each `id`, `rank`
-(1..n, unique), `priority` high|medium|low, `effort` S|M|L, `title`,
-`summary`, `insights`, `touches`, `evidence` and the three objective lines.
-`check` is strict (the skill's gate). `parse` is **forward-compatible**:
+1: `source {url, title, fetched}`, `inspiration` (40..1500 characters) and
+1..20 `ideas`, each `id`, `rank` (1..n, unique), `priority` high|medium|low,
+`kind` direction|feature|polish, `effort` S|M|L, `title`, `summary`,
+`insights`, `touches`, `evidence` and the three objective lines.
+`check` is strict (the skill's gate) and also wants at least one
+`direction` idea. `parse` reads a list written before these keys as
+`inspiration` `""` and `kind` `""`, and an unknown kind as `""`, never a
+dropped idea. `parse` is **forward-compatible**:
 unknown keys are ignored, a newer `schema` is still read for the keys it
 knows, and an idea that breaks its bounds is dropped and counted rather than
 failing the file. `load` reads at most 256 KiB and refuses a symlink.
@@ -90,7 +107,11 @@ The Mac's Scouting page is a tucked tab beside History (`ScoutingPane`,
 Scouting tile gains an Ideas | Reports switch (`docs/phone-contract.md`). Both
 draw the daemon's words verbatim; `ScoutingRules.swift` (selectable, toggled,
 pruned, `maxPlan`, the button titles, `priorityWord`, `joined`) is byte-pinned
-between them. Sources are newest first (the day read, then when the list was written, then the folder); **each page folds under its heading**, every one folded on entering the page, opened by a click or tap. On the
+between them. An open page shows its `inspiration` under **THE BIG PICTURE** above its
+ideas, and each idea shows its kind as a word beside its priority
+(`ScoutingRules.kindWord`; none on an older list). A planned idea's card
+notes carry the kind on the `Scouting idea:` line and the page's
+`inspiration` as a closing `Big picture:` line. Sources are newest first (the day read, then when the list was written, then the folder); **each page folds under its heading**, every one folded on entering the page, opened by a click or tap. On the
 Mac each heading also carries **Source ↗** (opens the article's link in the
 browser, http and https only) and **Delete page** (armed, then confirmed:
 `scouting_delete` with every open idea of that page, so the page leaves the

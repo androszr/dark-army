@@ -130,6 +130,9 @@ struct Receipt: Identifiable, Codable, Equatable {
     /// except for the two sentences below which say what only the phone can
     /// know.
     var lastError: String = ""
+    /// The kind of refusal the Mac named for `lastError`
+    /// (`RefusalRecovery.codes`), `""` for none and from an older Mac or file.
+    var refusalCode: String = ""
     /// A refusal's backoff, `OutboxEntry`'s two fields and its rule.
     var heldUntil: Double = 0
     var retryDelay: Double = 0
@@ -182,7 +185,7 @@ struct Receipt: Identifiable, Codable, Equatable {
     enum CodingKeys: String, CodingKey {
         case id, action, scope, fields, state, createdAt, acceptedAt
         case attempts, lastError, heldUntil, retryDelay, effect, pairingToken
-        case authorised
+        case authorised, refusalCode
     }
 
     init(id: String, action: String, scope: String, fields: [String: String],
@@ -219,6 +222,7 @@ struct Receipt: Identifiable, Codable, Equatable {
         effect = (try? c.decode(ReceiptEffect.self, forKey: .effect)) ?? .none
         pairingToken = c.value(.pairingToken, "")
         authorised = c.value(.authorised, false)
+        refusalCode = c.value(.refusalCode, "")
     }
 
     /// Still inside a refusal's backoff window.
@@ -343,6 +347,9 @@ struct QueueNote: Equatable {
     let action: String
     let text: String
     let refused: Bool
+    /// The kind of refusal the Mac named (`RefusalRecovery.codes`), `""`
+    /// where it named none.
+    var refusal: String = ""
 
     /// Whether the press behind this note was an answer or a reply — the
     /// verbs the answer box sends (`ReceiptLedger.heldWhileLanding`). A
@@ -626,20 +633,24 @@ final class ReceiptLedger: ObservableObject {
     /// control — so the person has read it and a second copy in PENDING is
     /// noise that buries the row that matters. A **resend** had no screen
     /// behind it: nobody saw that answer, so it stays listed.
-    func refuse(_ id: String, detail: String, surfaced: Bool = false) {
+    func refuse(_ id: String, detail: String, surfaced: Bool = false,
+                refusal: String = "") {
         note(id) {
             // A refusal that says the press's goal is already met — the
-            // item it would acknowledge is no longer waiting — is not a
-            // press to retry: the record closes done, with nothing on it.
-            if Self.goalAlreadyMet(detail) {
+            // item it would acknowledge is no longer waiting, or the Mac
+            // named it `already` — is not a press to retry: the record
+            // closes done, with nothing on it.
+            if Self.goalAlreadyMet(detail) || refusal == "already" {
                 $0.state = .done
                 $0.lastError = ""
+                $0.refusalCode = ""
                 $0.heldUntil = 0
                 $0.retryDelay = 0
                 return
             }
             $0.state = surfaced ? .refused : .stuck
             $0.lastError = detail
+            $0.refusalCode = refusal
             $0.retryDelay = $0.retryDelay > 0
                 ? min($0.retryDelay * 2, OutboxStore.backoffCap)
                 : OutboxStore.backoffStart
@@ -656,8 +667,8 @@ final class ReceiptLedger: ObservableObject {
     /// from `refuse` so a resend, a flush and the key stream (which never
     /// call it) stay silent; a refusal saying the goal is already met is no
     /// failure and taps nothing.
-    func tapRefusal(_ detail: String) {
-        if !Self.goalAlreadyMet(detail) { Haptics.error() }
+    func tapRefusal(_ detail: String, refusal: String = "") {
+        if !Self.goalAlreadyMet(detail) && refusal != "already" { Haptics.error() }
     }
 
     /// A transport failure leaves the receipt in `sent` — the press may have
@@ -1249,7 +1260,8 @@ final class ReceiptLedger: ObservableObject {
                   && phoneAuthored.contains(refused.lastError))
         else { return nil }
         return QueueNote(id: refused.id, action: refused.action,
-                         text: refused.lastError, refused: true)
+                         text: refused.lastError, refused: true,
+                         refusal: refused.refusalCode)
     }
 
     /// Presses this pairing may still act on. A record minted under another

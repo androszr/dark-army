@@ -39,6 +39,9 @@ struct LinkTimingSample: Codable, Equatable {
     var macHold: Double = 0
     var macRun: Double = 0
     var macOpen: Double = 0
+    /// The kind of refusal the Mac named on a 409 (`RefusalRecovery.codes`),
+    /// `""` for any other answer and for a sample written by an older build.
+    var refusal = ""
 
     /// What is left of the trip once the post, the mailbox dwell and the
     /// Mac's run are taken out: the answer's way back plus the polling
@@ -52,7 +55,8 @@ struct LinkTimingSample: Codable, Equatable {
 
     init(at: Double, route: String, kind: String, status: Int,
          totalSeconds: Double, postSeconds: Double,
-         macTiming: [String: Double] = [:]) {
+         macTiming: [String: Double] = [:], refusal: String = "") {
+        self.refusal = refusal
         self.at = at
         self.route = route
         self.kind = kind
@@ -67,7 +71,7 @@ struct LinkTimingSample: Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case at, route, kind, status, totalSeconds, postSeconds
-        case macDwell, macHold, macRun, macOpen
+        case macDwell, macHold, macRun, macOpen, refusal
     }
 
     /// Tolerant: a sample written by a build that knew fewer legs — or a
@@ -84,6 +88,7 @@ struct LinkTimingSample: Codable, Equatable {
         macHold = (try? c.decodeIfPresent(Double.self, forKey: .macHold)) ?? 0
         macRun = (try? c.decodeIfPresent(Double.self, forKey: .macRun)) ?? 0
         macOpen = (try? c.decodeIfPresent(Double.self, forKey: .macOpen)) ?? 0
+        refusal = (try? c.decodeIfPresent(String.self, forKey: .refusal)) ?? ""
     }
 }
 

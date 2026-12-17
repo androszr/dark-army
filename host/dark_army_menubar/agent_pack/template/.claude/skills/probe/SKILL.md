@@ -24,6 +24,12 @@ profile's audit skill, not this.
 `/probe [target]` — optional: a URL, a host, or a build identifier. Without
 it, use the default from `docs/context.md`.
 
+## Steps
+
+1. Paste the banner as *Banner* says.
+2. Run every check in *Checks* and collect each result before printing anything.
+3. Print the report in the *Report* shape, ending on one verdict.
+
 ## Banner
 
 Read `.claude/skills/probe/banners/intro.txt` and paste it verbatim as a
@@ -58,3 +64,12 @@ SKIPPED: <any check not run, and why>
 that omits a skipped check reads as "that was fine" when nobody looked, so
 name every skip. No `bob-tldr`, no `bob-actions`: a probe is not waiting on
 anybody.
+
+## When a check fails
+
+| What happened | What to do |
+|---|---|
+| The banner file is missing | Show no banner and go on to the checks; never draw one from memory. |
+| A check could not run (no network, a missing tool, no target given and none in `docs/context.md`) | Mark it SKIPPED with the reason on the `SKIPPED:` line; never report it as passing. |
+| Check 1 fails | The verdict is DOWN; still run and report the rest. |
+| Any other check fails | The verdict is DEGRADED; name the check and paste the command's output as evidence. |

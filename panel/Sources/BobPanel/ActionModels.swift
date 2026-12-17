@@ -55,7 +55,12 @@ struct ActionResult {
     /// theatre.
     var isCardChangedRefusal: Bool {
         detail.hasPrefix("this card changed on the Mac")
+            || (refusalCode == "stale" && current != nil)
     }
+
+    /// The kind of refusal the Mac named (`refusals.CODES`), `""` from an
+    /// older Mac that sends none. Read through `RefusalRecovery.code`.
+    var refusalCode = ""
 
     /// What the store holds, reported inside that refusal alone. Absent
     /// everywhere else, and `nil` rather than a blank card when it is.

@@ -300,6 +300,33 @@ final class PanelUsageTests: XCTestCase {
         XCTAssertEqual(sent[4].1["write"] as? Bool, false)
     }
 
+    func testAFailureCarriesTheKindOfRefusalAndTheThrottleSplitsOnIt() {
+        let u = usage()
+        u.requestFailed(kind: "board_dispatch", code: 409, refusal: "busy")
+        u.requestFailed(kind: "board_dispatch", code: 409, refusal: "busy")
+        u.requestFailed(kind: "board_dispatch", code: 409, refusal: "stale")
+        u.requestFailed(kind: "board_dispatch", code: 409)
+        u.requestFailed(kind: "board_dispatch", code: 500, refusal: "busy")
+        XCTAssertEqual(sent.count, 4)
+        XCTAssertEqual(string(0, "refusal"), "busy")
+        XCTAssertEqual(string(0, "reason"), "conflict")
+        XCTAssertEqual(string(1, "refusal"), "stale")
+        XCTAssertEqual(string(2, "refusal"), "other")
+        // Not a 409: no kind of refusal to name.
+        XCTAssertEqual(string(3, "refusal"), "none")
+    }
+
+    func testRetryAndMergeAreCounted() {
+        let u = usage()
+        u.retryPressed(kind: "board_dispatch", refusal: "busy")
+        u.saveMerged("merged")
+        XCTAssertEqual(sent[0].0, "panel_retry_pressed")
+        XCTAssertEqual(string(0, "kind"), "board_dispatch")
+        XCTAssertEqual(string(0, "refusal"), "busy")
+        XCTAssertEqual(sent[1].0, "card_save_merged")
+        XCTAssertEqual(string(1, "outcome"), "merged")
+    }
+
     func testConnectionRestoredAfterAMinuteOnlyWhileVisible() {
         var u = usage()
         u.connection(connected: true, visible: true)
