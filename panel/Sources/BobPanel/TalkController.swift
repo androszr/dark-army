@@ -73,7 +73,6 @@ final class TalkController: ObservableObject {
     private var opened = false
     private var tracked = false
     private var lastCombo: TalkShortcut.Combo?
-    private var enabled = false
 
     init(transport: TalkTransport? = nil,
          listener: TalkListening? = nil,
@@ -113,7 +112,6 @@ final class TalkController: ObservableObject {
     func apply(settings: DaemonClient.Settings, anchor: CGRect?) {
         if let anchor { self.anchor = anchor }
         guard transport != nil else { return }
-        enabled = settings.talkEnabled
         if settings.talkEnabled {
             if lastCombo != settings.talkShortcut || TalkHotKey.shared.registeredCombo == nil {
                 TalkHotKey.shared.register(combo: settings.talkShortcut)
