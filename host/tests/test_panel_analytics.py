@@ -26,6 +26,7 @@ USAGE_EVENTS = (
     "panel_retry_pressed", "card_save_merged",
     "comm_message_sent", "comm_stop_pressed", "comm_link_lost_shown",
     "comm_completion_used", "comm_copy_pressed", "board_filter_changed",
+    "talk_used",
 )
 EXISTING_EVENTS = (
     "panel_opened", "board_viewed", "composer_opened", "settings_opened",
@@ -71,6 +72,7 @@ VALID = {
     "comm_link_lost_shown": {"surface": "mac"},
     "comm_completion_used": {"kind": "slash"},
     "comm_copy_pressed": {"surface": "mac", "what": "markdown"},
+    "talk_used": {"outcome": "sent", "opened": True},
 }
 
 FORGED = {"project": "dark-army", "title": "fix login", "root": "/Users/x/repo"}

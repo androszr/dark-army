@@ -73,6 +73,15 @@ OPTIONS = {
         "CFBundleVersion": PLIST_VERSION,
         "CFBundleShortVersionString": PLIST_VERSION,
         "LSUIElement": True,  # menu-bar-only app (no Dock icon)
+        # Hold to talk (`docs/comm-composer.md`): the panel child asks for the
+        # microphone and speech recognition, and macOS attributes the request
+        # to this, the responsible process, so the strings live here too.
+        "NSMicrophoneUsageDescription": (
+            "Dark Army listens while you hold the talk shortcut, to send your "
+            "words to Mission Control. Speech is recognised on this Mac."),
+        "NSSpeechRecognitionUsageDescription": (
+            "Dark Army turns what you say into text on this Mac; nothing is "
+            "sent elsewhere."),
     },
     # `cryptography` is listed whole rather than left to the import walker:
     # its `_rust` extension and lazy submodule imports are exactly what the
