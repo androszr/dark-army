@@ -250,6 +250,37 @@ without the file nothing is copied, and Dark Army never creates it.
   ignores, inside the same project, never under a reserved name — files the
   agent could already read by absolute path. That is the accepted residual.
 
+## What a card run borrows from the main checkout
+
+A card folder is cut without `host/.venv` (`.venv` is not relocatable, and
+there is no default copy list) and without `.gitnexus/` (git-ignored, written
+by `gitnexus analyze`). `gate.sh` lends both from the main checkout, found as
+the parent of `git rev-parse --path-format=absolute --git-common-dir`,
+read-only and with nothing placed in the folder.
+
+- **The venv.** With no `host/.venv/bin/pytest` of its own, `gate.sh run`
+  rewrites every argv word beginning `.venv/bin/` (never inside an `sh -c`
+  string) to the main checkout's folder, logs the command as given (so
+  `gate.sh reuse` still matches the canonical text) plus a `venv:` line, and
+  the fingerprint reads the borrowed folder. `gate.sh venv` prints the folder
+  and says when it is borrowed; exit 2 means neither exists. The venv has no
+  editable install, so the tests import the card's own `host/` code.
+- **Why not a copy or a link.** A copied venv runs main's interpreter and
+  `pip` writes into main's environment. A symlink at `host/.venv` shows as
+  untracked, because the tracked `.gitignore` pattern `host/.venv/` matches only
+  a directory: it would block the no-`--force` release at Done and ride
+  `git add -A` onto the card branch. It stays hidden only where a local
+  `.git/info/exclude` line says so.
+- **Never `pip install` through it.** A change to `host/requirements*.txt`
+  cannot be tested on the borrowed venv; `gate.sh venv` warns when the files
+  differ, and the run reports the gap.
+- **The code graph.** `gate.sh gitnexus <command> …` runs main's
+  `.gitnexus/run.cjs` with `--repo <main checkout>` (the registry has no entry
+  for the card's path, so `--repo .` fails there). `analyze`, `clean` and `wiki`
+  are refused: they would rewrite main's index from the card's tree. The index
+  is main's at its last analyze, so a symbol only on the card's branch is
+  `UNKNOWN`; `detect-changes` reads the card's own diff.
+
 ## The setup script
 
 `<root>/.dark-army/worktree-setup.sh`, optional, the person's own file (Dark

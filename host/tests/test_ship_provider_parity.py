@@ -377,3 +377,11 @@ def test_codex_goal_shim_points_at_shared_skill_and_no_codex_pilot():
     assert not (ROOT / '.agents/skills/autopilot').exists(), (
         'a Codex pilot is never woken: the wake is a channel message only '
         'Claude sessions receive, and the budget reads Claude usage')
+
+
+def test_card_worktree_routes_are_named_in_the_workflow():
+    """A card folder has no host/.venv and no .gitnexus/: the workflow names the
+    gate.sh routes that borrow the main checkout's (docs/card-worktrees.md)."""
+    refs = ROOT / '.claude/skills/buildidea/references'
+    assert 'gate.sh gitnexus' in (refs / 'implement.md').read_text()
+    assert 'gate.sh venv' in (refs / 'common.md').read_text()

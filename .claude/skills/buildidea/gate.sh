@@ -23,7 +23,13 @@
 #   gate.sh fingerprint <gate>             the tree + toolchain fingerprint (pytest-full | swift); writes nothing
 #   gate.sh reuse <gate>                   REUSE <log> or RERUN <reason>: may this run's last green full run stand?
 #   gate.sh phone                          run or skip the phone's simulator tests, from the delta
-#   gate.sh venv                           link a card folder's host/.venv to the main checkout's (needs no SCRATCH)
+#   gate.sh venv                           the venv the gates use; a card worktree with none borrows the main checkout's (exit 2: none)
+#   gate.sh gitnexus <cmd> [args…]         the GitNexus CLI; in a card worktree, main's runner and index (never analyze/clean/wiki)
+#
+# A linked worktree with no host/.venv of its own borrows the main checkout's,
+# read-only: `run` rewrites argv words that begin `.venv/bin/` to the borrowed
+# folder (never inside an `sh -c` string), logs the command as given plus a
+# `venv:` line, and nothing is copied, linked or installed.
 #
 # Exit codes of `run`: the gate's own, or 3 when the attempt budget is spent
 # and the gate did not run, or 4 when the same ids failed twice running —
@@ -32,96 +38,32 @@
 # 75 is that wait running out — nothing ran, and it is not an attempt.
 set -u
 
-REPO="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
-
-# main_checkout: print the main checkout's root when $REPO is a linked
-# worktree (a card's folder); return 1 for the main checkout itself, an
-# unusual layout or no repository. Never guesses on a git without
-# --path-format=absolute.
-main_checkout() {
-    local common gdir
-    common="$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
-    gdir="$(git -C "$REPO" rev-parse --path-format=absolute --git-dir 2>/dev/null)" || return 1
-    [ -n "$common" ] && [ -n "$gdir" ] || return 1
-    [ "$common" != "$gdir" ] || return 1
-    [ "$(basename "$common")" = ".git" ] || return 1
-    dirname "$common"
-}
-
-# resolve_venv: the worktree's own host/.venv wins, then the main checkout's,
-# else the worktree's (absent, today's behaviour).
-resolve_venv() {
-    local main
-    if [ -x "$REPO/host/.venv/bin/python" ]; then
-        echo "$REPO/host/.venv"
-    elif main="$(main_checkout)" && [ -x "$main/host/.venv/bin/python" ]; then
-        echo "$main/host/.venv"
-    else
-        echo "$REPO/host/.venv"
-    fi
-}
-
-# link_worktree_venv: in a linked worktree with nothing at host/.venv, make
-# host/.venv a symlink to the main checkout's venv, so every literal
-# `.venv/bin/pytest` works. Only when the link would be git-ignored; never
-# replaces anything, never writes in the main checkout. Sets LINK_NOTE to the
-# reason it did not link, when it did not.
-LINK_NOTE=""
-link_worktree_venv() {
-    local main
-    LINK_NOTE=""
-    main="$(main_checkout)" || return 0
-    if [ -e "$REPO/host/.venv" ] || [ -L "$REPO/host/.venv" ]; then return 0; fi
-    [ -d "$REPO/host" ] || return 0
-    [ -x "$main/host/.venv/bin/python" ] || return 0
-    if ! git -C "$REPO" check-ignore -q host/.venv 2>/dev/null; then
-        LINK_NOTE="not ignored at this commit"
-        return 0
-    fi
-    ln -s "$main/host/.venv" "$REPO/host/.venv" 2>/dev/null || LINK_NOTE="could not link"
-    return 0
-}
-
-VENV="$(resolve_venv)"
-PYTEST="${SHIP_PYTEST:-$VENV/bin/pytest}"
-
-cmd_venv() {
-    local main kind path
-    link_worktree_venv
-    VENV="$(resolve_venv)"
-    PYTEST="${SHIP_PYTEST:-$VENV/bin/pytest}"
-    path="$VENV"
-    if [ -L "$REPO/host/.venv" ] && main="$(main_checkout)" \
-        && [ "$(readlink "$REPO/host/.venv")" = "$main/host/.venv" ] && [ -x "$path/bin/python" ]; then
-        kind=linked
-        path="$main/host/.venv"
-    elif [ -x "$REPO/host/.venv/bin/python" ]; then
-        kind=own
-    elif [ "$path" != "$REPO/host/.venv" ]; then
-        kind="fallback"
-        path="$path (${LINK_NOTE:-not linkable} — run $path/bin/pytest)"
-    else
-        echo "VENV absent $REPO/host/.venv"
-        echo "PYTEST $PYTEST"
-        echo "no host/.venv anywhere: cd host && python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt" >&2
-        return 1
-    fi
-    echo "VENV $kind $path"
-    echo "PYTEST $PYTEST"
-}
-
-if [ "${1:-}" = venv ]; then
-    cmd_venv
-    exit $?
-fi
-
 SCRATCH="${SCRATCH:-}"
 if [ -z "$SCRATCH" ]; then
     echo "gate.sh: SCRATCH is not set — export the run's scratch directory first" >&2
     exit 2
 fi
 mkdir -p "$SCRATCH"
+REPO="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 LEDGER="$SCRATCH/ship-attempts.json"
+# The main checkout: the parent of the common git dir (a linked worktree's
+# own .git is a file). Falls back to $REPO when git cannot say.
+MAIN="$(dirname "$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" 2>/dev/null)"
+[ -d "$MAIN" ] || MAIN="$REPO"
+# resolve_venv sets VENV (empty when none) and VENV_BORROWED (1 when it is the
+# main checkout's). Read-only: nothing is created, linked or installed.
+VENV=""
+VENV_BORROWED=""
+resolve_venv() {
+    if [ -x "$REPO/host/.venv/bin/pytest" ]; then
+        VENV="$REPO/host/.venv"
+    elif [ "$MAIN" != "$REPO" ] && [ -x "$MAIN/host/.venv/bin/pytest" ]; then
+        VENV="$MAIN/host/.venv"
+        VENV_BORROWED=1
+    fi
+}
+resolve_venv
+PYTEST="${SHIP_PYTEST:-${VENV:-$REPO/host/.venv}/bin/pytest}"
 # The priority policy lives in low-priority.sh, found beside this script
 # (never through $REPO, which is the cwd's repository, not this checkout).
 LOW_PRIORITY="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/low-priority.sh"
@@ -174,7 +116,7 @@ delta_digest() {
 # is not git-ignored changes the fingerprint on every log write: always RERUN,
 # which is safe.
 fingerprint() {
-    python3 - "$REPO" "${1:-}" "$VENV" <<'PY'
+    python3 - "$REPO" "${1:-}" "${VENV:-$REPO/host/.venv}" <<'PY'
 import glob, hashlib, os, subprocess, sys
 repo, gate, venv = sys.argv[1:4]
 env = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
@@ -377,7 +319,6 @@ cmd_snapshot() {
     git -C "$REPO" diff --cached -- . "${SNAPSHOT_EXCLUDES[@]}" > "$SCRATCH/pre-ship-staged.patch"
     git -C "$REPO" status --porcelain --untracked-files=all > "$SCRATCH/pre-ship-status.txt"
     git -C "$REPO" rev-parse HEAD > "$SCRATCH/pre-ship-head.txt"
-    link_worktree_venv
     echo "snapshot $SCRATCH/pre-ship.patch"
 }
 
@@ -422,10 +363,10 @@ cmd_run() {
         exit 3
     fi
     local log="$SCRATCH/gate-$gate-d$dispatch-a$attempt.log"
+    local venv_line=""
     echo "gate $gate · dispatch $dispatch · attempt $attempt · log $log"
     # Pytest lives in host/.venv. A run from the repo root 127s on
     # `.venv/bin/pytest`. cd here for pytest* gates when host/ exists.
-    if [[ "$gate" == pytest* ]]; then link_worktree_venv; fi
     if [[ "$gate" == pytest* ]] && [ -d "$REPO/host" ]; then
         cd "$REPO/host" || exit 2
     fi
@@ -446,12 +387,30 @@ cmd_run() {
             fi
             ;;
     esac
+    # A borrowed venv: the words that begin `.venv/bin/` point at the main
+    # checkout's folder. The log keeps the command as given (`reuse` compares
+    # it with the canonical text). Words inside an `sh -c` string are not
+    # rewritten.
+    local logged_argv="$*"
+    if [[ "$gate" == pytest* ]] && [ -n "$VENV_BORROWED" ] && [ ! -e .venv/bin/pytest ]; then
+        local rewritten=() word
+        for word in "$@"; do
+            case "$word" in
+                .venv/bin/*) rewritten+=("$VENV/bin/${word#.venv/bin/}") ;;
+                *) rewritten+=("$word") ;;
+            esac
+        done
+        set -- ${rewritten[@]+"${rewritten[@]}"}
+        venv_line="venv: $VENV (borrowed from the main checkout $MAIN)"
+        echo "$venv_line"
+    fi
     # The reusable gates carry a fingerprint taken before and after the run,
     # and an exit line, so `reuse` can re-prove the log later (see `reuse`).
     local fp0="" fp1=""
     case "$gate" in pytest-full|swift) fp0="$(fingerprint "$gate")" ;; esac
-    echo "argv: $*" > "$log"
+    echo "argv: $logged_argv" > "$log"
     echo "cwd: $(pwd)" >> "$log"
+    [ -n "$venv_line" ] && echo "$venv_line" >> "$log"
     [ -n "$fp0" ] && echo "fingerprint-start: $fp0" >> "$log"
     "$LOW_PRIORITY" "$@" 2>&1 | tee -a "$log"
     local code="${PIPESTATUS[0]}"
@@ -964,6 +923,66 @@ cmd_phone() {
     return 1
 }
 
+# venv: print the venv the gates use. Writes nothing.
+cmd_venv() {
+    if [ -z "$VENV" ]; then
+        echo "gate.sh venv: no venv — checked $REPO/host/.venv and $MAIN/host/.venv (no bin/pytest); set it up with the line in CONTRIBUTING.md" >&2
+        exit 2
+    fi
+    echo "$VENV"
+    [ -n "$VENV_BORROWED" ] || return 0
+    echo "borrowed: this worktree has no host/.venv; using the main checkout's ($MAIN). Tests import this worktree's host/ code. Never pip install through it."
+    local f
+    for f in "$REPO"/host/requirements*.txt "$MAIN"/host/requirements*.txt; do
+        [ -e "$f" ] || continue
+        if ! cmp -s "$REPO/host/$(basename "$f")" "$MAIN/host/$(basename "$f")"; then
+            echo "warning: host/requirements*.txt differ from the main checkout's — a new dependency is not in the borrowed venv; report it, never install it."
+            break
+        fi
+    done
+}
+
+# gitnexus <cmd> [args…]: the GitNexus CLI. A card worktree has no .gitnexus/,
+# so the main checkout's runner and index serve it. Writes nothing itself.
+cmd_gitnexus() {
+    local runner="" borrowed="" arg
+    if [ -f "$REPO/.gitnexus/run.cjs" ]; then
+        runner="$REPO/.gitnexus/run.cjs"
+    elif [ -f "$MAIN/.gitnexus/run.cjs" ]; then
+        runner="$MAIN/.gitnexus/run.cjs"
+        [ "$MAIN" != "$REPO" ] && borrowed=1
+    else
+        echo "gate.sh gitnexus: no .gitnexus/run.cjs in $REPO or $MAIN — bootstrap with the line in CLAUDE.md's GitNexus block (bunx gitnexus@latest analyze)" >&2
+        exit 2
+    fi
+    if [ -n "$borrowed" ]; then
+        case "${1:-}" in
+            analyze|clean|wiki)
+                echo "gate.sh gitnexus: refusing '$1' — the index is the main checkout's; refresh it from there" >&2
+                exit 2 ;;
+        esac
+        local args=() skip=""
+        for arg in "$@"; do
+            if [ -n "$skip" ]; then skip=""; continue; fi
+            case "$arg" in
+                --repo) skip=1 ;;
+                --repo=*) ;;
+                *) args+=("$arg") ;;
+            esac
+        done
+        args+=(--repo "$MAIN")
+        local last
+        last="$(python3 -c 'import json,sys
+try:
+    print(json.load(open(sys.argv[1])).get("lastCommit") or "unknown")
+except Exception:
+    print("unknown")' "$MAIN/.gitnexus/meta.json" 2>/dev/null)"
+        echo "gitnexus: using the main checkout's index ($MAIN, last analyzed at ${last:-unknown}); detect-changes reads this worktree's diff; a symbol only on this branch is not in it — treat it as UNKNOWN" >&2
+        set -- "${args[@]}"
+    fi
+    exec "${SHIP_NODE:-node}" "$runner" "$@"
+}
+
 case "${1:-}" in
     snapshot) cmd_snapshot ;;
     dispatch) shift; cmd_dispatch "$@" ;;
@@ -976,5 +995,6 @@ case "${1:-}" in
     reuse) shift; cmd_reuse "$@" ;;
     phone) cmd_phone ;;
     venv) cmd_venv ;;
-    *) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    gitnexus) shift; cmd_gitnexus "$@" ;;
+    *) sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
