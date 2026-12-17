@@ -675,9 +675,8 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     such account gets a second ring (*Two Claude accounts, two rings*).
   - **`notifier.py`** — the last mile of the alert path:
     `UNUserNotificationCenter`. **It lives here, not in the panel**:
-    `UNUserNotificationCenter.current()` requires a bundle identity, which
-    the panel binary (launched from `Contents/Resources/BobPanel.app`) has
-    not. `objc.loadBundle` pulls UserNotifications in at runtime; the
+    banners stay here; the panel's own bundle identity (nested
+    `Dark Army.app`) lets it hold the microphone. `objc.loadBundle` pulls UserNotifications in at runtime; the
     block-taking selectors have signatures declared by hand; no Developer
     ID is needed. Authorization is requested from the *first run-loop tick* (`main()`);
     every failure ends in silence and a log line. `title` is "<nickname>

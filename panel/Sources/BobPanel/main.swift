@@ -219,6 +219,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // other window is.
         NSApp.setActivationPolicy(.regular)
         PanelAnalytics.client = client
+        // Hold to talk: the global key, the engine and the two windows are
+        // this process's, and the windows join neither `publishSeen()` nor
+        // `client.visible`.
+        TalkController.shared.attach(client: client)
         PanelAnalytics.track("panel_opened")
 
         // Before anything is on screen: end any panel that is already up, and
@@ -320,6 +324,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         installMainMenu()
         installKeyMonitor()
         installBoardObserver()
+        installCommObserver()
         installSettingsObserver()
         installAccessLogObserver()
         installFlagsObserver()
@@ -361,6 +366,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 PanelUsage.shared.stampShown(.boardRequest)
                 self.show(x: nil, y: nil)
                 Trace.log("board shown in workspace")
+            }
+        }
+    }
+
+    /// The talk bubble's **Open Comm**: show the window (`PanelView` opens
+    /// Mission Control's chat). Never closes anything.
+    private func installCommObserver() {
+        NotificationCenter.default.addObserver(
+            forName: .panelOpenComm, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                PanelUsage.shared.stampShown(.boardRequest)
+                self.show(x: nil, y: nil)
+                Trace.log("comm shown from the talk bubble")
             }
         }
     }
@@ -562,6 +582,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         client.visible = false
         client.boardOpen = false
         panel.orderOut(nil)
+        // The talk pill and bubble are this process's windows too: stop the
+        // engine, the polls and both windows with the rest.
+        TalkController.shared.closeWindows()
         // **The card window never outlives the panel.** Order is the point:
         // `closeEditor` discards the draft and the staged copies — unless a
         // create is on the wire, when it no-ops and the state survives to show
