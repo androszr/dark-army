@@ -192,7 +192,8 @@ reviewers are exempt by role and by the buildidea workflow's exemption window.
 This checkout's dial is its `.claude/settings.json` (1200 lines).
 What the helper did is counted, never estimated: `tools/ship_efficiency.py
 shunt --ledgers <dir>` reads the per-session ledgers, and `## Delegation` in
-`docs/ship-efficiency.md` says what was and was not measured.
+`docs/ship-efficiency.md` says what was and was not measured. Scout and
+scouting also hand research to the helper (`research.py`; `## Delegation`).
 
 Skills may fill read-only facts in at load: `docs/ship-efficiency.md`, *Load-time context*.
 
@@ -214,5 +215,7 @@ says what counts as risky here. The skill is
 `.claude/skills/review/SKILL.md`; `.agents/skills/review/SKILL.md` and
 `~/.claude/skills/review/SKILL.md` are byte copies written by
 `tools/sync_review_skill.py` (`--check`), pinned by
-`host/tests/test_review_skill.py`. Not `/code-review`, the deep sweep
+`host/tests/test_review_skill.py`. From a card folder it reads the main
+checkout's code map and never refreshes it (`docs/card-worktrees.md`, *Review
+and merge*). Not `/code-review`, the deep sweep
 that applies fixes.
