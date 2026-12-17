@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from dark_army_daemon import analytics, panel_analytics, phone_analytics
+from dark_army_daemon import analytics, panel_analytics, phone_analytics, refusals
 from dark_army_daemon import api_server as api_mod
 from dark_army_daemon.api_server import ApiServer, _Request
 
@@ -23,6 +23,7 @@ USAGE_EVENTS = (
     "card_window_closed", "card_verb_pressed", "session_verb_pressed",
     "panel_shortcut_used", "panel_composer_closed", "settings_section_viewed",
     "setting_changed", "panel_request_failed", "panel_connection_restored",
+    "panel_retry_pressed", "card_save_merged",
     "comm_message_sent", "comm_stop_pressed", "comm_link_lost_shown",
     "comm_completion_used", "comm_copy_pressed", "board_filter_changed",
     "talk_used",
@@ -62,7 +63,9 @@ VALID = {
     "setting_changed": {"setting": "set_board_compact", "control": "toggle",
                         "on": False},
     "panel_request_failed": {"kind": "board_start", "write": True,
-                             "reason": "conflict"},
+                             "reason": "conflict", "refusal": "busy"},
+    "panel_retry_pressed": {"kind": "board_dispatch", "refusal": "stale"},
+    "card_save_merged": {"outcome": "merged"},
     "panel_connection_restored": {"duration_seconds": 60, "failed": 2},
     "comm_message_sent": {"surface": "mac", "target": "agent", "chars_bucket": "lt_200"},
     "comm_stop_pressed": {"surface": "mac"},
@@ -294,3 +297,17 @@ def test_every_static_settings_action_is_a_code_identifier():
     assert actions
     for action in actions:
         assert panel_analytics.IDENTIFIER.match(action), action
+
+
+def test_refusal_is_admitted_for_every_code_and_dropped_for_a_forged_one():
+    for code in refusals.CODES + ("none",):
+        assert panel_analytics.admit("panel_request_failed",
+                     {"kind": "board_start", "write": True, "reason": "conflict",
+                      "refusal": code})["refusal"] == code
+    forged = panel_analytics.admit("panel_request_failed",
+                   {"kind": "board_start", "write": True, "refusal": "rm_rf"})
+    assert "refusal" not in forged
+    assert panel_analytics.admit("panel_retry_pressed", {"kind": "board_dispatch", "refusal": "busy"}) == {
+        "kind": "board_dispatch", "refusal": "busy"}
+    assert panel_analytics.admit("card_save_merged", {"outcome": "collided"}) == {"outcome": "collided"}
+    assert panel_analytics.admit("card_save_merged", {"outcome": "typed words"}) == {}

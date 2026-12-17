@@ -94,7 +94,9 @@ anonymous `distinct_id`.
 | `panel_composer_closed` | the new-card composer ends | `outcome`, `prepared`, `resumed`, `failed_saves`, `duration_seconds` | Are new cards saved, kept as drafts or abandoned? | live |
 | `settings_section_viewed` | a Settings section is left or the window closes | `section`, `via`, `duration_seconds` | Which Settings sections are opened, and how long are they read? | live |
 | `setting_changed` | a Settings control is used | `setting`, `control`, `on` | Which switches and choices are changed? | live |
-| `panel_request_failed` | a write is turned down or a named read fails (once per kind and reason per 10 min) | `kind`, `write`, `reason` | Where does the panel fail? | live |
+| `panel_request_failed` | a write is turned down or a named read fails (once per kind, reason and refusal per 10 min); `reason: conflict` still means the Mac answered 409, `refusal` is the split into the kind of refusal (`refusals.CODES`, or `none`) | `kind`, `write`, `reason`, `refusal` | Where does the panel fail? | live |
+| `panel_retry_pressed` | Retry is pressed under a refusal on a card | `kind`, `refusal` | Do people retry a refusal, and which kinds? | live |
+| `card_save_merged` | a guarded Save met a concurrent change and the panel tried to merge it | `outcome` | Do automatic merges of a stale Save work? | live |
 | `panel_connection_restored` | the daemon answers again after a gap while the panel was on screen | `duration_seconds`, `failed` | How long is the daemon out of reach of the panel? | live |
 | `comm_message_sent` | a message goes out from a Mission Control or agent chat (the phone's is counted at the sealed door) | `surface`, `target`, `chars_bucket` | How are chats used, where and how long are messages? | live |
 | `comm_stop_pressed` | the chat's Stop (composer square, Esc) sends the Escape key | `surface` | How often are running turns stopped from the chat? | live |
@@ -108,18 +110,20 @@ anonymous `distinct_id`.
 
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
-| `phone_action_sent` | any press from the paired phone reaches the Mac | `action`, `ok`, `status` | Which phone verbs are used, at home or away, and do they work? | mapped |
+| `phone_action_sent` | any press from the paired phone reaches the Mac | `action`, `ok`, `status`, `refusal_code` (the kind of a 409, `refusals.CODES`, else `none`) | Which phone verbs are used, at home or away, and do they work? | mapped |
 | `phone_app_opened` | the phone app comes forward and unlocks | `entry`, `cold` | How is the app opened: icon, widget, Lock Screen card, Control Centre, notification or link? | live |
 | `phone_screen_viewed` | a phone screen leaves the front | `screen`, `previous`, `via`, `duration_seconds` | Which tabs, menu pages and sheets are used, in what order and for how long? | live |
 | `phone_card_opened` | a card sheet opens on the phone | `column`, `via` | From which column are cards opened, and how? | live |
 | `phone_sheet_closed` | the phone's sheet stack empties | `kind`, `acted`, `duration_seconds` | Are sheets opened and closed without doing anything? | live |
 | `phone_composer_closed` | the new-card composer closes | `outcome`, `prepared`, `duration_seconds` | Are new cards saved, kept as drafts or abandoned? | live |
 | `phone_refreshed` | a pull to refresh on the phone | `screen` | Which screens need a manual refresh? | live |
-| `phone_retry_pressed` | Retry or Retry now on the phone | `screen` | Where do people hit a failure and retry? | live |
+| `phone_retry_pressed` | Retry or Retry now on the phone | `screen`, `refusal` (only a Retry under a refusal) | Where do people hit a failure and retry? | live |
 | `phone_connection_lost` | the Mac stops answering the phone | `door` | How often is the Mac out of reach, at home or away? | live |
 | `phone_connection_restored` | the Mac answers the phone again | `door`, `duration_seconds`, `attempts` | How long is the Mac out of reach? | live |
-| `phone_request_failed` | the Mac turned a phone request down or it came back empty (throttled) | `kind`, `door`, `reason` | Which phone requests fail, and why? | live |
+| `phone_request_failed` | the Mac turned a phone request down or it came back empty (throttled); `reason: conflict` still means the Mac answered 409, `refusal` is the split | `kind`, `door`, `reason`, `refusal` | Which phone requests fail, and why? | live |
+| `phone_save_merged` | a guarded Save met a concurrent change and the phone tried to merge it | `outcome` | Do automatic merges of a stale Save work? | live |
 | `phone_board_filter_changed` | a facet value is toggled in the Board tab's Filter beside its search, or the filters are cleared | `facet`, `value`, `on`, `active` | Is the phone's board filter used, and on which facet? | live |
+| `phone_voice_asked` | a Siri phrase ends on the phone: "What needs me in Dark Army" answered, or "Ask Dark Army" sent, replied to or refused | `kind`, `outcome`, `duration_seconds` | Do people use Dark Army by voice, which phrase, and does an Ask get its reply spoken within the wait or end only as "sent"? | live |
 
 ### Review (mapped from the diary)
 

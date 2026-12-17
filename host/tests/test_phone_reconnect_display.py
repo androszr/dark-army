@@ -308,8 +308,9 @@ def test_a_cold_launch_reads_the_stored_route():
     assert "guard channel != nil" in seed
     assert "via = .relay" in seed
     assert "via = .lan" not in seed
-    # The definition, `start()`, and the lock-screen write's fresh client.
-    assert text.count("seedRouteFromLastPoll()") == 3
+    # The definition, `start()`, the lock-screen write's fresh client and
+    # the voice ask's walk after its check-in.
+    assert text.count("seedRouteFromLastPoll()") == 4
 
 
 def test_the_cadence_is_still_untouched():
