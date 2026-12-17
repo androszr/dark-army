@@ -938,9 +938,32 @@ def adhoc_guard(*, root: str, project: str, roots: Iterable[str],
     return True, ""
 
 
+#: The line a planned Claude card's Start prompt gains when its *Run with a
+#: partner* switch is on (`docs/agents.md`, *Running a card with a partner*).
+#: The implementer's packet reads it as `partner: on`.
+PARTNER_LINE = (
+    "Partner: on. This card runs as a lead and a partner: the implementer may "
+    "hand fix-and-check loops to the cheap helper with "
+    "`python3 .claude/skills/shunt/check_loop.py` (shunt skill, *When to hand "
+    "off a check loop*)."
+)
+
 #: A scout summary shorter than this many words is not a brief a scout can
 #: investigate; `scout_prompt` leads with the title instead.
 SCOUT_BRIEF_MIN_WORDS = 3
+
+
+def partner_applies(card: dict) -> bool:
+    """Whether a Start on `card` carries `PARTNER_LINE`: the switch on, a
+    Claude card, a plan to implement, and not a scout or a goal. The one
+    predicate `start_prompt` and the work record's `partner_on` share, so a
+    card whose Start prompt said nothing about a partner is never recorded as
+    one that ran with it."""
+    card = card or {}
+    return (str(card.get("with_partner") or "") == "1"
+            and str(card.get("tool") or "") == "claude"
+            and bool(str(card.get("plan_path") or "").strip())
+            and str(card.get("kind") or "") not in ("scout", goals.KIND_GOAL))
 
 
 def start_prompt(card: dict) -> str:
@@ -979,12 +1002,15 @@ def start_prompt(card: dict) -> str:
     if not path:
         return preamble + str(card.get("prompt") or "") + tail if preamble or tail \
             else str(card.get("prompt") or "")
+    # The partner line rides the plan branch only, and only on a Claude card
+    # whose switch is on; an off card's prompt is byte-for-byte today's.
+    partner = "\n\n" + PARTNER_LINE if partner_applies(card) else ""
     return preamble + (
         f"Plan: {path}\n\n"
         f"Read that plan first, then run: /buildidea implement {path}\n"
         "The plan carries its own acceptance criteria — implement it, "
         "do not re-plan it."
-    ) + tail
+    ) + partner + tail
 
 
 def scout_prompt(card: dict) -> str:

@@ -1256,6 +1256,10 @@ class BoardVerbsMixin:
             # `_board_named_fields`, which refuses an update whose named
             # fields were all dropped.
             "start_when_planned_supported": True,
+            # The partner switch: an older daemon sends no key, which decodes
+            # false, so the Mac draws no switch against it rather than one
+            # whose write `_board_named_fields` would refuse.
+            "partner_supported": True,
             # And a seventh, on `queue_writable`'s argument once more: this
             # daemon knows the `priority` card column, and an older one
             # simply sends no key — which decodes false, so the number box
@@ -2914,6 +2918,15 @@ class BoardVerbsMixin:
         if (str(after.get("column_name") or "") == "done"
                 and str(before.get("column_name") or "") != "done"):
             self._log_card_event(after, "card_done", closed_by="user")
+        # The partner switch flipped by a person, in the diary: its state and
+        # the card's tool, nothing typed. A retool that cleared a stored `'1'`
+        # is the store's own write and reads as the switch going off.
+        if (str(after.get("with_partner") or "")
+                != str(before.get("with_partner") or "")):
+            self._log_card_event(
+                after, "card_partner_switched",
+                state="on" if str(after.get("with_partner") or "") == "1"
+                else "off", tool=str(after.get("tool") or ""))
         await self._wrap_up_for_done(before, after)
         # A Done arrival whose session is already gone frees the card's own
         # worktree now; one still live is released at the reconcile's
@@ -13659,6 +13672,8 @@ class BoardVerbsMixin:
         if ledger is None:
             delegations, kept_out, worker_cost = 0, 0, None
             research = 0
+            partner_read = await loop.run_in_executor(
+                None, work_record.read_partner_ledger, None)
         else:
             delegations, kept_out, worker_cost = await loop.run_in_executor(
                 None, work_record.read_shunt_ledger,
@@ -13666,15 +13681,29 @@ class BoardVerbsMixin:
             research = await loop.run_in_executor(
                 None, work_record.research_delegations,
                 paths.SHUNT_LEDGER_DIR / ledger)
+            # What the partner did, off the same ledger's `mode: check`
+            # lines, on the executor beside the other two reads.
+            partner_read = await loop.run_in_executor(
+                None, work_record.read_partner_ledger,
+                paths.SHUNT_LEDGER_DIR / ledger)
+        card = await self._board_call("get", card_id)
+        # Judged by the predicate Start's prompt used: an unplanned card, or
+        # one whose Start carried no `Partner: on`, is not recorded as opted in.
+        opted_in = dispatch.partner_applies(card or {})
         record, detail = await self._board_call(
             "close_run", card_id, float(run_at), session_id, verdict,
             report, summary, files, available, reason, total,
             shunt_delegations=delegations, shunt_lines_kept_out=kept_out,
-            shunt_worker_cost_usd=worker_cost) or (None, "")
+            shunt_worker_cost_usd=worker_cost,
+            partner={"on": opted_in,
+                     "handoffs": partner_read["handoffs"],
+                     "done": partner_read["done"],
+                     "stuck": partner_read["stuck"],
+                     "turns": partner_read["turns"],
+                     "cost_usd": partner_read["cost_usd"]}) or (None, "")
         if record is None:
             logger.debug("no work record for card %s: %s", card_id[:8], detail)
             return
-        card = await self._board_call("get", card_id)
         logger.info("recorded what card %s changed: %d files, +%d -%d, "
                     "%d delegations",
                     card_id[:8], int(record.get("files_total") or 0),
@@ -13689,6 +13718,26 @@ class BoardVerbsMixin:
             removed=int(record.get("lines_removed") or 0),
             delegations=int(record.get("shunt_delegations") or 0),
             research=int(research))
+        if partner_read["handoffs"] or opted_in:
+            # Counts, a turn total and a cost *bucket* - never an amount, a
+            # path or a word anybody typed (`docs/analytics.md`).
+            props = {
+                "count": int(partner_read["handoffs"]),
+                "done": int(partner_read["done"]),
+                "stuck": int(partner_read["stuck"]),
+                "budget": int(partner_read["budget"]),
+                "failed": int(partner_read["failed"]),
+                "refused": int(partner_read["refused"]),
+                "cost_bucket": (work_record.partner_cost_bucket(
+                    partner_read["cost_usd"]) if partner_read["handoffs"]
+                    else "none"),
+                "opted_in": opted_in,
+            }
+            if partner_read["turns"] is not None:
+                props["turns"] = int(partner_read["turns"])
+            self._log_card_event(
+                card or {"id": card_id}, "card_partner_handoffs",
+                session_id=session_id, **props)
         taste_count, taste_status = taste_canvas.made_in(files)
         if taste_count:
             self._log_card_event(
@@ -20438,7 +20487,8 @@ class BoardVerbsMixin:
     #: never `messages`, never attachments, never the outcome ring: the 409
     #: body is sealed and a prompt is already up to `MAX_PROMPT_CHARS`.
     STATED_FIELDS = ("revision", "title", "summary", "prompt", "workflow",
-                     "column_name", "tool", "model", "effort", "priority", "area")
+                     "column_name", "tool", "model", "effort", "priority", "area",
+                     "with_partner")
 
     async def card_stated_fields(self, card_id) -> dict:
         """The Mac's own copy of the fields a save may name. `{}` if gone.

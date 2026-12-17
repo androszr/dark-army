@@ -133,6 +133,11 @@ KINDS = (
     # (`taste_canvas.made_in`, `docs/agent-pack.md`). Counts and a fixed
     # word only; no path or slug.
     "card_taste_canvas",
+    # The "Run with a partner" switch flipped, and what the partner did on a
+    # run (`docs/agents.md`, *Running a card with a partner*). A state word,
+    # the assistant and counts only; never a path, a brief or a cost amount.
+    "card_partner_switched",
+    "card_partner_handoffs",
     # The merge-conflict trip (`merge_trip.py`): a project's automatic starts
     # paused and let go again. A project and counts only, never a title.
     "merge_trip",
@@ -380,6 +385,16 @@ def sentence(kind: str, **fields) -> str:
         if str(merged.get("status") or "") == "new":
             return f"{who} made a taste canvas{_in(project)}"
         return f"{who} updated the taste canvas{_in(project)}"
+    if kind == "card_partner_switched":
+        state = "on" if str(merged.get("state") or "") == "on" else "off"
+        return f"A person turned the partner {state} for {title or 'a card'}"
+    if kind == "card_partner_handoffs":
+        try:
+            count = int(merged.get("count") or 0)
+        except (TypeError, ValueError):
+            count = 0
+        noun = "check loop" if count == 1 else "check loops"
+        return f"The partner took {count} {noun} on {title or 'a card'}"
     if kind in ("merge_trip", "merge_trip_resumed"):
         where = str(project or "").strip() or "a project"
         if kind == "merge_trip_resumed":

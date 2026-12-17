@@ -266,7 +266,11 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # 2026-12-17 Retry under a refusal that says "this changed" or "busy right
     # now" (`BoardCardView.swift`'s tile, `BoardCardSheet.swift`'s footer;
     # `plans/2026-12-14-cut-conflict-refusals-phone-panel.md`): 309 to 311.
-    assert 80 <= count <= 311, (
+    # 2026-12-17 the card screen's "Run with a partner" checkbox, which is
+    # disabled (and drawn without the pointer) on a card that is not a Claude
+    # card (`BoardCardSheet.swift`, `plans/2026-12-17-card-runs-as-pair.md`):
+    # 311 to 312.
+    assert 80 <= count <= 312, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

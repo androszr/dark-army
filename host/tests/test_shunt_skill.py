@@ -24,11 +24,11 @@ import sync_shunt_skill  # noqa: E402  (tools/ is not a package)
 TEMPLATE = ROOT / "host/dark_army_menubar/agent_pack/template/.claude/skills/shunt"
 CLAUDE = ROOT / ".claude/skills/shunt"
 AGENTS = ROOT / ".agents/skills/shunt"
-FILES = ("SKILL.md", "bulk_read.py", "code_write.py", "exempt.py", "research.py",
-         "workers.json")
+FILES = ("SKILL.md", "bulk_read.py", "check_loop.py", "code_write.py", "exempt.py",
+         "research.py", "workers.json")
 
 
-def test_the_template_carries_exactly_the_six_files():
+def test_the_template_carries_exactly_the_seven_files():
     assert sorted(p.name for p in TEMPLATE.iterdir() if p.is_file()) == sorted(FILES)
     assert tuple(sync_shunt_skill.FILES) == FILES
 
@@ -69,7 +69,8 @@ def test_the_skill_names_the_two_commands_the_exemption_and_the_never_rule():
         "python3 .claude/skills/shunt/exempt.py on",
         "python3 .claude/skills/shunt/exempt.py off",
         "## When never",
-        "**An edit.**",
+        "**An edit** is never delegated, except by `check_loop.py`",
+            "python3 .claude/skills/shunt/check_loop.py --plan",
         "**Debugging**",
         "**review**",
         "350 lines",

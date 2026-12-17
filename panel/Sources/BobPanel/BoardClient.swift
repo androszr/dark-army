@@ -419,6 +419,14 @@ extension DaemonClient {
                     "start_when_planned": on ? "1" : ""])
     }
 
+    /// Turn "Run with a partner" on or off. `boardStartWhenPlanned`'s shape:
+    /// one field, no `expected_revision`, the desk token through `post`.
+    /// The daemon refuses it on a card that is not a Claude card, in words.
+    func boardWithPartner(_ cardId: String, on: Bool) async -> ActionResult {
+        await post(["action": "board_update", "card_id": cardId,
+                    "with_partner": on ? "1" : ""])
+    }
+
     /// Press Start on every startable card in this project's Backlog, in
     /// board order.
     ///
