@@ -4277,17 +4277,13 @@ struct BoardCardSheet: View {
         state.disarm()
         Task { @MainActor in
             // `blocked_by` is not among the Mac's stated fields, so a
-            // refusal here never merges: the editor was seeded with no copy
-            // of it, and `mergedResend` returns nothing for it.
-            var result = await client.outcomeWrite(
+            // refusal here can never merge (the editor was seeded with no
+            // copy of it). No `mergedResend` either: it would only count a
+            // `collided` merge that was never possible.
+            let result = await client.outcomeWrite(
                 action: "board_update", cardId: live.id,
                 fields: ["blocked_by": ids.joined(separator: "\n"),
                          "expected_revision": String(editor.draft.revision)])
-            if let second = await state.mergedResend(
-                cardId: live.id, sent: ["blocked_by": ids.joined(separator: "\n")],
-                first: result, client: client) {
-                result = second
-            }
             await client.refresh()
             guard state.editing == live.id else { return }
             state.refusals[live.id] = result.ok ? "" : result.detail
