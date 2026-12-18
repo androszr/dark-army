@@ -6,6 +6,7 @@ real repository, and the parsers are fed real `git diff --numstat` output.
 
 from __future__ import annotations
 
+import json
 import subprocess
 
 import pytest
@@ -732,3 +733,90 @@ async def test_the_daemon_reads_the_ledger_under_the_wrappers_name_and_never_off
         assert record["shunt_worker_cost_usd"] is None
     finally:
         store.close()
+
+
+# --- the partner's check loops -------------------------------------------------
+
+def _ledger_file(tmp_path, records):
+    path = tmp_path / "ledger.jsonl"
+    path.write_text("".join(json.dumps(r) + "\n" for r in records))
+    return path
+
+
+def _check(ident, outcome, turns=10, cost=0.1, mode="check"):
+    return {"delegation_id": ident, "mode": mode, "outcome": outcome,
+            "turns": turns, "worker_cost_usd": cost, "ok": outcome == "done"}
+
+
+def test_partner_ledger_counts_outcomes_and_excludes_refused(tmp_path):
+    path = _ledger_file(tmp_path, [
+        _check("a", "done", 30, 0.25), _check("b", "stuck", 4, 0.05),
+        _check("c", "budget", 50, 0.5), _check("d", "failed", 1, 0.0),
+        _check("e", "refused", 0, 0.0)])
+    got = work_record.read_partner_ledger(path)
+    assert got["handoffs"] == 4 and got["refused"] == 1
+    assert (got["done"], got["stuck"], got["budget"], got["failed"]) == (1, 1, 1, 1)
+    assert got["turns"] == 85 and got["cost_usd"] == 0.8
+
+
+def test_partner_ledger_counts_a_duplicate_once_and_ignores_other_modes(tmp_path):
+    path = _ledger_file(tmp_path, [
+        _check("a", "done"), _check("a", "done"),
+        _check("r", "done", mode="research"), _check("b", "done", mode="bulk_read")])
+    assert work_record.read_partner_ledger(path)["handoffs"] == 1
+
+
+def test_partner_ledger_unknown_figures_are_none_never_zero(tmp_path):
+    rec = _check("a", "done")
+    del rec["worker_cost_usd"]
+    rec2 = _check("b", "done")
+    del rec2["turns"]
+    got = work_record.read_partner_ledger(_ledger_file(tmp_path, [rec, _check("c", "done")]))
+    assert got["cost_usd"] is None and got["turns"] == 20
+    got = work_record.read_partner_ledger(_ledger_file(tmp_path, [rec2]))
+    assert got["turns"] is None and got["cost_usd"] == 0.1
+
+
+def test_partner_ledger_missing_file_is_zeros(tmp_path):
+    got = work_record.read_partner_ledger(tmp_path / "nope.jsonl")
+    assert got["handoffs"] == 0 and got["turns"] is None and got["cost_usd"] is None
+
+
+def test_shunt_ledger_skips_a_refused_line(tmp_path):
+    path = _ledger_file(tmp_path, [
+        _check("a", "done", cost=0.2), _check("b", "refused", cost=0.0)])
+    delegations, _kept, cost = work_record.read_shunt_ledger(path)
+    assert delegations == 1 and cost == 0.2
+
+
+def test_partner_words_are_the_exact_sentences():
+    words = work_record.partner_words
+    assert words({"partner_handoffs": 0}) == ""
+    assert words({"partner_handoffs": 1, "partner_done": 1, "partner_turns": 1,
+                  "partner_cost_usd": 0.41}) == \
+        "The partner took 1 check loop: 1 done; 1 turn; partner cost $0.41"
+    assert words({"partner_handoffs": 3, "partner_done": 2, "partner_stuck": 1,
+                  "partner_turns": 84, "partner_cost_usd": 0.41}) == \
+        "The partner took 3 check loops: 2 done, 1 stuck; 84 turns; partner cost $0.41"
+    assert words({"partner_handoffs": 2, "partner_done": 1, "partner_turns": 9,
+                  "partner_cost_usd": None}) == \
+        "The partner took 2 check loops: 1 done, 1 not finished; 9 turns; partner cost unknown"
+    assert words({"partner_handoffs": 1, "partner_done": 1, "partner_turns": None,
+                  "partner_cost_usd": 0.001}) == \
+        "The partner took 1 check loop: 1 done; turns unknown; partner cost under $0.01"
+
+
+def test_partner_cost_bucket_edges():
+    bucket = work_record.partner_cost_bucket
+    assert bucket(None) == "unknown" and bucket("x") == "unknown"
+    assert bucket(0) == "none" and bucket(0.0) == "none"
+    assert bucket(0.0001) == "under_0_10" and bucket(0.0999) == "under_0_10"
+    assert bucket(0.10) == "under_0_50" and bucket(0.4999) == "under_0_50"
+    assert bucket(0.5) == "under_1" and bucket(0.9999) == "under_1"
+    assert bucket(1) == "1_or_more" and bucket(12.5) == "1_or_more"
+
+
+def test_record_keys_hold_the_six_partner_keys():
+    for key in ("partner_on", "partner_handoffs", "partner_done", "partner_stuck",
+                "partner_turns", "partner_cost_usd"):
+        assert key in work_record.RECORD_KEYS

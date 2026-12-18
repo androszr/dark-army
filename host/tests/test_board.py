@@ -772,7 +772,7 @@ def test_a_v18_file_gains_crew_trail_by_alter(tmp_path):
         assert card["agent_trail"] == "bc-planner"
         row = store._conn.execute(
             "SELECT value FROM schema_meta WHERE key = 'version'").fetchone()
-        assert int(row["value"]) == SCHEMA_VERSION == 42
+        assert int(row["value"]) == SCHEMA_VERSION == 43
     finally:
         store.close()
 
@@ -1156,7 +1156,7 @@ def test_a_schema_25_file_gains_manual_check_path_by_alter(tmp_path):
         assert store.get("c2")["manual_check_path"] == ""
         row = store._conn.execute(
             "SELECT value FROM schema_meta WHERE key = 'version'").fetchone()
-        assert int(row["value"]) == SCHEMA_VERSION == 42
+        assert int(row["value"]) == SCHEMA_VERSION == 43
     finally:
         store.close()
 
@@ -1286,7 +1286,7 @@ def test_a_schema_3_file_gains_the_close_columns_by_alter(tmp_path):
         assert card["closed_by"] == "" and card["close_note"] == ""
         row = store._conn.execute(
             "SELECT value FROM schema_meta WHERE key = 'version'").fetchone()
-        assert int(row["value"]) == SCHEMA_VERSION == 42
+        assert int(row["value"]) == SCHEMA_VERSION == 43
         assert store.declare_done("c1", "sess-1", "checked")[0] is not None
     finally:
         store.close()
@@ -1340,7 +1340,7 @@ def test_a_schema_4_file_gains_blocked_by_by_alter(tmp_path):
         assert store.get("c2")["blocked_by"] == ""
         row = store._conn.execute(
             "SELECT value FROM schema_meta WHERE key = 'version'").fetchone()
-        assert int(row["value"]) == SCHEMA_VERSION == 42
+        assert int(row["value"]) == SCHEMA_VERSION == 43
     finally:
         store.close()
 
@@ -1392,7 +1392,7 @@ def test_a_schema_24_file_gains_kind_and_report_path_by_alter(tmp_path):
         assert store.get("c2")["report_path"] == ""
         row = store._conn.execute(
             "SELECT value FROM schema_meta WHERE key = 'version'").fetchone()
-        assert int(row["value"]) == SCHEMA_VERSION == 42
+        assert int(row["value"]) == SCHEMA_VERSION == 43
     finally:
         store.close()
 
@@ -1590,7 +1590,7 @@ def test_a_schema_28_file_has_its_leftover_dependencies_cleared_once(tmp_path):
         assert store.get("c1")["blocked_by"] == ""
         row = store._conn.execute(
             "SELECT value FROM schema_meta WHERE key = 'version'").fetchone()
-        assert int(row["value"]) == SCHEMA_VERSION == 42
+        assert int(row["value"]) == SCHEMA_VERSION == 43
         got, detail = store.update("c1", {"blocked_by": "c2"})
         assert got is not None, detail
     finally:
@@ -1671,7 +1671,7 @@ def test_a_schema_5_file_gains_the_refine_columns_and_moves_nothing(tmp_path):
         assert store.get("c2")["plan_path"] == ""
         row = store._conn.execute(
             "SELECT value FROM schema_meta WHERE key = 'version'").fetchone()
-        assert int(row["value"]) == SCHEMA_VERSION == 42
+        assert int(row["value"]) == SCHEMA_VERSION == 43
     finally:
         store.close()
 
@@ -2044,7 +2044,7 @@ def test_a_schema_7_file_gains_the_queue_pair_by_alter(tmp_path):
         assert store.get("c2")["queue_state"] == ""
         row = store._conn.execute(
             "SELECT value FROM schema_meta WHERE key = 'version'").fetchone()
-        assert int(row["value"]) == SCHEMA_VERSION == 42
+        assert int(row["value"]) == SCHEMA_VERSION == 43
     finally:
         store.close()
 
@@ -2106,7 +2106,7 @@ def test_a_schema_8_file_gains_manual_steps_by_alter(tmp_path):
         assert store.get("c2")["manual_steps"] == ""
         row = store._conn.execute(
             "SELECT value FROM schema_meta WHERE key = 'version'").fetchone()
-        assert int(row["value"]) == SCHEMA_VERSION == 42
+        assert int(row["value"]) == SCHEMA_VERSION == 43
     finally:
         store.close()
 
@@ -2272,7 +2272,7 @@ def test_schema_10_and_a_v9_shaped_file_gains_reviewed_at_via_the_seam(tmp_path)
     """The `_ADDED_COLUMNS` promise for v10. Nullable is the shape the seam's
     rule explicitly admits (`queued_at` is the precedent), so a v9 build goes
     on INSERTing without naming the column."""
-    assert SCHEMA_VERSION == 42
+    assert SCHEMA_VERSION == 43
     path = tmp_path / "v9.db"
     conn = sqlite3.connect(path)
     conn.execute(
@@ -2343,7 +2343,7 @@ def test_schema_11_and_a_v10_shaped_file_gains_queue_rank(tmp_path):
     """The `_ADDED_COLUMNS` promise for v11. Nullable is the shape the seam's
     rule explicitly admits (`queued_at` is the precedent), so a v10 build
     goes on INSERTing without naming the column."""
-    assert SCHEMA_VERSION == 42
+    assert SCHEMA_VERSION == 43
     path = tmp_path / "v10.db"
     conn = sqlite3.connect(path)
     conn.execute(
@@ -2393,7 +2393,7 @@ def test_the_create_path_and_the_alter_path_agree_on_attachments():
 def test_schema_11_and_a_v10_shaped_file_gains_attachments(tmp_path):
     """The `_ADDED_COLUMNS` promise for the attachments column at v11. DEFAULT
     `''` means a v10 build goes on INSERTing without naming it."""
-    assert SCHEMA_VERSION == 42
+    assert SCHEMA_VERSION == 43
     path = tmp_path / "v10-attach.db"
     conn = sqlite3.connect(path)
     conn.execute(
@@ -2674,7 +2674,7 @@ def test_a_file_without_card_messages_gains_the_table(tmp_path):
         assert msg is not None, detail
         row = store._conn.execute(
             "SELECT value FROM schema_meta WHERE key = 'version'").fetchone()
-        assert int(row["value"]) == SCHEMA_VERSION == 42
+        assert int(row["value"]) == SCHEMA_VERSION == 43
     finally:
         store.close()
 
@@ -2981,7 +2981,7 @@ def test_effort_a_pre_v32_file_gains_the_column(tmp_path):
         assert reopened.get(card["id"])["effort"] == ""
         value = reopened._conn.execute(
             "SELECT value FROM schema_meta WHERE key = 'version'").fetchone()[0]
-        assert value == "42"
+        assert value == "43"
     finally:
         reopened.close()
 
@@ -3085,7 +3085,7 @@ def test_the_create_and_alter_spellings_agree_on_create_token():
     assert ("create_token", "TEXT NOT NULL DEFAULT ''") \
         in BoardStore._ADDED_COLUMNS["cards"]
     assert "create_token TEXT NOT NULL DEFAULT ''" in board_mod._SCHEMA
-    assert SCHEMA_VERSION == 42
+    assert SCHEMA_VERSION == 43
 
 
 def test_a_pre_v14_file_gains_the_create_token_column(tmp_path):
@@ -3135,7 +3135,7 @@ def test_a_pre_v14_file_gains_the_create_token_column(tmp_path):
         assert "cards_by_create_token" in indexes
         row = store._conn.execute(
             "SELECT value FROM schema_meta WHERE key = 'version'").fetchone()
-        assert int(row["value"]) == SCHEMA_VERSION == 42
+        assert int(row["value"]) == SCHEMA_VERSION == 43
     finally:
         store.close()
 
@@ -3340,7 +3340,7 @@ def test_the_create_and_alter_spellings_agree_on_start_when_planned():
     assert ("start_when_planned", "TEXT NOT NULL DEFAULT ''") \
         in BoardStore._ADDED_COLUMNS["cards"]
     assert "start_when_planned TEXT NOT NULL DEFAULT ''" in board_mod._SCHEMA
-    assert SCHEMA_VERSION == 42
+    assert SCHEMA_VERSION == 43
 
 
 def test_start_when_planned_is_in_the_rings_a_person_writes():
@@ -3442,7 +3442,7 @@ def test_a_v16_shaped_file_gains_the_column_with_its_default(tmp_path):
 def test_schema_version_names_the_priority_column():
     """Bumped in the same change as the column, or `_migrate`'s forward-only
     marker says 18 while the table is v19."""
-    assert SCHEMA_VERSION == 42
+    assert SCHEMA_VERSION == 43
 
 
 def test_the_create_and_alter_spellings_of_priority_match_exactly():
@@ -3650,10 +3650,10 @@ def test_area_version22_file_opens_at23(tmp_path):
     conn.execute("UPDATE schema_meta SET value = '22' WHERE key = 'version'")
     conn.commit(); conn.close()
     s = BoardStore(path); s.connect()
-    assert SCHEMA_VERSION == 42
+    assert SCHEMA_VERSION == 43
     card, _ = s.create({"title": "old file"})
     assert card["area"] == ""
-    assert s._conn.execute("SELECT value FROM schema_meta WHERE key = 'version'").fetchone()[0] == "42"
+    assert s._conn.execute("SELECT value FROM schema_meta WHERE key = 'version'").fetchone()[0] == "43"
     s.close()
 
 
@@ -3716,7 +3716,7 @@ def test_a_vacuum_sized_wal_is_cut_back_to_the_cap(tmp_path):
 def test_v27_batch_columns_are_there_with_an_empty_default(tmp_path):
     """Two ring-2 columns, spelled alike in the CREATE and the ALTER list, in
     `_WRITABLE` and in neither `SINGLE_WRITER` nor `REVISED_COLUMNS`."""
-    assert SCHEMA_VERSION == 42
+    assert SCHEMA_VERSION == 43
     for name in ("batch_id", "batch_rank"):
         assert (name, "TEXT NOT NULL DEFAULT ''") \
             in BoardStore._ADDED_COLUMNS["cards"]
@@ -3759,7 +3759,7 @@ def test_a_v26_file_gains_the_batch_columns(tmp_path):
         assert got["batch_id"] == "" and got["batch_rank"] == ""
         row = store._conn.execute(
             "SELECT value FROM schema_meta WHERE key = 'version'").fetchone()
-        assert int(row[0]) == SCHEMA_VERSION == 42
+        assert int(row[0]) == SCHEMA_VERSION == 43
     finally:
         store.close()
 
@@ -3789,7 +3789,7 @@ def test_v27_file_gains_the_verdict_columns(tmp_path):
         assert got["report_recommendation"] == ""
         row = store._conn.execute(
             "SELECT value FROM schema_meta WHERE key = 'version'").fetchone()
-        assert int(row[0]) == SCHEMA_VERSION == 42
+        assert int(row[0]) == SCHEMA_VERSION == 43
     finally:
         store.close()
 
@@ -3976,7 +3976,7 @@ def test_v30_worktree_columns_are_bookkeeping_with_one_writer():
     surface reaches — `_WRITABLE`, `ApiServer._BOARD_FIELDS`,
     `REVISED_COLUMNS` (`docs/card-worktrees.md`, *The store*)."""
     from dark_army_daemon.api_server import ApiServer
-    assert SCHEMA_VERSION == 42
+    assert SCHEMA_VERSION == 43
     for name in ("worktree_path", "worktree_branch"):
         assert (name, "TEXT NOT NULL DEFAULT ''") \
             in BoardStore._ADDED_COLUMNS["cards"]
@@ -4011,7 +4011,7 @@ def test_a_v29_file_gains_the_worktree_columns_and_keeps_its_cards(tmp_path):
         assert got["worktree_path"] == "" and got["worktree_branch"] == ""
         row = store._conn.execute(
             "SELECT value FROM schema_meta WHERE key = 'version'").fetchone()
-        assert int(row[0]) == SCHEMA_VERSION == 42
+        assert int(row[0]) == SCHEMA_VERSION == 43
     finally:
         store.close()
 
@@ -4068,7 +4068,7 @@ def test_v31_columns_are_bookkeeping_with_their_own_writers():
     writer each in `SINGLE_WRITER`, and in none of the three rings a surface
     reaches (`docs/card-worktrees.md`, *Review and merge*)."""
     from dark_army_daemon.api_server import ApiServer
-    assert SCHEMA_VERSION == 42
+    assert SCHEMA_VERSION == 43
     writers = {"merge_state": "record_merge", "merge_note": "record_merge",
                "review_verdict": "record_review_verdict",
                "review_tip": "record_review_verdict"}
@@ -4106,7 +4106,7 @@ def test_a_v30_file_gains_the_merge_columns_and_keeps_its_cards(tmp_path):
             assert got[name] == ""
         row = store._conn.execute(
             "SELECT value FROM schema_meta WHERE key = 'version'").fetchone()
-        assert int(row[0]) == SCHEMA_VERSION == 42
+        assert int(row[0]) == SCHEMA_VERSION == 43
     finally:
         store.close()
 
@@ -4179,7 +4179,7 @@ def test_v37_rubric_column_is_bookkeeping_with_the_verdicts_writer():
     `record_review_verdict`'s alone, in none of the rings a surface reaches,
     and folded into the Done view token like the review pair."""
     from dark_army_daemon.api_server import ApiServer
-    assert SCHEMA_VERSION == 42
+    assert SCHEMA_VERSION == 43
     for name in V37_COLUMNS:
         assert (name, "TEXT NOT NULL DEFAULT ''") \
             in BoardStore._ADDED_COLUMNS["cards"]
@@ -4215,7 +4215,7 @@ def test_a_v36_file_gains_the_rubric_column_and_keeps_its_cards(tmp_path):
         assert got["review_rubric"] == ""
         row = store._conn.execute(
             "SELECT value FROM schema_meta WHERE key = 'version'").fetchone()
-        assert int(row[0]) == SCHEMA_VERSION == 42
+        assert int(row[0]) == SCHEMA_VERSION == 43
         # What a v36 build writes: the verdict pair alone, the rubric left.
         store._conn.execute(
             "UPDATE cards SET review_verdict = ?, review_tip = ? WHERE id = ?",
@@ -4319,3 +4319,92 @@ def test_opening_the_board_repairs_cards_already_filed_with_a_card_folder(tmp_pa
         assert reopened.get(good["id"])["root"] == "/tmp/other"
     finally:
         reopened.close()
+
+
+# --- the partner switch (v43) ---------------------------------------------------
+
+def test_partner_flag_normalises_and_the_columns_agree(store):
+    assert ("with_partner", "TEXT NOT NULL DEFAULT ''") in BoardStore._ADDED_COLUMNS["cards"]
+    assert "with_partner TEXT NOT NULL DEFAULT ''" in board_mod._SCHEMA
+    for given, want in ((True, "1"), ("1", "1"), ("", ""), (None, ""), ("0", "")):
+        card, _ = store.create({"title": "t", "project": "p", "tool": "claude",
+                                "with_partner": given})
+        assert card["with_partner"] == want, given
+    card, _ = store.create({"title": "t", "project": "p", "tool": "claude"})
+    updated, _ = store.update(card["id"], {"with_partner": True})
+    assert updated["with_partner"] == "1"
+    updated, _ = store.update(card["id"], {"with_partner": ""})
+    assert updated["with_partner"] == ""
+
+
+def test_partner_is_refused_on_a_codex_card(store):
+    card, detail = store.create({"title": "t", "project": "p", "tool": "codex",
+                                 "with_partner": "1"})
+    assert card is None and detail == board_mod.PARTNER_TOOL_REFUSAL
+    plain, _ = store.create({"title": "t", "project": "p", "tool": "codex"})
+    refused, detail = store.update(plain["id"], {"with_partner": "1"})
+    assert refused is None and detail == board_mod.PARTNER_TOOL_REFUSAL
+    blank, _ = store.create({"title": "t", "project": "p"})
+    refused, detail = store.update(blank["id"], {"with_partner": "1"})
+    assert refused is None and detail == board_mod.PARTNER_TOOL_REFUSAL
+
+
+def test_partner_is_cleared_on_a_retool_away_from_claude(store):
+    card, _ = store.create({"title": "t", "project": "p", "tool": "claude",
+                            "with_partner": "1"})
+    moved, _ = store.update(card["id"], {"tool": "codex"})
+    assert moved["tool"] == "codex" and moved["with_partner"] == ""
+    again, _ = store.update(card["id"], {"tool": "claude"})
+    assert again["with_partner"] == ""
+
+
+def test_partner_is_in_the_rings_a_person_writes():
+    from dark_army_daemon.api_server import ApiServer
+    assert "with_partner" in BoardStore._WRITABLE
+    assert "with_partner" in board_mod.REVISED_COLUMNS
+    assert "with_partner" not in board_mod.SINGLE_WRITER
+    assert "with_partner" in ApiServer._BOARD_FIELDS
+    assert SCHEMA_VERSION == 43
+
+
+def test_a_v42_file_gains_the_partner_columns(tmp_path):
+    path = tmp_path / "board.db"
+    s = BoardStore(path)
+    s.connect()
+    s.close()
+    conn = sqlite3.connect(path)
+    conn.execute("ALTER TABLE cards DROP COLUMN with_partner")
+    for col in ("partner_on", "partner_handoffs", "partner_done", "partner_stuck",
+                "partner_turns", "partner_cost_usd"):
+        conn.execute(f"ALTER TABLE card_runs DROP COLUMN {col}")
+    conn.execute("UPDATE schema_meta SET value = '42' WHERE key = 'version'")
+    conn.commit()
+    conn.close()
+    s = BoardStore(path)
+    s.connect()
+    cols = {r[1] for r in s._conn.execute("PRAGMA table_info(cards)")}
+    runs = {r[1] for r in s._conn.execute("PRAGMA table_info(card_runs)")}
+    assert "with_partner" in cols and "partner_cost_usd" in runs
+    s.close()
+
+
+def test_close_run_round_trips_the_partner_and_an_old_shape_lands_with_defaults(store):
+    card, _ = store.create({"title": "t", "project": "p", "root": "/r", "tool": "claude"})
+    cid = card["id"]
+    store.open_run(cid, 1.0, "/r", "abc")
+    record, _ = store.close_run(
+        cid, 1.0, "s", "closed", "r", "s", [], False, "x",
+        partner={"on": True, "handoffs": 3, "done": 2, "stuck": 1,
+                 "turns": 84, "cost_usd": 0.41})
+    assert record["partner_on"] == 1 and record["partner_handoffs"] == 3
+    assert record["partner_done"] == 2 and record["partner_stuck"] == 1
+    assert record["partner_turns"] == 84 and record["partner_cost_usd"] == 0.41
+    store.open_run(cid, 2.0, "/r", "abc")
+    record, _ = store.close_run(cid, 2.0, "s", "closed", "r", "s", [], False, "x")
+    assert record["partner_on"] == 0 and record["partner_handoffs"] == 0
+    assert record["partner_turns"] is None and record["partner_cost_usd"] is None
+    # An older build's UPDATE names none of the new columns and still lands.
+    store._conn.execute(
+        "UPDATE card_runs SET verdict = 'x', shunt_delegations = 1 WHERE card_id = ?", (cid,))
+    store._conn.commit()
+    assert store.run_for(cid)["partner_handoffs"] == 0

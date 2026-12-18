@@ -46,6 +46,9 @@ Require it to read `.claude/agents/bc-implementer.md` and preserve the
 recorded baseline. On a re-dispatch the packet adds `gaps:` — the concrete
 unresolved findings, and nothing else from the reviewers' prose.
 
+If the opening prompt carries a line starting `Partner: on`, add `partner: on`
+to the packet; otherwise `partner: off`.
+
 ### Phase 6.5: the run budget and the question
 
 At every implementer spawn — the first, a verify re-dispatch, an audit

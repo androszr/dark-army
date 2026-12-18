@@ -97,6 +97,14 @@ struct PhoneWorkRecordSection: View {
                     .foregroundStyle(Theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            // What the partner did, the Mac's sentence verbatim and only
+            // where a hand-off ran.
+            if record.partnerHandoffs > 0 && !record.partnerWords.isEmpty {
+                Text(record.partnerWords)
+                    .font(Theme.mono(12))
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             ForEach(Array(record.files.enumerated()), id: \.offset) { pair in
                 DecryptButton(action: { sheets.show(.workFile(card.id, pair.offset, pair.element)) }) {
                     HStack(spacing: 8) {

@@ -512,6 +512,9 @@ def test_the_diarys_kind_tuple_is_unchanged_by_the_auto_start():
         "card_seeded",
         # A taste canvas in a work record: a count and a fixed word.
         "card_taste_canvas",
+        # The partner switch flipped, and what the partner did on a run:
+        # a state word, the assistant and counts only.
+        "card_partner_switched", "card_partner_handoffs",
         # A project's automatic starts paused and let go again
         # (`merge_trip.py`): a project and counts only.
         "merge_trip", "merge_trip_resumed",
