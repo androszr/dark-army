@@ -21,6 +21,7 @@
       "Bash(python3 .claude/skills/shunt/code_write.py:*)",
       "Bash(python3 .claude/skills/shunt/exempt.py:*)",
       "Bash(python3 .claude/skills/shunt/research.py:*)",
+      "Bash(python3 .claude/skills/shunt/check_loop.py:*)",
       "Bash(python3 .claude/skills/scout/scout_check.py:*)",
       "Bash(python3 .claude/skills/taste/taste_check.py:*)",
       "Bash(python3 .claude/skills/taste/taste_measure.py:*)",

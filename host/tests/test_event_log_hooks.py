@@ -499,6 +499,8 @@ def test_the_diarys_kind_tuple_is_unchanged_by_the_auto_start():
         # Autopilot's own trouble and acts (`autopilot_view.py`).
         "autopilot_pilot_swapped", "autopilot_merge_refused",
         "autopilot_merge_started", "autopilot_card_superseded",
+        # A pilot's wake delivered and a route call answered: enums only.
+        "autopilot_pilot_woken", "autopilot_route_filed",
         # An account hand-off (`account_handoff.py`): words only.
         "session_handed_off", "session_handoff_failed",
         # The daily analytics review (`analytics_review.py`): counts only.
@@ -510,6 +512,9 @@ def test_the_diarys_kind_tuple_is_unchanged_by_the_auto_start():
         "card_seeded",
         # A taste canvas in a work record: a count and a fixed word.
         "card_taste_canvas",
+        # The partner switch flipped, and what the partner did on a run:
+        # a state word, the assistant and counts only.
+        "card_partner_switched", "card_partner_handoffs",
         # A project's automatic starts paused and let go again
         # (`merge_trip.py`): a project and counts only.
         "merge_trip", "merge_trip_resumed",

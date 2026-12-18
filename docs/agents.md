@@ -152,6 +152,51 @@ applied at every dispatch.
 The shared pack includes generic integration and security reviewers; profiles
 may supply more specific briefs.
 
+## Running a card with a partner
+
+A card has a switch, **Run with a partner** (`with_partner`, off by default,
+Claude cards only, set on the Mac by a person and refused by the sealed
+doors). When it is on, Start's prompt gains a `Partner: on` line, the
+`/buildidea implement` packet carries `partner: on`, and the **lead**
+(`bc-implementer`, on the `implementer` slot's model) may hand a long
+fix-and-check loop to the **partner**, the cheap `worker` slot's model, with
+`python3 .claude/skills/shunt/check_loop.py` (shunt skill, *When to hand off a
+check loop*). No new Agent models slot exists.
+
+The partner is fenced by the assistant's own flags on the helper's command
+line, not by its prompt: Bash only as `bash <a script the wrapper wrote>`, one
+exact rule per check, each check being the first backticked span of a line in
+the plan's `## Acceptance criteria`; Edit and Write only on the files the
+plan's `## Files to change` and `## New files` tables list, never under
+`.git/`, `.claude/`, `plans/` or a key folder; no web, MCP or settings; a cap
+on money (`--budget-usd`), turns (`--max-turns`, counted by the wrapper
+because this CLI has no turn flag) and time (540 s). The wrapper runs every
+check itself afterwards, so `outcome: done` is the wrapper's own reading. The
+outcomes are `done`, `stuck` (the helper's last message began `stuck:
+<question>`), `budget` and `failed`; every edit comes back as a diff the lead
+reads before keeping it, and `--undo <id>` restores the pre-images only where
+the file still holds the helper's bytes.
+
+The residual risk is stated: a check runs code the partner may have edited in a
+listed file, with the lead's own power and the network. An OS-level sandbox is
+a follow-up. The switch is a statement, not a permission: the wrapper cannot
+see the card, and the `opted_in` analytics property shows a lead that ignored
+its brief.
+
+The finished card's record says what the partner did ("The partner took 3
+check loops: 2 done, 1 stuck; 84 turns; partner cost $0.41",
+`work_record.partner_words`), on the Mac and the phone, with the partner's cost
+kept apart from the lead's `run_figures`.
+
+**Dark Army does not route whole cards between models automatically.** The
+evidence is against it: in the article the scout report *Collaboration beats
+routing (revisited)* rests on, routers that pick one model up front scored
+38.8% (Auto Router) and 36.7% (Jev Router), below the no-choice frontier,
+while a strong lead handing pieces to a cheap partner matched the strong model
+alone at about half the cost. The switch stays **off by default** until the
+planned side-by-side measurement says pairs are as good and cheaper; that
+measurement gates any change of the default.
+
 ## Local Codex roles
 
 This checkout keeps seven same-named `.codex/agents/*.toml` definitions beside
@@ -261,7 +306,7 @@ open Agent Skills format's own limits.
 | `listing-budget` | Name and description load into every session, used or not, and the briefs' pairs go to the Prepare helper. | `len(name) + len(description)` at most 512 characters (about 128 tokens). |
 | `body-length` | A long body costs every run that loads it. | At most 500 lines after the frontmatter. |
 | `no-mcp-json` | A server definition travelling inside a skill folder, and through the pack into every enrolled project, is a supply-chain path; the person configures servers in the project's own settings. | No file named `.mcp.json` at any depth under `.claude/skills`, `.agents/skills`, `.claude/plugins`, the pack template's skills and the pack profiles' skills. |
-| `references-exist` | A pointer to a file that is not there sends the agent hunting. | Backticked spans and Markdown link targets outside fenced code that hold a `/` and whose first component exists in the checkout or the skill's folder must exist, unless git ignores them (build output); for the pack, inside the rendered project. Placeholders (`<` `>` `{` `}` `$` `*` `\|`), `~`, absolute paths and URLs are skipped; `NOT_REFERENCES` lists deliberate non-paths with a reason. |
+| `references-exist` | A pointer to a file that is not there sends the agent hunting. | Backticked spans and Markdown link targets outside fenced code that hold a `/` and whose first component exists in the checkout or the skill's folder must exist, unless git ignores them (build output); for the pack, inside the rendered project. The same check runs over every other `.md` file in a skill's folder (its reference files, nested ones included), where a path may also resolve against that file's own folder; `host/tests/test_skill_lint_reference_files.py`. Placeholders (`<` `>` `{` `}` `$` `*` `\|`), `~`, absolute paths and URLs are skipped; `NOT_REFERENCES` lists deliberate non-paths with a reason. |
 | `numbered-steps` | A procedure with order is followed in order. | Workflow skills only (the body runs a command in an inline span or a shell fence): at least two numbered items or `Step`/`Phase`/`Stage N` headings outside fences, in `SKILL.md` or the `.md` files it names inside its own folder. |
 | `recovery-table` | A step that fails needs a named next action. | Workflow skills only: a heading naming failure, error, recovery or troubleshooting (or "goes wrong") followed, in its section, by a Markdown table with a header, a separator and at least one row. |
 | `bare-retry` | "Try again" is not a recovery. | No list item or table cell, on its own, reading `try again`, `retry`, `rerun`, `run again` and the like. Applies to briefs too. |
@@ -270,7 +315,7 @@ open Agent Skills format's own limits.
 every skill and brief. `numbered-steps`, `recovery-table` and `bare-retry`
 are house style and skip `STYLE_EXEMPT`: the `gitnexus-*` skills (rewritten
 by `gitnexus analyze`) and `shunt`, `knowledge`, `security-audit` (the pack
-template is the master; `tools/sync_*_skill.py` copies them).
+template is the master; `tools/sync_*_skill.py` copies them). A skill's reference files get `references-exist` alone; the other rules read them only to find a workflow skill's steps and failure table.
 
 **The pack's rendered skills.** `host/tests/test_skill_lint_pack.py` renders
 the agent pack (`pack_render.render`) for `web`, `ios` and `both`, with the

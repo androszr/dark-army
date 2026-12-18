@@ -138,9 +138,9 @@ async def _settle_checks(d, store, card_id, root, *, outcome="passed",
 
 
 async def _done_card(d, store, repo, title="do the thing", *, file="c.txt",
-                     text="card\n", tool="claude", check=True):
+                     text="card\n", tool="claude", check=True, **extra):
     """A Done card whose branch has one commit in its own real folder."""
-    card = _make(store, repo, title=title, tool=tool)
+    card = _make(store, repo, title=title, tool=tool, **extra)
     path, branch, error = await d._prepare_worktree(card, repo)
     assert not error, error
     store.record_worktree(card["id"], path, branch)
@@ -945,3 +945,32 @@ async def test_run_review_with_an_incomplete_rubric_records_only_the_verdict(
     await d.answer_card_by_session("rev-s", "VERDICT: SHIP\nIntent: x")
     row = store.get(card["id"])
     assert row["review_verdict"] == "ship" and row["review_rubric"] == ""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("extra, step, mode", [
+    ({"goal_id": "g1"}, "3", "goal_route"),
+    ({"goal_id": "g1"}, "", "goal_cards"),
+    ({}, "", None),
+])
+async def test_the_merge_log_names_a_goal_childs_walk(
+        daemon, repo, tmp_path, monkeypatch, extra, step, mode):
+    """`card_merged` carries `mode` for a goal's card (route step or not) and
+    nothing for an ordinary one — the split the wakes-per-merge figure needs."""
+    d, store = daemon
+    _trust(monkeypatch, tmp_path, repo)
+    logged: list = []
+    monkeypatch.setattr(d, "_log_card_event",
+                        lambda card, kind, session_id="", **detail:
+                        logged.append((kind, detail)))
+    card = await _done_card(d, store, repo, "walked", **extra)
+    if step:
+        with store._lock, store._conn:
+            store._conn.execute(
+                "UPDATE cards SET route_step = ? WHERE id = ?",
+                (step, card["id"]))
+    ok, detail = await _merge(d, card["id"])
+    assert ok, detail
+    merged = [det for kind, det in logged if kind == "card_merged"]
+    assert len(merged) == 1
+    assert merged[0].get("mode") == mode

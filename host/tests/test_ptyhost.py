@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import os
 import signal
+import time
 
 import psutil
 import pytest
@@ -566,3 +567,42 @@ async def test_a_persist_close_forwards_grace_on_the_rpc(tmp_path):
     assert await host.close("h", grace=0.1)
     assert sent == [("close", {"handle": "h", "grace": 2.0}),
                     ("close", {"handle": "h", "grace": 0.1})]
+
+
+@pytest.fixture
+def sighup_ignored():
+    """The broker ignores SIGHUP and an ignored disposition survives exec;
+    set it here so a spawn inherits it the way the broker's children do."""
+    old = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGHUP, old)
+
+
+@pytest.mark.asyncio
+async def test_close_hangup_reaches_a_child_started_under_an_inherited_ignore(
+        host, tmp_path, sighup_ignored):
+    ok, detail, pid = await host.start(str(tmp_path), ["/bin/sleep", "30"], "sleep")
+    assert ok, detail
+    handle = host.owns(pid)
+    term = host.get(handle)
+    started = time.monotonic()
+    assert await host.close(handle) is True
+    assert time.monotonic() - started < 1.0
+    assert term.proc.returncode == -signal.SIGHUP
+
+
+@pytest.mark.slow
+@pytest.mark.asyncio
+async def test_a_child_that_ignores_hangup_itself_is_still_killed_after_the_grace(
+        host, tmp_path):
+    ok, detail, pid = await host.start(
+        str(tmp_path), ["/bin/sh", "-c", "trap '' HUP; echo ready; exec /bin/sleep 30"], "sh")
+    assert ok, detail
+    handle = host.owns(pid)
+    term = host.get(handle)
+    # The trap must be in place before the hangup, or the shell dies of it.
+    assert await _wait_for(lambda: b"ready" in term.ring, 5.0)
+    assert await host.close(handle, grace=0.3) is True
+    assert term.proc.returncode == -signal.SIGKILL

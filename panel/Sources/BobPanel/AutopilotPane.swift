@@ -167,6 +167,12 @@ struct AutopilotPane: View {
                         .foregroundStyle(Theme.dim)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if !h.routeWords.isEmpty {
+                    Text(h.routeWords)
+                        .font(Theme.mono(11))
+                        .foregroundStyle(Theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if !page.note.isEmpty {
                     Text(page.note)
                         .font(Theme.mono(11))
@@ -210,7 +216,8 @@ struct AutopilotPane: View {
     private var cards: some View {
         let rows = page.detail.cards
         return VStack(alignment: .leading, spacing: 8) {
-            heading("Cards", count: rows.count)
+            heading(page.detail.header.routeWords.isEmpty ? "Cards" : "Route",
+                    count: rows.filter { $0.chip != "replaced" }.count)
             if rows.isEmpty {
                 Text("The pilot has not filed any cards yet.")
                     .font(Theme.Text.body.prose())
@@ -241,6 +248,12 @@ struct AutopilotPane: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 6)
                     AutopilotChip(words: row.chipWords, tone: AutopilotTone.chip(row.chip))
+                }
+                if !row.routeWords.isEmpty {
+                    Text(row.routeWords)
+                        .font(Theme.mono(10))
+                        .foregroundStyle(row.routeState == "held" ? Theme.amber : Theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 let meta = [row.runHealth, row.figures].filter { !$0.isEmpty }
                 if !meta.isEmpty {
@@ -278,7 +291,8 @@ struct AutopilotPane: View {
         }
         .buttonStyle(.plain)
         .clickable(!row.cardId.isEmpty)
-        .accessibilityLabel("Card \(row.number), \(row.title), \(row.chipWords). Opens the card.")
+        .accessibilityLabel("Card \(row.number), \(row.title), \(row.chipWords)"
+            + (row.routeWords.isEmpty ? "" : ", \(row.routeWords)") + ". Opens the card.")
     }
 
     private func labelled(_ label: String, _ words: String) -> some View {

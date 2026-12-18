@@ -27,6 +27,16 @@ SIGKILL, under the key `grace`. The broker clamps it to
 means the 2-second default. An older broker ignores the key. Only tests send a
 shorter wait; the daemon's own closes send the default.
 
+**Close is a hangup.** `PtyHost.close` sends SIGHUP to the child's process
+group, as closing a Terminal window does, and SIGKILL only after the grace, for
+a process that ignores SIGHUP on purpose. The broker itself ignores SIGHUP
+(`main()`), and an ignored disposition is inherited across `exec`, so
+`PtyHost.start`'s pre-exec hook resets it to `SIG_DFL` in the child. Before
+that reset (13 Dec 2026) every Close ended in SIGKILL. A broker started before
+the upgrade keeps children that ignore it until the broker is replaced, which
+only its own exit or the kill switch may do. Pinned by `test_ptyhost.py` and
+`test_pty_persist.py`.
+
 ## Connecting, and never doubling up
 
 `_broker_connect()` answers `connected` / `refused` / `unreadable`, and
@@ -130,7 +140,8 @@ exclusion below is intact whichever leg got there.
 
 It signals `SIGTERM` at a single pid — never `os.killpg`, never `SIGKILL`,
 never `_signal_group`; the stray's pty children take their SIGHUP from the
-master fds closing. Targets come from the pure classifier
+master fds closing, which holds because each child resets SIGHUP to `SIG_DFL`
+at spawn (a broker started before that reset keeps children that ignore it). Targets come from the pure classifier
 `stray_broker_pids(entries, sock_path, live)`, which admits a `(pid, argv)`
 entry only on an **exact argv match**: an element `-m` immediately followed by
 `BROKER_MODULE` as an exact element, never a prefix, and this exact socket by `realpath` in either `--sock P` or

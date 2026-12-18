@@ -269,7 +269,11 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # now" (`BoardCardView.swift`'s tile, `BoardCardSheet.swift`'s footer;
     # `plans/2026-12-14-cut-conflict-refusals-phone-panel.md`): 311 to 313
     # (merge of both branches).
-    assert 80 <= count <= 313, (
+    # 2026-12-17 the card screen's "Run with a partner" checkbox, which is
+    # disabled (and drawn without the pointer) on a card that is not a Claude
+    # card (`BoardCardSheet.swift`, `plans/2026-12-17-card-runs-as-pair.md`):
+    # 313 to 314 (merge of both branches).
+    assert 80 <= count <= 314, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

@@ -5688,6 +5688,13 @@ class ApiServer:
             # keys is still refused here, before the action tuple.
             if action != "board_create" and any(k in payload for k in ("beneficiary", "intended_benefit", "success_criterion", "outcome_check_on")):
                 return 403, "application/json", b'{"error":"outcome editing is available on the Mac"}'
+            if "with_partner" in payload:
+                # The partner switch is a person's statement on the Mac: the
+                # phone draws it read-only, so any sealed action that carries
+                # it (`board_reset` passes the board fields too) is refused
+                # here, before the action tuple, in words.
+                return 403, "application/json", json.dumps(
+                    {"error": self.PARTNER_MAC_ONLY}).encode("utf-8")
             if action not in actions:
                 return 404, "application/json", b'{"error":"not found"}'
             # A review run's Rebuild and Restart steps reach what
@@ -6794,6 +6801,9 @@ class ApiServer:
             return None
         return action, payload
 
+    #: What a sealed door says to an action that carries `with_partner`.
+    PARTNER_MAC_ONLY = "the partner switch is set on the Mac"
+
     #: Card fields a request may set, and the type each is parsed to. Every
     #: value arrives as a string — `DaemonClient.post` is `[String: String]` —
     #: so the handler parses rather than trusting, and an unlisted key is
@@ -6862,6 +6872,12 @@ class ApiServer:
                      # own — the auto-start it later triggers is the
                      # ordinary `dispatch_card`, which re-runs every guard.
                      "start_when_planned",
+                     # The "Run with a partner" switch: a thing a person
+                     # states about their own card, `start_when_planned`'s
+                     # side of the line. It changes how the implementer
+                     # works and arms nothing; the sealed doors refuse it
+                     # (`PARTNER_MAC_ONLY`).
+                     "with_partner",
                      # The importance number, 0..100. `model`'s side of the
                      # line again: a thing a person states about their own
                      # card, and the field Dark Army's own suggestion writes
@@ -7556,6 +7572,9 @@ class ApiServer:
                 # (`work_record.shunt_words`); both clients draw it verbatim
                 # and count nothing themselves.
                 full["shunt_words"] = work_record.shunt_words(full)
+                # And the partner's, kept apart: `""` where it took no
+                # hand-off, which a client draws nothing for.
+                full["partner_words"] = work_record.partner_words(full)
                 card["work_record_full"] = full
         # Opening a goal card asks for a fresh readiness reading: a dict
         # replace, no I/O, measured on the daemon's next pass.
@@ -8809,6 +8828,7 @@ class ApiServer:
                 # (`work_record.shunt_words`); `""` where nothing was
                 # delegated, which a client draws nothing for.
                 record["shunt_words"] = work_record.shunt_words(record)
+                record["partner_words"] = work_record.partner_words(record)
             return 200, "application/json", json.dumps(
                 {"available": True, "generated_at": time.time(),
                  "record": record if isinstance(record, dict) else None,

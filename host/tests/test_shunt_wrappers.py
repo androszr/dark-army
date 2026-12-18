@@ -31,6 +31,7 @@ BULK = SKILL / "bulk_read.py"
 WRITE = SKILL / "code_write.py"
 EXEMPT = SKILL / "exempt.py"
 RESEARCH = SKILL / "research.py"
+CHECK = SKILL / "check_loop.py"
 
 #: The flags `card_prepare.argv` adds to carry the preparer's brief, its
 #: attachments and its tool limit; the wrappers have no brief, no attachment
@@ -136,8 +137,8 @@ def _prepare_flags(provider):
 
 # --- the files themselves ------------------------------------------------------
 
-@pytest.mark.parametrize("script", [BULK, WRITE, EXEMPT, RESEARCH],
-                         ids=["bulk_read", "code_write", "exempt", "research"])
+@pytest.mark.parametrize("script", [BULK, WRITE, EXEMPT, RESEARCH, CHECK],
+                         ids=["bulk_read", "code_write", "exempt", "research", "check_loop"])
 def test_each_wrapper_parses_under_3_9_and_imports_only_the_stdlib(script):
     tree = ast.parse(script.read_text(encoding="utf-8"), feature_version=(3, 9))
     names = set()
@@ -616,7 +617,7 @@ def test_the_new_folder_wins_where_both_exist(stubs):
 
 def test_every_wrapper_carries_the_same_state_home_rule():
     bodies = set()
-    for script in (BULK, WRITE, EXEMPT, RESEARCH):
+    for script in (BULK, WRITE, EXEMPT, RESEARCH, CHECK):
         text = script.read_text(encoding="utf-8")
         start = text.index("def _state_home(env):")
         bodies.add(text[start:text.index("\n\n\n", start)])

@@ -496,6 +496,19 @@ counts them in `delegations`, and the diary's `card_work_recorded` carries
 ledger records what the helper cost; the lead's own saving is **unmeasured**
 here and shows only in a comparison of two runs' card costs.
 
+**Check loops.** `check_loop.py` (the shunt skill's fourth helper wrapper,
+Claude sessions only, *Running a card with a partner* in `docs/agents.md`)
+appends a record with `mode: "check"`, so `per_mode` buckets it under `check`
+with no change to the counter. Beside the common fields it carries `turns` (the
+wrapper's own count of the helper's assistant events, or the CLI's figure),
+`stop` and an `outcome` of `done`, `stuck`, `budget`, `failed` or `refused`;
+`work_record.read_shunt_ledger` skips a `refused` line, which started no helper.
+The partner's cost is **kept apart from the card's `run_figures`**: the helper
+is a separate process, so its spend is on the shunt ledger and the card's
+`partner_cost_usd` only, and a pair card's cost is the lead's plus the
+partner's. The lead's own saving is still **unmeasured** until a measured
+comparison of pair and solo runs; the claim marked at the top of this page stands.
+
 **Not measured on this landing.** No ledger exists yet — the skill is being
 installed by this change — so there is no delegation figure here, and the
 figures that would come are counts of what the wrappers recorded, **not** a
@@ -672,6 +685,7 @@ against the tree on that date; the digests are the bound, the counts a reading.
 | `6611c6b0b977` | ```bash # Python tests (host daemon) cd host && .venv/bin/pytest -v | `docs/context-development.md` (the parallel full-suite line, 21 Sep 2026) | 23 → 57 |
 | `6640b9eb9f83` | `board.py` — the Kanban store, and the writer rings | `docs/context-board.md` | 125 → 125 |
 | `929bbe62b430` | `paths.py` — `ensure_state_dir` is the seam every read and write funnels through | `docs/context-host.md` | 131 → 136 |
+| `4056d44de344` | **Bounds are refused at the store**: `MAX_CARDS` (500) | `docs/context-board.md` (`MAX_CARDS` retired: the board holds any number of cards, 18 Dec 2026) | 43 → 81 |
 | `a258cd9e62e7` | Codex observation and control | `docs/context-host.md` | 152 → 152 |
 | `c0edeaae6851` | `terminal_title.py` — the agent's badge on its own tab | `docs/context-host.md` | 231 → 323 |
 | `d0c2d8e32680` | Inside the rail, projects are tabs and the fleet is an htop table | `docs/context-panel.md` | 841 → 841 |

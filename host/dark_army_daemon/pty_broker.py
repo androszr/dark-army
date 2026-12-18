@@ -422,6 +422,8 @@ def main(argv: list[str] | None = None) -> int:
         pidfile = str(PTY_PID_PATH)
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s [%(name)s] %(levelname)s: %(message)s")
+    # The broker ignores SIGHUP so it outlives the app's session. Every child
+    # it spawns resets SIGHUP to the default in PtyHost.start's pre-exec hook.
     try:
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
     except (ValueError, OSError):

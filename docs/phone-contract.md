@@ -990,6 +990,17 @@ carry it. The label is the only account fact that reaches the phone, never a
 folder, an email or a sign-in. Tests: `DecodeToleranceTests`,
 `test_phone_card_account_line.py`, `test_launch_accounts.py`.
 
+## The card screen says a card runs with a partner
+
+The card screen draws one read-only line, "Runs with a partner", beside the
+model line when the Mac's `with_partner` switch is on, decoded as
+`BoardCard.withPartner` (`c.value(.withPartner, "") == "1"`, absent is off). It
+has no control and no write path: the sealed doors refuse a `board_update` or
+`board_create` carrying `with_partner` (`ApiServer.PARTNER_MAC_ONLY`). The
+record's `partner_words` is drawn verbatim under `shuntWords`, only where
+`partner_handoffs` is above zero. Tests: `test_phone_work_record.py`,
+`test_api_server.py -k partner`.
+
 ## The Menu tab gathers Usage, Scouting and Manual checks
 
 Its grid also lights Accounts (*The Menu tab's Accounts page*).
