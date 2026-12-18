@@ -98,6 +98,7 @@ DIARY_EVENTS = {
     "card_partner_handoffs": "card_partner_handoffs_recorded",
     "merge_trip": "merge_trip_raised",
     "merge_trip_resumed": "merge_trip_resumed",
+    "board_tidy": "board_cards_tidied",
 }
 
 #: The only diary detail keys that may become properties, each still

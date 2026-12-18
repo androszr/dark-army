@@ -97,7 +97,8 @@ def test_claude_lists_exactly_sixteen_tools_in_order():
         "dark_army_request_start", "dark_army_next_card",
         "dark_army_create_project", "dark_army_propose_card",
         "dark_army_report_issue",
-        "dark_army_report_papercut", "dark_army_file_route"]
+        "dark_army_report_papercut", "dark_army_file_route",
+        "dark_army_tidy_cards"]
 
 
 def test_codex_still_lists_exactly_the_nine_board_verbs():
