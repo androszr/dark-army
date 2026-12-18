@@ -11,8 +11,10 @@ no file; `daemon_handoff.py` decides on the snapshot executor and performs on
 the loop. The long-form contract is `docs/session-state-contract.md`,
 *Account handoff*, and `docs/launch-accounts.md`.
 
-Every episode is one try per session: a finished or abandoned one is
-remembered by sid until `forget`. A lineage (a card, Mission Control or one
+Every episode is one per session: a finished or abandoned one is remembered
+by sid until `forget`. A person typing to the agent mid-move is "not now": the
+episode pauses, waits until the session has been quiet for `QUIET_SECONDS`
+and tries again, `MAX_TRIES` in all within `GIVE_UP_SECONDS`. A lineage (a card, Mission Control or one
 of its tabs) is not moved again for `LINEAGE_COOLDOWN_SECONDS`.
 """
 from __future__ import annotations
@@ -29,8 +31,10 @@ HEADROOM_PERCENT = 10
 BRIEF_TIMEOUT_SECONDS = 300.0
 #: How long the new session has to report in (`dispatch.DISPATCH_BIND_WINDOW`).
 NEW_SESSION_TIMEOUT_SECONDS = 120.0
-#: Launch attempts per episode.
-MAX_ATTEMPTS = 2
+#: How long a paused hand-off needs the session quiet before it tries again.
+QUIET_SECONDS = 120.0
+#: Tries per episode: the first and at most two after a person typed.
+MAX_TRIES = 3
 #: An episode that has not finished in this long is abandoned.
 GIVE_UP_SECONDS = 1800.0
 LINEAGE_COOLDOWN_SECONDS = 1800.0
@@ -61,9 +65,10 @@ CLOSING_CHARS = 3000
 ASK, COMPOSE, LAUNCH, CLOSE, WAIT, PASS = (
     "ask", "compose", "launch", "close", "wait", "pass")
 
-ARMED, ASKED, BRIEFED, LAUNCHING, BOUND, DONE, GAVE_UP = (
-    "armed", "asked", "briefed", "launching", "bound", "done", "gave_up")
-_OWNING = (ARMED, ASKED, BRIEFED, LAUNCHING, BOUND)
+ARMED, ASKED, BRIEFED, LAUNCHING, BOUND, DONE, GAVE_UP, PAUSED = (
+    "armed", "asked", "briefed", "launching", "bound", "done", "gave_up",
+    "paused")
+_OWNING = (ARMED, ASKED, BRIEFED, LAUNCHING, BOUND, PAUSED)
 
 _PCT_WINDOWS = (("five_hour_pct", "five_hour_resets_at", "five_hour"),
                 ("seven_day_pct", "seven_day_resets_at", "seven_day"))
@@ -297,12 +302,14 @@ _FAIL_WORDS = {
 def line(state: str, *, to_label: str = "", from_label: str = "",
          trigger: str = "", pct=None, reason: str = "") -> str:
     """The row's sentence for a state: `asking`, `composing`, `starting`,
-    `failed` or `took_over`."""
+    `paused`, `failed` or `took_over`."""
     to = to_label or "Main"
     frm = from_label or "Main"
     if state == "waiting":
         return (f"Handing off to {to}: waiting for the agent to finish its "
                 "step")
+    if state == "paused":
+        return f"Handing off to {to}: waiting until you have finished"
     if state == "asking":
         return f"Handing off to {to}: asking for a brief"
     if state == "composing":
@@ -357,6 +364,14 @@ class Episode:
     asked_submits: int = 0
     own_brief: str = ""
     attempts: int = 0
+    #: Tries so far: the first, then one per re-arm after a pause.
+    tries: int = 1
+    #: While paused: when the session last became quiet, and the submit count
+    #: that quiet is measured against.
+    quiet_since: Optional[float] = None
+    quiet_submits: int = 0
+    #: Where the detached launch is: `spawn`, `report`, `bind` or `close`.
+    stage: str = ""
     fail_reason: str = ""
     handle: str = ""
     pid: int = 0
@@ -413,6 +428,28 @@ class HandoffPolicy:
             ep.state = GAVE_UP
             ep.fail_reason = reason if reason in FAIL_REASONS else "timed_out"
 
+    def pause(self, sid: str, now: float, submits: int) -> bool:
+        """A person typed: this try ends and waits for quiet. False (and the
+        episode fails as `person_typed`) when the tries are spent; False and
+        untouched for an episode that is not in ARMED, ASKED or LAUNCHING.
+        Never touches `opened_at` or the lineage."""
+        ep = self._episodes.get(sid)
+        if ep is None or ep.state not in (ARMED, ASKED, LAUNCHING):
+            return False
+        if ep.tries >= MAX_TRIES:
+            self.fail(sid, "person_typed")
+            return False
+        ep.state = PAUSED
+        ep.quiet_since = None
+        ep.quiet_submits = submits
+        ep.asked_at = None
+        ep.own_brief = ""
+        ep.phase = ""
+        ep.new_sid = ""
+        ep.journal = ""
+        ep.stage = ""
+        return True
+
     def note_launching(self, sid: str) -> None:
         ep = self._episodes.get(sid)
         if ep is not None:
@@ -452,14 +489,33 @@ class HandoffPolicy:
         if ep is None or ep.state not in _OWNING:
             return PASS
         if now - ep.opened_at > GIVE_UP_SECONDS and ep.state in (
-                ARMED, ASKED):
+                ARMED, ASKED, PAUSED):
             self.fail(sid, "timed_out")
             return PASS
         if ep.state in (LAUNCHING, BOUND):
             return WAIT
         blocked = (facts.prompt_open or facts.question_open
                    or (facts.other_card and not facts.limit_card))
-        if blocked:
+        if ep.state == PAUSED:
+            # Quiet is a turn boundary with nothing open: a limit card is one
+            # too (`Facts.idle` excludes any card).
+            quiet = not blocked and (facts.idle or facts.limit_card)
+            if facts.submits != ep.quiet_submits:
+                ep.quiet_submits = facts.submits
+                ep.quiet_since = None
+            if not quiet:
+                ep.quiet_since = None
+                return WAIT
+            if ep.quiet_since is None:
+                ep.quiet_since = now
+                return WAIT
+            if now - ep.quiet_since < QUIET_SECONDS:
+                return WAIT
+            ep.tries += 1
+            ep.state = ARMED
+            ep.quiet_since = None
+            ep.asked_submits = facts.submits
+        elif blocked:
             return WAIT
         if ep.state == ARMED:
             if ep.mode == "rate_limit" or facts.limit_card:
@@ -477,8 +533,7 @@ class HandoffPolicy:
             return ASK
         # ASKED
         if facts.submits > ep.asked_submits + 1:
-            self.fail(sid, "person_typed")
-            return PASS
+            return WAIT if self.pause(sid, now, facts.submits) else PASS
         brief = extract_brief(facts.closing_words)
         if brief:
             ep.own_brief = brief

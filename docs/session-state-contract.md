@@ -160,7 +160,8 @@ nothing from the menu bar, spawns nothing, reads no file); the daemon half is
   when `trigger` fires (or a manual request is pending), `target` finds an
   account and `launch_guard` passes. `_flush_account_handoffs` runs right
   before `_flush_limit_resumes`.
-- **The steps.** `armed → asked → launching → bound → done | gave_up`. A
+- **The steps.** `armed → asked → launching → bound → done | gave_up`, with
+  `paused` between a person's typing and the next `armed` (below). A
   threshold trigger waits for a turn boundary, then types one ask (kill-line
   first, through the steering lane, kind `account_handoff`, journalled
   `ask`). A reply carrying `MARKER` and at least five of the nine headings is
@@ -178,8 +179,16 @@ nothing from the menu bar, spawns nothing, reads no file); the daemon half is
   account with room it never opens.
 - **The person outranks it.** Nothing advances while a permission prompt, a
   question or a reply the person has not read is up; a second
-  `UserPromptSubmit` after the ask (`_prompt_submits`, in memory) ends the
-  episode as `person_typed`. A prompt Claude Code submits by itself (a
+  `UserPromptSubmit` after the ask, or a prompt before the bind
+  (`_prompt_submits`, in memory), is "not now": the episode **pauses** (the
+  new pane, if any, is closed), still `owns` the session and holds the one
+  slot, waits until the session has had no prompt, permission, question or
+  unread reply for `QUIET_SECONDS` (a limit card counts as quiet), then
+  re-arms and tries again, `MAX_TRIES` in all and always within
+  `GIVE_UP_SECONDS`. The third interruption ends it as `person_typed`; one
+  after the bind is not retried. Every give-up the policy decides (waiting,
+  ask not queued) is logged as `session_handoff_failed` with `tries` and
+  `step`, and `session_handed_off` carries `tries`. A prompt Claude Code submits by itself (a
   helper's hand-back, a task notification) is not a person: the hook handler
   marks it `machine_prompt` and it is not counted. When a usage limit ends
   the wait before any ask, the count starts at that moment. One episode per
