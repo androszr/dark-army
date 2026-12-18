@@ -570,8 +570,8 @@ def test_the_shunt_skill_lands_0644_and_workers_json_follows_the_worker_cell(
     ok, detail, owned = pack_install.install_pack(
         folder, "web", "xx", "sample-app", models=agent_models.resolve({}, folder))
     assert ok, detail
-    for name in ("SKILL.md", "bulk_read.py", "code_write.py", "exempt.py", "research.py",
-                 "workers.json"):
+    for name in ("SKILL.md", "bulk_read.py", "check_loop.py", "code_write.py", "exempt.py",
+                 "research.py", "workers.json"):
         for tree in (".claude", ".agents"):
             landed = root / tree / "skills" / "shunt" / name
             assert landed.is_file(), landed
@@ -580,6 +580,7 @@ def test_the_shunt_skill_lands_0644_and_workers_json_follows_the_worker_cell(
     workers = root / ".claude/skills/shunt/workers.json"
     assert workers.read_text() == '{"claude": "haiku", "codex": "gpt-6-luna", "grok": "grok-4.5"}\n'
     for row in ("Bash(python3 .claude/skills/shunt/bulk_read.py:*)",
+                "Bash(python3 .claude/skills/shunt/check_loop.py:*)",
                 "Bash(python3 .claude/skills/shunt/code_write.py:*)",
                 "Bash(python3 .claude/skills/shunt/exempt.py:*)",
                 "Bash(python3 .claude/skills/shunt/research.py:*)"):

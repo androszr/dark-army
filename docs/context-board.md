@@ -1088,6 +1088,13 @@ real columns and to what the prompt builders send.
   store refuses an off-list level and clears it on a retool or a model
   change that no longer offers it; `guard()` refuses it in words.
 
+  **A card may run with a partner** (v43, `with_partner`, ring 1, `''` / `'1'`,
+  Claude cards only, cleared on a retool away from Claude, refused by the
+  sealed doors): a person's statement that the implementer may hand
+  fix-and-check loops to the cheap helper. `start_prompt` adds a `Partner: on`
+  line on the plan branch; the card's run record gains the `partner_*` figures
+  and `partner_words`. See `docs/agents.md`, *Running a card with a partner*.
+
   **A Default card runs on the model chosen for its assistant**: two
   preference keys, `agent_models` (`{provider: {slot: model}}`) and
   `agent_models_by_root` (the per-project override), both written by

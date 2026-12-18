@@ -2716,6 +2716,17 @@ struct WorkRecord: Decodable, Equatable {
     var shuntLinesKeptOut = 0
     var shuntWorkerCostUsd: Double?
     var shuntWords = ""
+    /// What the partner did (`work_record.partner_words`), drawn verbatim
+    /// when `partnerHandoffs` is above zero. All six stored figures are
+    /// named so the drift pin holds; an older Mac sends none, which decodes
+    /// to nothing drawn.
+    var partnerOn = 0
+    var partnerHandoffs = 0
+    var partnerDone = 0
+    var partnerStuck = 0
+    var partnerTurns: Int?
+    var partnerCostUsd: Double?
+    var partnerWords = ""
 
     enum CodingKeys: String, CodingKey {
         case verdict, report, summary, files
@@ -2733,6 +2744,13 @@ struct WorkRecord: Decodable, Equatable {
         case shuntLinesKeptOut = "shunt_lines_kept_out"
         case shuntWorkerCostUsd = "shunt_worker_cost_usd"
         case shuntWords = "shunt_words"
+        case partnerOn = "partner_on"
+        case partnerHandoffs = "partner_handoffs"
+        case partnerDone = "partner_done"
+        case partnerStuck = "partner_stuck"
+        case partnerTurns = "partner_turns"
+        case partnerCostUsd = "partner_cost_usd"
+        case partnerWords = "partner_words"
     }
 
     init(from decoder: Decoder) throws {
@@ -2755,6 +2773,13 @@ struct WorkRecord: Decodable, Equatable {
         shuntLinesKeptOut = c.value(.shuntLinesKeptOut, 0)
         shuntWorkerCostUsd = c.maybe(.shuntWorkerCostUsd)
         shuntWords = c.value(.shuntWords, "")
+        partnerOn = c.value(.partnerOn, 0)
+        partnerHandoffs = c.value(.partnerHandoffs, 0)
+        partnerDone = c.value(.partnerDone, 0)
+        partnerStuck = c.value(.partnerStuck, 0)
+        partnerTurns = c.maybe(.partnerTurns)
+        partnerCostUsd = c.maybe(.partnerCostUsd)
+        partnerWords = c.value(.partnerWords, "")
     }
 }
 
@@ -3433,6 +3458,11 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// must never make every card look armed. Spent by Dark Army on the attempt, so
     /// it clears itself once Dark Army has acted on it.
     var startWhenPlanned = false
+    /// The Mac's "Run with a partner" switch, drawn read-only. `'1'` is on;
+    /// `''` and an **absent** key are both off - a Mac older than the column
+    /// must never make a card look opted in. Only the Mac sets it, and the
+    /// sealed door refuses a write that carries it.
+    var withPartner = false
     /// How important this piece of work is, `"0"`..`"100"`, or `""` for
     /// **nobody has scored it**. A string end to end, because the Mac's
     /// column is TEXT and `""` and `"0"` are different states: `""` draws
@@ -3568,6 +3598,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case planApproved = "plan_approved"
         case planApprovedAt = "plan_approved_at"
         case startWhenPlanned = "start_when_planned"
+        case withPartner = "with_partner"
         case priority, area, kind, source
         case createdAt = "created_at"
         case reportPath = "report_path"
@@ -3662,6 +3693,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         planApproved = c.value(.planApproved, "")
         planApprovedAt = c.value(.planApprovedAt, 0)
         startWhenPlanned = c.value(.startWhenPlanned, "") == "1"
+        withPartner = c.value(.withPartner, "") == "1"
         priority = c.value(.priority, "")
         createdAt = c.value(.createdAt, 0)
         area = c.value(.area, "")
