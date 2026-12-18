@@ -4951,8 +4951,7 @@ class BoardVerbsMixin:
         refused, so an agent working a card cannot put asks for other work
         in front of the person.
         """
-        mission_sid = str((self.mission_snapshot() or {}).get("session_id") or "")
-        if not session_id or not mission_sid or session_id != mission_sid:
+        if not self._is_mission_session(session_id):
             return None, "only Mission Control can ask Dark Army to start a card"
         if not self.board_dispatch_enabled:
             return None, "Dark Army is not allowed to start sessions (see the ⋯ menu)"
@@ -5046,6 +5045,20 @@ class BoardVerbsMixin:
             return "this card is queued to start"
         return ""
 
+    def _is_mission_session(self, session_id: str) -> bool:
+        """True when `session_id` is Mission Control: its main terminal or
+        one of its live extra tabs (`open_mission_tab`). A tab is a second
+        Comm conversation with the same brief, so the person's word there is
+        as good as in the main one; refusing it left a tab unable to tidy,
+        ask a start or make a project. Loop-only."""
+        if not session_id:
+            return False
+        snap = self.mission_snapshot() or {}
+        if session_id == str(snap.get("session_id") or ""):
+            return True
+        return any(session_id == str(tab.get("session_id") or "")
+                   for tab in (snap.get("tabs") or []))
+
     async def tidy_cards(self, session_id: str, remove, priority) -> tuple:
         """Mission Control removes and re-scores cards at the person's word.
         `(result_or_None, detail)`; `result` holds `removed`, `rescored` and
@@ -5061,8 +5074,7 @@ class BoardVerbsMixin:
         reaches Done. The tool is never pre-approved
         (`mission.allowed_tools`), so each call is a person's press.
         """
-        mission_sid = str((self.mission_snapshot() or {}).get("session_id") or "")
-        if not session_id or not mission_sid or session_id != mission_sid:
+        if not self._is_mission_session(session_id):
             return None, "only Mission Control can tidy the board"
         if self._board is None:
             return None, "the board is not open"
@@ -5175,8 +5187,7 @@ class BoardVerbsMixin:
         must not be able to make folders elsewhere on the Mac. It starts no
         session and files no card.
         """
-        mission_sid = str((self.mission_snapshot() or {}).get("session_id") or "")
-        if not session_id or not mission_sid or session_id != mission_sid:
+        if not self._is_mission_session(session_id):
             return "", "only Mission Control can create a project"
         slug, refusal = new_project.check_name(name)
         if refusal:
