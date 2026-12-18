@@ -240,6 +240,10 @@ CLAUDE_TRUST_GRANTS_PATH = STATE_DIR / "claude-trust-grants.json"
 # session from it has ever reported at all (launch_accounts.py). Account ids
 # and percentages, so the 0600 ring.
 ACCOUNT_READINGS_PATH = STATE_DIR / "account-readings.json"
+# What the shunt helper wrappers read to learn whether Settings' "Helpers use"
+# account can take work now (launch_accounts.helper_decision): ids and an enum
+# and a clock, never a folder. Private; an older build never reads it.
+HELPER_ACCOUNT_PATH = STATE_DIR / "helper-account.json"
 # The daily analytics review's memory (analytics_review.py): the last day it
 # ran and the findings it filed, keyed by project root, so the 0600 ring.
 ANALYTICS_REVIEW_NAME = "analytics-review.json"
@@ -394,6 +398,7 @@ _PRIVATE_FILES = (MAINTENANCE_PATH.name,
                   # The second accounts' readings and channel marker
                   # (launch_accounts.py, channel_install.py).
                   ACCOUNT_READINGS_PATH.name,
+                  HELPER_ACCOUNT_PATH.name,
                   ANALYTICS_REVIEW_NAME,
                   CHANNEL_ACCOUNTS_MARKER.name,
                   SEARCH_SCOPE_PATH.name,

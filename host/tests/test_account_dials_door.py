@@ -195,3 +195,32 @@ def test_the_defaults_are_the_documented_ones():
     assert daemon.account_handoff_enabled is False
     daemon.set_account_handoff_enabled(True)
     assert daemon.account_handoff_enabled is True
+
+
+# ── Helpers use: desk-only, and the decision names no folder ─────────────
+
+def test_helpers_use_is_desk_only_and_the_decision_names_no_folder(tmp_path):
+    assert "set_helper_account_choice" not in ApiServer.LAN_ACTIONS
+    assert "set_helper_account_choice" not in ApiServer.REMOTE_ACTIONS
+    daemon = _daemon_with_accounts()
+    daemon.helper_account_choice = "ab12"
+    daemon._account_ledger = {"ab12": {"seen_at": 1.0, "five_hour_pct": 10}}
+    decision = daemon.helper_account_decision()
+    path = tmp_path / "helper-account.json"
+    assert la.save_helper_decision(decision, path)
+    text = path.read_text()
+    assert json.loads(text)["reason"] in ("ready", "not_ready", "near_limit")
+    for banned in ("config_dir", "/.claude", "/Users", "@", HOME_PATH):
+        assert banned not in text
+
+
+def test_the_section_with_a_helper_tally_names_no_folder_or_email():
+    daemon = _daemon_with_accounts()
+    daemon.set_helper_tally({"ab12": {"handoffs": 2, "fallbacks": 1},
+                             "main": {"handoffs": 1, "fallbacks": 1}})
+    section = daemon.accounts_snapshot()
+    lines = [a["sessions_line"] for a in section["accounts"]]
+    assert any("2 helper hand-offs today" in line for line in lines)
+    text = json.dumps(section)
+    for banned in ("config_dir", "/.claude", "/Users", "@", HOME_PATH):
+        assert banned not in text

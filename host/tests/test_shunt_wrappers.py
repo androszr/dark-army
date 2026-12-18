@@ -624,6 +624,18 @@ def test_every_wrapper_carries_the_same_state_home_rule():
     assert len(bodies) == 1
 
 
+def test_every_account_wrapper_carries_the_same_helper_account_block():
+    bodies = set()
+    for script in (BULK, WRITE, RESEARCH, CHECK):
+        text = script.read_text(encoding="utf-8")
+        start = text.index("HELPER_DECISION_MAX_AGE = ")
+        end = text.index("\n\n\n", text.index("def helper_account(env, provider):"))
+        bodies.add(text[start:end])
+        assert text.count("def helper_account(env, provider):") == 1
+    assert len(bodies) == 1
+    assert "helper_account" not in EXEMPT.read_text(encoding="utf-8")
+
+
 # --- the worker's effort, through a copied skill folder --------------------------
 
 def _skill_copy(tmp_path, workers):

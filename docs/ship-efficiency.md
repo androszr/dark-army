@@ -484,6 +484,12 @@ invented. The same fold puts three figures on a card's *What changed* record
 finished card sees "3 delegations kept 2,140 lines out of the main model;
 helper cost unknown" in the daemon's own words.
 
+**Helper account.** While Settings' Helpers use names another account, a
+Claude record also carries `account` and, on a fallback, `account_fallback`
+(`docs/launch-accounts.md`, *Helpers on another account*). Both are optional,
+and the `shunt` counter, `read_shunt_ledger` and `research_delegations`
+ignore them.
+
 **Research hand-offs.** `research.py` (the shunt skill's third wrapper, Claude
 sessions only) appends a record with `mode: "research"`, so `per_mode`
 buckets it under `research` with no change to the counter. Beside the common
