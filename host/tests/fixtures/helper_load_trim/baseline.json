@@ -1423,7 +1423,14 @@
    "home": ".claude/skills/buildidea/references/implement-batch.md"
   },
   "24cd99170d01": {
-   "home": ".claude/skills/buildidea/references/implement-batch.md"
+   "home": ".claude/skills/buildidea/references/implement-batch.md",
+   "anchor": "`dark_army_next_card` answers with the next card's title and plan, or says",
+   "why": "the batch's closing summary now ends on the `--done` close-out"
+  },
+  "e2baf41fe4ce": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "**The very last act is the close-out**, after the completion report below is printed: `SCRATCH=\"$SCRATCH\" bash .claude/skills/buildidea/close-out.sh --done`.",
+   "why": "the run now ends on `close-out.sh --done`, which closes the tab once its card is in Done"
   },
   "458c1d0afd82": {
    "home": ".claude/skills/buildidea/references/implement.md",
