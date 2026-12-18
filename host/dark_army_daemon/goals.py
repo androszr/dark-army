@@ -47,6 +47,11 @@ DEFAULT_BUDGET = "half"
 #: goal line says so: a runaway pilot is bounded by the board, not by itself.
 MAX_GOAL_CARDS = 40
 
+#: A pilot files at most this many steps in one route call
+#: (`BoardStore.file_route`); the channel script restates it, since it runs
+#: with no package beside it.
+MAX_ROUTE_STEPS = 20
+
 #: The charter's answer block: `- **Key:** value` lines, read case-blind.
 _LINE_RE = re.compile(r"^\s*[-*]\s+\*\*([^*:]+):\*\*\s*(.*?)\s*$")
 CHARTER_KEYS = ("goal", "done when", "for whom", "never", "deadline",
@@ -223,6 +228,26 @@ def goal_children(goal_id: str, cards: Iterable[Mapping]) -> list:
     return [c for c in cards or () if str(c.get("goal_id") or "") == gid]
 
 
+def route_place(card: Optional[Mapping]) -> Optional[int]:
+    """The place of a card in its goal's filed route, `None` for a card that
+    is no step (or a replaced one, whose place is spent)."""
+    text = str((card or {}).get("route_step") or "").strip()
+    return int(text) if text.isascii() and text.isdigit() else None
+
+
+def route_replaced(card: Optional[Mapping]) -> bool:
+    """A step a later revision of the route replaced before it started."""
+    return str((card or {}).get("route_step") or "") == "replaced"
+
+
+def has_route(children: Iterable[Mapping]) -> bool:
+    """Whether the pilot filed this goal a route (any step, replaced or
+    not): such a goal is walked in route order, and the pilot is woken for
+    judgement only. A goal with none is walked the old way."""
+    return any(route_place(c) is not None or route_replaced(c)
+               for c in children or ())
+
+
 def awaiting_merge(card: Optional[Mapping]) -> bool:
     """A finished card whose branch is not on main yet. The goal's next card
     waits for it — it would otherwise start from a main without this work.
@@ -318,6 +343,10 @@ def goal_line(goal: Mapping, children: list, charter: Mapping,
     with the same counts while the card is off (Prep / Backlog / Done).
     """
     now = time.time() if now is None else now
+    # A step the route replaced is left out of the counts (byte-identical
+    # for a goal with none) but still counts toward the card cap.
+    every = len(children)
+    children = [c for c in children if not route_replaced(c)]
     done = sum(1 for c in children if str(c.get("column_name") or "") == "done")
     running_set = set(running_ids or ())
     running = sum(1 for c in children
@@ -344,7 +373,7 @@ def goal_line(goal: Mapping, children: list, charter: Mapping,
         share = budget_share(str(charter.get("budget") or "")) or \
             BUDGET_SHARES[DEFAULT_BUDGET]
         stop = (CHARTER_UNFIT if check_charter(charter)
-                else stop_reason(charter, len(children), now))
+                else stop_reason(charter, every, now))
         hold = stop or ("" if auto or held else
                         budget_hold(share, pct, resets_at, now))
         if hold:
@@ -356,6 +385,27 @@ def goal_line(goal: Mapping, children: list, charter: Mapping,
             parts.append("last day" if left == 0 else
                          "1 day left" if left == 1 else f"{left} days left")
     return " · ".join(parts)
+
+
+# ── what a routed goal's pilot hears ───────────────────────────────────
+
+ROUTE_STOPPED = (
+    "AUTOPILOT: the step \"{title}\" stopped before reaching Done. Only the "
+    "steps that build on it wait; the rest of the route goes on. Note it in "
+    "progress.md, then file a smaller fix step, revise the route, or leave "
+    "it for the person.")
+ROUTE_MERGE_HELD = (
+    "AUTOPILOT: the step \"{title}\" is finished but its merge is left for "
+    "the person (a STOP, a conflict or failed checks). Only the steps that "
+    "build on it wait. Note it in progress.md; never merge it yourself.")
+ROUTE_END_DONE = (
+    "AUTOPILOT: every step of the route is done and merged. Check the "
+    "Done-when outcomes, then finish the goal or file more steps with "
+    "dark_army_file_route.")
+ROUTE_END_HELD = (
+    "AUTOPILOT: nothing more of the route can start: {n} steps wait on stuck "
+    "steps ({titles}). Revise the route around them, or leave them for the "
+    "person and finish what you can.")
 
 
 def child_mark(goal: Optional[Mapping]) -> str:

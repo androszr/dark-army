@@ -97,7 +97,7 @@ def test_claude_lists_exactly_sixteen_tools_in_order():
         "dark_army_request_start", "dark_army_next_card",
         "dark_army_create_project", "dark_army_propose_card",
         "dark_army_report_issue",
-        "dark_army_report_papercut"]
+        "dark_army_report_papercut", "dark_army_file_route"]
 
 
 def test_codex_still_lists_exactly_the_nine_board_verbs():
@@ -109,7 +109,7 @@ def test_codex_still_lists_exactly_the_nine_board_verbs():
         "dark_army_nothing_to_plan", "dark_army_attach_report", "dark_army_needs_manual_check",
         "dark_army_needs_decision", "dark_army_next_card",
         "dark_army_report_issue",
-        "dark_army_report_papercut"]
+        "dark_army_report_papercut", "dark_army_file_route"]
 
 
 @pytest.mark.parametrize("tool", [cs.KNOWLEDGE_READ_TOOL,
