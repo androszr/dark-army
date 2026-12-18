@@ -76,6 +76,26 @@ async def test_only_mission_control_may_tidy(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_a_mission_control_tab_may_tidy(tmp_path, monkeypatch):
+    # A second Comm conversation (`open_mission_tab`) is Mission Control
+    # too; only the main terminal used to pass, so a tab was refused.
+    daemon, store = _board_daemon(tmp_path, monkeypatch, caller="tab-session")
+    monkeypatch.setattr(daemon, "mission_snapshot", lambda: {
+        "session_id": MISSION,
+        "tabs": [{"id": "a1b2c3d4", "session_id": "tab-session", "alive": True}]})
+    try:
+        card = _card(store, "x")
+        reply = await _tidy(daemon, remove=[card["id"]])
+        assert reply["ok"] is True
+        assert store.get(card["id"]) is None
+        assert daemon._is_mission_session("tab-session") is True
+        assert daemon._is_mission_session("some-worker") is False
+        assert daemon._is_mission_session("") is False
+    finally:
+        store.close()
+
+
+@pytest.mark.asyncio
 async def test_an_unattributable_call_is_refused(tmp_path, monkeypatch):
     daemon, store = _board_daemon(tmp_path, monkeypatch, caller="")
     try:
