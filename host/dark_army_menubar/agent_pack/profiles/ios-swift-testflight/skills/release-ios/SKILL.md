@@ -76,6 +76,19 @@ neither side.
 4. Report the build number and that it will reach the phone when App Store
    Connect finishes processing.
 
+## When a step fails
+
+| What you see | What to do |
+|---|---|
+| The commit does not touch `ios/**` | The workflow will not fire. Say so and stop; a manual dispatch is the user's call. |
+| *Demand a toolchain* is red: Xcode 27 or newer is required | The runner image is older than Apple's floor. Bump `runs-on` and the version demand together, in one commit. |
+| *Import the signing certificates* is red: the `.p12` secret or its password is unset, or it holds no Development or Distribution identity | Point the user at setup step 5: export both certificates as one `.p12` and store it again. |
+| *Archive* is red: `APPLE_TEAM_ID` must be set | Point the user at setup step 4. |
+| *Refuse a sandbox APNs entitlement* is red | The Release entitlements claim `development`. Set them to `production` (setup step 8); the fix ships on the next push. |
+| The upload is refused because the build number is already used | A cancelled or half-sent upload consumed it. Start a new run (a new push or a manual dispatch) rather than re-running the failed one, and never cancel an upload in flight. |
+| The run is green but the build is not *Ready to Test* | App Store Connect is still processing. Report the build number from the run's step summary and look again in a few minutes. |
+| The build is ready but the user's phone does not see it | Point the user at setup step 7: add their Apple ID to an internal testing group. |
+
 ## One-time App Store Connect setup
 
 Do these once per app; the workflow needs nothing else.

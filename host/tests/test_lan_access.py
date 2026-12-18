@@ -2755,3 +2755,31 @@ async def test_a_sealed_board_merge_away_rides_the_lease(monkeypatch):
     assert status == 403
     assert json.loads(body)["detail"] == relay.LEASE_REFUSAL
     assert calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", sorted(set(ApiServer.LAN_ACTIONS) | set(ApiServer.REMOTE_ACTIONS)
+                                          | {"board_update", "board_create", "board_reset"}))
+async def test_the_sealed_door_refuses_the_partner_switch(server, monkeypatch, action):
+    """The partner switch is the Mac's statement (`PARTNER_MAC_ONLY`): a write
+    carrying it is refused 403 before the action tuple and never reaches the
+    store."""
+    srv, daemon, (_loop_port, lan_port) = server
+    daemon.lan_access_enabled = True
+    await srv.start_lan()
+    paired = await _pair_plain(lan_port)
+    seen = []
+
+    async def fake(self, *args, **kwargs):
+        seen.append(args)
+        return {"id": "c1"}, ""
+
+    monkeypatch.setattr(BobDaemon, "update_card", fake)
+    monkeypatch.setattr(BobDaemon, "create_card", fake)
+    monkeypatch.setattr(BobDaemon, "reset_card", fake)
+    status, out = await _home_post(lan_port, paired["key"], "action", {
+        "action": action, "card_id": "c1", "title": "t", "with_partner": "1",
+    }, 1)
+    assert status == 403, out
+    assert "partner switch is set on the Mac" in json.dumps(out)
+    assert seen == []

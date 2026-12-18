@@ -462,6 +462,13 @@ struct PhoneCardDetailView: View {
                 .font(Theme.Text.meta.mono())
                 .foregroundStyle(Theme.dim)
         }
+        // The Mac's partner switch, a statement and no control: the sealed
+        // door refuses a write that carries it.
+        if card.withPartner {
+            Text("Runs with a partner")
+                .font(Theme.Text.meta.mono())
+                .foregroundStyle(Theme.dim)
+        }
         // Who added it, in words (`BoardFacets.addedLine`); nothing from a
         // Mac older than the column.
         if !BoardFacets.addedLine(card.source).isEmpty {

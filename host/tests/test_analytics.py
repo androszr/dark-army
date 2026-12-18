@@ -216,3 +216,25 @@ def test_a_phone_chat_press_is_counted_without_its_words():
         ("comm_message_sent", {"surface": "phone", "target": "mission", "chars_bucket": "lt_50"}, "phone_home"),
         ("comm_stop_pressed", {"surface": "phone"}, "phone_away"),
     ]
+
+
+def test_the_partner_diary_kinds_map_and_keep_only_enums_and_numbers():
+    event, props = analytics.event_from_diary("card_partner_switched", {
+        "detail": {"state": "on", "tool": "claude", "title": "secret"}})
+    assert event == "card_partner_switched"
+    assert props == {"state": "on", "tool": "claude"}
+    event, props = analytics.event_from_diary("card_partner_handoffs", {
+        "detail": {"count": 3, "done": 2, "stuck": 1, "budget": 0, "failed": 0,
+                   "refused": 0, "turns": 84, "cost_bucket": "under_0_50",
+                   "opted_in": True, "report": "words", "cost_usd": 0.41}})
+    assert event == "card_partner_handoffs_recorded"
+    assert props == {"count": 3, "done": 2, "stuck": 1, "budget": 0, "failed": 0,
+                     "refused": 0, "turns": 84, "cost_bucket": "under_0_50",
+                     "opted_in": True}
+
+
+def test_a_partner_cost_amount_is_never_a_property_key():
+    assert "cost_usd" not in analytics.DIARY_DETAIL_KEYS
+    _event, props = analytics.event_from_diary("card_partner_handoffs", {
+        "detail": {"count": 1, "cost_bucket": "a spaced sentence of words"}})
+    assert "cost_bucket" not in props

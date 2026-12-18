@@ -2729,6 +2729,33 @@ struct BoardCardSheet: View {
                     .foregroundStyle(Theme.subtle)
             }
         }
+        if let live, canPartner(live) {
+            VStack(alignment: .leading, spacing: 6) {
+                Toggle("Run with a partner", isOn: Binding(
+                    get: { live.withPartner },
+                    set: { setWithPartner(live, on: $0) }))
+                    .toggleStyle(.checkbox)
+                    .font(Theme.Text.meta.prose())
+                    .disabled(live.tool != "claude")
+                    .clickable(live.tool == "claude")
+                Text(live.tool == "claude"
+                     ? "The lead may hand fix-and-check loops to your cheap helper, within a budget."
+                     : "A partner runs on Claude cards only.")
+                    .font(Theme.Text.micro.prose())
+                    .foregroundStyle(Theme.subtle)
+            }
+        }
+    }
+
+    /// The partner switch shows on a build card that has not started: kind
+    /// `""`, in Prep or Backlog, with no session yet.
+    private func canPartner(_ live: BoardCard) -> Bool {
+        board.partnerSupported
+            && live.kind.isEmpty
+            && (live.column == BoardColumn.prep.rawValue
+                || live.column == BoardColumn.backlog.rawValue)
+            && live.sessionId.isEmpty
+            && !live.isDispatching
     }
 
     /// Done, on the card screen. `doneClears` arms (the press also types
@@ -3175,6 +3202,15 @@ struct BoardCardSheet: View {
                 selected ? Theme.phosphor : Theme.hair, lineWidth: 1))
             .accessibilityAddTraits(selected ? .isSelected : [])
             .clickable()
+    }
+
+    private func setWithPartner(_ live: BoardCard, on: Bool) {
+        state.refusals[live.id] = ""
+        Task { @MainActor in
+            let result = await client.boardWithPartner(live.id, on: on)
+            if !result.ok { state.refusals[live.id] = result.detail }
+            await client.refresh()
+        }
     }
 
     private func setStartWhenPlanned(_ live: BoardCard, on: Bool) {
@@ -3726,6 +3762,14 @@ struct BoardCardSheet: View {
             // (`shuntWords`), drawn only where something was delegated.
             if record.shuntDelegations > 0 && !record.shuntWords.isEmpty {
                 Text(record.shuntWords)
+                    .font(Theme.Text.body.prose())
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            // What the partner did, apart from the helper's line: the
+            // daemon's sentence, drawn only where a hand-off ran.
+            if record.partnerHandoffs > 0 && !record.partnerWords.isEmpty {
+                Text(record.partnerWords)
                     .font(Theme.Text.body.prose())
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)

@@ -32,7 +32,6 @@ SAMPLE_PROJECT = "the-sample-project-of-32-letters"
 PROFILES = ("web", "ios", "both")
 
 _SHARED = "Follow-up card: Skill lint: write failure tables for the nine listed skills"
-_PROFILE = "Follow-up card: Skill lint: failure tables for the web and iOS profile skills"
 
 PACK_EXCEPTIONS = {
     (".claude/skills/analytics/SKILL.md", "recovery-table"): (
@@ -42,16 +41,8 @@ PACK_EXCEPTIONS = {
         "pinned beside the checkout copy by test_goal_autopilot_skills.py. " + _SHARED),
     (".claude/skills/goal/SKILL.md", "recovery-table"): (
         "pinned beside the checkout copy by test_goal_autopilot_skills.py. " + _SHARED),
-    (".claude/skills/deploy-web/SKILL.md", "recovery-table"): (
-        "a deploy runbook's failure table needs its failure history. " + _PROFILE),
-    (".claude/skills/security-pass/SKILL.md", "recovery-table"): (
-        "a failure table needs this skill's failure history. " + _PROFILE),
-    (".claude/skills/app-audit/SKILL.md", "recovery-table"): (
-        "a failure table needs this skill's failure history. " + _PROFILE),
-    (".claude/skills/release-ios/SKILL.md", "recovery-table"): (
-        "a release runbook's failure table needs its failure history. " + _PROFILE),
 }
-PACK_EXCEPTIONS_CEILING = 7
+PACK_EXCEPTIONS_CEILING = 3
 
 _WEB = "web-next-vercel"
 _IOS = "ios-swift-testflight"
@@ -182,3 +173,39 @@ def test_a_broken_template_skill_turns_the_lint_red(tmp_path):
         assert len(hits) == 1, (rule, lines)
         assert "pack[web]" in hits[0] and "badskill" in hits[0]
         assert "master: template/.claude/skills/badskill/SKILL.md" in hits[0]
+
+
+@pytest.mark.parametrize("case", ["template", "profile"])
+def test_a_broken_reference_in_a_pack_reference_file_turns_the_lint_red(tmp_path, case):
+    vendor = tmp_path / "pack"
+    shutil.copytree(pack_render.vendor_dir(), vendor, ignore=shutil.ignore_patterns("__pycache__"))
+    guide_text = "# guide\n\nSee `docs/no-such-page.md`.\n"
+    if case == "template":
+        profile, skill = "web", "refskill"
+        folder = vendor / "template" / ".claude" / "skills" / skill
+        master = "template/.claude/skills/refskill/references/guide.md"
+        folder.mkdir(parents=True)
+        (folder / "SKILL.md").write_text(
+            "---\nname: refskill\ndescription: Does a thing.\n---\n\n# refskill\n\n"
+            "See `references/guide.md`.\n\n"
+            "1. Run `python3 x.py`.\n2. Run `python3 y.py`.\n\n"
+            "## When a step fails\n\n| What happened | What to do |\n|---|---|\n"
+            "| x | fix x |\n")
+    else:
+        profile, skill = "ios", "release-ios"
+        folder = vendor / "profiles" / _IOS / "skills" / skill
+        master = "profiles/ios-swift-testflight/skills/release-ios/references/guide.md"
+    (folder / "references").mkdir(exist_ok=True)
+    (folder / "references" / "guide.md").write_text(guide_text)
+    mapping = pack_render.render(profile, SAMPLE_PREFIX, SAMPLE_PROJECT, source=vendor, models=None)
+    lines = [_line(profile, v, vendor) for v in _unexcused(skill_lint.lint_rendered(mapping))]
+    hits = [ln for ln in lines if ": references-exist:" in ln]
+    assert len(hits) == 1, lines
+    assert "pack[%s]" % profile in hits[0]
+    assert ".claude/skills/%s/references/guide.md" % skill in hits[0]
+    assert "docs/no-such-page.md" in hits[0]
+    assert "master: %s" % master in hits[0]
+
+
+def test_no_pack_exception_excuses_a_reference():
+    assert not any(rule == "references-exist" for _path, rule in PACK_EXCEPTIONS)

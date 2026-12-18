@@ -35,7 +35,8 @@ settings window draws a row only for slots the shipped pack can write
 `integration-reviewer`, so every role has a row.
 
 `worker` is the shunt skill's cheap helper — the model
-`.claude/skills/shunt/bulk_read.py`, `code_write.py` and `research.py` run on, written into
+`.claude/skills/shunt/bulk_read.py`, `code_write.py`, `research.py` and `check_loop.py` (the partner on a card run
+with a partner) run on, written into
 each project's `workers.json` by `pack_render.pin_worker_models`. It is an
 ordinary slot for `allowed` (`dispatch.MODELS` only; every shipped cell is on
 that list) and is drawable only when the shipped pack carries the skill
