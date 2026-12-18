@@ -434,14 +434,28 @@ fi
 # answers (Documents, Photos, Music…): an ad-hoc app's designated requirement
 # is its cdhash, which every build changes, so every build asks again.
 # `DARK_ARMY_SIGN_ID` names a stable signing identity (an Apple Development
-# certificate is enough) whose requirement survives rebuilds; unset, the build
-# stays ad hoc. The panel binary is signed first, since signing the app seals
+# certificate is enough) whose requirement survives rebuilds. The panel binary is signed first, since signing the app seals
 # resources by hash but does not sign a nested Mach-O for you.
 # Launchpad looks up `AppIcon.icns.icns` when the key includes the extension
 # and then draws the generic tile. The panel's key is already `AppIcon`.
 plutil -replace CFBundleIconFile -string AppIcon "$APP/Contents/Info.plist"
 
-SIGN_ID="${DARK_ARMY_SIGN_ID:--}"
+#
+# Unset, the build looks for the local identity `tools/make_signing_identity.sh`
+# makes ("Dark Army Local Signing", self-signed, login keychain) and signs with
+# it, so App Management and the other privacy switches stay ticked across
+# rebuilds; only a Mac without it falls back to ad hoc, and says so.
+LOCAL_SIGN_NAME="Dark Army Local Signing"
+if [ -n "${DARK_ARMY_SIGN_ID:-}" ]; then
+    SIGN_ID="$DARK_ARMY_SIGN_ID"
+elif security find-certificate -c "$LOCAL_SIGN_NAME" >/dev/null 2>&1; then
+    SIGN_ID="$LOCAL_SIGN_NAME"
+else
+    SIGN_ID="-"
+    echo "    note: signing ad hoc; macOS will forget App Management and other"
+    echo "    privacy answers after this build. Run tools/make_signing_identity.sh"
+    echo "    once to keep them."
+fi
 echo "==> Signing..."
 echo "    identity: ${SIGN_ID}"
 if [ -d "$PANEL_APP" ]; then
