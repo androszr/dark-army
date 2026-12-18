@@ -67,7 +67,7 @@ A Done card that remembers its branch draws **review and merge**
 (`docs/card-worktrees.md`, *Review and merge*): a **CHANGES** fold row under
 MORE (`CardSections.Section.changes`, in the Done and ended orders behind MORE)
 that reads the sealed `card_changes` page **when the row opens** — commits,
-files with `+n −m` counts, a file's changes on a tap (the listing's index and
+files with `+n −m` counts (the list arrives tests-first, each row decodes `is_test`; the phone draws no heading yet), a file's changes on a tap (the listing's index and
 the tip it was read at) — held for the screen's life and read by nothing else:
 never the poll, `backgroundRefresh` or the widget. **MERGE** and **Fix** are
 armed and then confirmed (`Arm.Slot.merge`, `.mergeFix`) and go through

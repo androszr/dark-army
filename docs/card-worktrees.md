@@ -1167,7 +1167,10 @@ and the sealed kind on both doors, `docs/sealed-reads-contract.md`) is on demand
 only — a few read-only git calls under `_changes_lock`, from the project's root
 so it works with the folder released: the commits since the merge base
 (`argv_log`, at most 100), the files with added and removed counts
-(`argv_numstat_range`, at most `work_record.MAX_FILES`), ahead and behind, the
+(`argv_numstat_range`, at most `work_record.MAX_FILES`; every file carries
+`is_test` from `tests_first.is_test_path` and the list comes tests first, sorted
+in `merges.parse_numstat_z` before the clamp so the diff route's index agrees;
+the panel draws two headings, `CardChangeGroups`), ahead and behind, the
 review with `current`, and `merge_offered` with the gate's words. A file's
 changes are fetched by the listing's integer **index** and the `tip` the list
 was read at (`CHANGES_MOVED`, 409, if the branch moved), path-contained in the

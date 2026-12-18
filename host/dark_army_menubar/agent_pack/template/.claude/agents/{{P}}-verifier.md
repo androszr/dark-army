@@ -80,6 +80,7 @@ Run all of these every time; report each as a criterion.
 |---|---|---|
 | Every gate in the Identity table of `context_path`, in order | the exact command from the table | exit 0 — or, for the test row alone, every red id classified `PRE-EXISTING` or `IN-FLIGHT` by `SHIP_BASELINE_CMD='<the row narrowed to one test, {id}>' SCRATCH=<…> bash .claude/skills/buildidea/gate.sh classify <ids>`, its output cited whole. A `YOURS` id is a FAIL; an `IN-FLIGHT` id off a sibling dirty outside this delta in a tree the test greps (`SHIP_SOURCE_TREES`) is not. No other exemption, ever |
 | Analytics (if the plan's `## Analytics` names events) | `python3 .claude/skills/analytics/analytics_check.py` | exit 0. Each named event is sent through the wrapper and is `live` in `analytics/events.md`, and no property carries free text, a path, a name, an email, a ticker or an amount. A missing event FAILs that promise |
+| Tests first (a report, never a gate) | `python3 .claude/skills/buildidea/tests_first.py check --scratch "$SCRATCH" --plan <plan_path>`, then on `red-before` or `not-first` run the printed `RERUN:` command itself through the table above (cite the full-suite row when it is that command's superset in the same cwd and environment) | the rerun exits 0 now; a still-red rerun is already the tests row's FAIL. The status line is reported under the table and is no input to `VERIFY VERDICT` |
 
 {{CONVENTIONS}}
 
@@ -122,6 +123,15 @@ It is a report, not a gate. This row never changes `VERIFY VERDICT`: a
 `NOT MET` beside an all-PASS table is still `PASS`, and the sentence is for
 the person, who alone accepts the outcome. `CANNOT TELL` is the honest answer
 where the criterion needs a real screen or a real user.
+
+When the plan has tests, add one more line under the table:
+
+```
+Tests first: RED BEFORE / NOT FIRST / NOT RECORDED / NONE — <one sentence naming the tests and whether they pass now>
+```
+
+`RED BEFORE` is the helper's `red-before`; `NONE` carries its reason. It is a
+report, not a gate, and moves no verdict.
 
 **Taste.** With `taste/*/index.html` present and a screen changed (the
 plan's `Surfaces:` or a view or style file), check the changed UI against each

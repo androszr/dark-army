@@ -3008,6 +3008,12 @@ struct BoardCardSheet: View {
         changeFile = index
         changeDiff = nil
         changeLines = []
+        if let report = changes, index >= 0, index < report.files.count {
+            PanelAnalytics.track("card_change_opened", [
+                "is_test": report.files[index].isTest,
+                "position": min(index, 200),
+                "tests": min(report.files.filter { $0.isTest }.count, 200)])
+        }
         Task {
             let fetched = await client.cardChangeDiff(live.id, file: index, tip: tip)
             guard changeFile == index else { return }
@@ -3081,9 +3087,7 @@ struct BoardCardSheet: View {
                     .font(.system(size: 10))
                     .foregroundStyle(Theme.subtle)
             }
-            ForEach(Array(report.files.enumerated()), id: \.offset) { pair in
-                changeFileRow(pair.offset, pair.element)
-            }
+            changeGroups(report)
             if report.filesTruncated {
                 Text("· \(report.filesTotal) files changed, not all listed")
                     .font(.system(size: 10))
@@ -3096,6 +3100,33 @@ struct BoardCardSheet: View {
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        }
+    }
+
+    /// Tests first under their own heading, everything else under a second;
+    /// no tests says so once. Every row keeps its listing index.
+    @ViewBuilder
+    private func changeGroups(_ report: CardChangesReport) -> some View {
+        let groups = CardChangeGroups.split(report.files)
+        if !groups.tests.isEmpty {
+            Text(CardChangeGroups.testsTitle(groups.tests.count))
+                .font(Theme.mono(10))
+                .foregroundStyle(Theme.muted)
+            ForEach(groups.tests, id: \.index) { row in
+                changeFileRow(row.index, row.file)
+            }
+            if !groups.rest.isEmpty {
+                Text(CardChangeGroups.restTitle(groups.rest.count))
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.muted)
+            }
+        } else if !report.files.isEmpty {
+            Text(CardChangeGroups.noTestsLine)
+                .font(Theme.mono(10))
+                .foregroundStyle(Theme.muted)
+        }
+        ForEach(groups.rest, id: \.index) { row in
+            changeFileRow(row.index, row.file)
         }
     }
 

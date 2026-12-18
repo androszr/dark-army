@@ -213,13 +213,46 @@ def test_parse_numstat_z_counts_binaries_and_caps():
     data = b"3\t1\ta.py\0-\t-\timg.png\0notnumbers\tx\tz\0"
     rows, truncated, total = merges.parse_numstat_z(data)
     assert rows == [
-        {"path": "a.py", "added": 3, "removed": 1, "binary": False},
-        {"path": "img.png", "added": 0, "removed": 0, "binary": True}]
+        {"path": "a.py", "added": 3, "removed": 1, "binary": False,
+         "is_test": False},
+        {"path": "img.png", "added": 0, "removed": 0, "binary": True,
+         "is_test": False}]
     assert truncated is False and total == 2
     big = b"".join(b"1\t0\tf%d\0" % i for i in range(work_record.MAX_FILES + 5))
     rows, truncated, total = merges.parse_numstat_z(big)
     assert len(rows) == work_record.MAX_FILES
     assert truncated is True and total == work_record.MAX_FILES + 5
+
+
+def test_parse_numstat_z_lists_tests_first_and_stays_stable():
+    data = (b"1\t0\tsrc/a.py\0" b"2\t0\ttests/test_b.py\0"
+            b"1\t0\tsrc/c.py\0" b"-\t-\ttests/fixtures/x.png\0"
+            b"3\t0\ttests/test_a.py\0")
+    rows, truncated, total = merges.parse_numstat_z(data)
+    assert [r["path"] for r in rows] == [
+        "tests/test_b.py", "tests/fixtures/x.png", "tests/test_a.py",
+        "src/a.py", "src/c.py"]
+    assert [r["is_test"] for r in rows] == [True, True, True, False, False]
+    assert rows[1]["binary"] is True
+    assert all(set(r) == set(merges.FILE_ROW_KEYS) for r in rows)
+
+
+def test_the_clamp_keeps_tests_that_came_last():
+    data = b"".join(b"1\t0\tsrc/f%d.py\0" % i for i in range(250))
+    data += b"".join(b"1\t0\ttests/test_%d.py\0" % i for i in range(3))
+    rows, truncated, total = merges.parse_numstat_z(data)
+    assert truncated is True and total == 253
+    assert [r["path"] for r in rows[:3]] == [
+        "tests/test_0.py", "tests/test_1.py", "tests/test_2.py"]
+
+
+@pytest.mark.parametrize("path,want", [
+    ("host/tests/test_a.py", True), ("host/dark_army_daemon/a.py", False),
+    ("panel/Tests/BobPanelTests/XTests.swift", True),
+    ("web/a.spec.ts", True), ("README.md", False)])
+def test_is_test_path_through_merges(path, want):
+    rows, _t, _n = merges.parse_numstat_z(("1\t0\t%s\0" % path).encode())
+    assert rows[0]["is_test"] is want
 
 
 @pytest.mark.parametrize("text,want", [
@@ -396,7 +429,8 @@ def test_log_numstat_and_ahead_behind_read_a_real_branch(repo):
     assert [c["subject"] for c in commits] == ["work"] and cut is False
     rows, _t, total = merges.parse_numstat_z(
         _run(merges.argv_numstat_range(repo, mb, tip)).stdout)
-    assert rows == [{"path": "a.txt", "added": 2, "removed": 1, "binary": False}]
+    assert rows == [{"path": "a.txt", "added": 2, "removed": 1, "binary": False,
+                     "is_test": False}]
     assert total == 1
     text = _run(merges.argv_range_file_diff(repo, mb, tip, "a.txt")).stdout
     assert b"+three" in text

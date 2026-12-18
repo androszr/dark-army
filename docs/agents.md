@@ -97,6 +97,14 @@ it. A card with empty boxes stays in Prep until somebody fills them in. The
 list of boxes a ready card holds is in `docs/context-board.md`,
 *A complete Prep card is the handoff*.
 
+**Tests first.** An implement run writes the plan's tests before any product
+file and runs them once with `.claude/skills/buildidea/tests_first.py red`,
+which saves a record in the run's scratch (`tests-first.json`): the tests and
+that they failed. A plan with nothing testable says so with `none`. The
+verifier runs `check`, re-runs the tests itself and reports one line,
+`Tests first: RED BEFORE / NOT FIRST / NOT RECORDED / NONE`, that never fails
+the run. A finished card lists its tests first.
+
 ## Delivery leads and banners
 
 Area selection belongs to the card. Its usual lead is offered in the Area
