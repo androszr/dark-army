@@ -1,6 +1,6 @@
 # The channel's inbound verbs
 
-The fifteen tools `channel_server.tools_for_host` advertises, in full. Lifted out
+The seventeen tools `channel_server.tools_for_host` advertises, in full. Lifted out
 of `CLAUDE.md` for the reason the other contract documents were (6 Sep 2026):
 that file is the current contract and is held under 30,000 UTF-8 bytes
 (`host/tests/test_claude_md_size.py` pins the ceiling), and this is the
@@ -9,9 +9,9 @@ paragraph was `CLAUDE.md`'s and is reproduced unchanged.
 
 `tools_for_host` is the single capability boundary and `call_tool` re-checks
 it, because omitting a tool from `tools/list` is not a guard. Claude gets all
-sixteen; `HOST_CODEX` gets `dark_army_add_card` + `dark_army_close_card` +
+seventeen; `HOST_CODEX` gets `dark_army_add_card` + `dark_army_close_card` +
 `dark_army_attach_plan` + `dark_army_nothing_to_plan` + `dark_army_attach_report` + `dark_army_needs_manual_check`
-+ `dark_army_needs_decision` + `dark_army_next_card` + `dark_army_report_issue` + `dark_army_report_papercut` — the ten that write a board row and type nothing, all
++ `dark_army_needs_decision` + `dark_army_next_card` + `dark_army_report_issue` + `dark_army_report_papercut` + `dark_army_file_route` — the eleven that write a board row and type nothing, all
 attributed by `_board_request_session_fresh`; `channel_install`
 registers Grok for none of them, so a Grok session reaches none.
 
@@ -209,7 +209,8 @@ they did not have:
   Prep cleanup card. **Goals**: `goals.CHILD_PREAMBLE` decides two-way choices
   and lists them under `## Decisions made without you` but parks one-way
   ones through this tool; the goal holds while a child waits and the pilot is
-  woken once (`_goal_decision`).
+  woken once (`_goal_decision`); on a goal with a route, only the steps
+  that depend on it wait.
 - `dark_army_answer_card` — one message onto the thread of the card Dark Army just
   asked about. Same no-`card_id` shape; changes nothing else.
   **In a batch it answers the card the session is on** (29 Sep 2026): the open
@@ -297,6 +298,40 @@ they did not have:
   needs the project's switch, a private repository and this process's own
   `secret`. Pinned by `host/tests/test_issue_verbs.py`.
 
+- `dark_army_file_route` — **a goal's pilot files the goal's whole route in
+  one call** (17 Dec 2026 build of `plans/2026-12-17-daemon-walks-goal-route.md`).
+  Claude and Codex (it writes Backlog cards and types nothing). The schema is
+  `steps` (1 to `goals.MAX_ROUTE_STEPS` = 20, each `key` ≤ 32, `title` ≤ 120,
+  `summary` ≤ 400, `plan` ≤ 1024 and required, `depends_on` ≤ 8 strings ≤ 64)
+  and `keep` (≤ 20 card ids), and **no `session_id`, `root`, `column` or
+  `goal`**. A `depends_on` entry is another step's `key` in the call or the
+  id of a card of this goal that stays. Who may call it: the pilot of a
+  goal In progress, resolved fresh by pid (`_board_request_session_fresh`),
+  **with this process's inbound `secret`**, in the goal's own project
+  (`_pilot_goal_card`); without the secret it is refused outright, since a
+  route has no unplanned form. **All or nothing**: the handler checks the
+  shape, every plan file (`_plan_path_refusal`), every reference, a loop
+  among the steps (`_route_cycle`), `goals.MAX_GOAL_CARDS` (replaced steps
+  count) and `keep`, all before the write; then `BoardStore.file_route` is
+  one `BEGIN IMMEDIATE` transaction made under `_dispatch_lock` — each step
+  created in Prep, its plan attached through `_attach_plan_locked`
+  (Backlog), `blocked_by` through `_blocked_by_refusal`, `route_step`
+  numbered after the goal's highest place — and any refusal rolls every
+  insert and every retire back. **A revision** (a second call) closes every
+  *waiting route step* not in `keep` (Backlog, numbered, no session, no
+  link, not queued, never dispatched, not being refined or prepared) to Done
+  with `route_step = 'replaced'` and a note by `bob`, `revision` untouched;
+  the guard rides in the UPDATE's own `WHERE`, so a step that started since
+  the pilot read the board refuses the whole route
+  (`BoardStore.ROUTE_MOVED_REFUSAL`). A started, running or Done step and a
+  card filed by `dark_army_add_card` are never touched. It starts nothing:
+  the goal's START stays the standing gesture and Dark Army walks the route
+  (`docs/context-board.md`, *Goals and autopilot*). `route_step` is
+  `file_route`'s alone (`board.SINGLE_WRITER`). On `CHANNEL_MESSAGE_TYPES`,
+  `_route_channel` and the reply-on-refusal tuple as `board_route_request`;
+  **never** on `LAN_ACTIONS`, `REMOTE_ACTIONS`, the loopback route table or
+  a phone tuple. Pinned by `host/tests/test_goal_route.py`.
+
 - `dark_army_report_papercut` — **an agent reports friction in a skill,
   brief, hook or tool it was given** (`docs/agent-issues.md`, *Papercuts*).
   Claude and Codex (it writes one Prep card or note and types nothing). The
@@ -332,11 +367,11 @@ remove never leaves only the passive `bob` registration); the adds then put `dar
   script with no flag, and that registration *is* the `bob` one, so
   `name_from_argv` reads an absent or unknown `--name=` as `bob`.
 
-The same fifteen verbs, spelled for a session born before the rename:
+The same seventeen verbs, spelled for a session born before the rename:
 
-- legacy `bob_add_card`, `bob_close_card`, `bob_attach_plan`, `bob_attach_report`;
+- legacy `bob_add_card`, `bob_close_card`, `bob_attach_plan`, `bob_nothing_to_plan`, `bob_attach_report`;
 - legacy `bob_needs_manual_check`, `bob_needs_decision`, `bob_answer_card`, `bob_knowledge_read`, `bob_knowledge_write`;
-- legacy `bob_request_start`, `bob_next_card`, `bob_create_project`, `bob_propose_card`, `bob_report_issue`, `bob_report_papercut`.
+- legacy `bob_request_start`, `bob_next_card`, `bob_create_project`, `bob_propose_card`, `bob_report_issue`, `bob_report_papercut`, `bob_file_route`.
 
 User scope means the harness spawns **both** copies in every session, and
 exactly one may speak (`channel_server.is_active`): the copy whose name the

@@ -180,7 +180,7 @@ stated in full, with its reasons, in the subject document named.
   Dark Army presses Review & merge on a running (or pilot-closed, finishing)
   goal's finished cards itself (a STOP, conflict or failed check is the
   person's) and closes the waiting cards a merged goal card's plan
-  `Supersedes:`; autopilot never
+  `Supersedes:` or a route revision replaces; autopilot never
   pushes or answers a permission prompt (`docs/context-board.md`, *Goals
   and autopilot*). A maintenance schedule the person switched on is a
   standing gesture for its chores, bounded by the Light share, once a day per
