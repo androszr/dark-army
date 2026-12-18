@@ -450,6 +450,23 @@ def test_a_v23_card_runs_table_gains_the_three_columns_with_defaults(tmp_path):
     again.close()
 
 
+def test_change_risk_column_defaults_and_stores_only_the_closed_set(store):
+    cid = _card(store)
+    store.open_run(cid, 100.0, "/r", "abc")
+    # An open or old row reads `''`: the column carries a DEFAULT.
+    assert store.run_for(cid)["change_risk"] == ""
+    cols = {r["name"]: r for r in store._conn.execute(
+        "PRAGMA table_info(card_runs)")}
+    assert cols["change_risk"]["dflt_value"] == "''"
+    record, _ = store.close_run(cid, 100.0, "s1", "closed", "r", "t", _rows(),
+                                True, "", 1, change_risk="bogus")
+    assert record["change_risk"] == ""
+    record, _ = store.close_run(cid, 100.0, "s1", "closed", "r", "t", _rows(),
+                                True, "", 1, change_risk="docs")
+    assert record["change_risk"] == "docs"
+    assert store.run_headlines()[cid]["change_risk"] == "docs"
+
+
 # --- the whole path, against a real repository -------------------------------
 
 @pytest.mark.slow

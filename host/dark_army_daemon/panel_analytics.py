@@ -82,12 +82,12 @@ COMM_COPIES = ("reply", "markdown", "code")
 CHARS_BUCKETS = ("lt_50", "lt_200", "lt_800", "gte_800")
 COLUMNS = ("prep", "backlog", "in_progress", "done", "other")
 #: Who added a card (`card_source.SOURCES`, plus `unknown` for an older Mac).
-CARD_SOURCES = ("owner", "workflow", "analytics", "unknown")
+CARD_SOURCES = ("owner", "workflow", "analytics", "papercut", "unknown")
 #: The board filter's facets and the values a choice may name
 #: (`BoardFacets.eventFacet` / `eventValue`); the phone's set, byte for byte.
 FILTER_FACETS = ("source", "kind", "area", "tool", "needs_you", "clear")
 FILTER_VALUES = (
-    "owner", "workflow", "analytics", "build", "scout", "goal",
+    "owner", "workflow", "analytics", "papercut", "build", "scout", "goal",
     "backbone", "desk", "pocket", "ledger", "play", "conductor", "gate",
     "universal", "claude", "codex", "grok", "other", "none",
 )

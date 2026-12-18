@@ -10,7 +10,8 @@ import Foundation
 //
 // The daemon composes a card's `source` once (`card_source.py`): `owner` for a
 // card a person wrote, `workflow` for one an agent filed through the channel,
-// `analytics` for one the daily analytics review filed. Neither client
+// `analytics` for one the daily analytics review filed, `papercut` for one an
+// agent filed through its papercut report. Neither client
 // re-derives it from `author`; an older Mac sends none and `""` reads as
 // unknown, which draws no badge and matches no chosen source.
 
@@ -87,8 +88,8 @@ enum BoardFacets {
 
     // MARK: who added it
 
-    /// The three sources, in the order the menu lists them.
-    static let sources = ["owner", "workflow", "analytics"]
+    /// The four sources, in the order the menu lists them.
+    static let sources = ["owner", "workflow", "analytics", "papercut"]
 
     /// The menu's and the chip's words for a source.
     static func sourceName(_ source: String) -> String {
@@ -96,6 +97,7 @@ enum BoardFacets {
         case "owner": return "Added by you"
         case "workflow": return "Dark Army workflow"
         case "analytics": return "Analytics review"
+        case "papercut": return "Agent papercut"
         default: return ""
         }
     }
@@ -106,6 +108,7 @@ enum BoardFacets {
         switch source {
         case "workflow": return "FOLLOW-UP"
         case "analytics": return "ANALYTICS"
+        case "papercut": return "PAPERCUT"
         default: return ""
         }
     }
@@ -117,6 +120,7 @@ enum BoardFacets {
         case "owner": return "Added by you"
         case "workflow": return "Added by a Dark Army workflow"
         case "analytics": return "Added by the daily analytics review"
+        case "papercut": return "Added by an agent's papercut report"
         default: return ""
         }
     }

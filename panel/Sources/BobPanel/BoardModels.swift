@@ -118,9 +118,13 @@ struct CardMessage: Decodable, Equatable, Identifiable {
     var via = ""
     var text = ""
     var createdAt: Double = 0
+    /// A goal-thread post's own words about who it woke and who it only
+    /// told, drawn verbatim; `""` on every other message and on an older
+    /// daemon's.
+    var delivery = ""
 
     enum CodingKeys: String, CodingKey {
-        case id, author, kind, via, text
+        case id, author, kind, via, text, delivery
         case cardId = "card_id"
         case authorName = "author_name"
         case createdAt = "created_at"
@@ -136,6 +140,7 @@ struct CardMessage: Decodable, Equatable, Identifiable {
         via = c.value(.via, "")
         text = c.value(.text, "")
         createdAt = c.value(.createdAt, 0)
+        delivery = c.value(.delivery, "")
     }
 
     init() {}
@@ -1034,6 +1039,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// another Claude account (`docs/launch-accounts.md`) — the daemon's
     /// words, drawn verbatim; `""` on a Main run and from an older daemon.
     var accountLine = ""
+    /// `docs`, `ordinary` or `sensitive` on a finished card whose run the
+    /// daemon labelled (`change_risk.py`); `""` everywhere else and from an
+    /// older daemon. Spelled by `ChangeRiskLabel`, never classified here.
+    var changeRisk = ""
     var isGoal: Bool { kind == "goal" }
 
     /// `blockedBy` as a list of ids, the store's own split.
@@ -1270,6 +1279,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case readiness
         case goalId = "goal_id"
         case accountLine = "account_line"
+        case changeRisk = "change_risk"
     }
 
     init(from decoder: Decoder) throws {
@@ -1443,6 +1453,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         readiness = c.maybe(.readiness)
         goalId = c.value(.goalId, "")
         accountLine = c.value(.accountLine, "")
+        changeRisk = c.value(.changeRisk, "")
     }
 
     init() {}

@@ -264,5 +264,30 @@
       "implement": ".claude/skills/buildidea/references/implement.md"
     }
   },
+  "change_risk": {
+    "why": "Which changed paths make a finished card read 'sensitive' or 'docs' (host/dark_army_daemon/change_risk.py). Any sensitive path wins; all docs reads docs; anything else is ordinary. Read from the project's main checkout, never a card's folder.",
+    "sensitive": [
+      "host/dark_army_daemon/api_server.py",
+      "host/dark_army_daemon/channel_server.py",
+      "host/dark_army_daemon/enrollment.py",
+      "host/dark_army_daemon/dispatch.py",
+      "host/dark_army_daemon/devices.py",
+      "host/dark_army_daemon/srp.py",
+      "host/dark_army_daemon/relay*.py",
+      "host/dark_army_daemon/lan_hosts.py",
+      "host/dark_army_daemon/access_log.py",
+      "host/dark_army_menubar/hooks.py",
+      "host/dark_army_menubar/channel_install.py",
+      "relay/",
+      "relay-ws/",
+      "ios/BobPhone/Pairing.swift",
+      "ios/BobPhone/Relay*.swift",
+      "docs/agent-context.json",
+      ".claude/settings.json",
+      "host/dark_army_menubar/agent_pack/template/.claude/settings.json",
+      ".github/"
+    ],
+    "docs": ["docs/", "plans/", "README.md", "CONTRIBUTING.md", "*/README.md"]
+  },
   "fallback": "every reference, read whole"
 }

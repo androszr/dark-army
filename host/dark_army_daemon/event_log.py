@@ -115,6 +115,11 @@ KINDS = (
     # A fixed kind, mode and status; never a title or the wake's words.
     "autopilot_pilot_woken",
     "autopilot_route_filed",
+    # A goal's thread (`daemon_goal_thread.py`): a post stored, and a held
+    # wake that landed, gave up or was dropped. Counts and fixed words only,
+    # never the post's text.
+    "goal_thread_post",
+    "goal_thread_wake",
     # An account hand-off (`account_handoff.py`): a session replaced by one
     # on another Claude account, and one that gave up. Words only.
     "session_handed_off",
@@ -147,6 +152,9 @@ KINDS = (
     # paused and let go again. A project and counts only, never a title.
     "merge_trip",
     "merge_trip_resumed",
+    # Mission Control tidying the board at the person's word
+    # (`BoardVerbsMixin.tidy_cards`): counts only, never an id or a title.
+    "board_tidy",
 )
 
 #: Every key an entry may carry. The phone's `LogEntry` decodes exactly these
@@ -384,6 +392,28 @@ def sentence(kind: str, **fields) -> str:
                 "autopilot_merge_started", "autopilot_card_superseded",
                 "autopilot_pilot_woken", "autopilot_route_filed"):
         return _autopilot_sentence(kind, merged, title)
+    if kind == "goal_thread_post":
+        def _n(key: str) -> int:
+            try:
+                return max(int(merged.get(key) or 0), 0)
+            except (TypeError, ValueError):
+                return 0
+        who = {"pilot": "The pilot", "person": "A person"}.get(
+            str(merged.get("poster") or ""), "A card")
+        woken, told = _n("woken"), _n("told")
+        text = f"{who} posted on the thread of {title or 'a goal'}"
+        if woken or told:
+            text += f", woke {woken} and told {told}"
+        return text
+    if kind == "goal_thread_wake":
+        outcome = str(merged.get("outcome") or "")
+        return {
+            "typed": f"A held wake on the thread of {title or 'a goal'} "
+                     "was typed",
+            "gave_up": f"A held wake on the thread of {title or 'a goal'} "
+                       "gave up: the card never stopped",
+        }.get(outcome, f"A held wake on the thread of {title or 'a goal'} "
+                       "was dropped")
     if kind == "card_seeded":
         try:
             count = int(merged.get("count") or 0)
@@ -419,6 +449,14 @@ def sentence(kind: str, **fields) -> str:
             count = 0
         return (f"Automatic starts in {where} paused: {count} of the last 5 "
                 "merges stopped")
+    if kind == "board_tidy":
+        def _n(key):
+            try:
+                return int(merged.get(key) or 0)
+            except (TypeError, ValueError):
+                return 0
+        return (f"Mission Control tidied the board: {_n('removed')} removed, "
+                f"{_n('count')} re-scored")
     if kind == "analytics_review":
         status = str(merged.get("status") or "")
         reason = str(merged.get("reason") or "").replace("_", " ")

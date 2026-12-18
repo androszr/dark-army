@@ -477,8 +477,9 @@ def test_the_mac_composer_keeps_up_with_the_terminal():
     assert ".keyboardShortcut(.escape" not in pane, "the monitor consumes Escape first"
     assert "CommRules.showsChips(messageCount: hasMessages ? 1 : 0), chips" in pane
     assert "if hasMessages { moreMenu }" in pane
-    assert 'Button("Clear chat…", role: .destructive) { clearArmed = true }' in pane
-    assert "ArmedVerbStrip(prompt: CommRules.clearQuestion" in pane
+    # 18 Dec 2026: picking Clear chat from the menu clears; no second strip.
+    assert 'Button("Clear chat", role: .destructive) { press(CommRules.clearLine) }' in pane
+    assert "ArmedVerbStrip(prompt: CommRules.clearQuestion" not in pane
     assert "CommRecall.step(key, draft: draft, session: session)" in pane
     assert 'PanelAnalytics.track("comm_completion_used"' in pane
     monitor = (PANEL / "KeyMonitor.swift").read_text()
