@@ -152,6 +152,9 @@ KINDS = (
     # paused and let go again. A project and counts only, never a title.
     "merge_trip",
     "merge_trip_resumed",
+    # Mission Control tidying the board at the person's word
+    # (`BoardVerbsMixin.tidy_cards`): counts only, never an id or a title.
+    "board_tidy",
 )
 
 #: Every key an entry may carry. The phone's `LogEntry` decodes exactly these
@@ -446,6 +449,14 @@ def sentence(kind: str, **fields) -> str:
             count = 0
         return (f"Automatic starts in {where} paused: {count} of the last 5 "
                 "merges stopped")
+    if kind == "board_tidy":
+        def _n(key):
+            try:
+                return int(merged.get(key) or 0)
+            except (TypeError, ValueError):
+                return 0
+        return (f"Mission Control tidied the board: {_n('removed')} removed, "
+                f"{_n('count')} re-scored")
     if kind == "analytics_review":
         status = str(merged.get("status") or "")
         reason = str(merged.get("reason") or "").replace("_", " ")

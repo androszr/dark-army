@@ -1459,6 +1459,15 @@ struct BoardCardSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel(RunHealthLine.spoken(health))
             }
+            // How much the change can hurt — the same `ChangeRiskLabel.text`
+            // as the tile, word first, amber on sensitive; absent when none.
+            if let risk = ChangeRiskLabel.text(live.changeRisk) {
+                Text(risk)
+                    .font(Theme.mono(11))
+                    .foregroundStyle(ChangeRiskLabel.warns(live.changeRisk) ? Theme.amber : Theme.faint)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(ChangeRiskLabel.spoken(live.changeRisk) ?? risk)
+            }
             // Which Claude account ran it, verbatim; absent on a Main run.
             if !live.accountLine.isEmpty {
                 Text(live.accountLine)

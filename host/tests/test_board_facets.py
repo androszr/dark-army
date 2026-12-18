@@ -153,7 +153,7 @@ for c in input.cases {
     kept.append(BoardFacets.keeps(sel, source: c.source, kind: c.kind,
                                   area: c.area, tool: c.tool, needsYou: c.needs))
 }
-let words = ["owner", "workflow", "analytics", "", "bogus"]
+let words = ["owner", "workflow", "analytics", "papercut", "", "bogus"]
 let out: [String: Any] = [
     "kept": kept,
     "kinds": input.kinds.map { BoardFacets.kindValue($0) },
@@ -204,6 +204,8 @@ def test_swift_keeps_agrees_with_the_stated_rule(probe):
         empty,
         dict(empty, sources=["analytics"]),
         dict(empty, sources=["workflow", "analytics"]),
+        dict(empty, sources=["papercut"]),
+        dict(empty, sources=["workflow", "papercut"]),
         dict(empty, kinds=["build"]),
         dict(empty, kinds=["scout", "goal"]),
         dict(empty, areas=["desk"], tools=["claude"]),
@@ -212,7 +214,7 @@ def test_swift_keeps_agrees_with_the_stated_rule(probe):
     ]
     cases = []
     for sel in selections:
-        for source in ("owner", "workflow", "analytics", ""):
+        for source in ("owner", "workflow", "analytics", "papercut", ""):
             for kind in ("", "ship", "scout", "goal"):
                 for area, tool in (("desk", "claude"), ("", "codex")):
                     for needs in (False, True):
@@ -229,10 +231,11 @@ def test_swift_keeps_agrees_with_the_stated_rule(probe):
     assert any(expected) and not all(expected)
     assert out["kinds"] == ["build", "build", "scout", "goal"]
     assert out["needs"] == [True] * 5 + [False]
-    assert out["badges"] == ["", "FOLLOW-UP", "ANALYTICS", "", ""]
+    assert out["badges"] == ["", "FOLLOW-UP", "ANALYTICS", "PAPERCUT", "", ""]
     assert out["added"] == [
         "Added by you", "Added by a Dark Army workflow",
-        "Added by the daily analytics review", "", ""]
+        "Added by the daily analytics review",
+        "Added by an agent's papercut report", "", ""]
     # An unknown source never matches a chosen one.
     unknown = [k for c, k in zip(cases, out["kept"])
                if c["source"] == "" and c["sel"]["sources"]]

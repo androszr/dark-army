@@ -1039,6 +1039,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// another Claude account (`docs/launch-accounts.md`) — the daemon's
     /// words, drawn verbatim; `""` on a Main run and from an older daemon.
     var accountLine = ""
+    /// `docs`, `ordinary` or `sensitive` on a finished card whose run the
+    /// daemon labelled (`change_risk.py`); `""` everywhere else and from an
+    /// older daemon. Spelled by `ChangeRiskLabel`, never classified here.
+    var changeRisk = ""
     var isGoal: Bool { kind == "goal" }
 
     /// `blockedBy` as a list of ids, the store's own split.
@@ -1275,6 +1279,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case readiness
         case goalId = "goal_id"
         case accountLine = "account_line"
+        case changeRisk = "change_risk"
     }
 
     init(from decoder: Decoder) throws {
@@ -1448,6 +1453,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         readiness = c.maybe(.readiness)
         goalId = c.value(.goalId, "")
         accountLine = c.value(.accountLine, "")
+        changeRisk = c.value(.changeRisk, "")
     }
 
     init() {}

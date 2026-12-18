@@ -39,7 +39,9 @@ phone's board — and always on the conservative fallback
   `refine_state`, through `_close_session_terminal`'s identity re-check; a
   refusal is logged, not blocking), and `delete(no_work_ok=True)` is the one
   exemption from `LIVE_RUN_DELETE_REFUSAL`, for a Prep card with a note and
-  no build link.
+  no build link. The planning session's own pane swaps its wrap-up bar for
+  **Delete card & close terminal** (`NoWorkWrapUpSlot`, `RowBars.swift`):
+  the same armed board Delete, so one press removes both.
 - **Start** (armed, then confirmed) or a card **dropped into In progress** →
   `dispatch_card` → `dispatch.spawner(launcher)` → a new terminal in Dark Army's
   own pty or a Terminal.app window; an *unplanned* card is refused by
@@ -760,6 +762,9 @@ real columns and to what the prompt builders send.
   baseline is taken shortly after the terminal opens**, so the record says
   *what changed in this project since work started* — never *what this
   assistant changed* — and the caption says so.
+
+  **How much a finished card's change can hurt** (`change_risk`, Done only,
+  absent with no map): `docs/card-worktrees.md`.
 
   **Cost and time on the card.** Every card that has had a run carries
   `run_figures` on the snapshot — `cost_usd`, `cost_coverage`

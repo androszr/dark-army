@@ -103,7 +103,8 @@ VERBS = ("add_card", "close_card", "attach_plan", "nothing_to_plan",
          "goal_post", "goal_read",
          "knowledge_read",
          "knowledge_write", "request_start", "next_card", "create_project",
-         "propose_card", "report_issue", "report_papercut", "file_route")
+         "propose_card", "report_issue", "report_papercut", "file_route",
+         "tidy_cards")
 
 
 def _known_name(name) -> str:
@@ -1028,6 +1029,53 @@ CREATE_PROJECT_TOOL = {
 }
 
 
+#: Mission Control tidying the board at the person's word: removing cards and
+#: re-scoring them (`BoardVerbsMixin.tidy_cards`).
+TIDY_TOOL_NAME = tool_name("tidy_cards")
+
+#: Bounds on one `dark_army_tidy_cards` call, clamped here and again at the
+#: daemon (`daemon_board.MAX_TIDY_REMOVALS`, `MAX_TIDY_PRIORITIES`).
+MAX_TIDY_REMOVALS = 50
+MAX_TIDY_PRIORITIES = 200
+
+#: **Mission Control only, Prep and Backlog only, and never pre-approved.**
+#: Card ids cross the wire, as with `START_ASK_TOOL`, but here the verb
+#: writes: it deletes cards and sets their importance number. The daemon is
+#: every bound: the caller must be the Mission Control session, a card must
+#: sit in Prep or Backlog with no run, start or planner on it, and a removal
+#: goes through the person's own `delete_card` (which refuses a live run).
+#: It is deliberately absent from `mission.allowed_tools`, so every call
+#: raises Claude Code's permission prompt — the person's press is the gesture.
+#: Claude only.
+TIDY_TOOL = {
+    "name": TIDY_TOOL_NAME,
+    "description": (
+        "Tidy Dark Army's board at the person's explicit word: remove cards "
+        "that are no longer wanted and set cards' priority scores (0 to 100). "
+        "Only Mission Control may call it, and only cards in Prep or Backlog "
+        "with nothing running on them; a removal deletes the card exactly as "
+        "the person's Delete does. Name cards by id or by an unambiguous id "
+        "prefix of at least 8 characters, as /api/board or /api/state shows "
+        "them. The reply lists what was removed, re-scored and refused."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "remove": {
+                "type": "array", "maxItems": MAX_TIDY_REMOVALS,
+                "items": {"type": "string", "maxLength": 64},
+                "description": "Ids of the cards to delete."},
+            "priority": {
+                "type": "object",
+                "additionalProperties": {"type": "integer", "minimum": 0,
+                                         "maximum": 100},
+                "description": ("Card id to its new priority score, 0 to "
+                                "100, e.g. {\"c25ce5a7\": 92}.")},
+        },
+    },
+}
+
+
 #: The thirteenth tool: Mission Control filing one Prep card during the daily
 #: analytics review (`docs/analytics.md`, *The daily review*).
 PROPOSE_TOOL_NAME = tool_name("propose_card")
@@ -1367,7 +1415,7 @@ def _tools_for_host(host: str) -> list[dict]:
             DECISION_TOOL, ANSWER_TOOL, GOAL_POST_TOOL, GOAL_READ_TOOL,
             KNOWLEDGE_READ_TOOL, KNOWLEDGE_WRITE_TOOL,
             START_ASK_TOOL, NEXT_TOOL, CREATE_PROJECT_TOOL, PROPOSE_TOOL,
-            ISSUE_TOOL, PAPERCUT_TOOL, ROUTE_TOOL]
+            ISSUE_TOOL, PAPERCUT_TOOL, ROUTE_TOOL, TIDY_TOOL]
 
 
 def host_from_argv(argv=None) -> str:
@@ -2026,7 +2074,63 @@ class ChannelServer:
             return self._call_report_issue(args)
         if verb == "report_papercut":
             return self._call_report_papercut(args)
+        if verb == "tidy_cards":
+            return self._call_tidy_cards(args)
         return self._tool_result(f"unknown tool: {name}", is_error=True)
+
+    @staticmethod
+    def _tidy_args(args: dict) -> tuple:
+        """`(remove, priority)` from a `dark_army_tidy_cards` call, clamped:
+        ids stripped and cut to 64 characters, duplicates dropped in order,
+        scores kept only when they are whole numbers 0..100. A schema is a
+        description rather than a gate, so this re-checks; the daemon checks
+        again."""
+        remove, seen = [], set()
+        raw = args.get("remove")
+        for item in (raw if isinstance(raw, list) else [])[:MAX_TIDY_REMOVALS]:
+            cid = str(item or "").strip()[:64]
+            if cid and cid not in seen:
+                seen.add(cid)
+                remove.append(cid)
+        priority = {}
+        raw = args.get("priority")
+        for key, value in list((raw if isinstance(raw, dict) else {}).items()
+                               )[:MAX_TIDY_PRIORITIES]:
+            cid = str(key or "").strip()[:64]
+            if (not cid or isinstance(value, bool)
+                    or not isinstance(value, (int, float, str))):
+                continue
+            try:
+                score = int(str(value).strip())
+            except ValueError:
+                continue
+            if 0 <= score <= 100:
+                priority[cid] = score
+        return remove, priority
+
+    def _call_tidy_cards(self, args: dict) -> dict:
+        """`dark_army_tidy_cards`. See `TIDY_TOOL`: the daemon decides who may
+        tidy and which cards; this only clamps."""
+        remove, priority = self._tidy_args(args)
+        if not remove and not priority:
+            return self._tool_result(
+                "name cards to remove or scores to set", is_error=True)
+        reply = self.call_daemon({
+            "type": "board_tidy_request",
+            # Who is asking is resolved by the daemon from the port, never
+            # said here.
+            "port": self.port,
+            "pid": os.getppid(),
+            "remove": remove,
+            "priority": priority,
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — nothing was changed.", is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused."), is_error=True)
+        return self._tool_result(str(reply.get("detail") or "Done."))
 
     def _call_propose_card(self, args: dict) -> dict:
         """`dark_army_propose_card`. See `PROPOSE_TOOL`: the daemon decides

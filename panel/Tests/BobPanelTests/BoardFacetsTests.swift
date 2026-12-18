@@ -38,6 +38,8 @@ final class BoardFacetsTests: XCTestCase {
             card("a2", .backlog, source: "analytics", kind: "scout", tool: "codex"),
             card("a3", .inProgress, source: "analytics"),
             card("a4", .done, source: "analytics"),
+            card("p1", .prep, source: "papercut"),
+            card("p2", .inProgress, source: "papercut"),
             card("w2", .done, source: "workflow"),
             card("u1", .backlog, source: ""),
         ]
@@ -49,10 +51,13 @@ final class BoardFacetsTests: XCTestCase {
         XCTAssertEqual(BoardFacets.badge(""), "")
         XCTAssertEqual(BoardFacets.badge("workflow"), "FOLLOW-UP")
         XCTAssertEqual(BoardFacets.badge("analytics"), "ANALYTICS")
+        XCTAssertEqual(BoardFacets.badge("papercut"), "PAPERCUT")
         XCTAssertEqual(BoardFacets.addedLine("owner"), "Added by you")
         XCTAssertEqual(BoardFacets.addedLine("workflow"), "Added by a Dark Army workflow")
         XCTAssertEqual(BoardFacets.addedLine("analytics"),
                        "Added by the daily analytics review")
+        XCTAssertEqual(BoardFacets.addedLine("papercut"),
+                       "Added by an agent's papercut report")
         XCTAssertEqual(BoardFacets.addedLine(""), "")
     }
 
@@ -84,6 +89,18 @@ final class BoardFacetsTests: XCTestCase {
                                          tool: "claude", needsYou: false))
         XCTAssertTrue(BoardFacets.keeps(sel, source: "analytics", kind: "", area: "",
                                         tool: "codex", needsYou: false))
+    }
+
+    func testWorkflowAndPapercutOrTogether() {
+        var sel = BoardFacets.Selection()
+        sel.toggle(facet: .source, value: "workflow")
+        sel.toggle(facet: .source, value: "papercut")
+        XCTAssertTrue(BoardFacets.keeps(sel, source: "papercut", kind: "", area: "",
+                                        tool: "claude", needsYou: false))
+        XCTAssertTrue(BoardFacets.keeps(sel, source: "workflow", kind: "", area: "",
+                                        tool: "claude", needsYou: false))
+        XCTAssertFalse(BoardFacets.keeps(sel, source: "analytics", kind: "", area: "",
+                                         tool: "claude", needsYou: false))
     }
 
     func testAnUnknownSourceNeverMatchesAChosenSource() {
@@ -141,6 +158,8 @@ final class BoardFacetsTests: XCTestCase {
         XCTAssertEqual(BoardFacets.eventValue(.needsYou, "needs_you"), "none")
         XCTAssertEqual(BoardFacets.eventSource(""), "unknown")
         XCTAssertEqual(BoardFacets.eventSource("analytics"), "analytics")
+        XCTAssertEqual(BoardFacets.eventValue(.source, "papercut"), "papercut")
+        XCTAssertEqual(BoardFacets.eventSource("papercut"), "papercut")
         XCTAssertEqual(BoardFacets.eventFacet(.needsYou), "needs_you")
     }
 
@@ -161,12 +180,31 @@ final class BoardFacetsTests: XCTestCase {
         XCTAssertTrue(visible.narrowed)
     }
 
+    /// The success criterion: choosing the papercut source keeps exactly the
+    /// papercut cards, each wearing the PAPERCUT badge.
+    func testComputeWithThePapercutSourceKeepsExactlyThoseCards() {
+        let state = openState()
+        state.facets.toggle(facet: .source, value: "papercut")
+        let visible = BoardVisible.compute(board: board, state: state)
+        for column in BoardColumn.allCases {
+            XCTAssertTrue(visible.cards(column).allSatisfy { $0.source == "papercut" },
+                          column.rawValue)
+            XCTAssertTrue(visible.cards(column).allSatisfy {
+                BoardFacets.badge($0.source) == "PAPERCUT" }, column.rawValue)
+        }
+        XCTAssertEqual(visible.cards(.prep).map(\.id), ["p1"])
+        XCTAssertEqual(visible.cards(.backlog).map(\.id), [])
+        XCTAssertEqual(visible.cards(.inProgress).map(\.id), ["p2"])
+        XCTAssertEqual(visible.cards(.done).map(\.id), [])
+        XCTAssertTrue(visible.narrowed)
+    }
+
     func testRemovingTheChipBringsEverythingBack() {
         let state = openState()
         state.facets.toggle(facet: .source, value: "analytics")
         state.facets.toggle(facet: .source, value: "analytics")
         let visible = BoardVisible.compute(board: board, state: state)
-        XCTAssertEqual(visible.cards(.prep).count, 3)
+        XCTAssertEqual(visible.cards(.prep).count, 4)
         XCTAssertFalse(visible.narrowed)
     }
 
@@ -193,7 +231,7 @@ final class BoardFacetsTests: XCTestCase {
         let state = openState()
         let slot = BoardVisible.Slot()
         slot.refresh(board: board, state: state)
-        XCTAssertEqual(slot.value.cards(.prep).count, 3)
+        XCTAssertEqual(slot.value.cards(.prep).count, 4)
         state.facets.toggle(facet: .source, value: "analytics")
         slot.refresh(board: board, state: state)
         XCTAssertEqual(slot.value.cards(.prep).map(\.id), ["a1"])

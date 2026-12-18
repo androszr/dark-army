@@ -1365,17 +1365,13 @@ private struct CommComposerMac: View, Equatable {
     @State private var focused = false
     /// The `/` and `@` popover.
     @StateObject private var completion = CommCompletionModel()
-    /// *Clear chat…* was chosen and waits for its confirmation.
-    @State private var clearArmed = false
     /// When the last message went out: the dock plays the terminal's Enter
     /// episode from then (`CyberField`), nil at rest.
     @State private var sentAt: Double?
 
     var body: some View {
         VStack(spacing: 8) {
-            if clearArmed {
-                clearConfirm
-            } else if CommRules.showsChips(messageCount: hasMessages ? 1 : 0), chips {
+            if CommRules.showsChips(messageCount: hasMessages ? 1 : 0), chips {
                 chipRow
             }
             if !imageNumbers.isEmpty {
@@ -1627,7 +1623,8 @@ private struct CommComposerMac: View, Equatable {
                 Button(line.label) { press(line.question) }
             }
             Divider()
-            Button("Clear chat…", role: .destructive) { clearArmed = true }
+            // Picking it from the menu is the confirmation: no second strip.
+            Button("Clear chat", role: .destructive) { press(CommRules.clearLine) }
         } label: {
             Text("…")
                 .font(Theme.mono(14, weight: .bold))
@@ -1645,20 +1642,6 @@ private struct CommComposerMac: View, Equatable {
         .clickable(canAsk)
         .accessibilityLabel("More for \(name)")
         .padding(.bottom, 2)
-    }
-
-    /// *Clear chat…*'s inline confirmation: `[Cancel] [Clear]`.
-    private var clearConfirm: some View {
-        ArmedVerbStrip(prompt: CommRules.clearQuestion, armed: true, inset: 0,
-                       cancel: { clearArmed = false }) {
-            Button(CommRules.clearVerb) {
-                clearArmed = false
-                press(CommRules.clearLine)
-            }
-            .buttonStyle(AlarmOutline(variant: .danger, size: 10))
-            .clickable()
-            .accessibilityLabel("Confirm clear chat")
-        }
     }
 
     private var chipRow: some View {
