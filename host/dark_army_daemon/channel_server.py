@@ -100,6 +100,7 @@ TOOL_PREFIX = {CURRENT_NAME: "dark_army_", LEGACY_NAME: "bob_"}
 VERBS = ("add_card", "close_card", "attach_plan", "nothing_to_plan",
          "attach_report",
          "needs_manual_check", "needs_decision", "answer_card",
+         "goal_post", "goal_read",
          "knowledge_read",
          "knowledge_write", "request_start", "next_card", "create_project",
          "propose_card", "report_issue", "report_papercut", "file_route")
@@ -803,6 +804,53 @@ ANSWER_TOOL = {
 }
 
 
+#: The goal thread's two tools: post on the goal's thread and read it back.
+#: Named for what they do to Dark Army, like their siblings.
+GOAL_POST_TOOL_NAME = tool_name("goal_post")
+GOAL_READ_TOOL_NAME = tool_name("goal_read")
+
+#: **The scoping is the whole security property, and it is an omission.**
+#: There is no `card_id`, no `session_id` and no `goal_id` in either schema.
+#: The daemon resolves the caller's session from the port, then the one goal
+#: whose card (or whose child card) that session is working, and refuses
+#: anything else, so a card can only ever post on its own goal's thread and
+#: only name a card of that goal. The post's text is never typed anywhere:
+#: naming a card makes Dark Army type one fixed line of its own into that
+#: card's session, behind the same guards a person's message to a card is
+#: checked for.
+#:
+#: What a forger who wins the attach race gains is at most
+#: `goal_thread.WAKES_PER_HOUR` fixed lines per card of a goal the displaced
+#: session already works in, and prose on that goal's thread. Claude only:
+#: posting can type into another session, and Codex's list is narrow about
+#: typing (`docs/channel-tools.md`).
+GOAL_POST_TOOL = {
+    "name": GOAL_POST_TOOL_NAME,
+    "description": (
+        "Post one message on your goal's thread. Name another card of your "
+        "goal with @<its 8-character card id>, @<its agent's name> or @pilot "
+        "to wake it; write fyi before a name to only tell it. The reply says "
+        "who was woken."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "text": {"type": "string", "maxLength": 2000,
+                     "description": ("What to say to the goal's cards. It is "
+                                     "kept on the goal's thread, never typed "
+                                     "into anyone's terminal.")},
+        },
+        "required": ["text"],
+    },
+}
+GOAL_READ_TOOL = {
+    "name": GOAL_READ_TOOL_NAME,
+    "description": ("Read the last 20 posts on your goal's thread and the "
+                    "names you can use."),
+    "inputSchema": {"type": "object", "properties": {}},
+}
+
+
 #: The sixth and seventh tools: this project's own notes — the questions
 #: somebody has answered about what it is for, who uses it and what it must
 #: never do. Named for what they do to Dark Army, like their siblings.
@@ -1316,7 +1364,8 @@ def _tools_for_host(host: str) -> list[dict]:
                 MANUAL_TOOL, DECISION_TOOL, NEXT_TOOL, ISSUE_TOOL,
                 PAPERCUT_TOOL, ROUTE_TOOL]
     return [CARD_TOOL, CLOSE_TOOL, ATTACH_TOOL, NOTHING_TOOL, REPORT_TOOL, MANUAL_TOOL,
-            DECISION_TOOL, ANSWER_TOOL, KNOWLEDGE_READ_TOOL, KNOWLEDGE_WRITE_TOOL,
+            DECISION_TOOL, ANSWER_TOOL, GOAL_POST_TOOL, GOAL_READ_TOOL,
+            KNOWLEDGE_READ_TOOL, KNOWLEDGE_WRITE_TOOL,
             START_ASK_TOOL, NEXT_TOOL, CREATE_PROJECT_TOOL, PROPOSE_TOOL,
             ISSUE_TOOL, PAPERCUT_TOOL, ROUTE_TOOL]
 
@@ -1957,6 +2006,10 @@ class ChannelServer:
             return self._call_needs_decision(args)
         if verb == "answer_card":
             return self._call_answer_card(args)
+        if verb == "goal_post":
+            return self._call_goal_post(args)
+        if verb == "goal_read":
+            return self._call_goal_read(args)
         if verb == "knowledge_read":
             return self._call_knowledge_read(args)
         if verb == "knowledge_write":
@@ -2232,6 +2285,47 @@ class ChannelServer:
                 is_error=True)
         return self._tool_result(
             "Answered on the card's thread. Change nothing else.")
+
+    def _call_goal_post(self, args: dict) -> dict:
+        """`dark_army_goal_post`. No card, session or goal id crosses this
+        boundary — see `GOAL_POST_TOOL`. The empty refusal is local as well as
+        at the daemon, `_call_answer_card`'s reasoning."""
+        text = str(args.get("text") or "").strip()[:2000]
+        if not text:
+            return self._tool_result("a post needs some text", is_error=True)
+        reply = self.call_daemon({
+            "type": "goal_post_request",
+            "port": self.port,
+            "pid": os.getppid(),
+            "text": text,
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — the post was not stored.",
+                is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the post."),
+                is_error=True)
+        return self._tool_result(str(reply.get("detail") or "Posted."))
+
+    def _call_goal_read(self, args: dict) -> dict:
+        """`dark_army_goal_read`: no arguments, the daemon resolves the goal
+        from the calling session. Writes nothing."""
+        reply = self.call_daemon({
+            "type": "goal_read_request",
+            "port": self.port,
+            "pid": os.getppid(),
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — the thread was not read.",
+                is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the read."),
+                is_error=True)
+        return self._tool_result(str(reply.get("detail") or ""))
 
     def _call_needs_manual_check(self, args: dict) -> dict:
         """`dark_army_needs_manual_check`. No card id crosses this boundary — see

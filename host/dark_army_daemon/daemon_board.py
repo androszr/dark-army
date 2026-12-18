@@ -7731,6 +7731,10 @@ class BoardVerbsMixin:
             return True, ("Typed into the terminal, but not recorded on the "
                           f"card: {detail}")
         await self._publish_board()
+        # A card of a goal: the person's words are copied onto the goal's
+        # thread as fyi for the pilot. Wakes nobody, never raises
+        # (`daemon_goal_thread.py`).
+        await self._goal_thread_copy_person(card, text)
         return True, "sent"
 
     def _launch_inflight(self, all_cards: list) -> list:
