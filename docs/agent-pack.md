@@ -272,7 +272,10 @@ after a confirmed press per project.
   `.claude/skills/buildidea/manual_check.py` is the third copy;
   `test_manual_check_file.py` pins all three), mirrored under
   `.agents/skills/buildidea/`, 0644, run as `python3 <path>`, with one owned allow
-  row (`Bash(python3 .claude/skills/buildidea/manual_check.py:*)`). The starter
+  row (`Bash(python3 .claude/skills/buildidea/manual_check.py:*)`). `tests_first.py`
+  ships the same way (`host/dark_army_daemon/tests_first.py`, three byte copies
+  pinned by `test_tests_first.py`, allow row
+  `Bash(python3 .claude/skills/buildidea/tests_first.py:*)`). The starter
   block gains `/manual-check/` after `/scout/`, anchored; offer-once, so a
   project already offered `/scout/` receives it on its next launch resync.
   `docs/context.md`'s template names the folder in one table row.

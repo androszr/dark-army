@@ -108,6 +108,10 @@ the user verbatim. It never changes `VERIFY VERDICT`: a `NOT MET` beside an
 all-PASS table is still `PASS`, a sentence for the person to weigh, and only
 the person accepts the outcome.
 
+**The `Tests first` line is reported, never gated.** Surface the verifier's
+`Tests first:` line verbatim beside the Success criterion row and carry it
+into the handoff's **Verified:** line, which the card's work record keeps.
+
 Independent `bc-verifier` is required even when every criterion is an executable
 command. The implementer's test execution is not independent verification.
 
