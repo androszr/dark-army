@@ -573,7 +573,7 @@ def test_the_save_guard_follows_the_text_on_both_branches():
 
 def test_the_cache_encode_leaves_the_main_actor_too():
     """Moving the write off and leaving the encode on paid back only half:
-    at `MAX_CARDS` with prompts to `MAX_PROMPT_CHARS` a full `JSONEncoder`
+    on a board of hundreds of cards with prompts to `MAX_PROMPT_CHARS` a full `JSONEncoder`
     run every four seconds is most of the original cost."""
     cache = _text("CardCache.swift")
     start = cache.index("private func persist(force: Bool = false)")
