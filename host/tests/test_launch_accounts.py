@@ -1469,3 +1469,31 @@ def test_the_sessions_line_suffix_appears_only_with_helper_handoffs():
     assert one["accounts"][1]["sessions_line"] == base + " · 1 helper hand-off today"
     two = _section(helpers_by_account={ACC_ID: {"handoffs": 2}})
     assert two["accounts"][1]["sessions_line"].endswith(" · 2 helper hand-offs today")
+
+
+def test_save_helper_decision_survives_concurrent_writers(tmp_path):
+    """The limits worker and a Settings press write the decision at once:
+    each thread has its own temp file, so the result is always whole JSON."""
+    import json as _json
+    import threading as _threading
+
+    from dark_army_daemon import launch_accounts as la
+
+    target = tmp_path / "helper-account.json"
+    results = []
+
+    def write(n):
+        for i in range(50):
+            results.append(la.save_helper_decision(
+                la.helper_decision({"id": f"acc{n}"}, "ready", f"acc{n}",
+                                   now=1000.0 + i), path=target))
+
+    threads = [_threading.Thread(target=write, args=(n,)) for n in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert all(results)
+    data = _json.loads(target.read_text())
+    assert data["account"] == data["choice"]
+    assert not list(tmp_path.glob(".helper-account.json.*.tmp"))

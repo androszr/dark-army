@@ -40,6 +40,7 @@ import logging
 import math
 import os
 import re
+import threading
 import time
 from pathlib import Path
 from typing import Iterable, Mapping, Optional
@@ -454,7 +455,11 @@ def save_helper_decision(decision: Mapping, path=None) -> bool:
             path = paths.HELPER_ACCOUNT_PATH
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+        # One temp name per thread: the limits worker and a Settings press
+        # can both write at once, and a shared name lets one truncate or
+        # move the other's half-written file.
+        tmp = path.with_name(
+            f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
         fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(dict(decision), fh, sort_keys=True)
