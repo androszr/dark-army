@@ -496,6 +496,10 @@ def _route_rows(kids: list, rows: list, chips: dict) -> str:
             state[kid_id], words[kid_id] = "done", f"{head} · done"
         elif chip in ("building", "reviewing", "merging"):
             state[kid_id], words[kid_id] = "running", f"{head} · running"
+        elif chip == "finished":
+            # Finished, its merge still to come (a goal that is off): the
+            # daemon holds the route on it as on a running step.
+            state[kid_id], words[kid_id] = "running", f"{head} · finished"
         elif chip in _STUCK_CHIPS:
             state[kid_id] = "held"
             words[kid_id] = f"{head} · {CHIP_WORDS.get(chip, chip)}"

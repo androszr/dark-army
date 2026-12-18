@@ -3754,8 +3754,6 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 return None, (f"this goal has {len(kids)} cards and the route "
                               f"adds {len(steps)}; one goal may file "
                               f"{max_children}")
-            if self.total() + len(steps) > MAX_CARDS:
-                return None, f"the board is full ({MAX_CARDS} cards)"
             places = [int(c["route_step"]) for c in kids
                       if str(c.get("route_step") or "").isdigit()]
             place = max(places or [0])

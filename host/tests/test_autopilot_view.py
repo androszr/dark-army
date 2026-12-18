@@ -465,3 +465,15 @@ def test_the_no_assistant_refusal_is_not_a_stuck_step():
     from dark_army_daemon import dispatch
     kids = [step(1, 1, dispatch_error=dispatch.NO_TOOL_REFUSAL)]
     assert _by_id(detail(kids))["s1"]["route_state"] == "next"
+
+
+def test_a_finished_step_awaiting_its_merge_reads_finished_not_waiting():
+    # A goal that is off shows a finished, unmerged step as `finished`; the
+    # daemon holds the route on it, so it is never "waiting".
+    kids = [step(1, 1, "done", worktree_branch="card/s1"),
+            step(2, 2, blocked_by="s1")]
+    rows = _by_id(detail(kids, goal={"column_name": "backlog"}))
+    assert rows["s1"]["chip"] == "finished"
+    assert (rows["s1"]["route_state"], rows["s1"]["route_words"]) == (
+        "running", "Step 1 · finished")
+    assert rows["s2"]["route_words"] == "Step 2 · after step 1"

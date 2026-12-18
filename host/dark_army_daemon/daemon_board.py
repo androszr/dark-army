@@ -11011,8 +11011,7 @@ class BoardVerbsMixin:
         if result is None:
             status = ("refused_moved"
                       if detail == board.BoardStore.ROUTE_MOVED_REFUSAL
-                      else "refused_cap" if ("may file" in detail
-                                             or "is full" in detail)
+                      else "refused_cap" if "may file" in detail
                       else "refused_cycle" if "wait on each other" in detail
                       else "refused_dependency" if "project" in detail
                       else "refused_shape")
