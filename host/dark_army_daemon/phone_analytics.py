@@ -58,7 +58,7 @@ REQUEST_KINDS = (
 #: (`panel_analytics.FILTER_FACETS`, `FILTER_VALUES`).
 FILTER_FACETS = ("source", "kind", "area", "tool", "needs_you", "clear")
 FILTER_VALUES = (
-    "owner", "workflow", "analytics", "build", "scout", "goal",
+    "owner", "workflow", "analytics", "papercut", "build", "scout", "goal",
     "backbone", "desk", "pocket", "ledger", "play", "conductor", "gate",
     "universal", "claude", "codex", "grok", "other", "none",
 )

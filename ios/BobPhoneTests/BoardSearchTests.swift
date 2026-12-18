@@ -75,6 +75,14 @@ final class BoardSearchTests: XCTestCase {
                              "closed_by": "s1"])
         // The view hands a Done card an empty bucket (`sessionBucket`).
         XCTAssertEqual(PhoneCardLine.marks(done, bucket: ""), ["REVIEW"])
+        // The change-risk word sits right after REVIEW, a label only.
+        let risky = lineCard(["column_name": "done", "link_state": "live",
+                              "closed_by": "s1", "change_risk": "sensitive"])
+        XCTAssertEqual(PhoneCardLine.marks(risky, bucket: ""),
+                       ["REVIEW", "SENSITIVE"])
+        let unknown = lineCard(["column_name": "done", "link_state": "live",
+                                "closed_by": "s1", "change_risk": "fourth"])
+        XCTAssertEqual(PhoneCardLine.marks(unknown, bucket: ""), ["REVIEW"])
     }
 
     func testARunningGoalAndItsMergingCardReadAutopilot() {

@@ -1,8 +1,8 @@
-"""Who added a card: the owner, a Dark Army workflow or the analytics review.
+"""Who added a card: the owner, a Dark Army workflow, the analytics review or
+an agent's papercut report.
 
 A papercut card (`filed_by == 'papercut'`, an agent's report of friction in its
-tools) reads as `workflow`: its author is the reporting session's id.
-
+tools) reads as `papercut`, whatever its author: `filed_by` wins.
 
 Pure and stdlib. The contract is `docs/card-sources.md`. Two stored facts
 decide it: `cards.author` (`'user'` for every API write, the filing session's
@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import re
 
-SOURCES = ("owner", "workflow", "analytics")
+SOURCES = ("owner", "workflow", "analytics", "papercut")
 
 FILED_BY_ANALYTICS = "analytics"
 
@@ -54,11 +54,13 @@ def clean_finding_key(value) -> str:
 
 
 def source_of(card) -> str:
-    """`analytics`, `workflow` or `owner` for a card dict."""
+    """`analytics`, `papercut`, `workflow` or `owner` for a card dict."""
     if not isinstance(card, dict):
         return "owner"
     if card.get("filed_by") == FILED_BY_ANALYTICS:
         return "analytics"
+    if card.get("filed_by") == FILED_BY_PAPERCUT:
+        return "papercut"
     author = card.get("author")
     if isinstance(author, str) and author not in ("", "user"):
         return "workflow"

@@ -100,6 +100,7 @@ DIARY_EVENTS = {
     "card_partner_handoffs": "card_partner_handoffs_recorded",
     "merge_trip": "merge_trip_raised",
     "merge_trip_resumed": "merge_trip_resumed",
+    "board_tidy": "board_cards_tidied",
 }
 
 #: The only diary detail keys that may become properties, each still
@@ -113,6 +114,7 @@ DIARY_DETAIL_KEYS = frozenset({
     "projects", "skipped", "taste",
     "done", "stuck", "budget", "refused", "failed", "turns", "cost_bucket",
     "opted_in", "woken", "told", "unmatched", "capped", "poster", "running",
+    "risk",
 })
 
 #: A refusal's sentence (`dispatch.*_REFUSAL`) → a stable reason. The

@@ -1,6 +1,6 @@
 # The channel's inbound verbs
 
-The nineteen tools `channel_server.tools_for_host` advertises, in full. Lifted out
+The twenty tools `channel_server.tools_for_host` advertises, in full. Lifted out
 of `CLAUDE.md` for the reason the other contract documents were (6 Sep 2026):
 that file is the current contract and is held under 30,000 UTF-8 bytes
 (`host/tests/test_claude_md_size.py` pins the ceiling), and this is the
@@ -9,7 +9,7 @@ paragraph was `CLAUDE.md`'s and is reproduced unchanged.
 
 `tools_for_host` is the single capability boundary and `call_tool` re-checks
 it, because omitting a tool from `tools/list` is not a guard. Claude gets all
-nineteen; `HOST_CODEX` gets `dark_army_add_card` + `dark_army_close_card` +
+twenty; `HOST_CODEX` gets `dark_army_add_card` + `dark_army_close_card` +
 `dark_army_attach_plan` + `dark_army_nothing_to_plan` + `dark_army_attach_report` + `dark_army_needs_manual_check`
 + `dark_army_needs_decision` + `dark_army_next_card` + `dark_army_report_issue` + `dark_army_report_papercut` + `dark_army_file_route` — the eleven that write a board row and type nothing, all
 attributed by `_board_request_session_fresh`; `channel_install`
@@ -266,6 +266,21 @@ they did not have:
   the port gains an entry somebody dismisses. Pinned by
   `host/tests/test_start_ask.py` and `test_phone_inbox.py`.
 
+- `dark_army_tidy_cards` — **Mission Control removes and re-scores cards at
+  the person's word.** Claude only; takes `remove` (card ids, at most 50)
+  and `priority` (card id → whole number 0..100, at most 200), each id
+  whole or an unambiguous prefix of at least eight characters.
+  `BoardVerbsMixin.tidy_cards` refuses every caller but the Mission Control
+  session (`_board_request_session_fresh` against `mission_snapshot()`)
+  and every card outside Prep and Backlog or with a session, a start, a
+  live planner or a queue place on it. A removal is the person's own
+  `delete_card` (its locks, its live-run refusal, its worktree and
+  attachment clean-up); a score is the ordinary `update_card` of
+  `priority`. Nothing starts, changes column or reaches Done. The tool is
+  absent from `mission.allowed_tools`, so every call raises the permission
+  prompt: the person's press is the gesture. The diary kind `board_tidy`
+  carries counts only. Pinned by `host/tests/test_tidy_cards.py`.
+
 - `dark_army_create_project` — **Mission Control makes a new project**
   (5 Dec 2026, `plans/2026-12-05-autopilot-goals.md`, card 1). Claude
   only; `BoardVerbsMixin.create_project` refuses every caller but the
@@ -385,11 +400,11 @@ remove never leaves only the passive `bob` registration); the adds then put `dar
   script with no flag, and that registration *is* the `bob` one, so
   `name_from_argv` reads an absent or unknown `--name=` as `bob`.
 
-The same nineteen verbs, spelled for a session born before the rename:
+The same twenty verbs, spelled for a session born before the rename:
 
 - legacy `bob_add_card`, `bob_close_card`, `bob_attach_plan`, `bob_nothing_to_plan`, `bob_attach_report`;
 - legacy `bob_needs_manual_check`, `bob_needs_decision`, `bob_answer_card`, `bob_knowledge_read`, `bob_knowledge_write`, `bob_goal_post`, `bob_goal_read`;
-- legacy `bob_request_start`, `bob_next_card`, `bob_create_project`, `bob_propose_card`, `bob_report_issue`, `bob_report_papercut`, `bob_file_route`.
+- legacy `bob_request_start`, `bob_next_card`, `bob_create_project`, `bob_propose_card`, `bob_report_issue`, `bob_report_papercut`, `bob_file_route`, `bob_tidy_cards`.
 
 User scope means the harness spawns **both** copies in every session, and
 exactly one may speak (`channel_server.is_active`): the copy whose name the
