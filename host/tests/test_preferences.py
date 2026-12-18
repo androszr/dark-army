@@ -338,3 +338,15 @@ def test_the_repo_economy_switches_default_as_decided():
     assert DEFAULTS["stuck_turn_enabled"] is True
     assert DEFAULTS["tool_suggestions_enabled"] is True
     assert DEFAULTS["stuck_nudge_enabled"] is False
+
+
+def test_helper_account_choice_default_cleaning_and_a_gone_id(prefs_file, tmp_path):
+    assert DEFAULTS["helper_account_choice"] == "main"
+    folder = tmp_path / "acct"
+    accounts = [{"id": "a1b2c3d4", "label": "Work", "config_dir": str(folder),
+                 "managed": True}]
+    for stored, want in (("auto", "main"), ("deadbeef", "main"), (7, "main"),
+                         ("a1b2c3d4", "a1b2c3d4")):
+        prefs_file.write_text(json.dumps({
+            "launch_accounts": accounts, "helper_account_choice": stored}))
+        assert _read_back(prefs_file)["helper_account_choice"] == want

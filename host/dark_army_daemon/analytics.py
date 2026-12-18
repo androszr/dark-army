@@ -98,6 +98,7 @@ DIARY_EVENTS = {
     "card_taste_canvas": "taste_canvas_made",
     "card_partner_switched": "card_partner_switched",
     "card_partner_handoffs": "card_partner_handoffs_recorded",
+    "card_helper_accounts": "helper_accounts_recorded",
     "merge_trip": "merge_trip_raised",
     "merge_trip_resumed": "merge_trip_resumed",
     "board_tidy": "board_cards_tidied",
@@ -113,7 +114,8 @@ DIARY_DETAIL_KEYS = frozenset({
     "duration_seconds", "window_seconds", "batch", "reason",
     "projects", "skipped", "taste",
     "done", "stuck", "budget", "refused", "failed", "turns", "cost_bucket",
-    "opted_in", "woken", "told", "unmatched", "capped", "poster", "running",
+    "opted_in", "on_account", "fallbacks",
+    "woken", "told", "unmatched", "capped", "poster", "running",
     "risk",
 })
 
