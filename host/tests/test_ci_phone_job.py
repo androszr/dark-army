@@ -96,13 +96,14 @@ def test_the_phone_job_runs_on_the_sdk_the_archive_ships_from():
     assert "runs-on: xcode-27" in _body()
 
 
-def test_the_upload_runs_on_macos_26_until_april_2027():
-    # GitHub's xcode-27 machines could not be acquired in December 2026, so
-    # the upload builds on macos-26 (Xcode 26.6), which App Store Connect
-    # takes with a warning until April 2027; the guard refuses it from then.
+def test_the_upload_falls_back_to_macos_26_until_april_2027():
+    # GitHub's hosted Macs run short one label at a time (December 2026), so
+    # the upload asks for xcode-27 and falls back to macos-26 (Xcode 26.6),
+    # which App Store Connect takes with a warning until April 2027; the
+    # guard refuses it from then. `test_ci_workflows_parse.py` pins the rest.
     testflight = TESTFLIGHT.read_text()
-    assert "runs-on: macos-26" in testflight
-    assert "runs-on: xcode-27" not in testflight
+    assert "runs-on: xcode-27" in _job("upload", testflight)
+    assert "runs-on: macos-26" in _job("upload_fallback", testflight)
     step = testflight[testflight.index("Use the newest Xcode on the image"):]
     step = step[:step.index("\n      - name:", 10)]
     assert '"$(date -u +%Y%m)" -ge 202704' in step
