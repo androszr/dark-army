@@ -121,3 +121,15 @@ SKIPPED: <any check not run, and why — the archive step, when --archive was no
 Be explicit about what was skipped. A report that silently omits the archive
 check reads as "the distribution build is fine" when nobody looked. No
 `bob-tldr`, no `bob-actions`: an audit is not waiting on anybody.
+
+## When a check fails
+
+| What you see | What to do |
+|---|---|
+| A guard script stops on a missing file | The project is not at the default layout. Pass the two paths from `docs/context.md` as arguments (Debug then Release entitlements, or the two app plists). |
+| A guard script prints `::error::` lines | Each is a `BLOCK` naming the file and key. Paste the lines as evidence and run the remaining checks. |
+| `docs/context.md` names no chart-geometry file | Run check 4 unfiltered, hand every hit to the reviewer and say so on the `SKIPPED:` line. |
+| The archive or export fails under `--archive` | Report the distribution section as partially checked, with the failing lines. Never report it as passing. |
+| The entitlement read-back prints nothing and the Release entitlements claim no `aps-environment` | The app has no push capability, which is consistent, not a `BLOCK`. Say so. |
+| The banner file cannot be read | Show no banner. Never draw one from memory. |
+| The reviewer cannot be spawned | Run the role yourself from `.claude/agents/{{P}}-app-reviewer.md` with the same Phase 1 results. |

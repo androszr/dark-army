@@ -27,6 +27,7 @@
       "Bash(python3 tools/ship_efficiency.py inventory:*)",
       "Bash(python3 .claude/skills/scout/scout_check.py:*)",
       "Bash(python3 .claude/skills/shunt/research.py:*)",
+      "Bash(python3 .claude/skills/shunt/check_loop.py:*)",
       "Bash(python3 .claude/skills/buildidea/manual_check.py:*)",
       "Bash(node .claude/skills/security-audit/upstream/validate-findings.cjs:*)",
       "Bash(node .claude/skills/security-audit/upstream/validate-coverage-ledger.cjs:*)",

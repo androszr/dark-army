@@ -112,11 +112,18 @@ struct AutopilotCardRow: Decodable, Equatable, Identifiable {
     var risk = ""
     var recap = ""
     var note = ""
+    /// A routed goal's step: `done`, `running`, `next`, `waiting`, `held`,
+    /// `replaced`, or empty for a card that is no step (and from an older
+    /// daemon, which sends none of these).
+    var routeState = ""
+    var routeWords = ""
 
     var id: String { cardId.isEmpty ? "n\(number)" : cardId }
 
     enum CodingKeys: String, CodingKey {
         case number, title, chip, attention, verdict, door, risk, recap, note
+        case routeState = "route_state"
+        case routeWords = "route_words"
         case cardId = "card_id"
         case chipWords = "chip_words"
         case runHealth = "run_health"
@@ -142,6 +149,8 @@ struct AutopilotCardRow: Decodable, Equatable, Identifiable {
         risk = c.value(.risk, "")
         recap = c.value(.recap, "")
         note = c.value(.note, "")
+        routeState = c.value(.routeState, "")
+        routeWords = c.value(.routeWords, "")
     }
 
     /// Cost and working time as one line, either part absent.
@@ -231,9 +240,13 @@ struct AutopilotHeader: Decodable, Equatable {
     var budgetWords = ""
     var charterOk = false
     var goalFor = ""
+    /// "Route: 3 of 7 done · 1 running · next: …" — empty on a goal with no
+    /// route, and from an older daemon.
+    var routeWords = ""
 
     enum CodingKeys: String, CodingKey {
         case id, title, project, state, done, total, running
+        case routeWords = "route_words"
         case stateWords = "state_words"
         case goalLine = "goal_line"
         case deadlineWords = "deadline_words"
@@ -261,6 +274,7 @@ struct AutopilotHeader: Decodable, Equatable {
         budgetWords = c.value(.budgetWords, "")
         charterOk = c.value(.charterOk, false)
         goalFor = c.value(.goalFor, "")
+        routeWords = c.value(.routeWords, "")
     }
 }
 
@@ -321,7 +335,7 @@ enum AutopilotTone: Equatable {
         switch key {
         case "merged", "done": return .good
         case "building", "merging", "reviewing": return .active
-        case "queued", "planned", "planning", "finished": return .neutral
+        case "queued", "planned", "planning", "finished", "replaced": return .neutral
         case "decision", "stalled": return .waiting
         case "stopped", "conflict", "checks_failed", "blocked": return .bad
         default: return .neutral

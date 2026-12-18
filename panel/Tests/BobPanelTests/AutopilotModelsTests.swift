@@ -101,4 +101,38 @@ final class AutopilotModelsTests: XCTestCase {
         XCTAssertEqual(AutopilotPageState.choose(current: "x", in: [row("z", "finished")]), "z")
         XCTAssertEqual(AutopilotPageState.choose(current: "x", in: []), "")
     }
+
+    func testARoutedRowAndHeaderDecodeTheirRouteWords() throws {
+        let page = try decode(AutopilotPage.self, """
+        {"supported": true, "available": true, "detail": {
+          "header": {"id": "g1", "route_words": "Route: 1 of 3 done · next: \\"B\\""},
+          "cards": [{"card_id": "k1", "number": 1, "title": "A", "chip": "merged",
+                     "route_state": "done", "route_words": "Step 1 · done"},
+                    {"card_id": "k2", "number": 2, "title": "B", "chip": "planned",
+                     "route_state": "held",
+                     "route_words": "Step 2 · held by step 1 (stopped short)"}]}}
+        """)
+        XCTAssertEqual(page.detail.header.routeWords, "Route: 1 of 3 done · next: \"B\"")
+        XCTAssertEqual(page.detail.cards[0].routeState, "done")
+        XCTAssertEqual(page.detail.cards[1].routeWords, "Step 2 · held by step 1 (stopped short)")
+    }
+
+    func testAnOlderDaemonsPageHasNoRouteWords() throws {
+        let page = try decode(AutopilotPage.self, """
+        {"supported": true, "available": true, "detail": {
+          "header": {"id": "g1", "title": "T"},
+          "cards": [{"card_id": "k1", "number": 1, "title": "A", "chip": "merged"}]}}
+        """)
+        XCTAssertEqual(page.detail.header.routeWords, "")
+        XCTAssertEqual(page.detail.cards[0].routeState, "")
+        XCTAssertEqual(page.detail.cards[0].routeWords, "")
+        // A wrong-typed key falls back too.
+        let odd = try decode(AutopilotCardRow.self, #"{"route_words": 4, "route_state": null}"#)
+        XCTAssertEqual(odd.routeWords, "")
+        XCTAssertEqual(odd.routeState, "")
+    }
+
+    func testTheReplacedChipHasATone() {
+        XCTAssertEqual(AutopilotTone.chip("replaced"), .neutral)
+    }
 }

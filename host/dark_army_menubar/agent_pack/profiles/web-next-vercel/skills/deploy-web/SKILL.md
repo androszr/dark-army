@@ -59,6 +59,20 @@ across two deploys: stop writing → deploy → drop.
    report the failing step in plain words.
 4. Fetch the production page and report that it renders.
 
+## When a step fails
+
+| What you see | What to do |
+|---|---|
+| The tree has uncommitted changes, or is not on `main` | Say which, and stop. Committing and switching branches are the user's acts. |
+| `gh run list --limit 4` shows neither `CI` nor `Deploy` for the push | The push touched only `ios/**`, which both workflows ignore. Say nothing was deployed, and why. |
+| `CI` is red on lint, typecheck or test | Read `gh run view <id> --log-failed` and name the failing step and file in plain words. The fix is a new commit. `Deploy` does not wait for `CI`, so say whether production went ahead anyway. |
+| A build is red on a missing env var | The schema is checked at build time. Name the field: it belongs in the Vercel project for Production and Preview, and in `ci.yml`'s placeholder block. |
+| `Deploy` is red at *Migrate production database* | Nothing new is live and the old code still serves. Report the migration error. A drop, rename or NOT NULL is split across two deploys (stop writing, deploy, drop). Never run `vercel --prod` by hand. |
+| `Deploy` is red at *Deploy to production* after the migration passed | The additive migration is applied and the old code still serves. Report the failing step; the fix ships on the next push. Never deploy by hand. |
+| `vercel ls` still shows the previous deployment | It is stale right after a push. Read `gh run list --limit 4` instead. |
+| The production page answers with a redirect to a Vercel login | That is deployment protection on a raw `<project>-<hash>` URL, not a failure. Fetch the production URL from `docs/context.md`. |
+| A preview run is red at *Create Neon branch* | Name the missing `NEON_API_KEY` secret or `NEON_PROJECT_ID` variable from the table below. Setting it is the user's act. |
+
 ## Secrets and variables the workflows expect
 
 | Where | Name | Used by |

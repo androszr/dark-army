@@ -102,7 +102,7 @@ VERBS = ("add_card", "close_card", "attach_plan", "nothing_to_plan",
          "needs_manual_check", "needs_decision", "answer_card",
          "knowledge_read",
          "knowledge_write", "request_start", "next_card", "create_project",
-         "propose_card", "report_issue", "report_papercut")
+         "propose_card", "report_issue", "report_papercut", "file_route")
 
 
 def _known_name(name) -> str:
@@ -431,6 +431,64 @@ CARD_TOOL = {
                                            "first")},
         },
         "required": ["title"],
+    },
+}
+
+#: A goal's pilot filing the goal's whole route in one call
+#: (`plans/2026-12-17-daemon-walks-goal-route.md`). Its limits are restated
+#: here because this file runs with no package beside it
+#: (`goals.MAX_ROUTE_STEPS`, `board.MAX_BLOCKERS`). Like `add_card` it
+#: names no session, root or column; the daemon files Backlog cards only,
+#: and only for the pilot of a running goal that presents this process's
+#: secret, all or nothing. It is never a loopback, LAN or phone action.
+ROUTE_MAX_STEPS = 20
+ROUTE_KEEP_MAX = 20
+ROUTE_TOOL_NAME = tool_name("file_route")
+ROUTE_TOOL = {
+    "name": ROUTE_TOOL_NAME,
+    "description": (
+        "File this goal's whole route in one call. Only the pilot of a "
+        "running goal may call it. Every step needs its written plan, and a "
+        "step's depends_on names another step's key in this call, or the id "
+        "of a card already in this goal. A fault (a loop, a missing plan, an "
+        "unknown dependency, too many steps) refuses the whole route and "
+        "files nothing. Calling it again replaces every waiting step not "
+        "named in keep; a step that has started, is running or is done is "
+        "never touched. Dark Army then starts, merges and walks the steps in "
+        "order by itself and wakes you only when judgement is needed."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "steps": {
+                "type": "array", "minItems": 1, "maxItems": ROUTE_MAX_STEPS,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "key": {"type": "string", "maxLength": 32,
+                                "description": ("A short name unique within "
+                                                "this call, for depends_on.")},
+                        "title": {"type": "string", "maxLength": 120},
+                        "summary": {"type": "string", "maxLength": 400},
+                        "plan": {"type": "string", "maxLength": 1024,
+                                 "description": ("The step's written plan: a "
+                                                 "Markdown file inside the "
+                                                 "project.")},
+                        "depends_on": {
+                            "type": "array", "maxItems": 8,
+                            "items": {"type": "string", "maxLength": 64},
+                            "description": ("Every step whose work this one "
+                                            "reads or builds on.")},
+                    },
+                    "required": ["key", "title", "plan"],
+                },
+            },
+            "keep": {"type": "array", "maxItems": ROUTE_KEEP_MAX,
+                     "items": {"type": "string", "maxLength": 64},
+                     "description": ("When revising: ids of the waiting "
+                                     "steps to keep.")},
+        },
+        "required": ["steps"],
     },
 }
 
@@ -1250,13 +1308,17 @@ def _tools_for_host(host: str) -> list[dict]:
         # `dark_army_nothing_to_plan` joins beside `dark_army_attach_plan`, the
         # same argument: it writes one sentence on the card the session is
         # refining, types nothing, and is attributed by the same fresh proof.
+        #
+        # `dark_army_file_route` joins on the add-card argument too: it writes
+        # Backlog cards for a goal's pilot, types nothing, and the daemon asks
+        # for the fresh proof and this process's secret.
         return [CARD_TOOL, CLOSE_TOOL, ATTACH_TOOL, NOTHING_TOOL, REPORT_TOOL,
                 MANUAL_TOOL, DECISION_TOOL, NEXT_TOOL, ISSUE_TOOL,
-                PAPERCUT_TOOL]
+                PAPERCUT_TOOL, ROUTE_TOOL]
     return [CARD_TOOL, CLOSE_TOOL, ATTACH_TOOL, NOTHING_TOOL, REPORT_TOOL, MANUAL_TOOL,
             DECISION_TOOL, ANSWER_TOOL, KNOWLEDGE_READ_TOOL, KNOWLEDGE_WRITE_TOOL,
             START_ASK_TOOL, NEXT_TOOL, CREATE_PROJECT_TOOL, PROPOSE_TOOL,
-            ISSUE_TOOL, PAPERCUT_TOOL]
+            ISSUE_TOOL, PAPERCUT_TOOL, ROUTE_TOOL]
 
 
 def host_from_argv(argv=None) -> str:
@@ -1881,6 +1943,8 @@ class ChannelServer:
             return self._call_add_card(args)
         if verb == "close_card":
             return self._call_close_card(args)
+        if verb == "file_route":
+            return self._call_file_route(args)
         if verb == "attach_plan":
             return self._call_attach_plan(args)
         if verb == "nothing_to_plan":
@@ -2455,6 +2519,58 @@ class ChannelServer:
             "human acts on it — it still needs refining into a plan. (A plan "
             "this session has already written goes on the card with this "
             "tool's `plan` argument, not in its notes.)" + links_note)
+
+    def _call_file_route(self, args: dict) -> dict:
+        """`dark_army_file_route`: clamp every string, drop what is not an
+        object, and send the whole route in one `board_route_request` with
+        this process's port, secret and parent pid (`_call_add_card`'s
+        addressing). Answers in words."""
+        raw = args.get("steps")
+        steps = []
+        for item in raw if isinstance(raw, list) else []:
+            if not isinstance(item, dict):
+                continue
+            deps = item.get("depends_on")
+            steps.append({
+                "key": str(item.get("key") or "").strip()[:32],
+                "title": str(item.get("title") or "").strip()[:120],
+                "summary": str(item.get("summary") or "").strip()[:400],
+                "plan": str(item.get("plan") or "").strip()[:1024],
+                "depends_on": [str(v).strip()[:64] for v in deps
+                               if isinstance(v, (str, int))
+                               and str(v).strip()][:8]
+                if isinstance(deps, list) else [],
+            })
+        steps = steps[:ROUTE_MAX_STEPS + 1]
+        if not steps:
+            return self._tool_result("a route needs at least one step",
+                                     is_error=True)
+        keep_raw = args.get("keep")
+        keep = [str(v).strip()[:64] for v in keep_raw
+                if isinstance(v, (str, int)) and str(v).strip()
+                ][:ROUTE_KEEP_MAX] if isinstance(keep_raw, list) else []
+        reply = self.call_daemon({
+            "type": "board_route_request",
+            "port": self.port,
+            "secret": self.secret,
+            "pid": os.getppid(),
+            "steps": steps,
+            "keep": keep,
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — the route was not filed.",
+                is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the route."),
+                is_error=True)
+        filed = int(reply.get("filed") or 0)
+        replaced = int(reply.get("replaced") or 0)
+        return self._tool_result(
+            f"Filed {filed} steps of the route; replaced {replaced} waiting "
+            "steps. Dark Army starts and merges them in order by itself and "
+            "wakes you only when judgement is needed.")
 
     def handle_stdio_message(self, msg) -> None:
         if not isinstance(msg, dict):
