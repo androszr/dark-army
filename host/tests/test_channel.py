@@ -815,7 +815,8 @@ def test_tools_list_names_exactly_the_fifteen_verbs():
         "dark_army_request_start", "dark_army_next_card",
         "dark_army_create_project", "dark_army_propose_card",
         "dark_army_report_issue",
-        "dark_army_report_papercut", "dark_army_file_route"]
+        "dark_army_report_papercut", "dark_army_file_route",
+        "dark_army_tidy_cards"]
 
 
 def test_host_argument_defaults_to_claude_and_accepts_codex():

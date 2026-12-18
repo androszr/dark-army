@@ -1520,6 +1520,10 @@ CHANNEL_MESSAGE_TYPES = (
     # Answered like the board verbs; only Mission Control may ask, and only
     # inside an open review (`AnalyticsReviewMixin.propose_analytics_card`).
     "board_propose_request",
+    # Mission Control removing and re-scoring Prep and Backlog cards at the
+    # person's word. Answered like the board verbs; only Mission Control may
+    # ask (`BoardVerbsMixin.tidy_cards`).
+    "board_tidy_request",
 )
 LIFECYCLE_EVENTS = frozenset({
     "session_start", "add", "dismiss", "compact",
@@ -3484,7 +3488,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                         "knowledge_read_request", "knowledge_write_request",
                         "board_start_ask_request", "board_next_request",
                         "project_create_request", "board_propose_request",
-                        "board_route_request"):
+                        "board_route_request", "board_tidy_request"):
                 # These ride a `tools/call`. Refused *with a reply*: an
                 # unanswered id is a session waiting for ever, which is worse
                 # than the thing being prevented.
@@ -3554,6 +3558,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             return await self._handle_project_create_request(msg)
         if msg.get("type") == "board_propose_request":
             return await self._handle_board_propose_request(msg)
+        if msg.get("type") == "board_tidy_request":
+            return await self._handle_board_tidy_request(msg)
         if msg.get("event") == "statusline":
             return self._handle_statusline(msg)
         return None
