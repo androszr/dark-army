@@ -37,6 +37,10 @@ def test_agents_poll_timeout_is_eight_seconds():
     assert agents_poll.QUERY_TIMEOUT_SECONDS == 8.0, "test_agents_poll passes timeout="
 
 
+def test_agents_poll_reap_timeout_is_two_seconds():
+    assert agents_poll.REAP_TIMEOUT_SECONDS == 2.0, "test_agents_poll shortens it"
+
+
 def test_notify_script_broker_poll_is_two_seconds():
     assert hooks.NOTIFY_SCRIPT.count("BROKER_POLL_SECONDS = 2.0\n") == 1, "test_notify_script._brisk_script"
 
