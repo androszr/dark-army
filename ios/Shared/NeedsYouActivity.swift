@@ -250,7 +250,11 @@ struct NeedsYouAttributes: ActivityAttributes {
         /// "wants to run a command" for a classed permission ask, "wants
         /// permission" where the class is missing (an older Mac) or unknown,
         /// and the kind's own words otherwise. Never the ask's words.
-        var askLine: String {
+        var askLine: String { Self.askLine(kind: kind, toolClass: toolClass) }
+
+        /// The same words from a kind and a class alone, so the Siri answer
+        /// and the Lock Screen card share one rule.
+        static func askLine(kind: String, toolClass: String) -> String {
             switch kind {
             case "permission":
                 if let phrase = ToolClass.phrase(toolClass) { return "wants to \(phrase)" }

@@ -60,7 +60,7 @@ anonymous `distinct_id`.
 | `manual_check_recorded` | a person records Passed or Failed | `status` | How often do manual checks fail? | mapped |
 | `card_work_recorded` | a run's work record is collected | `files`, `added`, `removed`, `delegations`, `research` | How big is a typical card's change? | mapped |
 | `card_review_finished` | a review gives its verdict | `verdict`, `door`, `mode` | How often does review say STOP? | mapped |
-| `card_merged` | Review & merge lands a card | — | How many cards reach main? | mapped |
+| `card_merged` | Review & merge lands a card | `mode` (a goal's card only: `goal_route` or `goal_cards`) | How many cards reach main, and how many of a goal's under a filed route? | mapped |
 | `card_folder_seeded` | a new card folder is made in a project with a copy list (diary `card_seeded`) | `count`, `skipped`, `status` | Do card folders start with their heavy folders copied, and on which disks is the copy skipped? | mapped |
 | `taste_canvas_made` | a card run's work record shows `taste/<slug>/index.html` added or changed (diary `card_taste_canvas`) | `status`, `count` | Do people make taste canvases, and once a project has one, do its screen cards get pointed at it (`card_started` with `taste`)? | mapped |
 | `card_partner_switched` | a person flips a card's *Run with a partner* switch (diary `card_partner_switched`) | `state`, `tool` | Do people turn the partner on, and on which assistants? | mapped |
@@ -72,6 +72,8 @@ anonymous `distinct_id`.
 | `autopilot_merge_refused` | autopilot's merge is refused | `reason` | Why does autopilot stall on merges? | mapped |
 | `autopilot_pilot_swapped` | a goal's pilot session is replaced | — | How often does a pilot need relaunching? | mapped |
 | `autopilot_card_superseded` | autopilot closes an older card a goal's merged card replaced | — | How many old cards does a goal tidy away by itself? | mapped |
+| `autopilot_pilot_woken` | Dark Army's wake or nudge reaches a goal's pilot (delivered, typed or swapped) | `kind`, `mode`, `status` | Does filing the whole route cut pilot wakes per merged goal step? | mapped |
+| `autopilot_route_filed` | a goal's pilot's route call is answered | `status`, `count`, `removed` | Do pilots file whole routes, how often are they refused and why, and how many waiting steps does a revision replace? | mapped |
 | `card_setup_ran` | a Start's own setup script finishes or fails (not a merge check) | `status`, `duration_seconds`, `resumed` | How long do setup scripts keep people waiting, and how often does a long one fail? | live |
 
 ### Panel
@@ -105,6 +107,7 @@ anonymous `distinct_id`.
 | `comm_completion_used` | a `/` or `@` completion is inserted into the chat composer | `kind` | Are skills, commands and files reached from the chat's completion? | live |
 | `comm_copy_pressed` | a reply, its markdown or a code block is copied from the chat (the Mac; the phone is not counted) | `surface`, `what` | Is the chat read to be copied from, and what is taken: prose, source or code? | live |
 | `comm_link_lost_shown` | a chat's connection strip appears after two failed reads of the conversation | `surface` | How often does the chat lose the Mac? | live |
+| `talk_used` | a hold of the talk shortcut ends: sent to Mission Control, nothing heard, or refused | `outcome`, `opened` | Do people talk to Mission Control from other apps, and how often does it have to be started first? | live |
 | `board_filter_changed` | a facet value is toggled in the board's Filter beside the search, or the filters are cleared | `facet`, `value`, `on`, `active` | Is the board filter used, and on which facet: who added a card, its kind, area, assistant or needs-you? | live |
 
 ### Phone
@@ -124,6 +127,7 @@ anonymous `distinct_id`.
 | `phone_request_failed` | the Mac turned a phone request down or it came back empty (throttled); `reason: conflict` still means the Mac answered 409, `refusal` is the split | `kind`, `door`, `reason`, `refusal` | Which phone requests fail, and why? | live |
 | `phone_save_merged` | a guarded Save met a concurrent change and the phone tried to merge it | `outcome` | Do automatic merges of a stale Save work? | live |
 | `phone_board_filter_changed` | a facet value is toggled in the Board tab's Filter beside its search, or the filters are cleared | `facet`, `value`, `on`, `active` | Is the phone's board filter used, and on which facet? | live |
+| `phone_voice_asked` | a Siri phrase ends on the phone: "What needs me in Dark Army" answered, or "Ask Dark Army" sent, replied to or refused | `kind`, `outcome`, `duration_seconds` | Do people use Dark Army by voice, which phrase, and does an Ask get its reply spoken within the wait or end only as "sent"? | live |
 
 ### Review (mapped from the diary)
 

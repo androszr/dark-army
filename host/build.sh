@@ -434,24 +434,54 @@ fi
 # answers (Documents, Photos, Music…): an ad-hoc app's designated requirement
 # is its cdhash, which every build changes, so every build asks again.
 # `DARK_ARMY_SIGN_ID` names a stable signing identity (an Apple Development
-# certificate is enough) whose requirement survives rebuilds; unset, the build
-# stays ad hoc. The panel binary is signed first, since signing the app seals
+# certificate is enough) whose requirement survives rebuilds. The panel binary is signed first, since signing the app seals
 # resources by hash but does not sign a nested Mach-O for you.
 # Launchpad looks up `AppIcon.icns.icns` when the key includes the extension
 # and then draws the generic tile. The panel's key is already `AppIcon`.
 plutil -replace CFBundleIconFile -string AppIcon "$APP/Contents/Info.plist"
 
-SIGN_ID="${DARK_ARMY_SIGN_ID:--}"
+#
+# Unset, the build looks for the local identity `tools/make_signing_identity.sh`
+# makes ("Dark Army Local Signing", self-signed, in its own keychain under
+# ~/.dark-army, unlocked here with its password file) and signs with it, so
+# App Management and the other privacy switches stay ticked across rebuilds;
+# only a Mac without it falls back to ad hoc, and says so.
+LOCAL_SIGN_NAME="Dark Army Local Signing"
+LOCAL_KEYCHAIN="$HOME/.dark-army/signing.keychain-db"
+LOCAL_KEYCHAIN_PASS="$HOME/.dark-army/signing.keychain-pass"
+SIGN_ARGS=()
+if [ -n "${DARK_ARMY_SIGN_ID:-}" ]; then
+    SIGN_ID="$DARK_ARMY_SIGN_ID"
+elif [ -f "$LOCAL_KEYCHAIN" ] && [ -f "$LOCAL_KEYCHAIN_PASS" ] \
+        && security unlock-keychain -p "$(cat "$LOCAL_KEYCHAIN_PASS")" "$LOCAL_KEYCHAIN"; then
+    SIGN_ID="$LOCAL_SIGN_NAME"
+    SIGN_ARGS=(--keychain "$LOCAL_KEYCHAIN")
+else
+    SIGN_ID="-"
+    echo "    note: signing ad hoc; macOS will forget App Management and other"
+    echo "    privacy answers after this build. Run tools/make_signing_identity.sh"
+    echo "    once to keep them."
+fi
 echo "==> Signing..."
 echo "    identity: ${SIGN_ID}"
 if [ -d "$PANEL_APP" ]; then
-    codesign --force --sign "$SIGN_ID" "$PANEL_APP/Contents/MacOS/Dark Army"
-    codesign --force --sign "$SIGN_ID" "$PANEL_APP"
+    codesign --force ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} --sign "$SIGN_ID" "$PANEL_APP/Contents/MacOS/Dark Army"
+    codesign --force ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} --sign "$SIGN_ID" "$PANEL_APP"
 fi
 if [ -x "$APP/Contents/Resources/BobPanel" ]; then
-    codesign --force --sign "$SIGN_ID" "$APP/Contents/Resources/BobPanel"
+    codesign --force ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} --sign "$SIGN_ID" "$APP/Contents/Resources/BobPanel"
 fi
-codesign --force --sign "$SIGN_ID" "$APP"
+# The bundled `python` runs the pty broker, the parent of every hosted
+# terminal — so it is the process macOS asks App Management about when a
+# terminal's `--install` replaces this bundle. Signing the app does not re-sign
+# it: left as py2app made it, it stays ad hoc (its requirement a cdhash, its
+# identifier a hash) and every check from it misses the stored answer and turns
+# the switch off. A fixed identifier plus the stable certificate keeps it.
+if [ -x "$APP/Contents/MacOS/python" ]; then
+    codesign --force ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} --sign "$SIGN_ID" \
+        --identifier com.bob-companion.menubar.python "$APP/Contents/MacOS/python"
+fi
+codesign --force ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} --sign "$SIGN_ID" "$APP"
 # Verification is fatal on purpose: shipping a broken seal is how the banners
 # went quiet for a day without anyone suspecting the build.
 codesign --verify --strict "$APP"

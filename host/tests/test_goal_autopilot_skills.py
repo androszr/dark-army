@@ -171,3 +171,30 @@ def test_the_goal_can_name_a_look_and_the_pilot_makes_the_canvas_first():
         assert "/taste" in text
         assert ".claude/skills/taste/SKILL.md" in text
         assert "depends_on" in text
+
+
+def test_both_autopilot_copies_file_the_route_in_one_call():
+    for path in AUTO.values():
+        flat = _flat(path)
+        assert "dark_army_file_route" in flat, path
+        assert "Never file more than one route call in one wake" in flat, path
+        assert "every step must name in `depends_on` each step whose work it " \
+            "reads or builds on" in flat, path
+        assert "no longer wakes you for each finished step" in flat, path
+
+
+def test_goal_board_prints_the_step_place_of_a_route_step():
+    gb = _goal_board("checkout")
+    cards = [
+        {"id": "g", "title": "Goal: X", "project": "p", "column_name": "in_progress", "kind": "goal"},
+        {"id": "c2", "title": "Second", "project": "p", "column_name": "backlog",
+         "goal_id": "g", "route_step": "2"},
+        {"id": "c3", "title": "Dropped", "project": "p", "column_name": "done",
+         "goal_id": "g", "route_step": "replaced"},
+        {"id": "c4", "title": "Plain", "project": "p", "column_name": "backlog",
+         "goal_id": "g"},
+    ]
+    out = gb.render(cards, "g")
+    assert "- step 2 [backlog] Second" in out
+    assert "- replaced [done] Dropped" in out
+    assert "- [backlog] Plain" in out

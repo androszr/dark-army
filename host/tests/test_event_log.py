@@ -41,7 +41,8 @@ def test_every_kind_has_a_sentence_case_here():
         "card_merge_blocked", "card_review_verdict", "action_interrupted",
         "steer_not_delivered", "steer_replayed", "autopilot_pilot_swapped",
         "autopilot_merge_refused", "autopilot_merge_started",
-        "autopilot_card_superseded",
+        "autopilot_card_superseded", "autopilot_pilot_woken",
+        "autopilot_route_filed",
         "session_handed_off", "session_handoff_failed",
         "analytics_review", "analytics_proposal", "papercut_report",
         "card_diff_notes", "card_seeded", "card_taste_canvas",
@@ -52,6 +53,18 @@ def test_every_kind_has_a_sentence_case_here():
     for kind in KINDS:
         assert sentence(kind, nickname="Vex", title="t", project="bob",
                         tool="Bash", outcome="allow") != ""
+
+
+def test_the_route_sentences_name_the_goal_and_a_count_only():
+    assert sentence("autopilot_pilot_woken", title="Goal: X", project="p",
+                    detail={"kind": "stopped", "mode": "route"}) \
+        == "Autopilot woke the pilot of Goal: X"
+    assert sentence("autopilot_route_filed", title="Goal: X",
+                    detail={"status": "filed", "count": 5, "removed": 1}) \
+        == "The pilot of Goal: X filed a route of 5 steps"
+    assert sentence("autopilot_route_filed", title="Goal: X",
+                    detail={"status": "refused_cycle", "count": 0}) \
+        == "The pilot of Goal: X was refused a route"
 
 
 def test_merge_trip_sentences_name_the_project_and_counts_only():

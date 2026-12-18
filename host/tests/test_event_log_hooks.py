@@ -499,6 +499,8 @@ def test_the_diarys_kind_tuple_is_unchanged_by_the_auto_start():
         # Autopilot's own trouble and acts (`autopilot_view.py`).
         "autopilot_pilot_swapped", "autopilot_merge_refused",
         "autopilot_merge_started", "autopilot_card_superseded",
+        # A pilot's wake delivered and a route call answered: enums only.
+        "autopilot_pilot_woken", "autopilot_route_filed",
         # An account hand-off (`account_handoff.py`): words only.
         "session_handed_off", "session_handoff_failed",
         # The daily analytics review (`analytics_review.py`): counts only.

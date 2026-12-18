@@ -472,6 +472,28 @@ def test_a_session_id_for_a_session_bob_does_not_have_resolves_to_nothing():
     assert daemon._board_request_session(51000) == "ghost"
 
 
+def test_a_board_call_after_clear_resolves_to_the_successor_in_the_same_pid():
+    """`/clear` gives the Claude process a new id but the channel keeps the
+    one it announced at launch. Board calls must land on the live successor
+    — Mission Control's analytics review was refused as "not Mission
+    Control" because the dead id was trusted."""
+    daemon = _daemon()
+    _attach(daemon, pid=4242, session_id="before-clear")
+    daemon._session_states["after-clear"] = {"pid": 4242, "provider": "claude",
+                                             "last_event": 0}
+    assert daemon._board_request_session(51000) == "after-clear"
+    # A Grok leader's pid is shared by every window: never resolved by pid.
+    daemon._session_states["after-clear"]["provider"] = "grok"
+    assert daemon._board_request_session(51000) == "before-clear"
+    # No stamp is not a Claude stamp.
+    del daemon._session_states["after-clear"]["provider"]
+    assert daemon._board_request_session(51000) == "before-clear"
+    # Two Claude sessions at one pid is ambiguous: the announced id stands.
+    daemon._session_states["after-clear"]["provider"] = "claude"
+    daemon._session_states["other"] = {"pid": 4242, "provider": "claude"}
+    assert daemon._board_request_session(51000) == "before-clear"
+
+
 @pytest.mark.asyncio
 async def test_a_grok_channel_files_a_card_before_hooks_know_the_session(tmp_path):
     """Measured live: GROK_SESSION_ID is unique per MCP child, the leader's
@@ -793,7 +815,7 @@ def test_tools_list_names_exactly_the_fifteen_verbs():
         "dark_army_request_start", "dark_army_next_card",
         "dark_army_create_project", "dark_army_propose_card",
         "dark_army_report_issue",
-        "dark_army_report_papercut"]
+        "dark_army_report_papercut", "dark_army_file_route"]
 
 
 def test_host_argument_defaults_to_claude_and_accepts_codex():
@@ -816,13 +838,13 @@ def test_codex_lists_only_the_board_verbs():
         "dark_army_nothing_to_plan", "dark_army_attach_report", "dark_army_needs_manual_check",
         "dark_army_needs_decision", "dark_army_next_card",
         "dark_army_report_issue",
-        "dark_army_report_papercut"]
+        "dark_army_report_papercut", "dark_army_file_route"]
     assert [tool["name"] for tool in cs.tools_for_host(cs.HOST_CODEX)] == [
         "dark_army_add_card", "dark_army_close_card", "dark_army_attach_plan",
         "dark_army_nothing_to_plan", "dark_army_attach_report", "dark_army_needs_manual_check",
         "dark_army_needs_decision", "dark_army_next_card",
         "dark_army_report_issue",
-        "dark_army_report_papercut"]
+        "dark_army_report_papercut", "dark_army_file_route"]
 
 
 def test_codex_may_flag_a_manual_check_on_its_card(monkeypatch):
@@ -1072,7 +1094,7 @@ def test_tools_for_host_spells_every_verb_with_its_own_prefix(name, prefix):
                      ("add_card", "close_card", "attach_plan",
                       "nothing_to_plan", "attach_report",
                       "needs_manual_check", "needs_decision", "next_card",
-                      "report_issue", "report_papercut")]
+                      "report_issue", "report_papercut", "file_route")]
     # The descriptions name siblings in the same spelling, never the other.
     other = "bob_" if prefix == "dark_army_" else "dark_army_"
     for tool in cs.tools_for_host(cs.HOST_CLAUDE, name):
@@ -3054,3 +3076,77 @@ async def test_a_session_in_a_card_folder_files_its_card_for_the_checkout(
         assert store.cards()[0]["root"] == checkout
     finally:
         store.close()
+
+
+# ── `dark_army_file_route`: a goal's pilot files its whole route ───────
+
+
+@pytest.mark.parametrize("host", [cs.HOST_CLAUDE, cs.HOST_CODEX])
+def test_both_hosts_list_the_route_tool_under_both_names(host):
+    for name, prefix in (("dark-army", "dark_army_"), ("bob", "bob_")):
+        names = [t["name"] for t in cs.tools_for_host(host, name)]
+        assert prefix + "file_route" in names
+    tool = next(t for t in cs.tools_for_host(host)
+                if t["name"] == "dark_army_file_route")
+    props = tool["inputSchema"]["properties"]
+    assert "session_id" not in props and "root" not in props
+    assert props["steps"]["maxItems"] == cs.ROUTE_MAX_STEPS == 20
+    assert tool["inputSchema"]["required"] == ["steps"]
+
+
+def test_the_route_call_sends_the_secret_and_clamps_its_input(monkeypatch):
+    server = cs.ChannelServer(stdin=io.StringIO(), stdout=io.StringIO())
+    server.port = 51234
+    server.secret = "shh"
+    server.active = True
+    sent = []
+    monkeypatch.setattr(server, "call_daemon", lambda msg: sent.append(msg) or {
+        "ok": True, "filed": 2, "replaced": 1})
+    result = server.call_tool({"name": "dark_army_file_route", "arguments": {
+        "steps": [
+            {"key": "k" * 99, "title": "t" * 500, "summary": "s" * 900,
+             "plan": "p" * 3000, "depends_on": ["d" * 200, "", 5] + ["x"] * 20},
+            "not a step", 7,
+            {"key": "b", "title": "two", "plan": "b.md"}],
+        "keep": ["a" * 200, "", "b"] + ["c"] * 40}})
+    assert result.get("isError") is not True, result
+    text = result["content"][0]["text"]
+    assert text.startswith("Filed 2 steps of the route; replaced 1 waiting")
+    (msg,) = sent
+    assert msg["type"] == "board_route_request"
+    assert msg["secret"] == "shh" and msg["port"] == 51234
+    assert "pid" in msg and "session_id" not in msg
+    first, second = msg["steps"]
+    assert len(first["key"]) == 32 and len(first["title"]) == 120
+    assert len(first["summary"]) == 400 and len(first["plan"]) == 1024
+    assert len(first["depends_on"]) == 8 and len(first["depends_on"][0]) == 64
+    assert second["depends_on"] == [] and second["summary"] == ""
+    assert len(msg["keep"]) == cs.ROUTE_KEEP_MAX
+    assert all(len(k) <= 64 for k in msg["keep"])
+
+
+def test_a_refused_route_says_why_and_a_silent_daemon_is_an_error(monkeypatch):
+    server = cs.ChannelServer(stdin=io.StringIO(), stdout=io.StringIO())
+    server.active = True
+    steps = [{"key": "a", "title": "t", "plan": "p.md"}]
+    monkeypatch.setattr(server, "call_daemon", lambda msg: {
+        "ok": False, "detail": "the steps wait on each other in a loop"})
+    refused = server.call_tool({"name": "dark_army_file_route",
+                                "arguments": {"steps": steps}})
+    assert refused["isError"] is True
+    assert "loop" in refused["content"][0]["text"]
+    monkeypatch.setattr(server, "call_daemon", lambda msg: None)
+    silent = server.call_tool({"name": "dark_army_file_route",
+                               "arguments": {"steps": steps}})
+    assert silent["isError"] is True
+    empty = server.call_tool({"name": "dark_army_file_route",
+                              "arguments": {"steps": ["junk"]}})
+    assert empty["isError"] is True
+
+
+def test_the_legacy_name_refuses_the_current_route_tool():
+    server = cs.ChannelServer(stdin=io.StringIO(), stdout=io.StringIO(),
+                              name="bob")
+    result = server.call_tool({"name": "dark_army_file_route",
+                               "arguments": {"steps": []}})
+    assert result["isError"] is True

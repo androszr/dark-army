@@ -339,6 +339,13 @@ DEFAULTS = {
     # Stored as {key_code, modifiers, label} when a shortcut is recorded; an
     # empty dict is "no shortcut", not a wildcard.
     "dictation_shortcut": {},
+    # Hold-to-talk from any app (`docs/comm-composer.md`, *Hold to talk from any
+    # app*). Off until a person turns it on; the key defaults to Control-Option-
+    # Space (NSEvent control 1<<18 + option 1<<19). New keys, never renamed;
+    # an older build ignores them, and a malformed `talk_shortcut` reads as
+    # this default. Not `dictation_shortcut`: that one is MacWhisper's.
+    "talk_enabled": False,
+    "talk_shortcut": {"key_code": 49, "modifiers": 786432, "label": "⌃⌥Space"},
     # Which Claude account the sessions Dark Army opens run on
     # (`docs/launch-accounts.md`). **Off** by default — while off nothing
     # changes and every launch is Main. `launch_accounts` is the person's

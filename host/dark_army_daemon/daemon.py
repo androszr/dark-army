@@ -1498,7 +1498,7 @@ CHILD_WORK_EVENTS = frozenset({
 CHANNEL_MESSAGE_TYPES = (
     "channel_attach", "channel_permission_request",
     "board_card_request", "board_issue_request", "board_close_request",
-    "board_papercut_request",
+    "board_papercut_request", "board_route_request",
     "board_attach_request", "board_attach_report_request",
     "board_manual_request", "board_decision_request", "board_answer_request",
     "board_no_work_request",
@@ -3483,7 +3483,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                         "board_answer_request", "board_no_work_request",
                         "knowledge_read_request", "knowledge_write_request",
                         "board_start_ask_request", "board_next_request",
-                        "project_create_request", "board_propose_request"):
+                        "project_create_request", "board_propose_request",
+                        "board_route_request"):
                 # These ride a `tools/call`. Refused *with a reply*: an
                 # unanswered id is a session waiting for ever, which is worse
                 # than the thing being prevented.
@@ -3521,6 +3522,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # tests. Both board verbs sit here for that one reason.
         if msg.get("type") == "board_card_request":
             return await self._handle_board_card_request(msg)
+        if msg.get("type") == "board_route_request":
+            return await self._handle_board_route_request(msg)
         if msg.get("type") == "board_issue_request":
             return await self._handle_board_issue_request(msg)
         if msg.get("type") == "board_papercut_request":
@@ -4501,7 +4504,25 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # alternative under a shared parent pid is "could not tell which
         # session asked".
         sid = entry.get("session_id") or ""
-        if sid and (not require_known or sid in self._session_states):
+        if sid and sid in self._session_states:
+            return sid
+        if sid and not require_known:
+            # A `/clear` starts a new id in the same Claude process, but the
+            # channel keeps the id it announced at launch, so its board calls
+            # arrived under a dead id and every identity check refused them
+            # (Mission Control's `dark_army_propose_card`, 17 Dec 2026). A
+            # Claude process hosts one session at a time, so a unique hooked
+            # session stamped `claude` at the channel's pid is the caller.
+            # Only an explicit stamp counts (every Claude hook carries one):
+            # Grok's leader pid is shared by every window and never resolved.
+            pid = entry.get("pid")
+            if pid:
+                successors = [
+                    other for other, state in self._session_states.items()
+                    if state.get("pid") == pid
+                    and state.get("provider") == "claude"]
+                if len(successors) == 1:
+                    return successors[0]
             return sid
         if not entry.get("pid"):
             return None

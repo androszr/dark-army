@@ -10,7 +10,7 @@ import pytest
 
 from dark_army_daemon import board as board_mod
 from dark_army_daemon.board import ALREADY_CREATED, BoardStore, COLUMNS, \
-    MAX_BLOCKERS, MAX_CARDS, MAX_CLOSE_NOTE_CHARS, MAX_MANUAL_STEPS_CHARS, \
+    MAX_BLOCKERS, MAX_CLOSE_NOTE_CHARS, MAX_MANUAL_STEPS_CHARS, \
     MAX_MESSAGE_CHARS, MAX_PROMPT_CHARS, MAX_SUMMARY_CHARS, \
     MAX_THREAD_MESSAGES, SCHEMA_VERSION, WAL_SIZE_LIMIT_BYTES, parse_ids, \
     with_ready_alias
@@ -355,13 +355,14 @@ def test_a_long_prompt_is_refused_on_update_too(store):
     assert store.get(made["id"])["prompt"] == "short"
 
 
-def test_the_board_refuses_to_grow_past_max_cards(store, monkeypatch):
-    monkeypatch.setattr(board_mod, "MAX_CARDS", 3)
-    for _ in range(3):
+def test_the_board_has_no_card_limit(store):
+    """A long board never refuses a new card or a scout: the old 500-card cap
+    blocked scouting on a busy machine."""
+    assert not hasattr(board_mod, "MAX_CARDS")
+    for _ in range(5):
         _card(store)
-    card, detail = store.create({"title": "one too many"})
-    assert card is None
-    assert "full" in detail
+    card, detail = store.create({"title": "one more"})
+    assert card is not None, detail
 
 
 # --- the plain-language line --------------------------------------------------
@@ -1950,7 +1951,7 @@ def test_moving_a_queued_card_by_hand_clears_its_queue_slot(store):
 
 
 def test_the_queue_is_bounded_per_project(store):
-    """`MAX_QUEUED_PER_PROJECT`, refused at the store like `MAX_CARDS`.
+    """`MAX_QUEUED_PER_PROJECT`, refused at the store.
 
     And the bound counts *joining*: a card already in the queue can be
     re-stamped without being refused by the count it is itself part of.
@@ -3034,8 +3035,7 @@ def test_invalid_create_token_is_refused(store):
     assert store.total() == 0
 
 
-def test_replay_does_not_consume_max_cards(store, monkeypatch):
-    monkeypatch.setattr(board_mod, "MAX_CARDS", 3)
+def test_replay_does_not_create_a_second_row(store):
     first, _ = store.create({"title": "one", "create_token": _TOKEN})
     _card(store, title="two")
     _card(store, title="three")
