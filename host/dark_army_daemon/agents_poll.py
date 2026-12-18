@@ -21,6 +21,7 @@ import json
 import logging
 import os
 import shutil
+import signal
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -50,6 +51,9 @@ CLAUDE_CANDIDATES = (
 
 POLL_INTERVAL_SECONDS = 10.0
 QUERY_TIMEOUT_SECONDS = 8.0
+# How long the cleanup after a timeout may wait for the pipes to close. A helper
+# that left the group (its own `setsid`) must not hold the poll any longer.
+REAP_TIMEOUT_SECONDS = 2.0
 
 # Polling `claude agents --json` means forking the Claude Code CLI — a Bun
 # runtime — and at one spawn per 10s that is 8,640 launches a day costing about
@@ -65,15 +69,16 @@ QUERY_TIMEOUT_SECONDS = 8.0
 POLL_MAX_INTERVAL_SECONDS = 60.0
 POLL_BACKOFF_AFTER = 3          # unchanged polls before slowing down
 
-# How long one whole poll may take, the kill-and-reap included. The query's own
-# timeout bounds `communicate()`, but not the `proc.wait()` after a kill: a
-# child whose exit the event loop never hears of parks that await for good, and
-# with it the only task that ever refreshes the roster. Seen for real: the
+# How long one whole poll may take. The query's own path is bounded end to end
+# (QUERY_TIMEOUT_SECONDS + REAP_TIMEOUT_SECONDS): the timeout kills the CLI's
+# whole process group and the reap that follows has its own limit. This deadline
+# stays as the backstop for a child exit the loop never hears of, which would
+# park the only task that ever refreshes the roster. Seen for real: the
 # roster froze for a week with no error, so sessions that had long gone kept
 # their cards "live" and every merge on them was refused.
 POLL_DEADLINE_SECONDS = QUERY_TIMEOUT_SECONDS + 7.0
 # A poller with no attempt for this long is stuck or dead, and is restarted on
-# the next `poll_soon()` (`docs/context-host.md`, *agents_poll.py*).
+# the next `poll_soon()` (`AgentsPoller.stale` / `restart_if_stale`, below).
 POLL_STALE_SECONDS = POLL_MAX_INTERVAL_SECONDS * 3 + POLL_DEADLINE_SECONDS
 
 # How long a background agent may sit `blocked` before it stops being an alert and
@@ -170,6 +175,64 @@ def parse_agents_json(payload: str) -> Optional[list[AgentRecord]]:
     return records
 
 
+def _kill_own_group(proc) -> str:
+    """SIGKILL the process group `query_agents` created for `proc`; never raises.
+
+    An identity guard in the sense of CLAUDE.md's destructive-verb rule, re-checked
+    at the moment of signalling. Returns the arm taken: "group", "child",
+    "orphaned-group" or "none".
+
+    Arm 1, leader unreaped (returncode None, so its pid cannot be recycled): kill
+    the group only if the leader is its own group leader and that group is not
+    Dark Army's own; otherwise kill just the child.
+    Arm 2, leader already reaped: if getpgid(pid) still succeeds the number was
+    recycled, so signal nothing. If no process holds the number but a group with
+    that id exists, POSIX never reuses a pid while a group has it, so the group
+    can only be the orphaned one this call created.
+    Residual: the leader may be reaped between the check and the signal in arm 1;
+    the group id stays valid while any member lives, as in every pid-based guard
+    here."""
+    pid = proc.pid
+    own = os.getpgrp()
+    if proc.returncode is None:
+        try:
+            pgid = os.getpgid(pid)
+        except ProcessLookupError:
+            return "none"
+        except OSError:
+            pgid = None
+        if pgid is not None and pgid == pid and pgid != own:
+            try:
+                os.killpg(pgid, signal.SIGKILL)
+                return "group"
+            except ProcessLookupError:
+                return "none"
+            except PermissionError:
+                pass
+            except OSError:
+                pass
+        try:
+            proc.kill()
+        except (ProcessLookupError, OSError):
+            pass
+        return "child"
+    try:
+        os.getpgid(pid)
+        return "none"          # the number was recycled: not ours
+    except ProcessLookupError:
+        pass
+    except OSError:
+        return "none"
+    if pid == own:
+        return "none"
+    try:
+        os.killpg(pid, 0)
+        os.killpg(pid, signal.SIGKILL)
+        return "orphaned-group"
+    except (ProcessLookupError, PermissionError, OSError):
+        return "none"
+
+
 async def query_agents(
     timeout: float = QUERY_TIMEOUT_SECONDS,
     on_error: Optional[Callable[[str], None]] = None,
@@ -202,6 +265,9 @@ async def query_agents(
             # it lists every session regardless of where it runs.
             cwd=str(Path.home()),
             env=subprocess_env.clean_env(),
+            # A fresh process group: the CLI leads it, so everything it starts can
+            # be ended together when the query times out.
+            start_new_session=True,
         )
     except OSError as exc:
         fail(f"could not run {binary}: {exc}")
@@ -210,11 +276,36 @@ async def query_agents(
     try:
         stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
     except asyncio.TimeoutError:
+        holder = False
         try:
-            proc.kill()
-            await proc.wait()          # reap it; a zombie every 10s adds up
+            _kill_own_group(proc)
+            # reap it; a zombie every 10s adds up. Bounded: a holder that left
+            # the group must not hold the poll.
+            await asyncio.wait_for(proc.wait(), REAP_TIMEOUT_SECONDS)
+        except asyncio.TimeoutError:
+            holder = True
         except (ProcessLookupError, OSError):
             pass
+        # `Process.wait()` returns as soon as the leader is reaped, pipes or no
+        # pipes, so look for a pipe a helper still holds. `_transport` and
+        # `_pipes` are private stdlib API: best effort, and if a Python renames
+        # them the only cost is an fd held until the holder exits.
+        transport = getattr(proc, "_transport", None)
+        try:
+            pipes = getattr(transport, "_pipes", {}) or {}
+            if any(p is not None and not p.disconnected for p in pipes.values()):
+                holder = True
+        except Exception:  # best effort: private stdlib API
+            pass
+        if holder:
+            try:
+                if transport is not None:
+                    transport.close()
+            except Exception:  # best effort: private stdlib API
+                pass
+            fail(f"`claude agents --json` timed out after {timeout:.0f}s and a "
+                 "helper it started is still holding its output")
+            return None
         fail(f"`claude agents --json` timed out after {timeout:.0f}s")
         return None
 
