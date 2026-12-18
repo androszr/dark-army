@@ -450,6 +450,7 @@ ALLOWED_EXACT = {
     ("host/dark_army_daemon/daemon_board.py", "bob"),     # card_messages author
     ("host/dark_army_daemon/daemon_steering.py", "bob"),  # card_messages author
     ("host/dark_army_daemon/daemon_issues.py", "bob"),    # card_messages author
+    ("host/dark_army_daemon/daemon_goal_thread.py", "bob"),  # card_messages author
 }
 #: Fragments that are themselves wire markers wherever they appear.
 _WIRE_FRAGMENTS = ('source="bob"',)

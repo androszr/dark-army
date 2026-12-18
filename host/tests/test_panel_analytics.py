@@ -179,6 +179,17 @@ def test_values_outside_the_lists_are_dropped_and_ranges_clamped():
     assert admit("setting_changed", "not a dict") == {}
 
 
+def test_papercut_is_an_allowed_filter_value_and_card_source():
+    admit = panel_analytics.admit
+    assert admit("board_filter_changed", {"facet": "source", "value": "papercut"}) \
+        == {"facet": "source", "value": "papercut"}
+    assert admit("card_verb_pressed", {"card_source": "papercut"}) \
+        == {"card_source": "papercut"}
+    assert admit("board_filter_changed", {"facet": "source", "value": "papercuts!"}) \
+        == {"facet": "source"}
+    assert admit("card_verb_pressed", {"card_source": "bogus"}) == {}
+
+
 def test_a_project_slug_that_clean_props_would_keep_is_dropped_here():
     assert analytics.clean_props({"column": "dark-army"}) == {"column": "dark-army"}
     assert panel_analytics.admit("card_window_opened", {"column": "dark-army"}) == {}

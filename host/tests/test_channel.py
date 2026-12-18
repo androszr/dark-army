@@ -796,14 +796,14 @@ def test_the_handshake_now_advertises_tools():
     assert "claude/channel" in caps["experimental"]
 
 
-def test_tools_list_names_exactly_the_fifteen_verbs():
-    """Fourteen — eight board verbs (the bug report is the eighth), the two
+def test_tools_list_names_exactly_the_nineteen_verbs():
+    """Nineteen — the board verbs, the goal thread's post and read, the two
     knowledge ones, Mission Control's ask to start a card, a batch session's
     move to its next card, Mission Control's new project and its daily-review
-    card — and the
-    list is exhaustive on purpose: every name here is something an agent can
-    do to Dark Army, and a fifteenth arriving unnoticed is the thing this
-    assertion exists to prevent."""
+    card, and the pilot's route — and the list is exhaustive on purpose:
+    every name here is something an agent can do to Dark Army, and a
+    twentieth arriving unnoticed is the thing this assertion exists to
+    prevent."""
     reply = _run(_server(), [{"jsonrpc": "2.0", "id": 2,
                               "method": "tools/list"}])[0]
     tools = reply["result"]["tools"]
@@ -811,11 +811,13 @@ def test_tools_list_names_exactly_the_fifteen_verbs():
         "dark_army_add_card", "dark_army_close_card", "dark_army_attach_plan",
         "dark_army_nothing_to_plan", "dark_army_attach_report", "dark_army_needs_manual_check",
         "dark_army_needs_decision", "dark_army_answer_card",
+        "dark_army_goal_post", "dark_army_goal_read",
         "dark_army_knowledge_read", "dark_army_knowledge_write",
         "dark_army_request_start", "dark_army_next_card",
         "dark_army_create_project", "dark_army_propose_card",
         "dark_army_report_issue",
-        "dark_army_report_papercut", "dark_army_file_route"]
+        "dark_army_report_papercut", "dark_army_file_route",
+        "dark_army_tidy_cards"]
 
 
 def test_host_argument_defaults_to_claude_and_accepts_codex():

@@ -471,7 +471,8 @@ def test_the_counter_shows_past_eighty_percent_and_over_the_cap_is_refused(probe
 
 def test_the_menu_folds_the_chips_once_the_chat_has_messages():
     """The "…" menu (13 Dec 2026) is the chips' home once a message exists:
-    Needs me and Continue, a divider, Clear chat… confirmed. Stop is the
+    Needs me and Continue, a divider, Clear chat (confirmed on the phone
+    only). Stop is the
     send button; an agent's own chat has no "Needs me"."""
     for path in (PANEL_FILE, PHONE_FILE):
         text = path.read_text(encoding="utf-8")
