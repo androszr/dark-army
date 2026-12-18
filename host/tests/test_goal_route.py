@@ -340,7 +340,8 @@ def test_route_step_is_a_single_writer_column_and_not_writable():
     assert board.SINGLE_WRITER["route_step"] == "file_route"
     assert "route_step" not in board.BoardStore._WRITABLE
     assert "route_step" not in board.REVISED_COLUMNS
-    assert board.SCHEMA_VERSION == 42
+    # `route_step` took no version of its own; v43 is the partner columns'.
+    assert board.SCHEMA_VERSION == 43
 
 
 # ── the walk ───────────────────────────────────────────────────────────
