@@ -261,7 +261,7 @@ open Agent Skills format's own limits.
 | `listing-budget` | Name and description load into every session, used or not, and the briefs' pairs go to the Prepare helper. | `len(name) + len(description)` at most 512 characters (about 128 tokens). |
 | `body-length` | A long body costs every run that loads it. | At most 500 lines after the frontmatter. |
 | `no-mcp-json` | A server definition travelling inside a skill folder, and through the pack into every enrolled project, is a supply-chain path; the person configures servers in the project's own settings. | No file named `.mcp.json` at any depth under `.claude/skills`, `.agents/skills`, `.claude/plugins`, the pack template's skills and the pack profiles' skills. |
-| `references-exist` | A pointer to a file that is not there sends the agent hunting. | Backticked spans and Markdown link targets outside fenced code that hold a `/` and whose first component exists in the checkout or the skill's folder must exist, unless git ignores them (build output); for the pack, inside the rendered project. Placeholders (`<` `>` `{` `}` `$` `*` `\|`), `~`, absolute paths and URLs are skipped; `NOT_REFERENCES` lists deliberate non-paths with a reason. |
+| `references-exist` | A pointer to a file that is not there sends the agent hunting. | Backticked spans and Markdown link targets outside fenced code that hold a `/` and whose first component exists in the checkout or the skill's folder must exist, unless git ignores them (build output); for the pack, inside the rendered project. The same check runs over every other `.md` file in a skill's folder (its reference files, nested ones included), where a path may also resolve against that file's own folder; `host/tests/test_skill_lint_reference_files.py`. Placeholders (`<` `>` `{` `}` `$` `*` `\|`), `~`, absolute paths and URLs are skipped; `NOT_REFERENCES` lists deliberate non-paths with a reason. |
 | `numbered-steps` | A procedure with order is followed in order. | Workflow skills only (the body runs a command in an inline span or a shell fence): at least two numbered items or `Step`/`Phase`/`Stage N` headings outside fences, in `SKILL.md` or the `.md` files it names inside its own folder. |
 | `recovery-table` | A step that fails needs a named next action. | Workflow skills only: a heading naming failure, error, recovery or troubleshooting (or "goes wrong") followed, in its section, by a Markdown table with a header, a separator and at least one row. |
 | `bare-retry` | "Try again" is not a recovery. | No list item or table cell, on its own, reading `try again`, `retry`, `rerun`, `run again` and the like. Applies to briefs too. |
@@ -270,7 +270,7 @@ open Agent Skills format's own limits.
 every skill and brief. `numbered-steps`, `recovery-table` and `bare-retry`
 are house style and skip `STYLE_EXEMPT`: the `gitnexus-*` skills (rewritten
 by `gitnexus analyze`) and `shunt`, `knowledge`, `security-audit` (the pack
-template is the master; `tools/sync_*_skill.py` copies them).
+template is the master; `tools/sync_*_skill.py` copies them). A skill's reference files get `references-exist` alone; the other rules read them only to find a workflow skill's steps and failure table.
 
 **The pack's rendered skills.** `host/tests/test_skill_lint_pack.py` renders
 the agent pack (`pack_render.render`) for `web`, `ios` and `both`, with the
