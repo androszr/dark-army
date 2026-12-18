@@ -118,9 +118,13 @@ struct CardMessage: Decodable, Equatable, Identifiable {
     var via = ""
     var text = ""
     var createdAt: Double = 0
+    /// A goal-thread post's own words about who it woke and who it only
+    /// told, drawn verbatim; `""` on every other message and on an older
+    /// daemon's.
+    var delivery = ""
 
     enum CodingKeys: String, CodingKey {
-        case id, author, kind, via, text
+        case id, author, kind, via, text, delivery
         case cardId = "card_id"
         case authorName = "author_name"
         case createdAt = "created_at"
@@ -136,6 +140,7 @@ struct CardMessage: Decodable, Equatable, Identifiable {
         via = c.value(.via, "")
         text = c.value(.text, "")
         createdAt = c.value(.createdAt, 0)
+        delivery = c.value(.delivery, "")
     }
 
     init() {}

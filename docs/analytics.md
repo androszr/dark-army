@@ -97,7 +97,7 @@ The daily analytics review: once a local day Dark Army turns the numbers into
 suggestion cards. It is the
 **one bounded exception** to "only a deliberate human gesture puts work in
 front of the launcher": it starts, moves, merges and pushes nothing, and only
-Prep cards can come of it. It is not a sixth place the daemon acts on a
+Prep cards can come of it. It is not a seventh place the daemon acts on a
 session either: it is the autopilot wake's argument (`docs/context-host.md`).
 
 - **When.** `AnalyticsReviewMixin._analytics_review_keeper`
