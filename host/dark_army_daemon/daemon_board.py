@@ -14183,6 +14183,7 @@ class BoardVerbsMixin:
         if ledger is None:
             delegations, kept_out, worker_cost = 0, 0, None
             research = 0
+            helper_on_account = helper_fallbacks = 0
             partner_read = await loop.run_in_executor(
                 None, work_record.read_partner_ledger, None)
         else:
@@ -14192,6 +14193,11 @@ class BoardVerbsMixin:
             research = await loop.run_in_executor(
                 None, work_record.research_delegations,
                 paths.SHUNT_LEDGER_DIR / ledger)
+            # Which hand-offs ran on another account, off the same file.
+            helper_on_account, helper_fallbacks = (
+                await loop.run_in_executor(
+                    None, work_record.helper_account_counts,
+                    paths.SHUNT_LEDGER_DIR / ledger))
             # What the partner did, off the same ledger's `mode: check`
             # lines, on the executor beside the other two reads.
             partner_read = await loop.run_in_executor(
@@ -14249,6 +14255,12 @@ class BoardVerbsMixin:
             self._log_card_event(
                 card or {"id": card_id}, "card_partner_handoffs",
                 session_id=session_id, **props)
+        if helper_on_account or helper_fallbacks:
+            # Two counts: no account id, label or folder is sent.
+            self._log_card_event(
+                card or {"id": card_id}, "card_helper_accounts",
+                session_id=session_id, on_account=int(helper_on_account),
+                fallbacks=int(helper_fallbacks))
         taste_count, taste_status = taste_canvas.made_in(files)
         if taste_count:
             self._log_card_event(
@@ -20481,6 +20493,34 @@ class BoardVerbsMixin:
         self.launch_account_choice = launch_accounts.normalise_choice(
             choice, self.launch_accounts)
 
+    def set_helper_account_choice(self, choice) -> None:
+        """"Helpers use": `main` or a registered account's id
+        (`launch_accounts.normalise_helper_choice`). Swapped whole."""
+        self.helper_account_choice = launch_accounts.normalise_helper_choice(
+            choice, self.launch_accounts)
+
+    def set_helper_tally(self, tally) -> None:
+        """Today's hand-offs per account, `{id: {handoffs, fallbacks}}`, for
+        the Accounts page. Swapped whole; AppKit thread."""
+        self._helper_tally = dict(tally) if isinstance(tally, dict) else {}
+
+    def helper_account_decision(self, now=None) -> dict:
+        """What `helper-account.json` should say right now
+        (`launch_accounts.choose_helper`, over the same readiness and
+        thresholds a launch uses). In-memory state only, so it is safe on the
+        loop and on the menu bar's limits worker. Ids and an enum, no
+        folder."""
+        readings = self.launch_account_readings()
+        choice = launch_accounts.normalise_helper_choice(
+            self.helper_account_choice, self.launch_accounts)
+        account, reason = launch_accounts.choose_helper(
+            self._launch_accounts_ready(readings), readings,
+            enabled=bool(self.launch_accounts_enabled), choice=choice,
+            ceiling=float(self.launch_account_five_hour_percent),
+            seven_day_ceiling=float(self.launch_account_seven_day_percent),
+            now=now)
+        return launch_accounts.helper_decision(account, reason, choice, now)
+
     def _launch_accounts_ready(self, readings: dict) -> list:
         """The registered accounts with `ready` set: the folder set up
         (`status == "current"`, read by the menu bar) and a session from it
@@ -20542,7 +20582,8 @@ class BoardVerbsMixin:
             five=self.launch_account_five_hour_percent,
             seven=self.launch_account_seven_day_percent,
             handoff_enabled=self.account_handoff_enabled,
-            sessions_by_account=sessions, handing_off_by_account=handing)
+            sessions_by_account=sessions, handing_off_by_account=handing,
+            helpers_by_account=dict(self._helper_tally))
 
     async def _account_wrap(self, tool: str, argv: list, *, ceiling=None,
                             unknown_holds: bool = False) -> tuple:

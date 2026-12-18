@@ -197,6 +197,8 @@ What the helper did is counted, never estimated: `tools/ship_efficiency.py
 shunt --ledgers <dir>` reads the per-session ledgers, and `## Delegation` in
 `docs/ship-efficiency.md` says what was and was not measured. Scout and
 scouting also hand research to the helper (`research.py`; `## Delegation`).
+On Claude the helper may run on another registered account (`docs/launch-accounts.md`,
+*Helpers on another account*).
 
 Skills may fill read-only facts in at load: `docs/ship-efficiency.md`, *Load-time context*.
 

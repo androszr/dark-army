@@ -464,6 +464,88 @@ def read_shunt_ledger(path) -> tuple:
     return len(seen), lines_out, (round(cost, 4) if cost_known else None)
 
 
+def _shunt_records(path):
+    """Each distinct, non-refused JSON-object record of one ledger file,
+    under `read_shunt_ledger`'s rules (bounded read, dedupe by
+    `delegation_id`, a malformed line skipped). Never raises."""
+    try:
+        with open(path, "rb") as fh:
+            raw = fh.read(MAX_SHUNT_LEDGER_BYTES)
+    except (OSError, TypeError, ValueError):
+        return []
+    seen: set = set()
+    out = []
+    for line in raw.decode("utf-8", "replace").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(record, dict):
+            continue
+        ident = record.get("delegation_id")
+        if not isinstance(ident, str) or not ident.strip() or ident in seen:
+            continue
+        if record.get("outcome") == "refused":
+            continue
+        seen.add(ident)
+        out.append(record)
+    return out
+
+
+def helper_account_counts(path) -> tuple:
+    """`(on_account, fallbacks)` for one session's ledger: hand-offs whose
+    `account` is neither absent nor `main`, and hand-offs that carry an
+    `account_fallback`. `(0, 0)` where there is no ledger. Executor only."""
+    on_account = fallbacks = 0
+    for record in _shunt_records(path):
+        account = record.get("account")
+        if isinstance(account, str) and account and account != "main":
+            on_account += 1
+        if record.get("account_fallback"):
+            fallbacks += 1
+    return on_account, fallbacks
+
+
+def helper_tally_since(folder, since, *, max_files: int = 200) -> dict:
+    """`{account_id: {"handoffs": n, "fallbacks": m}}` over the newest
+    ledgers in `folder` modified at or after `since`, counting the records
+    that carry an `account` and whose `at` is at or after `since`. A missing
+    folder reads `{}`. At most `max_files` files, each bounded by
+    `MAX_SHUNT_LEDGER_BYTES`. Worker thread only."""
+    try:
+        names = [n for n in os.listdir(folder) if n.endswith(".jsonl")]
+    except (OSError, TypeError, ValueError):
+        return {}
+    dated = []
+    for name in names:
+        full = os.path.join(folder, name)
+        try:
+            mtime = os.stat(full).st_mtime
+        except OSError:
+            continue
+        if mtime >= since:
+            dated.append((mtime, full))
+    dated.sort(reverse=True)
+    tally: dict = {}
+    for _mtime, full in dated[:max(int(max_files), 0)]:
+        for record in _shunt_records(full):
+            account = record.get("account")
+            if not isinstance(account, str) or not account:
+                continue
+            at = record.get("at")
+            if isinstance(at, bool) or not isinstance(at, (int, float)) \
+                    or at < since:
+                continue
+            row = tally.setdefault(account, {"handoffs": 0, "fallbacks": 0})
+            row["handoffs"] += 1
+            if record.get("account_fallback"):
+                row["fallbacks"] += 1
+    return tally
+
+
 def research_delegations(path) -> int:
     """How many distinct delegations on one session's ledger were research
     hand-offs (`mode == "research"`): the subset of `read_shunt_ledger`'s

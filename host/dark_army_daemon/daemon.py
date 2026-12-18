@@ -2618,6 +2618,12 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         self.default_tool: str = "claude"
         self.launch_accounts: list = []
         self.launch_account_choice: str = "auto"
+        # "Helpers use" (`docs/launch-accounts.md`, *Helpers on another
+        # account*): `main` or an account id, and today's hand-off tally
+        # per account for the Accounts page. Both swapped whole by their
+        # setters; the loop only reads them.
+        self.helper_account_choice: str = "main"
+        self._helper_tally: dict = {}
         # The two limits and the hand-off switch (`account_handoff.py`):
         # plain attributes swapped whole by the AppKit thread's setters.
         self.launch_account_five_hour_percent: int = 90

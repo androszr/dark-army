@@ -1378,3 +1378,94 @@ def test_the_next_mark_follows_choose():
                 ACC_ID: {"five_hour_pct": 5, "seven_day_pct": 5}}
     section = _section(readings=readings, handing_off_by_account={})
     assert [a["next"] for a in section["accounts"]] == [False, True]
+
+
+# --- Helpers use (docs/launch-accounts.md, *Helpers on another account*) ----
+
+
+def _helper(**over):
+    args = dict(enabled=True, choice=ACC_ID, ceiling=90.0,
+                seven_day_ceiling=97.0, now=1000.0)
+    args.update(over)
+    accounts = args.pop("accounts", [_ready()])
+    readings = args.pop("readings", {})
+    return la.choose_helper(accounts, readings, **args)
+
+
+def test_choose_helper_off_and_main_are_main():
+    assert _helper(enabled=False) == (la.main_account(), "off")
+    assert _helper(choice="main") == (la.main_account(), "main chosen")
+    assert _helper(choice="auto")[1] == "main chosen"
+
+
+def test_choose_helper_gone_id_reads_main():
+    assert _helper(choice="deadbeef")[1] == "main chosen"
+
+
+def test_choose_helper_not_ready_falls_back():
+    acc, why = _helper(accounts=[_ready(ready=False)])
+    assert acc["id"] == "main" and why == "not_ready"
+
+
+def test_choose_helper_near_either_limit_falls_back_unlike_a_pinned_launch():
+    acc, why = _helper(readings={ACC_ID: {"five_hour_pct": 95}})
+    assert acc["id"] == "main" and why == "near_limit"
+    acc, why = _helper(readings={ACC_ID: {"seven_day_pct": 98}})
+    assert acc["id"] == "main" and why == "near_limit"
+
+
+def test_choose_helper_a_passed_reset_or_unknown_reading_is_room():
+    passed = {ACC_ID: {"five_hour_pct": 99, "five_hour_resets_at": 500.0}}
+    assert _helper(readings=passed)[0]["id"] == ACC_ID
+    assert _helper(readings={})[1] == "ready"
+
+
+def test_choose_helper_ready():
+    acc, why = _helper(readings={ACC_ID: {"five_hour_pct": 10}})
+    assert acc["id"] == ACC_ID and why == "ready"
+
+
+def test_normalise_helper_choice():
+    accounts = [_ready()]
+    assert la.normalise_helper_choice("auto", accounts) == "main"
+    assert la.normalise_helper_choice("junk", accounts) == "main"
+    assert la.normalise_helper_choice(None, accounts) == "main"
+    assert la.normalise_helper_choice(ACC2_ID, accounts) == "main"
+    assert la.normalise_helper_choice(ACC_ID, accounts) == ACC_ID
+
+
+def test_helper_decision_holds_five_keys_and_no_path():
+    got = la.helper_decision(_ready(), "ready", ACC_ID, now=5.0)
+    assert set(got) == {"version", "choice", "account", "reason", "decided_at"}
+    assert "/" not in json.dumps(got)
+    assert got["account"] == ACC_ID and got["decided_at"] == 5.0
+
+
+def test_save_helper_decision_is_atomic_0600_and_clear_is_forgiving(tmp_path):
+    path = tmp_path / "helper-account.json"
+    assert la.save_helper_decision({"version": 1}, path) is True
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert json.loads(path.read_text()) == {"version": 1}
+    la.clear_helper_decision(path)
+    la.clear_helper_decision(path)
+    assert not path.exists()
+    assert la.save_helper_decision({"x": object()}, path) is False
+
+
+def test_helper_line_wording():
+    assert la.helper_line({"handoffs": 0}) == ""
+    assert la.helper_line(None) == ""
+    assert la.helper_line({"handoffs": 1}) == "Helpers today: 1 hand-off"
+    assert la.helper_line({"handoffs": 3}) == "Helpers today: 3 hand-offs"
+    assert la.helper_line({"handoffs": 3, "fallbacks": 1}) == (
+        "Helpers today: 3 hand-offs, 1 of them a fallback")
+
+
+def test_the_sessions_line_suffix_appears_only_with_helper_handoffs():
+    base = _section()["accounts"][1]["sessions_line"]
+    none = _section(helpers_by_account={ACC_ID: {"handoffs": 0}})
+    assert none["accounts"][1]["sessions_line"] == base
+    one = _section(helpers_by_account={ACC_ID: {"handoffs": 1}})
+    assert one["accounts"][1]["sessions_line"] == base + " · 1 helper hand-off today"
+    two = _section(helpers_by_account={ACC_ID: {"handoffs": 2}})
+    assert two["accounts"][1]["sessions_line"].endswith(" · 2 helper hand-offs today")
