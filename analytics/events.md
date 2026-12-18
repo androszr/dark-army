@@ -135,6 +135,7 @@ anonymous `distinct_id`.
 |---|---|---|---|---|
 | `analytics_review_ran` | the daily analytics review is sent to Mission Control, closes or is missed | `status`, `count`, `projects`, `reason` | Does the daily review run, and why does it not? | mapped |
 | `analytics_card_proposed` | Mission Control calls `dark_army_propose_card` during the review | `status`, `kind` | Are the suggested cards filed or turned down, and of which kind? Do they get taken forward? | mapped |
+| `board_cards_tidied` | Mission Control calls `dark_army_tidy_cards` at the person's word (diary `board_tidy`) | `removed`, `count`, `refused` | Is the board tidied from Mission Control, and how much does each tidy remove, re-score or have refused? | mapped |
 
 ### Agents (mapped from the diary)
 
