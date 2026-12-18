@@ -50,6 +50,7 @@ from . import card_epics
 from . import card_line_notes
 from . import card_source
 from . import card_priority
+from . import change_risk
 from . import cpu_watch
 from . import git_fingerprint
 from . import card_prepare
@@ -1726,7 +1727,16 @@ class BoardVerbsMixin:
         # words and the file list — never rides SSE; it is fetched per card.
         head = (run_heads or {}).get(str(out.get("id") or ""))
         if isinstance(head, dict):
-            out["work_record"] = dict(head)
+            head = dict(head)
+            # The change-risk word (`change_risk.py`) is decided once, when
+            # the run ended, and rides the card as its own top-level key: on
+            # a Done card only, **absent where none** (no map, no run, a card
+            # still in flight, a label this build does not know). Both clients
+            # draw it verbatim through `ChangeRiskLabel`; neither classifies.
+            risk = change_risk.normalise(head.pop("change_risk", ""))
+            out["work_record"] = head
+            if risk and str(out.get("column_name") or "") == "done":
+                out["change_risk"] = risk
         # Where this card's bug report stands on GitHub (`card_issues`, the
         # daemon's own ledger): **absent where the card has no row**, the
         # `work_record` rule. Both clients draw `line` verbatim.
@@ -4951,8 +4961,7 @@ class BoardVerbsMixin:
         refused, so an agent working a card cannot put asks for other work
         in front of the person.
         """
-        mission_sid = str((self.mission_snapshot() or {}).get("session_id") or "")
-        if not session_id or not mission_sid or session_id != mission_sid:
+        if not self._is_mission_session(session_id):
             return None, "only Mission Control can ask Dark Army to start a card"
         if not self.board_dispatch_enabled:
             return None, "Dark Army is not allowed to start sessions (see the ⋯ menu)"
@@ -5007,6 +5016,167 @@ class BoardVerbsMixin:
                 "column": card.get("column_name"), "title": card.get("title"),
                 "project": card.get("project")}
 
+    #: The columns `tidy_cards` may touch: work nobody has started.
+    TIDY_COLUMNS = ("prep", "backlog")
+    #: Bounds on one tidy call, `channel_server`'s twins re-checked here.
+    MAX_TIDY_REMOVALS = 50
+    MAX_TIDY_PRIORITIES = 200
+    #: The shortest id prefix a tidy call may name a card by.
+    TIDY_MIN_PREFIX = 8
+
+    @staticmethod
+    def _tidy_resolve(cards: list, ref: str) -> tuple:
+        """`(card_or_None, refusal)` for one id or id prefix. A prefix must
+        be at least `TIDY_MIN_PREFIX` characters and match exactly one card,
+        so a short or ambiguous name never picks a card by luck. Pure."""
+        ref = str(ref or "").strip().lower()
+        if len(ref) < BoardVerbsMixin.TIDY_MIN_PREFIX or len(ref) > 64:
+            return None, "name it by an id of at least 8 characters"
+        hits = [c for c in cards if str(c.get("id") or "").lower() == ref]
+        if not hits:
+            hits = [c for c in cards
+                    if str(c.get("id") or "").lower().startswith(ref)]
+        if not hits:
+            return None, "no card has that id"
+        if len(hits) > 1:
+            return None, "more than one card starts with that id"
+        return hits[0], ""
+
+    @staticmethod
+    def _tidy_refusal(card: dict) -> str:
+        """Why `tidy_cards` may not touch `card`, or "" if it may. Pure."""
+        if str(card.get("column_name") or "") not in BoardVerbsMixin.TIDY_COLUMNS:
+            return "only a card in Prep or Backlog can be tidied"
+        if card.get("session_id") or card.get("link_state") == "dispatching":
+            return "this card is being worked on"
+        if card.get("refine_state") in ("dispatching", "live"):
+            return "this card is being refined"
+        if card.get("queue_state"):
+            return "this card is queued to start"
+        return ""
+
+    def _is_mission_session(self, session_id: str) -> bool:
+        """True when `session_id` is Mission Control: its main terminal or
+        one of its live extra tabs (`open_mission_tab`). A tab is a second
+        Comm conversation with the same brief, so the person's word there is
+        as good as in the main one; refusing it left a tab unable to tidy,
+        ask a start or make a project. Loop-only."""
+        if not session_id:
+            return False
+        snap = self.mission_snapshot() or {}
+        if session_id == str(snap.get("session_id") or ""):
+            return True
+        return any(session_id == str(tab.get("session_id") or "")
+                   for tab in (snap.get("tabs") or []))
+
+    async def tidy_cards(self, session_id: str, remove, priority) -> tuple:
+        """Mission Control removes and re-scores cards at the person's word.
+        `(result_or_None, detail)`; `result` holds `removed`, `rescored` and
+        `refused`, each a list of `(id, title[, note])`.
+
+        Only the Mission Control session may call it, and only on cards in
+        Prep or Backlog with no run, start, planner or queue place
+        (`_tidy_refusal`), judged on the card as it is when the call lands.
+        A removal is the person's own `delete_card` — the same locks, the
+        same live-run refusal, the same worktree and attachment clean-up. A
+        score is the ordinary `update_card` of the `priority` field, the
+        write the panel's priority box makes. Nothing starts, moves column or
+        reaches Done. The tool is never pre-approved
+        (`mission.allowed_tools`), so each call is a person's press.
+        """
+        if not self._is_mission_session(session_id):
+            return None, "only Mission Control can tidy the board"
+        if self._board is None:
+            return None, "the board is not open"
+        remove = [str(r or "") for r in (remove if isinstance(remove, list) else [])
+                  ][:self.MAX_TIDY_REMOVALS]
+        scores = {}
+        for ref, value in list((priority if isinstance(priority, dict) else {})
+                               .items())[:self.MAX_TIDY_PRIORITIES]:
+            try:
+                score = int(value) if not isinstance(value, bool) else -1
+            except (TypeError, ValueError):
+                score = -1
+            scores[str(ref or "")] = score
+        if not remove and not scores:
+            return None, "name cards to remove or scores to set"
+        cards = await self._board_call("cards") or []
+        result = {"removed": [], "rescored": [], "refused": []}
+        doomed = set()
+        for ref in remove:
+            card, why = self._tidy_resolve(cards, ref)
+            if card is not None:
+                why = self._tidy_refusal(card)
+            if why:
+                result["refused"].append((ref, (card or {}).get("title") or "", why))
+                continue
+            ok, detail = await self.delete_card(str(card.get("id")))
+            if ok:
+                doomed.add(str(card.get("id")))
+                result["removed"].append((str(card.get("id")), card.get("title") or ""))
+            else:
+                result["refused"].append((ref, card.get("title") or "",
+                                          str(detail or "refused")))
+        for ref, score in scores.items():
+            card, why = self._tidy_resolve(cards, ref)
+            if card is not None and str(card.get("id")) in doomed:
+                why = "removed in this same call"
+            elif card is not None:
+                why = self._tidy_refusal(card)
+            if not why and not 0 <= score <= 100:
+                why = "a score is a whole number from 0 to 100"
+            if why:
+                result["refused"].append((ref, (card or {}).get("title") or "", why))
+                continue
+            updated, detail = await self.update_card(
+                str(card.get("id")), {"priority": str(score)})
+            if updated is not None:
+                result["rescored"].append((str(card.get("id")),
+                                           card.get("title") or "", str(score)))
+            else:
+                result["refused"].append((ref, card.get("title") or "",
+                                          str(detail or "refused")))
+        # Counts only (`docs/analytics.md`): never an id or a title.
+        self._log_event("board_tidy", detail={
+            "removed": len(result["removed"]),
+            "count": len(result["rescored"]),
+            "refused": len(result["refused"])})
+        logger.info("Mission Control tidied the board: %d removed, %d re-scored, "
+                    "%d refused", len(result["removed"]),
+                    len(result["rescored"]), len(result["refused"]))
+        return result, "tidied"
+
+    @staticmethod
+    def tidy_reply(result: dict) -> str:
+        """The tool's answer for a `tidy_cards` result: one line per card,
+        short ids and titles, so Mission Control can relay it. Pure."""
+        lines = [f"Removed {len(result['removed'])}, re-scored "
+                 f"{len(result['rescored'])}, refused {len(result['refused'])}."]
+        for cid, title in result["removed"]:
+            lines.append(f"removed {cid[:8]} {title}")
+        for cid, title, score in result["rescored"]:
+            lines.append(f"scored {score} {cid[:8]} {title}")
+        for ref, title, why in result["refused"]:
+            lines.append(f"refused {ref[:8]} {title} — {why}".rstrip())
+        return "\n".join(lines)
+
+    async def _handle_board_tidy_request(self, msg: dict) -> dict:
+        """`dark_army_tidy_cards`, through Dark Army's channel. The caller is
+        resolved from the port, never taken from the message, and must be
+        Mission Control (`tidy_cards`)."""
+        port = int(msg.get("port") or 0)
+        session_id = (await self._board_request_session_fresh(port) or "") if port else ""
+        if not session_id:
+            return {"ok": False, "detail": "Dark Army could not tell which session asked"}
+        result, detail = await self.tidy_cards(
+            session_id, msg.get("remove"), msg.get("priority"))
+        if result is None:
+            return {"ok": False, "detail": detail}
+        return {"ok": True, "detail": self.tidy_reply(result),
+                "removed": len(result["removed"]),
+                "rescored": len(result["rescored"]),
+                "refused": len(result["refused"])}
+
     def projects_folder(self) -> str:
         """Where a new project goes: the person's choice, else the parent
         folder holding the most enrolled projects. Reads the enrolment
@@ -5027,8 +5197,7 @@ class BoardVerbsMixin:
         must not be able to make folders elsewhere on the Mac. It starts no
         session and files no card.
         """
-        mission_sid = str((self.mission_snapshot() or {}).get("session_id") or "")
-        if not session_id or not mission_sid or session_id != mission_sid:
+        if not self._is_mission_session(session_id):
             return "", "only Mission Control can create a project"
         slug, refusal = new_project.check_name(name)
         if refusal:
@@ -7731,6 +7900,10 @@ class BoardVerbsMixin:
             return True, ("Typed into the terminal, but not recorded on the "
                           f"card: {detail}")
         await self._publish_board()
+        # A card of a goal: the person's words are copied onto the goal's
+        # thread as fyi for the pilot. Wakes nobody, never raises
+        # (`daemon_goal_thread.py`).
+        await self._goal_thread_copy_person(card, text)
         return True, "sent"
 
     def _launch_inflight(self, all_cards: list) -> list:
@@ -14122,6 +14295,16 @@ class BoardVerbsMixin:
         self._work_record_task = asyncio.ensure_future(
             self._collect_work_record(*item))
 
+    @staticmethod
+    def _change_risk_label(main_root: str, diff_root: str, files,
+                           complete: bool) -> str:
+        """`change_risk.classify` for one finished run. Blocking; executor."""
+        if not os.path.exists(os.path.join(str(diff_root), ".git")):
+            return ""
+        rules = change_risk.load_rules(main_root)
+        return change_risk.classify([r.get("path") for r in files], rules,
+                                    complete=complete)
+
     async def _collect_work_record(self, card_id: str, session_id: str,
                                    root: str, run_at: float, verdict: str,
                                    report: str, summary: str) -> None:
@@ -14183,6 +14366,7 @@ class BoardVerbsMixin:
         if ledger is None:
             delegations, kept_out, worker_cost = 0, 0, None
             research = 0
+            helper_on_account = helper_fallbacks = 0
             partner_read = await loop.run_in_executor(
                 None, work_record.read_partner_ledger, None)
         else:
@@ -14192,18 +14376,42 @@ class BoardVerbsMixin:
             research = await loop.run_in_executor(
                 None, work_record.research_delegations,
                 paths.SHUNT_LEDGER_DIR / ledger)
+            # Which hand-offs ran on another account, off the same file.
+            helper_on_account, helper_fallbacks = (
+                await loop.run_in_executor(
+                    None, work_record.helper_account_counts,
+                    paths.SHUNT_LEDGER_DIR / ledger))
             # What the partner did, off the same ledger's `mode: check`
             # lines, on the executor beside the other two reads.
             partner_read = await loop.run_in_executor(
                 None, work_record.read_partner_ledger,
                 paths.SHUNT_LEDGER_DIR / ledger)
         card = await self._board_call("get", card_id)
+        # How much the change can hurt (`change_risk.py`), decided once with
+        # the file list in hand. The map is read from the card's *main*
+        # checkout, never `root` (which may be the card's own worktree), so a
+        # card cannot make itself look safer by editing the map. Published
+        # only where the diff ran in a repository's top (`.git` at `root`),
+        # so its paths line up with the map's; a failure is no word, never
+        # a skipped record.
+        main_root = dispatch.normalise_root(str((card or {}).get("root") or ""))
+        label = ""
+        if files and main_root:
+            try:
+                label = await loop.run_in_executor(
+                    None, self._change_risk_label, main_root, root, files,
+                    available and not reason and total <= len(files))
+            except Exception:
+                logger.warning("change risk for card %s failed", card_id[:8],
+                               exc_info=True)
+                label = ""
         # Judged by the predicate Start's prompt used: an unplanned card, or
         # one whose Start carried no `Partner: on`, is not recorded as opted in.
         opted_in = dispatch.partner_applies(card or {})
         record, detail = await self._board_call(
             "close_run", card_id, float(run_at), session_id, verdict,
             report, summary, files, available, reason, total,
+            change_risk=label,
             shunt_delegations=delegations, shunt_lines_kept_out=kept_out,
             shunt_worker_cost_usd=worker_cost,
             partner={"on": opted_in,
@@ -14228,7 +14436,7 @@ class BoardVerbsMixin:
             added=int(record.get("lines_added") or 0),
             removed=int(record.get("lines_removed") or 0),
             delegations=int(record.get("shunt_delegations") or 0),
-            research=int(research))
+            research=int(research), risk=label or "none")
         if partner_read["handoffs"] or opted_in:
             # Counts, a turn total and a cost *bucket* - never an amount, a
             # path or a word anybody typed (`docs/analytics.md`).
@@ -14249,6 +14457,12 @@ class BoardVerbsMixin:
             self._log_card_event(
                 card or {"id": card_id}, "card_partner_handoffs",
                 session_id=session_id, **props)
+        if helper_on_account or helper_fallbacks:
+            # Two counts: no account id, label or folder is sent.
+            self._log_card_event(
+                card or {"id": card_id}, "card_helper_accounts",
+                session_id=session_id, on_account=int(helper_on_account),
+                fallbacks=int(helper_fallbacks))
         taste_count, taste_status = taste_canvas.made_in(files)
         if taste_count:
             self._log_card_event(
@@ -18317,8 +18531,9 @@ class BoardVerbsMixin:
                                stored)
         # A SHIP stopped for a missing field says so, never "ship it" alone.
         gaps = {"missing": ", ".join(missing)} if missing else {}
+        risk = await self._stored_change_risk(card_id)
         self._log_card_event(card, "card_review_verdict", verdict=verdict,
-                             door=door, **gaps)
+                             door=door, risk=risk, **gaps)
         self._record_review_merge_seconds(root, (entry or {}).get("started"))
         if verdict != "ship" or not tip:
             return
@@ -18639,8 +18854,15 @@ class BoardVerbsMixin:
                                stored)
         card = await self._board_call("get", card_id)
         if card is not None:
+            risk = await self._stored_change_risk(card_id)
             self._log_card_event(card, "card_review_verdict", verdict=verdict,
-                                 door=door)
+                                 door=door, risk=risk)
+
+    async def _stored_change_risk(self, card_id: str) -> str:
+        """The card's stored change-risk word for the diary, `none` without
+        one. Loop; the store read goes through `_board_call`."""
+        run = await self._board_call("run_for", card_id)
+        return change_risk.normalise((run or {}).get("change_risk")) or "none"
 
     async def _plan_rubric_for(self, card: dict, roots=None) -> dict:
         """The card's plan's rubric header (`board_workflow.read_plan_rubric`),
@@ -20481,6 +20703,34 @@ class BoardVerbsMixin:
         self.launch_account_choice = launch_accounts.normalise_choice(
             choice, self.launch_accounts)
 
+    def set_helper_account_choice(self, choice) -> None:
+        """"Helpers use": `main` or a registered account's id
+        (`launch_accounts.normalise_helper_choice`). Swapped whole."""
+        self.helper_account_choice = launch_accounts.normalise_helper_choice(
+            choice, self.launch_accounts)
+
+    def set_helper_tally(self, tally) -> None:
+        """Today's hand-offs per account, `{id: {handoffs, fallbacks}}`, for
+        the Accounts page. Swapped whole; AppKit thread."""
+        self._helper_tally = dict(tally) if isinstance(tally, dict) else {}
+
+    def helper_account_decision(self, now=None) -> dict:
+        """What `helper-account.json` should say right now
+        (`launch_accounts.choose_helper`, over the same readiness and
+        thresholds a launch uses). In-memory state only, so it is safe on the
+        loop and on the menu bar's limits worker. Ids and an enum, no
+        folder."""
+        readings = self.launch_account_readings()
+        choice = launch_accounts.normalise_helper_choice(
+            self.helper_account_choice, self.launch_accounts)
+        account, reason = launch_accounts.choose_helper(
+            self._launch_accounts_ready(readings), readings,
+            enabled=bool(self.launch_accounts_enabled), choice=choice,
+            ceiling=float(self.launch_account_five_hour_percent),
+            seven_day_ceiling=float(self.launch_account_seven_day_percent),
+            now=now)
+        return launch_accounts.helper_decision(account, reason, choice, now)
+
     def _launch_accounts_ready(self, readings: dict) -> list:
         """The registered accounts with `ready` set: the folder set up
         (`status == "current"`, read by the menu bar) and a session from it
@@ -20542,7 +20792,8 @@ class BoardVerbsMixin:
             five=self.launch_account_five_hour_percent,
             seven=self.launch_account_seven_day_percent,
             handoff_enabled=self.account_handoff_enabled,
-            sessions_by_account=sessions, handing_off_by_account=handing)
+            sessions_by_account=sessions, handing_off_by_account=handing,
+            helpers_by_account=dict(self._helper_tally))
 
     async def _account_wrap(self, tool: str, argv: list, *, ceiling=None,
                             unknown_holds: bool = False) -> tuple:

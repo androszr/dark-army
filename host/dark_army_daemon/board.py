@@ -47,6 +47,7 @@ from typing import Iterable, Optional
 
 from . import (attachments, board_outcomes, card_source, merges,
                scout_report, work_record, worktrees)
+from . import change_risk as _risk_rules
 from .board_epic_store import EpicStoreMixin
 from .board_journal_store import JournalStoreMixin
 from .board_line_notes_store import LineNotesStoreMixin
@@ -176,6 +177,9 @@ logger = logging.getLogger("dark-army.board")
 #: (`flag_no_work`, `dark_army_nothing_to_plan`), `''` on every other card.
 #: Written by `flag_no_work` alone, cleared when the card is Refined again or
 #: leaves Prep; a v42 build INSERTs without it and never reads it.
+#: `card_messages.delivery` is added the same way (no version of its own):
+#: the words a goal-thread post carries about who it woke and who it only
+#: told. `''` on every other message; an older build INSERTs without it.
 #: `route_step` is added the same way, with no version of its own: a goal
 #: card's place in its pilot's filed route (`file_route`), `''` for a card
 #: that is no route step, a positive integer as text, or `'replaced'` once a
@@ -411,14 +415,18 @@ MAX_CARD_ID_CHARS = 64
 #: agent (refused over the limit) and Dark Army's record of an answer (clamped).
 MAX_THREAD_MESSAGES = 200
 MAX_MESSAGE_CHARS = 4000
-MESSAGE_KINDS = ("question", "answer", "note")
+#: `"post"` is a goal-thread post (`daemon_goal_thread.py`): a card's, the
+#: pilot's or the person's words on the goal card's own thread.
+MESSAGE_KINDS = ("question", "answer", "note", "post")
 #: How a message reached (or came from) the card. `"terminal"` means *typed
 #: onto the session's own input line* — `board_message`, the keystroke route,
 #: as distinct from `"session"`'s channel push and `"consultant"`'s helper.
 #: A write-time validator only: `messages` validates nothing on read, so an
 #: older daemon reads a `terminal` row through `SELECT *` unharmed and an
 #: older panel falls through to its plain branch. No `CHECK` constraint.
-MESSAGE_VIAS = ("", "session", "consultant", "terminal")
+#: `"goal_thread"` marks a row on a goal card's thread written by the goal
+#: thread (`daemon_goal_thread.py`), a post or a held wake's note.
+MESSAGE_VIAS = ("", "session", "consultant", "terminal", "goal_thread")
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -781,7 +789,11 @@ CREATE TABLE IF NOT EXISTS card_messages (
     kind TEXT NOT NULL DEFAULT 'question',
     via TEXT NOT NULL DEFAULT '',
     text TEXT NOT NULL,
-    created_at REAL NOT NULL
+    created_at REAL NOT NULL,
+    -- A goal-thread post's delivery words ("Woke X · Told Y"), no version of
+    -- its own: `_ADDED_COLUMNS["card_messages"]` gives an older file the same
+    -- column, and an older build INSERTs without it.
+    delivery TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS messages_by_card ON card_messages(card_id, created_at);
 
@@ -840,7 +852,8 @@ CREATE TABLE IF NOT EXISTS card_runs (
     partner_done INTEGER NOT NULL DEFAULT 0,
     partner_stuck INTEGER NOT NULL DEFAULT 0,
     partner_turns INTEGER DEFAULT NULL,
-    partner_cost_usd REAL DEFAULT NULL
+    partner_cost_usd REAL DEFAULT NULL,
+    change_risk TEXT NOT NULL DEFAULT ''
 );
 """
 
@@ -1565,6 +1578,12 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         # `_SCHEMA` above.
         ("route_step", "TEXT NOT NULL DEFAULT ''"),
     ),
+        # `card_messages` gains `delivery` (no version of its own, the
+        # `no_work_note` precedent): what a goal-thread post did, in the
+        # daemon's words. An older build INSERTs without it and reads past it.
+        "card_messages": (
+            ("delivery", "TEXT NOT NULL DEFAULT ''"),
+        ),
         # `card_runs` gains columns the same way (v24), keyed on its own
         # table: `_add_missing_columns` is PRAGMA-driven per table, so an
         # older file's `card_runs` (created by `CREATE TABLE IF NOT EXISTS`
@@ -1583,6 +1602,12 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             ("partner_stuck", "INTEGER NOT NULL DEFAULT 0"),
             ("partner_turns", "INTEGER DEFAULT NULL"),
             ("partner_cost_usd", "REAL DEFAULT NULL"),
+            # How much the run's change can hurt (`change_risk.py`): `docs`,
+            # `ordinary`, `sensitive` or `''` (no word). `no_work_note`'s
+            # precedent: a column with a DEFAULT through this list gates no
+            # migration, so no SCHEMA_VERSION bump; an older build reads past
+            # it (`SELECT *` into a dict) and its UPDATE names none of it.
+            ("change_risk", "TEXT NOT NULL DEFAULT ''"),
         )}
 
     def __init__(self, path: Path = BOARD_PATH):
@@ -2055,7 +2080,8 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         return moved
 
     def add_message(self, card_id: str, author: str, text: str,
-                    kind: str = "question", via: str = "") -> tuple:
+                    kind: str = "question", via: str = "",
+                    delivery: str = "") -> tuple:
         """Append one message to a card's thread. `(row_or_None, detail)`.
 
         Refused at the store so every route inherits the bounds. A `question`
@@ -2099,13 +2125,15 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 "via": via,
                 "text": text,
                 "created_at": now,
+                "delivery": _clamp(str(delivery or ""), 600),
             }
             self._conn.execute(
                 "INSERT INTO card_messages "
-                "(id, card_id, author, kind, via, text, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "(id, card_id, author, kind, via, text, created_at, delivery) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (made["id"], made["card_id"], made["author"], made["kind"],
-                 made["via"], made["text"], made["created_at"]))
+                 made["via"], made["text"], made["created_at"],
+                 made["delivery"]))
             self._conn.commit()
         return made, "added"
 
@@ -2166,7 +2194,8 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                   files_total: Optional[int] = None, *,
                   shunt_delegations: int = 0, shunt_lines_kept_out: int = 0,
                   shunt_worker_cost_usd: Optional[float] = None,
-                  partner: Optional[dict] = None) -> tuple:
+                  partner: Optional[dict] = None,
+                  change_risk: str = "") -> tuple:
         """Write down what Dark Army saw this run do. `(record_or_None, detail)`.
 
         `report` and `summary` are **clamped**, `close_note`'s rule: Dark Army is
@@ -2196,6 +2225,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         the card was opted in and what `work_record.read_partner_ledger`
         folded off the ledger's `mode: check` lines. Absent means no partner;
         `turns` and `cost_usd` stay NULL where unknown, never 0.
+
+        `change_risk` is the word `change_risk.classify` decided; anything
+        outside `change_risk.LABELS` is stored as `''` (no word).
         """
         cid = str(card_id or "")
         if not cid:
@@ -2228,6 +2260,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 and not isinstance(shunt_worker_cost_usd, bool):
             cost = float(shunt_worker_cost_usd)
         pdata = partner if isinstance(partner, dict) else {}
+        risk = _risk_rules.normalise(change_risk)
 
         def _count(key):
             try:
@@ -2255,14 +2288,14 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 " shunt_delegations = ?, shunt_lines_kept_out = ?,"
                 " shunt_worker_cost_usd = ?, partner_on = ?,"
                 " partner_handoffs = ?, partner_done = ?, partner_stuck = ?,"
-                " partner_turns = ?, partner_cost_usd = ?"
+                " partner_turns = ?, partner_cost_usd = ?, change_risk = ?"
                 " WHERE card_id = ? AND run_at = ?",
                 (str(session_id or ""), str(verdict or ""),
                  work_record.clamp_report(report),
                  work_record.clamp_summary(summary), payload,
                  1 if available else 0, str(files_reason or ""),
                  len(rows), total, added, removed, now,
-                 delegations, kept_out, cost) + pvals + (cid, when))
+                 delegations, kept_out, cost) + pvals + (risk, cid, when))
             changed = cur.rowcount
             if not changed:
                 existing = self._conn.execute(
@@ -2279,15 +2312,15 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                     "  recorded_at, shunt_delegations, shunt_lines_kept_out,"
                     "  shunt_worker_cost_usd, partner_on, partner_handoffs,"
                     "  partner_done, partner_stuck, partner_turns,"
-                    "  partner_cost_usd)"
+                    "  partner_cost_usd, change_risk)"
                     " VALUES (?, ?, ?, '', '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,"
-                    "  ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "  ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (cid, when, str(session_id or ""), str(verdict or ""),
                      work_record.clamp_report(report),
                      work_record.clamp_summary(summary), payload,
                      1 if available else 0, str(files_reason or ""),
                      len(rows), total, added, removed, now,
-                     delegations, kept_out, cost) + pvals)
+                     delegations, kept_out, cost) + pvals + (risk,))
             self._conn.commit()
         return self.run_for(cid), "recorded"
 
@@ -2322,6 +2355,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 out["files_reason"] = work_record.GIT_FAILED_REASON
         out["files"] = files
         out["files_available"] = bool(out.get("files_available"))
+        out["change_risk"] = _risk_rules.normalise(out.get("change_risk"))
         # The v24 trio, normalised for a row an older build wrote: absent or
         # NULL counts read as zero, and the cost stays `None` where it is
         # NULL — "unknown" is a value here, never rounded to 0.
@@ -2360,7 +2394,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 " files_total, lines_added, lines_removed, files_available,"
                 " length(report) AS report_chars,"
                 " shunt_delegations, shunt_lines_kept_out,"
-                " shunt_worker_cost_usd"
+                " shunt_worker_cost_usd, change_risk"
                 " FROM card_runs WHERE recorded_at IS NOT NULL").fetchall()
         out = {}
         for row in rows:
@@ -2381,6 +2415,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 "shunt_lines_kept_out": int(row["shunt_lines_kept_out"] or 0),
                 "shunt_worker_cost_usd": (
                     float(usd) if isinstance(usd, (int, float)) else None),
+                # Decided once by `change_risk.classify` when the run ended;
+                # `_decorate_card_for_snapshot` publishes it on Done cards.
+                "change_risk": _risk_rules.normalise(row["change_risk"]),
             }
         return out
 
@@ -2694,6 +2731,10 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             keys = row.keys()
             kept = [str(row[k] or "") for k in _DONE_VIEW_BOOKKEEPING
                     if k in keys]
+            # The run's label lands in `card_runs`, after `revision` last
+            # moved, so a held copy needs it in the digest to refetch.
+            if "change_risk" in keys:
+                kept.append(str(row["change_risk"] or ""))
             for part in (str(row["id"]),
                          str(int(row["revision"] or 0)),
                          "1" if wants_review else "0", *kept):
@@ -2714,9 +2755,11 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         with self._lock:
             count, clear_token = self._done_scope_locked()
             rows = self._conn.execute(
-                "SELECT id, revision, closed_by, reviewed_at, "
-                + ", ".join(_DONE_VIEW_BOOKKEEPING) + " FROM cards"
-                " WHERE column_name = 'done' ORDER BY id").fetchall()
+                "SELECT c.id, c.revision, c.closed_by, c.reviewed_at, "
+                + ", ".join("c." + k for k in _DONE_VIEW_BOOKKEEPING)
+                + ", COALESCE(r.change_risk, '') AS change_risk"
+                " FROM cards c LEFT JOIN card_runs r ON r.card_id = c.id"
+                " WHERE c.column_name = 'done' ORDER BY c.id").fetchall()
             return count, clear_token, self._done_view_token(rows)
 
     def total(self) -> int:

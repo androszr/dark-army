@@ -55,6 +55,19 @@ final class BoardRowDensityTests: XCTestCase {
 
     /// The marks a line carries, in the order they are drawn, and none on
     /// a card with nothing in its way.
+    func testLineMarksCarryTheChangeRiskWordAfterReview() {
+        XCTAssertEqual(BoardCardView.lineMarks(manualCheck: false, starting: false,
+                                               queued: false, waits: false,
+                                               refused: false, review: true,
+                                               risk: "SENSITIVE"),
+                       ["REVIEW", "SENSITIVE"])
+        XCTAssertEqual(BoardCardView.lineMarks(manualCheck: false, starting: false,
+                                               queued: false, waits: false,
+                                               refused: false, review: true,
+                                               risk: nil),
+                       ["REVIEW"])
+    }
+
     func testLineMarksNameWhatStandsBeforeAStart() {
         XCTAssertEqual(BoardCardView.lineMarks(manualCheck: false, starting: false,
                                                queued: false, waits: false,

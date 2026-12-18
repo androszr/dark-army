@@ -282,7 +282,7 @@ Pinned by `host/tests/test_goals.py`. **A one-way choice
 parks, never decides**: the child preamble decides two-way choices and lists
 them, but a stored shape, public contract or deletion goes through
 `dark_army_needs_decision`; the goal holds while a child waits and the pilot
-is woken once (`docs/channel-tools.md`). A goal card waiting to start carries `readiness` (`readiness.py`), a warning that never gates: `docs/goal-readiness.md`.
+is woken once (`docs/channel-tools.md`). A goal card waiting to start carries `readiness` (`readiness.py`), a warning that never gates: `docs/goal-readiness.md`. A goal's cards talk on the goal card's thread (`dark_army_goal_post`, `docs/channel-tools.md`); naming a card wakes it, `docs/session-state-contract.md`.
 
 **Several Prep cards may be refined by one press** (25 Sep 2026):
 `board_refine_batch` (on both phone tuples behind `refine_batch_supported`;
@@ -762,6 +762,9 @@ real columns and to what the prompt builders send.
   baseline is taken shortly after the terminal opens**, so the record says
   *what changed in this project since work started* — never *what this
   assistant changed* — and the caption says so.
+
+  **How much a finished card's change can hurt** (`change_risk`, Done only,
+  absent with no map): `docs/card-worktrees.md`.
 
   **Cost and time on the card.** Every card that has had a run carries
   `run_figures` on the snapshot — `cost_usd`, `cost_coverage`

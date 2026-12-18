@@ -58,13 +58,14 @@ anonymous `distinct_id`.
 | `card_decision_answered` | the person answers it | — | Are decisions answered or left? | mapped |
 | `manual_check_flagged` | a run hands back a manual check | — | How much is left for people to check by hand? | mapped |
 | `manual_check_recorded` | a person records Passed or Failed | `status` | How often do manual checks fail? | mapped |
-| `card_work_recorded` | a run's work record is collected | `files`, `added`, `removed`, `delegations`, `research` | How big is a typical card's change? | mapped |
-| `card_review_finished` | a review gives its verdict | `verdict`, `door`, `mode` | How often does review say STOP? | mapped |
+| `card_work_recorded` | a run's work record is collected | `files`, `added`, `removed`, `delegations`, `research`, `risk` | How big is a typical card's change? | mapped |
+| `card_review_finished` | a review gives its verdict | `verdict`, `door`, `mode`, `risk` | How often does review say STOP? | mapped |
 | `card_merged` | Review & merge lands a card | `mode` (a goal's card only: `goal_route` or `goal_cards`) | How many cards reach main, and how many of a goal's under a filed route? | mapped |
 | `card_folder_seeded` | a new card folder is made in a project with a copy list (diary `card_seeded`) | `count`, `skipped`, `status` | Do card folders start with their heavy folders copied, and on which disks is the copy skipped? | mapped |
 | `taste_canvas_made` | a card run's work record shows `taste/<slug>/index.html` added or changed (diary `card_taste_canvas`) | `status`, `count` | Do people make taste canvases, and once a project has one, do its screen cards get pointed at it (`card_started` with `taste`)? | mapped |
 | `card_partner_switched` | a person flips a card's *Run with a partner* switch (diary `card_partner_switched`) | `state`, `tool` | Do people turn the partner on, and on which assistants? | mapped |
 | `card_partner_handoffs_recorded` | a run's record is collected with at least one partner hand-off, or on an opted-in card (diary `card_partner_handoffs`) | `count`, `done`, `stuck`, `budget`, `failed`, `refused`, `turns`, `cost_bucket`, `opted_in` | Do hand-offs end done or stuck, at what turn count and cost, and do pair cards cost less than solo ones? | mapped |
+| `helper_accounts_recorded` | a run's record is collected with at least one hand-off that ran on, or fell back from, another account (diary `card_helper_accounts`) | `on_account`, `fallbacks` | Do people with two accounts send helper jobs to the second account, and how often does a job fall back to where the lead runs? | planned |
 | `card_merge_blocked` | a merge stops | `state` | Why do merges stop: conflict, checks, one-way door? | mapped |
 | `merge_trip_raised` | a project's merges keep stopping and its automatic starts pause (diary `merge_trip`) | `count`, `state` | How often does a project pause because its merges keep conflicting, and is it conflicts or failed checks? | mapped |
 | `merge_trip_resumed` | a person presses Resume on a paused project (diary `merge_trip_resumed`) | `duration_seconds`, `count` | How long does a paused project wait for Resume? | mapped |
@@ -74,6 +75,8 @@ anonymous `distinct_id`.
 | `autopilot_card_superseded` | autopilot closes an older card a goal's merged card replaced | — | How many old cards does a goal tidy away by itself? | mapped |
 | `autopilot_pilot_woken` | Dark Army's wake or nudge reaches a goal's pilot (delivered, typed or swapped) | `kind`, `mode`, `status` | Does filing the whole route cut pilot wakes per merged goal step? | mapped |
 | `autopilot_route_filed` | a goal's pilot's route call is answered | `status`, `count`, `removed` | Do pilots file whole routes, how often are they refused and why, and how many waiting steps does a revision replace? | mapped |
+| `goal_thread_posted` | a post is stored on a goal's thread | `woken`, `told`, `unmatched`, `capped`, `poster`, `running` | Do a goal's cards use the thread to hand work to each other, and does naming a card reach it? | mapped |
+| `goal_thread_wake_landed` | a held goal-thread wake is typed, given up or dropped | `outcome`, `duration_seconds` | How often is a named card busy for so long that its wake gives up? | mapped |
 | `card_setup_ran` | a Start's own setup script finishes or fails (not a merge check) | `status`, `duration_seconds`, `resumed` | How long do setup scripts keep people waiting, and how often does a long one fail? | live |
 
 ### Panel
@@ -136,6 +139,7 @@ anonymous `distinct_id`.
 |---|---|---|---|---|
 | `analytics_review_ran` | the daily analytics review is sent to Mission Control, closes or is missed | `status`, `count`, `projects`, `reason` | Does the daily review run, and why does it not? | mapped |
 | `analytics_card_proposed` | Mission Control calls `dark_army_propose_card` during the review | `status`, `kind` | Are the suggested cards filed or turned down, and of which kind? Do they get taken forward? | mapped |
+| `board_cards_tidied` | Mission Control calls `dark_army_tidy_cards` at the person's word (diary `board_tidy`) | `removed`, `count`, `refused` | Is the board tidied from Mission Control, and how much does each tidy remove, re-score or have refused? | mapped |
 
 ### Agents (mapped from the diary)
 

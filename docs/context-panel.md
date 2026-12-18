@@ -473,7 +473,8 @@ epics where the row has any. The column, verbs and drops are unchanged. Prep has
 
 **The board draws one line per card** (`BoardRowDensity`; the
 phone's is `PhoneCardLine`, with no choice), in all four rows: importance, title, the summary's start, marks
-(DECISION, MANUAL CHECK, REVIEW, NEEDS YOU, ENDED,
+(DECISION, MANUAL CHECK, REVIEW, then on a Done card DOCS / ORDINARY / SENSITIVE
+(`change_risk`, a label only), NEEDS YOU, ENDED,
 REFUSED, ATTENTION, STARTING, REFINING,
 WORKING, AUTOPILOT, QUEUED, WAITS; phone: `docs/phone-contract.md`), area, project, assistant, the jump chip to its
 session where one is jumpable, and the column's one
@@ -820,7 +821,11 @@ The Plan tab draws the plan's markdown straight into the tab's own scroll:
 no inner `ScrollView`, no fixed height, no box. Messages draw each message as
 a quiet card (header: who, asked or replied, time; body: `CardText.parts`
 label/value rows plus the shared `MarkdownText`; a question stays plain
-text). The Work tab runs the daemon's report through `CardText.separated`
+text). A goal's thread post (`via == "goal_thread"`, `kind != "note"`) draws
+its author face (`AvatarView`, `Cast.character(forNickname:)`), the name, the
+word "posted", the time, the text and the daemon's `delivery` words verbatim
+(`goalPostRow`); `CardMessage.delivery` decodes with `c.value`, `""` on an
+older daemon. The Work tab runs the daemon's report through `CardText.separated`
 so each `**Label:**` line is its own block, and lists changed files with the
 whole path wrapped and the counts in one right-aligned column.
 `CardText` (`CardText.swift`, `CardTextTests.swift`) is a pure helper before
