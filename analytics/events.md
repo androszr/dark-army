@@ -217,6 +217,6 @@ or an idea's key (`docs/scouting.md`).
 | `agent_pack_synced` | the agent pack installs or re-syncs into a project (diary `agent_pack_synced`) | `provider`, `count`, `full` | How many roles run on the lean brief? | planned |
 | `manual_check_tried` | Review & merge reads its own try of an open check (diary `card_manual_try`) | `status` | How often does the review's try settle an open check? | planned |
 | `run_meter_started` | the first meter line is handed to a card run or pilot (diary `run_meter_started`) | `kind` | How many runs see the meter? | planned |
-| `session_handed_off` | a running session's work moves to a fresh session on another Claude account (diary `session_handed_off`) | `kind`, `mode`, `status`, `duration_seconds` | How often does a hand-off fire, on which limit, and does the old session write its own brief? | mapped |
-| `session_handoff_failed` | an account hand-off gave up (diary `session_handoff_failed`) | `kind`, `mode`, `reason` | Why do hand-offs fail? | mapped |
+| `session_handed_off` | a running session's work moves to a fresh session on another Claude account (diary `session_handed_off`) | `kind`, `mode`, `status`, `duration_seconds`, `tries` | How often does a hand-off fire, on which limit, does the old session write its own brief, and how many tries did it take? | mapped |
+| `session_handoff_failed` | an account hand-off gave up (diary `session_handoff_failed`) | `kind`, `mode`, `reason`, `tries`, `step` | Why and where do hand-offs fail, and after how many tries? | mapped |
 | `account_handoff_switched` | Settings' "Hand off running sessions when their account reaches its limit" is flipped | `on` | How many people turn account hand-off on? | live |

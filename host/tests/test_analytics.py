@@ -238,3 +238,16 @@ def test_a_partner_cost_amount_is_never_a_property_key():
     _event, props = analytics.event_from_diary("card_partner_handoffs", {
         "detail": {"count": 1, "cost_bucket": "a spaced sentence of words"}})
     assert "cost_bucket" not in props
+
+
+def test_handoff_tries_and_step_are_sent():
+    event, props = analytics.event_from_diary("session_handoff_failed", {
+        "detail": {"reason": "person_typed", "tries": 2, "step": "spawn",
+                   "title": "x y"}})
+    assert event == "session_handoff_failed"
+    assert props["tries"] == 2 and props["step"] == "spawn"
+    assert props["reason"] == "person_typed" and "title" not in props
+    _event, props = analytics.event_from_diary("session_handed_off", {
+        "detail": {"kind": "card", "mode": "five_hour", "tries": 3,
+                   "duration_seconds": 12.7}})
+    assert props["tries"] == 3 and props["duration_seconds"] == 12

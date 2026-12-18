@@ -309,7 +309,10 @@ precedence over `limit_resume`, is `docs/session-state-contract.md`,
   task re-checks (`_handoff_consent`): both switches on, the episode still
   the policy's, no permission prompt or question on the old session, and no
   prompt typed since the ask. A failure closes the **new** pane by its handle
-  and ends the episode as `switched_off`, `prompt_open` or `person_typed`;
+  and ends the episode as `switched_off` or `prompt_open`; a `person_typed`
+  before the bind only pauses it: the hand-off waits for `QUIET_SECONDS` of
+  quiet and tries again (three tries in all), ending as `person_typed` on the
+  third; after the bind it ends as before;
   turning the switch off never drops a launching episode from `owns`, so
   `limit_resume` stays off a session mid-hand-off. The close re-checks the
   recorded handle and pid before each attempt.
@@ -322,8 +325,9 @@ precedence over `limit_resume`, is `docs/session-state-contract.md`,
   implementation run (`_record_outcome_binding`), so the card's cost and
   attempts keep the old session's rows and add the new one's.
 - **Guards.** Nothing moves while a permission or a question is open, or a
-  reply is unread; a person typing during the ask ends the episode
-  (`person_typed`); one episode per session; a lineage (card, Mission
+  reply is unread; a person typing during the ask pauses the episode, which
+  tries again once the session has been quiet (the third interruption ends it
+  as `person_typed`); one episode per session; a lineage (card, Mission
   Control, tab) is not moved again for 30 minutes; one hand-off at a time.
   With no account with room, `limit_resume`'s `continue` is kept.
 - **Not a place beyond five.** It is the fourth place the daemon acts on a

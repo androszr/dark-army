@@ -292,9 +292,168 @@ def test_the_ask_is_one_submit_and_a_second_is_the_person():
     policy = opened(submits=3)
     policy.consider("s1", ah.Facts(idle=True, submits=3), NOW)
     assert policy.consider("s1", ah.Facts(submits=4), NOW + 1) == ah.WAIT
-    assert policy.consider("s1", ah.Facts(submits=5), NOW + 2) == ah.PASS
-    assert policy.episode("s1").fail_reason == "person_typed"
+    assert policy.consider("s1", ah.Facts(submits=5), NOW + 2) == ah.WAIT
+    # The person's typing is "not now": the episode pauses, it does not end.
+    assert policy.episode("s1").state == ah.PAUSED
+    assert policy.episode("s1").fail_reason == ""
+    assert policy.owns("s1")
+
+
+def _asked(submits=0):
+    policy = opened(submits=submits)
+    policy.consider("s1", ah.Facts(idle=True, submits=submits), NOW)
+    return policy
+
+
+def _paused(policy, submits, at):
+    """Interrupt the asked episode: the person typed twice."""
+    assert policy.consider("s1", ah.Facts(submits=submits), at) == ah.WAIT
+    assert policy.episode("s1").state == ah.PAUSED
+
+
+def test_a_person_typing_after_the_ask_pauses_the_episode():
+    policy = _asked()
+    _paused(policy, 2, NOW + 1)
+    ep = policy.episode("s1")
+    assert policy.owns("s1") and policy.in_flight() == 1
+    assert ep.fail_reason == "" and ep.tries == 1
+
+
+def test_a_paused_episode_rearms_after_quiet_seconds():
+    policy = _asked()
+    _paused(policy, 2, NOW + 1)
+    t = NOW + 10
+    quiet = ah.Facts(idle=True, submits=2)
+    assert policy.consider("s1", quiet, t) == ah.WAIT
+    assert policy.consider("s1", quiet, t + ah.QUIET_SECONDS - 1) == ah.WAIT
+    assert policy.consider("s1", quiet, t + ah.QUIET_SECONDS) == ah.ASK
+    ep = policy.episode("s1")
+    assert ep.tries == 2 and ep.state == ah.ASKED
+
+
+def test_typing_while_paused_restarts_the_quiet_clock():
+    policy = _asked()
+    _paused(policy, 2, NOW + 1)
+    t = NOW + 10
+    assert policy.consider("s1", ah.Facts(idle=True, submits=2), t) == ah.WAIT
+    assert policy.consider("s1", ah.Facts(idle=True, submits=3),
+                           t + 100) == ah.WAIT
+    assert policy.consider("s1", ah.Facts(idle=True, submits=3),
+                           t + ah.QUIET_SECONDS) == ah.WAIT
+    assert policy.consider("s1", ah.Facts(idle=True, submits=3),
+                           t + 100 + ah.QUIET_SECONDS) == ah.ASK
+
+
+@pytest.mark.parametrize("busy", [
+    ah.Facts(idle=True, submits=2, prompt_open=True),
+    ah.Facts(idle=True, submits=2, question_open=True),
+    ah.Facts(idle=True, submits=2, other_card=True),
+    ah.Facts(idle=False, submits=2),
+])
+def test_a_card_or_prompt_while_paused_restarts_the_quiet_clock(busy):
+    policy = _asked()
+    _paused(policy, 2, NOW + 1)
+    t = NOW + 10
+    quiet = ah.Facts(idle=True, submits=2)
+    assert policy.consider("s1", quiet, t) == ah.WAIT
+    assert policy.consider("s1", busy, t + 100) == ah.WAIT
+    # Quiet starts over from the first quiet tick after the interruption.
+    assert policy.consider("s1", quiet, t + 101) == ah.WAIT
+    assert policy.consider("s1", quiet,
+                           t + 100 + ah.QUIET_SECONDS) == ah.WAIT
+    assert policy.consider("s1", quiet,
+                           t + 101 + ah.QUIET_SECONDS) == ah.ASK
+
+
+def test_a_limit_card_counts_as_quiet_and_composes():
+    policy = _asked()
+    _paused(policy, 2, NOW + 1)
+    t = NOW + 10
+    limit = ah.Facts(limit_card=True, submits=2)
+    assert policy.consider("s1", limit, t) == ah.WAIT
+    assert policy.consider("s1", limit, t + ah.QUIET_SECONDS) == ah.COMPOSE
+    assert policy.episode("s1").tries == 2
+
+
+def test_the_third_interruption_ends_as_person_typed():
+    policy = _asked()
+    t = NOW + 1
+    submits = 2
+    for expected_tries in (1, 2):
+        _paused(policy, submits, t)
+        assert policy.episode("s1").tries == expected_tries
+        quiet = ah.Facts(idle=True, submits=submits)
+        t += 10
+        policy.consider("s1", quiet, t)
+        assert policy.consider("s1", quiet, t + ah.QUIET_SECONDS) == ah.ASK
+        t += ah.QUIET_SECONDS
+        submits += 2
+    assert policy.episode("s1").tries == ah.MAX_TRIES
+    assert policy.consider("s1", ah.Facts(submits=submits), t + 1) == ah.PASS
+    ep = policy.episode("s1")
+    assert ep.fail_reason == "person_typed" and ep.tries == 3
     assert not policy.owns("s1")
+
+
+def test_a_paused_episode_still_times_out():
+    policy = _asked()
+    _paused(policy, 2, NOW + 1)
+    verdict = policy.consider("s1", ah.Facts(idle=True, submits=2),
+                              NOW + ah.GIVE_UP_SECONDS + 1)
+    assert verdict == ah.PASS
+    assert policy.episode("s1").fail_reason == "timed_out"
+    assert not policy.owns("s1")
+
+
+def test_switching_off_drops_a_paused_episode():
+    policy = _asked()
+    _paused(policy, 2, NOW + 1)
+    policy.enabled = False
+    assert policy.consider("s1", IDLE, NOW + 5) == ah.PASS
+    assert not policy.seen("s1")
+
+
+def test_pause_never_stamps_the_lineage():
+    policy = _asked()
+    _paused(policy, 2, NOW + 1)
+    assert policy.lineage_last("card:c1") is None
+    assert policy.episode("s1").opened_at == NOW
+
+
+def test_pause_refuses_a_bound_episode():
+    policy = opened()
+    policy.note_launching("s1")
+    policy.note_bound("s1", NOW)
+    assert policy.pause("s1", NOW, 5) is False
+    assert policy.episode("s1").state == ah.BOUND
+
+
+def test_pause_from_a_launch_clears_the_try():
+    policy = opened()
+    policy.note_launching("s1")
+    ep = policy.episode("s1")
+    ep.own_brief, ep.phase, ep.new_sid, ep.journal = "b", "starting", "n", "j"
+    assert policy.pause("s1", NOW, 4) is True
+    assert ep.state == ah.PAUSED and ep.quiet_submits == 4
+    assert (ep.own_brief, ep.phase, ep.new_sid, ep.journal) == ("", "", "", "")
+    assert ep.asked_at is None
+
+
+def test_pause_clears_the_previous_tries_stage():
+    policy = opened()
+    policy.note_launching("s1")
+    policy.episode("s1").stage = "report"
+    assert policy.pause("s1", NOW, 4) is True
+    assert policy.episode("s1").stage == ""
+
+
+def test_the_paused_line_has_words():
+    assert ah.line("paused", to_label="Work") == \
+        "Handing off to Work: waiting until you have finished"
+
+
+def test_the_old_unread_attempts_constant_is_gone():
+    assert not hasattr(ah, "MAX_ATTEMPTS")
 
 
 def test_a_rate_limit_skips_the_ask():
