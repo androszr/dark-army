@@ -1171,6 +1171,17 @@ struct PhoneCardDetailView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel(RunHealthLine.spoken(health))
         }
+        // How much the change can hurt — `ChangeRiskLabel.text`, byte-equal
+        // with the Mac's, the word first and amber on sensitive. Absent where
+        // the Mac sends none (an older Mac, a project with no map); no
+        // `*_supported` gate, a read-only field whose absence draws nothing.
+        if let risk = ChangeRiskLabel.text(card.changeRisk) {
+            Text(risk)
+                .font(Theme.Text.meta.mono())
+                .foregroundStyle(ChangeRiskLabel.warns(card.changeRisk) ? Theme.amber : Theme.faint)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(ChangeRiskLabel.spoken(card.changeRisk) ?? risk)
+        }
         // The agent sheet's journey rail, and under it each other run the
         // card is going through as its own rail, labelled by kind
         // (`CardJourney.runRails`: Prep, Review & merge, Deploy). Timed off

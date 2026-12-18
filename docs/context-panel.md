@@ -473,7 +473,8 @@ epics where the row has any. The column, verbs and drops are unchanged. Prep has
 
 **The board draws one line per card** (`BoardRowDensity`; the
 phone's is `PhoneCardLine`, with no choice), in all four rows: importance, title, the summary's start, marks
-(DECISION, MANUAL CHECK, REVIEW, NEEDS YOU, ENDED,
+(DECISION, MANUAL CHECK, REVIEW, then on a Done card DOCS / ORDINARY / SENSITIVE
+(`change_risk`, a label only), NEEDS YOU, ENDED,
 REFUSED, ATTENTION, STARTING, REFINING,
 WORKING, AUTOPILOT, QUEUED, WAITS; phone: `docs/phone-contract.md`), area, project, assistant, the jump chip to its
 session where one is jumpable, and the column's one

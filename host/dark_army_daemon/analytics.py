@@ -110,7 +110,7 @@ DIARY_DETAIL_KEYS = frozenset({
     "duration_seconds", "window_seconds", "batch", "reason",
     "projects", "skipped", "taste",
     "done", "stuck", "budget", "refused", "failed", "turns", "cost_bucket",
-    "opted_in",
+    "opted_in", "risk",
 })
 
 #: A refusal's sentence (`dispatch.*_REFUSAL`) → a stable reason. The
