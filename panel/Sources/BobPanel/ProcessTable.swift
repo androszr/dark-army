@@ -698,8 +698,11 @@ struct StdoutPane: View {
             if prompt == nil, stopped, agent.canLowPriority {
                 LowPriorityBar(agent: agent, actions: actions, client: client)
             }
-            if prompt == nil, stopped, agent.canClose {
-                WrapUpBar(agent: agent, actions: actions, client: client)
+            if prompt == nil, stopped {
+                // A planning run that found nothing to plan ends on Delete
+                // card & close terminal instead (`NoWorkWrapUpSlot`); every
+                // other stopped session keeps the plain close.
+                NoWorkWrapUpSlot(agent: agent, actions: actions, client: client)
             }
             if agent.canHide {
                 Button { actions.dismiss(agent, client: client) } label: {

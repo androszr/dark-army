@@ -248,6 +248,21 @@ they did not have:
   the port gains an entry somebody dismisses. Pinned by
   `host/tests/test_start_ask.py` and `test_phone_inbox.py`.
 
+- `dark_army_tidy_cards` — **Mission Control removes and re-scores cards at
+  the person's word.** Claude only; takes `remove` (card ids, at most 50)
+  and `priority` (card id → whole number 0..100, at most 200), each id
+  whole or an unambiguous prefix of at least eight characters.
+  `BoardVerbsMixin.tidy_cards` refuses every caller but the Mission Control
+  session (`_board_request_session_fresh` against `mission_snapshot()`)
+  and every card outside Prep and Backlog or with a session, a start, a
+  live planner or a queue place on it. A removal is the person's own
+  `delete_card` (its locks, its live-run refusal, its worktree and
+  attachment clean-up); a score is the ordinary `update_card` of
+  `priority`. Nothing starts, changes column or reaches Done. The tool is
+  absent from `mission.allowed_tools`, so every call raises the permission
+  prompt: the person's press is the gesture. The diary kind `board_tidy`
+  carries counts only. Pinned by `host/tests/test_tidy_cards.py`.
+
 - `dark_army_create_project` — **Mission Control makes a new project**
   (5 Dec 2026, `plans/2026-12-05-autopilot-goals.md`, card 1). Claude
   only; `BoardVerbsMixin.create_project` refuses every caller but the
@@ -367,11 +382,11 @@ remove never leaves only the passive `bob` registration); the adds then put `dar
   script with no flag, and that registration *is* the `bob` one, so
   `name_from_argv` reads an absent or unknown `--name=` as `bob`.
 
-The same seventeen verbs, spelled for a session born before the rename:
+The same eighteen verbs, spelled for a session born before the rename:
 
 - legacy `bob_add_card`, `bob_close_card`, `bob_attach_plan`, `bob_nothing_to_plan`, `bob_attach_report`;
 - legacy `bob_needs_manual_check`, `bob_needs_decision`, `bob_answer_card`, `bob_knowledge_read`, `bob_knowledge_write`;
-- legacy `bob_request_start`, `bob_next_card`, `bob_create_project`, `bob_propose_card`, `bob_report_issue`, `bob_report_papercut`, `bob_file_route`.
+- legacy `bob_request_start`, `bob_next_card`, `bob_create_project`, `bob_propose_card`, `bob_report_issue`, `bob_report_papercut`, `bob_file_route`, `bob_tidy_cards`.
 
 User scope means the harness spawns **both** copies in every session, and
 exactly one may speak (`channel_server.is_active`): the copy whose name the

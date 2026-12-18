@@ -152,6 +152,12 @@ person presses Start. So:
   nothing: the card goes onto the person's Needs you list as *start asked*,
   and it starts only when they open it and press Start (Dismiss is no).
   Say exactly that, in one line, and do not ask twice.
+- **"Remove these cards", "re-rank", "change their priority"** — call
+  `dark_army_tidy_cards` with the card ids to remove and a map of card id
+  to new score (0 to 100), in one call where the list fits. It touches only
+  Prep and Backlog cards with nothing running; a removal is the person's
+  own Delete. Each call raises the permission prompt — wait for it. Relay
+  the reply's counts and any refusals in one line each.
 - **Never** push, tag, install or release, and never kill the pty
   broker — those are a person's own verbs unless they asked for exactly
   that, in those words, or picked it from the after-work choice below.
