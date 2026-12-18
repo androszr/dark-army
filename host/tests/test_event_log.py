@@ -48,6 +48,7 @@ def test_every_kind_has_a_sentence_case_here():
         "card_diff_notes", "card_seeded", "card_taste_canvas",
         "card_partner_switched", "card_partner_handoffs",
         "merge_trip", "merge_trip_resumed", "board_tidy",
+        "goal_thread_post", "goal_thread_wake",
     }
     assert covered == set(KINDS)
     for kind in KINDS:
@@ -514,3 +515,14 @@ def test_papercut_report_sentences():
         "papercut_report", detail={"status": "capped"})
     assert "turned down" in sentence(
         "papercut_report", detail={"status": "refused"})
+
+
+def test_goal_thread_sentences_hold_counts_and_words_only():
+    assert sentence("goal_thread_post", title="Goal: X",
+                    detail={"poster": "card", "woken": 1, "told": 2}) \
+        == "A card posted on the thread of Goal: X, woke 1 and told 2"
+    assert sentence("goal_thread_post", title="Goal: X",
+                    detail={"poster": "person", "told": 1}) \
+        == "A person posted on the thread of Goal: X, woke 0 and told 1"
+    assert "gave up" in sentence("goal_thread_wake", title="Goal: X",
+                                 detail={"outcome": "gave_up"})

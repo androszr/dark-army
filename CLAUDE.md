@@ -222,9 +222,11 @@ stated in full, with its reasons, in the subject document named.
   nothing — with one kind-aware exception: a scout in Prep outlines Start,
   because it has no plan to refine (`docs/context-panel.md`,
   `test_card_action_weight.py`, `test_phone_parity_verbs.py`).
-- **The daemon acts on a session in exactly five places** — `autocompact`
+- **The daemon acts on a session in exactly six places** — `autocompact`
   (and `limit_resume`, by its rules), `alerts`, the question burst, the
-  account hand-off (`account_handoff`) and the stuck-turn nudge
+  account hand-off (`account_handoff`), the stuck-turn nudge and the
+  goal-thread wake (`daemon_goal_thread.py`, one fixed line into a running
+  goal's own card session)
   — each decided on the executor and performed on the loop, and every
   eviction routes through `_forget_session`
   (`docs/session-state-contract.md`).

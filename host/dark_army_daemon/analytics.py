@@ -86,6 +86,8 @@ DIARY_EVENTS = {
     "autopilot_card_superseded": "autopilot_card_superseded",
     "autopilot_pilot_woken": "autopilot_pilot_woken",
     "autopilot_route_filed": "autopilot_route_filed",
+    "goal_thread_post": "goal_thread_posted",
+    "goal_thread_wake": "goal_thread_wake_landed",
     "session_handed_off": "session_handed_off",
     "session_handoff_failed": "session_handoff_failed",
     "analytics_review": "analytics_review_ran",
@@ -111,7 +113,8 @@ DIARY_DETAIL_KEYS = frozenset({
     "duration_seconds", "window_seconds", "batch", "reason",
     "projects", "skipped", "taste",
     "done", "stuck", "budget", "refused", "failed", "turns", "cost_bucket",
-    "opted_in", "risk",
+    "opted_in", "woken", "told", "unmatched", "capped", "poster", "running",
+    "risk",
 })
 
 #: A refusal's sentence (`dispatch.*_REFUSAL`) → a stable reason. The
