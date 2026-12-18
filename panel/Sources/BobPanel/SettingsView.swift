@@ -30,8 +30,11 @@ struct SettingsWindowRoot: View {
                                                   query: state.query),
                         query: state.query, state: state)
                 } else if let page = pages.first(where: { $0.id == state.section }) {
-                    SettingsPageView(page: page, rows: rows, actions: actions, state: state)
-                        .id(page.id)
+                    VStack(spacing: 0) {
+                        SettingProposalBar(client: client, state: state, actions: actions)
+                        SettingsPageView(page: page, rows: rows, actions: actions, state: state)
+                            .id(page.id)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

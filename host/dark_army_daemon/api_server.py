@@ -340,12 +340,14 @@ _OMITTABLE_SECTIONS = (
     "collaboration", "permissions",
     "board", "enrollment", "devices", "inbox", "security", "mission",
     "power", "vitals", "rebuild", "review", "fleet_activity", "spend",
-    "flags", "accounts", "maintenance",
+    "flags", "accounts", "maintenance", "setting_asks",
 )
 # Sections the Mac panel reads on the loopback door and no sealed door ever
 # carries. `phone_picture` is the one seam both phone sites call. `spend` is
 # the dashboard's day at API prices; the phone keeps `fleet_figures`.
-_LOOPBACK_ONLY_SECTIONS = ("fleet_activity", "spend")
+# `setting_asks` is Mission Control's Settings proposals and open request:
+# Mac only, the phone gets nothing (`docs/transport-contract.md`).
+_LOOPBACK_ONLY_SECTIONS = ("fleet_activity", "spend", "setting_asks")
 
 
 # What the phone's picture may weigh, counted the way the sealed envelope
@@ -1097,6 +1099,11 @@ class ApiServer:
             # `available` is stated; loopback-only, like `fleet_activity`.
             "spend": self._daemon.spend_snapshot()
             if hasattr(self._daemon, "spend_snapshot") else {},
+            # Mission Control's Settings proposals and open request (Mac
+            # panel only; `daemon_setting_asks.py`). `available` is stated;
+            # loopback-only. Never a preference value beyond the proposal.
+            "setting_asks": self._daemon.setting_asks_snapshot()
+            if hasattr(self._daemon, "setting_asks_snapshot") else {},
             # Feature flags (`feature_flags.section`): every switch with its
             # rules and, per enrolled project, whether it is on and why.
             # `available` is stated; no secret and no moving clock ride here.
@@ -1927,6 +1934,13 @@ class ApiServer:
                 status, ctype, body = await self._scratch_action(scratch_action)
                 await self._respond(writer, status, ctype, body)
                 return
+            # The panel's two bookkeeping posts for Mission Control's Settings
+            # proposals: the inventory and "this proposal was applied".
+            setting_action = self._setting_request(request)
+            if setting_action is not None:
+                status, ctype, body = await self._setting_action(*setting_action)
+                await self._respond(writer, status, ctype, body)
+                return
             # The Review section's three verbs are awaited for the same
             # reason: Start spends money, Continue types into a terminal.
             review_action = self._review_request(request)
@@ -2163,6 +2177,21 @@ class ApiServer:
                 return 404, "text/plain; charset=utf-8", \
                     b"no analytics review is open right now\n"
             return 200, "text/markdown; charset=utf-8", text.encode("utf-8")
+        if request.path == "/api/settings-list" and request.method == "GET":
+            # The Settings inventory the panel published, for Mission
+            # Control's `curl` (`docs/transport-contract.md`, *Mission
+            # Control's settings asks are loopback-only*). An ungated
+            # loopback read like `/api/analytics-review`: past
+            # `_loopback_host`, on no sealed door and no action list. Row
+            # names and on/off only; never a value anybody typed.
+            text = ""
+            if hasattr(self._daemon, "settings_list_text"):
+                text = str(self._daemon.settings_list_text() or "")
+            if not text:
+                from . import setting_asks
+                return 404, "text/plain; charset=utf-8", \
+                    (setting_asks.NO_LIST_REFUSAL + "\n").encode("utf-8")
+            return 200, "text/plain; charset=utf-8", text.encode("utf-8")
         if request.path == "/api/state/pretty" and request.method == "GET":
             # The same picture, indented — for a reader that works in lines.
             # `/api/state` is one line of ~100 KB, which Mission Control's
@@ -2997,6 +3026,44 @@ class ApiServer:
         report = await self._daemon.scratch_space_report(
             fresh=params.get("fresh") == "1")
         return 200, "application/json", json.dumps(report).encode()
+
+    #: The panel's two bookkeeping posts for Mission Control's Settings
+    #: proposals. Desk token only; on neither `LAN_ACTIONS` nor
+    #: `REMOTE_ACTIONS` nor `SESSION_ACTIONS`, so no phone and no agent. Neither
+    #: carries a preference: the row's own toggle goes by the menu-bar app.
+    SETTING_ACTIONS = ("settings_inventory", "setting_proposal_apply")
+
+    def _setting_request(self, request: _Request):
+        """`(action, payload)` if this is an authorised settings-ask POST,
+        else None. `_scratch_request`'s shape: behind `_authorised` (desk
+        token **and** Origin)."""
+        if request.path != "/api/action" or request.method != "POST":
+            return None
+        if not self._authorised(request):
+            return None
+        payload = request.json()
+        action = payload.get("action")
+        if action not in self.SETTING_ACTIONS:
+            return None
+        return str(action), payload
+
+    async def _setting_action(self, action: str, payload: dict):
+        daemon = self._daemon
+        if action == "settings_inventory":
+            if not hasattr(daemon, "note_settings_inventory"):
+                return 404, "application/json", b'{"error":"not found"}'
+            from . import setting_asks
+            await daemon.note_settings_inventory(
+                setting_asks.clean_inventory(payload.get("entries")),
+                str(payload.get("digest") or "")[:64])
+            return 200, "application/json", b'{"ok":true}'
+        if not hasattr(daemon, "apply_setting_proposal"):
+            return 404, "application/json", b'{"error":"not found"}'
+        ok, detail = await daemon.apply_setting_proposal(
+            str(payload.get("setting") or "")[:64],
+            str(payload.get("proposal_id") or "")[:64])
+        return (200 if ok else 409), "application/json", json.dumps(
+            {"ok": bool(ok), "detail": detail or ""}).encode()
 
     #: The Review section's three verbs, one name each (docs/review-runs.md).
     REVIEW_ACTIONS = ("review_start", "review_continue", "review_end")

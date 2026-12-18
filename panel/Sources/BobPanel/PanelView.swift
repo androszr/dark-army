@@ -419,7 +419,8 @@ struct PanelView: View {
                     acks: snapshot.inbox.available ? snapshot.inbox.acks : [],
                     fleet: snapshot.agents,
                     review: snapshot.review,
-                    trips: snapshot.board.mergeTrips)
+                    trips: snapshot.board.mergeTrips,
+                    proposals: snapshot.settingAsks.proposals)
     }
 
     /// The face an inbox entry wears: the fleet's own row for the session it
@@ -489,6 +490,15 @@ struct PanelView: View {
             }
             revealedForCard = true
             NotificationCenter.default.post(name: .panelOpenBoard, object: nil)
+        case .setting(let id):
+            // A proposed switch opens Settings at its row, where the strip's
+            // Apply is; the entry itself answers nothing.
+            guard let proposal = snapshot.settingAsks.proposal(setting: id) else {
+                Trace.log("inbox — proposal gone \(id)")
+                return
+            }
+            NotificationCenter.default.post(name: .panelOpenSettingsRow,
+                                            object: proposal.rowId)
         }
     }
 
