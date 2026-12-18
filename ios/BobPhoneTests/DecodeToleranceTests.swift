@@ -291,6 +291,18 @@ final class DecodeToleranceTests: XCTestCase {
         XCTAssertEqual(wrong.accountLine, "")
     }
 
+    func testACardDecodesItsChangeRiskAndAbsentIsEmpty() throws {
+        let none = try decode(BoardCard.self, #"{"id":"c"}"#)
+        XCTAssertEqual(none.changeRisk, "")
+        let present = try decode(
+            BoardCard.self, #"{"id":"c","change_risk":"sensitive"}"#)
+        XCTAssertEqual(present.changeRisk, "sensitive")
+        let wrong = try decode(
+            BoardCard.self, #"{"id":"c","title":"kept","change_risk":7}"#)
+        XCTAssertEqual(wrong.title, "kept")
+        XCTAssertEqual(wrong.changeRisk, "")
+    }
+
     func testClosedByAndReviewedAtDecodeReviewState() throws {
         let missing = try decode(BoardCard.self, #"{"id":"c","closed_by":"cipher"}"#)
         XCTAssertEqual(missing.closedBy, "cipher")

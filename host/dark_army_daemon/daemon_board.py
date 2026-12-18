@@ -50,6 +50,7 @@ from . import card_epics
 from . import card_line_notes
 from . import card_source
 from . import card_priority
+from . import change_risk
 from . import cpu_watch
 from . import git_fingerprint
 from . import card_prepare
@@ -1726,7 +1727,16 @@ class BoardVerbsMixin:
         # words and the file list — never rides SSE; it is fetched per card.
         head = (run_heads or {}).get(str(out.get("id") or ""))
         if isinstance(head, dict):
-            out["work_record"] = dict(head)
+            head = dict(head)
+            # The change-risk word (`change_risk.py`) is decided once, when
+            # the run ended, and rides the card as its own top-level key: on
+            # a Done card only, **absent where none** (no map, no run, a card
+            # still in flight, a label this build does not know). Both clients
+            # draw it verbatim through `ChangeRiskLabel`; neither classifies.
+            risk = change_risk.normalise(head.pop("change_risk", ""))
+            out["work_record"] = head
+            if risk and str(out.get("column_name") or "") == "done":
+                out["change_risk"] = risk
         # Where this card's bug report stands on GitHub (`card_issues`, the
         # daemon's own ledger): **absent where the card has no row**, the
         # `work_record` rule. Both clients draw `line` verbatim.
@@ -14281,6 +14291,16 @@ class BoardVerbsMixin:
         self._work_record_task = asyncio.ensure_future(
             self._collect_work_record(*item))
 
+    @staticmethod
+    def _change_risk_label(main_root: str, diff_root: str, files,
+                           complete: bool) -> str:
+        """`change_risk.classify` for one finished run. Blocking; executor."""
+        if not os.path.exists(os.path.join(str(diff_root), ".git")):
+            return ""
+        rules = change_risk.load_rules(main_root)
+        return change_risk.classify([r.get("path") for r in files], rules,
+                                    complete=complete)
+
     async def _collect_work_record(self, card_id: str, session_id: str,
                                    root: str, run_at: float, verdict: str,
                                    report: str, summary: str) -> None:
@@ -14357,12 +14377,31 @@ class BoardVerbsMixin:
                 None, work_record.read_partner_ledger,
                 paths.SHUNT_LEDGER_DIR / ledger)
         card = await self._board_call("get", card_id)
+        # How much the change can hurt (`change_risk.py`), decided once with
+        # the file list in hand. The map is read from the card's *main*
+        # checkout, never `root` (which may be the card's own worktree), so a
+        # card cannot make itself look safer by editing the map. Published
+        # only where the diff ran in a repository's top (`.git` at `root`),
+        # so its paths line up with the map's; a failure is no word, never
+        # a skipped record.
+        main_root = dispatch.normalise_root(str((card or {}).get("root") or ""))
+        label = ""
+        if files and main_root:
+            try:
+                label = await loop.run_in_executor(
+                    None, self._change_risk_label, main_root, root, files,
+                    available and not reason and total <= len(files))
+            except Exception:
+                logger.warning("change risk for card %s failed", card_id[:8],
+                               exc_info=True)
+                label = ""
         # Judged by the predicate Start's prompt used: an unplanned card, or
         # one whose Start carried no `Partner: on`, is not recorded as opted in.
         opted_in = dispatch.partner_applies(card or {})
         record, detail = await self._board_call(
             "close_run", card_id, float(run_at), session_id, verdict,
             report, summary, files, available, reason, total,
+            change_risk=label,
             shunt_delegations=delegations, shunt_lines_kept_out=kept_out,
             shunt_worker_cost_usd=worker_cost,
             partner={"on": opted_in,
@@ -14387,7 +14426,7 @@ class BoardVerbsMixin:
             added=int(record.get("lines_added") or 0),
             removed=int(record.get("lines_removed") or 0),
             delegations=int(record.get("shunt_delegations") or 0),
-            research=int(research))
+            research=int(research), risk=label or "none")
         if partner_read["handoffs"] or opted_in:
             # Counts, a turn total and a cost *bucket* - never an amount, a
             # path or a word anybody typed (`docs/analytics.md`).
@@ -18476,8 +18515,9 @@ class BoardVerbsMixin:
                                stored)
         # A SHIP stopped for a missing field says so, never "ship it" alone.
         gaps = {"missing": ", ".join(missing)} if missing else {}
+        risk = await self._stored_change_risk(card_id)
         self._log_card_event(card, "card_review_verdict", verdict=verdict,
-                             door=door, **gaps)
+                             door=door, risk=risk, **gaps)
         self._record_review_merge_seconds(root, (entry or {}).get("started"))
         if verdict != "ship" or not tip:
             return
@@ -18798,8 +18838,15 @@ class BoardVerbsMixin:
                                stored)
         card = await self._board_call("get", card_id)
         if card is not None:
+            risk = await self._stored_change_risk(card_id)
             self._log_card_event(card, "card_review_verdict", verdict=verdict,
-                                 door=door)
+                                 door=door, risk=risk)
+
+    async def _stored_change_risk(self, card_id: str) -> str:
+        """The card's stored change-risk word for the diary, `none` without
+        one. Loop; the store read goes through `_board_call`."""
+        run = await self._board_call("run_for", card_id)
+        return change_risk.normalise((run or {}).get("change_risk")) or "none"
 
     async def _plan_rubric_for(self, card: dict, roots=None) -> dict:
         """The card's plan's rubric header (`board_workflow.read_plan_rubric`),
