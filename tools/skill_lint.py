@@ -7,7 +7,9 @@ or helper brief that breaks a rule. The rules are described, with their
 rationale, in `docs/agents.md`, *The lint every skill and brief passes*.
 
 Subjects: every `.claude/skills/<name>/SKILL.md` (top level only) and every
-`.claude/agents/*.md`.
+`.claude/agents/*.md`. Every other `.md` file inside a skill's folder is read
+for `references-exist` alone, resolved against the root, the skill's folder
+or its own folder.
 
 Where the figures come from. The idea is Uber's "code smell" checks for agent
 skills (https://www.uber.com/us/en/blog/optimizing-ubers-agent-skills/):
@@ -179,7 +181,7 @@ class Violation:
 
 @dataclass
 class Subject:
-    kind: str  # "skill" or "brief"
+    kind: str  # "skill", "brief" or "reference"
     name: str  # folder name or file stem
     path: Path  # the file
     rel: str  # repo-relative, posix
@@ -361,7 +363,34 @@ def _style_exempt(name):
 
 
 def _exists(root, subject, cand):
-    return (root / cand).exists() or (subject.folder / cand).exists()
+    return (
+        (root / cand).exists()
+        or (subject.folder / cand).exists()
+        or (subject.path.parent / cand).exists()
+    )
+
+
+def _reference_files(subject):
+    """Every `.md` file in a skill's folder other than its own SKILL.md."""
+    if subject.kind != "skill":
+        return []
+    return sorted(
+        p for p in subject.folder.rglob("*.md") if p.is_file() and p != subject.path
+    )
+
+
+def _collect_refs(root, subject, lines, pending):
+    outside, _tags = split_fences(lines)
+    cands = _reference_candidates(outside)
+    for cand in cands:
+        first = cand.split("/", 1)[0]
+        if (
+            (root / first).exists()
+            or (subject.folder / first).exists()
+            or (subject.path.parent / first).exists()
+        ):
+            pending.append((subject, cand))
+    return outside, _tags, cands
 
 
 def _git_ignored(root, cands):
@@ -439,18 +468,24 @@ def lint(root, git_ignore=True):
             add(subject.rel, "body-length",
                 "body is %d lines, over %d" % (len(body), BODY_MAX_LINES))
 
-        outside, tags = split_fences(body)
-        cands = _reference_candidates(outside)
-        for cand in cands:
-            first = cand.split("/", 1)[0]
-            if (root / first).exists() or (subject.folder / first).exists():
-                pending_refs.append((subject, cand))
+        outside, tags, cands = _collect_refs(root, subject, body, pending_refs)
 
         if subject.kind == "skill" and not _style_exempt(subject.name):
             _style_rules(root, subject, outside, tags, cands, add)
         elif subject.kind == "brief":
             for hit in _bare_retry_items(outside):
                 add(subject.rel, "bare-retry", "recovery step %r is only a retry" % hit)
+
+    for skill in _subjects(root):
+        for md in _reference_files(skill):
+            text = md.read_text(encoding="utf-8", errors="replace")
+            lines = text.split("\n")
+            if lines and lines[0].rstrip() == "---":
+                fields, fm_body, error = parse_frontmatter(text)
+                lines = lines if fields is None and error else fm_body
+            ref = Subject("reference", skill.name, md, md.relative_to(root).as_posix(),
+                          skill.folder)
+            _collect_refs(root, ref, lines, pending_refs)
 
     _check_references(root, pending_refs, add, git_ignore)
 

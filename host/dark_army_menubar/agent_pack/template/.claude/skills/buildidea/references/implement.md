@@ -370,7 +370,7 @@ file — call it when available and report its actual success or refusal; a
 check that is written down is checked as far as this run can take it, and no
 longer holds the card back. Never claim Done from a
 report, silence or session exit. Dark Army
-takes no manual checks (`docs/agent-checks.md`): write the check file, close
+takes no manual checks: write the check file, close
 the card, list the exact unchecked steps and `Why not automated:` in
 `## Work done`, and do not claim a manual flag was written. When close is absent or refused, name
 the missing tool or returned reason on `**Card:**`. Tool lists last for the
