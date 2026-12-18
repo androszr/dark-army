@@ -1459,6 +1459,15 @@ struct BoardCardSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel(RunHealthLine.spoken(health))
             }
+            // How much the change can hurt — the same `ChangeRiskLabel.text`
+            // as the tile, word first, amber on sensitive; absent when none.
+            if let risk = ChangeRiskLabel.text(live.changeRisk) {
+                Text(risk)
+                    .font(Theme.mono(11))
+                    .foregroundStyle(ChangeRiskLabel.warns(live.changeRisk) ? Theme.amber : Theme.faint)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(ChangeRiskLabel.spoken(live.changeRisk) ?? risk)
+            }
             // Which Claude account ran it, verbatim; absent on a Main run.
             if !live.accountLine.isEmpty {
                 Text(live.accountLine)
@@ -4044,7 +4053,13 @@ struct BoardCardSheet: View {
     /// person's own words, drawn plain.
     @ViewBuilder
     private func threadRow(_ msg: CardMessage) -> some View {
-        if msg.kind == "question" || msg.kind == "answer" {
+        // A goal's thread (`daemon_goal_thread.py`): a post draws its writer's
+        // face and the daemon's own words about who it woke. A held wake's
+        // note (`kind == "note"`) takes the muted branch below, and an older
+        // panel draws every one of these as that plain muted text.
+        if msg.via == "goal_thread", msg.kind != "note" {
+            goalPostRow(msg)
+        } else if msg.kind == "question" || msg.kind == "answer" {
             let asked = msg.kind == "question"
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -4097,6 +4112,51 @@ struct BoardCardSheet: View {
             Text(msg.text)
                 .font(Theme.Text.meta.prose())
                 .foregroundStyle(Theme.muted)
+        }
+    }
+
+    /// One post on a goal card's thread: the writer's face and name, "posted",
+    /// the time, the words, and the daemon's `delivery` line verbatim under
+    /// them (who it woke, who it only told).
+    @ViewBuilder
+    private func goalPostRow(_ msg: CardMessage) -> some View {
+        let isPerson = msg.author == "user"
+        let name = isPerson ? "You"
+            : (msg.authorName.isEmpty ? msg.author : msg.authorName)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 6) {
+                if !isPerson {
+                    AvatarView(character: Cast.character(forNickname: name),
+                               state: .sleep, size: 20)
+                }
+                Text(name)
+                    .font(Theme.Text.meta.prose(.semibold))
+                    .foregroundStyle(isPerson ? Theme.text : Theme.phosphor)
+                Text("posted")
+                    .font(Theme.Text.meta.prose())
+                    .foregroundStyle(Theme.muted)
+                Spacer(minLength: 8)
+                if msg.createdAt > 0 {
+                    Text(Date(timeIntervalSince1970: msg.createdAt),
+                         format: .dateTime.month(.abbreviated).day().hour().minute())
+                        .font(Theme.Text.micro.prose())
+                        .foregroundStyle(Theme.subtle)
+                }
+            }
+            messageBody(msg.text)
+            if !msg.delivery.isEmpty {
+                Text(msg.delivery)
+                    .font(Theme.Text.micro.prose())
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.card))
+        .overlay(alignment: .leading) {
+            Rectangle().fill(isPerson ? Theme.subtle : Theme.phosphor)
+                .frame(width: 2)
         }
     }
 

@@ -132,6 +132,7 @@ from .daemon_analytics_review import AnalyticsReviewMixin
 from .daemon_repo_economy import RepoEconomyMixin
 from .daemon_scouting import ScoutingVerbsMixin
 from .daemon_merge_trip import MergeTripMixin
+from .daemon_goal_thread import GoalThreadMixin
 
 @dataclass(frozen=True)
 class RefinementCloseReceipt:
@@ -1502,6 +1503,9 @@ CHANNEL_MESSAGE_TYPES = (
     "board_attach_request", "board_attach_report_request",
     "board_manual_request", "board_decision_request", "board_answer_request",
     "board_no_work_request",
+    # A goal's thread (`daemon_goal_thread.py`): a post and a read, both
+    # answered, both attributed from the port alone.
+    "goal_post_request", "goal_read_request",
     # The two knowledge verbs. Answered, like the board verbs and for the same
     # reason: they ride a `tools/call` and an unanswered id is a session
     # waiting for ever.
@@ -1520,6 +1524,10 @@ CHANNEL_MESSAGE_TYPES = (
     # Answered like the board verbs; only Mission Control may ask, and only
     # inside an open review (`AnalyticsReviewMixin.propose_analytics_card`).
     "board_propose_request",
+    # Mission Control removing and re-scoring Prep and Backlog cards at the
+    # person's word. Answered like the board verbs; only Mission Control may
+    # ask (`BoardVerbsMixin.tidy_cards`).
+    "board_tidy_request",
 )
 LIFECYCLE_EVENTS = frozenset({
     "session_start", "add", "dismiss", "compact",
@@ -1876,7 +1884,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 MaintenanceVerbsMixin, DeployVerbsMixin,
                 AnalyticsReviewMixin, RepoEconomyMixin, RecoveryMixin,
                 SteeringMixin, FlagsMixin, HandoffMixin, ScoutingVerbsMixin,
-                MergeTripMixin):
+                MergeTripMixin, GoalThreadMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -2618,6 +2626,12 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         self.default_tool: str = "claude"
         self.launch_accounts: list = []
         self.launch_account_choice: str = "auto"
+        # "Helpers use" (`docs/launch-accounts.md`, *Helpers on another
+        # account*): `main` or an account id, and today's hand-off tally
+        # per account for the Accounts page. Both swapped whole by their
+        # setters; the loop only reads them.
+        self.helper_account_choice: str = "main"
+        self._helper_tally: dict = {}
         # The two limits and the hand-off switch (`account_handoff.py`):
         # plain attributes swapped whole by the AppKit thread's setters.
         self.launch_account_five_hour_percent: int = 90
@@ -3484,7 +3498,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                         "knowledge_read_request", "knowledge_write_request",
                         "board_start_ask_request", "board_next_request",
                         "project_create_request", "board_propose_request",
-                        "board_route_request"):
+                        "board_route_request", "board_tidy_request",
+                        "goal_post_request", "goal_read_request"):
                 # These ride a `tools/call`. Refused *with a reply*: an
                 # unanswered id is a session waiting for ever, which is worse
                 # than the thing being prevented.
@@ -3542,6 +3557,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             return await self._handle_board_decision_request(msg)
         if msg.get("type") == "board_answer_request":
             return await self._handle_board_answer_request(msg)
+        if msg.get("type") == "goal_post_request":
+            return await self._handle_goal_post_request(msg)
+        if msg.get("type") == "goal_read_request":
+            return await self._handle_goal_read_request(msg)
         if msg.get("type") == "knowledge_read_request":
             return await self._handle_knowledge_read_request(msg)
         if msg.get("type") == "knowledge_write_request":
@@ -3554,6 +3573,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             return await self._handle_project_create_request(msg)
         if msg.get("type") == "board_propose_request":
             return await self._handle_board_propose_request(msg)
+        if msg.get("type") == "board_tidy_request":
+            return await self._handle_board_tidy_request(msg)
         if msg.get("event") == "statusline":
             return self._handle_statusline(msg)
         return None
@@ -13249,6 +13270,12 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             await self._flush_goal_starts()
         except Exception:
             logger.debug("autopilot flush failed", exc_info=True)
+        # The goal thread's held wakes (`daemon_goal_thread.py`), after the
+        # pilot's own wake above so a card's named wake queues behind it.
+        try:
+            await self._flush_goal_thread_wakes()
+        except Exception:
+            logger.debug("goal thread flush failed", exc_info=True)
         # Autopilot's own Review & merge of a goal's finished cards: the
         # goal's next card waits on that merge (`goals.awaiting_merge`).
         try:

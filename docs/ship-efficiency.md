@@ -484,6 +484,12 @@ invented. The same fold puts three figures on a card's *What changed* record
 finished card sees "3 delegations kept 2,140 lines out of the main model;
 helper cost unknown" in the daemon's own words.
 
+**Helper account.** While Settings' Helpers use names another account, a
+Claude record also carries `account` and, on a fallback, `account_fallback`
+(`docs/launch-accounts.md`, *Helpers on another account*). Both are optional,
+and the `shunt` counter, `read_shunt_ledger` and `research_delegations`
+ignore them.
+
 **Research hand-offs.** `research.py` (the shunt skill's third wrapper, Claude
 sessions only) appends a record with `mode: "research"`, so `per_mode`
 buckets it under `research` with no change to the counter. Beside the common
@@ -671,13 +677,14 @@ against the tree on that date; the digests are the bound, the counts a reading.
 | `73a633db9cf2` | Two art trees, one roster. Twenty nickname characters | `docs/context-development.md` | 191 → 218 |
 | `8c7abaa2a11f` | bash # Strip: snap the hand-drawn GIF | `docs/context-development.md` | 68 → 63 |
 | `e4d8c73fad3c` | Specialists.swift keeps seven stage de | `docs/context-panel.md` | 98 → 107 |
+| `9474c08e9d7e` | **Collaboration** lists task/agent evide | `docs/context-host.md` (a pointer sentence to the goal thread, 17 Dec 2026) | 60 → 71 |
 | `3698506c2f36` | What Dark Army observed a run do is a fifth writer ring, and it is a table | `docs/context-board.md` | 294 → 310 |
 | `43b3b222d567` | The board (`BoardView.swift`, with | `docs/context-panel.md` | 135 → 153 |
 | `5390d3970fe7` | 1. Only a deliberate human gesture put | `docs/context-board.md` | 93 → 100 |
 | `69e00bc67248` | Field \| Written by \| Why not wider | `docs/context-board.md` | 232 → 257 |
 | `ae654eeeee34` | Both card verbs ask for a summary besi | `docs/context-host.md` | 218 → 219 |
 | `4e8667646457` | Everything waiting on a person is one list | `docs/context-panel.md` | 200 → 254 |
-| `624fde40351a` | The daemon acts on a session in exactly three places | deliberate exception: the count is inside the recorded opening and became "four" with the account hand-off and "five" with the stuck-turn nudge (13 Dec 2026), now `docs/context-host.md`, '**The daemon acts on a session in exactly five places**' | 83 → 134 |
+| `624fde40351a` | The daemon acts on a session in exactly three places | deliberate exception: the count is inside the recorded opening and became "four" with the account hand-off and "five" with the stuck-turn nudge (13 Dec 2026), now `docs/context-host.md`, '**The daemon acts on a session in exactly six places**' (the sixth is the goal-thread wake, 17 Dec 2026) | 83 → 134 |
 | `70a13ec1fd8e` | Close out afterwards — `bash .claude/skills/buildidea/close-out.sh` | `CLAUDE.md` (retained, edited in place: leaves the terminal open) | 178 → 138 |
 | `9ca0c1ed7e6a` | Any request for a change to this codebase goes through `/buildidea` | `CLAUDE.md` (retained, edited in place: leave the terminal for the person) | 61 → 64 |
 | `9a38cdce7bc4` | **Outcomes are explicit human decisions, | `docs/context-board.md` (the phone may accept or ask for a revision, 3 Dec 2026) | 229 → 250 |
@@ -785,8 +792,8 @@ against the tree on that date; the digests are the bound, the counts a reading.
 {
  "exceptions": {
   "624fde40351a": {
-   "replacement": "docs/context-host.md, '**The daemon acts on a session in exactly five places**'",
-   "why": "The daemon acts on a session in five places since the account hand-off and the stuck-turn nudge (13 Dec 2026); the count is inside the recorded opening, so it could not stay 'three'."},
+   "replacement": "docs/context-host.md, '**The daemon acts on a session in exactly six places**'",
+   "why": "The daemon acts on a session in six places since the account hand-off, the stuck-turn nudge (13 Dec 2026) and the goal-thread wake (17 Dec 2026); the count is inside the recorded opening, so it could not stay 'three'."},
   "91bca2b35cb8": {
    "replacement": "docs/context-host.md, '**A newcomer sees two steps first**'",
    "why": "The first-run checklist lost its middle step (Open it in VS Code) on 29 Nov 2026 with the extension; the opening word is the count, so the paragraph's opening could not stay 'three steps'."},

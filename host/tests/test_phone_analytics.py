@@ -120,6 +120,21 @@ def test_unlisted_properties_bad_values_and_ranges(tmp_path):
     assert rows[4]["duration_seconds"] == 0 and rows[4]["attempts"] == 3
 
 
+def test_papercut_is_an_allowed_filter_value(tmp_path):
+    daemon = _Daemon(tmp_path)
+    events = [
+        {"event": "phone_board_filter_changed",
+         "props": {"facet": "source", "value": "papercut", "on": True}},
+        {"event": "phone_board_filter_changed",
+         "props": {"facet": "source", "value": "not-a-source", "on": True}},
+    ]
+    status, reply, _ = _send(daemon, events)
+    assert status == 200 and reply["accepted"] == 2
+    rows = [r["properties"] for r in daemon.rows()]
+    assert rows[0]["value"] == "papercut"
+    assert "value" not in rows[1]
+
+
 @pytest.mark.parametrize("how", ["no_key", "switched_off", "environment"])
 def test_collecting_off_answers_ok_and_tracks_nothing(tmp_path, monkeypatch, how):
     daemon = _Daemon(tmp_path, key=None if how == "no_key" else "phc_test",

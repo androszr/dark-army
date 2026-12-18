@@ -450,6 +450,23 @@ def test_a_v23_card_runs_table_gains_the_three_columns_with_defaults(tmp_path):
     again.close()
 
 
+def test_change_risk_column_defaults_and_stores_only_the_closed_set(store):
+    cid = _card(store)
+    store.open_run(cid, 100.0, "/r", "abc")
+    # An open or old row reads `''`: the column carries a DEFAULT.
+    assert store.run_for(cid)["change_risk"] == ""
+    cols = {r["name"]: r for r in store._conn.execute(
+        "PRAGMA table_info(card_runs)")}
+    assert cols["change_risk"]["dflt_value"] == "''"
+    record, _ = store.close_run(cid, 100.0, "s1", "closed", "r", "t", _rows(),
+                                True, "", 1, change_risk="bogus")
+    assert record["change_risk"] == ""
+    record, _ = store.close_run(cid, 100.0, "s1", "closed", "r", "t", _rows(),
+                                True, "", 1, change_risk="docs")
+    assert record["change_risk"] == "docs"
+    assert store.run_headlines()[cid]["change_risk"] == "docs"
+
+
 # --- the whole path, against a real repository -------------------------------
 
 @pytest.mark.slow
@@ -820,3 +837,47 @@ def test_record_keys_hold_the_six_partner_keys():
     for key in ("partner_on", "partner_handoffs", "partner_done", "partner_stuck",
                 "partner_turns", "partner_cost_usd"):
         assert key in work_record.RECORD_KEYS
+
+
+# --- Helpers use: which account paid for a hand-off ---------------------------
+
+
+def _helper_ledger(path, rows):
+    path.write_text("\n".join(
+        r if isinstance(r, str) else json.dumps(r) for r in rows) + "\n")
+
+
+def test_helper_account_counts_dedupes_skips_main_and_bad_lines(tmp_path):
+    ledger = tmp_path / "s.jsonl"
+    _helper_ledger(ledger, [
+        {"delegation_id": "a", "account": "a1b2c3d4"},
+        {"delegation_id": "a", "account": "a1b2c3d4"},
+        {"delegation_id": "b", "account": "main"},
+        {"delegation_id": "c", "account": "main", "account_fallback": "near_limit"},
+        {"delegation_id": "d"},
+        "{not json",
+        {"delegation_id": "e", "account": "other", "account_fallback": "no_decision"},
+    ])
+    assert work_record.helper_account_counts(ledger) == (2, 2)
+    assert work_record.helper_account_counts(tmp_path / "nope.jsonl") == (0, 0)
+
+
+def test_helper_tally_since_filters_by_mtime_and_at_and_caps_files(tmp_path):
+    import os
+    folder = tmp_path / "shunt"
+    folder.mkdir()
+    _helper_ledger(folder / "new.jsonl", [
+        {"delegation_id": "a", "account": "x1", "at": 2000.0},
+        {"delegation_id": "b", "account": "x1", "at": 2001.0,
+         "account_fallback": "near_limit"},
+        {"delegation_id": "c", "account": "x1", "at": 10.0},
+        {"delegation_id": "d", "at": 2002.0},
+    ])
+    _helper_ledger(folder / "old.jsonl", [
+        {"delegation_id": "e", "account": "x1", "at": 2003.0}])
+    os.utime(folder / "old.jsonl", (100, 100))
+    os.utime(folder / "new.jsonl", (3000, 3000))
+    assert work_record.helper_tally_since(folder, 1000.0) == {
+        "x1": {"handoffs": 2, "fallbacks": 1}}
+    assert work_record.helper_tally_since(folder, 1000.0, max_files=0) == {}
+    assert work_record.helper_tally_since(tmp_path / "missing", 0.0) == {}

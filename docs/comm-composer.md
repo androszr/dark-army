@@ -27,8 +27,9 @@ the key (`CyberKey`, `CyberTextFieldMac.onKey`).
 (`CommRules.showsChips(messageCount:)`, byte-pinned with the phone) the chip
 row is not drawn; a 28 px "…" (hairline, radius 8) left of the pill opens
 `CommRules.menuLines(mission:)` — Needs me (Mission Control only), Continue —
-a divider and *Clear chat…* (danger), which arms an inline `ArmedVerbStrip`
-`[Cancel] [Clear]` before `/clear` is typed. Agent Terminal-tab chats get it
+a divider and *Clear chat* (danger), which types `/clear` at once on the
+Mac — picking it from the menu is the confirmation (18 Dec 2026); the phone
+still confirms with `CommRules.clearQuestion`. Agent Terminal-tab chats get it
 too, without Needs me, which asks about the fleet. An empty chat keeps the
 chips. Stop is the send button.
 

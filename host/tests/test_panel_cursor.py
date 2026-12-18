@@ -273,7 +273,10 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # disabled (and drawn without the pointer) on a card that is not a Claude
     # card (`BoardCardSheet.swift`, `plans/2026-12-17-card-runs-as-pair.md`):
     # 313 to 314 (merge of both branches).
-    assert 80 <= count <= 314, (
+    # 2026-12-17 the session row's Delete card & close terminal button, on a
+    # planning terminal that found nothing to plan (`RowBars.swift`): 314 to
+    # 315.
+    assert 80 <= count <= 315, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

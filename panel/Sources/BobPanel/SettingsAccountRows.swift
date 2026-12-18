@@ -8,12 +8,14 @@ extension SettingsMenuModel {
     static let accountsGroupId = "submenu:accounts"
     static let accountsToggleAction = "set_launch_accounts_enabled"
     static let accountChoiceAction = "set_launch_account_choice"
+    static let helperChoiceAction = "set_helper_account_choice"
     static let addAccountRowId = "custom:addAccount"
     static let accountsTitle = "Use more than one Claude account"
     static let accountsTooltip =
         "Lets the sessions Dark Army opens — Start, Refine, Ask and the rest — "
         + "run on another Claude subscription you sign in to yourself. Dark "
-        + "Army's small background helpers stay on Main, and Dark Army never "
+        + "Army's own small background work stays on Main, the helper your "
+        + "agents hand big jobs to follows Helpers use, and Dark Army never "
         + "sees your sign-in. Off, every session runs on your main account."
     static let thresholdsAction = "set_account_thresholds"
     static let handoffToggleAction = "set_account_handoff_enabled"
@@ -92,6 +94,25 @@ extension SettingsMenuModel {
                                 + "they are.",
                             rows: choices))
 
+        var helperChoices: [SettingsRow] = [
+            pick("Main", action: helperChoiceAction, value: .string("main"),
+                 selected: s.helperAccountChoice == "main",
+                 tooltip: "Helper jobs your agents hand off run where the agent runs."),
+        ]
+        for account in s.launchAccounts {
+            helperChoices.append(pick(
+                account.label, action: helperChoiceAction,
+                value: .string(account.id),
+                selected: s.helperAccountChoice == account.id,
+                tooltip: "Helper jobs your agents hand off run on \(account.label) "
+                    + "while it is ready and has room; otherwise where the agent runs."))
+        }
+        rows.append(submenu(
+            "Helpers use", id: "submenu:helpers-use",
+            tooltip: "Which account pays for the cheap helper your agents hand "
+                + "big reads, new files and research to. Claude only.",
+            rows: helperChoices))
+
         let five = s.launchAccountFiveHourPercent
         let seven = s.launchAccountSevenDayPercent
         rows.append(submenu(
@@ -130,6 +151,10 @@ extension SettingsMenuModel {
             info("Main · \(DaemonClient.LaunchAccount.main.configDir) · "
                  + accountReading(s.launchAccountMain), id: "info:account:main"),
         ]
+        if !s.launchAccountMain.helperLine.isEmpty {
+            list.append(info(s.launchAccountMain.helperLine,
+                             id: "info:account-helpers:main"))
+        }
         for account in s.launchAccounts {
             let busy = s.accountBusy.contains(account.id)
             var block: [SettingsRow] = [
@@ -137,6 +162,12 @@ extension SettingsMenuModel {
                 info(busy ? "Working…"
                      : "\(accountState(account)) · \(accountReading(account))",
                      id: "info:account-state:\(account.id)"),
+            ]
+            if !account.helperLine.isEmpty {
+                block.append(info(account.helperLine,
+                                  id: "info:account-helpers:\(account.id)"))
+            }
+            block += [
                 SettingsRow(id: "custom:accountLogin:\(account.id)", title: "Sign in…",
                             kind: .custom(.accountLogin(id: account.id)),
                             tooltip: "Opens a Terminal window on this account for "

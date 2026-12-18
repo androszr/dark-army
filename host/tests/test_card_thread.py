@@ -471,3 +471,63 @@ async def test_answer_from_a_session_on_two_batches_is_still_refused(daemon):
     assert "more than one card" in detail
     assert store.messages(a["id"]) == []
     assert store.messages(b["id"]) == []
+
+
+# --- a goal thread's rows (`daemon_goal_thread.py`) ------------------------
+
+
+def test_a_goal_thread_post_round_trips_with_its_delivery_words(tmp_path):
+    store = BoardStore(tmp_path / "board.db")
+    store.connect()
+    try:
+        goal = _make(store, kind="goal")
+        row, detail = store.add_message(
+            goal["id"], "sess-1", "please look", "post", "goal_thread",
+            "Woke the pilot " + "x" * 900)
+        assert row is not None, detail
+        stored = store.messages(goal["id"])[0]
+        assert (stored["kind"], stored["via"]) == ("post", "goal_thread")
+        assert stored["delivery"].startswith("Woke the pilot")
+        assert len(stored["delivery"]) == 600
+        plain, _ = store.add_message(goal["id"], "user", "hi")
+        assert plain["delivery"] == ""
+    finally:
+        store.close()
+
+
+def test_an_older_file_gains_the_delivery_column_on_connect(tmp_path):
+    path = tmp_path / "board.db"
+    store = BoardStore(path)
+    store.connect()
+    card = _make(store)
+    store.add_message(card["id"], "user", "kept")
+    store.close()
+    import sqlite3
+    raw = sqlite3.connect(path)
+    raw.execute("ALTER TABLE card_messages DROP COLUMN delivery")
+    raw.commit()
+    raw.close()
+    again = BoardStore(path)
+    again.connect()
+    try:
+        rows = again.messages(card["id"])
+        assert rows[0]["text"] == "kept" and rows[0]["delivery"] == ""
+    finally:
+        again.close()
+
+
+def test_an_older_shaped_insert_without_delivery_still_lands(tmp_path):
+    store = BoardStore(tmp_path / "board.db")
+    store.connect()
+    try:
+        card = _make(store)
+        with store._lock:
+            store._conn.execute(
+                "INSERT INTO card_messages "
+                "(id, card_id, author, kind, via, text, created_at) "
+                "VALUES ('m1', ?, 'user', 'note', '', 'old build', 1.0)",
+                (card["id"],))
+            store._conn.commit()
+        assert store.messages(card["id"])[0]["delivery"] == ""
+    finally:
+        store.close()

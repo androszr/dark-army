@@ -90,7 +90,7 @@ async def test_files_one_prep_card_with_the_four_headings(world):
     for heading in ("## What I tried", "## What I expected",
                     "## What happened", "## What would fix it", "## Excerpt"):
         assert heading in card["prompt"]
-    assert card_source.source_of(card) == "workflow"
+    assert card_source.source_of(card) == "papercut"
 
 
 @pytest.mark.asyncio

@@ -150,6 +150,13 @@ Default - which the wrappers pass to the worker as that assistant's effort
 flag. `BOB_SHUNT_WORKER_EFFORT` overrides it for one call, and in Dark Army's
 own checkout (never installed into) it is the only way to choose one.
 
+On Claude, Dark Army's Settings may name another registered account under
+**Helpers use**: the wrappers then run the helper signed in as that account
+(`CLAUDE_CONFIG_DIR` on the helper alone) while Dark Army's fresh decision
+says it is ready and has room, and never wait: otherwise the helper runs
+where it always has, where the agent runs. Codex and Grok helpers never move.
+With the switch off or Helpers use on Main nothing changes at all.
+
 ## Reviewers are exempt
 
 A verifier, bug auditor, integration reviewer or security reviewer is never
@@ -187,5 +194,9 @@ worked. A `check` record also carries its `outcome` (`done`, `stuck`,
 `budget`, `failed` or `refused`), and a `research` record also carries `turns` and `stop` (the helper's
 turn count and stop reason) and `lines_kept_out` 0 by design: the lead reads
 the findings. No file content, question or spec is ever written, and no research
-brief either. The card's
+brief either. While Helpers use names another account a Claude record also
+carries `account` (an account id, `main` or `other`) and, when the job fell
+back, `account_fallback` (`not_ready`, `near_limit`, `no_decision` or
+`folder_missing`); neither key is written otherwise, and counting ignores
+them. The card's
 *What changed* record and `tools/ship_efficiency.py shunt` read the ledger.
