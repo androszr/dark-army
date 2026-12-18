@@ -254,6 +254,118 @@ struct QuestionOptionRow: View {
     }
 }
 
+/// The wrap-up slot under a stopped session. When the session is the
+/// planning run of a Prep card it flagged as needing no work
+/// (`BoardCard.noWorkDue`), the slot's one verb is **Delete card & close
+/// terminal**: a single board Delete, which the daemon turns into closing
+/// that planning terminal first (`_close_no_work_terminal`) and then
+/// deleting the card. Every other session gets `WrapUpBar` under its usual
+/// `canClose` gate. Observes the board's own feed, so the swap follows the
+/// board without re-rendering on every agents-only frame.
+struct NoWorkWrapUpSlot: View {
+    let agent: Agent
+    @ObservedObject var actions: RowActions
+    let client: DaemonClient
+    @ObservedObject private var feed: BoardFeed
+
+    init(agent: Agent, actions: RowActions, client: DaemonClient) {
+        self.agent = agent
+        self.actions = actions
+        self.client = client
+        self.feed = client.boardFeed
+    }
+
+    var body: some View {
+        if let card = Self.noWorkCard(board: feed.board, sessionId: agent.sessionId) {
+            NoWorkWrapUpBar(card: card, client: client)
+        } else if agent.canClose {
+            WrapUpBar(agent: agent, actions: actions, client: client)
+        }
+    }
+
+    /// The Prep card this session planned and flagged as needing no work,
+    /// or nil. The board's own session rung (`card(forSession:)`), gated on
+    /// the daemon-derived `noWorkDue`.
+    static func noWorkCard(board: Board, sessionId: String) -> BoardCard? {
+        guard let card = board.card(forSession: sessionId), card.noWorkDue else { return nil }
+        return card
+    }
+}
+
+/// Delete card & close terminal: the one primary under a planning run that
+/// found nothing to plan. Arms first, the inline pair confirms — the
+/// `WrapUpBar` rule — because both halves are irreversible.
+struct NoWorkWrapUpBar: View {
+    static let prompt = "Nothing to plan. Delete this card and close its terminal."
+    static let button = "Delete card & close terminal"
+    static let armedPrompt = "The card and the terminal both go; this cannot be undone."
+
+    let card: BoardCard
+    let client: DaemonClient
+    @State private var armed = false
+    @State private var busy = false
+    @State private var refusal = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Divider().opacity(0.6)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(armed ? Self.armedPrompt : Self.prompt)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(armed ? Theme.danger : Theme.muted)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                if busy {
+                    AgentChatterView(.caret, wait: .closing, seed: card.id,
+                                     spoken: "Deleting the card")
+                        .id(card.id)
+                }
+                Button { press() } label: {
+                    Label(Self.button,
+                          systemImage: armed ? "exclamationmark.triangle" : "trash")
+                }
+                .buttonStyle(AlarmOutline(variant: armed ? .danger : .primary, size: 11))
+                .clickable()
+                .disabled(busy)
+                .reportsKeyboardFocus()
+                .help("Deletes this card from the board and closes the planning terminal with it. Asks once more first.")
+                .accessibilityLabel(armed ? "Confirm: delete card and close terminal"
+                                          : Self.button)
+                if armed {
+                    Button("Cancel") { armed = false }
+                        .buttonStyle(AlarmOutline(variant: .quiet, size: 11))
+                        .clickable()
+                        .reportsKeyboardFocus()
+                }
+            }
+            .padding(.top, 8)
+            if !refusal.isEmpty {
+                Text(refusal)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Theme.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 4)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+    }
+
+    private func press() {
+        guard armed else { armed = true; refusal = ""; return }
+        armed = false
+        busy = true
+        PanelUsage.shared.cardVerb(.delete, via: .row, column: card.column, source: card.source)
+        let id = card.id
+        Task { @MainActor in
+            let result = await client.boardDelete(id)
+            busy = false
+            if !result.ok { refusal = result.detail }
+        }
+    }
+}
+
 /// The end of reading: acknowledge the turn by closing the terminal tab.
 /// Shared by the old row and the attention tile.
 ///
