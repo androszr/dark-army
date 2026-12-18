@@ -24,7 +24,7 @@ enum SettingsSectionID: String, CaseIterable, Identifiable {
     var subtitle: String {
         switch self {
         case .general:
-            return "How Dark Army gets your attention, how big the panel draws, and dictation."
+            return "How Dark Army gets your attention, how big the panel draws, dictation, and talking to Mission Control."
         case .sessions:
             return "What Dark Army does inside a running session."
         case .board:
@@ -73,7 +73,7 @@ enum SettingsSections {
     /// before the design system's; Board lists the loose board switches before
     /// Pipeline, whose rows the page splices under the master switch.
     static let members: [(SettingsSectionID, [String])] = [
-        (.general, ["submenu:notifications", "submenu:panel-size", "submenu:terminal", "submenu:analytics", "submenu:dictation"]),
+        (.general, ["submenu:notifications", "submenu:panel-size", "submenu:terminal", "submenu:analytics", "submenu:dictation", "submenu:talk"]),
         (.sessions, ["loose:Sessions"]),
         (.board, ["loose:Board", "submenu:pipeline", "submenu:accounts", "submenu:maintenance"]),
         (.models, [SettingsMenuModel.agentModelsRowId]),

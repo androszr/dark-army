@@ -47,7 +47,10 @@ def render(cards: list[dict], goal_id: str) -> str:
     if not mine:
         lines.append("(none)")
     for c in mine:
-        lines.append(f"- [{c.get('column_name', '')}] {c.get('title', '')}  id={c.get('id', '')}")
+        step = str(c.get("route_step") or "")
+        mark = (f"step {step} " if step.isdigit()
+                else "replaced " if step == "replaced" else "")
+        lines.append(f"- {mark}[{c.get('column_name', '')}] {c.get('title', '')}  id={c.get('id', '')}")
         for key in ("dependency_line", "dispatch_error", "close_note"):
             if c.get(key):
                 lines.append(f"    {key}: {c[key]}")

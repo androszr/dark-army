@@ -164,9 +164,14 @@ after `_flush_queue_dispatches`) calls `dispatch_card` and nothing else,
 gate runs, a lasting refusal lands as `dispatch_error`, and a goal card the
 slot gate queued is taken back out of the plain queue (whose drain knows no
 goal bounds) to be retried after `GOAL_RETRY_SECONDS`. It also wakes the
-pilot (`push_channel_event`, `kind` fleet) when a goal card reaches Done,
-gains a `dispatch_error` or its run ends short of Done; the first pass
-after a restart only remembers. Pause is
+pilot (`push_channel_event`, `kind` fleet) when a goal card reaches Done
+(not on a goal with a route), gains a `dispatch_error`, its run ends short of
+Done, it parks a decision or, on a routed goal, its merge is left to the
+person; the first pass after a restart only remembers. A pilot may file the
+goal's whole route at once (`dark_army_file_route`, `docs/channel-tools.md`);
+on a routed goal only a starting or running step holds the goal, a stopped,
+parked or person-held step holds only the steps that depend on it, and the
+pilot is woken once more when the route is exhausted. Pause is
 dragging the goal card out of In progress; START resumes. **The pilot is not
 the goal** (12 Dec 2026): Close terminal on a running goal's pilot unlinks it
 in place (`_keep_goal_running_for_closed_pilot`, `reset_card` with no
@@ -594,6 +599,7 @@ real columns and to what the prompt builders send.
   | `evidence_path` | `declare_done` alone (v39) | a surface that could set it could attach proof nobody ran |
   | `manual_steps` | `flag_manual` alone (set) / `clear_manual` alone (empty) | a surface that could set it could hang a chore on a card nobody flagged |
   | `decision_question`, `decision_session_id` / `decision_answer` | `flag_decision` alone (a session, on its own card) / `answer_decision` alone (a person, with the question echoed) | a surface that could set the question could park a card nobody asked about, and one that could set the answer could decide for the person |
+  | `route_step` | `file_route` alone (a goal's route step: a place, or `replaced`) | a surface that could set it could number a card into a goal's route, or close a waiting step as replaced |
   | `no_work_note` | `flag_no_work` alone (a refinement, on its own Prep card); the store clears it on a Refine or a column write | a surface that could set it could put a card on Needs you with Delete as its primary, and make its delete skip the live-run refusal |
   | `manual_check_path` | `flag_manual` alone (v26) | a surface that could set it could point a card's check at a file nobody wrote |
   | `project` (following a folder rename) | `relabel_root` alone | a rename is Dark Army observing, not a person's edit: one statement over every card of the root, never an `update()` per card |
@@ -628,8 +634,11 @@ real columns and to what the prompt builders send.
   `_cards_sync_page` or SSE; marker `card_timeline_supported`,
   `CardTimeline` the third byte-pinned card rule (`test_card_timeline.py`).
 
-  **Bounds are refused at the store**: `MAX_CARDS` (500),
-  `MAX_PROMPT_CHARS` (8000), `MAX_SUMMARY_CHARS` (400).
+  **Bounds are refused at the store**: `MAX_CARDS` (500), `MAX_PROMPT_CHARS`
+  (8000), `MAX_SUMMARY_CHARS` (400) were the three; `MAX_CARDS` is retired
+  (18 Dec 2026) and the number of cards is not bounded — filing a card or a
+  scout is never refused because the board is long. The prompt and summary
+  bounds stand.
   `_trim_card_for_snapshot` clamps the prompt to
   `BOARD_SNAPSHOT_PROMPT_CHARS` (400) and flags it `prompt_truncated`, the
   full text fetched from `GET /api/board?card=<id>`; the card editor

@@ -142,6 +142,10 @@ enum PanelExit {
     static func requested(_ reason: String, backstop: TimeInterval = backstopSeconds) {
         Trace.log("exit requested: \(reason)")
         CommDrafts.flush()
+        // The talk engine and its windows go with the process; the global
+        // key and any borrowed Escape are released before the exit.
+        TalkController.shared.closeWindows()
+        TalkHotKey.shared.unregister()
         detachSheets()
         // `.common` rather than `.default`: the panel's own menus track outside
         // the default mode, and a fallback a popped menu can outlast is not a

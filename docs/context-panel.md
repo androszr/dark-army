@@ -265,7 +265,7 @@ is the Backlog tab's, a closed card awaiting review the Done column's, a
 burst of refused knocks the access-log window's. No tag, every edge red,
 and the count is the length of the list on every surface.
 
-**The Autopilot page** (13 Dec 2026, `plans/2026-12-13-autopilot-page.md`; its Trouble section carries one **Fix with an agent** button, `BoardClient.autopilotFix(goal:)` posting `autopilot_fix` with the goal's id and drawing the daemon's words, disabled in flight, counted as `autopilot_fix_pressed`) is a tucked page built the way Reports is: `RailLayout.LeftPane.autopilot`, `EscapeRung.leaveAutopilot` (`keys.autopilotOpen`), drawn as one column (`pageWithStrip`): the goals as a strip of choices across the top (`AutopilotRail`, scrolling sideways when they outgrow it) and the chosen goal's page below (`AutopilotPane`), both across the pane's full width — no side column and no capped centred column: header and progress bar, **Needs you** (each item a button that opens the card window; an old Done card the live board no longer carries is fetched whole first), **Cards** in filing order with chip, review verdict, door, risk and recap, **Trouble** and the **Charter**. Every word is the daemon's (`GET /api/autopilot`, `autopilot_view.py`); the models (`AutopilotModels.swift`, copied to the phone) decode tolerantly and the only client-side rule is a chip's tone. The pane re-reads every 15 s while shown; `AutopilotPageState` is observed by the rail and pane alone.
+**The Autopilot page** (13 Dec 2026, `plans/2026-12-13-autopilot-page.md`; its Trouble section carries one **Fix with an agent** button, `BoardClient.autopilotFix(goal:)` posting `autopilot_fix` with the goal's id and drawing the daemon's words, disabled in flight, counted as `autopilot_fix_pressed`) is a tucked page built the way Reports is: `RailLayout.LeftPane.autopilot`, `EscapeRung.leaveAutopilot` (`keys.autopilotOpen`), drawn as one column (`pageWithStrip`): the goals as a strip of choices across the top (`AutopilotRail`, scrolling sideways when they outgrow it) and the chosen goal's page below (`AutopilotPane`), both across the pane's full width — no side column and no capped centred column: header and progress bar, **Needs you** (each item a button that opens the card window; an old Done card the live board no longer carries is fetched whole first), **Cards** in filing order (headed **Route**, in route order with each step's next, after, held-by or replaced words, on a goal whose pilot filed a route) with chip, review verdict, door, risk and recap, **Trouble** and the **Charter**. Every word is the daemon's (`GET /api/autopilot`, `autopilot_view.py`); the models (`AutopilotModels.swift`, copied to the phone) decode tolerantly and the only client-side rule is a chip's tone. The pane re-reads every 15 s while shown; `AutopilotPageState` is observed by the rail and pane alone.
 
 **Which side decided each.** The daemon decides `endedWork` (`needs_you`) and
 `manualCheck` (`manual_check_due`) — both need hook-stream freshness that is
@@ -326,7 +326,7 @@ The phone restores the tab, Menu section, sheet trail and drafts after the
 lock and a cold launch, and reopens each agent on the page it was last left on (`docs/phone-contract.md`,
 *The phone comes back where you left it*). The phone's Comm tab, its shared
 project choice and project screen: `docs/phone-contract.md`, *The Comm tab talks
-to Mission Control*, *One project choice across every tab*.
+to Mission Control*, *One project choice across every tab*, *Siri asks Dark Army*.
 An unchanged check-in redraws no phone tab (`docs/phone-contract.md`).
 
 **The rail uses Signal** (`Theme.swift`, `docs/design-system.md`). Generated
@@ -773,6 +773,7 @@ pane is handed before the row lands. `CommRules` — the chips, `line(from:)`,
 byte-pinned to `ios/BobPhone/CommRules.swift` from `enum CommRules {` down
 (`test_comm_rules.py`, which also runs it under `swiftc`). Escape on Comm
 is `RailLayout.escapeRung` after the composer's own claim on it (*The composer keeps up with the terminal*); the arrows walk no rows there.
+Hold to talk from any app: `docs/comm-composer.md`.
 
 Three rules in the API layer (`Models.swift` — envelope and fleet — with
 `BoardModels`, `EnrollmentModels`, `TerminalModels`, `ActionModels`;

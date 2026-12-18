@@ -746,7 +746,7 @@ def test_build_sh_scans_only_the_release_artifact_and_before_signing():
             '    RELEASE_ARTIFACT=1')
     assert gate in text
     scan = text.index('"${BUILD_CHECK[@]}" home')
-    assert text.index(gate) < scan < text.index('codesign --force --sign "$SIGN_ID" "$APP"')
+    assert text.index(gate) < scan < text.index('codesign --force ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} --sign "$SIGN_ID" "$APP"\n')
     assert 'if [ "$RELEASE_ARTIFACT" = 1 ]; then' in text[scan - 200:scan]
 
 
