@@ -136,7 +136,7 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
   heartbeats (`CHANNEL_CLAIM_SECONDS`, 45s — over the channel's 30s
   heartbeat, under the 95s staleness window).
 
-  **Fifteen tools, the only inbound verbs here**, each scoped so that winning
+  **Twenty-two tools, the only inbound verbs here**, each scoped so that winning
   the attach race gains an attacker nothing they did not have. In full, and
   the dual-name window, in `docs/channel-tools.md`; what must hold:
   `tools_for_host` is the one capability boundary and `call_tool` re-checks
@@ -390,6 +390,9 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     `docs/phone-contract.md`, *The waiting agent is a Live Activity*, and
     `docs/transport-contract.md`, *The buzz has a live-card leg*; picks:
     `docs/review-runs.md`.
+  - **Mission Control's Settings verbs** (`dark_army_propose_setting`,
+    `dark_army_open_setting`) live in `daemon_setting_asks.py`; the rules are
+    `setting_asks.py` and the contract is `docs/channel-tools.md`.
   - **Mission Control** (`mission.py`; verbs in `daemon_board.py`) — the
     standing chief-of-staff session on Dark Army's own pty in **Dark Army's
     own checkout**, agent `mission-control` with

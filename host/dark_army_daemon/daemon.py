@@ -133,6 +133,7 @@ from .daemon_repo_economy import RepoEconomyMixin
 from .daemon_scouting import ScoutingVerbsMixin
 from .daemon_merge_trip import MergeTripMixin
 from .daemon_goal_thread import GoalThreadMixin
+from .daemon_setting_asks import SettingAsksMixin
 
 @dataclass(frozen=True)
 class RefinementCloseReceipt:
@@ -1528,6 +1529,10 @@ CHANNEL_MESSAGE_TYPES = (
     # person's word. Answered like the board verbs; only Mission Control may
     # ask (`BoardVerbsMixin.tidy_cards`).
     "board_tidy_request",
+    # Mission Control proposing a Settings switch, and opening a Settings row.
+    # Answered like the board verbs; a proposal changes nothing
+    # (`SettingAsksMixin.propose_setting`), an open only navigates.
+    "setting_propose_request", "setting_open_request",
 )
 LIFECYCLE_EVENTS = frozenset({
     "session_start", "add", "dismiss", "compact",
@@ -1884,7 +1889,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 MaintenanceVerbsMixin, DeployVerbsMixin,
                 AnalyticsReviewMixin, RepoEconomyMixin, RecoveryMixin,
                 SteeringMixin, FlagsMixin, HandoffMixin, ScoutingVerbsMixin,
-                MergeTripMixin, GoalThreadMixin):
+                MergeTripMixin, GoalThreadMixin, SettingAsksMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -3069,6 +3074,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         for root in trips:
             if merge_trip.held(trips, root):
                 keys.add("p:" + root)
+        # A proposed setting is a live subject while it is fresh, or its
+        # dismissal would be pruned the moment it was made.
+        keys |= self._setting_inbox_keys()
         return keys
 
     def _inbox_session_entry(self, sid: str):
@@ -3158,6 +3166,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             return "merge_trip", inbox_ack.fingerprint(
                 "merge_trip", inbox_ack.merge_trip_material(
                     root, (trips.get(root) or {}).get("tripped_at")))
+        if key.startswith("g:"):
+            return self._setting_inbox_live(key)
         return None
 
     async def ack_inbox(self, key, kind, fingerprint) -> tuple[bool, str]:
@@ -3191,6 +3201,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             # Dismiss on an asked start is the person's No: the ask goes,
             # rather than lingering hidden until it times out.
             await self.drop_start_ask(key[2:])
+        if kind == "setting_proposed" and key.startswith("g:"):
+            # Dismiss on a proposed setting is the person's No.
+            await self.drop_setting_proposal(key[2:], "dismissed")
         await self._wake_surfaces()
         return True, ""
 
@@ -3499,7 +3512,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                         "board_start_ask_request", "board_next_request",
                         "project_create_request", "board_propose_request",
                         "board_route_request", "board_tidy_request",
-                        "goal_post_request", "goal_read_request"):
+                        "goal_post_request", "goal_read_request",
+                        "setting_propose_request", "setting_open_request"):
                 # These ride a `tools/call`. Refused *with a reply*: an
                 # unanswered id is a session waiting for ever, which is worse
                 # than the thing being prevented.
@@ -3575,6 +3589,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             return await self._handle_board_propose_request(msg)
         if msg.get("type") == "board_tidy_request":
             return await self._handle_board_tidy_request(msg)
+        if msg.get("type") == "setting_propose_request":
+            return await self._handle_setting_propose_request(msg)
+        if msg.get("type") == "setting_open_request":
+            return await self._handle_setting_open_request(msg)
         if msg.get("event") == "statusline":
             return self._handle_statusline(msg)
         return None
