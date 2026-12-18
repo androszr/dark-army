@@ -60,9 +60,11 @@ anonymous `distinct_id`.
 | `manual_check_recorded` | a person records Passed or Failed | `status` | How often do manual checks fail? | mapped |
 | `card_work_recorded` | a run's work record is collected | `files`, `added`, `removed`, `delegations`, `research` | How big is a typical card's change? | mapped |
 | `card_review_finished` | a review gives its verdict | `verdict`, `door`, `mode` | How often does review say STOP? | mapped |
-| `card_merged` | Review & merge lands a card | — | How many cards reach main? | mapped |
+| `card_merged` | Review & merge lands a card | `mode` (a goal's card only: `goal_route` or `goal_cards`) | How many cards reach main, and how many of a goal's under a filed route? | mapped |
 | `card_folder_seeded` | a new card folder is made in a project with a copy list (diary `card_seeded`) | `count`, `skipped`, `status` | Do card folders start with their heavy folders copied, and on which disks is the copy skipped? | mapped |
 | `taste_canvas_made` | a card run's work record shows `taste/<slug>/index.html` added or changed (diary `card_taste_canvas`) | `status`, `count` | Do people make taste canvases, and once a project has one, do its screen cards get pointed at it (`card_started` with `taste`)? | mapped |
+| `card_partner_switched` | a person flips a card's *Run with a partner* switch (diary `card_partner_switched`) | `state`, `tool` | Do people turn the partner on, and on which assistants? | mapped |
+| `card_partner_handoffs_recorded` | a run's record is collected with at least one partner hand-off, or on an opted-in card (diary `card_partner_handoffs`) | `count`, `done`, `stuck`, `budget`, `failed`, `refused`, `turns`, `cost_bucket`, `opted_in` | Do hand-offs end done or stuck, at what turn count and cost, and do pair cards cost less than solo ones? | mapped |
 | `card_merge_blocked` | a merge stops | `state` | Why do merges stop: conflict, checks, one-way door? | mapped |
 | `merge_trip_raised` | a project's merges keep stopping and its automatic starts pause (diary `merge_trip`) | `count`, `state` | How often does a project pause because its merges keep conflicting, and is it conflicts or failed checks? | mapped |
 | `merge_trip_resumed` | a person presses Resume on a paused project (diary `merge_trip_resumed`) | `duration_seconds`, `count` | How long does a paused project wait for Resume? | mapped |
@@ -70,6 +72,8 @@ anonymous `distinct_id`.
 | `autopilot_merge_refused` | autopilot's merge is refused | `reason` | Why does autopilot stall on merges? | mapped |
 | `autopilot_pilot_swapped` | a goal's pilot session is replaced | — | How often does a pilot need relaunching? | mapped |
 | `autopilot_card_superseded` | autopilot closes an older card a goal's merged card replaced | — | How many old cards does a goal tidy away by itself? | mapped |
+| `autopilot_pilot_woken` | Dark Army's wake or nudge reaches a goal's pilot (delivered, typed or swapped) | `kind`, `mode`, `status` | Does filing the whole route cut pilot wakes per merged goal step? | mapped |
+| `autopilot_route_filed` | a goal's pilot's route call is answered | `status`, `count`, `removed` | Do pilots file whole routes, how often are they refused and why, and how many waiting steps does a revision replace? | mapped |
 | `card_setup_ran` | a Start's own setup script finishes or fails (not a merge check) | `status`, `duration_seconds`, `resumed` | How long do setup scripts keep people waiting, and how often does a long one fail? | live |
 
 ### Panel

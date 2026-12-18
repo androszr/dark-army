@@ -900,3 +900,34 @@ def test_the_login_path_argv_runs_with_that_path_and_keeps_its_pid():
     from dark_army_daemon import subprocess_env
     for entry in subprocess_env.login_path_entries():
         assert entry in path.split(":")
+
+
+def _gone(pid):
+    try:
+        return psutil.Process(pid).status() == psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return True
+
+
+@pytest.mark.asyncio
+async def test_close_through_the_broker_ends_the_child_by_hangup(persist_host, tmp_path):
+    host = persist_host
+    ok, _detail, pid = await host.start(str(tmp_path), ["/bin/sleep", "30"], "sleep")
+    assert ok
+    handle = host.owns(pid)
+    started = time.monotonic()
+    assert await host.close(handle)
+    assert time.monotonic() - started < 1.0
+    assert await _wait_for(lambda: _gone(pid), 1.0)
+    await host.stop_broker()
+
+
+@pytest.mark.asyncio
+async def test_a_broker_that_dies_sends_a_hangup_to_its_children(persist_host, tmp_path):
+    host = persist_host
+    ok, _detail, pid = await host.start(str(tmp_path), ["/bin/sleep", "30"], "sleep")
+    assert ok
+    bpid = _broker_pid()
+    assert bpid in _brokers_on(str(PTY_SOCK_PATH))
+    os.kill(bpid, signal.SIGTERM)
+    assert await _wait_for(lambda: _gone(pid), 2.0)
