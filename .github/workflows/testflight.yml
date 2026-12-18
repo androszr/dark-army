@@ -49,18 +49,34 @@ jobs:
     # skips the job instead of failing on a secret it was never given.
     if: github.repository == 'androszr/dark-army'
     environment: testflight
-    # `macos-26` for now, not `xcode-27`: since early December 2026 GitHub's
-    # xcode-27 machines are so scarce that this job waited 15 minutes and was
-    # dropped ("not acquired by Runner", run 47928610466), so the widget's
-    # dashboard never reached the phone. macos-26's newest is Xcode 26.6
-    # (iOS 26.5 SDK), which App Store Connect still takes with a warning
-    # (ITMS-90725) until April 2027; the step below refuses it from then on.
-    # Move back to `xcode-27` before April 2027. The phone tests stay on
-    # xcode-27, so the code is still checked against the iOS 27 SDK.
-    runs-on: macos-26
+    # **Two machine kinds, never one.** GitHub's hosted Macs run short one
+    # label at a time: xcode-27 in early December 2026 (run 47928610466),
+    # then macos-26 on 16 and 18 Dec 2026 (runs 49913964168, 49921347378,
+    # 50365411498) — each time the job waited 15 minutes, was dropped as
+    # "not acquired by Runner", and the run went red with nothing built.
+    # So `upload` asks for xcode-27 first (the SDK App Store Connect wants,
+    # and the label the phone tests just ran on), and `upload_fallback` runs
+    # the very same steps (`*upload_steps`) on macos-26 **only when this job
+    # never started**: its first step writes `started=true`, and a job no
+    # machine picked up writes nothing. A job that started and then failed
+    # is a real failure and is never retried on the other kind. `shipped`
+    # turns the run red unless one of the two uploaded, which is why this
+    # job may carry `continue-on-error`.
+    # macos-26's newest is Xcode 26.6 (iOS 26.5 SDK): App Store Connect
+    # takes it with a warning (ITMS-90725) until April 2027, and the step
+    # below refuses it from then on.
+    runs-on: xcode-27
     timeout-minutes: 45
+    continue-on-error: true
+    outputs:
+      started: ${{ steps.started.outputs.started }}
+      shipped: ${{ steps.shipped.outputs.shipped }}
 
-    steps:
+    steps: &upload_steps
+      - name: Say a machine picked the job up
+        id: started
+        run: echo "started=true" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Use the newest Xcode on the image
@@ -85,13 +101,13 @@ jobs:
           fi
           major=$(xcodebuild -version | sed -n 's/^Xcode \([0-9][0-9]*\).*/\1/p' | head -1)
           # Before April 2027 an older Xcode is a warning, not a stop, so the
-          # job can run on macos-26 while xcode-27 machines are scarce.
+          # fallback job can run on macos-26 while xcode-27 machines are scarce.
           if [ "${major:-0}" -lt 27 ]; then
             if [ "$(date -u +%Y%m)" -ge 202704 ]; then
               echo "::error::Xcode 27 or newer is required (App Store Connect takes only iOS 27 SDK builds from April 2027); this image's newest is $(xcodebuild -version | head -1)"
               exit 1
             fi
-            echo "::warning::Built with $(xcodebuild -version | head -1); App Store Connect requires the iOS 27 SDK from April 2027 — move this job back to xcode-27"
+            echo "::warning::Built with $(xcodebuild -version | head -1) on the fallback machine; App Store Connect requires the iOS 27 SDK from April 2027"
           fi
 
       - name: Take the App Store Connect key
@@ -288,10 +304,58 @@ jobs:
         run: rm -rf "$RUNNER_TEMP/asc"
 
       - name: Say what shipped
+        id: shipped
         if: success()
         run: |
+          echo "shipped=true" >> "$GITHUB_OUTPUT"
           echo "### Uploaded to TestFlight" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "Build \`$(( ${{ github.run_number }} + 100 ))\` from \`${{ github.sha }}\`." >> "$GITHUB_STEP_SUMMARY"
+          echo "Build \`$(( ${{ github.run_number }} + 100 ))\` from \`${{ github.sha }}\`, on ${{ runner.name }}." >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "It reaches the phone once App Store Connect finishes processing — internal testing needs no review." >> "$GITHUB_STEP_SUMMARY"
+
+  # The same steps on the other machine kind, only when `upload` was never
+  # picked up (see `upload`'s comment). `always()` because `upload` counts
+  # as failed when no machine took it.
+  upload_fallback:
+    name: Archive and upload to TestFlight (fallback machine)
+    needs: [phone, upload]
+    if: >-
+      always()
+      && github.repository == 'androszr/dark-army'
+      && needs.phone.result == 'success'
+      && needs.upload.outputs.started != 'true'
+    environment: testflight
+    runs-on: macos-26
+    timeout-minutes: 45
+    outputs:
+      started: ${{ steps.started.outputs.started }}
+      shipped: ${{ steps.shipped.outputs.shipped }}
+    steps: *upload_steps
+
+  # The run's verdict: green only when a build went up. `upload` carries
+  # `continue-on-error`, so without this a real archive failure would read
+  # as a pass.
+  shipped:
+    name: A build reached TestFlight
+    needs: [phone, upload, upload_fallback]
+    if: always() && github.repository == 'androszr/dark-army' && needs.phone.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check one of the two uploads shipped
+        env:
+          FIRST: ${{ needs.upload.outputs.shipped }}
+          FALLBACK: ${{ needs.upload_fallback.outputs.shipped }}
+          STARTED: ${{ needs.upload.outputs.started }}
+        run: |
+          if [ "$FIRST" = "true" ] || [ "$FALLBACK" = "true" ]; then
+            echo "A build reached TestFlight."
+            exit 0
+          fi
+          if [ "$STARTED" = "true" ]; then
+            echo "::error::The upload started on xcode-27 and failed; read the 'Archive and upload to TestFlight' job."
+          else
+            echo "::error::Neither machine kind (xcode-27, then macos-26) uploaded a build; read both upload jobs."
+          fi
+          exit 1
