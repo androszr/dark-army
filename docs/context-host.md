@@ -674,6 +674,8 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     ring is Main's account alone; another Claude account's window is its own
     reading, chip and budget signal (`docs/launch-accounts.md`), and the first
     such account gets a second ring (*Two Claude accounts, two rings*).
+    Agents' shunt helpers may run on another account (`docs/launch-accounts.md`,
+    *Helpers on another account*).
   - **`notifier.py`** — the last mile of the alert path:
     `UNUserNotificationCenter`. **It lives here, not in the panel**:
     banners stay here; the panel's own bundle identity (nested

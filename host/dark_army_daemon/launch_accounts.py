@@ -40,6 +40,7 @@ import logging
 import math
 import os
 import re
+import threading
 import time
 from pathlib import Path
 from typing import Iterable, Mapping, Optional
@@ -213,6 +214,16 @@ def normalise_choice(choice, accounts: Iterable[Mapping]) -> str:
     if _ID_RE.match(choice):
         return CHOICE_MAIN
     return CHOICE_AUTO
+
+
+def normalise_helper_choice(choice, accounts: Iterable[Mapping]) -> str:
+    """"Helpers use": `"main"` or a present account's id. Helpers have no
+    Automatic, so `auto`, junk and an id whose account has gone all read
+    `"main"`."""
+    if not isinstance(choice, str) or not choice or choice == CHOICE_MAIN:
+        return CHOICE_MAIN
+    ids = {str(a.get("id") or "") for a in accounts if isinstance(a, Mapping)}
+    return choice if choice in ids else CHOICE_MAIN
 
 
 def label_for(account_id: str, accounts: Iterable[Mapping]) -> str:
@@ -399,6 +410,97 @@ def choose(accounts: Iterable[Mapping], readings: Mapping, *, enabled: bool,
     return main, "every account is near its limit"
 
 
+def choose_helper(accounts_ready: Iterable[Mapping], readings: Mapping, *,
+                  enabled: bool, choice: str, ceiling: Optional[float] = None,
+                  seven_day_ceiling: Optional[float] = None,
+                  now: Optional[float] = None) -> tuple:
+    """`(account, reason)` for the agents' shunt helper: Main (`off`,
+    `main chosen`, `not_ready`, `near_limit`) or the chosen account
+    (`ready`). Unlike `choose`, a pinned account near its limit is **not**
+    used: a helper falls back rather than land on a full account. An unknown
+    reading counts as room. Pure."""
+    now = time.time() if now is None else now
+    main = main_account()
+    if not enabled:
+        return main, "off"
+    accounts = [a for a in accounts_ready if isinstance(a, Mapping)]
+    choice = normalise_helper_choice(choice, accounts)
+    if choice == CHOICE_MAIN:
+        return main, "main chosen"
+    acc = next(a for a in accounts if a.get("id") == choice)
+    if not acc.get("ready"):
+        return main, "not_ready"
+    if near_limit(readings.get(choice), ceiling, now,
+                  seven_day_ceiling=seven_day_ceiling):
+        return main, "near_limit"
+    return dict(acc), "ready"
+
+
+def helper_decision(account: Mapping, reason: str, choice: str,
+                    now: Optional[float] = None) -> dict:
+    """What the helper wrappers read from `helper-account.json`: ids and an
+    enum, never a folder, label or email."""
+    now = time.time() if now is None else now
+    return {"version": 1, "choice": str(choice or CHOICE_MAIN),
+            "account": str(account.get("id") or MAIN_ID) if isinstance(
+                account, Mapping) else MAIN_ID,
+            "reason": str(reason), "decided_at": float(now)}
+
+
+def save_helper_decision(decision: Mapping, path=None) -> bool:
+    """Atomic, 0600, never raises. True when the file was written."""
+    try:
+        if path is None:
+            from . import paths
+            path = paths.HELPER_ACCOUNT_PATH
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # One temp name per thread: the limits worker and a Settings press
+        # can both write at once, and a shared name lets one truncate or
+        # move the other's half-written file.
+        tmp = path.with_name(
+            f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+        fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(dict(decision), fh, sort_keys=True)
+        os.chmod(str(tmp), 0o600)
+        os.replace(str(tmp), str(path))
+        return True
+    except (OSError, TypeError, ValueError):
+        logger.debug("could not write the helper decision", exc_info=True)
+        return False
+
+
+def clear_helper_decision(path=None) -> None:
+    """Remove the decision file; a missing one is fine. Never raises."""
+    try:
+        if path is None:
+            from . import paths
+            path = paths.HELPER_ACCOUNT_PATH
+        Path(path).unlink()
+    except FileNotFoundError:
+        pass
+    except OSError:
+        logger.debug("could not clear the helper decision", exc_info=True)
+
+
+def helper_line(entry: Optional[Mapping]) -> str:
+    """"Helpers today: 3 hand-offs, 1 of them a fallback"; `""` for none."""
+    if not isinstance(entry, Mapping):
+        return ""
+    try:
+        n = int(entry.get("handoffs") or 0)
+        fallbacks = int(entry.get("fallbacks") or 0)
+    except (TypeError, ValueError):
+        return ""
+    if n <= 0:
+        return ""
+    line = f"Helpers today: {n} hand-off{'s' if n != 1 else ''}"
+    if fallbacks > 0:
+        line += f", {fallbacks} of them a fallback"
+    return line
+
+
 def usage_share(reading_: Optional[Mapping], now: float) -> Optional[float]:
     """How much of its usage an account has spent: the larger of its
     five-hour and seven-day shares, a window whose reset has passed reading
@@ -556,6 +658,7 @@ def accounts_section(accounts_ready: Iterable[Mapping], readings: Mapping, *,
                      handoff_enabled: bool,
                      sessions_by_account: Optional[Mapping] = None,
                      handing_off_by_account: Optional[Mapping] = None,
+                     helpers_by_account: Optional[Mapping] = None,
                      now: Optional[float] = None) -> dict:
     """The `accounts` section of the state frame, safe for the phone.
 
@@ -566,6 +669,7 @@ def accounts_section(accounts_ready: Iterable[Mapping], readings: Mapping, *,
     registered = [a for a in accounts_ready if isinstance(a, Mapping)]
     sessions_by_account = sessions_by_account or {}
     handing_off_by_account = handing_off_by_account or {}
+    helpers_by_account = helpers_by_account or {}
     picked = ""
     if enabled:
         pick, _reason = choose(registered, readings, enabled=True,
@@ -601,6 +705,16 @@ def accounts_section(accounts_ready: Iterable[Mapping], readings: Mapping, *,
             sline += f" · handing off {handing}"
         if acc_id == picked:
             sline += " · starts next"
+        helper_entry = helpers_by_account.get(acc_id)
+        helper_n = 0
+        if isinstance(helper_entry, Mapping):
+            try:
+                helper_n = int(helper_entry.get("handoffs") or 0)
+            except (TypeError, ValueError):
+                helper_n = 0
+        if helper_n > 0:
+            sline += (f" · {helper_n} helper hand-off"
+                      f"{'s' if helper_n != 1 else ''} today")
         tiles.append({
             "id": acc_id,
             "label": str(acc.get("label") or MAIN_LABEL),

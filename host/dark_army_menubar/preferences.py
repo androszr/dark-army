@@ -366,6 +366,11 @@ DEFAULTS = {
     "launch_account_five_hour_percent": 90,
     "launch_account_seven_day_percent": 97,
     "account_handoff_enabled": False,
+    # "Helpers use" (`docs/launch-accounts.md`, *Helpers on another account*):
+    # which registered account the agents' shunt helper runs on, `main` (no
+    # override) or an account id. A new key, never renamed; an older build
+    # ignores it.
+    "helper_account_choice": "main",
 }
 
 
@@ -391,6 +396,8 @@ def _clean_launch_accounts(result: dict) -> None:
             launch_accounts.SEVEN_DAY_CHOICES, 97))
     result["account_handoff_enabled"] = (
         result.get("account_handoff_enabled") is True)
+    result["helper_account_choice"] = launch_accounts.normalise_helper_choice(
+        result.get("helper_account_choice"), accounts)
 
 
 def load_preferences(path: Path = PREFS_PATH) -> dict:

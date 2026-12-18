@@ -594,6 +594,14 @@ class _StatusClickHandler(NSObject):
             self._app._on_open_panel(None)
 
 
+def _helper_line_for_main(helpers) -> str:
+    """Main's "Helpers today" line: the hand-offs that ran where the lead
+    runs, fallbacks counted (`launch_accounts.helper_line`)."""
+    from dark_army_daemon import launch_accounts
+    entry = (helpers or {}).get("main") if isinstance(helpers, (dict, MappingProxyType)) else None
+    return launch_accounts.helper_line(entry)
+
+
 def _account_threshold(value, which: str) -> int:
     """A stored limit read through its closed list; an unknown value reads
     its default (90 for the five-hour window, 97 for the seven-day one)."""
@@ -646,6 +654,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
     _account_note: str = ""
     _account_statuses: dict = MappingProxyType({})
     _account_readings: dict = MappingProxyType({})
+    # Today's helper hand-offs per account (`work_record.helper_tally_since`),
+    # replaced whole by `_apply_account_facts`.
+    _account_helpers: dict = MappingProxyType({})
     # The second Claude account's ring and the emails each account signed in
     # with (`_account_ring_facts`), replaced whole by `_apply_limits`. The
     # emails stay on this Mac: the strip's tooltip and the panel's stdin.
@@ -706,6 +717,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         self._account_note: str = ""
         self._account_statuses: dict = {}
         self._account_readings: dict = {}
+        self._account_helpers: dict = {}
         # Asked once: `_push_panel_context` runs on every panel action.
         self._pack_root = pack_install.pack_root()
         # Per-root `host/build.sh` stats. Filled on the limits worker (and
@@ -948,6 +960,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             "launch_accounts_enabled": prefs.get("launch_accounts_enabled") is True,
             "launch_accounts": list(prefs.get("launch_accounts") or []),
             "launch_account_choice": str(prefs.get("launch_account_choice") or "auto"),
+            # "Helpers use": `main` or an account id; desk-only.
+            "helper_account_choice": str(prefs.get("helper_account_choice") or "main"),
             # The two limits and the hand-off switch, read through the same
             # closed lists the setters use: an unknown value reads its default.
             "launch_account_five_hour_percent": _account_threshold(
@@ -1141,6 +1155,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._settings.get("launch_accounts", []))
         self._daemon.set_launch_account_choice(
             self._settings.get("launch_account_choice", "auto"))
+        self._daemon.set_helper_account_choice(
+            self._settings.get("helper_account_choice", "main"))
         self._daemon.set_account_thresholds(
             self._settings.get("launch_account_five_hour_percent", 90),
             self._settings.get("launch_account_seven_day_percent", 97))
@@ -1479,10 +1495,14 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # The second account's ring and every account's email, from the
             # same readings, read here: `.claude.json` is a file per account.
             ring_facts = self._account_ring_facts(readings)
+            # The helper decision file and today's hand-off tally: files, so
+            # here and never on the AppKit thread.
+            helpers = self._refresh_helper_decision(tally=True)
             callAfter(self._apply_limits, claude, grok, codex, probes,
                       ring_facts)
             if accounts:
-                callAfter(self._apply_account_facts, statuses, readings)
+                callAfter(self._apply_account_facts, statuses, readings,
+                          helpers)
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -3641,28 +3661,74 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             logger.warning("could not read the other Claude accounts' rings")
             return empty
 
+    def _refresh_helper_decision(self, tally: bool = False) -> dict:
+        """Worker or helper-account thread, never AppKit: write the decision
+        file the shunt wrappers read (`launch_accounts.save_helper_decision`),
+        or remove it with the switch off or Helpers use on Main; and, with
+        `tally`, read today's hand-offs per account off the shunt ledgers
+        (only while the switch is on; otherwise `{}` and no directory read).
+        Never raises."""
+        try:
+            from dark_army_daemon import launch_accounts, paths, work_record
+            on = self._settings.get("launch_accounts_enabled") is True
+            choice = self._settings.get("helper_account_choice") or "main"
+            decider = getattr(self._daemon, "helper_account_decision", None)
+            if on and choice != "main" and callable(decider):
+                launch_accounts.save_helper_decision(decider())
+            else:
+                launch_accounts.clear_helper_decision()
+            if not (tally and on):
+                return {}
+            now = time.localtime()
+            midnight = time.mktime(now[:3] + (0, 0, 0, 0, 0, -1))
+            return work_record.helper_tally_since(
+                paths.SHUNT_LEDGER_DIR, midnight)
+        except Exception:
+            logger.warning("could not refresh the helper decision",
+                           exc_info=True)
+            return {}
+
+    def _refresh_helper_decision_async(self) -> None:
+        """AppKit thread: refresh the decision file on a short daemon thread,
+        so the press never waits on a file."""
+        threading.Thread(target=self._refresh_helper_decision,
+                         name="helper-account", daemon=True).start()
+
     @staticmethod
-    def _account_facts_key(statuses: dict, readings: dict) -> tuple:
+    def _account_facts_key(statuses: dict, readings: dict,
+                           helpers: Optional[dict] = None) -> tuple:
         """What a change of is worth a context push: each status, and each
-        reading's whole percents and whether it has reported."""
+        reading's whole percents and whether it has reported, and today's
+        helper hand-off counts."""
         def pct(value):
             return int(value) if isinstance(value, (int, float)) else None
         return (tuple(sorted(statuses.items())),
                 tuple(sorted(
                     (k, pct(v.get("five_hour_pct")), pct(v.get("seven_day_pct")),
                      bool(v.get("seen_at")))
-                    for k, v in readings.items() if isinstance(v, dict))))
+                    for k, v in readings.items() if isinstance(v, dict))),
+                tuple(sorted(
+                    (str(k), int(v.get("handoffs") or 0),
+                     int(v.get("fallbacks") or 0))
+                    for k, v in (helpers or {}).items()
+                    if isinstance(v, dict))))
 
-    def _apply_account_facts(self, statuses: dict, readings: dict) -> None:
+    def _apply_account_facts(self, statuses: dict, readings: dict,
+                             helpers: Optional[dict] = None) -> None:
         """Main thread: hand each account's folder status to the daemon (its
         readiness) and push the panel only when something it draws moved."""
         before = self._account_facts_key(self._account_statuses,
-                                         self._account_readings)
+                                         self._account_readings,
+                                         self._account_helpers)
         self._account_statuses = dict(statuses or {})
         self._account_readings = dict(readings or {})
+        self._account_helpers = dict(helpers or {})
         self._feed_launch_accounts()
+        if self._daemon:
+            self._daemon.set_helper_tally(self._account_helpers)
         if self._account_facts_key(self._account_statuses,
-                                   self._account_readings) != before:
+                                   self._account_readings,
+                                   self._account_helpers) != before:
             self._push_panel_context(respawn=False)
 
     def _feed_launch_accounts(self) -> None:
@@ -3689,8 +3755,29 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         save_preferences(updates={"launch_accounts_enabled": enabled})
         if self._daemon:
             self._daemon.set_launch_accounts_enabled(enabled)
+        self._refresh_helper_decision_async()
         logger.info("More than one Claude account: %s",
                     "on" if enabled else "off")
+
+    def _set_helper_account_choice(self, value) -> None:
+        """"Helpers use": `main` or a present account's id (desk-only; never
+        on a door). Anything else is refused with no write. The decision
+        file is refreshed on a thread, never here."""
+        from dark_army_daemon import launch_accounts
+        choice = value if isinstance(value, str) else ""
+        accounts = self._settings.get("launch_accounts") or []
+        if not choice or launch_accounts.normalise_helper_choice(
+                choice, accounts) != choice:
+            self._account_refuse("that is not an account Dark Army knows")
+            return
+        self._account_error = ""
+        self._account_note = ""
+        self._settings["helper_account_choice"] = choice
+        save_preferences(updates={"helper_account_choice": choice})
+        if self._daemon:
+            self._daemon.set_helper_account_choice(choice)
+        self._refresh_helper_decision_async()
+        logger.info("Helpers use: %s", choice)
 
     def _set_launch_account_choice(self, value) -> None:
         """"Sessions start on": `auto`, `main` or a present account's id. Any
@@ -3954,6 +4041,12 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                     save_preferences(updates={"launch_account_choice": "main"})
                     if self._daemon:
                         self._daemon.set_launch_account_choice("main")
+                if self._settings.get("helper_account_choice") == gone:
+                    self._settings["helper_account_choice"] = "main"
+                    save_preferences(updates={"helper_account_choice": "main"})
+                    if self._daemon:
+                        self._daemon.set_helper_account_choice("main")
+                    self._refresh_helper_decision_async()
             elif op == "repair" and result.get("id"):
                 self._account_statuses = dict(
                     self._account_statuses,
@@ -4016,6 +4109,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         with its folder status (and the words for it), whether it is ready
         and its last reading. Folder paths ride the panel's stdin alone."""
         from . import account_setup
+        from dark_army_daemon import launch_accounts
         rows = []
         for acc in self._settings.get("launch_accounts") or []:
             if not isinstance(acc, dict):
@@ -4025,6 +4119,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             reading = self._account_readings.get(acc_id) or {}
             rows.append({
                 "id": acc_id,
+                "helper_line": launch_accounts.helper_line(
+                    self._account_helpers.get(acc_id)),
                 "label": str(acc.get("label") or ""),
                 "config_dir": str(acc.get("config_dir") or ""),
                 "status": state,
@@ -4104,6 +4200,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         # Which Claude account new sessions use (docs/launch-accounts.md).
         "set_launch_accounts_enabled": lambda app, v: app._set_launch_accounts_enabled(bool(v)),
         "set_launch_account_choice":  lambda app, v: app._set_launch_account_choice(v),
+        "set_helper_account_choice":  lambda app, v: app._set_helper_account_choice(v),
         "add_launch_account":         lambda app, v: app._add_launch_account(v),
         "remove_launch_account":      lambda app, v: app._remove_launch_account(v),
         "repair_launch_account":      lambda app, v: app._repair_launch_account(v),
@@ -4339,10 +4436,12 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 # status, readiness and reading; Main's reading; which
                 # presses are running; and the last refusal in words.
                 "launch_accounts": self._launch_account_rows(),
-                "launch_account_main": {
+                "launch_account_main": dict({
                     k: (getattr(self, "_account_readings", {}).get("main")
                         or {}).get(k)
                     for k in ("five_hour_pct", "seven_day_pct")},
+                    helper_line=_helper_line_for_main(
+                        getattr(self, "_account_helpers", None))),
                 "account_busy": sorted(getattr(self, "_account_busy", ())),
                 "account_error": getattr(self, "_account_error", ""),
                 "account_note": getattr(self, "_account_note", ""),
