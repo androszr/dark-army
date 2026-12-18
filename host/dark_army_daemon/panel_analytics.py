@@ -76,6 +76,8 @@ REFUSAL_CODES = _REFUSAL_CODES + ("none",)
 COMM_SURFACES = ("mac", "phone")
 COMM_TARGETS = ("mission", "agent", "unknown")
 COMM_COMPLETIONS = ("slash", "file")
+#: How a hold of the talk shortcut ended (never the words).
+TALK_OUTCOMES = ("sent", "empty", "refused")
 COMM_COPIES = ("reply", "markdown", "code")
 CHARS_BUCKETS = ("lt_50", "lt_200", "lt_800", "gte_800")
 COLUMNS = ("prep", "backlog", "in_progress", "done", "other")
@@ -160,6 +162,8 @@ PANEL_EVENTS: dict = {
                           "what": _set(COMM_COPIES)},
     "panel_connection_restored": {"duration_seconds": (0, 86400),
                                   "failed": (0, 10000)},
+    # Hold to talk to Mission Control: one per hold, never the words.
+    "talk_used": {"outcome": _set(TALK_OUTCOMES), "opened": bool},
 }
 
 

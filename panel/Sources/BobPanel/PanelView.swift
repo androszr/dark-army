@@ -1633,6 +1633,15 @@ struct PanelView: View {
         if next.terminalsOpen != terminalsOpen { toggleTerminals() }
     }
 
+    /// The talk bubble's **Open Comm**: Mission Control's chat, opened and
+    /// never closed (`pressMission`'s open half). A person's gesture, so the
+    /// chat asks for the caret.
+    private func openMissionComm() {
+        terminalsMission = true
+        CommFocusGesture.arm()
+        if !terminalsOpen { toggleTerminals() }
+    }
+
     private func toggleTerminals() {
         terminalsOpen.toggle()
         PanelAnalytics.track("terminals_toggled", ["open": terminalsOpen])
@@ -2579,10 +2588,15 @@ struct PanelView: View {
     private var navigationRequests: AnyPublisher<Foundation.Notification, Never> {
         NotificationCenter.default.publisher(for: .panelShowSession)
             .merge(with: NotificationCenter.default.publisher(for: .panelShowCard))
+            .merge(with: NotificationCenter.default.publisher(for: .panelOpenComm))
             .eraseToAnyPublisher()
     }
 
     private func receiveNavigation(_ note: Foundation.Notification) {
+        if note.name == .panelOpenComm {
+            openMissionComm()
+            return
+        }
         if note.name == .panelShowCard {
             guard let card = note.object as? BoardCard else { return }
             showCard(card: card)

@@ -7,6 +7,9 @@ extension Foundation.Notification.Name {
     /// in *this* process, so the menu bar has nothing to do with it and no
     /// way to open it. A view has no handle on `AppDelegate` either.
     static let panelOpenBoard = Foundation.Notification.Name("bob.panelOpenBoard")
+    /// The talk bubble's **Open Comm**: show the window on Mission Control's
+    /// chat. Opens, never toggles (`.panelOpenBoard`'s sibling).
+    static let panelOpenComm = Foundation.Notification.Name("bob.panelOpenComm")
     /// The ⋯ button asking for the settings window (`SettingsWindow.swift`),
     /// posted for the same reason: the window lives in this process and a view
     /// has no handle on `AppDelegate`.

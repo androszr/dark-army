@@ -103,3 +103,95 @@ first (depth 6, 6,000 entries read in all — a folder's listing is cut at
 the cap before it is sorted — never `.git`, `node_modules`, `.venv`, build
 or hidden folders or a symlinked folder), fuzzy on path segments. At most 8
 rows; an unknown session is 404. Pinned by `test_comm_complete.py`.
+
+## Hold to talk from any app (17 Dec 2026)
+
+Hold a key in any app, speak, let go: the words are recognised on this Mac,
+typed into **Mission Control's chat** as if the person had typed them, and its
+answer appears in a small bubble under the menu-bar strip, with no window
+opening. Plan: `plans/2026-12-17-hold-to-talk-mission-control.md`.
+
+**The switch and the key.** Settings ▸ General ▸ *Talk to Mission Control*
+(`submenu:talk`, after Dictation): the switch `talk_enabled` (off by default)
+and the key `talk_shortcut` (`{key_code, modifiers, label}`, default
+Control-Option-Space, 49 / 786432). Both are menu-bar preferences set by the
+panel actions `set_talk_enabled` / `set_talk_shortcut` (`_set_talk_shortcut`
+declines a modifier key, no modifier, a key code outside 0…127 and a label
+over 12 characters) and pushed back in the context push's `settings`; a
+malformed stored key reads as the default. New keys, never renamed, and not
+`dictation_shortcut`, which is the outside dictation app's. The recorder
+(`beginRecordingTalkShortcut`) waits for a real key and refuses a bare one
+(`TalkShortcut.accepts`). Switching on asks the Mac once for the microphone
+and speech recognition (`TalkEngine.requestConsent()`); a refusal shows an
+info line and *Open Privacy Settings*. By default macOS binds ⌃Space and
+⌃⌥Space to switching input sources (symbolic hotkeys 60 and 61), so the group
+reads `com.apple.symbolichotkeys` (`TalkShortcut.clash`) and says so; a combo
+another app holds (`eventHotKeyExistsErr`) is said in words too.
+
+**Where it runs.** In the **panel process**: the nested `Dark Army.app`
+has its own bundle identity, so the microphone and `SFSpeechRecognizer` live
+there (`TalkEngine.swift`). The panel is a child of the menu-bar app, so macOS
+attributes the privacy request to the *responsible* process: both usage strings
+(`NSMicrophoneUsageDescription`, `NSSpeechRecognitionUsageDescription`) are in
+the panel's `Info.plist` **and** in `host/setup.py`'s `OPTIONS["plist"]`. The
+panel is spawned by a person's first gesture, so `_warm_panel_for_talk` — a
+one-shot `rumps.Timer` in `main()` — spawns it hidden once at launch when the
+switch is on; the 30 s pushes stay `respawn=False`. The warm puts the panel's Dock tile up before
+the first click; a crashed or quit panel loses the key until the next click on
+the strip. The status item's frame rides the
+context push as `status_anchor` (`[x, y, w, h]`, read on the AppKit thread
+only) into `PanelContext.statusAnchor`.
+
+**On the device, always.** `requiresOnDeviceRecognition = true`, and the hold
+is refused (`TalkRefusal.notOnDevice`) when `supportsOnDeviceRecognition` is
+false: the Mac never falls back to a remote recogniser, and `TalkEngine.swift`
+holds no network call. The phone's pure dictation pieces — `DictationMerge`,
+`DictationSession` (pause banking) and `DictationLocale` — are byte-copied into
+`DictationRules.swift` (from `// MARK: - Merge` up to `// MARK: - Refusal`;
+`test_mac_talk.py` pins the pair, so an edit to the phone's region fails the
+Mac's too: mirror it, never re-baseline one side). The phone's *engine* is not
+copied, because it falls back to remote recognition.
+
+**The flow** (`TalkController`, driven by `TalkRules`). Press → the engine
+listens and the pill shows the live words (a repeated press while listening is
+a no-op). Release → `CommRules.line(from:)`; empty is `empty` and nothing is
+sent; over the cap is refused in `overCapLine`'s words. Otherwise one
+`GET /api/state` (decoded by `prepareFrame`, **never applied**) and
+`CommRules.status`: `ready` / `thinking` with the mission row on the snapshot
+sends; `off` / `ended` presses `mission_open` **once for this hold** (the
+person's own verb, through the same guards as the Open button; a refusal is
+shown in the daemon's words and the hold ends), then polls every 2 s up to 60 s
+until `TalkRules.readyToSend` (status says ask **and** the row is on the
+snapshot, because a freshly spawned Mission Control has its session id before
+its input line exists), else "Mission Control did not start in time". Before
+sending, the journal's `next_seq` is the baseline; `terminal_input` types the
+line into the **main** Mission Control session (never an extra tab); a refusal
+(`TERMINAL_PROMPT_REFUSAL`, …) is drawn verbatim and no raw key is ever sent.
+Then it polls the journal every 1 s and the row's bucket every 2 s, at most
+300 s: the `agent` turns after our `user` turn, once the bucket is no longer
+`running`, are the reply; a `waiting` bucket with no reply is "Mission Control
+is asking before it acts" (Open Comm; Dark Army never answers it); the timeout
+says "Still working — Open Comm to follow it."
+
+**The bubble.** About 360 pt under the status item
+(`TalkRules.pillOrigin`, 6 pt below the bar, clamped to the screen), the first
+four lines or 320 characters cut at a word, **Open Comm** (`.panelOpenComm`,
+which shows the window and opens Mission Control's chat; it never toggles) and
+×. It fades after `readingSeconds` (6 s plus 1 s per 40 characters, at most
+30), paused under the pointer. **Escape** is registered as a global hotkey
+**only while the bubble is up**, consumed once, and unregistered on every
+dismissal path (×, Open Comm, a new press, the timer, `closeWindows()`): a
+leaked registration would swallow Escape machine-wide. Pressing the talk key
+again dismisses it. A hover pauses the clock for 30 s at most. The 60 s listening cap ends the hold refused ("Held too long — nothing was sent"), never sent: a lost key-up must not type a minute of audio.
+
+**The SSE-gate exception.** The pill and bubble are panel windows, closed by
+`hide()` and the exit path (`TalkController.closeWindows()`), but they do
+**not** join `publishSeen()` / `client.visible`: `visible` tells the daemon the
+panel is on screen and suppresses banners for every agent. They poll instead,
+bounded by the two waits above.
+
+**The event.** `talk_used {outcome: sent | empty | refused, opened: bool}`,
+once per hold, `PanelAnalytics.track` through the controller's `track`
+closure; never the words, the reply, the locale or the key. Pinned by
+`test_mac_talk.py`, `TalkRulesTests`, `TalkShortcutTests` and
+`TalkControllerTests`.

@@ -634,8 +634,11 @@ real columns and to what the prompt builders send.
   `_cards_sync_page` or SSE; marker `card_timeline_supported`,
   `CardTimeline` the third byte-pinned card rule (`test_card_timeline.py`).
 
-  **Bounds are refused at the store**: `MAX_CARDS` (500),
-  `MAX_PROMPT_CHARS` (8000), `MAX_SUMMARY_CHARS` (400).
+  **Bounds are refused at the store**: `MAX_CARDS` (500), `MAX_PROMPT_CHARS`
+  (8000), `MAX_SUMMARY_CHARS` (400) were the three; `MAX_CARDS` is retired
+  (18 Dec 2026) and the number of cards is not bounded — filing a card or a
+  scout is never refused because the board is long. The prompt and summary
+  bounds stand.
   `_trim_card_for_snapshot` clamps the prompt to
   `BOARD_SNAPSHOT_PROMPT_CHARS` (400) and flags it `prompt_truncated`, the
   full text fetched from `GET /api/board?card=<id>`; the card editor
