@@ -763,6 +763,9 @@ real columns and to what the prompt builders send.
   *what changed in this project since work started* — never *what this
   assistant changed* — and the caption says so.
 
+  **How much a finished card's change can hurt** (`change_risk`, Done only,
+  absent with no map): `docs/card-worktrees.md`.
+
   **Cost and time on the card.** Every card that has had a run carries
   `run_figures` on the snapshot — `cost_usd`, `cost_coverage`
   (`complete` / `partial` / `unknown`), `active_seconds`, `active_ticking`,

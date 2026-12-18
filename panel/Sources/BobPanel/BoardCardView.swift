@@ -596,7 +596,9 @@ struct BoardCardView: View {
                 || (card.goalMerging && card.column == BoardColumn.done.rawValue),
             attention: card.column != BoardColumn.done.rawValue
                 && (card.runHealth?.attention ?? false),
-            decision: card.decisionDue
+            decision: card.decisionDue,
+            risk: card.column == BoardColumn.done.rawValue
+                ? ChangeRiskLabel.word(card.changeRisk) : nil
         ).map { word in
             switch word {
             case "DECISION", "MANUAL CHECK", "CONFLICT", "CHECKS FAILED", "MERGE STOPPED":
@@ -607,6 +609,7 @@ struct BoardCardView: View {
             case "ATTENTION": return (word, Theme.amber)
             case "WORKING", "AUTOPILOT": return (word, StateMarkView.colour(.working))
             case "REVIEW": return (word, Theme.phosphor)
+            case "SENSITIVE": return (word, Theme.amber)
             default: return (word, Theme.dim)
             }
         }
@@ -633,7 +636,8 @@ struct BoardCardView: View {
                           refining: Bool = false, working: Bool = false,
                           autopilot: Bool = false,
                           attention: Bool = false,
-                          decision: Bool = false) -> [String] {
+                          decision: Bool = false,
+                          risk: String? = nil) -> [String] {
         var out: [String] = []
         // Where a Done card's merge stands comes first: MERGED, CONFLICT,
         // FIXING… (`CardMerge.statusWord`).
@@ -641,6 +645,10 @@ struct BoardCardView: View {
         if decision { out.append("DECISION") }
         if manualCheck { out.append("MANUAL CHECK") }
         if review { out.append("REVIEW") }
+        // How much the change can hurt, a label only (`ChangeRiskLabel`):
+        // right after REVIEW, so a Done card reads what it wants, then how
+        // hard to look.
+        if let risk { out.append(risk) }
         if needsYou { out.append("NEEDS YOU") }
         if ended { out.append("ENDED") }
         if refused { out.append("REFUSED") }
@@ -900,6 +908,16 @@ struct BoardCardView: View {
                     .foregroundStyle(health.attention ? Theme.amber : Theme.faint)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel(RunHealthLine.spoken(health))
+            }
+            // How much the change can hurt — `ChangeRiskLabel.text`, the
+            // daemon's word drawn verbatim and first, so it reads without
+            // colour; amber on sensitive. Absent where the card has none.
+            if let risk = ChangeRiskLabel.text(card.changeRisk) {
+                Text(risk)
+                    .font(Theme.Text.micro.mono())
+                    .foregroundStyle(ChangeRiskLabel.warns(card.changeRisk) ? Theme.amber : Theme.faint)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(ChangeRiskLabel.spoken(card.changeRisk) ?? risk)
             }
             // Which Claude account ran it, verbatim; absent on a Main run.
             if !card.accountLine.isEmpty {

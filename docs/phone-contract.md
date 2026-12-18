@@ -391,7 +391,8 @@ Every row draws its cards as lines (14 Nov 2026, `PhoneCardLine` in
 measure): the importance number, the title **in full** — it wraps, the
 line grows — and the first of the card's marks with a count of the rest
 (DELETING; on a Done card its merge word, `CardMerge.statusWord` — MERGED,
-CONFLICT, FIXING…; then DECISION, MANUAL CHECK, REVIEW,
+CONFLICT, FIXING…; then DECISION, MANUAL CHECK, REVIEW, then on a Done
+card DOCS / ORDINARY / SENSITIVE (`change_risk`, a label only),
 NEEDS YOU, REFUSED, ATTENTION, NOTICE, STARTING, REFINING,
 WORKING, AUTOPILOT, QUEUED, WAITS). AUTOPILOT is a running goal
 (`goal_on`) whose pilot is neither working nor waiting, or a goal's Done
@@ -989,6 +990,20 @@ and the choice stays on Menu > Accounts. The board line deliberately does not
 carry it. The label is the only account fact that reaches the phone, never a
 folder, an email or a sign-in. Tests: `DecodeToleranceTests`,
 `test_phone_card_account_line.py`, `test_launch_accounts.py`.
+
+## The card screen says how much the change can hurt
+
+A finished card's run is labelled **docs**, **ordinary** or **sensitive** by the
+daemon (`change_risk.py`, contract: `docs/card-worktrees.md`, *How much a
+finished card's change can hurt*). The card screen draws it as `BoardCard.changeRisk`,
+decoded with the tolerant `c.value(.changeRisk, "")`, through `ChangeRiskLabel.text`
+(byte-equal with the Mac's, in `RunHealth.swift`): the word first, amber on
+sensitive, wrapping, directly under the run-health line in `statusSection`. The
+board line carries `ChangeRiskLabel.word` directly after REVIEW. The phone
+never classifies a path. Absent or an unknown value draws nothing, so the line
+needs no `*_supported` marker; it is read-only and `CardActionWeight` never
+names it. Tests: `DecodeToleranceTests`, `BoardSearchTests`,
+`test_change_risk.py`.
 
 ## The card screen says a card runs with a partner
 

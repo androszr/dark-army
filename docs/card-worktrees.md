@@ -1174,6 +1174,47 @@ was read at (`CHANGES_MOVED`, 409, if the branch moved), path-contained in the
 real root, cut at `MAX_DIFF_BYTES`. Nothing rides `/api/state`, SSE or the
 phone's poll.
 
+### How much a finished card's change can hurt
+
+A Done card with a run carries one word, `change_risk`: `docs`, `ordinary` or
+`sensitive`. It is a label only: it never changes which verb a card offers or
+its weight (`CardActionWeight` does not name it), and nothing gates on it
+(autopilot's presses, the merge gate and Quick decisions are unchanged).
+
+- **The map.** `docs/agent-context.json`'s top-level `change_risk` object holds
+  `sensitive` and `docs` pattern lists, the two rules of
+  `tools/ship_efficiency._matches` (`fnmatch`, where `*` crosses `/`, or a
+  trailing-`/` prefix), re-implemented in `change_risk.py` and pinned equal. A
+  project with no such map gets **no label**: `ordinary` would assert that
+  nothing sensitive was touched, which Dark Army cannot back without the
+  project saying what is sensitive.
+- **The rule**, decided once in `_collect_work_record` with the run's file list
+  in hand: any sensitive path is `sensitive`; a list that was cut
+  (`files_total > len(files)`) or partly read publishes no `docs` or
+  `ordinary`; every path docs is `docs`; anything else is `ordinary`. No paths
+  or no map is no word.
+- **Where the map is read.** From the card's main checkout (`card["root"]`),
+  never the card's own worktree, so a card cannot make itself look safer by
+  editing the map (`docs/agent-context.json` is itself sensitive). Nothing is
+  published unless the diff ran in a folder with `.git` at its top, so the
+  diff's paths line up with the map's.
+- **Where it lives.** `card_runs.change_risk` (a DEFAULT column through
+  `_ADDED_COLUMNS`, no version bump), written by `close_run`, an unknown value
+  stored as `''`. `run_headlines` carries it, and `_decorate_card_for_snapshot`
+  pops it off `work_record` and publishes it top-level on a Done card only,
+  absent where none. `done_tokens`' view token digests it (a held `?done=review`
+  copy refetches); the membership token is untouched. No backfill: a card
+  finished before this reads no word.
+- **What it does not see.** A rename keeps only the target, so a sensitive file
+  renamed into `docs/` reads by its new name. A card worked on `main` lists
+  everything changed since the baseline; extra paths only raise the label. The
+  label describes the run, not what a Review & merge lands.
+- **Clients.** Both draw it verbatim through `ChangeRiskLabel`
+  (`RunHealth.swift`, byte-equal on the phone): `DOCS` / `ORDINARY` /
+  `SENSITIVE` after REVIEW on the line, `text` on the open card, the card
+  window and the phone's card screen; amber on sensitive. Measured by `risk`
+  on `card_work_recorded` and `card_review_finished` (`docs/analytics.md`).
+
 ### Notes on changed lines
 
 A person reading a finished card's changes in the card window can click a

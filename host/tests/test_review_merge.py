@@ -544,7 +544,8 @@ async def test_a_ship_missing_door_arms_nothing_and_names_it(
         d, store, repo, monkeypatch, _SHIP.replace("Door: two-way\n", ""))
     assert d._review_merge_pending == {}
     assert ("card_review_verdict",
-            {"verdict": "ship", "door": "", "missing": "Door"}) in logged
+            {"verdict": "ship", "door": "", "risk": "none",
+             "missing": "Door"}) in logged
     assert closed == []
     row = store.get(card["id"])
     assert row["review_verdict"] == "ship" and row["review_rubric"] == ""
