@@ -21,9 +21,12 @@ final class BoardFacetsTests: XCTestCase {
         XCTAssertEqual(BoardFacets.badge(""), "")
         XCTAssertEqual(BoardFacets.badge("workflow"), "FOLLOW-UP")
         XCTAssertEqual(BoardFacets.badge("analytics"), "ANALYTICS")
+        XCTAssertEqual(BoardFacets.badge("papercut"), "PAPERCUT")
         XCTAssertEqual(BoardFacets.addedLine("owner"), "Added by you")
         XCTAssertEqual(BoardFacets.addedLine("analytics"),
                        "Added by the daily analytics review")
+        XCTAssertEqual(BoardFacets.addedLine("papercut"),
+                       "Added by an agent's papercut report")
         XCTAssertEqual(BoardFacets.addedLine(""), "")
     }
 
@@ -79,6 +82,36 @@ final class BoardFacetsTests: XCTestCase {
         XCTAssertTrue(visible.anyVisible)
     }
 
+    /// The success criterion on the phone: the papercut source keeps exactly
+    /// the papercut cards in every column.
+    func testThePapercutSourceKeepsExactlyThoseCardsInEveryColumn() {
+        let cards = [
+            card("o1", "prep", source: "owner"),
+            card("p1", "prep", source: "papercut"),
+            card("w1", "backlog", source: "workflow"),
+            card("p2", "in_progress", source: "papercut"),
+            card("a1", "done", source: "analytics"),
+            card("p3", "done", source: "papercut"),
+        ]
+        var sel = BoardFacets.Selection()
+        sel.toggle(facet: .source, value: "papercut")
+        let visible = BoardVisibleCards<BoardCard>(
+            columns: ["prep", "backlog", "in_progress", "done"],
+            cards: { id in cards.filter { $0.column == id } },
+            keepProject: { _ in true },
+            keepSearch: { c in
+                BoardSearch.matches(query: "", title: c.title, summary: c.summary,
+                                    project: c.project, id: c.id)
+                    && BoardFacets.keeps(sel, source: c.source, kind: c.kind,
+                                         area: c.area, tool: c.tool, needsYou: false)
+            })
+        XCTAssertEqual(visible.visible(in: "prep").map(\.id), ["p1"])
+        XCTAssertEqual(visible.visible(in: "backlog").map(\.id), [])
+        XCTAssertEqual(visible.visible(in: "in_progress").map(\.id), ["p2"])
+        XCTAssertEqual(visible.visible(in: "done").map(\.id), ["p3"])
+        XCTAssertTrue(visible.anyVisible)
+    }
+
     func testTheSourceDecodesTolerantly() throws {
         let json = #"{"id":"x","project":"p","title":"t","column_name":"prep","source":"workflow"}"#
         let decoded = try JSONDecoder().decode(BoardCard.self, from: Data(json.utf8))
@@ -93,6 +126,7 @@ final class BoardFacetsTests: XCTestCase {
         sel.toggle(facet: .tool, value: "codex")
         XCTAssertEqual(BoardFacets.chips(sel).map(\.label), ["Dark Army workflow", "Codex"])
         XCTAssertEqual(BoardFacets.eventValue(.source, "typed words"), "other")
+        XCTAssertEqual(BoardFacets.eventValue(.source, "papercut"), "papercut")
         XCTAssertEqual(BoardFacets.eventValue(.tool, "grok"), "grok")
         XCTAssertEqual(BoardFacets.eventSource(""), "unknown")
     }

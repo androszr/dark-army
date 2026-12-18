@@ -2858,7 +2858,8 @@ whole contract and the Mac's half are in `docs/card-sources.md`.)
   `&& keepsFacets($0)` to `keepSearch`; the project rule still runs first. An
   id search (`#4c78…`) bypasses the Filter. A board emptied by the Filter alone
   says `BoardFacets.noMatchLine`, after the two pinned lines.
-- The source badge (FOLLOW-UP, ANALYTICS) is drawn on the closed line beside
+- The source badge (FOLLOW-UP, ANALYTICS, PAPERCUT; a phone built before
+  `papercut` draws none for it) is drawn on the closed line beside
   the area and the project, never as a mark, and read out in `spoken`; the
   card sheet states `BoardFacets.addedLine(card.source)`. An older Mac sends no
   `source` and nothing is drawn.

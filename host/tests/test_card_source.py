@@ -1,10 +1,10 @@
 # host/tests/test_card_source.py
 """Who added a card: derived from `author` and the v40 `filed_by` column.
 
-The three sources are `owner` (an API write, `author = 'user'`), `workflow`
+The four sources are `owner` (an API write, `author = 'user'`), `workflow`
 (an agent filed it through the channel, `author` is a session id) and
 `analytics` (the daily review, `filed_by = 'analytics'`, which wins over a
-session author). `filed_by` and `finding_key` are written by `create` alone:
+session author) and `papercut` (`filed_by = 'papercut'`, likewise). `filed_by` and `finding_key` are written by `create` alone:
 `update`, the API's field filter and the channel's `add_card` cannot set them
 (`docs/card-sources.md`).
 """
@@ -26,6 +26,8 @@ from dark_army_daemon.daemon import BobDaemon
     ({"author": "user", "filed_by": "analytics"}, "analytics"),
     ({"author": "user", "filed_by": "something-else"}, "owner"),
     ({"author": "3f2a-session", "filed_by": "something-else"}, "workflow"),
+    ({"author": "3f2a-session", "filed_by": "papercut"}, "papercut"),
+    ({"author": "user", "filed_by": "papercut"}, "papercut"),
 ])
 def test_source_of(card, expected):
     assert card_source.source_of(card) == expected
@@ -161,4 +163,4 @@ def test_papercut_filed_by_and_finding_key_are_admitted():
     assert card_source.clean_finding_key("papercut:nope:x") == ""
     assert card_source.clean_finding_key("papercut:skill:Has Space") == ""
     assert card_source.source_of({"filed_by": "papercut", "author": "s1"}) \
-        == "workflow"
+        == "papercut"
