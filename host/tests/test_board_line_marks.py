@@ -64,3 +64,17 @@ def test_phone_reads_the_bucket_never_the_lost_session_bit():
     assert 'bucket == "waiting"' in body
     assert 'bucket == "running"' in body
     assert "needsYou" not in body
+
+
+def test_the_change_risk_word_holds_its_place_after_review_on_both():
+    """The label is appended by a variable, which `_order` cannot see, so its
+    place is pinned by the call that builds it: after the `"REVIEW"` append
+    and before `"NEEDS YOU"`, in both bodies."""
+    for path, signature, call in (
+            (MAC, "static func lineMarks(", "if let risk { out.append(risk) }"),
+            (PHONE, "static func marks(", "ChangeRiskLabel.word(")):
+        body = _body(path, signature)
+        assert call in body, path
+        assert (body.index('out.append("REVIEW")') < body.index(call)
+                < body.index('out.append("NEEDS YOU")')), path
+    assert "ChangeRiskLabel.word(" in MAC.read_text()

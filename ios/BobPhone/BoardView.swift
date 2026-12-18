@@ -2699,6 +2699,7 @@ struct PhoneBoardCard: View {
         case "REFUSED", "NOTICE": return Theme.attention
         case "WORKING": return StateMarkView.colour(.working)
         case "REVIEW": return Theme.phosphor
+        case "SENSITIVE": return Theme.amber
         default: return Theme.dim
         }
     }
@@ -3219,6 +3220,12 @@ enum PhoneCardLine {
         if card.manualCheckDue { out.append("MANUAL CHECK") }
         if card.column == "done" && card.awaitsReview && !card.goalMerging {
             out.append("REVIEW")
+        }
+        // How much the change can hurt, the Mac's own word (`ChangeRiskLabel`,
+        // byte-equal); the daemon publishes it on Done cards alone.
+        if card.column == "done",
+           let risk = ChangeRiskLabel.word(card.changeRisk) {
+            out.append(risk)
         }
         if bucket == "waiting" { out.append("NEEDS YOU") }
         if !card.dispatchError.isEmpty { out.append("REFUSED") }
