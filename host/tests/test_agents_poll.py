@@ -183,6 +183,190 @@ async def test_query_kills_and_reaps_on_timeout(tmp_path, monkeypatch, fake_cli)
     assert spawned[0].returncode is not None, "child was killed but never reaped"
 
 
+async def _timed_query(monkeypatch, cli, errors=None, timeout=0.3):
+    monkeypatch.setattr(agents_poll, "find_claude_binary", lambda: cli)
+    spawned = []
+    real_exec = agents_poll.asyncio.create_subprocess_exec
+
+    async def spy(*args, **kwargs):
+        proc = await real_exec(*args, **kwargs)
+        spawned.append(proc)
+        return proc
+
+    monkeypatch.setattr(agents_poll.asyncio, "create_subprocess_exec", spy)
+    started = time.monotonic()
+    result = await query_agents(
+        timeout=timeout, on_error=None if errors is None else errors.append)
+    return result, time.monotonic() - started, spawned
+
+
+def _pid_gone(pid, within=2.0):
+    deadline = time.monotonic() + within
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def _read_pid(path):
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline:
+        text = path.read_text().strip() if path.exists() else ""
+        if text:
+            return int(text)
+        time.sleep(0.02)
+    raise AssertionError("the fake never recorded a pid")
+
+
+@pytest.mark.asyncio
+async def test_timeout_kills_a_grandchild_holding_the_pipe(tmp_path, monkeypatch, fake_cli):
+    pidfile = tmp_path / "gc.pid"
+    cli = fake_cli("sleep 30 &\necho $! > %s\nwait\n" % pidfile)
+    pid = None
+    try:
+        result, elapsed, spawned = await _timed_query(monkeypatch, cli)
+        pid = _read_pid(pidfile)
+        assert result is None
+        assert elapsed < 3.0
+        assert spawned[0].returncode is not None
+        assert _pid_gone(pid), "the grandchild survived the timeout"
+    finally:
+        if pid:
+            try:
+                os.kill(pid, 9)
+            except ProcessLookupError:
+                pass
+
+
+@pytest.mark.asyncio
+async def test_timeout_kills_the_group_after_the_cli_has_exited(tmp_path, monkeypatch, fake_cli):
+    pidfile = tmp_path / "gc.pid"
+    cli = fake_cli("sleep 30 &\necho $! > %s\nexit 0\n" % pidfile)
+    pid = None
+    try:
+        result, elapsed, spawned = await _timed_query(monkeypatch, cli)
+        pid = _read_pid(pidfile)
+        assert result is None
+        assert elapsed < 3.0
+        assert spawned[0].returncode is not None
+        assert _pid_gone(pid), "the grandchild survived the timeout"
+    finally:
+        if pid:
+            try:
+                os.kill(pid, 9)
+            except ProcessLookupError:
+                pass
+
+
+@pytest.mark.asyncio
+async def test_an_escaped_holder_cannot_hold_the_poll(tmp_path, monkeypatch, fake_cli):
+    monkeypatch.setattr(agents_poll, "REAP_TIMEOUT_SECONDS", 0.2)
+    pidfile = tmp_path / "escaped.pid"
+    code = ("import os,sys,time; os.setsid(); "
+            "open(sys.argv[1],'w').write(str(os.getpid())); time.sleep(30)")
+    cli = fake_cli('"%s" -c "%s" %s &\n'
+                   'while [ ! -s %s ]; do sleep 0.05; done\nexit 0\n'
+                   % (sys.executable, code, pidfile, pidfile))
+    errors = []
+    pid = None
+    try:
+        result, elapsed, spawned = await _timed_query(monkeypatch, cli, errors, timeout=0.5)
+        pid = _read_pid(pidfile)
+        assert result is None
+        assert elapsed < 3.0
+        assert any("still holding its output" in e for e in errors), errors
+        assert spawned[0]._transport.is_closing()
+    finally:
+        if pid:
+            try:
+                os.kill(pid, 9)
+            except ProcessLookupError:
+                pass
+
+
+class _StubProc:
+    def __init__(self, pid=4242, returncode=None):
+        self.pid = pid
+        self.returncode = returncode
+        self.killed = 0
+
+    def kill(self):
+        self.killed += 1
+
+
+def _stub_os(monkeypatch, getpgid, killpg, getpgrp=100):
+    calls = []
+
+    def rec_killpg(pgid, sig):
+        calls.append((pgid, sig))
+        return killpg(pgid, sig)
+
+    monkeypatch.setattr(agents_poll.os, "getpgid", getpgid)
+    monkeypatch.setattr(agents_poll.os, "getpgrp", lambda: getpgrp)
+    monkeypatch.setattr(agents_poll.os, "killpg", rec_killpg)
+    return calls
+
+
+def _raise(exc):
+    def fn(*a):
+        raise exc
+    return fn
+
+
+def test_group_kill_refuses_a_group_it_did_not_create(monkeypatch):
+    kill9 = agents_poll.signal.SIGKILL
+
+    # (a) leader alive, but its group is the daemon's own
+    proc = _StubProc()
+    calls = _stub_os(monkeypatch, lambda p: 100, lambda *a: None)
+    assert agents_poll._kill_own_group(proc) == "child"
+    assert calls == [] and proc.killed == 1
+
+    # (b) leader alive, not its own group leader
+    proc = _StubProc()
+    calls = _stub_os(monkeypatch, lambda p: 777, lambda *a: None)
+    assert agents_poll._kill_own_group(proc) == "child"
+    assert calls == [] and proc.killed == 1
+
+    # (c) leader reaped, number recycled
+    proc = _StubProc(returncode=0)
+    calls = _stub_os(monkeypatch, lambda p: 999, lambda *a: None)
+    assert agents_poll._kill_own_group(proc) == "none"
+    assert calls == [] and proc.killed == 0
+
+    # (d) leader reaped, nothing holds the number and no group exists
+    proc = _StubProc(returncode=0)
+    calls = _stub_os(monkeypatch, _raise(ProcessLookupError()),
+                     _raise(ProcessLookupError()))
+    assert agents_poll._kill_own_group(proc) == "none"
+    assert all(sig != kill9 for _, sig in calls)
+
+    # (e) PermissionError from killpg in arm 1 falls back to kill()
+    proc = _StubProc()
+    _stub_os(monkeypatch, lambda p: p, _raise(PermissionError()))
+    assert agents_poll._kill_own_group(proc) == "child"
+    assert proc.killed == 1
+
+    # (f) the happy arms
+    proc = _StubProc()
+    calls = _stub_os(monkeypatch, lambda p: p, lambda *a: None)
+    assert agents_poll._kill_own_group(proc) == "group"
+    assert calls == [(4242, kill9)] and proc.killed == 0
+
+    proc = _StubProc(returncode=0)
+    calls = _stub_os(monkeypatch, _raise(ProcessLookupError()), lambda *a: None)
+    assert agents_poll._kill_own_group(proc) == "orphaned-group"
+    assert [c for c in calls if c[1] == kill9] == [(4242, kill9)]
+
+
+def test_the_query_path_fits_inside_the_poll_deadline():
+    assert (agents_poll.QUERY_TIMEOUT_SECONDS + agents_poll.REAP_TIMEOUT_SECONDS
+            < agents_poll.POLL_DEADLINE_SECONDS)
+
+
 @pytest.mark.asyncio
 async def test_poller_reports_availability(monkeypatch):
     seen = []
