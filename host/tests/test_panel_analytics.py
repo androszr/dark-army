@@ -26,7 +26,7 @@ USAGE_EVENTS = (
     "panel_retry_pressed", "card_save_merged",
     "comm_message_sent", "comm_stop_pressed", "comm_link_lost_shown",
     "comm_completion_used", "comm_copy_pressed", "board_filter_changed",
-    "talk_used",
+    "talk_used", "card_change_opened",
 )
 EXISTING_EVENTS = (
     "panel_opened", "board_viewed", "composer_opened", "settings_opened",
@@ -73,6 +73,7 @@ VALID = {
     "comm_completion_used": {"kind": "slash"},
     "comm_copy_pressed": {"surface": "mac", "what": "markdown"},
     "talk_used": {"outcome": "sent", "opened": True},
+    "card_change_opened": {"is_test": True, "position": 0, "tests": 3},
 }
 
 FORGED = {"project": "dark-army", "title": "fix login", "root": "/Users/x/repo"}
@@ -177,6 +178,16 @@ def test_values_outside_the_lists_are_dropped_and_ranges_clamped():
     assert admit("setting_changed", {"setting": 7}) == {}
     assert admit("setting_changed", {"setting": "a" * 49}) == {"setting": "other"}
     assert admit("setting_changed", "not a dict") == {}
+
+
+def test_card_change_opened_takes_three_props_and_drops_the_rest():
+    admit = panel_analytics.admit
+    assert admit("card_change_opened", {"is_test": False, "position": 4, "tests": 2,
+                                        "path": "a/b.py"}) == {
+        "is_test": False, "position": 4, "tests": 2}
+    assert admit("card_change_opened", {"position": 9999, "tests": -3}) == {
+        "position": 200, "tests": 0}
+    assert admit("card_change_opened", {"is_test": "yes"}) == {}
 
 
 def test_a_project_slug_that_clean_props_would_keep_is_dropped_here():

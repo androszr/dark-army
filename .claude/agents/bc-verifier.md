@@ -110,6 +110,7 @@ is the folder `gate.sh venv` prints.
 |---|---|---|
 | Tests | `cd host && ../.claude/skills/buildidea/low-priority.sh python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` (across workers; eight workers (`-n 8`), never one per core; it runs at low priority and queues behind another agent's suite) | exit 0, or a `REUSE` your own `gate.sh reuse pytest-full` returned (run it first) — or every red id classified `PRE-EXISTING` or `IN-FLIGHT` by `SCRATCH=<the run's scratch dir> bash .claude/skills/buildidea/gate.sh classify <ids…>`, each with the helper's line as evidence. A `YOURS` id is a FAIL; an `IN-FLIGHT` id off a dirty sibling outside this delta (`ios/BobPhone/`, `docs/`, or the agent trees `.claude/agents/`, `.codex/agents/`, `.grok/agents/`) is not. No other exemption, ever |
 | Analytics (if the plan's `## Analytics` names events) | `python3 .claude/skills/analytics/analytics_check.py` | exit 0. Each named event is sent through the wrapper and is `live` in `analytics/events.md`, and no property carries free text, a path, a name, an email, a ticker or an amount. A missing event FAILs that promise |
+| Tests first (a report, never a gate) | `python3 .claude/skills/buildidea/tests_first.py check --scratch "$SCRATCH" --plan <plan_path>`, then on `red-before` or `not-first` run the printed `RERUN:` command itself through the table above (cite the full-suite row when it is that command's superset in the same cwd and environment) | the rerun exits 0 now; a still-red rerun is already the tests row's FAIL. The status line is reported under the table and is no input to `VERIFY VERDICT` |
 | Byte-compile | `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar` | exit 0 |
 | Panel builds and tests (if `panel/` touched) | `cd panel && ../.claude/skills/buildidea/low-priority.sh python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'` (run `gate.sh reuse swift` first, as for Tests) | exit 0, or a `REUSE` your own `gate.sh reuse swift` returned |
 | Phone simulator tests (only if `gate.sh phone` prints `PHONE: run`) | `SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh phone && cd ios && ../.claude/skills/buildidea/low-priority.sh xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination 'platform=iOS Simulator,name=<an available iPhone>' -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"`, at most once; run it yourself, never cite another role's | exit 0; a `PHONE: skip` is reported as `skipped — CI's phone job` |
@@ -216,6 +217,15 @@ It is a report, not a gate. This row never changes `VERIFY VERDICT`: a
 `NOT MET` beside an all-PASS table is still `PASS`, and the sentence is for
 the person, who alone accepts the outcome. `CANNOT TELL` is the honest answer
 where the criterion needs a real screen or a real user.
+
+When the plan has tests, add one more line under the table:
+
+```
+Tests first: RED BEFORE / NOT FIRST / NOT RECORDED / NONE — <one sentence naming the tests and whether they pass now>
+```
+
+`RED BEFORE` is the helper's `red-before`; `NONE` carries its reason. It is a
+report, not a gate, and moves no verdict.
 
 **Taste.** With `taste/*/index.html` present and a screen changed (the
 plan's `Surfaces:` or a view or style file), check the changed UI against each
