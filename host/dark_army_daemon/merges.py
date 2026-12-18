@@ -25,7 +25,7 @@ import os
 import re
 import unicodedata
 
-from . import work_record, worktrees
+from . import tests_first, work_record, worktrees
 
 #: The main line when `origin/HEAD` names none and a local `main` exists.
 TRUNK_DEFAULT = "main"
@@ -87,7 +87,7 @@ CHANGES_KEYS = (
     "commits_truncated", "merge_offered", "merge_refusal", "merge_state",
     "merge_note", "review", "generated_at", "reason")
 COMMIT_KEYS = ("sha8", "author", "at", "subject")
-FILE_ROW_KEYS = ("path", "added", "removed", "binary")
+FILE_ROW_KEYS = ("path", "added", "removed", "binary", "is_test")
 DIFF_KEYS = ("available", "path", "text", "truncated", "reason")
 REVIEW_KEYS = ("verdict", "tip", "current", "rubric_lines")
 
@@ -869,7 +869,8 @@ def parse_log(data) -> tuple:
 def parse_numstat_z(data) -> tuple:
     """`(rows, truncated, total)` out of `argv_numstat_range`'s answer. A
     binary file is `binary: True` with no counts of its own (`added` and
-    `removed` are 0); a path git quoted is dropped; the list is clamped to
+    `removed` are 0); a path git quoted is dropped; every row says `is_test`
+    and the tests come first (`tests_first.is_test_path`); the list is clamped to
     `work_record.MAX_FILES` with `total` honest."""
     rows = []
     for chunk in _text(data).split("\0"):
@@ -884,13 +885,18 @@ def parse_numstat_z(data) -> tuple:
             continue
         if added == "-" or removed == "-":
             rows.append({"path": path, "added": 0, "removed": 0,
-                         "binary": True})
+                         "binary": True,
+                         "is_test": tests_first.is_test_path(path)})
             continue
         try:
             rows.append({"path": path, "added": int(added),
-                         "removed": int(removed), "binary": False})
+                         "removed": int(removed), "binary": False,
+                         "is_test": tests_first.is_test_path(path)})
         except ValueError:
             continue
+    # Tests first, stable inside each group, and before the clamp so the cut
+    # keeps them; the diff route indexes this same order.
+    rows.sort(key=lambda row: not row["is_test"])
     kept, truncated, total = work_record.clamp_files(rows)
     return kept, truncated, total
 

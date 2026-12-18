@@ -716,6 +716,20 @@ def test_the_manual_check_checker_renders_mirrors_and_is_allowed(profile):
 
 
 @pytest.mark.parametrize("profile", pack_render.PROFILES)
+def test_the_tests_first_helper_renders_mirrors_and_is_allowed(profile):
+    """`tests_first.py` ships beside `manual_check.py`: byte-equal to the
+    daemon's module, 0644, with its own allow row in every profile."""
+    mapping = _mapping(profile)
+    module = (_REPO / "host" / "dark_army_daemon" / "tests_first.py").read_bytes()
+    for key in (".claude/skills/buildidea/tests_first.py",
+                ".agents/skills/buildidea/tests_first.py"):
+        assert mapping[key] == module, key
+        assert key not in pack_render.executable_keys(mapping), key
+    rows = pack_render.settings_allow_rows(mapping[pack_render.SETTINGS_KEY])
+    assert "Bash(python3 .claude/skills/buildidea/tests_first.py:*)" in rows
+
+
+@pytest.mark.parametrize("profile", pack_render.PROFILES)
 def test_the_scout_checker_renders_mirrors_and_is_allowed(profile):
     mapping = _mapping(profile)
     module = (_REPO / "host" / "dark_army_daemon" / "scout_report.py").read_bytes()

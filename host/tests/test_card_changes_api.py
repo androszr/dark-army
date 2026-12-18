@@ -95,7 +95,7 @@ def setup(tmp_path, monkeypatch):
 
 
 def _card_with_branch(store, root, *, commits=2, title="Add the thing",
-                      column="done", record=True):
+                      column="done", record=True, with_test=False):
     """A Done card whose branch holds `commits` real commits, its folder
     already released (the Changes read works from the root)."""
     card, detail = store.create({"title": title, "project": "proj",
@@ -119,6 +119,12 @@ def _card_with_branch(store, root, *, commits=2, title="Add the thing",
                 handle.write(b"\0\1\2\3")
             _git(wt, "add", ".")
             _git(wt, "commit", "-q", "-m", "add new, empty b, a binary")
+        if with_test:
+            os.makedirs(os.path.join(wt, "tests"), exist_ok=True)
+            with open(os.path.join(wt, "tests", "test_a.py"), "w") as handle:
+                handle.write("def test_a():\n    assert True\n")
+            _git(wt, "add", ".")
+            _git(wt, "commit", "-q", "-m", "a test")
         _git(root, "worktree", "remove", "--force", wt)
     if record:
         got, detail = store.record_worktree(card["id"], "", branch)
@@ -294,6 +300,23 @@ async def test_a_file_and_its_changes_by_index_and_tip(setup):
     _git(wt, "commit", "-q", "-m", "later")
     status, _ = await _get(api, f"{base}&file={index}&tip={page['branch_tip']}")
     assert status == 409
+
+
+@pytest.mark.asyncio
+async def test_tests_are_listed_first(setup):
+    api, daemon, store, root = setup
+    card, _branch = _card_with_branch(store, root, commits=1, with_test=True)
+    page = await _page(api, card["id"])
+    paths = [f["path"] for f in page["files"]]
+    assert paths[0] == "tests/test_a.py" and "a.txt" in paths
+    assert page["files"][0]["is_test"] is True
+    assert page["files"][paths.index("a.txt")]["is_test"] is False
+    base = "card=" + quote(card["id"], safe="")
+    status, body = await _get(
+        api, f"{base}&file=0&tip={page['branch_tip']}")
+    assert status == 200, body
+    diff = json.loads(body)
+    assert diff["path"] == "tests/test_a.py" and "+def test_a" in diff["text"]
 
 
 @pytest.mark.asyncio

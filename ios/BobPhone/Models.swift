@@ -2896,10 +2896,16 @@ struct CardChangeFile: Decodable, Equatable, Identifiable {
     var added = 0
     var removed = 0
     var binary = false
+    /// The daemon lists tests first and says which; the phone draws no
+    /// heading yet and decodes the key tolerantly.
+    var isTest = false
 
     var id: String { path }
 
-    enum CodingKeys: String, CodingKey { case path, added, removed, binary }
+    enum CodingKeys: String, CodingKey {
+        case path, added, removed, binary
+        case isTest = "is_test"
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -2907,6 +2913,7 @@ struct CardChangeFile: Decodable, Equatable, Identifiable {
         added = c.value(.added, 0)
         removed = c.value(.removed, 0)
         binary = c.value(.binary, false)
+        isTest = c.value(.isTest, false)
     }
 }
 
