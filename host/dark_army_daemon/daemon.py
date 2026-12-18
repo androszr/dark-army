@@ -4504,7 +4504,25 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # alternative under a shared parent pid is "could not tell which
         # session asked".
         sid = entry.get("session_id") or ""
-        if sid and (not require_known or sid in self._session_states):
+        if sid and sid in self._session_states:
+            return sid
+        if sid and not require_known:
+            # A `/clear` starts a new id in the same Claude process, but the
+            # channel keeps the id it announced at launch, so its board calls
+            # arrived under a dead id and every identity check refused them
+            # (Mission Control's `dark_army_propose_card`, 17 Dec 2026). A
+            # Claude process hosts one session at a time, so a unique hooked
+            # session stamped `claude` at the channel's pid is the caller.
+            # Only an explicit stamp counts (every Claude hook carries one):
+            # Grok's leader pid is shared by every window and never resolved.
+            pid = entry.get("pid")
+            if pid:
+                successors = [
+                    other for other, state in self._session_states.items()
+                    if state.get("pid") == pid
+                    and state.get("provider") == "claude"]
+                if len(successors) == 1:
+                    return successors[0]
             return sid
         if not entry.get("pid"):
             return None

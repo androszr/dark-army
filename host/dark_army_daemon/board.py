@@ -330,8 +330,8 @@ def live_run_clear_refusal(n: int) -> str:
 #: `board_reset`'s clear-never-set precedent.
 QUEUE_STATES = ("", "queued")
 
-#: How many cards one project may hold in its queue. Refused at the store like
-#: `MAX_CARDS`, so every route inherits it. Past eight queued cards a person is
+#: How many cards one project may hold in its queue. Refused at the store, so
+#: every route inherits it. Past eight queued cards a person is
 #: batching, and Backlog is the surface for a batch — the queue is a live
 #: pipeline, not a second backlog. It also bounds the per-pass interference
 #: work the drain does (at most eight plan reads per project, all mtime-cached)
@@ -345,20 +345,10 @@ MAX_QUEUED_PER_PROJECT = 8
 #: better served by two sittings than by one interview that never ends.
 MAX_BATCH_CARDS = 8
 
-#: Refused at the store rather than at a surface, so every route inherits the
-#: bound — including the channel tool, which is reachable by anything on the
-#: machine that can open a socket (see `daemon._handle_channel_message`).
-#: 500 cards is far past the point a board is useful.
-#:
-#: **It is not, as this comment used to claim, well short of the point the SSE
-#: frame is a problem** — measured: every card's full prompt rides `/api/state`
-#: and therefore every frame, so 20 cards of 8,000 characters is 165 KB and the
-#: 500 allowed here is 4.1 MB, against an `api_server` docstring tuned around a
-#: ~19 KB snapshot. The bound is still the right bound; the reasoning was wrong
-#: and is corrected rather than deleted. The fix, when it is done, is to
-#: truncate the prompt in the snapshot: `GET /api/board` already serves the full
-#: text, so the editor loses nothing.
-MAX_CARDS = 500
+#: The board holds as many cards as a person files: there is no card-count
+#: bound. A person filing a card — or asking for a scout — must never be
+#: refused because the board is long; the SSE frame is kept small by
+#: `_trim_card_for_snapshot`'s prompt clamp, not by counting cards.
 #: A prompt is handed to an agent as one argv element. 8000 characters is longer
 #: than anybody types and shorter than anything that could be mistaken for a file.
 MAX_PROMPT_CHARS = 8000
@@ -366,7 +356,7 @@ MAX_TITLE_CHARS = 200
 #: The stage track's two bounds. A card's `workflow` (what it says it expects)
 #: and its `agent_trail` (what actually ran) are both newline-separated lists of
 #: names, and both ride the SSE frame, so both are bounded here rather than at a
-#: surface — the same rule `MAX_CARDS` and `MAX_PROMPT_CHARS` live under.
+#: surface — the same rule `MAX_PROMPT_CHARS` lives under.
 #:
 #: 12 is well past any real pipeline (`/buildidea` runs five). The per-entry clamp
 #: matters more than the count: a stage name is free text arriving from three
@@ -1181,9 +1171,9 @@ REVIEW_HALF_ECHO_REFUSAL = "that review is missing its close identity"
 #: the same fold once in Swift (`BoardCard.priorityValue`).
 #:
 #: **The index does not change.** `cards_by_column ON cards(column_name,
-#: position)` no longer fully serves this clause, and that is fine: `MAX_CARDS`
-#: is 500, so the residual sort is over at most a few hundred rows already
-#: materialised by `SELECT *`. An expression index would be a second thing to
+#: position)` no longer fully serves this clause, and that is fine: a board is
+#: hundreds of rows, so the residual sort is over rows already materialised
+#: by `SELECT *`. An expression index would be a second thing to
 #: keep in step with this constant for no measurable gain.
 #:
 #: Deliberately **not** applied to the other `ORDER BY`s in this file:
@@ -2744,8 +2734,6 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         effort = str(fields.get("effort") or "")
         if effort and effort not in efforts_for(tool, model):
             return None, f"this card names an effort Dark Army does not offer for {tool}"
-        if self.total() >= MAX_CARDS:
-            return None, f"the board is full ({MAX_CARDS} cards)"
         attached = "\n".join(attachments.split_field(fields.get("attachments")))
         reason = attachments.field_refusal(attached)
         if reason:
@@ -2978,8 +2966,8 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             updates[key] = value
         if updates.get("queue_state") == "queued" \
                 and str(current.get("queue_state") or "") != "queued":
-            # The bound is refused here rather than at the caller, like
-            # `MAX_CARDS`, so every route inherits it — and only on a card
+            # The bound is refused here rather than at the caller, so every
+            # route inherits it — and only on a card
             # *joining* the queue, so a re-stamp of a card already in it can
             # never be refused by the count it is itself part of.
             project = str(updates.get("project", current.get("project")) or "")

@@ -773,6 +773,7 @@ pane is handed before the row lands. `CommRules` — the chips, `line(from:)`,
 byte-pinned to `ios/BobPhone/CommRules.swift` from `enum CommRules {` down
 (`test_comm_rules.py`, which also runs it under `swiftc`). Escape on Comm
 is `RailLayout.escapeRung` after the composer's own claim on it (*The composer keeps up with the terminal*); the arrows walk no rows there.
+Hold to talk from any app: `docs/comm-composer.md`.
 
 Three rules in the API layer (`Models.swift` — envelope and fleet — with
 `BoardModels`, `EnrollmentModels`, `TerminalModels`, `ActionModels`;

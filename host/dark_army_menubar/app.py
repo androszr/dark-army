@@ -17,7 +17,7 @@ from typing import NamedTuple, Optional
 
 import rumps
 import objc
-from Foundation import NSObject
+from Foundation import NSObject, NSThread
 from PyObjCTools.AppHelper import callAfter
 
 from dark_army_daemon import agent_models
@@ -177,6 +177,42 @@ _DICTATION_MODIFIER_KEY_FLAGS = {
     59: _DICTATION_CONTROL,  # Control
     62: _DICTATION_CONTROL,  # right Control
 }
+
+
+# The talk shortcut (`docs/comm-composer.md`, *Hold to talk from any app*):
+# Control-Option-Space until a person records another.
+_TALK_SHORTCUT_DEFAULT = {
+    "key_code": 49,
+    "modifiers": _DICTATION_CONTROL | _DICTATION_OPTION,
+    "label": "⌃⌥Space",
+}
+
+
+def _talk_shortcut_valid(value):
+    """A stored `{key_code, modifiers, label}` triple cleaned, or None.
+
+    A modifier key cannot be the talk key and at least one modifier is
+    required — a bare key would fire while somebody is typing."""
+    if not isinstance(value, dict):
+        return None
+    try:
+        key_code = int(value["key_code"])
+        modifiers = int(value["modifiers"])
+        label = str(value.get("label") or "")
+    except (KeyError, TypeError, ValueError):
+        return None
+    if isinstance(value["key_code"], bool) or not 0 <= key_code <= 127:
+        return None
+    if key_code in _DICTATION_MODIFIER_KEY_FLAGS:
+        return None
+    flags = modifiers & _DICTATION_MODIFIER_MASK
+    if flags == 0 or len(label) > 12:
+        return None
+    return {"key_code": key_code, "modifiers": flags, "label": label}
+
+
+def _talk_shortcut_or_default(value):
+    return _talk_shortcut_valid(value) or dict(_TALK_SHORTCUT_DEFAULT)
 # IOLLEvent.h device-dependent bits. A real right-Command flagsChanged
 # carries NX_DEVICERCMDKEYMASK (0x10) on top of the independent Command
 # bit; CGEventSetFlags with only the independent mask strips it, and
@@ -926,6 +962,11 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 if isinstance(prefs.get("dictation_shortcut"), dict)
                 else {}
             ),
+            # Hold to talk to Mission Control from any app. Off by default;
+            # the key reads the default when the stored value is malformed.
+            "talk_enabled": prefs.get("talk_enabled") is True,
+            "talk_shortcut": _talk_shortcut_or_default(
+                prefs.get("talk_shortcut")),
             # Whether a card arriving in Done disposes the terminal tab.
             # On by default since 30 Aug 2026 — see preferences.DEFAULTS:
             # a cleared-but-open tab opens a fresh empty session that shows
@@ -3014,6 +3055,39 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         self._settings["dictation_shortcut"] = stored
         save_preferences(updates={"dictation_shortcut": stored})
 
+    def _warm_panel_for_talk(self, timer=None) -> None:
+        """One-shot: spawn the hidden panel at launch so the talk key exists.
+
+        AppKit main thread (a `rumps.Timer` callback). Never repeats."""
+        if timer is not None:
+            timer.stop()
+        try:
+            if (self._settings.get("talk_enabled") is True
+                    and self._panel.available
+                    and not self._panel.alive()):
+                self._push_panel_context(respawn=True)
+        except Exception:
+            logger.exception("talk warm-up failed")
+
+    def _set_talk_enabled(self, enabled) -> None:
+        """Hold-to-talk on or off. A preference only: the panel registers (or
+        drops) the global key from the follow-up context push, so the daemon
+        is never involved."""
+        self._settings["talk_enabled"] = bool(enabled)
+        save_preferences(updates={"talk_enabled": bool(enabled)})
+
+    def _set_talk_shortcut(self, value) -> None:
+        """Remember the talk key, or decline it with one log line.
+
+        Not a modifier key, at least one modifier, a label of at most twelve
+        characters — `_set_dictation_shortcut`'s validation, stricter."""
+        stored = _talk_shortcut_valid(value)
+        if stored is None:
+            logger.warning("Rejected talk_shortcut %r", value)
+            return
+        self._settings["talk_shortcut"] = stored
+        save_preferences(updates={"talk_shortcut": stored})
+
     def _dictation_target(self):
         """The recorded shortcut as (key_code, modifiers), or None if unusable."""
         shortcut = self._settings.get("dictation_shortcut") or {}
@@ -4012,6 +4086,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_stuck_nudge_enabled":    lambda app, v: app._set_stuck_nudge_enabled(bool(v)),
         "set_battery_buzz_percent":   lambda app, v: app._set_battery_buzz_percent(int(v)),
         "set_dictation_shortcut":     lambda app, v: app._set_dictation_shortcut(v),
+        "set_talk_enabled":           lambda app, v: app._set_talk_enabled(bool(v)),
+        "set_talk_shortcut":          lambda app, v: app._set_talk_shortcut(v),
         "dictate":                    lambda app, _v: app._on_dictate(),
         "dictate_down":               lambda app, _v: app._on_dictate_down(),
         "dictate_up":                 lambda app, _v: app._on_dictate_up(),
@@ -4143,7 +4219,16 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         grok = getattr(self, "_grok_limits", {}) or {}
         percent = grok.get("percent") if not grok.get("stale") else None
         resets = grok.get("resets_at")
+        # The status item's frame, for the talk pill and bubble. An AppKit
+        # window read, so only on the main thread; omitted elsewhere (the
+        # panel keeps the last one it was given).
+        extra = {}
+        if NSThread.isMainThread():
+            anchor = self._status_anchor()
+            if anchor is not None:
+                extra["status_anchor"] = [float(v) for v in anchor]
         self._panel.set_context(
+            **extra,
             # The strip's Needs you count, for the Dock icon: a freshly
             # spawned panel shows it at once, before the next change.
             dock_badge=int(getattr(self, "_attention_count", 0) or 0),
@@ -4180,6 +4265,12 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 # Deploy` therefore never became `Rebuilding…` — the button
                 # stayed live and silent for the whole of `build.sh --install`.
                 "rebuilding": self._rebuilding,
+                # Hold to talk: the switch, and the key read through the same
+                # validation the setter uses, so a malformed stored value
+                # reaches the panel as the default and never as garbage.
+                "talk_enabled": self._settings.get("talk_enabled") is True,
+                "talk_shortcut": _talk_shortcut_or_default(
+                    self._settings.get("talk_shortcut")),
                 # Which model each agent runs on, for the settings window:
                 # the machine-wide table *resolved* (stored over shipped,
                 # every slot present), the override map as stored, the
@@ -5096,6 +5187,13 @@ def main():
             timer.stop()
 
     rumps.Timer(_attach, 0.1).start()
+
+    # Hold to talk needs a running panel to own the global key, and the panel
+    # is otherwise spawned by a person's first gesture. Once, at launch, when
+    # the switch is on: a panel that crashes later is respawned by the next
+    # gesture as today, never by the 30 s push (the crash-loop rule in
+    # `_push_panel_context`).
+    rumps.Timer(app._warm_panel_for_talk, 1.0).start()
 
     # The strip's clock is instance-owned so `_animate_icon` can re-arm it, and
     # rumps' run() starts only decorated timers.

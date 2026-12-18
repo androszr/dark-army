@@ -43,5 +43,9 @@
 	     rather than from the first AppKit tick. -->
 	<key>LSUIElement</key>
 	<false/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Dark Army listens while you hold the talk shortcut, to send your words to Mission Control. Speech is recognised on this Mac.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Dark Army turns what you say into text on this Mac; nothing is sent elsewhere.</string>
 </dict>
 </plist>
