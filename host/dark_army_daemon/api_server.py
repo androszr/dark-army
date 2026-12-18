@@ -6801,6 +6801,9 @@ class ApiServer:
             return None
         return action, payload
 
+    #: What a sealed door says to an action that carries `with_partner`.
+    PARTNER_MAC_ONLY = "the partner switch is set on the Mac"
+
     #: Card fields a request may set, and the type each is parsed to. Every
     #: value arrives as a string — `DaemonClient.post` is `[String: String]` —
     #: so the handler parses rather than trusting, and an unlisted key is
@@ -6857,9 +6860,6 @@ class ApiServer:
     #: ride a draft: a Save must never silently acknowledge a review the
     #: person did not make. The gesture arrives as the named verb
     #: `board_review` instead; the field is closed, the act is open.
-    #: What a sealed door says to a `board_update` carrying `with_partner`.
-    PARTNER_MAC_ONLY = "the partner switch is set on the Mac"
-
     _BOARD_FIELDS = ("title", "summary", "prompt", "project", "root", "tool",
                      "column_name", "author", "workflow",
                      "attachments", "model",
