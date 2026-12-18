@@ -32,7 +32,6 @@ SAMPLE_PROJECT = "the-sample-project-of-32-letters"
 PROFILES = ("web", "ios", "both")
 
 _SHARED = "Follow-up card: Skill lint: failure tables for the pack's shared skills"
-_PROFILE = "Follow-up card: Skill lint: failure tables for the web and iOS profile skills"
 
 PACK_EXCEPTIONS = {
     (".claude/skills/analytics/SKILL.md", "recovery-table"): (
@@ -50,16 +49,8 @@ PACK_EXCEPTIONS = {
     (".claude/skills/taste/SKILL.md", "recovery-table"): (
         "three days old with no failure record; test_taste_skill.py pins sentences. "
         + _SHARED),
-    (".claude/skills/deploy-web/SKILL.md", "recovery-table"): (
-        "a deploy runbook's failure table needs its failure history. " + _PROFILE),
-    (".claude/skills/security-pass/SKILL.md", "recovery-table"): (
-        "a failure table needs this skill's failure history. " + _PROFILE),
-    (".claude/skills/app-audit/SKILL.md", "recovery-table"): (
-        "a failure table needs this skill's failure history. " + _PROFILE),
-    (".claude/skills/release-ios/SKILL.md", "recovery-table"): (
-        "a release runbook's failure table needs its failure history. " + _PROFILE),
 }
-PACK_EXCEPTIONS_CEILING = 10
+PACK_EXCEPTIONS_CEILING = 6
 
 _WEB = "web-next-vercel"
 _IOS = "ios-swift-testflight"
