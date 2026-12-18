@@ -194,7 +194,8 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
   `collaboration.py` projects final provider state: explicit parents, observed
   calls (never delivery), distinct present/ended/ambiguous/unknown identities,
   exact card links and partial coverage. Navigation rechecks identities;
-  no Send or timer. Published addresses alone survive in existing
+  no Send or timer. Card-to-card messages are the goal thread's
+  (`docs/session-state-contract.md`); Collaboration stays observation only. Published addresses alone survive in existing
   30-minute tombstones; silence stays unknown. The additive section carries its
   own clock; `_build_mesh` is its legacy adapter. Rules: `docs/card-crew.md`.
 
@@ -808,7 +809,7 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   beside `stats`. `sessions.json` carries them with the rest of the state;
   an older build reads past them. Read by `run_health.compose`
   (`docs/context-board.md`).
-- **The daemon acts on a session in exactly five places**, each decided on the
+- **The daemon acts on a session in exactly six places**, each decided on the
   executor and performed on the loop: `autocompact.py` types `/compact` on the input
   line (never the channel, Codex excluded, one attempt per episode),
   `alerts.py` decides a banner `notifier.py` delivers
@@ -821,9 +822,13 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   burst that **follows the installed CLI's widgets** — a CLI bump re-reads the
   dialog before any of the tuples are trusted, and `account_handoff.py`
   (with `daemon_handoff.py`) hands a running session to another Claude
-  account (*Account handoff*), and the stuck-turn nudge (*Stuck turns*).
+  account (*Account handoff*), the stuck-turn nudge (*Stuck turns*) and the
+  goal-thread wake (`daemon_goal_thread.py`: one fixed line, never a post's
+  text, into a running goal's own card session that Dark Army started, only
+  when it has stopped; `docs/session-state-contract.md`, *A goal's thread
+  wakes a card by name*).
   Withholding a card (`_parked_reason`, `_finished_quietly`, `_mission_reply`,
-  `_handoff_reply`) is not a sixth: none of them types, delivers or evicts.
+  `_handoff_reply`) is not a seventh: none of them types, delivers or evicts.
   `limit_resume.py` shares auto-compact's place and its rules — the same
   split, the same steering lane, the same kill-line: it types `continue` at
   a Claude session whose usage-limit card is still up once the reset the
@@ -831,10 +836,10 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   `MAX_ATTEMPTS` times, and the row carries `limit_resume_at` until it does
   (`set_limit_resume`, on by default; `test_limit_resume.py`).
   An autopilot wake (`_type_goal_wake`, `docs/context-board.md`, *Goals
-  and autopilot*) is not a fourth either: it is the goal card's own START at
+  and autopilot*) is not a seventh either: it is the goal card's own START at
   work, typed only into the pilot Dark Army started for a running goal, only
   when that pilot has stopped, in its steering lane — one `AUTOPILOT:` line.
-  The daily analytics review line (`_type_analytics_review`) is not a sixth
+  The daily analytics review line (`_type_analytics_review`) is not a seventh
   either: one fixed sentence into an idle, already-open Mission Control,
   once a day, behind its own switch (`docs/analytics.md`, *The daily review*).
 

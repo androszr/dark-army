@@ -176,6 +176,9 @@ logger = logging.getLogger("dark-army.board")
 #: (`flag_no_work`, `dark_army_nothing_to_plan`), `''` on every other card.
 #: Written by `flag_no_work` alone, cleared when the card is Refined again or
 #: leaves Prep; a v42 build INSERTs without it and never reads it.
+#: `card_messages.delivery` is added the same way (no version of its own):
+#: the words a goal-thread post carries about who it woke and who it only
+#: told. `''` on every other message; an older build INSERTs without it.
 #: `route_step` is added the same way, with no version of its own: a goal
 #: card's place in its pilot's filed route (`file_route`), `''` for a card
 #: that is no route step, a positive integer as text, or `'replaced'` once a
@@ -411,14 +414,18 @@ MAX_CARD_ID_CHARS = 64
 #: agent (refused over the limit) and Dark Army's record of an answer (clamped).
 MAX_THREAD_MESSAGES = 200
 MAX_MESSAGE_CHARS = 4000
-MESSAGE_KINDS = ("question", "answer", "note")
+#: `"post"` is a goal-thread post (`daemon_goal_thread.py`): a card's, the
+#: pilot's or the person's words on the goal card's own thread.
+MESSAGE_KINDS = ("question", "answer", "note", "post")
 #: How a message reached (or came from) the card. `"terminal"` means *typed
 #: onto the session's own input line* — `board_message`, the keystroke route,
 #: as distinct from `"session"`'s channel push and `"consultant"`'s helper.
 #: A write-time validator only: `messages` validates nothing on read, so an
 #: older daemon reads a `terminal` row through `SELECT *` unharmed and an
 #: older panel falls through to its plain branch. No `CHECK` constraint.
-MESSAGE_VIAS = ("", "session", "consultant", "terminal")
+#: `"goal_thread"` marks a row on a goal card's thread written by the goal
+#: thread (`daemon_goal_thread.py`), a post or a held wake's note.
+MESSAGE_VIAS = ("", "session", "consultant", "terminal", "goal_thread")
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -781,7 +788,11 @@ CREATE TABLE IF NOT EXISTS card_messages (
     kind TEXT NOT NULL DEFAULT 'question',
     via TEXT NOT NULL DEFAULT '',
     text TEXT NOT NULL,
-    created_at REAL NOT NULL
+    created_at REAL NOT NULL,
+    -- A goal-thread post's delivery words ("Woke X · Told Y"), no version of
+    -- its own: `_ADDED_COLUMNS["card_messages"]` gives an older file the same
+    -- column, and an older build INSERTs without it.
+    delivery TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS messages_by_card ON card_messages(card_id, created_at);
 
@@ -1565,6 +1576,12 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         # `_SCHEMA` above.
         ("route_step", "TEXT NOT NULL DEFAULT ''"),
     ),
+        # `card_messages` gains `delivery` (no version of its own, the
+        # `no_work_note` precedent): what a goal-thread post did, in the
+        # daemon's words. An older build INSERTs without it and reads past it.
+        "card_messages": (
+            ("delivery", "TEXT NOT NULL DEFAULT ''"),
+        ),
         # `card_runs` gains columns the same way (v24), keyed on its own
         # table: `_add_missing_columns` is PRAGMA-driven per table, so an
         # older file's `card_runs` (created by `CREATE TABLE IF NOT EXISTS`
@@ -2055,7 +2072,8 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         return moved
 
     def add_message(self, card_id: str, author: str, text: str,
-                    kind: str = "question", via: str = "") -> tuple:
+                    kind: str = "question", via: str = "",
+                    delivery: str = "") -> tuple:
         """Append one message to a card's thread. `(row_or_None, detail)`.
 
         Refused at the store so every route inherits the bounds. A `question`
@@ -2099,13 +2117,15 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 "via": via,
                 "text": text,
                 "created_at": now,
+                "delivery": _clamp(str(delivery or ""), 600),
             }
             self._conn.execute(
                 "INSERT INTO card_messages "
-                "(id, card_id, author, kind, via, text, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "(id, card_id, author, kind, via, text, created_at, delivery) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (made["id"], made["card_id"], made["author"], made["kind"],
-                 made["via"], made["text"], made["created_at"]))
+                 made["via"], made["text"], made["created_at"],
+                 made["delivery"]))
             self._conn.commit()
         return made, "added"
 

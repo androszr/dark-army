@@ -820,7 +820,11 @@ The Plan tab draws the plan's markdown straight into the tab's own scroll:
 no inner `ScrollView`, no fixed height, no box. Messages draw each message as
 a quiet card (header: who, asked or replied, time; body: `CardText.parts`
 label/value rows plus the shared `MarkdownText`; a question stays plain
-text). The Work tab runs the daemon's report through `CardText.separated`
+text). A goal's thread post (`via == "goal_thread"`, `kind != "note"`) draws
+its author face (`AvatarView`, `Cast.character(forNickname:)`), the name, the
+word "posted", the time, the text and the daemon's `delivery` words verbatim
+(`goalPostRow`); `CardMessage.delivery` decodes with `c.value`, `""` on an
+older daemon. The Work tab runs the daemon's report through `CardText.separated`
 so each `**Label:**` line is its own block, and lists changed files with the
 whole path wrapped and the counts in one right-aligned column.
 `CardText` (`CardText.swift`, `CardTextTests.swift`) is a pure helper before
