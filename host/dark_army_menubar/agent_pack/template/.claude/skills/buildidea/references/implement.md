@@ -289,8 +289,14 @@ file — never `-A`: other sessions edit the same checkout at once. In a batch,
 one commit per card, after that card's close. A run left open commits
 nothing. Never push, merge or tag; the person merges the branch.
 
-Run `SCRATCH="$SCRATCH" bash .claude/skills/buildidea/close-out.sh` to free the
-baseline worktree; the terminal stays open.
+**The very last act is the close-out**, after the completion report below
+is printed: `SCRATCH="$SCRATCH" bash .claude/skills/buildidea/close-out.sh --done`.
+It frees the baseline worktree and, when Dark Army's board shows this
+session's card in Done (Phase 7b's close went through), closes this terminal
+— the work is on the card, so the tab has nothing left to read. After a close
+say nothing; when it prints a `close-out:` line instead (a refused or missing
+close, a run left open), end the turn on that line, verbatim. Never retry a
+refusal and never `/clear`.
 
 **End the handoff message with the standard completion report.** This is on
 disk here, and not only in a hook, because Codex has no hooks and this is the
@@ -429,4 +435,6 @@ the batch is finished; refused right after the start, wait a few seconds and
 retry once. The batch shares one branch and one worktree, and each card
 commits on it; never commit anywhere else, and never push, install or
 release. End with one summary
-naming every card and the column it actually landed in.
+naming every card and the column it actually landed in, then, as the very
+last act, run `SCRATCH="$SCRATCH" bash .claude/skills/buildidea/close-out.sh --done`:
+it closes the terminal only when every card of the batch is in Done.

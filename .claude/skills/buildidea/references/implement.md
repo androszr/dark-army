@@ -377,8 +377,14 @@ release remain separate explicit decisions.
 
 Run `loop.py close` (`python3 .claude/skills/buildidea/loop.py close --help`; `--friction`: what slowed the run). File a `FRICTION NEW` title as one Prep card (`Friction from: <card> — <plan>`, else `Follow-ups not filed`); list each `RULE ok` in **Changed:** and the log.
 
-Run `SCRATCH="$SCRATCH" bash .claude/skills/buildidea/close-out.sh` to free the
-baseline worktree; the terminal stays open.
+**The very last act is the close-out**, after the completion report below
+is printed: `SCRATCH="$SCRATCH" bash .claude/skills/buildidea/close-out.sh --done`.
+It frees the baseline worktree and, when Dark Army's board shows this
+session's card in Done (Phase 7b's close went through), closes this terminal
+— the work is on the card, so the tab has nothing left to read. After a close
+say nothing; when it prints a `close-out:` line instead (a refused or missing
+close, a run left open), end the turn on that line, verbatim. Never retry a
+refusal and never `/clear`.
 
 **End the handoff message with the standard completion report** — the same
 shape Dark Army's SessionStart hint asks every agent for, so a finished run reads
