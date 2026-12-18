@@ -550,6 +550,13 @@ MISSING_DEPENDENCY_REFUSAL = (
     "is called that, so nothing shows that work was ever done. File that card "
     "and finish it first (or, if it is already built, take it off the plan's "
     "Depends on line), then press Start.")
+#: `_stray_dependency_refusal_sync`: the plan's `Depends on:` names a card
+#: that **is** on the board and not finished, but the card's own wait list
+#: (seeded only while empty) never took it in. `.format(title)`.
+UNLINKED_DEPENDENCY_REFUSAL = (
+    'Not started — its plan waits on "{title}", which is on the board but '
+    "not finished. Finish that card first (or take it off the plan's "
+    "Depends on line), then press Start.")
 
 
 def _refine_dependency_refusal(unmet) -> str:
@@ -6343,6 +6350,7 @@ class BoardVerbsMixin:
             present = self._board.cards_by_id(missing_ids)
             missing_ids = [dep for dep in missing_ids if dep not in present]
         missing_titles: list = []
+        unlinked_ids: list = []
         plan_path = str(card.get("plan_path") or "")
         if plan_path:
             # Asked whether or not the card has links: a list seeded from
@@ -6358,6 +6366,22 @@ class BoardVerbsMixin:
                     refs, root, str(card.get("id") or ""))
                 if not match["refusal"]:
                     missing_titles = list(match["missing"])
+                    # An empty list is the prelude's to fill and the queue
+                    # gate's to judge; only a list already set is stuck.
+                    unlinked_ids = ([i for i in match["ids"] if i not in linked]
+                                    if linked else [])
+        if unlinked_ids:
+            # A header title that names a card on the board which the card's
+            # own list never took in: the prelude seeds an **empty** list
+            # only, so a prerequisite filed after the first link was made
+            # never joined it, and Start cut the worktree without it (the
+            # model-trains gate-gap card, re-filed 19 Dec 2026 behind three
+            # cards already linked to the fences card alone).
+            unmet = self._unmet_dependencies(
+                {"blocked_by": board.join_ids(unlinked_ids)}, by_id)
+            if unmet:
+                return UNLINKED_DEPENDENCY_REFUSAL.format(
+                    title=unmet[0]["title"] or unmet[0]["id"][:8])
         if not missing_ids and not missing_titles:
             return ""
         ok, out, _why = self._git_blocking(
