@@ -102,6 +102,11 @@ HISTORY_PATH = STATE_DIR / "history.db"
 # When each project's cards were last grouped into epics, and what that did
 # (card_epics.RegroupLedger). Names project roots, so it is in _PRIVATE_FILES.
 EPIC_REGROUP_PATH = STATE_DIR / 'epic-regroup.json'
+# A standing loop's daily readings (loops.py): one number per project per
+# local day, keyed by project root. Names project roots, so it is in
+# _PRIVATE_FILES; a missing or damaged file reads as no reading at all, which
+# holds a loop's filing (docs/standing-loops.md).
+LOOP_READINGS_PATH = STATE_DIR / "loop-readings.json"
 # The Kanban board (board.py). Machine-local by decision — nothing is written
 # into a user's repository — which makes this the second SQLite file here, and
 # the second one to hold every project path on the machine plus the text of
@@ -347,6 +352,9 @@ _PRIVATE_FILES = (MAINTENANCE_PATH.name,
                   # Dark Army's epic regroup ledger (card_epics.py): when each
                   # project was last regrouped, keyed by project root.
                   "epic-regroup.json",
+                  # A standing loop's daily readings (loops.py): project
+                  # roots and counts, the same ring.
+                  "loop-readings.json",
                   # Dark Army's frozen run-health readings (run_health.py): card
                   # ids, project roots and counts, so the same ring.
                   "run-health.json",

@@ -173,7 +173,10 @@ person; the first pass after a restart only remembers. A pilot may file the
 goal's whole route at once (`dark_army_file_route`, `docs/channel-tools.md`);
 on a routed goal only a starting or running step holds the goal, a stopped,
 parked or person-held step holds only the steps that depend on it, and the
-pilot is woken once more when the route is exhausted. Pause is
+pilot is woken once more when the route is exhausted. **A standing loop** (a goal whose charter
+has a `Keeps:` line, `loops.py`, `daemon_loops.py`) runs a week at a time
+under the same gates, judged by its week and its open-card cap in place of
+the deadline and the 40-card cap: `docs/standing-loops.md`. Pause is
 dragging the goal card out of In progress; START resumes. **The pilot is not
 the goal** (12 Dec 2026): Close terminal on a running goal's pilot unlinks it
 in place (`_keep_goal_running_for_closed_pilot`, `reset_card` with no
