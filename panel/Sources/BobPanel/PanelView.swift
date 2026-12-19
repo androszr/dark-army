@@ -798,11 +798,12 @@ struct PanelView: View {
                         AgentFilterRail(filter: agentFilter, onText: { _ in reaimIfSelectionLeft() }) {
                             rail(inbox: inbox)
                         }
-                            .frame(width: railWidth)
                             .frame(maxHeight: .infinity, alignment: .top)
-                            // Glass on: an inset glass inspector whose rows stay
-                            // opaque content; off: the rail as it was.
+                            // Glass on: an inset glass inspector inside the rail's
+                            // width (the frame below holds the total, the inset
+                            // sits inside it); off: the rail as it was.
                             .glassInsetPane()
+                            .frame(width: railWidth)
                             .environment(\.fleetRailWidth, railWidth)
                     }
                 }
@@ -2556,8 +2557,42 @@ struct PanelView: View {
             // default Inbox opening carries it and nothing below is hidden
             // or unmounted by it.
             // Everything below the chrome is content and stays opaque Signal,
-            // so the rows keep their dark ground on the glass inspector.
-            VStack(spacing: 0) {
+            // so the rows keep their dark ground on the glass inspector. The
+            // wrapper exists only where glass is on.
+            GlassReader { glass in
+            if glass {
+                VStack(spacing: 0) { railBody(inbox: inbox) }
+                    .frame(maxHeight: .infinity)
+                    .background(Theme.bg)
+            } else {
+                railBody(inbox: inbox)
+            }
+            }
+        }
+        .backgroundUnlessGlass(Theme.bg)
+        // A sheet on the panel window, `DraftsSheet`'s pattern. The rail
+        // is deliberately **not** `.disabled` while it is up: `isEnabled`
+        // propagates into the sheet and would grey out its own Cancel.
+        .sheet(isPresented: $adhocSheetShown) {
+            AdhocTerminalSheet(
+                projects: snapshot.enrollment.enrolled,
+                tools: snapshot.board.tools,
+                installed: snapshot.board.installed,
+                root: $adhocRoot, tool: $adhocTool,
+                localChoices: AdhocSpawn.localChoices(
+                    tool: adhocTool, models: snapshot.board.localModels,
+                    terminalSupported: snapshot.localModel.terminalSupported),
+                localNote: snapshot.board.localNote,
+                localModel: $adhocLocalModel,
+                refusal: adhocRefusal, working: adhocWorking,
+                start: spawnAdhocTerminal)
+        }
+    }
+
+    /// The rail's body under its chrome: the checklist, the enrolment banner
+    /// and whichever tab is showing.
+    @ViewBuilder
+    private func railBody(inbox: [InboxItem]) -> some View {
             checklistBand
 
             if tab == .agents { enrolmentBanner }
@@ -2578,28 +2613,6 @@ struct PanelView: View {
             } else {
                 processSplit
             }
-            }
-            .frame(maxHeight: .infinity)
-            .background(Theme.bg)
-        }
-        .backgroundUnlessGlass(Theme.bg)
-        // A sheet on the panel window, `DraftsSheet`'s pattern. The rail
-        // is deliberately **not** `.disabled` while it is up: `isEnabled`
-        // propagates into the sheet and would grey out its own Cancel.
-        .sheet(isPresented: $adhocSheetShown) {
-            AdhocTerminalSheet(
-                projects: snapshot.enrollment.enrolled,
-                tools: snapshot.board.tools,
-                installed: snapshot.board.installed,
-                root: $adhocRoot, tool: $adhocTool,
-                localChoices: AdhocSpawn.localChoices(
-                    tool: adhocTool, models: snapshot.board.localModels,
-                    terminalSupported: snapshot.localModel.terminalSupported),
-                localNote: snapshot.board.localNote,
-                localModel: $adhocLocalModel,
-                refusal: adhocRefusal, working: adhocWorking,
-                start: spawnAdhocTerminal)
-        }
     }
 
     /// Whether + TERMINAL is drawn. One read of `AdhocSpawn.shouldOffer`, so
@@ -3042,11 +3055,14 @@ struct PanelView: View {
                     tab = item
                 } label: {
                     HStack(spacing: 4) {
-                        Text(item.rawValue.uppercased())
-                            .lineLimit(1).fixedSize()
-                            .font(Theme.mono(10, weight: tab == item ? .semibold : .regular))
-                            .tracking(0.8)
-                            .foregroundStyle(tab == item ? Theme.phosphor : Theme.faint)
+                        GlassReader { on in
+                            Text(item.rawValue.uppercased())
+                                .font(Theme.mono(10, weight: tab == item ? .semibold : .regular))
+                                .tracking(0.8)
+                                .foregroundStyle(tab == item ? Theme.phosphor
+                                                 : (on ? Theme.muted : Theme.faint))
+                                .fixedSizeWhenGlass()
+                        }
                         // The same number the top bar draws, from the same
                         // function: two readouts of one count, never two rules.
                         if item == .inbox, blocking > 0 {

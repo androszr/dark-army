@@ -40,15 +40,12 @@
   --signal-size-desktopControl: 36px;
   --signal-size-phoneControl: 48px;
   --signal-size-phoneTarget: 44px;
-  --signal-glass-tintAccent: 22px;
-  --signal-glass-tintNeedsYou: 30px;
-  --signal-glass-tintWell: 28px;
+  --signal-glass-tintAccent: 22%;
+  --signal-glass-tintNeedsYou: 30%;
+  --signal-glass-tintWell: 28%;
   --signal-glass-cardRadius: 14px;
   --signal-glass-panelRadius: 18px;
   --signal-glass-barRadius: 22px;
-  --signal-glass-tintAccent-pct: 22%;
-  --signal-glass-tintNeedsYou-pct: 30%;
-  --signal-glass-tintWell-pct: 28%;
 }
 
 /* Liquid-glass chrome: content stays Signal, chrome becomes glass. Tint means
@@ -71,10 +68,16 @@
       border-color: color-mix(in srgb, var(--signal-text) 14%, transparent);
     }
     .glass--accent {
-      background: color-mix(in srgb, var(--signal-accent) var(--signal-glass-tintAccent-pct), transparent);
+      background:
+        linear-gradient(color-mix(in srgb, var(--signal-accent) var(--signal-glass-tintAccent), transparent),
+                        color-mix(in srgb, var(--signal-accent) var(--signal-glass-tintAccent), transparent)),
+        rgba(11, 16, 15, 0.55);
     }
     .glass--needs-you {
-      background: color-mix(in srgb, var(--signal-needsYou) var(--signal-glass-tintNeedsYou-pct), transparent);
+      background:
+        linear-gradient(color-mix(in srgb, var(--signal-needsYou) var(--signal-glass-tintNeedsYou), transparent),
+                        color-mix(in srgb, var(--signal-needsYou) var(--signal-glass-tintNeedsYou), transparent)),
+        rgba(11, 16, 15, 0.55);
     }
   }
 }

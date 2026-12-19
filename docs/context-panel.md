@@ -774,7 +774,10 @@ that session at a time and the pty's width keeps one owner. **Or a chat**
 (5 Dec 2026, `MissionChatPane.swift`; `CommChat.swift` byte-equal with the
 phone's, `test_comm_chat.py`): Settings ▸ Hosted terminal ▸ *Terminals
 as a chat*, `comm_chat`, on by default, panel-only (the `cyber_cursor`
-shape), for Mission Control and every agent's Terminal tab. The terminal
+shape), for Mission Control and every agent's Terminal tab. The window's
+chrome is Liquid Glass (`Glass.swift`), switched back to the opaque look by
+`classic_look` (off by default, panel-only, the same shape; Settings ▸
+General ▸ *Classic look*; `panel-window-contract.md`, *Classic look*). The terminal
 runs underneath; the chat reads the journal (`GET /api/conversation`) about
 every second while `running`, a send waits or **within 30 s of a send or the
 tab's focus** (`CommChat.followPause`'s `sinceActive`, held in `CommPace`),

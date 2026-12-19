@@ -136,10 +136,16 @@ GLASS_CSS = """
       border-color: color-mix(in srgb, var(--signal-text) 14%, transparent);
     }
     .glass--accent {
-      background: color-mix(in srgb, var(--signal-accent) var(--signal-glass-tintAccent-pct), transparent);
+      background:
+        linear-gradient(color-mix(in srgb, var(--signal-accent) var(--signal-glass-tintAccent), transparent),
+                        color-mix(in srgb, var(--signal-accent) var(--signal-glass-tintAccent), transparent)),
+        rgba(11, 16, 15, 0.55);
     }
     .glass--needs-you {
-      background: color-mix(in srgb, var(--signal-needsYou) var(--signal-glass-tintNeedsYou-pct), transparent);
+      background:
+        linear-gradient(color-mix(in srgb, var(--signal-needsYou) var(--signal-glass-tintNeedsYou), transparent),
+                        color-mix(in srgb, var(--signal-needsYou) var(--signal-glass-tintNeedsYou), transparent)),
+        rgba(11, 16, 15, 0.55);
     }
   }
 }
@@ -155,10 +161,10 @@ def kit_css(value: dict) -> str:
            "   this copy: edit it freely; a resync never rewrites it. */", ":root {"]
     css += [f"  --signal-{k}: {value['colors'][k]};" for k in COLORS]
     for section, names in NUMBERS.items():
-        css += [f"  --signal-{section}-{name}: {value[section][name]}px;" for name in names]
-    css += [f"  --signal-glass-tintAccent-pct: {value['glass']['tintAccent']}%;",
-            f"  --signal-glass-tintNeedsYou-pct: {value['glass']['tintNeedsYou']}%;",
-            f"  --signal-glass-tintWell-pct: {value['glass']['tintWell']}%;"]
+        for name in names:
+            # Tint strengths are percentages, not lengths.
+            unit = "%" if name.startswith("tint") else "px"
+            css.append(f"  --signal-{section}-{name}: {value[section][name]}{unit};")
     css += ["}"]
     return "\n".join(css) + "\n" + GLASS_CSS
 

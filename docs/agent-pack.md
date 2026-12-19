@@ -77,7 +77,11 @@ after a confirmed press per project.
   `tools/design_system_tokens.py` from `design-system/tokens.json` and covered
   by its `--check`, so they cannot drift. `pack_install.SEED_ONCE_PREFIXES`
   (`design/`) writes each file only when absent and never compares or
-  replaces it; a card worktree does not carry it
+  replaces it, and only once per kit per project: the ledger's `pack_digests`
+  records `design-kit:apple` / `design-kit:web` (`seeded` or `own-look`), so a
+  deleted kit is never put back, and a project that already has a `Theme.swift`
+  or `*Tokens*.swift` (Apple), or a tailwind config with a theme or a tokens /
+  theme stylesheet (web), outside build folders, is never seeded; a card worktree does not carry it
   (`is_carried_pack_path`), since the project edits it. The implementer brief
   tells agents to use the kit when the project has no styling of its own; a
   project with its own look keeps it. Pinned by `test_agent_pack_design_kit.py`.

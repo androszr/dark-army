@@ -316,6 +316,9 @@ struct BrandBar: View {
                     Button("?", action: onKeys)
                         .buttonStyle(AlarmOutline(color: keysShown ? Theme.phosphor : Theme.dim,
                                                   size: 10))
+                        // In the glass tool cluster the row is proposed less
+                        // than the glyph's width and the `?` vanished.
+                        .fixedSizeWhenGlass()
                         .clickable()
                         .accessibilityLabel("Keyboard shortcuts")
                         .reportsKeyboardFocus()
@@ -365,7 +368,7 @@ struct BrandBar: View {
         let spoken = parts.map(\.text).joined(separator: ", ")
         // Glass on: the tally is a capsule, tinted only when someone waits.
         let capsule = GlassCluster(tint: needsYou ? .needsYou : .none, horizontal: 10, vertical: 4) {
-            words.fixedSize()
+            words.fixedSizeWhenGlass()
         }
         if let onStatus {
             Button(action: onStatus) { capsule.contentShape(Rectangle()) }
@@ -422,7 +425,7 @@ struct BrandBar: View {
                          action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                Text(label).lineLimit(1).fixedSize()
+                Text(label).fixedSizeWhenGlass()
                 if count > 0 {
                     Text("\(count)")
                         .font(Theme.mono(9))

@@ -89,6 +89,53 @@ def is_seed_once(key: str) -> bool:
     return key in SEED_ONCE_KEYS or key.startswith(SEED_ONCE_PREFIXES)
 
 
+#: Folders a look-detection walk never enters: build output, dependencies,
+#: the pack's own kit and Dark Army's card worktrees.
+_LOOK_SKIP_DIRS = frozenset({
+    ".git", ".build", "build", "DerivedData", "Pods", "Carthage", "node_modules",
+    ".next", "dist", "out", ".worktrees", "design", "vendor", ".venv", ".swiftpm",
+})
+_LOOK_WALK_LIMIT = 20000
+
+
+def _has_look(root: str, kit: str) -> bool:
+    """Whether the project already defines its own look for ``kit``
+    (``apple`` or ``web``): a `Theme.swift` or a `*Tokens*.swift` for Apple;
+    a tailwind config with a theme, or a tokens / theme stylesheet, for web.
+    Bounded and read-only; an unreadable file counts as no evidence."""
+    seen = 0
+    for here, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in _LOOK_SKIP_DIRS]
+        for name in files:
+            seen += 1
+            if seen > _LOOK_WALK_LIMIT:
+                return False
+            low = name.lower()
+            if kit == "apple":
+                if name == "Theme.swift" or (low.endswith(".swift") and "tokens" in low):
+                    return True
+            elif low.endswith(".css") and ("tokens" in low or "theme" in low):
+                return True
+            elif low.startswith("tailwind.config."):
+                try:
+                    text = (Path(here) / name).read_text(encoding="utf-8", errors="ignore")
+                except OSError:
+                    continue
+                if "theme" in text:
+                    return True
+    return False
+
+
+def _kit_of(key: str) -> str:
+    """``apple`` / ``web`` for a design-kit key, else ``""``."""
+    parts = key.split("/")
+    return parts[1] if len(parts) > 2 and parts[0] == "design" else ""
+
+
+def _kit_marker(kit: str) -> str:
+    return f"design-kit:{kit}"
+
+
 SELF_MARKER = Path("host") / "build.sh"
 SYNC_BUDGET_SECONDS = 20.0
 _FILE_MODE = 0o644
@@ -642,7 +689,20 @@ def _write_render(
     new_owned_deny = list(owned_deny or [])
     if digests is None:
         digests = {}
+    # The design kit is written once per project: the ledger remembers it
+    # (`pack_digests["design-kit:<kit>"]`), so a project that deletes `design/`
+    # never gets it back, and a project with a look of its own never gets one.
+    kits = {k for k in map(_kit_of, mapping) if k}
+    skip_kits = set()
+    for kit in kits:
+        if _kit_marker(kit) in digests:
+            skip_kits.add(kit)
+        elif _has_look(root, kit):
+            skip_kits.add(kit)
+            digests[_kit_marker(kit)] = "own-look"
     for key, data in mapping.items():
+        if _kit_of(key) in skip_kits:
+            continue
         payload = data
         if key in pack_render.PROJECT_FILLED_KEYS:
             dest = _destination(root, key)
@@ -739,6 +799,8 @@ def _write_render(
         mode = _EXEC_MODE if key in executables else _FILE_MODE
         if _write_one(root, key, payload, mode):
             wrote += 1
+    for kit in kits - skip_kits:
+        digests[_kit_marker(kit)] = "seeded"
     return wrote, new_owned, new_owned_deny, note
 
 

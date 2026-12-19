@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// Shared panel geometry — the constants the drawn bands are sized from. The
@@ -183,6 +184,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// The scaled AppKit host wrapping the SwiftUI tree. The window's
     /// `contentView`; its `factor` is the panel's size dial.
     private var scaleHost: ScaleHostView!
+    /// Holds the one-shot wait for the first context push (`panel_opened`).
+    private var panelOpenedWait: AnyCancellable?
     /// And the one wire from a `show`/`toggle` that names a session — a tap on
     /// a notification banner — into which row the view puts in front.
     let focus = FocusRouter()
@@ -231,10 +234,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // this process's, and the windows join neither `publishSeen()` nor
         // `client.visible`.
         TalkController.shared.attach(client: client)
-        let glassOn = Glass.isOn(
-            allowed: !client.context.settings.classicLook,
-            reduceTransparency: NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency)
-        PanelAnalytics.track("panel_opened", ["ui_look": glassOn ? "glass" : "classic"])
+        // `ui_look` rides the event, and Classic look arrives with the first
+        // context push, so the one `panel_opened` of this launch waits for it
+        // (the desk token lands in the same push) and is sent exactly once.
+        panelOpenedWait = client.$context
+            .first(where: { !$0.deskToken.isEmpty })
+            .sink { context in
+                let glassOn = Glass.isOn(
+                    allowed: !context.settings.classicLook,
+                    reduceTransparency: NSWorkspace.shared
+                        .accessibilityDisplayShouldReduceTransparency)
+                PanelAnalytics.track("panel_opened",
+                                     ["ui_look": glassOn ? "glass" : "classic"])
+            }
 
         // Before anything is on screen: end any panel that is already up, and
         // arrange to end ourselves if we are ever left without an owner. See

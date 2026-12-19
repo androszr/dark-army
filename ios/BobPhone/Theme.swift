@@ -335,6 +335,9 @@ struct AlarmOutline: ButtonStyle {
     var size: CGFloat = 14
     var filled: Bool = false
     var quiet: Bool = false
+    /// Set only by the card screen's `weighted()` for `CardActionWeight`'s
+    /// primary verb; the one thing glass tints besides the filled Allow.
+    var glassPrimary: Bool = false
 
     init(color: Color = Theme.accent, size: CGFloat = 14, filled: Bool = false) {
         self.color = color
@@ -352,6 +355,13 @@ struct AlarmOutline: ButtonStyle {
         }
     }
 
+    /// This outline, marked as the card's one primary verb.
+    func asPrimaryVerb() -> AlarmOutline {
+        var copy = self
+        copy.glassPrimary = true
+        return copy
+    }
+
     static let heldInk: Double = 0.65
     static let heldEdge: Double = 0.45
     static let hPad: CGFloat = 14
@@ -362,7 +372,7 @@ struct AlarmOutline: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         Chrome(configuration: configuration, color: color, size: size,
-               filled: filled, quiet: quiet)
+               filled: filled, quiet: quiet, glassPrimary: glassPrimary)
     }
 
     /// A `ButtonStyle` is not a `View`, so an `@Environment` read declared on
@@ -373,13 +383,16 @@ struct AlarmOutline: ButtonStyle {
         let size: CGFloat
         let filled: Bool
         let quiet: Bool
+        let glassPrimary: Bool
         @Environment(\.isEnabled) private var isEnabled
         @Environment(\.dynamicTypeSize) private var dynamicTypeSize
         @Environment(\.signalVerbOnGlassBar) private var onGlassBar
+        @Environment(\.signalVerbOnPlate) private var onPlate
 
         /// The one verb the card outlines (or the filled Allow) is tinted;
         /// every other verb on the glass bar is plain glass.
-        private var prominent: Bool { filled || (color == Theme.accent && !quiet) }
+        private var prominent: Bool { filled || glassPrimary }
+        private var destructive: Bool { color == Theme.danger }
 
         private var ink: Color { filled ? Theme.accentInk : color }
 
@@ -396,9 +409,9 @@ struct AlarmOutline: ButtonStyle {
         }
 
         var body: some View {
-            if onGlassBar {
+            if onGlassBar || onPlate {
                 GlassReader { glass in
-                    if glass { glassFace } else { face }
+                    if glass { (onPlate ? AnyView(plateFace) : AnyView(glassFace)) } else { face }
                 }
             } else {
                 face
@@ -413,13 +426,32 @@ struct AlarmOutline: ButtonStyle {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .minimumScaleFactor(0.8)
-                .foregroundStyle(prominent ? Theme.accent : Theme.text)
+                .foregroundStyle(prominent ? Theme.accent : (destructive ? Theme.danger : Theme.text))
                 .padding(.horizontal, AlarmOutline.hPad)
                 .padding(.vertical, AlarmOutline.vPad)
                 .frame(maxWidth: .infinity, minHeight: AlarmOutline.minHeight)
                 .contentShape(Capsule())
                 .glassCapsule(tint: prominent ? .accent : .none,
                               fallback: Theme.raised, fallbackStroke: nil)
+                // Deny reads as a real verb: a faint danger hairline.
+                .overlay(Capsule().strokeBorder(Theme.danger.opacity(destructive ? 0.45 : 0), lineWidth: 1))
+                .opacity(configuration.isPressed ? 0.75 : (isEnabled ? 1 : 0.55))
+        }
+
+        /// On a glass plate: the verb is not glass itself (no glass on glass),
+        /// an accent hairline for the primary, a plain one for the rest.
+        private var plateFace: some View {
+            configuration.label
+                .font(Theme.prose(size, weight: .semibold))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .foregroundStyle(prominent ? Theme.accent : (destructive ? Theme.danger : Theme.text))
+                .padding(.horizontal, AlarmOutline.hPad)
+                .padding(.vertical, AlarmOutline.vPad)
+                .frame(maxWidth: .infinity, minHeight: AlarmOutline.minHeight)
+                .background(Capsule().fill(prominent ? Theme.accent.opacity(0.14) : Color.clear))
+                .overlay(Capsule().strokeBorder(prominent ? Theme.accent : (destructive ? Theme.danger.opacity(0.45) : Theme.line), lineWidth: 1))
+                .contentShape(Capsule())
                 .opacity(configuration.isPressed ? 0.75 : (isEnabled ? 1 : 0.55))
         }
 
@@ -470,6 +502,9 @@ struct AlarmOutline: ButtonStyle {
 struct FieldWell: ViewModifier {
     var focused: Bool
     var multiline: Bool = false
+    /// Glass only where asked: a search field on a list. Inside a glass bar
+    /// or a system glass sheet the well stays the opaque Signal well.
+    var glass: Bool = false
     /// Called for a tap that lands on the padding ring rather than on the
     /// text itself. The gesture sits on the *padded* view, so the field keeps
     /// its own cursor placement — never wrap this in a `Button`, which would
@@ -482,7 +517,8 @@ struct FieldWell: ViewModifier {
     static let stroke: CGFloat = 1
 
     func body(content: Content) -> some View {
-        GlassReader { glass in
+        GlassReader { glassOn in
+            let glass = glassOn && self.glass
             let padded = content
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .hidesKeyboard(when: focused)
@@ -525,9 +561,9 @@ struct FieldWell: ViewModifier {
 }
 
 extension View {
-    func fieldWell(focused: Bool, multiline: Bool = false,
+    func fieldWell(focused: Bool, multiline: Bool = false, glass: Bool = false,
                    onTap: (() -> Void)? = nil) -> some View {
-        modifier(FieldWell(focused: focused, multiline: multiline, onTap: onTap))
+        modifier(FieldWell(focused: focused, multiline: multiline, glass: glass, onTap: onTap))
     }
 }
 
@@ -630,5 +666,19 @@ extension EnvironmentValues {
     var signalVerbOnGlassBar: Bool {
         get { self[SignalVerbOnGlassBarKey.self] }
         set { self[SignalVerbOnGlassBarKey.self] = newValue }
+    }
+}
+
+
+/// True on the card screen's glass plate: verbs on it draw as hairline
+/// capsules, never glass, because the plate is the one glass.
+private struct SignalVerbOnPlateKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var signalVerbOnPlate: Bool {
+        get { self[SignalVerbOnPlateKey.self] }
+        set { self[SignalVerbOnPlateKey.self] = newValue }
     }
 }
