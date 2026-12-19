@@ -90,7 +90,7 @@ def test_history_sample_takes_the_battery_when_there_is_one():
     power = {"available": True, "present": True, "percent": 81,
              "source": "ac", "charge": "charging"}
     row = mv.history_sample(reading, power, 1234.9)
-    assert row == {"ts": 1234, "cpu_pct": 40, "ram_pct": 50, "ping_ms": 10,
+    assert row == {"ts": 1234, "cpu_pct": 40, "gpu_pct": None, "ram_pct": 50, "ping_ms": 10,
                    "online": True, "percent": 81, "source": "ac"}
     desktop = {"available": True, "present": False, "source": "ac"}
     assert mv.history_sample(reading, desktop, 1)["percent"] is None

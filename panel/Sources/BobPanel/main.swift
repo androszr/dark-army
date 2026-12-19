@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// Shared panel geometry — the constants the drawn bands are sized from. The
@@ -177,9 +178,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// The one reused access-log window, following Settings → Security and
     /// the Inbox's Open log.
     var accessLogWindow: AccessLogWindowController!
+    /// The one reused Hard rules window (`HardRulesWindow.swift`), opened by
+    /// Settings' rows and by `requestHardRules` through `.panelOpenHardRules`.
+    var hardRulesWindow: HardRulesWindowController!
     /// The scaled AppKit host wrapping the SwiftUI tree. The window's
     /// `contentView`; its `factor` is the panel's size dial.
     private var scaleHost: ScaleHostView!
+    /// Holds the one-shot wait for the first context push (`panel_opened`).
+    private var panelOpenedWait: AnyCancellable?
     /// And the one wire from a `show`/`toggle` that names a session — a tap on
     /// a notification banner — into which row the view puts in front.
     let focus = FocusRouter()
@@ -228,7 +234,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // this process's, and the windows join neither `publishSeen()` nor
         // `client.visible`.
         TalkController.shared.attach(client: client)
-        PanelAnalytics.track("panel_opened")
+        // `ui_look` rides the event, and Classic look arrives with the first
+        // context push, so the one `panel_opened` of this launch waits for it
+        // (the desk token lands in the same push) and is sent exactly once.
+        panelOpenedWait = client.$context
+            .first(where: { !$0.deskToken.isEmpty })
+            .sink { context in
+                let glassOn = Glass.isOn(
+                    allowed: !context.settings.classicLook,
+                    reduceTransparency: NSWorkspace.shared
+                        .accessibilityDisplayShouldReduceTransparency)
+                PanelAnalytics.track("panel_opened",
+                                     ["ui_look": glassOn ? "glass" : "classic"])
+            }
 
         // Before anything is on screen: end any panel that is already up, and
         // arrange to end ourselves if we are ever left without an owner. See
@@ -238,6 +256,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         let content = PanelView(client: client, keys: keys, focus: focus,
                                 board: boardState)
+            .signalLook(client)
         // A plain hosting view: first-mouse was for the non-activating panel.
         // A normal window spends the first click on activation, which is the
         // platform convention.
@@ -327,6 +346,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         settingsWindow.actions.onAccessLog = { [weak self] in
             self?.accessLogWindow.present()
         }
+        hardRulesWindow = HardRulesWindowController(client: client)
+        hardRulesWindow.screenHint = { [weak self] in self?.panel?.screen }
+        hardRulesWindow.onOcclusionChange = { [weak self] in self?.publishSeen() }
+        settingsWindow.actions.onHardRules = { [weak self] root, via in
+            self?.hardRulesWindow.present(root: root, via: via)
+        }
         applyScale(PanelScale.defaultPercent)
 
         installMainMenu()
@@ -337,6 +362,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         installSettingsRowObserver()
         installAccessLogObserver()
         installFlagsObserver()
+        installHardRulesObserver()
         installJumpObserver()
         // A boundary in the log at every launch: the app log holds every panel
         // this machine has run, and "which process wrote that line" is the first
@@ -455,6 +481,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 guard let self else { return }
                 self.flagsWindow?.present()
                 Trace.log("flags shown")
+            }
+        }
+    }
+
+    /// A tile, card window, tick or Maintenance press: open the Hard rules
+    /// window on the root in the notification's object, `via` in `userInfo`.
+    private func installHardRulesObserver() {
+        NotificationCenter.default.addObserver(
+            forName: .panelOpenHardRules, object: nil, queue: .main
+        ) { [weak self] note in
+            let root = note.object as? String ?? ""
+            let via = note.userInfo?["via"] as? String ?? "settings"
+            MainActor.assumeIsolated {
+                guard let self, !root.isEmpty else { return }
+                self.hardRulesWindow?.present(root: root, via: via)
+                Trace.log("hard rules shown")
             }
         }
     }
@@ -590,6 +632,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         flagsWindow?.applyScale(percent)
         manualChecksWindow?.applyScale(percent)
         accessLogWindow?.applyScale(percent)
+        hardRulesWindow?.applyScale(percent)
     }
 
     /// Put the window away without ending anything. `yield` is false only on
@@ -628,6 +671,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         flagsWindow?.forceClose()
         manualChecksWindow?.forceClose()
         accessLogWindow?.forceClose()
+        hardRulesWindow?.forceClose()
         // Never the app-wide hide here: on a `.regular` app it takes every
         // window down, including the card window this path already closed.
         yieldActivation(toRemembered: yieldToRemembered)
@@ -685,6 +729,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         flagsWindow?.forceClose()
         manualChecksWindow?.forceClose()
         accessLogWindow?.forceClose()
+        hardRulesWindow?.forceClose()
         client.visible = false
         client.boardOpen = false
         yieldActivation(toRemembered: true)
@@ -772,6 +817,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             || (flagsWindow?.isVisiblyOnScreen ?? false)
             || (manualChecksWindow?.isVisiblyOnScreen ?? false)
             || (accessLogWindow?.isVisiblyOnScreen ?? false)
+            || (hardRulesWindow?.isVisiblyOnScreen ?? false)
     }
 
     /// The grace ran out: write what is on screen **now**, never the value

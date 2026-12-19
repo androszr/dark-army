@@ -401,6 +401,13 @@ Motion, which leaves a still block. Hidden output never wakes it. **Switch:**
 row under General, **Hosted terminal**; off restores the pale caret via
 `TerminalLook.applyCaret`, apart from `apply(to:)` so its pins hold.
 
+**Classic look.** Chrome is Liquid Glass on macOS 26 (`Glass.swift`: one
+helper, smoked glass, never glass on glass); `classic_look` (off, never
+renamed, panel-only, off `PHONE_PREFERENCES` and the proposable settings),
+one row under General, draws every glass call as the opaque Signal look it
+was, as do Reduce Transparency and macOS 14. Every window's root sets
+`signalGlassAllowed` through `.signalLook(client)`.
+
 **A click claims the caret.** AppKit does not promote a plain `NSView` on
 click and SwiftTerm's `mouseDown` never asks, so once the caret left the pane
 nothing brought it back. `PaneTerminalView` overrides `mouseDown` — calling
@@ -518,11 +525,13 @@ on the board tile, the card window and the phone alike.
   never primary). `[ ] auto` / `[ ] start when planned` is a real checkbox,
   **Start when planned**. `CardActionWeight` keeps its rule byte-equal on
   both platforms; only labels moved (`test_card_action_weight.py`).
-- **A card waiting on a decision outlines Answer** (13 Dec 2026): in In
-  progress with `decision_due`, `CardActionWeight` (`answerOffered`) outlines
+- **A card waiting on a decision outlines Answer** (13 Dec 2026): in any
+  column but Done with `decision_due` (Backlog and Prep since 13 Dec 2026,
+  scouts included; Delete on a no-work Prep card still leads),
+  `CardActionWeight` (`answerOffered`) outlines
   Answer and `CardSections.nextAction` returns `.answer`, drawn like `.reply`
   in the body's DECISION section, never in the header. The tile and line
-  Answer opens the card window and writes nothing. Done is dim words.
+  Answer opens the card window and writes nothing. Done, Start and Refine are dim words (the window's `startButton` / `refineButton` take `primary:`, `.quiet` under OTHER ACTIONS).
 - **One confirmation rule** (B2): a reversible, expected verb fires at once
   — Refine, Start on a planned card, Done that clears nothing, Reviewed —
   and Done and Reviewed leave a 5-second **Undo** on the tile

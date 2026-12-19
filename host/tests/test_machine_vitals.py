@@ -130,13 +130,49 @@ def test_read_ping_failures_are_none():
         returncode=2, stdout="")) is None
 
 
+IOREG_OK = (
+    '+-o AGXAcceleratorG17X  <class AGXAcceleratorG17X>\n'
+    '    "PerformanceStatistics" = {"Tiler Utilization %"=9,'
+    '"Renderer Utilization %"=56,"Device Utilization %"=64}\n'
+    '+-o Other  <class IOAccelerator>\n'
+    '    "PerformanceStatistics" = {"Device Utilization %"=12}\n')
+
+
+def test_parse_gpu_reads_the_busiest_accelerator():
+    assert mv.parse_gpu(IOREG_OK) == 64.0
+    assert mv.parse_gpu("no accelerator here") is None
+    assert mv.parse_gpu(None) is None
+
+
+def test_read_gpu_runs_one_fixed_argv_and_never_raises():
+    seen = {}
+
+    def run(argv, **kw):
+        seen["argv"] = argv
+        seen["timeout"] = kw.get("timeout")
+        return types.SimpleNamespace(returncode=0, stdout=IOREG_OK)
+
+    assert mv.read_gpu(run) == 64.0
+    assert seen["argv"] == list(mv.IOREG_ARGV)
+    assert seen["argv"][0] == "/usr/sbin/ioreg"
+    assert seen["timeout"] == mv.IOREG_TIMEOUT_SECONDS
+
+    def boom(*a, **k):
+        raise subprocess.TimeoutExpired("ioreg", 2)
+
+    assert mv.read_gpu(boom) is None
+    assert mv.read_gpu(lambda *a, **k: types.SimpleNamespace(
+        returncode=1, stdout=IOREG_OK)) is None
+
+
 # --- the section ----------------------------------------------------------------
 
 
 def test_compose_is_the_whole_section_and_no_clock():
     out = mv.compose(52.0, 64.6, 12.3)
-    assert out == {"available": True, "cpu_pct": 50, "ram_pct": 65,
-                   "ping_ms": 10, "online": True}
+    assert out == {"available": True, "cpu_pct": 50, "gpu_pct": None,
+                   "ram_pct": 65, "ping_ms": 10, "online": True}
+    assert mv.compose(52.0, 64.6, 12.3, gpu=63)["gpu_pct"] == 65
 
 
 def test_the_first_reading_hides_cpu_and_offline_is_said():
@@ -235,6 +271,7 @@ def test_panel_decodes_and_carries_vitals_and_power():
     assert "case .power: target.power = source.power" in client
     dash = (PANEL / "DashboardModels.swift").read_text()
     assert 'case cpuPct = "cpu_pct"' in dash
+    assert 'case gpuPct = "gpu_pct"' in dash
     assert 'case pingMs = "ping_ms"' in dash
 
 
@@ -243,6 +280,7 @@ def test_phone_decodes_and_carries_vitals():
     assert "vitals = c.value(.vitals, VitalsSection())" in models
     assert "case .vitals: vitals = held.vitals" in models
     assert 'case ramPct = "ram_pct"' in models
+    assert 'case gpuPct = "gpu_pct"' in models
     fleet = PHONE_FLEET.read_text()
     assert 'id("vitals")' in fleet
 
@@ -265,6 +303,7 @@ import Foundation
 struct Case: Decodable {
     let available: Bool
     let cpu: Int?
+    let gpu: Int?
     let ram: Int?
     let ping: Int?
     let online: Bool
@@ -272,7 +311,7 @@ struct Case: Decodable {
 let cases = try! JSONDecoder().decode([Case].self,
     from: CommandLine.arguments[1].data(using: .utf8)!)
 for c in cases {
-    print(MacVitals.line(available: c.available, cpuPct: c.cpu, ramPct: c.ram,
+    print(MacVitals.line(available: c.available, cpuPct: c.cpu, gpuPct: c.gpu, ramPct: c.ram,
                          pingMs: c.ping, online: c.online) ?? "<nil>")
 }
 '''
@@ -288,9 +327,10 @@ def test_phone_line_words(tmp_path):
     swift_build.build([], name=exe.name, harness=src.read_text(),
                       flags=("-O",), timeout=300, missing="skip", into=exe.parent)
     cases = [
-        {"available": False, "cpu": 10, "ram": 10, "ping": 5, "online": True},
-        {"available": True, "cpu": 35, "ram": 64, "ping": 15, "online": True},
-        {"available": True, "cpu": None, "ram": 64, "ping": None, "online": False},
+        {"available": False, "cpu": 10, "gpu": 5, "ram": 10, "ping": 5, "online": True},
+        {"available": True, "cpu": 35, "gpu": None, "ram": 64, "ping": 15, "online": True},
+        {"available": True, "cpu": None, "gpu": None, "ram": 64, "ping": None, "online": False},
+        {"available": True, "cpu": 35, "gpu": 60, "ram": 64, "ping": 15, "online": True},
     ]
     out = subprocess.run([str(exe), json.dumps(cases)], check=True,
                          capture_output=True, text=True).stdout.splitlines()
@@ -298,4 +338,5 @@ def test_phone_line_words(tmp_path):
         "<nil>",
         "mac cpu 35% · ram 64% · net 15 ms",
         "mac ram 64% · net offline",
+        "mac cpu 35% · gpu 60% · ram 64% · net 15 ms",
     ]

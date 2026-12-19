@@ -53,9 +53,47 @@ struct NeedsYouButtonRow: View {
         .buttonStyle(.plain)
     }
 
+    @Environment(\.widgetRenderingMode) private var renderingMode
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    @ViewBuilder
     private func label(_ button: NeedsYouButtons.Button) -> some View {
+        if #available(iOS 26, *), renderingMode == .fullColor, !reduceTransparency {
+            glassLabel(button)
+        } else {
+            plainLabel(button)
+        }
+    }
+
+    /// iOS 26: Allow is accent-tinted glass, the others plain glass; accent or
+    /// plain text on the dark glass, never dark ink on a pale tint.
+    @available(iOS 26, *)
+    private func glassLabel(_ button: NeedsYouButtons.Button) -> some View {
+        let allow = button == .allow
+        let deny = button == .deny
+        // Dark smoke under every glass button, so a bright Lock Screen
+        // wallpaper never turns it milky; plain glass is deep Signal green.
+        let smoke = WidgetTheme.bg.opacity(0.55)
+        let deepGreen = Color(red: 10 / 255, green: 46 / 255, blue: 28 / 255).opacity(0.55)
+        return Text(compact && button == .acknowledge ? "Dismiss" : button.title)
+            .minimumScaleFactor(0.8)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(allow ? WidgetTheme.accent : (deny ? WidgetTheme.danger : WidgetTheme.text))
+            .frame(maxWidth: .infinity, minHeight: Self.minHeight)
+            .background(Capsule(style: .continuous).fill(smoke))
+            .glassEffect(.regular.tint(allow ? WidgetTheme.accent.opacity(0.22) : deepGreen),
+                         in: Capsule(style: .continuous))
+            .overlay(Capsule(style: .continuous)
+                .strokeBorder(WidgetTheme.danger.opacity(deny ? 0.45 : 0), lineWidth: 1))
+            .contentShape(Capsule())
+            .accessibilityLabel(button.title)
+    }
+
+    /// Older systems, and a widget drawn accented or clear: the outline
+    /// buttons it always was, Allow marked accentable.
+    private func plainLabel(_ button: NeedsYouButtons.Button) -> some View {
         let edge = button == .deny ? WidgetTheme.danger : WidgetTheme.accent
-        let filled = button == .allow
+        let filled = button == .allow && renderingMode == .fullColor
         return Text(compact && button == .acknowledge ? "Dismiss" : button.title)
             .font(.system(size: 15, weight: .semibold))
             .foregroundStyle(filled ? WidgetTheme.accentInk : edge)
@@ -66,6 +104,7 @@ struct NeedsYouButtonRow: View {
             .overlay(
                 RoundedRectangle(cornerRadius: 8)
                     .strokeBorder(edge, lineWidth: 1))
+            .widgetAccentable(button == .allow)
             .contentShape(Rectangle())
             .accessibilityLabel(button.title)
     }

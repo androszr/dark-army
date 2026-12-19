@@ -11,13 +11,18 @@ than an effect: the git argv, the parsers, every bound, the verdict rule and
 the exact sentences both clients show verbatim. It runs no subprocess, opens
 no file and imports nothing from the daemon.
 
-**The git argv live here, in `worktrees.py` and in `merges.py`, all three
-pure; every call runs through `_run_git`.** That is a grep criterion, not a
-style note: no other daemon module names the `git` executable
-(`workspace.py` states "No subprocess, no `git`" as a property of itself), and
-keeping every argv in three pure modules — `worktrees.py` and `merges.py`
-building on `_git` below — is what makes the whole capability auditable in
-three reads. Every call it builds is bounded by `GIT_TIMEOUT_SECONDS` and
+**The git argv live here and are built on `_git`.** That is a grep criterion,
+not a style note: no other daemon module names the `git` executable
+(`workspace.py` states "No subprocess, no `git`" as a property of itself).
+`merges.py`, `worktrees.py`, `project_git.py`, `deploys.py`,
+`branch_merges.py` and `feature_flags.py` build on it, five runners spawn
+the result (`BobDaemon._git_blocking`, `daemon_flags._flags_git`,
+`enrollment._run_git`, `daemon_issues._short_commit`,
+`github_remote._run`), and **a read builds
+on `_git_read`** (the head plus `READ_HARDENING`: no file-watcher, signature
+program or hook, no pager; `DIFF_HARDENING` on every `diff`) while a write
+the person pressed keeps `_git` and the project's own config
+(`docs/card-worktrees.md`, *The git argv*). Every call it builds is bounded by `GIT_TIMEOUT_SECONDS` and
 `MAX_GIT_OUTPUT_BYTES` at the caller, carries `--no-optional-locks` so Dark Army
 never takes the index lock out from under the person's own git, and runs under
 `git_env()` so a credential helper can never block the daemon on a prompt.
@@ -152,56 +157,81 @@ def _git(root: str) -> list:
             "-C", str(root)]
 
 
+#: What a *read* switches off, appended to `_git`'s head by `_git_read`. Each
+#: stops a program a project's own local config can name (measured on git
+#: 2.54): `core.fsmonitor` is run by `status`, `ls-files` and a worktree `diff`;
+#: `log.showSignature` makes `log` run `gpg.program`; `core.hooksPath` is belt
+#: and braces for any hook a future read might fire; `--no-pager` keeps
+#: `core.pager` out of it. In the argv, not the env: it travels with the
+#: builders through all five runners, and `git_env()` is also the base of the
+#: person's merge and setup script, which keep their config and hooks.
+READ_HARDENING = ("-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
+                  "-c", "log.showSignature=false", "--no-pager")
+#: Right after every `diff`: `diff.external` / `diff.<driver>.command` and
+#: `diff.<driver>.textconv` run programs on a patch diff (not on `--numstat`).
+DIFF_HARDENING = ("--no-ext-diff", "--no-textconv")
+
+
+def _git_read(root: str) -> list:
+    """The head of every background read: `_git` plus `READ_HARDENING`. The
+    person's presses (merge, worktree add, enrolment's init and commit) keep
+    `_git` and so the project's own config and hooks."""
+    return _git(root) + list(READ_HARDENING)
+
+
 def argv_baseline(root: str) -> list:
     """Where this project stood the moment work started."""
-    return _git(root) + ["rev-parse", "HEAD"]
+    return _git_read(root) + ["rev-parse", "HEAD"]
 
 
 def argv_numstat(root: str, baseline: str) -> list:
     """Tracked files changed since the baseline, with line counts."""
-    return _git(root) + ["diff", "--numstat", str(baseline), "--"]
+    return _git_read(root) + ["diff", *DIFF_HARDENING, "--numstat",
+                              str(baseline), "--"]
 
 
 def argv_untracked(root: str) -> list:
     """Files that exist and git has never heard of. NUL-separated, because a
     newline is a legal character in a path and a line-separated list of paths
     is a list that lies about one."""
-    return _git(root) + ["ls-files", "--others", "--exclude-standard", "-z"]
+    return _git_read(root) + ["ls-files", "--others", "--exclude-standard", "-z"]
 
 
 def argv_file_diff(root: str, baseline: str, rel: str) -> list:
     """One tracked file's changes since the baseline."""
-    return _git(root) + ["diff", str(baseline), "--", str(rel)]
+    return _git_read(root) + ["diff", *DIFF_HARDENING, str(baseline), "--",
+                              str(rel)]
 
 
 def argv_new_file_diff(root: str, rel: str) -> list:
     """One untracked file, against nothing. `--no-index` is what makes git
     diff a file it does not track; `os.devnull` is the empty left side."""
-    return _git(root) + ["diff", "--no-index", "--", os.devnull, str(rel)]
+    return _git_read(root) + ["diff", *DIFF_HARDENING, "--no-index", "--",
+                              os.devnull, str(rel)]
 
 
 def argv_upstream(root: str) -> list:
     """The branch the current one tracks (`origin/main`), or a failure when it
     tracks none — the review section's scope (`review_run.scope_for`)."""
-    return _git(root) + ["rev-parse", "--abbrev-ref", "--symbolic-full-name",
+    return _git_read(root) + ["rev-parse", "--abbrev-ref", "--symbolic-full-name",
                          "@{u}"]
 
 
 def argv_ahead(root: str, upstream: str) -> list:
     """How many commits the current branch has that `upstream` has not."""
-    return _git(root) + ["rev-list", "--count", f"{upstream}..HEAD"]
+    return _git_read(root) + ["rev-list", "--count", f"{upstream}..HEAD"]
 
 
 def argv_version_tags(root: str) -> list:
     """The project's `v<digit>…` tags, one per line — the base a versioned
     deploy bumps from (`releases.next_version`)."""
-    return _git(root) + ["tag", "--list", "v[0-9]*"]
+    return _git_read(root) + ["tag", "--list", "v[0-9]*"]
 
 
 def argv_status(root: str) -> list:
     """Every changed or untracked path, NUL-separated (`--porcelain -z`), for
     the review section's changed-file count."""
-    return _git(root) + ["status", "--porcelain", "--untracked-files=all",
+    return _git_read(root) + ["status", "--porcelain", "--untracked-files=all",
                          "-z"]
 
 

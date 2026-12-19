@@ -600,7 +600,7 @@ a drag counts past 20pt and only when it is mostly sideways, the buttons
 are 148pt wide, and the row opens or shuts past 56pt or on a 300pt/s flick. One card is open at a time (`revealed`); a tap on an open
 card shuts it instead of opening it; select mode, a search, a project
 change, leaving the Board and a snapshot that no longer lists the card in
-Prep or Backlog all shut it. In progress and Done do not swipe.
+Prep or Backlog all shut it. In progress and Done do not swipe. A card waiting on a decision still swipes to Start or Refine (the swipe has no decision input); the Mac refuses the Start in words, and Answer is on the card screen.
 
 **The first button is the card screen's own rule.** `PhoneCardSwipe.primary`
 is the two arms of `CardSections.nextAction` this view reaches (Prep: Refine
@@ -1367,7 +1367,7 @@ starts nothing.
 copied byte-for-byte into `ios/BobPhone/CardActionWeight.swift` and pinned
 equal to the panel's by `test_phone_parity_verbs.py`; the card screen's
 `weighted(_:)` outlines the one verb the rule names (Refine in Prep, Start in
-Backlog, Done in In progress or Answer while a decision waits and the Mac takes it, Review & merge or Fix in Done) and every other
+Backlog, Done in In progress, Answer in any column but Done while a decision waits and the Mac takes it, Review & merge or Fix in Done) and every other
 verb draws dim.
 
 **Comm keeps history.** The Comm tab's chat is the conversation the Mac
@@ -2572,19 +2572,22 @@ Pinned by `test_power_source.py` and `test_phone_mac_power.py`.
 
 ## The Fleet tab names the Mac's vitals
 
-`machine_vitals.py` reads CPU and memory (psutil) and one ICMP echo to
+`machine_vitals.py` reads CPU and memory (psutil), the GPU's "Device
+Utilization %" (`/usr/sbin/ioreg -r -d 1 -c IOAccelerator`, the busiest
+accelerator, no root) and one ICMP echo to
 `1.1.1.1` (`/sbin/ping`, one second's wait) on the snapshot executor,
 memoised `VITALS_INTERVAL` (15s) on both clocks, and publishes the omittable
 `vitals` section beside `power`: `available`, `cpu_pct` (rounded to 5),
-`ram_pct` (whole), `ping_ms` (5 ms steps under 100, 10 above) and `online`.
+`gpu_pct` (rounded to 5, `null` where the driver publishes none), `ram_pct` (whole), `ping_ms` (5 ms steps under 100, 10 above) and `online`.
 **Quantised and clock-free** so it is news only when a figure moves; the
 first CPU reading after start measures nothing and is `null`. The echo is
 the only outbound traffic: a few dozen bytes every 15 seconds. `MacVitals.line`
-(`FleetView.swift`) owns the phone's words — `mac cpu 35% · ram 64% · net
-15 ms`, or `net offline` — drawn as a label under the battery line; an
+(`FleetView.swift`) owns the phone's words — `mac cpu 35% · gpu 60% · ram
+64% · net 15 ms`, or `net offline` — drawn as a label under the battery line; an
 unmeasured figure is left out, never said as zero, and an older Mac draws
 nothing. The Mac panel draws the same section on the dashboard
-(`DashboardRules.gauges`). Pinned by `test_machine_vitals.py` and
+(`DashboardRules.gauges`, gpu beside cpu) and keeps `gpu_pct` in the hour's
+history for its own chart (`MachineChartRules.series`). Pinned by `test_machine_vitals.py` and
 `DashboardRulesTests`.
 
 ## Deliberate interactions have finite decrypt decoration
@@ -2802,9 +2805,9 @@ through the queue as `board_decision_answer` with `expected_decision_question`,
 so a late replay against a replaced question is refused, not misapplied.
 **Answer is drawn absent** unless the board says `decision_answer_writable`;
 once answered the section reads "You answered: …". Where Answer is offered
-on an In progress card it is the card screen's outlined verb
+on a card outside Done it is the card screen's outlined verb
 (`weighted(.answer)`, `CardActionWeight`'s `answerOffered`; `CardSections`'
-`.answer` draws nothing in the bar), and "Done & close" draws dim. Answering starts nothing;
+`.answer` draws nothing in the bar), and "Done & close", Start and Refine (under OTHER ACTIONS) draw dim. Answering starts nothing;
 the bot paired on the phone link is refused the verb.
 
 (13 Dec 2026, `plans/2026-12-13-waiting-decision-needs-you.md`.) The parked
@@ -2911,3 +2914,30 @@ whole contract and the Mac's half are in `docs/card-sources.md`.)
 - Each choice is counted as `phone_board_filter_changed` (facet, value, on,
   active: closed lists only), forwarded by the Mac like the phone's other events.
 - The choice is view state, never sent; the phone writes nothing for it.
+
+## The local model (`docs/local-model.md`)
+
+The phone chooses and watches the local model; it computes nothing about it.
+Every sentence below is the Mac's, drawn verbatim, and every part is **absent
+where the Mac sends nothing** (an older Mac decodes `local_model.state == ""`,
+`local_models == []`, `local_line == ""`, an agent's `local_model == ""`).
+
+- **A card's model picker** (`CardDetailView`) and **the composer's**
+  (`ComposerView`) list the Mac's `models["claude"]`, which now includes
+  `local:<tag>` entries, labelled `Local · <tag>` by `Board.modelLabel`
+  (byte-equal with the panel). A local choice draws `board.localNote` under the
+  picker in plain words. A card's `local:` model sent to an older Mac is refused
+  by its store in words.
+- **+ Terminal** (`NewTerminalSheet`) draws a **Run on** row for Claude only,
+  and only when `local_model.terminal_supported` is true (an older Mac would
+  ignore `model` on `spawn_terminal` and start on Claude); the press sends
+  `model` (the Ollama tag, `PhoneAdhocTerminal.model`) only when a local choice
+  is picked. The arm key includes the choice.
+- **The dashboard's local-model box** (`DashboardView`) draws the section's
+  `headline`, `context_warning`, the two blocks' `words`, the last speed test's
+  words and the savings note. No Test speed button: the Mac measures it.
+- **A LOCAL chip** (`LocalMark`, byte-equal with the panel's) on a fleet row
+  whose agent carries `local_model`, in the dashboard and in `PhoneProcessRow`.
+- **A card that ran locally** states `local_line` beside `account_line`.
+- A goal-wide "Steps run on" choice is the Mac's alone; the phone sets one
+  step's model through its existing card picker.

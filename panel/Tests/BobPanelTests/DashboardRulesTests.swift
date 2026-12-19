@@ -29,13 +29,19 @@ final class DashboardRulesTests: XCTestCase {
         let vitals = VitalsSection(available: true, cpuPct: nil, ramPct: 90,
                                    pingMs: 15, online: true)
         let gauges = DashboardRules.gauges(vitals: vitals, power: PowerSection())
-        XCTAssertEqual(gauges.map(\.label), ["cpu", "ram", "net"])
+        XCTAssertEqual(gauges.map(\.label), ["cpu", "gpu", "ram", "net"])
         XCTAssertEqual(gauges[0].value, "—")
         XCTAssertNil(gauges[0].fill)
-        XCTAssertEqual(gauges[1].value, "90%")
-        XCTAssertTrue(gauges[1].hot)
-        XCTAssertEqual(gauges[2].value, "15 ms")
-        XCTAssertFalse(gauges[2].hot)
+        XCTAssertEqual(gauges[1].value, "—")     // an older daemon sends no gpu
+        XCTAssertEqual(gauges[2].value, "90%")
+        XCTAssertTrue(gauges[2].hot)
+        XCTAssertEqual(gauges[3].value, "15 ms")
+        XCTAssertFalse(gauges[3].hot)
+        let gpu = DashboardRules.gauges(
+            vitals: VitalsSection(available: true, cpuPct: 10, gpuPct: 40, ramPct: 10,
+                                  pingMs: 15, online: true), power: PowerSection())[1]
+        XCTAssertEqual(gpu.value, "40%")
+        XCTAssertEqual(gpu.fill, 0.4)
     }
 
     func testAResourcesRowReadsPercentOfOneCore() throws {
@@ -53,7 +59,7 @@ final class DashboardRulesTests: XCTestCase {
     func testOfflineIsSaidAndHot() {
         let vitals = VitalsSection(available: true, cpuPct: 10, ramPct: 10,
                                    pingMs: nil, online: false)
-        let net = DashboardRules.gauges(vitals: vitals, power: PowerSection())[2]
+        let net = DashboardRules.gauges(vitals: vitals, power: PowerSection())[3]
         XCTAssertEqual(net.value, "offline")
         XCTAssertTrue(net.hot)
     }
@@ -363,28 +369,39 @@ final class DashboardRulesTests: XCTestCase {
             sample(60, cpu: 70, ram: 68, ping: 5, bat: 95, source: "ac"),
         ]
         let series = MachineChartRules.series(VitalsHistory(samples: samples))
-        XCTAssertEqual(series.map(\.label), ["cpu", "ram", "net round trip", "battery"])
-        XCTAssertEqual(series.map(\.now), ["70%", "68%", "5 ms", "95%"])
+        XCTAssertEqual(series.map(\.label), ["cpu", "gpu", "ram", "net round trip", "battery"])
+        XCTAssertEqual(series.map(\.now), ["70%", "—", "68%", "5 ms", "95%"])
         XCTAssertEqual(series[0].note, "peak 92%")
-        XCTAssertEqual(series[1].note, "peak 68%")
-        XCTAssertEqual(series[2].note, "peak 41 ms · offline 1m")
-        XCTAssertEqual(series[3].note, "low 81% · on power")
+        XCTAssertEqual(series[1].note, "—")
+        XCTAssertEqual(series[2].note, "peak 68%")
+        XCTAssertEqual(series[3].note, "peak 41 ms · offline 1m")
+        XCTAssertEqual(series[4].note, "low 81% · on power")
         XCTAssertEqual(series[0].threshold, 85)
-        XCTAssertNil(series[2].threshold)
+        XCTAssertNil(series[3].threshold)
         // The offline stretch is a gap in the net line and nowhere else.
-        XCTAssertEqual(series[2].runs.count, 2)
-        XCTAssertEqual(series[2].gaps.count, 1)
+        XCTAssertEqual(series[3].runs.count, 2)
+        XCTAssertEqual(series[3].gaps.count, 1)
         XCTAssertEqual(series[0].gaps, [])
     }
 
     func testOfflineNowAndNoBattery() {
         let series = MachineChartRules.series(VitalsHistory(samples: [
             sample(0), sample(15, online: false)]))
-        XCTAssertEqual(series[2].now, "offline")
-        XCTAssertEqual(series[2].note, "peak 10 ms · offline 1m")
-        XCTAssertEqual(series[3].now, "—")
-        XCTAssertEqual(series[3].note, "no battery")
-        XCTAssertEqual(series[3].runs, [])
+        XCTAssertEqual(series[3].now, "offline")
+        XCTAssertEqual(series[3].note, "peak 10 ms · offline 1m")
+        XCTAssertEqual(series[4].now, "—")
+        XCTAssertEqual(series[4].note, "no battery")
+        XCTAssertEqual(series[4].runs, [])
+    }
+
+    func testTheGpuChartReadsTheGpuSamples() {
+        let series = MachineChartRules.series(VitalsHistory(samples: [
+            VitalsHistory.Sample(ts: 0, cpuPct: 10, gpuPct: 30, ramPct: 50, pingMs: 10),
+            VitalsHistory.Sample(ts: 15, cpuPct: 10, gpuPct: 60, ramPct: 50, pingMs: 10)]))
+        XCTAssertEqual(series[1].label, "gpu")
+        XCTAssertEqual(series[1].now, "60%")
+        XCTAssertEqual(series[1].note, "peak 60%")
+        XCTAssertEqual(series[1].runs.flatMap { $0 }.map(\.y), [30, 60])
     }
 
     func testRunsBreakOnNilAndOnALongSilence() {

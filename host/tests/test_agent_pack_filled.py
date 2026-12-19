@@ -125,17 +125,40 @@ def test_a_row_from_an_older_build_keeps_an_edited_context(
     assert (root / KEY).read_bytes() == filled
 
 
-def test_a_context_without_markers_keeps_its_text_below(tmp_path, monkeypatch):
+def test_a_context_without_markers_is_left_whole(tmp_path, monkeypatch):
     root, folder = _project(tmp_path, monkeypatch)
     own = b"# Our own notes\n\nkeep this paragraph\n"
     (root / KEY).write_bytes(own)
     _resync(folder)
-    text = (root / KEY).read_bytes()
-    assert text.startswith(pack_render.BEGIN_MARK.encode())
-    assert text.endswith(own)
-    # Once spliced it is the pack's region again, until somebody edits it.
-    _resync(folder)
-    assert (root / KEY).read_bytes() == text
+    assert (root / KEY).read_bytes() == own
+    pack_install.install_pack(folder, "web", "xx", "sample-app")
+    assert (root / KEY).read_bytes() == own
+
+
+def test_a_filled_context_with_its_markers_taken_out_stays_clean(
+        tmp_path, monkeypatch):
+    # magpie, 19 Dec 2026: the project filled the template in and removed
+    # the marker lines to own it; every resync spliced the blanks back on
+    # top, the dirty file was carried into each card folder and every
+    # autopilot merge was refused.
+    root, folder = _project(tmp_path, monkeypatch)
+    text = _fill_identity(root / KEY).decode()
+    owned = "\n".join(
+        line for line in text.splitlines()
+        if line not in (pack_render.BEGIN_MARK, pack_render.END_MARK)
+    ).encode() + b"\n"
+    (root / KEY).write_bytes(owned)
+    for _ in range(2):
+        _resync(folder)
+        assert (root / KEY).read_bytes() == owned
+    assert KEY not in pack_ledger.digests_of(pack_ledger.entry(folder))
+
+
+def test_a_card_worktree_never_carries_the_filled_in_context():
+    assert pack_install.is_pack_path(KEY)
+    assert not pack_install.is_carried_pack_path(KEY)
+    assert pack_install.is_carried_pack_path(".claude/agents/xx-planner.md")
+    assert not pack_install.is_carried_pack_path("src/app.py")
 
 
 def test_text_outside_the_markers_is_kept_on_a_refresh(tmp_path, monkeypatch):

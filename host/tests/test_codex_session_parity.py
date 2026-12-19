@@ -460,7 +460,7 @@ def test_P14_provider_report_and_history_use_shared_consumers(tmp_path, journey,
         d._session_states[sid] = {'state':'waiting','provider':'claude','cwd':str(tmp_path),
               'project':tmp_path.name,'last_event':time.time()-10,'subagents':set(),
               'subagents_seen':['bc-planner'],'transcript_path':str(transcript)}
-        monkeypatch.setattr(ss, 'resolve_transcript', lambda _sid: str(transcript))
+        monkeypatch.setattr(ss, 'resolve_transcript', lambda _sid, *a, **k: str(transcript))
         # The real transcript cache/parser supplies the shared stats adapter.
         snapshot = d._enrich_agent_stubs(d._collect_agent_stubs())
         entry = next(r for entries in snapshot.values() for r in entries if r['session_id']==sid)

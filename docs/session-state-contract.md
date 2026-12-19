@@ -150,7 +150,7 @@ So the rung asks one more thing: that the last state Dark Army saw was the **end
 The fourth place the daemon acts on a session, beside auto-compact (and
 `limit_resume`, by its rules), alerts and the question burst. With
 `account_handoff_enabled` and the master accounts switch on, a Claude session
-in a terminal Dark Army hosts — a card run, Mission Control's main terminal or
+in a terminal Dark Army hosts — a card run (a goal's pilot included), Mission Control's main terminal or
 a tab, an ad-hoc terminal — whose account passes the five-hour or seven-day
 limit while it works, or that stops on the usage limit, is replaced by a fresh
 session on another account. The policy is pure (`account_handoff.py`, imports

@@ -112,6 +112,43 @@ def tool_brief(name: str, payload) -> str:
     return _collapse(picked)[:TOOL_BRIEF_CHARS]
 
 
+#: The tools that put an interview in front of the person
+#: (`session_stats._QUESTION_TOOLS`).
+QUESTION_TOOLS = ("AskUserQuestion", "ask_user_question")
+
+
+def question_text(payload) -> str:
+    """An `AskUserQuestion` call, as the words the person is being asked:
+    each question with its header in bold, then one line per option with its
+    description. The chat folds every tool call into a steps line it does not
+    draw, so without this the interview never appeared in the conversation
+    and a chat whose answer card was empty showed the lead-in and nothing
+    after it (19 Dec 2026). Empty when the input names no question."""
+    data = payload if isinstance(payload, dict) else {}
+    raw = data.get("questions")
+    items = raw if isinstance(raw, list) else [data]
+    blocks = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        question = str(item.get("question") or "").strip()
+        if not question:
+            continue
+        header = str(item.get("header") or "").strip()
+        lines = [f"**{header}** · {question}" if header else f"**{question}**"]
+        options = item.get("options")
+        for option in options if isinstance(options, list) else []:
+            if isinstance(option, dict):
+                label = str(option.get("label") or "").strip()
+                note = str(option.get("description") or "").strip()
+            else:
+                label, note = str(option or "").strip(), ""
+            if label:
+                lines.append(f"- {label} — {note}" if note else f"- {label}")
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
+
+
 def result_summary(text: str) -> str:
     for line in str(text or "").splitlines():
         collapsed = _collapse(line)
@@ -371,6 +408,10 @@ def fold_claude(obj: dict, acc: _Accum, *, sidechain: bool = False) -> None:
         _push(acc, "agent", ts, text=spoken)
     for item in tools:
         tin = item.get("input") if isinstance(item.get("input"), dict) else {}
+        if str(item.get("name") or "") in QUESTION_TOOLS:
+            asked = question_text(tin)
+            if asked:
+                _push(acc, "agent", ts, text=asked)
         _push(
             acc, "tool", ts,
             tool=str(item.get("name") or ""),

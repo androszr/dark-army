@@ -96,15 +96,15 @@ def highest_version(tag_lines) -> str:
 # quoting), the one place a git argv starts (`test_merge_card.py` pins it).
 
 def argv_head(root: str) -> list:
-    return work_record._git(root) + ["rev-parse", "HEAD"]
+    return work_record._git_read(root) + ["rev-parse", "HEAD"]
 
 
 def argv_tags_merged(root: str) -> list:
-    return work_record._git(root) + ["tag", "--merged", "HEAD", "--list", "v*"]
+    return work_record._git_read(root) + ["tag", "--merged", "HEAD", "--list", "v*"]
 
 
 def argv_is_ancestor(root: str, sha: str) -> list:
-    return work_record._git(root) + ["merge-base", "--is-ancestor", sha, "HEAD"]
+    return work_record._git_read(root) + ["merge-base", "--is-ancestor", sha, "HEAD"]
 
 
 def parse_head(out) -> str:

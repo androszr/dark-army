@@ -17,7 +17,7 @@
   "height_px": 1624,
   "scale": 2,
   "display_width": 880,
-  "bytes": 297612,
+  "bytes": 309670,
   "fixture_sha256": "0376db921aff9823840fd59547435d9d3f6a50a26c1653a83c5a1f9a1728bb8c",
   "window_pt": [
    1180,
@@ -31,7 +31,7 @@
   "height_px": 2128,
   "scale": 2,
   "display_width": 880,
-  "bytes": 458002,
+  "bytes": 551805,
   "fixture_sha256": "0376db921aff9823840fd59547435d9d3f6a50a26c1653a83c5a1f9a1728bb8c",
   "window_pt": [
    1640,
@@ -45,7 +45,7 @@
   "height_px": 722,
   "scale": 2,
   "display_width": 584,
-  "bytes": 70456,
+  "bytes": 72500,
   "fixture_sha256": "0376db921aff9823840fd59547435d9d3f6a50a26c1653a83c5a1f9a1728bb8c"
  }
 }

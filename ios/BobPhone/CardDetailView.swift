@@ -675,6 +675,7 @@ struct PhoneCardDetailView: View {
         case .otherVerbs:
             return canSpawnHere || arm.startHere != nil
                 || (canRefine && board.startWhenPlannedSupported)
+                || (canRefine && !card.noWorkDue && nextAction != .refine)
                 || (canStart && nextAction != .start)
                 || (arm.done != nil && nextAction != .done)
                 || mergeControlsShown
@@ -825,7 +826,9 @@ struct PhoneCardDetailView: View {
             Rectangle().fill(Theme.hair).frame(height: 1)
             columnPicker
             // The assistant row is in the lead now, above the sections.
-            if canRetool, !board.modelOptions(for: card.tool).isEmpty {
+            if canRetool, shownAssistant != ProviderChoice.local,
+               !ProviderChoice.models(shown: shownAssistant,
+                                      options: board.modelOptions(for: card.tool)).isEmpty {
                 modelPicker
             }
             // The effort under the model, behind the same retool gate and
@@ -1187,8 +1190,15 @@ struct PhoneCardDetailView: View {
         // (`CardJourney.runRails`: Prep, Review & merge, Deploy). Timed off
         // the on-open read's timeline where this Mac sends one; its open
         // line is the TIMELINE section's, so the rail draws none here.
-        JourneyRail(steps: CardJourney.steps(card: card, report: cardFull?.timeline),
-                    caption: nil)
+        if card.kind == "goal" {
+            // A goal card draws its mission map instead of the five-stage
+            // journey: the route, now, ahead, done and its outcomes.
+            GoalMissionTile(client: client, goalId: card.id)
+                .padding(.vertical, 4)
+        } else {
+            JourneyRail(steps: CardJourney.steps(card: card, report: cardFull?.timeline),
+                        caption: nil)
+        }
         ForEach(CardJourney.runRails(
             card: card,
             planner: Specialists.parse(card.agentTrail).contains("bc-planner"),
@@ -1215,6 +1225,15 @@ struct PhoneCardDetailView: View {
                 .foregroundStyle(Theme.faint)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel(card.accountLine)
+        }
+        // The local model's own line, the Mac's words verbatim; absent on
+        // every card that did not run there (`local_line`).
+        if !card.localLine.isEmpty {
+            Text(card.localLine)
+                .font(Theme.Text.meta.mono())
+                .foregroundStyle(Theme.faint)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(card.localLine)
         }
         // An agent-filed bug report's place on GitHub: the Mac's sentence
         // verbatim and a link once it is open. No press here — opening is
@@ -2306,13 +2325,32 @@ struct PhoneCardDetailView: View {
             // merely until the Mac said 200 — and drawn on the tile the
             // person tapped for that whole stretch, so the row says which
             // one is coming rather than which one the Mac last had.
-            PhoneProviderSwitch(tools: board.tools,
+            // Local beside Claude: a Claude card on a `local:<tag>` model,
+            // drawn as its own tile (`ProviderChoice.shown`).
+            PhoneProviderSwitch(tools: ProviderChoice.offered(
+                                    tools: board.tools, localModels: board.localModels,
+                                    model: pendingModel ?? card.model),
                                 installed: board.installed,
-                                selected: pendingTool ?? card.tool,
-                                sending: pressed == .tool,
-                                pick: setTool)
+                                selected: ProviderChoice.shown(
+                                    tool: pendingTool ?? card.tool,
+                                    model: pendingModel ?? card.model),
+                                // A Local pick on a Claude card is a model
+                                // write: the row waits on it all the same.
+                                sending: pressed == .tool || pressed == .model,
+                                pick: pickAssistant)
                 .disabled(sending)
+            // Local chosen: which model Ollama runs, right here rather than
+            // down in the editor.
+            if shownAssistant == ProviderChoice.local {
+                modelPicker
+            }
         }
+    }
+
+    /// The tile the row shows chosen, the pick on its way included.
+    private var shownAssistant: String {
+        ProviderChoice.shown(tool: pendingTool ?? card.tool,
+                             model: pendingModel ?? card.model)
     }
 
     /// Which assistant has the card once the switcher is gone — a bound,
@@ -2351,8 +2389,14 @@ struct PhoneCardDetailView: View {
                 // twice.
                 .accessibilityHidden(true)
             Menu {
-                DecryptButton("Default") { setModel("") }
-                ForEach(board.modelOptions(for: card.tool), id: \.self) { name in
+                // Under Local a card always names one of its models, and
+                // under every other tile the local ones are Local's.
+                if shownAssistant != ProviderChoice.local {
+                    DecryptButton("Default") { setModel("") }
+                }
+                ForEach(ProviderChoice.models(shown: shownAssistant,
+                                              options: board.modelOptions(for: card.tool)),
+                        id: \.self) { name in
                     DecryptButton(Board.modelLabel(name)) { setModel(name) }
                 }
             } label: {
@@ -2381,6 +2425,15 @@ struct PhoneCardDetailView: View {
             .accessibilityValue(pressed == .model
                                 ? "\(shownModelLabel), \(spokenMark)"
                                 : shownModelLabel)
+            // The Mac's one honest warning under a local choice: free and
+            // private, but much weaker than Claude and slower
+            // (`docs/local-model.md`). Plain words, no error styling.
+            if board.isLocal(card.model), !board.localNote.isEmpty {
+                Text(board.localNote)
+                    .font(Theme.Text.micro.prose())
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -2436,18 +2489,41 @@ struct PhoneCardDetailView: View {
         return name.isEmpty ? "Default" : Board.modelLabel(name)
     }
 
-    private func setTool(_ name: String) {
+    /// A tap on the row, turned into the card's (tool, model) pair by the
+    /// shared rule: Local is Claude on a local model, Claude from Local is
+    /// Claude's Default — a model write; any other pick is the tool alone.
+    private func pickAssistant(_ picked: String) {
+        let live = card
+        guard let write = ProviderChoice.write(
+            picked: picked, tool: pendingTool ?? live.tool,
+            model: pendingModel ?? live.model,
+            localModels: board.localModels) else { return }
+        if write.tool == live.tool {
+            setModel(write.model)
+        } else {
+            setTool(write.tool, model: write.model)
+        }
+    }
+
+    private func setTool(_ name: String, model: String = "") {
         let live = card
         if name == live.tool { return }
         // Acknowledged on the tap: the tile moves now and stays there
         // until the board names it; a refused enqueue never entered the
         // queue, so the tile goes back at once.
         pendingTool = name
+        var fields = ["card_id": live.id, "tool": name]
+        if !model.isEmpty {
+            // Local from another assistant: the model rides the same write.
+            pendingModel = model
+            fields["model"] = model
+        }
         Task {
-            let result = await send(PhoneActions.boardUpdate,
-                                    ["card_id": live.id, "tool": name],
-                                    as: .tool)
-            if !result.ok { pendingTool = nil }
+            let result = await send(PhoneActions.boardUpdate, fields, as: .tool)
+            if !result.ok {
+                pendingTool = nil
+                if !model.isEmpty { pendingModel = nil }
+            }
             apply(result)
         }
     }
@@ -2567,28 +2643,43 @@ struct PhoneCardDetailView: View {
     @ViewBuilder
     private var actionBar: some View {
         if barShown {
-            VStack(alignment: .leading, spacing: 8) {
-                armedElsewhere
-                if nextAction == .start, let readiness = card.readiness {
-                    readinessList(readiness)
-                }
-                HStack(spacing: 12) {
-                    barVerb
-                        .frame(maxWidth: .infinity)
-                    if nextAction == .start && canSpawnHere && arm.start == nil {
-                        startMenu
+            GlassReader { glass in
+                let bar = VStack(alignment: .leading, spacing: 8) {
+                    armedElsewhere
+                    if nextAction == .start, let readiness = card.readiness {
+                        readinessList(readiness)
                     }
-                    if !doneMenuVerbs.isEmpty {
-                        doneMenu
+                    do {
+                        HStack(spacing: 12) {
+                            barVerb
+                                .frame(maxWidth: .infinity)
+                            if nextAction == .start && canSpawnHere && arm.start == nil {
+                                startMenu
+                            }
+                            if !doneMenuVerbs.isEmpty {
+                                doneMenu
+                            }
+                        }
                     }
                 }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, minHeight: SignalTokens.Size.phoneControl)
-            .background(Theme.bg)
-            .overlay(alignment: .top) {
-                Rectangle().fill(Theme.hair).frame(height: 1)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, minHeight: SignalTokens.Size.phoneControl)
+                if glass {
+                    // One glass plate holds the whole bar; its verbs are
+                    // hairline capsules, never glass on glass.
+                    bar
+                        .environment(\.signalVerbOnPlate, true)
+                        .glassBar(fallback: Theme.bg, fallbackStroke: nil)
+                        .padding(.horizontal, 10)
+                        .padding(.bottom, 4)
+                } else {
+                    bar
+                        .background(Theme.bg)
+                        .overlay(alignment: .top) {
+                            Rectangle().fill(Theme.hair).frame(height: 1)
+                        }
+                }
             }
         }
     }
@@ -2841,11 +2932,15 @@ struct PhoneCardDetailView: View {
         }
     }
 
-    /// The verbs that are not the one next action, behind MORE: START HERE,
-    /// the start-when-planned tick, Start where Refine leads, and the armed
-    /// Done the column mover raises.
+    /// The verbs that are not the one next action, behind MORE: Refine where
+    /// Answer leads (a parked card waiting on a decision), START HERE,
+    /// the start-when-planned tick, Start where Refine or Answer leads, and
+    /// the armed Done the column mover raises.
     @ViewBuilder
     private var otherVerbs: some View {
+        if canRefine && !card.noWorkDue && nextAction != .refine {
+            refineButton
+        }
         if canStart && nextAction != .start {
             startButton
         }
@@ -2899,7 +2994,7 @@ struct PhoneCardDetailView: View {
             verb, column: card.column, kind: card.kind,
             reviewMergeOffered: showsReviewMerge, fixOffered: showsMergeFix,
             answerOffered: answerOffered, deleteOffered: card.noWorkDue)
-            ? AlarmOutline() : AlarmOutline(color: Theme.dim)
+            ? AlarmOutline().asPrimaryVerb() : AlarmOutline(color: Theme.dim)
     }
 
     /// Start (UI audit F6, B2): a planned card starts at once; an armed
@@ -4257,14 +4352,16 @@ enum CardSections {
     /// Reviewed — `CardActionWeight.primary`'s Done order, so the window
     /// never leads with Reviewed on a branch still waiting to be merged.
     /// Every other verb sits under OTHER ACTIONS. A card waiting on the
-    /// person's decision leads with Answer, drawn like the message box in the
+    /// person's decision leads with Answer in every stage but Done, drawn like the message box in the
     /// body (its DECISION section), never in the header or the bar.
     static func nextAction(stage: Stage, reach: Reach) -> NextAction {
         switch stage {
         case .prep:
+            if reach.canAnswer { return .answer }
             if reach.canRefine { return .refine }
             return reach.canStart ? .start : .none
         case .backlog:
+            if reach.canAnswer { return .answer }
             return reach.canStart ? .start : .none
         case .running:
             if reach.canAnswer { return .answer }
@@ -4632,3 +4729,4 @@ struct PhoneReviewMergeRunning: View {
                             ?? CardMerge.reviewMergeRunningLabel(place: card.reviewMergePlace))
     }
 }
+

@@ -84,11 +84,12 @@ def create_private(root: str) -> tuple:
         return False, "that is not a folder Dark Army can read"
     if not here or here not in enrollment.enrolled_roots():
         return False, "only an enrolled project can get a GitHub remote"
-    got = _run(work_record._git(here) + ["remote", "get-url", "origin"], here,
+    got = _run(work_record._git_read(here) + ["remote", "get-url", "origin"], here,
                _STATUS_SECONDS)
     if got is not None and got[0] == 0 and got[1].strip():
         return False, "this project already has an origin remote"
-    got = _run(work_record._git(here) + ["rev-parse", "--is-inside-work-tree"],
+    got = _run(work_record._git_read(here) + ["rev-parse",
+                                              "--is-inside-work-tree"],
                here, _STATUS_SECONDS)
     if got is None or got[0] != 0:
         return False, "this project is not a git checkout yet"

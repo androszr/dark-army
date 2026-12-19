@@ -31,6 +31,23 @@ the recorded commit, up to 15 ideas, and the clone deleted at the end.
 Nothing from the clone is built, installed or run. Built 16 Dec 2026 after a
 scout of `charmbracelet/crush` would have read only its README.
 
+**A YouTube video is watched and heard.** `scouting.youtube_video` recognises
+one video (`youtube.com/watch?v=`, `youtu.be/`, `/shorts/`, `/live/`,
+`/embed/`, `/v/`, on `www.`, `m.`, `music.` and `youtube-nocookie.com`); the
+card is titled `Scouting: youtube.com/<id>` and its notes send the run to the
+reference's *Phase 1V*. There `.claude/skills/scouting/youtube_read.py`
+(stdlib, borrowed from Magpie) downloads the video at most 720p into a scratch
+folder outside the checkout — first with no sign-in, then reading the
+browser's YouTube sign-in through yt-dlp only when YouTube refuses, then the
+captions alone — transcribes its voice on this Mac with MacWhisper's `mw`
+(always a named model from the local allowlist `whisperkit`, `parakeet`,
+`parakeet-pro`, `whispercpp`, never `--persist`; the captions when that
+fails), cuts at most 24 key frames by ffmpeg scene detection plus one every
+30 s, and deletes the video and its sound. The run reads the whole
+transcript and every frame, quotes ideas as a moment (`[mm:ss]` and a `&t=`
+link) and deletes the folder. Built 19 Dec 2026
+(`plans/2026-12-19-scouting-youtube.md`).
+
 **The big picture comes first.** Runs before 17 Dec 2026 mined sources for
 small mechanisms and waved off each source's central idea ("Dark Army has
 nothing like this"). The reference's *Phase 1B* now asks, before any
@@ -150,7 +167,7 @@ and any other scout card, stays in Done until somebody presses Reviewed.
 
 ## Counted
 
-`scouting_page_added {ok, started, surface}`, `scouting_plans_created {ideas,
+`scouting_page_added {ok, started, surface, source}` (`source`: `page`, `github` or `youtube`), `scouting_plans_created {ideas,
 refine_ok, surface}` and `scouting_ideas_deleted {ideas, surface}`, sent by the
 daemon (`analytics/events.md`, *Scouting*); never a link, a title or a key.
 `panel_screen_viewed`'s `screen` gains `scouting`, and `leave_scouting` is a
