@@ -248,6 +248,23 @@ Assert and report:
 Exactly one `BobPanel`, its parent is the menu-bar process (not
 `1`), and `~/.dark-army/panel.pid` points at it.
 
+## When a check fails
+
+| What you see | What to do |
+|---|---|
+| `NO LISTENER` and no menu-bar process | The app is closed. Say so and stop: every later phase needs a running daemon. |
+| A stale `daemon.pid` or `panel.pid` | Report it as a finding. Never kill the pid it names. |
+| `DRIFT` or `NOT INSTALLED` | Report the hook handler as drifted. The fix is a reinstall and a restart of every running session (Phase 2). |
+| A non-stdlib import, or a parse failure under `/usr/bin/python3` | The event path is broken: verdict `BROKEN`. |
+| `MISSING` is not `none` | List the missing events in the *Hook wiring* row. |
+| `session -> 400` where `403` is expected, or the Bearer header accepted | The write gate is wrong: report it. Never send a real verb to confirm it. |
+| `desk -> 403` | Every panel action is dead: report it. |
+| `/api/state` lacks a bucket | A finding: the panel's decoders blank on it. |
+| `claude agents --json` is not JSON | Check that it degrades to "unknown", never to an empty roster. |
+| A usage window's reset is in the past | Confirm `limits.snapshot()` marks it stale rather than reporting the number. |
+| `host/.venv` is missing, so the Python blocks cannot run | List them under `SKIPPED`, with the reason. |
+| The banner cannot be read | Show no banner. |
+
 ## Phase 6: report
 
 One table, most broken first:

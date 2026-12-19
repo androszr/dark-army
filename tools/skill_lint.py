@@ -95,25 +95,9 @@ NOT_REFERENCES = [
     ),
 ]
 
-_NO_RECOVERY = (
-    "no failure table yet; follow-up card: Skill lint: write failure tables "
-    "for the nine listed skills"
-)
-
 # (subject path, rule id) -> reason naming the follow-up card.
 ALLOWLIST = {}
-for _skill in (
-    "analytics",
-    "autopilot",
-    "buildidea",
-    "daemon-probe",
-    "goal",
-    "integration-pass",
-    "review",
-    "security-audit-update",
-):
-    ALLOWLIST[(".claude/skills/%s/SKILL.md" % _skill, "recovery-table")] = _NO_RECOVERY
-ALLOWLIST_CEILING = 8
+ALLOWLIST_CEILING = 0
 
 RULES = (
     "frontmatter",
