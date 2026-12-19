@@ -113,6 +113,7 @@ PHONE_LINE_LIMIT_CEILING = {
     "AnswerBox.swift": 1,
     "CommView.swift": 1,
     "AgentDetailView.swift": 1,
+    "Markdown.swift": 3,
 }
 
 #: The floor of `.fixedSize(horizontal: false, vertical: true)` under each

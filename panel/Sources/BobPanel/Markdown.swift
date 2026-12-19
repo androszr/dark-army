@@ -1027,7 +1027,7 @@ struct AgentBannerMonitor: View {
     }
 
     var body: some View {
-        Button { open = true; onOpen?(live) } label: {
+        DecryptButton(action: { open = true; onOpen?(live) }) {
             VStack(alignment: .leading, spacing: 6) {
                 screen
                 HStack(spacing: 5) {
@@ -1055,7 +1055,8 @@ struct AgentBannerMonitor: View {
         .onAppear {
             guard !landed else { return }
             if running && !reduceMotion {
-                withAnimation(.easeOut(duration: 0.35).delay(0.12 * Double(order))) { landed = true }
+                let rise = Animation.easeOut(duration: 0.35).delay(0.12 * Double(order))
+                Motion.animate(rise, reduced: reduceMotion) { landed = true }
             } else {
                 landed = true
             }

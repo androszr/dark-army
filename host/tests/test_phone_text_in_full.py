@@ -81,6 +81,12 @@ ALLOWED = {
     ("ComposerView.swift", ".lineLimit(1)"):
         "a TextField's single-line entry policy, not display truncation; iOS "
         "scrolls the field",
+    ("Markdown.swift", ".lineLimit(1)"):
+        "the chat's helper monitor is a fixed-height tile (an 84pt screen and "
+        "its name strip): reserved-height chrome, and a press opens the full "
+        "banner in a popover",
+    ("Markdown.swift", ".lineLimit(2)"):
+        "the same monitor's two-line tagline inside its fixed 84pt screen",
 }
 
 #: How many caps each file that carries one is allowed to carry
