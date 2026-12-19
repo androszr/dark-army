@@ -28,6 +28,7 @@ USAGE_EVENTS = (
     "comm_completion_used", "comm_copy_pressed", "comm_banner_opened",
     "board_filter_changed",
     "talk_used", "card_change_opened", "project_selected",
+    "local_model_chosen",
 )
 EXISTING_EVENTS = (
     "panel_opened", "board_viewed", "composer_opened", "settings_opened",
@@ -46,6 +47,7 @@ VALID = {
     "account_handoff_switched": {"on": True},
     "autopilot_fix_pressed": {"ok": True},
     "hard_rules_opened": {"via": "goal_card", "prose_only": 3},
+    "local_model_chosen": {"surface": "terminal"},
     "panel_screen_viewed": {
         "screen": "board", "previous": "detail_terminal", "rail": "agents",
         "via": "key", "ended": "screen", "duration_seconds": 30,

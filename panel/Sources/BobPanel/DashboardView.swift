@@ -47,6 +47,10 @@ struct DashboardView: View {
     @State private var inboxExpanded = false
     @State private var fleetExpanded = false
     @State private var resourcesExpanded = false
+    /// Test speed on the local-model box: pressed and waiting, and the
+    /// daemon's own words when it declined.
+    @State private var speedTesting = false
+    @State private var speedNote = ""
     /// The pipeline and the session → card map, worked out once per change
     /// of the cards and the scope rather than on every body evaluation.
     @State private var cardCache = DashboardCardCache()
@@ -139,6 +143,7 @@ struct DashboardView: View {
                     VStack(spacing: 14) {
                         missionControl(f)
                         limits(f)
+                        localModelBox(f)
                     }
                     .frame(minWidth: 0, maxWidth: .infinity)
                 }
@@ -601,6 +606,17 @@ struct DashboardView: View {
                             Text(doing(row.agent))
                                 .font(Theme.mono(10)).foregroundStyle(Theme.phosphorBright)
                                 .lineLimit(1)
+                            if LocalMark.shown(row.agent) {
+                                // The daemon says which sessions run on the
+                                // local model; nothing is inferred here.
+                                Text(LocalMark.word)
+                                    .font(Theme.mono(9, weight: .bold))
+                                    .foregroundStyle(Theme.phosphor)
+                                    .padding(.horizontal, 3)
+                                    .overlay(Rectangle().strokeBorder(Theme.phosphor.opacity(0.6),
+                                                                      lineWidth: 1))
+                                    .accessibilityLabel(LocalMark.spoken(row.agent))
+                            }
                             Spacer(minLength: 4)
                             estimate(for: row.agent, board: f.snapshot.board)
                             runClock(startedAt: row.agent.startedAt)
@@ -721,6 +737,81 @@ struct DashboardView: View {
                   tag: f.narrowed ? "all projects" : nil,
                   trailing: nil, onTrailing: nil) {
             UsageRow(client: client).padding(12)
+        }
+    }
+
+    // MARK: - the local model
+
+    /// Ollama on this Mac: its state, the model loaded, today's and the
+    /// month's figures — every sentence the daemon's (`LocalModelSection`).
+    /// Drawn only where the daemon sends the section. A down Ollama is
+    /// plain words in the ordinary dim ink, never an error colour.
+    @ViewBuilder
+    private func localModelBox(_ f: Figures) -> some View {
+        let local = f.snapshot.localModel
+        if !local.state.isEmpty {
+            DashPanel(title: "local model", symbol: "cpu", ink: Theme.phosphor,
+                      tag: f.narrowed ? "all projects" : nil,
+                      trailing: nil, onTrailing: nil) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(local.headline)
+                        .font(Theme.mono(11, weight: .semibold))
+                        .foregroundStyle(local.state == "up" ? Theme.phosphorBright : Theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !local.contextWarning.isEmpty {
+                        Text(local.contextWarning)
+                            .font(Theme.mono(10))
+                            .foregroundStyle(Theme.amber)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if !local.today.words.isEmpty {
+                        Text(local.today.words)
+                            .font(Theme.mono(10)).foregroundStyle(Theme.dim)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if !local.month.words.isEmpty {
+                        Text(local.month.words)
+                            .font(Theme.mono(10)).foregroundStyle(Theme.dim)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    HStack(spacing: 10) {
+                        Button(speedTesting || local.speedTest.running
+                               ? "Testing\u{2026}" : "Test speed") {
+                            testSpeed()
+                        }
+                        .buttonStyle(.plain)
+                        .font(Theme.mono(10, weight: .semibold))
+                        .foregroundStyle(Theme.phosphor)
+                        .disabled(local.state != "up" || speedTesting
+                                  || local.speedTest.running)
+                        .clickable(local.state == "up")
+                        Text(local.speedTest.words)
+                            .font(Theme.mono(10)).foregroundStyle(Theme.dim)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if !speedNote.isEmpty {
+                        Text(speedNote)
+                            .font(Theme.mono(10)).foregroundStyle(Theme.amber)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if !local.savingsNote.isEmpty {
+                        Text("Money saved is " + local.savingsNote + ".")
+                            .font(Theme.mono(9)).foregroundStyle(Theme.faint)
+                    }
+                }
+                .padding(12)
+            }
+        }
+    }
+
+    private func testSpeed() {
+        speedTesting = true
+        speedNote = ""
+        Task { @MainActor in
+            let result = await client.localSpeedTest()
+            speedTesting = false
+            if !result.ok { speedNote = result.detail }
+            await client.refresh()
         }
     }
 

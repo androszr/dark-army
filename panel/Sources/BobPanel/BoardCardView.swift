@@ -926,6 +926,13 @@ struct BoardCardView: View {
                     .foregroundStyle(Theme.faint)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            // The local model's own line, verbatim; absent on every other card.
+            if !card.localLine.isEmpty {
+                Text(card.localLine)
+                    .font(Theme.Text.micro.mono())
+                    .foregroundStyle(Theme.faint)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if card.isAgentAuthored {
                 // Attribution matters here in a way it does not for a card
                 // somebody typed: this one arrived through a socket that

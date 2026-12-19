@@ -865,6 +865,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 prefs.get("board_load_ceiling", 50)),
             # The Default assistant; the daemon's setter normalises.
             "default_tool": str(prefs.get("default_tool") or "claude"),
+            # Dark Army's helpers on the local model; `""` is Claude.
+            "helpers_local_model": str(prefs.get("helpers_local_model") or ""),
             # Re-runs of a GitHub run no runner picked up; the daemon clamps.
             "deploy_ci_reruns": _ci_reruns(prefs.get("deploy_ci_reruns", 2)),
             # And the projects that say otherwise. Unclamped here for
@@ -1113,6 +1115,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         # And the Default assistant, through its normalising setter.
         self._daemon.set_default_tool(
             self._settings.get("default_tool", "claude"))
+        # And the helpers' model, through its shape-checking setter.
+        self._daemon.set_helpers_local_model(
+            self._settings.get("helpers_local_model", ""))
         # And the deploy watch's re-run count, through its clamping setter.
         self._daemon.set_deploy_ci_reruns(
             self._settings.get("deploy_ci_reruns", 2))
@@ -2624,6 +2629,24 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         save_preferences(updates={"default_tool": tool})
         if self._daemon:
             self._daemon.set_default_tool(tool)
+            if self._loop:
+                asyncio.run_coroutine_threadsafe(
+                    self._daemon._publish_board(), self._loop)
+
+    def _set_helpers_local_model(self, value: str) -> None:
+        """Settings → Pipeline → Dark Army's helpers run on: Claude (`""`) or
+        a local choice (`docs/local-model.md`). On the AppKit thread; the shape
+        is checked with the pure `dispatch.local_tag`, stored, handed to the
+        daemon as a whole attribute swap (no wait) and the board republished
+        through `run_coroutine_threadsafe`, never `.result()`."""
+        from dark_army_daemon import dispatch
+        value = str(value or "")
+        if value and not dispatch.local_tag(value):
+            value = ""
+        self._settings["helpers_local_model"] = value
+        save_preferences(updates={"helpers_local_model": value})
+        if self._daemon:
+            self._daemon.set_helpers_local_model(value)
             if self._loop:
                 asyncio.run_coroutine_threadsafe(
                     self._daemon._publish_board(), self._loop)
@@ -4157,6 +4180,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_board_parallel":         lambda app, v: app._set_board_parallel(int(v)),
         "set_board_load_ceiling":     lambda app, v: app._set_board_load_ceiling(int(v)),
         "set_default_tool":           lambda app, v: app._set_default_tool(str(v)),
+        "set_helpers_local_model":    lambda app, v: app._set_helpers_local_model(str(v)),
         "set_deploy_ci_reruns":       lambda app, v: app._set_deploy_ci_reruns(int(v)),
         "set_board_parallel_root":    lambda app, v: app._set_board_parallel_root(v),
         "set_board_isolation_root":   lambda app, v: app._set_board_isolation_root(v),

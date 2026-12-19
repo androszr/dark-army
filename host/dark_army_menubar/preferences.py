@@ -211,6 +211,13 @@ DEFAULTS = {
     # default; the daemon's setter reads anything it cannot launch as Claude.
     # A new key, never renamed: an older build ignores it.
     "default_tool": "claude",
+    # Dark Army's own small helpers (naming sessions, scoring a card's
+    # importance, grouping cards, drafting with Prepare) run on the local
+    # model: `""` is Claude (the default), else a local choice
+    # `local:<ollama tag>` (`docs/local-model.md`). The daemon reads one it
+    # cannot serve as Claude. A new key, never renamed: an older build ignores
+    # it.
+    "helpers_local_model": "",
     # How many times a deploy's watch of the GitHub checks its push started
     # (and Dark Army's own TestFlight step) re-runs a run no runner picked
     # up (`deploys.rerun_rule`). 0 is off; clamped to 0..3 by the daemon's

@@ -236,6 +236,7 @@ struct DashboardView: View {
                 fleet(all: live, shown: shownLive)
                 missionControl
                 limits
+                localModelBox
                 pipeline(shownLive: shownLive)
                 jumps
             }
@@ -630,6 +631,15 @@ struct DashboardView: View {
                                     .font(Theme.mono(11))
                                     .foregroundStyle(Theme.dim)
                             }
+                            if LocalMark.shown(row.agent) {
+                                Text(LocalMark.word)
+                                    .font(Theme.mono(10, weight: .bold))
+                                    .foregroundStyle(Theme.phosphor)
+                                    .padding(.horizontal, 3)
+                                    .overlay(Rectangle().strokeBorder(Theme.phosphor.opacity(0.6),
+                                                                      lineWidth: 1))
+                                    .accessibilityHidden(true)
+                            }
                             Spacer(minLength: 4)
                             // The Fleet row's estimated-progress ring
                             // (`PhoneProcessRow.estimateLine`), compact.
@@ -716,6 +726,51 @@ struct DashboardView: View {
     }
 
     // MARK: - limits
+
+    /// Ollama on the Mac: its state, the model loaded and today's and the
+    /// month's figures — every sentence the Mac's (`LocalModelSection`).
+    /// Absent where the Mac sends none. Plain words in the dim ink, never an
+    /// error colour; no Test speed button here (the Mac measures it).
+    @ViewBuilder
+    private var localModelBox: some View {
+        let local = snapshot.localModel
+        if !local.state.isEmpty {
+            DashBox(title: "local model", symbol: "cpu", warn: false) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(local.headline)
+                        .font(Theme.mono(12, weight: .semibold))
+                        .foregroundStyle(local.state == "up" ? Theme.phosphorBright : Theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !local.contextWarning.isEmpty {
+                        Text(local.contextWarning)
+                            .font(Theme.mono(11))
+                            .foregroundStyle(Theme.amber)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if !local.today.words.isEmpty {
+                        Text(local.today.words)
+                            .font(Theme.mono(11)).foregroundStyle(Theme.dim)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if !local.month.words.isEmpty {
+                        Text(local.month.words)
+                            .font(Theme.mono(11)).foregroundStyle(Theme.dim)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if !local.speedWords.isEmpty {
+                        Text(local.speedWords)
+                            .font(Theme.mono(11)).foregroundStyle(Theme.faint)
+                    }
+                    if !local.savingsNote.isEmpty {
+                        Text("Money saved is " + local.savingsNote + ".")
+                            .font(Theme.mono(10)).foregroundStyle(Theme.faint)
+                    }
+                }
+                .padding(12)
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
 
     private var limits: some View {
         DashBox(title: "limits", symbol: "gauge.with.needle", warn: false,

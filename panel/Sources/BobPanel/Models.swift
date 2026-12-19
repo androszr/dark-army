@@ -122,6 +122,11 @@ struct Snapshot: Decodable {
     /// the dashboard's spend tile. Absent from an older daemon:
     /// `available == false`, and the tile falls back to `fleetFigures`.
     var spend = SpendSection()
+    /// The local model — Ollama on this Mac — its state, the model loaded and
+    /// today's and the month's figures, every word composed by the daemon
+    /// (`local_model`, `docs/local-model.md`). Absent from an older daemon:
+    /// `state == ""`, and the dashboard draws no box.
+    var localModel = LocalModelSection()
     /// Feature flags (`feature_flags.section`): every switch with its rules and
     /// the daemon's answer per enrolled project. Absent from an older daemon:
     /// `available == false`, and the Flags window says so.
@@ -150,6 +155,7 @@ struct Snapshot: Decodable {
         case review
         case fleetActivity
         case spend
+        case localModel
         case flags
         case accounts
         case maintenance
@@ -163,6 +169,7 @@ struct Snapshot: Decodable {
         case power, vitals
         case fleetActivity = "fleet_activity"
         case spend, flags, accounts, maintenance
+        case localModel = "local_model"
         case settingAsks = "setting_asks"
         case fleetFigures = "fleet_figures"
         case reconcilerAvailable = "reconciler_available"
@@ -242,6 +249,10 @@ struct Snapshot: Decodable {
         if c.contains(.spend) {
             spend = try c.decode(SpendSection.self, forKey: .spend)
         } else { carried.insert(.spend) }
+        if c.contains(.localModel) {
+            localModel = try c.decode(LocalModelSection.self,
+                                      forKey: .localModel)
+        } else { carried.insert(.localModel) }
         if c.contains(.flags) {
             flags = try c.decode(FlagsSection.self, forKey: .flags)
         } else { carried.insert(.flags) }
@@ -705,6 +716,10 @@ struct Agent: Decodable, Identifiable, Equatable {
     /// (`docs/launch-accounts.md`); `""` for Main, on every other provider
     /// and from an older daemon.
     var account = ""
+    /// The Ollama tag this session runs on when it is a local session
+    /// (`docs/local-model.md`); `""` on every other row and from an older
+    /// daemon. Drawn as a LOCAL mark, never derived here.
+    var localModel = ""
     var idleSeconds: Double = 0
     /// When the session first started — the one number on the row that does not
     /// move. It is what the list is *ordered* by, precisely because everything
@@ -882,6 +897,7 @@ struct Agent: Decodable, Identifiable, Equatable {
         case cwd
         case addressable, alive, stats, metrics, trend, signals, kind, provider
         case account
+        case localModel = "local_model"
         case channel
         case replyVia = "reply_via"
         case interactionNote = "interaction_note"
@@ -954,6 +970,7 @@ struct Agent: Decodable, Identifiable, Equatable {
         kind = c.value(.kind, "")
         provider = c.value(.provider, "")
         account = c.value(.account, "")
+        localModel = c.value(.localModel, "")
         idleSeconds = c.value(.idleSeconds, 0)
         startedAt = c.maybe(.startedAt)
         subagents = c.value(.subagents, 0)

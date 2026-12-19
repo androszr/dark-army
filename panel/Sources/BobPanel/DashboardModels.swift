@@ -922,3 +922,152 @@ final class DashboardCardCache {
         return built[id]
     }
 }
+
+// MARK: - The local model (`docs/local-model.md`)
+
+/// The `local_model` section of `/api/state`: Ollama on this Mac, the model
+/// loaded and the figures of what ran on it. **The daemon composes every
+/// word** (`local_models.compose_section`); the panel draws them and adds,
+/// averages and prices nothing. Every key decodes through `c.value` /
+/// `c.maybe`, so an older daemon, an empty object or one missing key never
+/// blanks the page — `state == ""` is "no section" and the dashboard draws no
+/// box.
+struct LocalModelSection: Decodable, Equatable {
+    /// One block of figures — today's or the last thirty days'.
+    struct Figures: Decodable, Equatable {
+        var sessions = 0
+        var cardRuns = 0
+        var terminals = 0
+        var helperCalls = 0
+        var helperFailed = 0
+        var tokensIn = 0
+        var tokensOut = 0
+        var tokS: Double? = nil
+        var runMinutes: Double? = nil
+        var finished = 0
+        var errored = 0
+        var savedUsd: Double = 0
+        /// The daemon's sentence for the block.
+        var words = ""
+
+        enum CodingKeys: String, CodingKey {
+            case sessions, finished, errored, words
+            case cardRuns = "card_runs"
+            case terminals
+            case helperCalls = "helper_calls"
+            case helperFailed = "helper_failed"
+            case tokensIn = "tokens_in"
+            case tokensOut = "tokens_out"
+            case tokS = "tok_s"
+            case runMinutes = "run_minutes"
+            case savedUsd = "saved_usd"
+        }
+
+        init() {}
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            sessions = c.value(.sessions, 0)
+            cardRuns = c.value(.cardRuns, 0)
+            terminals = c.value(.terminals, 0)
+            helperCalls = c.value(.helperCalls, 0)
+            helperFailed = c.value(.helperFailed, 0)
+            tokensIn = c.value(.tokensIn, 0)
+            tokensOut = c.value(.tokensOut, 0)
+            tokS = c.maybe(.tokS)
+            runMinutes = c.maybe(.runMinutes)
+            finished = c.value(.finished, 0)
+            errored = c.value(.errored, 0)
+            savedUsd = c.value(.savedUsd, 0)
+            words = c.value(.words, "")
+        }
+    }
+
+    /// The last Test speed result, or the words for none.
+    struct SpeedTest: Decodable, Equatable {
+        var ran = false
+        var running = false
+        var ok = false
+        var tokS: Double = 0
+        var ttftMs = 0
+        var model = ""
+        var words = ""
+
+        enum CodingKeys: String, CodingKey {
+            case ran, running, ok, model, words
+            case tokS = "tok_s"
+            case ttftMs = "ttft_ms"
+        }
+
+        init() {}
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            ran = c.value(.ran, false)
+            running = c.value(.running, false)
+            ok = c.value(.ok, false)
+            tokS = c.value(.tokS, 0)
+            ttftMs = c.value(.ttftMs, 0)
+            model = c.value(.model, "")
+            words = c.value(.words, "")
+        }
+    }
+
+    /// `up`, `down`, `no_model`, or `""` for an older daemon.
+    var state = ""
+    var headline = ""
+    var version = ""
+    var models: [String] = []
+    var memoryWords = ""
+    /// Non-empty when Ollama gives the model a window too short for Claude
+    /// Code; drawn amber, never red.
+    var contextWarning = ""
+    var caveat = ""
+    var savingsNote = ""
+    var today = Figures()
+    var month = Figures()
+    var speedTest = SpeedTest()
+    /// Whether this daemon takes `model` on `spawn_terminal`.
+    var terminalSupported = false
+
+    enum CodingKeys: String, CodingKey {
+        case state, headline, version, models, caveat, today, month
+        case memoryWords = "memory_words"
+        case contextWarning = "context_warning"
+        case savingsNote = "savings_note"
+        case speedTest = "speed_test"
+        case terminalSupported = "terminal_supported"
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        state = c.value(.state, "")
+        headline = c.value(.headline, "")
+        version = c.value(.version, "")
+        models = c.value(.models, [])
+        memoryWords = c.value(.memoryWords, "")
+        contextWarning = c.value(.contextWarning, "")
+        caveat = c.value(.caveat, "")
+        savingsNote = c.value(.savingsNote, "")
+        today = c.value(.today, Figures())
+        month = c.value(.month, Figures())
+        speedTest = c.value(.speedTest, SpeedTest())
+        terminalSupported = c.value(.terminalSupported, false)
+    }
+}
+
+/// The LOCAL mark's one rule: a fleet row wears it when the daemon says the
+/// session runs on the local model. The panel never infers it from a model
+/// name (`LocalMark` is byte-equal with the phone's).
+enum LocalMark {
+    static let word = "LOCAL"
+
+    static func shown(_ agent: Agent) -> Bool { !agent.localModel.isEmpty }
+
+    /// What a screen reader says for the mark.
+    static func spoken(_ agent: Agent) -> String {
+        "running on the local model, \(agent.localModel)"
+    }
+}

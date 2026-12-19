@@ -731,6 +731,13 @@ struct ComposerView: View {
                     .padding(.vertical, 6)
                     .overlay(Rectangle().stroke(Theme.control, lineWidth: 1))
             }
+            // The Mac's caveat under a local choice (`docs/local-model.md`).
+            if board.isLocal(model), !board.localNote.isEmpty {
+                Text(board.localNote)
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

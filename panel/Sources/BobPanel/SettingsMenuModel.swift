@@ -157,6 +157,29 @@ enum SettingsMenuModel {
         ("Grok", "grok"),
     ]
 
+    /// "Dark Army's helpers run on": Claude, then each local choice
+    /// (`set_helpers_local_model`). `nil` when there is nothing to choose.
+    static func helpersLocalSubmenu(settings s: DaemonClient.Settings,
+                                    localModels: [String]) -> SettingsRow? {
+        let chosen = s.helpersLocalModel
+        let choices = localModels + (chosen.isEmpty || localModels.contains(chosen)
+                                     ? [] : [chosen])
+        guard !choices.isEmpty else { return nil }
+        return submenu(
+            "Dark Army's helpers run on",
+            id: "submenu:helpers-local-model",
+            tooltip: "Naming sessions, scoring a card's importance, grouping "
+                + "cards and drafting with Prepare. On the local model they "
+                + "cost no Claude tokens but are slower and weaker; when "
+                + "Ollama is off they quietly use Claude as before.",
+            rows: [pick("Claude", action: "set_helpers_local_model",
+                        value: .string(""), selected: chosen.isEmpty)]
+                + choices.map { choice in
+                    pick(Board.modelLabel(choice), action: "set_helpers_local_model",
+                         value: .string(choice), selected: chosen == choice)
+                })
+    }
+
     /// The deploy watch's re-run rungs (`set_deploy_ci_reruns`): how many
     /// times a GitHub run no runner picked up is run again; 0 is off.
     static let ciRerunOptions: [(label: String, value: Int)] = [
@@ -253,7 +276,8 @@ enum SettingsMenuModel {
         talkConsent: TalkConsent = .unknown,
         talkClash: Bool = false,
         talkRegistrationRefusal: String = "",
-        githubNotes: [String: String] = [:]
+        githubNotes: [String: String] = [:],
+        localModels: [String] = []
     ) -> [SettingsRow] {
         let s = settings
         // The table rides the settings push; a caller may hand a different
@@ -427,7 +451,13 @@ enum SettingsMenuModel {
                              value: .string(option.value),
                              selected: s.defaultTool == option.value)
                     }),
-            ]))
+                // Dark Army's own small helpers (session names, importance
+                // scores, grouping, Prepare) on the local model, or Claude.
+                // Drawn only where the daemon lists a local choice, or one
+                // is already set so it can be cleared (`docs/local-model.md`).
+                // The stuck-turn judge stays on Claude.
+                helpersLocalSubmenu(settings: s, localModels: localModels),
+            ].compactMap { $0 }))
 
         // Which Claude account the sessions Dark Army opens use
         // (`docs/launch-accounts.md`); drawn on Board after Pipeline.

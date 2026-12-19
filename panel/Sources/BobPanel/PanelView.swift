@@ -308,6 +308,9 @@ struct PanelView: View {
     @State private var adhocSheetShown = false
     @State private var adhocRoot = ""
     @State private var adhocTool = ""
+    /// The local choice picked in the sheet's "Run on" row, `""` for Claude's
+    /// own servers (`docs/local-model.md`).
+    @State private var adhocLocalModel = ""
     /// The daemon's own refusal, held until the next press so the sheet can
     /// draw it verbatim.
     @State private var adhocRefusal = ""
@@ -2576,6 +2579,11 @@ struct PanelView: View {
                 tools: snapshot.board.tools,
                 installed: snapshot.board.installed,
                 root: $adhocRoot, tool: $adhocTool,
+                localChoices: AdhocSpawn.localChoices(
+                    tool: adhocTool, models: snapshot.board.localModels,
+                    terminalSupported: snapshot.localModel.terminalSupported),
+                localNote: snapshot.board.localNote,
+                localModel: $adhocLocalModel,
                 refusal: adhocRefusal, working: adhocWorking,
                 start: spawnAdhocTerminal)
         }
@@ -2600,8 +2608,18 @@ struct PanelView: View {
         adhocWorking = true
         adhocRefusal = ""
         Task { @MainActor in
+            // Only a local choice, only on Claude, and only one the daemon
+            // still lists: anything else opens on Claude's servers.
+            let model = AdhocSpawn.model(
+                tool: adhocTool, picked: adhocLocalModel,
+                models: snapshot.board.localModels)
+            if !model.isEmpty {
+                PanelAnalytics.track("local_model_chosen",
+                                     ["surface": "terminal"])
+            }
             let result = await client.spawnTerminal(root: adhocRoot,
-                                                    tool: adhocTool)
+                                                    tool: adhocTool,
+                                                    model: model)
             adhocWorking = false
             if result.ok {
                 adhocSheetShown = false

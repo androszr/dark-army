@@ -1210,3 +1210,14 @@ six), 404 before the panel has published a list. The panel posts the list and
 `_LOOPBACK_ONLY_SECTIONS`, so `phone_picture` strips it from both sealed
 `state` reads; none of the verbs is on `LAN_ACTIONS`, `REMOTE_ACTIONS` or
 `SESSION_ACTIONS`. The phone gets nothing.
+
+**The local model rides the sealed doors in two places** (`docs/local-model.md`).
+`spawn_terminal` takes an **optional string `model`**, an Ollama tag (a non-string
+is a 400, as `root` and `tool` are): the daemon re-checks its shape
+(`dispatch.local_tag`) and that Ollama itself listed it, on Claude only, and
+answers `started` or a refusal in words; nothing else of the argv is the
+caller's. The `local_model` section is in `_OMITTABLE_SECTIONS` and **not** in
+`_LOOPBACK_ONLY_SECTIONS`, so both sealed `state` reads carry it; it holds words,
+counts and model tags and **no path, URL, key or prompt**. `local_model_speed_test`
+is the Mac panel's own loopback verb (desk token and Origin through
+`_authorised`) and is on neither `LAN_ACTIONS` nor `REMOTE_ACTIONS`.

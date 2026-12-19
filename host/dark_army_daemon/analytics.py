@@ -90,6 +90,11 @@ DIARY_EVENTS = {
     "goal_thread_wake": "goal_thread_wake_landed",
     "session_handed_off": "session_handed_off",
     "session_handoff_failed": "session_handoff_failed",
+    # The local model (`docs/local-model.md`): counts, a status and speeds,
+    # never a model name or a money amount.
+    "local_run_ended": "local_run_ended",
+    "local_launch_refused": "local_launch_refused",
+    "local_speed_tested": "local_speed_tested",
     "analytics_review": "analytics_review_ran",
     "analytics_proposal": "analytics_card_proposed",
     "papercut_report": "papercut_reported",
@@ -121,7 +126,7 @@ DIARY_DETAIL_KEYS = frozenset({
     "done", "stuck", "budget", "refused", "failed", "turns", "cost_bucket",
     "opted_in", "on_account", "fallbacks",
     "woken", "told", "unmatched", "capped", "poster", "running",
-    "risk", "tries",
+    "risk", "tries", "tok_s", "ttft_ms", "tokens_k",
 })
 
 #: A refusal's sentence (`dispatch.*_REFUSAL`) → a stable reason. The
@@ -192,6 +197,11 @@ def event_from_diary(kind: str, fields: dict) -> Optional[tuple]:
         props["reason"] = (props.get("reason")
                            if props.get("reason") in analytics_review.REASONS
                            else "other")
+    elif kind == "local_launch_refused":
+        # Two words (`daemon_board`'s refusal sites); a sentence is never sent.
+        props["reason"] = (props.get("reason")
+                           if props.get("reason") in ("down", "missing")
+                           else "down")
     elif kind == "loop_card_refused":
         # A closed set (`loops.REFUSAL_REASONS`); a sentence is never sent.
         from . import loops

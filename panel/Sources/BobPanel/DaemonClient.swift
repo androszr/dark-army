@@ -469,6 +469,7 @@ final class DaemonClient: ObservableObject {
         case .vitals: target.vitals = source.vitals
         case .fleetActivity: target.fleetActivity = source.fleetActivity
         case .spend: target.spend = source.spend
+        case .localModel: target.localModel = source.localModel
         case .flags: target.flags = source.flags
         case .accounts: target.accounts = source.accounts
         case .maintenance: target.maintenance = source.maintenance

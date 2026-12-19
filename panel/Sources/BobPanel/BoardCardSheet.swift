@@ -1492,6 +1492,13 @@ struct BoardCardSheet: View {
                     .foregroundStyle(Theme.faint)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            // The local model's own line, verbatim; absent on every other card.
+            if !live.localLine.isEmpty {
+                Text(live.localLine)
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.faint)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -2090,6 +2097,25 @@ struct BoardCardSheet: View {
                 .labelsHidden()
                 .font(.system(size: 12))
                 .frame(maxWidth: .infinity, alignment: .leading)
+                // Counted anonymously when a person picks a local choice;
+                // opening a card that already names one (the draft equals
+                // what the window was opened with) counts nothing.
+                .onChange(of: editor.draft.model) { _, picked in
+                    let opened = live.map { state.openedDraft(for: $0).model } ?? ""
+                    if board.isLocal(picked), picked != opened {
+                        PanelAnalytics.track("local_model_chosen",
+                                             ["surface": "card"])
+                    }
+                }
+            }
+            // The one honest warning, in the daemon's words, under a picker
+            // holding a local choice: free and private, but much weaker and
+            // slower. Amber-free on purpose — a caveat, not an error.
+            if board.isLocal(editor.draft.model), !board.localNote.isEmpty {
+                Text(board.localNote)
+                    .font(Theme.Text.micro.prose())
+                    .foregroundStyle(Theme.subtle)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -2798,6 +2824,37 @@ struct BoardCardSheet: View {
                     .foregroundStyle(Theme.subtle)
             }
         }
+        // A goal's steps may run on the local model: every step card its
+        // pilot files takes this choice (`docs/local-model.md`). Drawn on a
+        // goal card only, and only where the daemon lists a local choice (or
+        // one is already set, so it can be cleared).
+        if let live, live.kind == "goal",
+           !board.localModels.isEmpty || !live.stepModel.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Text("Steps run on")
+                        .font(Theme.Text.meta.prose())
+                    Picker("", selection: Binding(
+                        get: { live.stepModel },
+                        set: { setStepModel(live, to: $0) })) {
+                        Text("Claude").tag("")
+                        ForEach(Array(Set(board.localModels + (live.stepModel.isEmpty
+                                                              ? [] : [live.stepModel]))).sorted(),
+                                id: \.self) { model in
+                            Text(Board.modelLabel(model)).tag(model)
+                        }
+                    }
+                    .labelsHidden()
+                    .clickable()
+                }
+                if !live.stepModel.isEmpty, !board.localNote.isEmpty {
+                    Text(board.localNote)
+                        .font(Theme.Text.micro.prose())
+                        .foregroundStyle(Theme.subtle)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
     }
 
     /// The partner switch shows on a build card that has not started: kind
@@ -3286,6 +3343,18 @@ struct BoardCardSheet: View {
                 selected ? Theme.phosphor : Theme.hair, lineWidth: 1))
             .accessibilityAddTraits(selected ? .isSelected : [])
             .clickable()
+    }
+
+    private func setStepModel(_ live: BoardCard, to model: String) {
+        state.refusals[live.id] = ""
+        if board.isLocal(model) {
+            PanelAnalytics.track("local_model_chosen", ["surface": "goal_steps"])
+        }
+        Task { @MainActor in
+            let result = await client.boardStepModel(live.id, model: model)
+            if !result.ok { state.refusals[live.id] = result.detail }
+            await client.refresh()
+        }
     }
 
     private func setWithPartner(_ live: BoardCard, on: Bool) {

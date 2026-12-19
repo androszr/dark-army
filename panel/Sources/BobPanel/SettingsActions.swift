@@ -236,7 +236,8 @@ final class SettingsActions {
                 && TalkShortcut.clashesNow(combo: client.context.settings.talkShortcut),
             talkRegistrationRefusal: client.context.settings.talkEnabled
                 ? TalkHotKey.shared.registrationRefusal : "",
-            githubNotes: state.githubNotes)
+            githubNotes: state.githubNotes,
+            localModels: client.snapshot.board.localModels)
     }
 
     // MARK: - Pilot lessons
@@ -348,6 +349,12 @@ final class SettingsActions {
 
     func sendPick(action: String, value: SettingsRow.SendValue) {
         PanelUsage.shared.settingChanged(action, control: .pick)
+        // Counted anonymously when a person points the helpers at the local
+        // model (the surface, never the model's name).
+        if action == "set_helpers_local_model", case .string(let picked) = value,
+           !picked.isEmpty {
+            PanelAnalytics.track("local_model_chosen", ["surface": "helpers"])
+        }
         Panel.send(action: action, value: value.boxed)
     }
 
