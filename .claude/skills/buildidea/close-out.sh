@@ -34,7 +34,7 @@
 # CODEX_SESSION_ID: match the exact conversation, never a folder or ancestor.
 #
 # It prints one line saying what happened and **never fails the caller**. No
-# daemon, no token, no VS Code window and "could not work out which session this
+# daemon (after waiting out a restart), no token, no VS Code window and "could not work out which session this
 # is" are all normal outcomes on some machine somewhere; the plan is on disk and
 # the card is on the board either way, so none of them is worth an error.
 set -u
@@ -117,10 +117,23 @@ if [ ! -r "$token_file" ]; then
 fi
 token=$(cat "$token_file")
 
-state=$(curl -sf --max-time 5 "http://127.0.0.1:$port/api/state") || {
-  echo "close-out: Dark Army's daemon is not answering; nothing closed."
-  exit 0
-}
+# Dark Army may be restarting at this very moment — a rebuild and restart
+# from another session leaves the API door shut for several seconds, and a
+# planning run that finishes inside that window used to strand its tab (19 Dec
+# 2026: two magpie plans closed out at 21:08:51, the door reopened at 21:08:57).
+# So a failed read is retried every two seconds until the wait runs out
+# (DARK_ARMY_CLOSE_OUT_WAIT seconds, 60 by default; the tests shorten it).
+wait_left="${DARK_ARMY_CLOSE_OUT_WAIT:-60}"
+case "$wait_left" in ''|*[!0-9]*) wait_left=60 ;; esac
+while :; do
+  state=$(curl -sf --max-time 5 "http://127.0.0.1:$port/api/state") && break
+  if [ "$wait_left" -le 0 ]; then
+    echo "close-out: Dark Army's daemon is not answering; nothing closed."
+    exit 0
+  fi
+  sleep 2
+  wait_left=$((wait_left - 2))
+done
 
 # Grok exports GROK_SESSION_ID as the same id Dark Army records. Its tools run
 # under `grok agent leader`, whose parent is PID 1, so the TUI that owns
