@@ -477,3 +477,119 @@ def test_a_finished_step_awaiting_its_merge_reads_finished_not_waiting():
     assert (rows["s1"]["route_state"], rows["s1"]["route_words"]) == (
         "running", "Step 1 · finished")
     assert rows["s2"]["route_words"] == "Step 2 · after step 1"
+
+
+# --- a standing loop's page (`docs/standing-loops.md`) --------------------
+
+LOOP_NOW = time.mktime((2026, 12, 17, 12, 0, 0, 0, 0, -1))
+LOOP_CHARTER = """# Loop: events
+
+- **Goal:** Keep the analytics list honest.
+- **Keeps:** silent_events at most 3
+- **Renews:** 2026-12-22
+- **Open cards:** 2
+- **Budget:** half
+"""
+
+
+def _reading(n, value, day=None):
+    from datetime import datetime, timedelta
+    when = datetime.fromtimestamp(LOOP_NOW) - timedelta(days=n)
+    return {"day": when.date().isoformat(), "value": value, "at": LOOP_NOW - n}
+
+
+def loop_detail(kids=(), readings=(), now=LOOP_NOW, **goal_over):
+    base = {"created_at": LOOP_NOW - 86400, "loop_renewed_until": ""}
+    base.update(goal_over)
+    return av.goal_detail(goal(**base), list(kids), (), LOOP_CHARTER, "", now,
+                          loop_readings=list(readings))
+
+
+def test_a_loops_detail_carries_its_readings_newest_first_marked_in_or_over():
+    page = loop_detail(readings=[_reading(2, 1), _reading(1, 6),
+                                 _reading(0, 3)])
+    block = page["loop"]
+    assert [r["value"] for r in block["readings"]] == [3, 6, 1]
+    assert [r["in_line"] for r in block["readings"]] == [True, False, True]
+    assert block["bound"] == 3 and block["cap"] == 2 and block["open"] == 0
+    assert block["in_line"] is True
+    assert "(in line)" in block["latest_words"]
+    assert block["renews_words"] == "Week ends 22 Dec"
+    assert block["lapsed"] is False and block["renew_offered"] is True
+    assert page["header"]["deadline_words"] == "Week ends 22 Dec"
+    assert page["header"]["days_words"] == "5 days left"
+
+
+def test_a_loops_readings_are_capped_at_fourteen():
+    page = loop_detail(readings=[_reading(n, n) for n in range(30)])
+    assert len(page["loop"]["readings"]) == 14
+    assert page["loop"]["readings"][0]["value"] == 0
+
+
+def test_a_loop_counts_its_open_cards_against_its_cap():
+    kids = [kid(1, column_name="backlog", merge_state=""),
+            kid(2, column_name="in_progress", merge_state=""),
+            kid(3)]
+    block = loop_detail(kids=kids, readings=[_reading(0, 5)])["loop"]
+    assert (block["open"], block["cap"]) == (2, 2)
+    assert "(over)" in block["latest_words"]
+
+
+def test_a_loop_with_no_fresh_reading_says_so_and_claims_nothing():
+    empty = loop_detail()["loop"]
+    assert empty["latest_words"] == "No reading yet" and empty["in_line"] is False
+    stale = loop_detail(readings=[_reading(9, 1)])["loop"]
+    assert "too old to act on" in stale["latest_words"]
+    assert stale["in_line"] is False
+
+
+def test_the_loop_block_holds_no_path_root_or_token():
+    page = loop_detail(readings=[_reading(0, 5)],
+                       root="/Users/someone/proj", plan_path="/x/c.md")
+    text = json.dumps(page["loop"])
+    assert "/" not in text.replace("n/a", "")
+    assert "someone" not in text and "token" not in text.lower()
+
+
+def test_a_lapsed_loop_reads_lapsed_and_needs_you_to_renew():
+    page = loop_detail(created_at=LOOP_NOW - 30 * 86400)
+    assert page["header"]["state"] == "lapsed"
+    assert page["header"]["state_words"] == "Paused — renew to resume"
+    assert page["loop"]["lapsed"] is True
+    assert page["header"]["days_words"] == "Paused"
+    assert page["loop"]["renews_words"].startswith("Week ended ")
+    first = page["needs_you"][0]
+    assert first["kind"] == "renew" and first["card_id"] == "g1"
+    assert "Keep going for a week" in first["words"]
+
+
+def test_a_week_that_ends_today_needs_you_and_a_mid_week_loop_does_not():
+    today = loop_detail(created_at=LOOP_NOW - 30 * 86400,
+                        loop_renewed_until="2026-12-17")
+    ends = [n for n in today["needs_you"] if n["kind"] == "renew"]
+    assert today["header"]["state"] == "running"
+    assert ends and ends[0]["words"] == "This loop's week ends today"
+    mid = loop_detail()
+    assert not [n for n in mid["needs_you"] if n["kind"] == "renew"]
+
+
+def test_a_finished_loop_offers_no_renewal():
+    page = loop_detail(column_name="done", created_at=LOOP_NOW - 30 * 86400)
+    assert page["loop"]["renew_offered"] is False
+    assert not [n for n in page["needs_you"] if n["kind"] == "renew"]
+
+
+def test_an_ordinary_goals_loop_block_is_empty():
+    page = detail([kid(1)])
+    assert page["loop"] == {}
+    assert page["header"]["deadline_words"].startswith("Deadline ")
+
+
+def test_the_list_marks_a_loop_and_its_lapse():
+    cards = [goal(id="g1", created_at=100.0),
+             goal(id="g2", created_at=200.0, title="Loop")]
+    rows = av.goal_list(cards, NOW, loop_info={"g2": {"lapsed": True}})
+    by_id = {r["id"]: r for r in rows}
+    assert by_id["g1"]["loop"] is False and by_id["g1"]["state"] == "running"
+    assert by_id["g2"]["loop"] is True and by_id["g2"]["state"] == "lapsed"
+    assert by_id["g2"]["state_words"] == "Paused — renew to resume"

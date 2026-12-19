@@ -9,6 +9,8 @@ Lifted out of `CLAUDE.md` for the reason the other contract documents were
 held under 30,000 UTF-8 bytes (`host/tests/test_claude_md_size.py` pins the
 ceiling), and this is the argument behind one line of it.
 
+What a pilot learns about *running a goal* is not a knowledge note: it goes to the shared pilot lessons (`docs/pilot-lessons.md`).
+
 ## The store
 
 `host/dark_army_daemon/knowledge_store.py`. One table, `knowledge_entries`,

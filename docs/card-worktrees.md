@@ -629,7 +629,11 @@ success every card sharing the folder has its **folder** cleared
 both) and the trust copies are taken back. **The branch is not deleted here**
 and the card keeps the memory of it: it is there to merge, and MERGE is the one
 verb that deletes it (*Review and merge*). A folder a merge or a helper holds
-(`_merge_hold`) is deferred, never removed.
+(`_merge_hold`) is deferred, never removed; so is one whose card still has a
+review or Review & merge helper on record (`_consult_holds`) — that record is
+taken back from disk at a restart, before the helper's session is in the
+agents snapshot again, so a restart never removes a folder under a running
+review.
 
 ## Stale registrations
 

@@ -419,7 +419,8 @@ struct PanelView: View {
                     acks: snapshot.inbox.available ? snapshot.inbox.acks : [],
                     fleet: snapshot.agents,
                     review: snapshot.review,
-                    trips: snapshot.board.mergeTrips)
+                    trips: snapshot.board.mergeTrips,
+                    proposals: snapshot.settingAsks.proposals)
     }
 
     /// The face an inbox entry wears: the fleet's own row for the session it
@@ -489,6 +490,15 @@ struct PanelView: View {
             }
             revealedForCard = true
             NotificationCenter.default.post(name: .panelOpenBoard, object: nil)
+        case .setting(let id):
+            // A proposed switch opens Settings at its row, where the strip's
+            // Apply is; the entry itself answers nothing.
+            guard let proposal = snapshot.settingAsks.proposal(setting: id) else {
+                Trace.log("inbox — proposal gone \(id)")
+                return
+            }
+            NotificationCenter.default.post(name: .panelOpenSettingsRow,
+                                            object: proposal.rowId)
         }
     }
 
@@ -3062,7 +3072,12 @@ struct PanelView: View {
             // The rail's choice, read here where the page is built, so the
             // pinned call site in the body keeps its spelling.
             scope: boardMirror.projectFilter,
-            projectNames: snapshot.board.projectNames)
+            projectNames: snapshot.board.projectNames,
+            // The rail's own All and Show only, so the board and every other
+            // page keep the project picked here.
+            onScope: { name in
+                if name.isEmpty { board.clearProjectFilter() } else { board.soloProjectFilter(name) }
+            })
     }
 
     /// The bar's **dashboard** segment: open it over everything, or close
