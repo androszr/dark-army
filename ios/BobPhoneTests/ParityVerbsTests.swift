@@ -134,7 +134,13 @@ final class ParityVerbsTests: XCTestCase {
         XCTAssertFalse(W.isPrimary(.startHere, column: "backlog"))
         // A card waiting on a decision outlines Answer, where it is offered.
         XCTAssertEqual(W.primary(column: "in_progress", answerOffered: true), .answer)
-        XCTAssertEqual(W.primary(column: "backlog", answerOffered: true), .start)
+        XCTAssertEqual(W.primary(column: "backlog", answerOffered: true), .answer)
+        XCTAssertEqual(W.primary(column: "prep", answerOffered: true), .answer)
+        XCTAssertEqual(W.primary(column: "prep", kind: "scout", answerOffered: true), .answer)
+        XCTAssertFalse(W.isPrimary(.start, column: "backlog", answerOffered: true))
+        XCTAssertNil(W.primary(column: "done", answerOffered: true))
+        // Delete still outranks Answer in Prep.
+        XCTAssertEqual(W.primary(column: "prep", answerOffered: true, deleteOffered: true), .delete)
         XCTAssertFalse(W.isPrimary(.done, column: "in_progress", answerOffered: true))
         // A Prep card whose refinement found nothing to plan outlines Delete.
         XCTAssertEqual(W.primary(column: "prep", deleteOffered: true), .delete)
