@@ -251,3 +251,29 @@ def test_handoff_tries_and_step_are_sent():
         "detail": {"kind": "card", "mode": "five_hour", "tries": 3,
                    "duration_seconds": 12.7}})
     assert props["tries"] == 3 and props["duration_seconds"] == 12
+
+
+def test_the_loop_kinds_map_and_an_unknown_refusal_reason_sends_other():
+    from dark_army_daemon import loops
+    assert analytics.DIARY_EVENTS["loop_renewed"] == "loop_renewed"
+    assert analytics.DIARY_EVENTS["loop_lapsed"] == "loop_lapsed"
+    assert analytics.DIARY_EVENTS["loop_reading"] == "loop_reading_taken"
+    assert analytics.DIARY_EVENTS["loop_card_refused"] == "loop_card_refused"
+    for reason in loops.REFUSAL_REASONS:
+        event, props = analytics.event_from_diary(
+            "loop_card_refused", {"detail": {"reason": reason}})
+        assert event == "loop_card_refused" and props == {"reason": reason}
+    event, props = analytics.event_from_diary(
+        "loop_card_refused", {"detail": {"reason": "Back in line — x is 2"}})
+    assert props == {"reason": "other"}
+    event, props = analytics.event_from_diary(
+        "loop_reading", {"detail": {"kind": "silent_events", "count": 4,
+                                    "reason": "words", "path": "/p"}})
+    assert event == "loop_reading_taken"
+    assert props == {"kind": "silent_events", "count": 4}
+    event, props = analytics.event_from_diary(
+        "loop_renewed", {"detail": {"status": "lapsed"}})
+    assert (event, props) == ("loop_renewed", {"status": "lapsed"})
+    event, props = analytics.event_from_diary(
+        "loop_lapsed", {"detail": {"count": 2}})
+    assert (event, props) == ("loop_lapsed", {"count": 2})

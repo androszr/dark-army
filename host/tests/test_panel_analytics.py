@@ -26,7 +26,7 @@ USAGE_EVENTS = (
     "panel_retry_pressed", "card_save_merged",
     "comm_message_sent", "comm_stop_pressed", "comm_link_lost_shown",
     "comm_completion_used", "comm_copy_pressed", "board_filter_changed",
-    "talk_used", "card_change_opened",
+    "talk_used", "card_change_opened", "project_selected",
 )
 EXISTING_EVENTS = (
     "panel_opened", "board_viewed", "composer_opened", "settings_opened",
@@ -39,6 +39,7 @@ VALID = {
     "panel_opened": {}, "board_viewed": {}, "composer_opened": {},
     "settings_opened": {}, "card_window_opened": {"column": "backlog"},
     "terminals_toggled": {"open": True},
+    "project_selected": {"waiting": True, "working": False},
     "permission_answer_pressed": {"allow": False},
     "account_handoff_switched": {"on": True},
     "autopilot_fix_pressed": {"ok": True},

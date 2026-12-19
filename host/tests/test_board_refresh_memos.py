@@ -176,7 +176,7 @@ def test_cached_realpath_holds_only_inside_a_snapshot(tmp_path, monkeypatch):
 def test_session_lookup_uses_the_snapshot_memo():
     import inspect
     from dark_army_daemon import daemon_board
-    src = inspect.getsource(daemon_board.BoardVerbsMixin._session_id_inside)
+    src = inspect.getsource(daemon_board.BoardVerbsMixin._rows_inside)
     assert "os.path.realpath" not in src
     assert src.count("dispatch.cached_realpath(") == 2
 

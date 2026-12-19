@@ -663,6 +663,8 @@ struct MissionTerminalColumn: View {
                             .equatable()
                             .id(activeSession)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .modifier(MissionFocusHeartbeat(session: activeSession,
+                                                            client: client))
                     } else {
                         TerminalPane(agent: missionAgent, client: client,
                                      onInputFocus: onInputFocus,

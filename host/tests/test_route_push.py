@@ -75,6 +75,15 @@ def test_both_events_call_the_leg():
     src = (ROOT / "host" / "dark_army_daemon" / "daemon_board.py").read_text()
     assert 'route_push.send(self, "scouting")' in src
     assert 'route_push.send(self, "worktrees")' in src
+    assert 'route_push.send(self, "needs")' in src
+
+
+def test_a_waiting_decision_routes_to_needs_with_the_fixed_title(monkeypatch):
+    d = _daemon()
+    assert _run(d, "needs", monkeypatch) == "sent:1"
+    (_, body), = d._relay_connector.calls
+    assert body == {"title": "A decision is waiting on you", "badge": 2,
+                    "kind": "attention", "route": "needs"}
 
 
 @pytest.mark.asyncio

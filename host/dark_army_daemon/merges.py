@@ -161,6 +161,9 @@ CHECKS_FAILED_NOTE = ("Merge needs you: the project's merge checks failed "
                       "({0}) — see {1}.")
 #: The fix helper is in the folder / is not.
 HELPER_AT_WORK_SUFFIX = " An assistant is working on it in the card's folder."
+#: Another session (not Dark Army's Fix assistant) holds the folder open.
+SESSION_OPEN_SUFFIX = (" A session is still open in this card's folder — "
+                       "close it, then press Fix or MERGE.")
 PRESS_AGAIN_SUFFIX = (" Press Fix to open this card's assistant in its "
                       "folder, or fix it by hand and press MERGE again.")
 #: The unsaved-edits stop's own offer, after `OVERLAP_REFUSAL`.
