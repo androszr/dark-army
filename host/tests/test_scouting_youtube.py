@@ -102,7 +102,10 @@ def test_ytdlp_args_with_and_without_a_sign_in():
     anon = yt.ytdlp_args("yt-dlp", VID, "/w", None, False)
     assert "--cookies-from-browser" not in anon
     assert anon[-2:] == ["--", "https://www.youtube.com/watch?v=" + VID]
-    assert "bv*[height<=720]+ba/b[height<=720]/b" in anon
+    assert "bv*[height<=1080]+ba/b[height<=1080]/b" in anon
+    assert "--write-subs" in anon
+    bare = yt.ytdlp_args("yt-dlp", VID, "/w", None, False, captions=False)
+    assert "--write-subs" not in bare and "--write-auto-subs" not in bare
     assert "--ignore-config" in anon and "--no-playlist" in anon
     signed = yt.ytdlp_args("yt-dlp", VID, "/w", "chrome", False)
     i = signed.index("--cookies-from-browser")
@@ -181,8 +184,22 @@ def test_showinfo_and_thinning():
 def test_frames_filter_is_one_argv_element():
     argv = yt.frames_args("ffmpeg", "v.mp4", "/f")
     vf = argv[argv.index("-vf") + 1]
-    assert "gt(scene,0.3)" in vf and "gte(t-prev_selected_t,30)" in vf
-    assert "scale='min(1280,iw)':-2" in vf and vf.endswith("showinfo")
+    assert "gt(scene,0.1)*gte(t-prev_selected_t,1)" in vf
+    assert "gte(t-prev_selected_t,15)" in vf
+    assert "scale='min(1568,iw)':-2" in vf and vf.endswith("mpdecimate,showinfo")
+
+
+def test_a_talk_keeps_enough_pictures_to_read_its_slides():
+    # A slide deck runs to dozens of slides; 24 pictures lost most of them.
+    assert yt.MAX_FRAMES >= 120 and yt.FLOOR_SECONDS <= 15
+    assert yt.SCENE_THRESHOLD <= 0.1
+    assert "bv*[height<=1080]+ba/b[height<=1080]/b" in yt.ytdlp_args(
+        "yt-dlp", VID, "/w", None, False)
+
+
+def test_the_reference_has_the_run_write_up_every_slide():
+    text = REFERENCE.read_text()
+    assert "slides.md" in text and "never skip frames" in text
 
 
 def test_scrub_drops_cookie_lines_and_long_tokens():
@@ -200,7 +217,8 @@ class FakeTools:
     """Stands in for yt-dlp, ffmpeg, ffprobe and mw, writing what each would."""
 
     def __init__(self, *, video_ok=True, needs_sign_in=False, mw_ok=True,
-                 captions=True, frames=3):
+                 captions=True, frames=3, captions_429=False):
+        self.captions_429 = captions_429
         self.video_ok = video_ok
         self.needs_sign_in = needs_sign_in
         self.mw_ok = mw_ok
@@ -239,6 +257,10 @@ class FakeTools:
             Path(work, VID + ".en.vtt").write_text(VTT)
         if "--skip-download" in argv:
             return subprocess.CompletedProcess(argv, 0, "", "")
+        if self.captions_429 and "--write-subs" in argv:
+            return subprocess.CompletedProcess(
+                argv, 1, "", "ERROR: Unable to download video subtitles for 'en': "
+                "HTTP Error 429: Too Many Requests")
         if self.needs_sign_in and not signed:
             return subprocess.CompletedProcess(
                 argv, 1, "", "ERROR: Sign in to confirm you're not a bot")
@@ -268,13 +290,13 @@ def _run(tmp_path, tools, **kw):
 
 
 def test_a_video_is_heard_and_seen(tmp_path):
-    tools = FakeTools(frames=30)
+    tools = FakeTools(frames=150)
     out, m = _run(tmp_path, tools)
     assert m["transcript_source"] == "mw"
     assert (out / "transcript.md").read_text() == "[00:02] Spoken words.\n"
-    assert len(m["frames"]) == 24  # thinned
+    assert len(m["frames"]) == 120  # thinned
     assert m["frames"][0] == {"file": "frames/f_0001.jpg", "at": "00:00", "t": 0.0}
-    assert len(list((out / "frames").glob("*.jpg"))) == 24
+    assert len(list((out / "frames").glob("*.jpg"))) == 120
     assert m["title"] == "A talk" and m["channel"] == "Chan" and m["duration_s"] == 95
     assert (out / "description.txt").read_text() == "About agents."
     assert not (out / ".work").exists()  # the video and the sound are gone
@@ -292,6 +314,15 @@ def test_a_refusal_is_retried_signed_in(tmp_path):
     assert len(ytdlp_calls) == 2
     assert "--cookies-from-browser" in ytdlp_calls[1]
     assert "signed_in" in m["warnings"] and m["transcript_source"] == "mw"
+
+
+def test_a_refused_caption_download_still_fetches_the_video(tmp_path):
+    tools = FakeTools(captions_429=True, captions=False)
+    _, m = _run(tmp_path, tools)
+    ytdlp_calls = [c for c in tools.calls if c[0].endswith("yt-dlp")]
+    assert len(ytdlp_calls) == 2 and "--write-subs" not in ytdlp_calls[1]
+    assert "captions_refused" in m["warnings"]
+    assert m["transcript_source"] == "mw" and m["frames"]
 
 
 def test_no_cookies_means_no_sign_in(tmp_path):
