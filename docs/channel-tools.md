@@ -7,6 +7,12 @@ that file is the current contract and is held under 30,000 UTF-8 bytes
 per-verb argument behind three lines of it. Nothing here is new; every
 paragraph was `CLAUDE.md`'s and is reproduced unchanged.
 
+**Every request is answered.** A handler that raises still answers its id —
+an `isError` result for `tools/call`, a JSON-RPC error otherwise
+(`_answer_failed`) — because Claude Code waits thirty minutes on an
+unanswered tool call. `session_cwd` never raises: a session whose card folder
+was released under it falls back to the shell's `PWD`.
+
 `tools_for_host` is the single capability boundary and `call_tool` re-checks
 it, because omitting a tool from `tools/list` is not a guard. Claude gets all
 twenty-four; `HOST_CODEX` gets `dark_army_add_card` + `dark_army_close_card` +
