@@ -9,7 +9,8 @@ Writes into --out (a scratch folder outside the checkout):
     manifest.json    id, title, channel, duration, transcript source, frames, warnings
     transcript.md    one `[mm:ss] text` line per spoken segment
     description.txt  the video's own description
-    frames/f_NNNN.jpg  at most 24 pictures, where the picture changes (and every 30 s)
+    frames/f_NNNN.jpg  at most 120 pictures: every slide change (the same
+                       picture twice is dropped) and one every 15 s
 
 and deletes the video and its sound before it exits. Exit 0 when a transcript
 or frames came, else 1; the last stdout line is always the manifest's path or
@@ -17,7 +18,7 @@ or frames came, else 1; the last stdout line is always the manifest's path or
 
 Borrowed from Magpie (`magpie/youtube.py`, `transcribe.py`, `frames.py`):
 
-- **yt-dlp** downloads at most 720p, first with no sign-in; on a bot check,
+- **yt-dlp** downloads at most 1080p, first with no sign-in; on a bot check,
   a sign-in wall or a PO-token refusal it tries again reading the sign-in
   from the browser (`--cookies-from-browser`; `--no-cookies` forbids it), and
   if still no video comes, the captions alone. A cookie is never written,
@@ -54,10 +55,18 @@ DEFAULT_BROWSER = "chrome"
 DEFAULT_MODEL = "parakeet-pro:nvidia_parakeet-v3_494MB"
 LOCAL_ENGINES = frozenset(("whisperkit", "parakeet", "parakeet-pro", "whispercpp"))
 
-SCENE_THRESHOLD = 0.3
-FLOOR_SECONDS = 30
-MAX_FRAMES = 24
-MAX_WIDTH = 1280
+# A talk is mostly slides: a slide change in a speaker-and-slides layout
+# scores well under 0.3, so the threshold is low; a one-second gap keeps a
+# camera cut or a build animation from flooding the cut, mpdecimate drops a
+# picture that barely differs from the one before (the same slide), and the
+# floor still takes a picture every 15 s. Up to 120 pictures, wide enough
+# that the words on a slide stay readable.
+SCENE_THRESHOLD = 0.1
+SCENE_GAP_SECONDS = 1
+FLOOR_SECONDS = 15
+MAX_FRAMES = 120
+MAX_WIDTH = 1568
+MAX_HEIGHT = 1080
 
 DOWNLOAD_TIMEOUT = 2 * 60 * 60
 PROBE_TIMEOUT = 120
@@ -178,6 +187,11 @@ def wants_sign_in(output: str) -> bool:
 
 # -------------------------------------------------------------- download
 
+def captions_refused(output: str) -> bool:
+    low = (output or "").lower()
+    return "subtitle" in low and ("429" in low or "too many requests" in low)
+
+
 def pot_args(locate: Callable[[str], Optional[str]] = find_tool,
              server_home: str = POT_SERVER_HOME) -> List[str]:
     if not os.path.isdir(server_home):
@@ -192,18 +206,22 @@ def pot_args(locate: Callable[[str], Optional[str]] = find_tool,
 
 
 def ytdlp_args(ytdlp: str, video_id: str, work: str, browser: Optional[str],
-               captions_only: bool, extra: Sequence[str] = ()) -> List[str]:
+               captions_only: bool, extra: Sequence[str] = (),
+               captions: bool = True) -> List[str]:
     args = [ytdlp, "--ignore-config", "--no-playlist", "--no-progress", "--newline"]
     if browser is not None:
         args += ["--cookies-from-browser", browser]
     args += ["--socket-timeout", "30", "--retries", "3", "--fragment-retries", "3",
-             "--write-info-json", "--write-subs", "--write-auto-subs",
-             "--sub-langs", "en,en-orig,.*-orig,-live_chat", "--sub-format", "vtt/best",
-             "-o", "%s/%%(id)s.%%(ext)s" % str(work).replace("%", "%%")]
+             "--write-info-json"]
+    if captions or captions_only:
+        args += ["--write-subs", "--write-auto-subs",
+                 "--sub-langs", "en,en-orig,.*-orig,-live_chat", "--sub-format", "vtt/best"]
+    args += ["-o", "%s/%%(id)s.%%(ext)s" % str(work).replace("%", "%%")]
     if captions_only:
         args += ["--skip-download"]
     else:
-        args += ["-f", "bv*[height<=720]+ba/b[height<=720]/b", "-S", "ext:mp4:m4a",
+        args += ["-f", "bv*[height<=%d]+ba/b[height<=%d]/b" % (MAX_HEIGHT, MAX_HEIGHT),
+                 "-S", "ext:mp4:m4a",
                  "--merge-output-format", "mp4"]
     args += list(extra)
     args += ["--", canonical_url(video_id)]
@@ -258,10 +276,12 @@ def download(video_id: str, work: str, *, ytdlp: str, browser: Optional[str],
     warnings: List[str] = []
     tail = ""
 
-    def attempt(with_browser: bool, captions_only: bool) -> Tuple[int, str]:
+    def attempt(with_browser: bool, captions_only: bool,
+                captions: bool = True) -> Tuple[int, str]:
         argv = ytdlp_args(ytdlp, video_id, work, browser if with_browser else None,
-                          captions_only, extra)
-        log("yt-dlp: %s%s" % ("captions only" if captions_only else "video",
+                          captions_only, extra, captions=captions)
+        log("yt-dlp: %s%s" % ("captions only" if captions_only else
+                              "video" if captions else "video without captions",
                               ", signed in through " + browser if with_browser else ""))
         try:
             proc = runner(argv, timeout=DOWNLOAD_TIMEOUT, env=env)
@@ -274,8 +294,18 @@ def download(video_id: str, work: str, *, ytdlp: str, browser: Optional[str],
     code, out = attempt(False, False)
     tail = out
     video = _find_video(work, video_id)
+    with_captions = True
+    if video is None and code != 127 and captions_refused(out):
+        # A refused caption request (YouTube's 429) aborts the whole
+        # download; the voice is transcribed here anyway, so fetch the
+        # video alone before anything else.
+        with_captions = False
+        warnings.append("captions_refused")
+        code, out = attempt(False, False, captions=False)
+        tail += "\n" + out
+        video = _find_video(work, video_id)
     if video is None and browser is not None and wants_sign_in(out):
-        code, out = attempt(True, False)
+        code, out = attempt(True, False, captions=with_captions)
         tail += "\n" + out
         warnings.append("signed_in")
         video = _find_video(work, video_id)
@@ -413,9 +443,10 @@ def probe_duration(video: str, *, ffprobe: Optional[str], runner: Runner) -> flo
 
 
 def select_filter() -> str:
-    return ("scale='min(%d,iw)':-2,select='isnan(prev_selected_t)+gt(scene,%s)"
-            "+gte(t-prev_selected_t,%d)',showinfo" % (MAX_WIDTH, SCENE_THRESHOLD,
-                                                       FLOOR_SECONDS))
+    return ("scale='min(%d,iw)':-2,select='isnan(prev_selected_t)"
+            "+gt(scene,%s)*gte(t-prev_selected_t,%d)+gte(t-prev_selected_t,%d)',"
+            "mpdecimate,showinfo" % (MAX_WIDTH, SCENE_THRESHOLD, SCENE_GAP_SECONDS,
+                                     FLOOR_SECONDS))
 
 
 def frames_args(ffmpeg: str, video: str, frames_dir: str) -> List[str]:
