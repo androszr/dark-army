@@ -106,8 +106,10 @@ SPLICED_KEYS = frozenset({
 #: `pack_install` rewrites such a region only while it is still the bytes the
 #: pack last wrote (`managed_digest`, recorded per project in the ledger's
 #: `pack_digests`); once the project has edited it, the file is the
-#: project's. A file with no markers at all is the project's own text: the
-#: pack splices its region in above it once, and never rewrites that text.
+#: project's. A file with no markers at all is the project's own text (its
+#: own page, or the template with the markers taken out): the pack leaves the
+#: whole file alone and a card worktree never carries it
+#: (`pack_install.is_carried_pack_path`). Deleting it re-seeds the template.
 PROJECT_FILLED_KEYS = frozenset({
     "docs/context.md",
 })

@@ -106,6 +106,16 @@ def is_pack_path(key: str) -> bool:
     return _admissible(key)
 
 
+def is_carried_pack_path(key: str) -> bool:
+    """Whether a card's worktree may carry ``key`` from the main checkout.
+
+    A pack path, except the files the project fills in itself
+    (`pack_render.PROJECT_FILLED_KEYS`): agents edit those as ordinary
+    project docs, and a carried copy is skip-worktree, so an agent's edit
+    to it would never be committed and would refuse the card's merge."""
+    return is_pack_path(key) and key not in pack_render.PROJECT_FILLED_KEYS
+
+
 def pack_pathspecs() -> tuple:
     """Each destination with its trailing ``/`` stripped — the pathspecs a
     ``git status`` over the pack takes."""
@@ -636,9 +646,17 @@ def _write_render(
             if current and current != fresh and current != digests.get(key):
                 # The project filled the template in. Its answers stand.
                 continue
-            # Absent, or hand-written with no markers yet (the region goes
-            # above the project's text, which `splice` keeps), or still the
-            # bytes the pack last wrote: the pack writes, and owns, it.
+            if not current and existing.strip():
+                # No markers at all: the project wrote its own file, or took
+                # the markers out to own it. Never splice the blanks back
+                # above its text — magpie's resync did that on every pass
+                # (19 Dec 2026), the dirty file was carried into each card
+                # folder, swallowed the agents' own edits to it and refused
+                # every autopilot merge. Deleting the file re-seeds it.
+                digests.pop(key, None)
+                continue
+            # Absent, or still the bytes the pack last wrote: the pack
+            # writes, and owns, it.
             digests[key] = fresh
             if _write_one(root, key, pack_render.splice(existing, data),
                           _FILE_MODE):
