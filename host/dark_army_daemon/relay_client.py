@@ -115,7 +115,7 @@ PUSH_KINDS = ("security", "battery", "permission", "question", "picks",
 #: The page a tap opens (`route_push.ROUTES`), a closed set of words and
 #: nothing else; the phone maps it to `bobphone://<route>`. Pinned equal to
 #: `relay/api/push.js`'s `ROUTES`.
-PUSH_ROUTES = ("scouting", "worktrees")
+PUSH_ROUTES = ("scouting", "worktrees", "needs")
 #: Cast slugs a buzz may name as its portrait. `identity.NAMES` lowercased,
 #: every one ASCII (`test_identity.py` pins that). The live card's slug is
 #: checked against the same tuple (`push_activity`).

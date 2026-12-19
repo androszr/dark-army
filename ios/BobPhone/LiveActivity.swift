@@ -38,6 +38,13 @@ enum NeedsYouActivityRule {
                !runId.isEmpty {
                 return reviewSubject(item, runId: runId, in: snapshot)
             }
+            // A card parked on a decision wears its bound live agent's face,
+            // kind `question`: the Mac's `live_activity.waiters` decision
+            // candidate. An entry with no live agent draws no face.
+            if case .card = item.target, item.wire == .decision {
+                if let state = decisionSubject(item, in: snapshot) { return state }
+                continue
+            }
             guard case .session(let id) = item.target, sessionKinds.contains(item.wire),
                   !id.isEmpty else { continue }
             guard let (agent, _) = PhoneInbox.uniqueAgent(session: id,
@@ -61,6 +68,34 @@ enum NeedsYouActivityRule {
                 toolClass: toolClass)
         }
         return nil
+    }
+
+    /// The card for a parked decision: the bound agent, when it is a live
+    /// row. `since` is the row's own quiet moment (`quietSince`), else the
+    /// snapshot's stamp less its idle seconds, else 0 — the Mac's rule.
+    static func decisionSubject(_ item: PhoneInboxItem,
+                                in snapshot: Snapshot) -> NeedsYouAttributes.ContentState? {
+        guard !item.sessionId.isEmpty,
+              let (agent, category) = PhoneInbox.uniqueAgent(session: item.sessionId,
+                                                             agents: snapshot.agents),
+              PhoneInbox.liveBuckets.contains(category)
+        else { return nil }
+        let since: Double
+        if agent.quietSince > 0 {
+            since = agent.quietSince
+        } else {
+            since = snapshot.generatedAt > 0 && agent.idleSeconds > 0
+                ? snapshot.generatedAt - agent.idleSeconds : 0
+        }
+        return NeedsYouAttributes.ContentState(
+            // The row's own nickname, as the Mac sends it (the item's title
+            // is the card's).
+            nickname: agent.nickname,
+            slug: Cast.character(for: agent),
+            kind: kindWord(.decision),
+            work: work(for: agent, in: snapshot),
+            since: since,
+            sessionId: item.sessionId)
     }
 
     /// The card for a run waiting on picks. Bound to a live row it wears
@@ -140,7 +175,7 @@ enum NeedsYouActivityRule {
     static func kindWord(_ wire: PhoneInboxWireKind) -> String {
         switch wire {
         case .permission: return "permission"
-        case .question: return "question"
+        case .question, .decision: return "question"
         case .reviewPicks: return "picks"
         default: return "attention"
         }

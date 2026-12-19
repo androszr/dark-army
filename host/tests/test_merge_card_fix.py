@@ -101,14 +101,18 @@ async def test_conflict_offers_fix_in_the_card_folder(
 
 
 @pytest.mark.asyncio
-async def test_a_session_inside_the_folder_reads_as_at_work(
+async def test_only_the_fix_helper_reads_as_at_work(
         daemon, repo, monkeypatch):
     d, store = daemon
     card = await _done_card(d, store, repo)
     store.record_merge(card["id"], "conflict", "Merge needs you: stopped.")
     path = store.get(card["id"])["worktree_path"]
-    d._agents_snapshot_cache = _inside_row(path)
     got = store.get(card["id"])
+    d._agents_snapshot_cache = _inside_row(path)
+    assert d._merge_line(got).endswith(merges.SESSION_OPEN_SUFFIX)
+    d._agents_snapshot_cache = {"running": [
+        {"session_id": "fx", "cwd": path, "origin_by": "card-merge-fix",
+         "origin_card": card["id"]}]}
     assert d._merge_line(got).endswith(merges.HELPER_AT_WORK_SUFFIX)
     d._agents_snapshot_cache = {}
     assert d._merge_line(got).endswith(merges.PRESS_AGAIN_SUFFIX)
@@ -493,6 +497,28 @@ async def test_a_release_while_merging_is_deferred(daemon, repo, monkeypatch):
     assert not os.path.exists(card["worktree_path"])
     # The branch stays on the card.
     assert store.get(card["id"])["worktree_branch"] == card["worktree_branch"]
+
+
+@pytest.mark.asyncio
+async def test_a_review_taken_back_after_a_restart_keeps_its_folder(
+        daemon, repo, monkeypatch):
+    """Right after a restart the review's consult is back from disk but its
+    session is not in the (empty) agents snapshot yet: the folder stays."""
+    d, store = daemon
+    card = await _done_card(d, store, repo)
+    d._agents_snapshot_cache = {}
+    d._consults[card["id"]] = {"purpose": "review_merge", "session_id": "s9",
+                               "started": time.time(),
+                               "restored_at": time.time()}
+    assert await d._maybe_release_worktree({"id": card["id"]}) is False
+    assert os.path.isdir(card["worktree_path"])
+    assert card["id"] in d._worktree_release_queue
+    assert await d._release_still_safe(
+        card["id"], card["worktree_path"], False) == "wait"
+    d._consults.pop(card["id"])
+    d._worktree_release_queue = []
+    assert await d._maybe_release_worktree({"id": card["id"]}) is True
+    assert not os.path.exists(card["worktree_path"])
 
 
 @pytest.mark.asyncio

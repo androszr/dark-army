@@ -542,7 +542,7 @@ def test_the_ranking_agrees_with_the_phones_kind_order():
     assert rungs[-1] == "return a.target.key < b.target.key"
     assert "idleSeconds" not in before and "since" not in before
     src = (ROOT / "host" / "dark_army_daemon" / "live_activity.py").read_text()
-    assert "KINDS.index(kind), title_key(nickname or name or sid), sid" in src
+    assert "SUBJECT_RANK.index(kind), title_key(nickname or name or sid), sid" in src
     # The phone's title: nickname, else name, else the session id.
     assert 'agent.nickname.isEmpty\n                ? (agent.name.isEmpty ? agent.sessionId : agent.name)' in swift
 
@@ -1993,3 +1993,70 @@ def test_a_permission_ask_keeps_its_face_whatever_the_acks():
     prompts = {"p1": {"request_id": "r1", "session_id": "p1"}}
     acks = [_ack("s:p1", "waiting"), _ack("s:p1", "permission")]
     assert live_activity.subject(snap, prompts, acks=acks)["session_id"] == "p1"
+
+
+# --- a card parked on a decision (plans/2026-12-13-waiting-decision-needs-you.md) ---
+
+
+def _decision_card(cid="dc1", sid="w1", question="Keep it?", **extra):
+    return dict({"id": cid, "title": "Rework", "session_id": sid,
+                 "decision_due": True, "decision_question": question}, **extra)
+
+
+def test_a_decision_card_bound_to_a_stopped_row_is_a_question_subject():
+    snap = {"waiting": [_row("w1", "Audit", 600)]}
+    head = live_activity.subject(snap, {}, cards=[_decision_card()])
+    assert head["session_id"] == "w1" and head["kind"] == "question"
+    assert head["nickname"] == "Audit"
+    assert live_activity.carded_sessions([_decision_card()]) == {"w1"}
+    state = live_activity.content_state(head, "", 1_000)
+    assert state["kind"] == "question" and state["slug"] == cast.character_for("Audit", "w1")
+
+
+def test_a_decision_ranks_after_a_question_and_picks_and_before_attention():
+    snap = {"waiting": [_row("w1", "Audit", 5), _row("a1", "Zed", 5),
+                        _row("q1", "Yan", 5, questions=[{"text": "?"}])]}
+    cards = [_decision_card()]
+    ranked = live_activity.waiters(snap, {}, cards=cards)
+    assert [w["session_id"] for w in ranked] == ["q1", "w1", "a1"]
+    runs = [{"id": "r1", "state": "picks", "project": "P", "findings_at": 1}]
+    ranked = live_activity.waiters(snap, {}, cards=cards, review_runs=runs)
+    assert [w["kind"] for w in ranked] == ["question", "picks", "question", "attention"]
+    assert ranked[1]["run_id"] == "r1" and ranked[2]["session_id"] == "w1"
+
+
+def test_a_question_on_the_bound_row_keeps_its_own_entry():
+    snap = {"waiting": [_row("w1", "Audit", 5, questions=[{"text": "?"}])]}
+    ranked = live_activity.waiters(snap, {}, cards=[_decision_card()])
+    assert [w["session_id"] for w in ranked] == ["w1"]
+    assert "card_id" not in ranked[0]
+
+
+def test_a_dismissed_decision_ack_drops_its_face_and_a_stale_one_does_not():
+    snap = {"waiting": [_row("w1", "Audit", 5)]}
+    cards = [_decision_card()]
+    fresh = [{"key": "c:dc1", "kind": "decision",
+              "fp": inbox_ack.fingerprint("decision", "Keep it?")}]
+    stale = [{"key": "c:dc1", "kind": "decision",
+              "fp": inbox_ack.fingerprint("decision", "Old?")}]
+    assert live_activity.subject(snap, {}, cards=cards, acks=fresh) is None
+    assert live_activity.subject(snap, {}, cards=cards, acks=stale)["session_id"] == "w1"
+
+
+def test_an_unbound_or_dead_session_decision_is_no_subject():
+    snap = {"waiting": [_row("w1", "Audit", 5)], "finished": [_row("gone", "Vex")]}
+    # An unbound card draws no face and takes no row's entry.
+    head = live_activity.subject(snap, {}, cards=[_decision_card(sid="")])
+    assert head["session_id"] == "w1" and head["kind"] == "attention"
+    ranked = live_activity.waiters({"finished": [_row("gone", "Vex")]}, {},
+                                   cards=[_decision_card(sid="gone")])
+    assert ranked == []
+    ranked = live_activity.waiters({}, {}, cards=[_decision_card(sid="nobody")])
+    assert ranked == []
+
+
+def test_an_answered_card_falls_back_to_the_sessions_own_stopped_entry():
+    snap = {"waiting": [_row("w1", "Audit", 5)]}
+    cards = [_decision_card(decision_due=False)]
+    assert live_activity.carded_sessions(cards) == set()
+    assert live_activity.subject(snap, {}, cards=cards)["session_id"] == "w1"

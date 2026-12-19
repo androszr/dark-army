@@ -23,7 +23,7 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
   stay gone until a different process returns; tty proof stays private.
   A human may close a proven stopped native root via `can_close`; fresh
   journal/holder/turn checks and bridge 0.1.12+ apply (`docs/codex-contract.md`).
-  Codex board MCP exposes add/attach/close only. Private planning-terminal close
+  Codex board MCP exposes the thirteen verbs that write a board row or the lessons file and type nothing (`docs/channel-tools.md`). Private planning-terminal close
   requires a ten-minute receipt from session-attributed attachment.
   Opt-in stopped-native reply uses exact ownership and bridge 0.1.21+;
   shared-server TUI replies instead use the local server's explicit direct-input
@@ -136,7 +136,7 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
   heartbeats (`CHANNEL_CLAIM_SECONDS`, 45s — over the channel's 30s
   heartbeat, under the 95s staleness window).
 
-  **Fifteen tools, the only inbound verbs here**, each scoped so that winning
+  **Twenty-four tools, the only inbound verbs here** (two are the pilots' shared lessons, `docs/pilot-lessons.md`), each scoped so that winning
   the attach race gains an attacker nothing they did not have. In full, and
   the dual-name window, in `docs/channel-tools.md`; what must hold:
   `tools_for_host` is the one capability boundary and `call_tool` re-checks
@@ -303,7 +303,10 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     agent** verb `autopilot_fix` (`goal` id only; loopback route
     `_autopilot_fix_request`, 200 `started` / 409 words / 400 bad id) runs
     `open_autopilot_fix` (`docs/context-board.md`); on `LAN_ACTIONS`,
-    `REMOTE_ACTIONS` and `BOT_NEVER_ACTIONS`.
+    `REMOTE_ACTIONS` and `BOT_NEVER_ACTIONS`. A standing loop's page adds a
+    `loop` block (numbers and words, no path) and its renewal verb
+    `board_loop_renew` (loopback only, the desk token alone, on no phone
+    tuple; `daemon_loops.LoopsMixin.renew_loop`): `docs/standing-loops.md`.
 
     **The plan list and body** (`plan_index.py`, pure; loopback
     `GET /api/plans` / `GET /api/plan`; sealed `plans` / `plan`) are
@@ -390,6 +393,9 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     `docs/phone-contract.md`, *The waiting agent is a Live Activity*, and
     `docs/transport-contract.md`, *The buzz has a live-card leg*; picks:
     `docs/review-runs.md`.
+  - **Mission Control's Settings verbs** (`dark_army_propose_setting`,
+    `dark_army_open_setting`) live in `daemon_setting_asks.py`; the rules are
+    `setting_asks.py` and the contract is `docs/channel-tools.md`.
   - **Mission Control** (`mission.py`; verbs in `daemon_board.py`) — the
     standing chief-of-staff session on Dark Army's own pty in **Dark Army's
     own checkout**, agent `mission-control` with

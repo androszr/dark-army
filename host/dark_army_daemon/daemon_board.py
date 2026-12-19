@@ -64,6 +64,7 @@ from . import identity
 from . import inbox_ack
 from . import launch_accounts
 from . import limits
+from . import loops
 from . import maintenance
 from . import manual_check
 from . import merges
@@ -3429,7 +3430,20 @@ class BoardVerbsMixin:
             "flag_decision", open_cards[0]["id"], session_id, question)
         if card is not None:
             await self._publish_board()
-            self._log_card_event(card, "card_decision", session_id=session_id)
+            # One buzz per question: a re-flag of the same question is a
+            # repeat, a new one buzzes again. The body is route_push's
+            # closed set; the question never leaves the Mac.
+            cid = str(card.get("id") or "")
+            fp = inbox_ack.fingerprint(
+                "decision", str(card.get("decision_question") or ""))
+            if self._decision_buzzed.get(cid, ("", 0.0))[0] == fp:
+                status = "repeat"
+            else:
+                status = route_push.send(self, "needs").split(":")[0]
+                self._decision_buzzed[cid] = (fp, time.time())
+            self._log_card_event(card, "card_decision",
+                                 session_id=session_id, status=status)
+            await self._wake_surfaces()
         return card, detail
 
     async def answer_card_decision(self, card_id: str, answer: str,
@@ -3451,8 +3465,19 @@ class BoardVerbsMixin:
         if card is None:
             return False, detail
         await self._publish_board()
-        # Names the card only, never the question or the answer.
-        self._log_card_event(card, "card_decision_answered")
+        # Names the card only, never the question or the answer; the wait
+        # is a number, absent where a restart lost the stamp.
+        stamp = self._decision_buzzed.pop(card_id, None)
+        detail_extra = {}
+        if stamp:
+            detail_extra["duration_seconds"] = max(
+                0, round(time.time() - stamp[1]))
+        self._log_card_event(card, "card_decision_answered", **detail_extra)
+        store = getattr(self, "_inbox_acks", None)
+        if store is not None:
+            store.forget_kind("c:" + card_id, "decision")
+        self._settle_checked_card(card_id)
+        await self._wake_surfaces()
         session_id = str(card.get("session_id") or "")
         if session_id:
             content = (f"Your decision on this card: "
@@ -10834,6 +10859,16 @@ class BoardVerbsMixin:
             if problems:
                 return {"ok": False,
                         "detail": goals.charter_problems_sentence(problems)}
+            if loops.is_loop(charter):
+                # One loop per number per project: a second would file the
+                # same cards twice (`docs/standing-loops.md`).
+                duplicate = await self._loop_duplicate_refusal(root, charter)
+                if duplicate:
+                    self._log_event(
+                        "loop_card_refused", project=project,
+                        title=str(msg.get("title") or ""),
+                        detail={"reason": "duplicate"})
+                    return {"ok": False, "detail": duplicate}
         # A card filed by a goal's pilot belongs to that goal: the calling
         # session's own bound goal card, never a field the caller sends, and
         # only in the goal's own project. A goal child starts with no further
@@ -10855,6 +10890,17 @@ class BoardVerbsMixin:
             # *Finishing*) — and stays an ordinary Prep card, outside the
             # goal's band and its card limit.
             goal_id = str(goal.get("id") or "") if resolved_plan else ""
+            if goal_id and kind_word != goals.KIND_GOAL:
+                # A standing loop's pilot files only while its number is over
+                # its limit and its cap and week allow it
+                # (`loops.filing_refusal`); Dark Army refuses in words.
+                refusal = await loop.run_in_executor(
+                    None, self._loop_pilot_refusal, goal, root)
+                if refusal:
+                    reason, words = refusal
+                    self._log_loop_event(goal, "loop_card_refused",
+                                         {"reason": reason})
+                    return {"ok": False, "detail": words}
             # A goal child starts by itself, and a card naming no assistant
             # cannot start at all ("this card does not say which assistant
             # should take it"), so the goal would stall on its first card. A
@@ -11114,6 +11160,15 @@ class BoardVerbsMixin:
         if not goal:
             return {"ok": False, "detail": self.ROUTE_NOT_PILOT_REFUSAL}
         gid = str(goal["id"])
+        # A standing loop files one gated card at a time
+        # (`loops.filing_refusal`); a whole route would skip every rung.
+        goal_charter = await loop.run_in_executor(
+            None, goals.read_charter, str(goal.get("plan_path") or ""),
+            str(goal.get("root") or ""))
+        if loops.is_loop(goal_charter):
+            self._log_loop_event(goal, "loop_card_refused",
+                                 {"reason": "route"})
+            return {"ok": False, "detail": loops.ROUTE_REFUSAL}
 
         async def refuse(status: str, detail: str) -> dict:
             self._log_card_event(goal, "autopilot_route_filed",
@@ -11764,8 +11819,21 @@ class BoardVerbsMixin:
         now = time.time()
         cards = self._autopilot_cards()
         if not goal_id:
+            # Which goals are standing loops, and which of them have run out
+            # of week: read from each charter (cached by file identity).
+            ledger_info = {}
+            for card in cards:
+                if str(card.get("kind") or "") != goals.KIND_GOAL:
+                    continue
+                charter = goals.read_charter(str(card.get("plan_path") or ""),
+                                             str(card.get("root") or ""))
+                if loops.is_loop(charter):
+                    ledger_info[str(card.get("id") or "")] = {
+                        "lapsed": not goals.check_charter(charter)
+                        and loops.lapsed(card, charter, now)}
             return {"supported": True, "available": True,
-                    "goals": autopilot_view.goal_list(cards, now)}
+                    "goals": autopilot_view.goal_list(
+                        cards, now, loop_info=ledger_info)}
         goal = next((c for c in cards if str(c.get("id") or "") == goal_id
                      and str(c.get("kind") or "") == goals.KIND_GOAL), None)
         if goal is None:
@@ -11796,10 +11864,14 @@ class BoardVerbsMixin:
         except Exception:
             logger.debug("autopilot page: live state unavailable",
                          exc_info=True)
+        charter = goals.parse_charter(charter_text)
+        readings = (loops.readings_for(self._loop_readings_now(),
+                                       loops.number_of(charter), root)
+                    if loops.is_loop(charter) else [])
         detail = autopilot_view.goal_detail(
             goal, kids, events, charter_text, progress_text, now,
             merging_ids=merging, reviewing_ids=reviewing,
-            permission_ids=permission)
+            permission_ids=permission, loop_readings=readings)
         return {"supported": True, "available": True, "reason": "",
                 "detail": detail}
 
@@ -12571,7 +12643,8 @@ class BoardVerbsMixin:
     #: and merged and nothing is left to start.
     GOAL_IDLE_NUDGE = ("AUTOPILOT: every card filed so far is done and "
                        "nothing is left to start. Update progress.md, then "
-                       "file the next cards or finish the goal.")
+                       "file the next cards or finish the goal (finishing "
+                       "writes a dated pilot lesson first).")
 
     async def _pilot_goal_card(self, session_id: str, root: str = "") -> dict:
         """The goal card this session is the pilot of, `{}` when none: a card
@@ -12630,19 +12703,26 @@ class BoardVerbsMixin:
 
     @staticmethod
     def _goal_allows(goal: dict, kid_count: int, pct: Optional[float],
-                     resets_at: Optional[float], now: float) -> bool:
+                     resets_at: Optional[float], now: float, *,
+                     kids: Optional[list] = None) -> bool:
         """Whether the goal's own bounds let one more card start: the goal
         card In progress, its charter readable and fit (fails closed — no
         charter, no deadline or budget to bound the standing START with), the
         deadline not passed, the card cap not reached, and the five-hour
-        window under the charter's share. Blocking (reads the charter)."""
+        window under the charter's share. A standing loop's charter is judged
+        by its week instead of the deadline and the card cap
+        (`loops.stop_reason`, which needs `kids` and holds without them).
+        Blocking (reads the charter)."""
         if not goals.goal_running(goal):
             return False
         charter = goals.read_charter(str(goal.get("plan_path") or ""),
                                      str(goal.get("root") or ""))
         if goals.check_charter(charter):
             return False
-        if goals.stop_reason(charter, kid_count, now):
+        if loops.is_loop(charter):
+            if loops.stop_reason(goal, charter, now, kids=kids):
+                return False
+        elif goals.stop_reason(charter, kid_count, now):
             return False
         share = goals.budget_share(str(charter.get("budget") or ""))
         return not goals.budget_hold(share, pct, resets_at, now)
@@ -12685,9 +12765,24 @@ class BoardVerbsMixin:
         transitions: list = []
         meta: dict = {}
         held_seen: dict = {}
+        lapse_new: list = []
+        lapse_seen = set(getattr(self, "_loop_lapse_seen", None) or ())
         seen = dict(getattr(self, "_goal_seen", None) or {})
         try:
             running_goals = [c for c in cards if goals.goal_running(c)]
+            # Standing loops (`docs/standing-loops.md`): where two running
+            # loops keep one number in one project, the younger holds.
+            loop_charters = {}
+            for candidate in running_goals:
+                charter = goals.read_charter(
+                    str(candidate.get("plan_path") or ""),
+                    str(candidate.get("root") or ""))
+                if loops.is_loop(charter) and not goals.check_charter(charter):
+                    loop_charters[str(candidate.get("id") or "")] = charter
+            loop_held = loops.duplicate_ids(
+                [(c, loop_charters[str(c.get("id") or "")])
+                 for c in running_goals
+                 if str(c.get("id") or "") in loop_charters])
             pct = resets_at = None
             if running_goals:
                 pct, resets_at = self._goal_window_reading(snapshot)
@@ -12755,6 +12850,18 @@ class BoardVerbsMixin:
                                 wakes.append((pilot, line))
                                 meta[(pilot, line)] = (
                                     gid, what, "route" if routed else "cards")
+                loop_charter = loop_charters.get(gid)
+                if loop_charter is not None and loops.lapsed(
+                        goal, loop_charter, now):
+                    # The week ran out: one notice per lapse, keyed by the
+                    # week's end so a renewal that lapses again is a new one.
+                    ended = loops.end_day(goal, loop_charter)
+                    lapse_key = (gid, ended.isoformat() if ended else "")
+                    if lapse_key not in lapse_seen:
+                        lapse_seen.add(lapse_key)
+                        lapse_new.append((goal, len(loops.open_cards(kids))))
+                if gid in loop_held:
+                    continue
                 if not (self.board_dispatch_enabled
                         and self.board_autostart_enabled):
                     continue
@@ -12763,7 +12870,8 @@ class BoardVerbsMixin:
                     # Each goal's own share picks the account it is judged on.
                     pct, resets_at = self._goal_window_reading(
                         snapshot, self._goal_share(goal))
-                if not self._goal_allows(goal, len(kids), pct, resets_at, now):
+                if not self._goal_allows(goal, len(kids), pct, resets_at, now,
+                                         kids=kids):
                     continue
                 # A project whose merges keep stopping starts nothing by
                 # itself: no start, no relaunch, no nudge. The wakes above
@@ -12823,6 +12931,10 @@ class BoardVerbsMixin:
         self._remember_wake_meta(meta)
         self._goal_pilot_relaunches = relaunches
         self._goal_pilot_nudges = nudges
+        self._loop_lapse_seen = lapse_seen
+        if lapse_new:
+            self._loop_lapse_notices = list(
+                getattr(self, "_loop_lapse_notices", None) or []) + lapse_new
         return starts, wakes
 
     @staticmethod
@@ -12846,7 +12958,8 @@ class BoardVerbsMixin:
             return (f"AUTOPILOT: the card \"{title}\" "
                     f"is done{': ' + note if note else '.'} "
                     "Update progress.md, then file the next cards "
-                    "or finish the goal.")
+                    "or finish the goal (finishing writes a dated pilot "
+                    "lesson first).")
         if what == "start_refused":
             return (f"AUTOPILOT: the card \"{title}\" "
                     "could not start: "
@@ -13304,6 +13417,12 @@ class BoardVerbsMixin:
             list(getattr(self, "_goal_candidates", []) or []), [])
         wakes, self._goal_wakes = (
             list(getattr(self, "_goal_wakes", []) or []), [])
+        notices, self._loop_lapse_notices = (
+            list(getattr(self, "_loop_lapse_notices", None) or []), [])
+        for lapsed_goal, open_count in notices:
+            # A running loop's week ran out (`_goal_decision` found it once).
+            self._log_loop_event(lapsed_goal, "loop_lapsed",
+                                 {"count": open_count})
         held: list = []
         for session_id, line in wakes:
             try:
@@ -13374,8 +13493,9 @@ class BoardVerbsMixin:
                     None, self._goal_share, goal)
                 pct, resets_at = self._goal_window_reading(share=share)
                 if not await loop.run_in_executor(
-                        None, self._goal_allows, goal, len(kids), pct,
-                        resets_at, time.time()):
+                        None, functools.partial(
+                            self._goal_allows, goal, len(kids), pct,
+                            resets_at, time.time(), kids=kids)):
                     continue
                 # The same share bounds the account the card launches on:
                 # autopilot moves to an account under it instead of pausing
@@ -13651,8 +13771,9 @@ class BoardVerbsMixin:
                 share = await loop.run_in_executor(None, self._goal_share, goal)
                 pct, resets_at = self._goal_window_reading(share=share)
                 if not await loop.run_in_executor(
-                        None, self._goal_allows, goal, len(kids), pct,
-                        resets_at, time.time()):
+                        None, functools.partial(
+                            self._goal_allows, goal, len(kids), pct,
+                            resets_at, time.time(), kids=kids)):
                     continue
                 if str(goal.get("session_id") or ""):
                     # An ended pilot still named on the card: unlinked in
@@ -13953,8 +14074,19 @@ class BoardVerbsMixin:
                 reading = self._goal_window_reading(
                     share=self._goal_share(out))
             pct, resets_at = reading if reading is not None else (None, None)
-            out["goal_line"] = goals.goal_line(out, kids, charter, pct,
-                                               resets_at)
+            if loops.is_loop(charter):
+                # A standing loop's card wears the loop's line: its reading,
+                # its open cards against the cap and the week's end
+                # (`docs/standing-loops.md`).
+                out["goal_line"] = loops.loop_line(
+                    out, kids, charter,
+                    loops.readings_for(self._loop_readings_now(),
+                                       loops.number_of(charter),
+                                       str(out.get("root") or "")),
+                    pct, resets_at)
+            else:
+                out["goal_line"] = goals.goal_line(out, kids, charter, pct,
+                                                   resets_at)
             # Whether autopilot is on, so a surface can draw the card as
             # running while its pilot idles between wakes — idle is the
             # pilot's normal state, not "stopped". Absent where off.
@@ -15986,17 +16118,17 @@ class BoardVerbsMixin:
         progress with its terminal still open in the folder."""
         return bool(self._session_id_inside(path))
 
-    def _session_id_inside(self, path: str) -> str:
-        """The first live session working in `path` or below it, or `""`.
-        `_session_inside`'s walk, naming the session so a Done card under
-        Fix can jump to the helper's terminal. Blocking; executor."""
+    def _rows_inside(self, path: str) -> list:
+        """Every live snapshot row working in `path` or below it, in snapshot
+        order. `_session_inside`'s walk. Blocking; executor."""
         snapshot = getattr(self, "_agents_snapshot_cache", None) or {}
         if not path or not isinstance(snapshot, dict):
-            return ""
+            return []
         live = self._board_live_ids(snapshot)
         # `cached_realpath`: inside a board snapshot every card asks about the
         # same live sessions, so each folder resolves once per snapshot.
         base = dispatch.cached_realpath(str(path)).rstrip(os.sep)
+        found: list = []
         for group in snapshot.values():
             if not isinstance(group, list):
                 continue
@@ -16008,8 +16140,43 @@ class BoardVerbsMixin:
                     continue
                 where = dispatch.cached_realpath(cwd)
                 if where == base or where.startswith(base + os.sep):
-                    return str(row.get("session_id") or "") or "?"
-        return ""
+                    found.append(row)
+        return found
+
+    def _session_id_inside(self, path: str) -> str:
+        """The first live session working in `path` or below it, or `""`.
+        Names the session so a caller can point at its terminal.
+        Blocking; executor."""
+        rows = self._rows_inside(path)
+        if not rows:
+            return ""
+        return str(rows[0].get("session_id") or "") or "?"
+
+    def _merge_fixer(self, card_id: str, path: str) -> tuple:
+        """`(at_work, session_id)`: whether Dark Army's own Fix helper for
+        this card is at work, and its session when known (else `""`). A
+        `fix` receipt in its bind window, a row stamped `card-merge-fix` for
+        the card, or the bound helper's recorded session. A review receipt or
+        any other session never counts. **Executor.**"""
+        cid = str(card_id or "")
+        entry = (getattr(self, "_merge_helpers", None) or {}).get(cid) or {}
+        rows = self._rows_inside(path) if path else []
+        stamped = ""
+        for row in rows:
+            if row.get("origin_by") == "card-merge-fix" \
+                    and str(row.get("origin_card") or "") == cid:
+                stamped = str(row.get("session_id") or "")
+                break
+        if entry.get("kind") == "fix" and self._helper_receipt_holds(entry):
+            return True, stamped
+        if stamped:
+            return True, stamped
+        if entry.get("kind") == "fix" and entry.get("bound"):
+            sid = str(entry.get("session_id") or "")
+            if sid and any(str(r.get("session_id") or "") == sid
+                           for r in rows):
+                return True, sid
+        return False, ""
 
     @staticmethod
     def _worktree_shared(card: dict, cards) -> tuple:
@@ -16357,7 +16524,7 @@ class BoardVerbsMixin:
                 return "the card is running"
         if cid in (getattr(self, "_worktree_preparing", None) or {}):
             return "the card is being prepared"
-        if not merging and self._merge_hold(cid):
+        if not merging and (self._merge_hold(cid) or self._consult_holds(cid)):
             return "wait"
         if cid in (getattr(self, "_spawn_shell_pids", None) or {}) \
                 or cid in (getattr(self, "_spawn_pty_pids", None) or {}):
@@ -16401,7 +16568,7 @@ class BoardVerbsMixin:
             return True
         if not deleting and str(current.get("column_name") or "") != "done":
             return True
-        if not merging and self._merge_hold(cid):
+        if not merging and (self._merge_hold(cid) or self._consult_holds(cid)):
             self._defer_worktree_release(current, deleting)
             return False
         if str(current.get("link_state") or "") in ("live", "dispatching"):
@@ -16519,6 +16686,18 @@ class BoardVerbsMixin:
         return self._helper_receipt_holds(
             (getattr(self, "_merge_helpers", None) or {}).get(cid))
 
+    def _consult_holds(self, card_id: str) -> bool:
+        """Whether a helper Dark Army started for the card (a review, a
+        Review & merge, a question) is still on record: its session works in
+        the card's folder, so the folder's release waits. `_session_inside`
+        alone is not enough right after a restart — the consult is taken
+        back from disk at once, but its session is not in the agents
+        snapshot until its next hook arrives, and a release in that gap
+        removed a folder from under a running review. `_bind_consults`
+        drops the entry when the helper never appears or has left (after
+        `_RESTORED_CONSULT_GRACE`), and the release goes ahead then."""
+        return str(card_id or "") in (getattr(self, "_consults", None) or {})
+
     @staticmethod
     def _helper_receipt_holds(entry) -> bool:
         """Whether a helper's spawn receipt still speaks for the folder: for
@@ -16548,8 +16727,17 @@ class BoardVerbsMixin:
                 path = paths.get(str(cid)) or ""
                 if not self._helper_receipt_holds(entry) or not path:
                     continue
-                if self._session_inside(path):
-                    fresh[cid] = {**entry, "bound": True}
+                rows = self._rows_inside(path)
+                if rows:
+                    want = "card-review" if entry.get("kind") == "review" \
+                        else "card-merge-fix"
+                    pick = next((r for r in rows
+                                 if r.get("origin_by") == want
+                                 and str(r.get("origin_card") or "") == str(cid)),
+                                rows[0])
+                    fresh[cid] = {**entry, "bound": True,
+                                  "session_id": str(pick.get("session_id")
+                                                    or "")}
                     changed = True
             if changed:
                 self._merge_helpers = fresh
@@ -17024,6 +17212,8 @@ class BoardVerbsMixin:
                     str(card_id or ""), "merge", str(expected_tip or ""))
                 if closed is not None:
                     return closed
+            if detail == merges.SESSION_INSIDE_REFUSAL:
+                await self._track_merge_held(card_id, "merge")
             return False, detail
         task = asyncio.ensure_future(self._merge_card_task(
             str(card_id or ""), root, token, str(expected_tip or "")))
@@ -17743,9 +17933,29 @@ class BoardVerbsMixin:
         refusal, card, _root, _branch, _path = await self._helper_gate(
             card_id, fix=True)
         if refusal:
+            if refusal == merges.SESSION_INSIDE_REFUSAL:
+                await self._track_merge_held(card_id, "fix", card)
             return False, refusal
         async with self._dispatch_lock:
             return await self._spawn_merge_fix_locked(str(card_id))
+
+    async def _track_merge_held(self, card_id: str, verb: str,
+                                card=None) -> None:
+        """Count a MERGE or Fix press finally refused because a session is
+        open in the folder of a card in a Fix state (`card_merge_held`: the
+        verb and the stop, never a session, path or title). A failure here
+        never breaks the press."""
+        try:
+            if card is None and self._board is not None:
+                card = await self._board_call("get", str(card_id or ""))
+            card = card or {}
+            state = merges.fix_state(card.get("merge_state"),
+                                     card.get("merge_note"))
+            if state in merges.FIXABLE_STATES:
+                self.analytics().track("card_merge_held", {
+                    "verb": verb, "state": state})
+        except Exception:
+            logger.debug("card_merge_held not counted", exc_info=True)
 
     async def _spawn_merge_fix_locked(self, card_id: str) -> tuple:
         # Everything is read afresh under the lock: the first look was a
@@ -19023,10 +19233,12 @@ class BoardVerbsMixin:
         fixable = merges.fix_state(state, note)
         if fixable in merges.FIXABLE_STATES:
             path = str(card.get("worktree_path") or "")
-            at_work = self._merge_hold(cid) or bool(
-                path and self._session_inside(path))
+            at_work = self._merge_fixer(cid, path)[0]
             if at_work:
                 note += merges.HELPER_AT_WORK_SUFFIX
+            elif self._merge_hold(cid) or bool(
+                    path and self._session_inside(path)):
+                note += merges.SESSION_OPEN_SUFFIX
             elif fixable == merges.SNAPSHOT_UNSAVED:
                 note += merges.PRESS_FIX_UNSAVED_SUFFIX
             elif fixable == merges.SNAPSHOT_FOLDER_DIRTY:
@@ -19126,11 +19338,11 @@ class BoardVerbsMixin:
         # and offers neither Fix again nor a merge over the helper's head.
         if stored in merges.FIXABLE_STATES:
             path = str(out.get("worktree_path") or "")
-            if self._merge_hold(cid) or bool(path and self._session_inside(path)):
+            at_work, fixer = self._merge_fixer(cid, path)
+            if at_work:
                 out["merge_fix_running"] = True
-                # The helper's terminal, so the card's line can jump to
-                # it; absent until its session is seen in the folder.
-                fixer = self._session_id_inside(path) if path else ""
+                # The Fix helper's own terminal, so the card's line can jump
+                # to it; absent until its session is known.
                 if fixer and fixer != "?":
                     out["merge_fix_session_id"] = fixer
                 out["merge_offered"] = False

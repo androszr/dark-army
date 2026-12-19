@@ -39,6 +39,14 @@ final class SettingsWindowState: ObservableObject {
     @Published var scratchFreeing = false
     @Published var scratchFreeArmed = false
     @Published var scratchFreeNote = ""
+    /// Pilot lessons: the last report, the editor's draft (the text a person is
+    /// typing), whether a read or a press is in flight, the daemon's words after
+    /// a press, and the version row opened to read.
+    @Published var pilotLessons: PilotLessonsReport?
+    @Published var pilotLessonsDraft = ""
+    @Published var pilotLessonsBusy = false
+    @Published var pilotLessonsLine = ""
+    @Published var pilotLessonsShown: Int?
     /// The account whose Remove is armed — its own slot, `killArmed`'s reason.
     @Published var removeAccountArmed: String?
     /// "Hand off running sessions now", armed then confirmed.
@@ -79,7 +87,7 @@ final class SettingsWindowState: ObservableObject {
         !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// Switch sections — the sidebar, ⌘1…⌘8, the arrows. Clears the query, so
+    /// Switch sections — the sidebar, ⌘1…⌘9, the arrows. Clears the query, so
     /// the page shown is the section asked for rather than the results.
     func select(section: SettingsSectionID, via: SettingsVia = .key) {
         PanelUsage.shared.stampSettings(via)
@@ -221,6 +229,62 @@ final class SettingsActions {
                 && TalkShortcut.clashesNow(combo: client.context.settings.talkShortcut),
             talkRegistrationRefusal: client.context.settings.talkEnabled
                 ? TalkHotKey.shared.registrationRefusal : "")
+    }
+
+    // MARK: - Pilot lessons
+
+    /// Read the page. When `keepDraft` is false (the page appearing, or after
+    /// a landed Save or Restore) the draft takes the daemon's text.
+    func loadPilotLessons(keepDraft: Bool = false) {
+        guard !state.pilotLessonsBusy else { return }
+        state.pilotLessonsBusy = true
+        Task { @MainActor in
+            let report = await client.pilotLessons()
+            if let report {
+                state.pilotLessons = report
+                if !keepDraft { state.pilotLessonsDraft = report.text }
+            } else if state.pilotLessons == nil {
+                state.pilotLessonsLine = "Dark Army did not answer."
+            }
+            state.pilotLessonsBusy = false
+        }
+    }
+
+    func savePilotLessons() {
+        guard let loaded = state.pilotLessons, !state.pilotLessonsBusy,
+              PilotLessonsRules.canSave(draft: state.pilotLessonsDraft,
+                                        loaded: loaded.text, busy: false,
+                                        limit: loaded.limit)
+        else { return }
+        state.pilotLessonsBusy = true
+        let text = state.pilotLessonsDraft
+        Task { @MainActor in
+            let result = await client.savePilotLessons(text: text, basedOn: loaded.version)
+            finishPilotLessonsPress(result, saved: "Saved.")
+        }
+    }
+
+    func restorePilotLessons(version: Int) {
+        guard let loaded = state.pilotLessons, !state.pilotLessonsBusy else { return }
+        state.pilotLessonsBusy = true
+        Task { @MainActor in
+            let result = await client.restorePilotLessons(
+                version: version, basedOn: loaded.version)
+            finishPilotLessonsPress(
+                result, saved: "Restored version \(version) as a new version.")
+        }
+    }
+
+    private func finishPilotLessonsPress(_ result: PilotLessonsResult, saved: String) {
+        state.pilotLessonsLine = result.ok ? saved : result.detail
+        state.pilotLessonsBusy = false
+        // Re-read after every press; the draft takes the new text only when
+        // the press landed, so a refused Save never loses what was typed.
+        loadPilotLessons(keepDraft: !result.ok)
+    }
+
+    func togglePilotLessonsVersion(_ version: Int) {
+        state.pilotLessonsShown = state.pilotLessonsShown == version ? nil : version
     }
 
     // MARK: - Temporary folders

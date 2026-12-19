@@ -3,11 +3,12 @@ name: review
 description: "Review a change — working tree, a recent commit, a branch or a PR — with the GitNexus code graph; with no argument it asks which. Grades every finding BLOCK / FIX / WARN / NOTE, opens with VERDICT: SHIP or STOP, explains risks in plain language and offers findings as Backlog cards. Use for /review, \"review my changes\", \"is this safe to commit/merge\", \"what could this break\", or a commit/PR risk question. For a line-by-line sweep with inline fixes, use /code-review."
 ---
 
-<!-- This file is the canonical /review skill. `.agents/skills/review/SKILL.md`
-     (Codex and Grok) is a byte copy of it produced by `tools/sync_skills.py`.
-     Edit `.claude/skills/review/SKILL.md`, then run the sync. A hand edit to
-     the copy is overwritten on the next run and fails `tools/check_pack.py`
-     meanwhile. -->
+<!-- This file is the /review skill Dark Army's agent pack installs in this
+     project. `.agents/skills/review/SKILL.md` (Codex and Grok) is a byte copy
+     of it, made by Dark Army's pack renderer each time Dark Army installs or
+     resyncs the pack. Both copies belong to the pack: a hand edit to either
+     is overwritten on the next resync, so change the text in Dark Army's
+     pack template instead. -->
 
 # /review
 
@@ -61,6 +62,8 @@ else the folder above `.worktrees/` when this folder sits in one; else *This
 folder* (a bare repository). It has no map of its own and `<main>`'s is the main
 line's, so a symbol only this branch adds is `UNKNOWN`, unresolved. Say that once,
 and never run `analyze` there: it rebuilds `<main>`'s.
+In a card folder run each CLI call below as `bash .claude/skills/buildidea/gate.sh gitnexus <command> …` (no `--repo`: it names `<main>`, reads only), or, where that helper is missing (no `--repo` on `list`):
+`M="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"; node "$M/.gitnexus/run.cjs" <command> … --repo "$M"`
 
 ```bash
 python3 -c "import json;print(json.load(open('<main>/.gitnexus/meta.json'))['lastCommit'][:12])"

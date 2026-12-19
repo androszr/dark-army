@@ -129,10 +129,13 @@ from .daemon_maintenance import MaintenanceVerbsMixin
 from .daemon_review import ReviewVerbsMixin
 from .daemon_deploy import DeployVerbsMixin
 from .daemon_analytics_review import AnalyticsReviewMixin
+from .daemon_loops import LoopsMixin
 from .daemon_repo_economy import RepoEconomyMixin
 from .daemon_scouting import ScoutingVerbsMixin
 from .daemon_merge_trip import MergeTripMixin
+from .daemon_pilot_lessons import PilotLessonsMixin
 from .daemon_goal_thread import GoalThreadMixin
+from .daemon_setting_asks import SettingAsksMixin
 
 @dataclass(frozen=True)
 class RefinementCloseReceipt:
@@ -863,6 +866,12 @@ KNOWLEDGE_UNPLACED_REFUSAL = ("Dark Army could not tell which project this "
                               "session is in, so it wrote nothing")
 KNOWLEDGE_STORE_REFUSAL = "Dark Army's board is not open — nothing was stored"
 
+# The pilot-lessons verbs' own refusal (`daemon_pilot_lessons.py`): it names
+# what did not happen, as the knowledge verbs' do.
+PILOT_LESSONS_NOT_PILOT_REFUSAL = (
+    "Only the pilot of a running goal may write the pilot lessons; "
+    "nothing was written.")
+
 # The preferences a *phone* may ask the Mac to change, and the whole set of
 # them. Named here rather than matched with a prefix, for `LAN_ACTIONS`'
 # reason: a prefix test would enrol whatever a future preference happens to be
@@ -1510,6 +1519,9 @@ CHANNEL_MESSAGE_TYPES = (
     # reason: they ride a `tools/call` and an unanswered id is a session
     # waiting for ever.
     "knowledge_read_request", "knowledge_write_request",
+    # The two pilot-lessons verbs (`daemon_pilot_lessons.py`): answered for
+    # the same reason.
+    "pilot_lessons_read_request", "pilot_lessons_write_request",
     # Mission Control asking for a card to be started. Answered like the
     # board verbs; it starts nothing (`BoardVerbsMixin.ask_start`).
     "board_start_ask_request",
@@ -1528,6 +1540,10 @@ CHANNEL_MESSAGE_TYPES = (
     # person's word. Answered like the board verbs; only Mission Control may
     # ask (`BoardVerbsMixin.tidy_cards`).
     "board_tidy_request",
+    # Mission Control proposing a Settings switch, and opening a Settings row.
+    # Answered like the board verbs; a proposal changes nothing
+    # (`SettingAsksMixin.propose_setting`), an open only navigates.
+    "setting_propose_request", "setting_open_request",
 )
 LIFECYCLE_EVENTS = frozenset({
     "session_start", "add", "dismiss", "compact",
@@ -1884,7 +1900,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 MaintenanceVerbsMixin, DeployVerbsMixin,
                 AnalyticsReviewMixin, RepoEconomyMixin, RecoveryMixin,
                 SteeringMixin, FlagsMixin, HandoffMixin, ScoutingVerbsMixin,
-                MergeTripMixin, GoalThreadMixin):
+                MergeTripMixin, GoalThreadMixin, LoopsMixin,
+                SettingAsksMixin, PilotLessonsMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -2467,6 +2484,11 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # the board on every agents push.
         self._manual_due_seen: dict = {}
         self._needs_you_seen: dict = {}
+        # A card's parked decision already buzzed the phone: card id ->
+        # (fingerprint of the question, flagged-at). Memory only — the buzz
+        # fires on the flag, never on a snapshot, so a restart re-arms
+        # nothing; dropped on answer so a later question buzzes again.
+        self._decision_buzzed: dict = {}
         # The cost-and-time line's last published drift keys, per card with
         # a run — `run_figures.drift_key`; the same detector, for the frame
         # that draws a moved cent, minute or percent.
@@ -3069,6 +3091,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         for root in trips:
             if merge_trip.held(trips, root):
                 keys.add("p:" + root)
+        # A proposed setting is a live subject while it is fresh, or its
+        # dismissal would be pruned the moment it was made.
+        keys |= self._setting_inbox_keys()
         return keys
 
     def _inbox_session_entry(self, sid: str):
@@ -3158,6 +3183,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             return "merge_trip", inbox_ack.fingerprint(
                 "merge_trip", inbox_ack.merge_trip_material(
                     root, (trips.get(root) or {}).get("tripped_at")))
+        if key.startswith("g:"):
+            return self._setting_inbox_live(key)
         return None
 
     async def ack_inbox(self, key, kind, fingerprint) -> tuple[bool, str]:
@@ -3191,6 +3218,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             # Dismiss on an asked start is the person's No: the ask goes,
             # rather than lingering hidden until it times out.
             await self.drop_start_ask(key[2:])
+        if kind == "setting_proposed" and key.startswith("g:"):
+            # Dismiss on a proposed setting is the person's No.
+            await self.drop_setting_proposal(key[2:], "dismissed")
         await self._wake_surfaces()
         return True, ""
 
@@ -3499,7 +3529,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                         "board_start_ask_request", "board_next_request",
                         "project_create_request", "board_propose_request",
                         "board_route_request", "board_tidy_request",
-                        "goal_post_request", "goal_read_request"):
+                        "goal_post_request", "goal_read_request",
+                        "setting_propose_request", "setting_open_request",
+                        "pilot_lessons_read_request",
+                        "pilot_lessons_write_request"):
                 # These ride a `tools/call`. Refused *with a reply*: an
                 # unanswered id is a session waiting for ever, which is worse
                 # than the thing being prevented.
@@ -3565,6 +3598,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             return await self._handle_knowledge_read_request(msg)
         if msg.get("type") == "knowledge_write_request":
             return await self._handle_knowledge_write_request(msg)
+        if msg.get("type") == "pilot_lessons_read_request":
+            return await self._handle_pilot_lessons_read_request(msg)
+        if msg.get("type") == "pilot_lessons_write_request":
+            return await self._handle_pilot_lessons_write_request(msg)
         if msg.get("type") == "board_start_ask_request":
             return await self._handle_board_start_ask_request(msg)
         if msg.get("type") == "board_next_request":
@@ -3575,6 +3612,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             return await self._handle_board_propose_request(msg)
         if msg.get("type") == "board_tidy_request":
             return await self._handle_board_tidy_request(msg)
+        if msg.get("type") == "setting_propose_request":
+            return await self._handle_setting_propose_request(msg)
+        if msg.get("type") == "setting_open_request":
+            return await self._handle_setting_open_request(msg)
         if msg.get("event") == "statusline":
             return self._handle_statusline(msg)
         return None
@@ -14108,7 +14149,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         policy's own prompt view, the sessions holding a *published*
         notification card and the last published board's cards (the phone's
         one-entry rule needs the `needs_you` / `manual_check_due` card bound
-        to a session). Re-derives nothing; loop thread only.
+        to a session; a `decision_due` card bound to a live row is itself a
+        subject, kind `question`). Re-derives nothing; loop thread only.
 
         The cards are `_notification_snapshot()`'s, not `_active_notifications`'
         keys: the snapshot is what the observers publish and what the phone

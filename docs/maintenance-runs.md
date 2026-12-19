@@ -45,7 +45,7 @@ and every bound is decided by Dark Army, never by the run:
    the Prep card to Backlog, and `dark_army_attach_plan` and every other
    channel verb but `add_card` are denied in the run's argv.
 
-**What it does not change.** *The daemon acts on a session in exactly three
+**What it does not change.** *The daemon acts on a session in exactly six
 places* (`docs/session-state-contract.md`) is untouched: the scheduler starts
 a session, types into none, closes none and answers no prompt. A run that
 meets a permission prompt waits in Needs you; autopilot's rule holds, Dark
@@ -220,7 +220,9 @@ The dependency audit and the retrospective scout chores (they plug into
 `CHORES`), chores in other projects (the agent pack would carry the brief),
 chores that edit, a run closing its own terminal (`close-out.sh --close` means
 the person asked in words), and anything that deletes. The v1 chores run in
-Dark Army's own checkout only.
+Dark Army's own checkout only. The docs chore's failure count is not a
+standing loop's number yet: its report holds prose, not a count
+(`docs/standing-loops.md`).
 
 ## Not seen by the suite
 

@@ -775,4 +775,39 @@ final class PhoneInboxTests: XCTestCase {
         XCTAssertEqual(choice.open[.dashboard], "alpha")
         XCTAssertNil(choice.open[.board])
     }
+
+    // MARK: - a card parked on a decision
+
+    private let decisionBoard = """
+    {
+      "agents": {"waiting": [
+        {"session_id":"d1","nickname":"Vex","project":"P"}
+      ]},
+      "board": {"cards": [
+        {"id":"dd1","title":"Rework","project":"P","session_id":"d1",
+         "needs_you":true,"decision_question":"Keep it?","decision_due":true}
+      ]}
+    }
+    """
+
+    func testADecisionEntryIsTheCardsOnlyEntryAndOpensTheCardEvenWithALiveAgent() throws {
+        let snap = try snapshot(decisionBoard)
+        XCTAssertEqual(snap.decisionItems.map(\.target.key), ["c:dd1"])
+        let item = try XCTUnwrap(snap.decisionItems.first)
+        XCTAssertEqual(item.wire, .decision)
+        XCTAssertEqual(item.kind, .answer)
+        XCTAssertEqual(item.wire.rawValue, 9)
+        XCTAssertEqual(item.detail, "Keep it?")
+        if case .card(let card)? = PhoneInboxRoute.sheet(for: item, snapshot: snap)?.subject {
+            XCTAssertEqual(card.id, "dd1")
+        } else {
+            XCTFail("a decision opens the card, not the agent")
+        }
+    }
+
+    func testAnAnsweredDecisionFallsBackToTheCardsNextRung() throws {
+        let snap = try snapshot(decisionBoard.replacingOccurrences(
+            of: #""decision_due":true"#, with: #""decision_due":false"#))
+        XCTAssertEqual(snap.decisionItems.map(\.wire), [.endedWork])
+    }
 }
