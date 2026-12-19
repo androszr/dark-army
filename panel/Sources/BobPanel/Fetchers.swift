@@ -297,3 +297,37 @@ extension DaemonClient {
         return result
     }
 }
+
+extension DaemonClient {
+    // Mission Control's Settings proposals (`SettingProposalBar.swift`,
+    // `SettingsInventoryPublisher.swift`). Two bookkeeping posts, each with
+    // the desk token on `request(_:)`: neither carries a preference.
+    private func postSettingsAsk(_ body: [String: Any]) async -> Bool {
+        var req = request("/api/action")
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        req.timeoutInterval = 15
+        guard let (_, response) = try? await URLSession.shared.data(for: req) else {
+            return false
+        }
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        noteAuthRefused(code)
+        return code == 200
+    }
+
+    /// The flattened Settings list, so Mission Control can read it.
+    func postSettingsInventory(entries: [SettingsLocator.Entry],
+                               digest: String) async -> Bool {
+        await postSettingsAsk(["action": "settings_inventory",
+                               "entries": entries.map(\.json),
+                               "digest": digest])
+    }
+
+    /// "This proposal was applied": the daemon drops it. Sent after the row's
+    /// own toggle, never instead of it.
+    func applySettingProposal(setting: String, proposalId: String) async -> Bool {
+        await postSettingsAsk(["action": "setting_proposal_apply",
+                               "setting": setting, "proposal_id": proposalId])
+    }
+}

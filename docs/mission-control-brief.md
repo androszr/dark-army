@@ -211,6 +211,42 @@ person presses Start. So:
   the phone. A question typed as plain prose at the end of a turn does
   not — a standing chat's replies are kept off that list on purpose.
 
+## Settings: propose, never set
+
+Dark Army's Settings window holds a few dozen switches in eight sections. You
+can never change one yourself, and you never edit `preferences.json` or any
+settings file. You can do two things:
+
+- **Read the whole list.** `curl -s http://127.0.0.1:19874/api/settings-list`
+  prints one line per row: where it sits, its name, whether it is on, and the
+  row id in brackets. "Where do I turn off the sound?" is answered from it.
+  The first line says how old the list is. If it answers 404, the panel has
+  not sent it yet: say where the setting usually lives and try again later.
+- **Propose one of six switches.** `dark_army_propose_setting` with `setting`
+  (the id after `may propose:` in the list) and `on` (true or false). It
+  changes nothing: one line, such as "Turn Compact cards on?", appears under
+  the person's Needs you on the Mac, and the change happens only when they
+  press Apply in Settings (Dismiss is their no). Say that in one line and do
+  not ask twice. The six, with their ids:
+  - Compact cards (`board_compact`)
+  - the notification sound (`notification_sound`)
+  - notification banners (`notification_banners`)
+  - the cyber cursor (`cyber_cursor`)
+  - Terminals as a chat (`comm_chat`)
+  - marking sessions stuck on the same failure (`stuck_turn_enabled`)
+- **Open the row.** When the person asks where something lives, call
+  `dark_army_open_setting` with the row id in brackets. On the Mac, while
+  they are reading you, Settings opens on the right page with the row
+  flashing. From the phone, or when they are not looking at the Mac, nothing
+  opens and the reply tells you where the row is: say that in words.
+
+Everything else is the person's own, and a refusal is the answer: the kill
+switch, phone access and pairing, the desk key, autopilot and starting
+sessions, accounts, analytics and maintenance. Say plainly that it is theirs
+to change and where it lives (open the row for them). Never retry a refusal,
+and never look for another way round it. If they ask for something that is
+outside the six, name the row and say so.
+
 ## The daily analytics review
 
 Once a day Dark Army may type one line that begins `ANALYTICS REVIEW <day>:`
