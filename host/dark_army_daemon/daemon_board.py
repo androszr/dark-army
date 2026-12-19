@@ -59,6 +59,7 @@ from . import dispatch
 from . import enrollment
 from . import fleet_load
 from . import goals
+from . import hard_rules
 from . import grok_roster
 from . import identity
 from . import inbox_ack
@@ -88,6 +89,8 @@ from . import taste_canvas
 from . import trust_marks
 from . import work_record
 from . import worktree_list
+from . import project_scripts
+from . import github_remote
 from . import project_git
 from . import workspace
 from . import worktrees
@@ -1034,8 +1037,11 @@ class BoardVerbsMixin:
             if any(str(c.get("kind") or "") == goals.KIND_GOAL
                    or str(c.get("goal_id") or "") for c in cards):
                 reading = self._goal_window_reading()
+                # Each goal's step readings once for the frame, not per card.
+                step_memo: dict = {}
                 for card in cards:
-                    self._decorate_goal(card, by_id, cards, reading)
+                    self._decorate_goal(card, by_id, cards, reading,
+                                        step_memo=step_memo)
             # Compatibility alias: `ready` is a copy of `backlog`, not a
             # fourth column. Surfaces shipped against schema 1 still index it.
             counts = board.with_ready_alias(self._board.counts())
@@ -1983,8 +1989,8 @@ class BoardVerbsMixin:
 
     def _board_projects(self) -> list:
         """The open projects as `{name, root}`: every enrolled project a
-        person added to the strip with + or a live session is working in,
-        minus the ones they removed with ×. Blocking; executor only, like its
+        person added to the strip with +, a live session is working in, or
+        with a card not yet in Done, minus the ones they removed with ×. Blocking; executor only, like its
         caller.
 
         What `_known_project_roots` unions for dispatch is a superset, so what
@@ -1994,15 +2000,21 @@ class BoardVerbsMixin:
         hidden = set(marks["hidden"])
         out = []
         seen = set()
-        for root in list(marks["shown"]) + self._live_session_roots():
+        for root in (list(marks["shown"]) + self._live_session_roots()
+                     + self._open_card_roots()):
+            try:
+                owner = enrollment.root_enrolled(root)
+            except Exception:
+                continue
+            if not owner:
+                continue
+            # A session working in a subfolder (`dark-army/host`) opens its
+            # project, never a tile named after the subfolder (19 Dec 2026).
+            if isinstance(owner, str):
+                root = dispatch.normalise_root(owner) or root
             if root in seen or root in hidden:
                 continue
             seen.add(root)
-            try:
-                if not enrollment.root_enrolled(root):
-                    continue
-            except Exception:
-                continue
             out.append({"name": os.path.basename(root.rstrip("/")) or root,
                         "root": root})
         return out
@@ -2118,6 +2130,26 @@ class BoardVerbsMixin:
         self._board_marks = marks
         await self._publish_board()
         return True, ""
+
+    def _open_card_roots(self) -> list:
+        """The checkout of every card not yet in Done (19 Dec 2026): a
+        project with work waiting on the board belongs on the rail even
+        before a session runs there or anybody presses +. Empty when the
+        board is closed or unreadable — never a reason to blank the list."""
+        store = getattr(self, "_board", None)
+        if store is None:
+            return []
+        try:
+            roots = store.open_card_roots()
+        except Exception:
+            logger.warning("open card folders unreadable", exc_info=True)
+            return []
+        out = []
+        for raw in roots:
+            root = dispatch.normalise_root(worktrees.checkout_root(raw))
+            if root and root not in out:
+                out.append(root)
+        return out
 
     def _live_session_roots(self) -> list:
         """The checkout every live session works in, in snapshot order —
@@ -5218,7 +5250,8 @@ class BoardVerbsMixin:
             enrollment.enrolled_roots())
 
     async def create_project(self, session_id: str, name: str,
-                             profile: str = "", purpose: str = "") -> tuple:
+                             profile: str = "", purpose: str = "",
+                             github: bool = False) -> tuple:
         """Mission Control makes a new project. `(root, detail)`; root is
         ``""`` on a refusal and `detail` is then the reason.
 
@@ -5261,6 +5294,12 @@ class BoardVerbsMixin:
         if not root:
             return "", detail
         parts = [f"Created {root}", detail]
+        if github:
+            # Asked for in words: a private repository as origin, nothing
+            # pushed (`github_remote.py`). A refusal is said, never fatal.
+            _made, why = await loop.run_in_executor(
+                None, github_remote.create_private, root)
+            parts.append(why)
         # The person asked for this project, so it goes on the board's list
         # at once — the strip's + on their behalf. Without it a new project
         # with no session running yet sat under + only, missing from the rail.
@@ -5299,7 +5338,8 @@ class BoardVerbsMixin:
         root, detail = await self.create_project(
             session_id, str(msg.get("name") or "")[:80],
             str(msg.get("profile") or "")[:40],
-            str(msg.get("purpose") or "")[:400])
+            str(msg.get("purpose") or "")[:400],
+            github=msg.get("github") is True)
         if not root:
             return {"ok": False, "detail": detail}
         return {"ok": True, "detail": detail, "root": root}
@@ -13263,6 +13303,15 @@ class BoardVerbsMixin:
                     ok, detail = await self.merge_card(
                         card_id,
                         expected_tip=str(card.get("review_tip") or ""))
+                    if not ok and detail == merges.TIP_CHANGED_REFUSAL:
+                        # The branch moved after its review — a conflict
+                        # with main resolved on it, a late fix — so the
+                        # SHIP no longer covers it. Pinned again it would be
+                        # refused forever and the goal stall on a MERGE
+                        # meant for the person (19 Dec 2026). Review & merge
+                        # reviews the new tip; its SHIP merges as before.
+                        one_way = False
+                        ok, detail = await self.review_merge_card(card_id)
                 else:
                     ok, detail = await self.review_merge_card(card_id)
                 waiting = not ok and (
@@ -13912,10 +13961,250 @@ class BoardVerbsMixin:
             cache[root] = {"summary": summary, "stale": marked > began}
             self._readiness_by_root = {k: v for k, v in cache.items()
                                        if k in enrolled}
+            # The hard rules' list rides beside it, in the same no-await
+            # block, replaced and never mutated. `_measure_readiness` left it
+            # in `_hard_rules_pending` (a dict it replaces too) because its
+            # return is the summary alone.
+            pending = dict(getattr(self, "_hard_rules_pending", None) or {})
+            left = pending.pop(root, None)
+            self._hard_rules_pending = pending
+            rules_map = dict(getattr(self, "_hard_rules_by_root", None) or {})
+            if left is not None:
+                rules_map[root] = left[0]
+            self._hard_rules_by_root = {k: v for k, v in rules_map.items()
+                                        if k in enrolled}
+            self._track_hard_rules(
+                (old or {}).get("rules") if isinstance(old, dict) else None,
+                (summary or {}).get("rules") if isinstance(summary, dict)
+                else None, bool(left[1]) if left else False)
             if not readiness.same(old, summary):
                 await self._publish_board()
         except Exception:
             logger.debug("readiness measurement failed", exc_info=True)
+
+    def _track_hard_rules(self, before, after, own_checkout: bool) -> None:
+        """`hard_rules_counted`: a root's counts differ from its last
+        measurement's (or it has none yet: once after a daemon start). Loop
+        side; `Analytics.track` only enqueues. Counts only, never a word."""
+        try:
+            if not isinstance(after, dict) or not after:
+                return
+            if isinstance(before, dict) and before and hard_rules.counts(
+                    before) == hard_rules.counts(after):
+                return
+            self.analytics().track("hard_rules_counted", {
+                "prose_only": int(after.get("prose_only") or 0),
+                "enforced": int(after.get("enforced") or 0),
+                "judgment": int(after.get("judgment") or 0),
+                "total": int(after.get("total") or 0),
+                "own_checkout": bool(own_checkout)})
+        except Exception:
+            logger.debug("hard rules tracking failed", exc_info=True)
+
+    def hard_rules_report(self, root) -> dict:
+        """The list `GET /api/hard-rules` serves, from the cache alone: no
+        file is read and nothing measured here. An unmeasured root marks
+        itself stale (no I/O) and answers `available: false`."""
+        key = dispatch.normalise_root(str(root or ""))
+        rows = (getattr(self, "_hard_rules_by_root", None) or {}).get(key)
+        hit = (getattr(self, "_readiness_by_root", None) or {}).get(key)
+        summary = (hit or {}).get("summary")
+        rules = summary.get("rules") if isinstance(summary, dict) else None
+        if rows is None or not isinstance(rules, dict) or not rules:
+            self._mark_readiness_stale(key)
+            return {"available": False}
+        return {
+            "available": True, "root": key,
+            "checked_at": float(summary.get("checked_at") or 0.0),
+            "line": str(rules.get("line") or ""),
+            "counts": {k: rules.get(k) for k in (
+                "total", "enforced", "judgment", "prose_only")},
+            "truncated": bool(rules.get("truncated")),
+            "rules": [dict(r) for r in rows]}
+
+    _HARD_RULES_FILE_BYTES = 256 * 1024
+    _HARD_RULES_FLOW_BYTES = 128 * 1024
+    _HARD_RULES_WALK_ENTRIES = 20000
+    _HARD_RULES_WALK_DEPTH = 5
+    _HARD_RULES_WALK_SKIP = frozenset((
+        ".git", ".worktrees", "node_modules", ".venv", "build",
+        "DerivedData"))
+
+    @staticmethod
+    def _hard_rules_read(path: str, base: Optional[str], limit: int):
+        """The text of one regular file, or `None`. With `base`, its real
+        location must be inside that real folder; opened without following a
+        link, without a controlling terminal and without blocking. Bounded
+        to `limit` bytes. Executor only; never raises."""
+        try:
+            real = os.path.realpath(path)
+            if base is not None:
+                root = os.path.realpath(base).rstrip(os.sep) + os.sep
+                if not real.startswith(root):
+                    return None
+            fd = os.open(real, os.O_RDONLY | os.O_NONBLOCK
+                         | os.O_NOFOLLOW | os.O_NOCTTY)
+        except (OSError, ValueError):
+            return None
+        try:
+            if not stat_mod.S_ISREG(os.fstat(fd).st_mode):
+                return None
+            with os.fdopen(fd, "rb") as handle:
+                fd = -1
+                return handle.read(limit).decode("utf-8", errors="replace")
+        except OSError:
+            return None
+        finally:
+            if fd >= 0:
+                os.close(fd)
+
+    def _hard_rules_listing(self, root: str, rel: str, suffixes: tuple,
+                            cap: int) -> list:
+        """Sorted regular-file names directly inside `root/rel`, at most
+        `cap`, by one bounded `listdir`."""
+        try:
+            names = sorted(os.listdir(os.path.join(root, rel)))
+        except OSError:
+            return []
+        return [n for n in names if n.endswith(suffixes)][:cap]
+
+    def _measure_hard_rules(self, root: str) -> tuple:
+        """`(summary, rows)` for one root's hard rules
+        (`docs/goal-readiness.md`). **Blocking; executor only; never
+        raises** (a failure is `({}, [])`). Bounded reads inside the root;
+        `~/.claude/settings.json` is the one file read outside it. Nothing
+        from the project is executed and no git argv is added."""
+        try:
+            root = dispatch.normalise_root(str(root or ""))
+            cap = self._HARD_RULES_FILE_BYTES
+            read = self._hard_rules_read
+            texts: dict = {}
+            for rel in ("CLAUDE.md", "AGENTS.md"):
+                got = read(os.path.join(root, rel), root, cap)
+                if got is not None:
+                    texts[rel] = got
+            for name in self._hard_rules_listing(
+                    root, os.path.join(".claude", "agents"), (".md",),
+                    hard_rules.MAX_FILES):
+                if len(texts) >= hard_rules.MAX_FILES:
+                    break
+                rel = ".claude/agents/" + name
+                got = read(os.path.join(root, rel), root, cap)
+                if got is not None:
+                    texts[rel] = got
+            deny: list = []
+            ask: list = []
+            hooks: list = []
+            bypass = False
+            home = os.path.expanduser("~")
+            for label, path, base in (
+                    (".claude/settings.json",
+                     os.path.join(root, ".claude", "settings.json"), root),
+                    (".claude/settings.local.json",
+                     os.path.join(root, ".claude", "settings.local.json"),
+                     root),
+                    ("~/.claude/settings.json",
+                     os.path.join(home, ".claude", "settings.json"), None)):
+                raw = read(path, base, cap)
+                if raw is None:
+                    continue
+                try:
+                    data = json.loads(raw)
+                except ValueError:
+                    continue
+                if not isinstance(data, dict):
+                    continue
+                perms = data.get("permissions")
+                perms = perms if isinstance(perms, dict) else {}
+                for key, into in (("deny", deny), ("ask", ask)):
+                    for rule in perms.get(key) or []:
+                        if isinstance(rule, str) and rule.strip():
+                            into.append((rule.strip(), label))
+                if "bypassPermissions" in (perms.get("defaultMode"),
+                                           data.get("defaultMode")):
+                    bypass = True
+                self._hard_rules_collect_hooks(root, label, data, hooks)
+            workflows: list = []
+            for name in self._hard_rules_listing(
+                    root, os.path.join(".github", "workflows"),
+                    (".yml", ".yaml"), 20):
+                rel = ".github/workflows/" + name
+                got = read(os.path.join(root, rel), root,
+                           self._HARD_RULES_FLOW_BYTES)
+                if got is not None:
+                    workflows.append((rel, got))
+            tests_present: set = set()
+            seen = 0
+            top = os.path.realpath(root)
+            for here, dirs, files in os.walk(top):
+                depth = here[len(top):].count(os.sep)
+                dirs[:] = sorted(d for d in dirs
+                                 if d not in self._HARD_RULES_WALK_SKIP)
+                if depth >= self._HARD_RULES_WALK_DEPTH:
+                    dirs[:] = []
+                for name in files:
+                    seen += 1
+                    if hard_rules.is_test_file(name):
+                        tests_present.add(name)
+                seen += len(dirs)
+                if seen > self._HARD_RULES_WALK_ENTRIES:
+                    break
+            found, truncated = hard_rules.extract(texts)
+            found = found + hard_rules.launch_rows()
+            rows = [hard_rules.classify(
+                r, deny=deny, ask=ask, bypass=bypass, hooks=hooks,
+                workflows=workflows, tests_present=tests_present)
+                for r in found]
+            order = {hard_rules.PROSE: 0, hard_rules.DENY: 1,
+                     hard_rules.ASK: 1, hard_rules.HOOK: 1,
+                     hard_rules.CI: 1, hard_rules.JUDGMENT: 2}
+            rows.sort(key=lambda r: order.get(r.get("kind"), 3))
+            out = [{k: r.get(k, "") for k in (
+                "text", "source", "line", "kind", "how", "subject")}
+                for r in rows]
+            return hard_rules.summary(out, truncated), out
+        except Exception:
+            logger.debug("hard rules measurement failed", exc_info=True)
+            return {}, []
+
+    def _hard_rules_collect_hooks(self, root: str, label: str, data: dict,
+                                  hooks: list) -> None:
+        """Append one `{event, file, text}` per hook command in a parsed
+        settings file; `text` is the command plus, for each script it names
+        **inside the root**, that script's bounded text. A path outside the
+        root is never opened."""
+        table = data.get("hooks")
+        if not isinstance(table, dict):
+            return
+        for event, groups in table.items():
+            if event not in hard_rules.HOOK_EVENTS \
+                    or not isinstance(groups, list):
+                continue
+            for group in groups:
+                inner = group.get("hooks") if isinstance(group, dict) else None
+                for hook in inner if isinstance(inner, list) else []:
+                    command = hook.get("command") if isinstance(
+                        hook, dict) else None
+                    if not isinstance(command, str) or not command.strip():
+                        continue
+                    text = command
+                    spaced = command.replace("${CLAUDE_PROJECT_DIR}", root) \
+                        .replace("$CLAUDE_PROJECT_DIR", root)
+                    for token in spaced.split()[:12]:
+                        token = token.strip("\"'")
+                        if not token or token.startswith("-"):
+                            continue
+                        path = token if os.path.isabs(token) \
+                            else os.path.join(root, token)
+                        if not os.path.abspath(path).startswith(
+                                root.rstrip(os.sep) + os.sep):
+                            continue
+                        got = self._hard_rules_read(
+                            path, root, self._HARD_RULES_FLOW_BYTES)
+                        if got is not None:
+                            text += "\n" + got
+                    hooks.append({"event": event, "file": label,
+                                  "text": text})
 
     def _measure_readiness(self, root: str) -> dict:
         """The seven checks for one enrolled root. **Blocking; executor
@@ -13965,8 +14254,12 @@ class BoardVerbsMixin:
                 worktrees.argv_remote_url(root), root)
             # The address is dropped on this line; it can carry a credential.
             has = bool(ok and out.strip())
-            return ((readiness.PASS, "origin is set") if has
-                    else (readiness.MISSING, "No origin remote"))
+            if has:
+                return readiness.PASS, "origin is set"
+            # `get-url` exits non-zero when there is no origin, so a failed
+            # read is "none" here, as it always was. Optional: a project with no remote keeps its work on this Mac,
+            # and merges land on local main all the same.
+            return readiness.PASS, readiness.NO_REMOTE_DETAIL
 
         def script(rel):
             verdict = self._setup_script_file_check(root, rel)
@@ -14063,10 +14356,17 @@ class BoardVerbsMixin:
         safe("tests", tests)
         safe("knowledge", knowledge)
         safe("pack", pack)
-        return readiness.compose(items, root, time.time())
+        rules, rows = self._measure_hard_rules(root)
+        # The list reaches `_measure_readiness_task` beside this summary
+        # (this returns the summary alone), in a dict replaced, never mutated.
+        pending = dict(getattr(self, "_hard_rules_pending", None) or {})
+        pending[root] = (rows, root == enrollment.self_root())
+        self._hard_rules_pending = pending
+        return readiness.compose(items, root, time.time(), rules or None)
 
     def _decorate_goal(self, out: dict, by_id: dict, cards: list,
-                       reading: Optional[tuple] = None) -> None:
+                       reading: Optional[tuple] = None,
+                       step_memo: Optional[dict] = None) -> None:
         """The goal line on a goal card and the AUTO mark on its cards,
         composed here and drawn verbatim by both clients. Absent where
         empty. Blocking (reads the charter on a goal); executor only."""
@@ -14112,13 +14412,36 @@ class BoardVerbsMixin:
         gid = str(out.get("goal_id") or "")
         if gid:
             goal = by_id.get(gid)
-            out["goal_mark"] = goals.child_mark(goal)
+            # Where this card stands in its goal — the Autopilot page's own
+            # reading (`autopilot_view.step_readings`), once per goal per
+            # frame — and the tone both clients draw it in. The goal row is
+            # the frame's decorated one when there is one (`cards`), so the
+            # reading and `goal_on` agree. Tone absent where plain.
+            memo = step_memo if step_memo is not None else {}
+            if gid not in memo:
+                memo[gid] = self._goal_step_readings(gid, goal, cards)
+            words, tone = memo[gid].get(str(out.get("id") or ""), ("", ""))
+            out["goal_mark"] = goals.child_mark(goal, words)
+            if tone:
+                out["goal_mark_tone"] = tone
             # A finished card Dark Army will Review & merge by itself under
             # the goal's START (`_goal_merge_picks`): nobody's call yet, so
             # surfaces say "autopilot is merging it" rather than "review".
             # `goal_line`'s own "N merging" test. Absent where false.
             if goals.goal_merges_on(goal) and goals.auto_merge_ready(out):
                 out["goal_merging"] = True
+
+    def _goal_step_readings(self, gid: str, goal: Optional[dict],
+                            cards: list) -> dict:
+        """`autopilot_view.step_readings` for one goal's cards. Never
+        raises: a reading that fails leaves the plain mark."""
+        try:
+            return autopilot_view.step_readings(
+                goals.goal_children(gid, cards), goals.goal_running(goal),
+                set(getattr(self, "_merging", None) or {}))
+        except Exception:
+            logger.debug("goal step readings unavailable", exc_info=True)
+            return {}
 
     # --- Starting the work by itself once the plan lands ------------------
 
@@ -15042,9 +15365,27 @@ class BoardVerbsMixin:
         trusted = await loop.run_in_executor(
             None, trust_marks.root_trusted, root, tool)
         if not trusted:
+            # Dark Army's own unedited default in an enrolled project runs
+            # without the assistant's trust answer: enrolment is the person's
+            # decision, and the text runs nothing a card's agent does not
+            # (`project_scripts.py`). Every other rule still applies.
+            trusted = await loop.run_in_executor(
+                None, self._managed_script_in_enrolled, root, rel)
+        if not trusted:
             return worktrees.SETUP_UNTRUSTED_REFUSAL
         return await loop.run_in_executor(
             None, self._setup_script_git_refusal, root, rel)
+
+    @staticmethod
+    def _managed_script_in_enrolled(root: str, rel: str) -> bool:
+        """Executor only: `<root>/<rel>` is one of Dark Army's own default
+        texts, unedited, and `root` is itself an enrolled project."""
+        try:
+            here = enrollment.normalise(root)
+        except (OSError, ValueError):
+            return False
+        return bool(here) and here in enrollment.enrolled_roots() \
+            and project_scripts.managed(here, rel)
 
     def _setup_script_git_refusal(self, root: str,
                                   rel: str = worktrees.SETUP_SCRIPT) -> str:

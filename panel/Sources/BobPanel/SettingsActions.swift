@@ -21,6 +21,8 @@ final class SettingsWindowState: ObservableObject {
     @Published var recordingTalkShortcut = false
     @Published var talkConsent = TalkEngine.consent()
     @Published var unenrolArmed: String?
+    /// What the last "Make a private GitHub repository" press said, by root.
+    @Published var githubNotes: [String: String] = [:]
     @Published var unpairArmed: String?
     @Published var awayOffArmed: String?
     @Published var packArmed: String?
@@ -188,6 +190,11 @@ final class SettingsActions {
     /// delegate so hide/close force-close it with card/settings/pairing.
     var onKnowledge: ((String) -> Void)?
 
+    /// Presents the Hard rules window on one enrolled root
+    /// (`HardRulesWindow.swift`); owned by the app delegate for the same
+    /// reason `onKnowledge` is.
+    var onHardRules: ((String, String) -> Void)?
+
     /// Presents the Checks window on one enrolled project's manual checks.
     /// Owned by the app delegate for the same reason `onKnowledge` is.
     var onManualChecks: ((String) -> Void)?
@@ -228,7 +235,8 @@ final class SettingsActions {
             talkClash: client.context.settings.talkEnabled
                 && TalkShortcut.clashesNow(combo: client.context.settings.talkShortcut),
             talkRegistrationRefusal: client.context.settings.talkEnabled
-                ? TalkHotKey.shared.registrationRefusal : "")
+                ? TalkHotKey.shared.registrationRefusal : "",
+            githubNotes: state.githubNotes)
     }
 
     // MARK: - Pilot lessons
@@ -402,6 +410,15 @@ final class SettingsActions {
             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
                 NSWorkspace.shared.open(url)
             }
+        case .githubRemote(let root):
+            guard state.githubNotes[root] != Self.githubWorking else { return }
+            state.githubNotes[root] = Self.githubWorking
+            Task { @MainActor in
+                let result = await client.makeGitHubRemote(root)
+                state.githubNotes[root] = result.ok
+                    ? "Private GitHub repository made and set as origin — nothing pushed."
+                    : (result.detail.isEmpty ? "GitHub refused." : result.detail)
+            }
         case .unenrol(let root):
             state.killArmed = false
             state.deskTokenArmed = false
@@ -519,6 +536,12 @@ final class SettingsActions {
             state.packArmed = nil
             state.stopSyncArmed = nil
             onKnowledge?(root)
+        case .hardRules(let root, let via):
+            state.killArmed = false
+            state.deskTokenArmed = false
+            state.packArmed = nil
+            state.stopSyncArmed = nil
+            onHardRules?(root, via)
         case .manualChecks(let root):
             state.killArmed = false
             state.deskTokenArmed = false
@@ -735,8 +758,37 @@ final class SettingsActions {
         picker.allowsMultipleSelection = false
         picker.prompt = "Enrol"
         picker.message = "Choose a project folder for Dark Army to watch."
+        // The one-click GitHub option, remembered between enrolments.
+        let box = NSButton(checkboxWithTitle:
+            "Also make a private GitHub repository its origin (nothing is pushed)",
+            target: nil, action: nil)
+        box.state = UserDefaults.standard.bool(forKey: githubDefaultsKey) ? .on : .off
+        box.sizeToFit()
+        let holder = NSView(frame: NSRect(x: 0, y: 0,
+                                          width: box.frame.width + 24,
+                                          height: box.frame.height + 16))
+        box.setFrameOrigin(NSPoint(x: 12, y: 8))
+        holder.addSubview(box)
+        picker.accessoryView = holder
+        picker.isAccessoryViewDisclosed = true
         guard picker.runModal() == .OK else { return nil }
+        let wanted = box.state == .on
+        UserDefaults.standard.set(wanted, forKey: githubDefaultsKey)
+        pickerWantsGitHub = wanted
         return picker.url
+    }
+
+    /// Whether the last folder chosen in `folderPicker` asked for a private
+    /// GitHub repository. Reset by every reader; a test's stand-in picker
+    /// leaves it false.
+    static var pickerWantsGitHub = false
+    static let githubDefaultsKey = "enrolWithPrivateGitHub"
+    static let githubWorking = "Making the repository…"
+
+    /// Read and clear `pickerWantsGitHub`.
+    static func takePickerGitHub() -> Bool {
+        defer { pickerWantsGitHub = false }
+        return pickerWantsGitHub
     }
 
     /// Run the chooser and enrol what it names. `completion` gets `nil` on a
@@ -750,8 +802,9 @@ final class SettingsActions {
             completion(nil)
             return
         }
+        let github = takePickerGitHub()
         Task { @MainActor in
-            let result = await client.enrollProject(url.path)
+            let result = await client.enrollProject(url.path, github: github)
             completion(result)
         }
     }

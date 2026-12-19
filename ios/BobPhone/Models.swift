@@ -1414,6 +1414,10 @@ struct Agent: Decodable, Identifiable {
     /// When a finished row finished (`finished_at`); 0 when the daemon did
     /// not send it, and the age then counts from `startedAt` as before.
     var finishedAt: Double = 0
+    /// The pilot of a running goal: it sleeps by design until Dark Army
+    /// wakes it, so the daemon keeps it live and Fleet lists it under its
+    /// own AUTOPILOT group. Absent (an older daemon) decodes false.
+    var goalPilot = false
     var canStop = false
     var canClose = false
     /// The Low priority button's reach, decided by the Mac per refresh. An
@@ -1485,6 +1489,7 @@ struct Agent: Decodable, Identifiable {
         case canHide = "can_hide"
         case canDismiss = "can_dismiss"
         case finishedAt = "finished_at"
+        case goalPilot = "goal_pilot"
         case canStop = "can_stop"
         case canClose = "can_close"
         case canLowPriority = "can_low_priority"
@@ -1540,6 +1545,7 @@ struct Agent: Decodable, Identifiable {
         canHide = c.value(.canHide, false)
         canDismiss = c.value(.canDismiss, false)
         finishedAt = c.value(.finishedAt, 0)
+        goalPilot = c.value(.goalPilot, false)
         canStop = c.value(.canStop, false)
         canClose = c.value(.canClose, false)
         canLowPriority = c.value(.canLowPriority, false)
@@ -3243,6 +3249,11 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// older Mac and on every other card.
     var goalLine = ""
     var goalMark = ""
+    /// `goal_mark_tone`: how the AUTO mark is drawn — `warn` (amber: the
+    /// step is stuck and somebody has to look), `quiet` (dim: finished or
+    /// replaced), `""` (the accent). The words say the state too, so colour
+    /// is never alone. `""` from an older daemon.
+    var goalMarkTone = ""
     /// `goal_on` / `goal_merging` (`goals.py`, the Mac's `BoardCard`): a
     /// goal whose autopilot runs, and a goal's finished card Dark Army
     /// will Review & merge by itself. `false` from an older daemon.
@@ -3632,6 +3643,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case dependentsLine = "dependents_line"
         case goalLine = "goal_line"
         case goalMark = "goal_mark"
+        case goalMarkTone = "goal_mark_tone"
         case goalOn = "goal_on"
         case goalMerging = "goal_merging"
         case readiness
@@ -3748,6 +3760,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         dependentsLine = c.value(.dependentsLine, "")
         goalLine = c.value(.goalLine, "")
         goalMark = c.value(.goalMark, "")
+        goalMarkTone = c.value(.goalMarkTone, "")
         goalOn = c.value(.goalOn, false)
         goalMerging = c.value(.goalMerging, false)
         readiness = c.maybe(.readiness)

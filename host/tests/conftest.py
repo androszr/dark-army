@@ -60,6 +60,15 @@ def _no_real_fleet_load(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_card_grace(monkeypatch):
+    """A Stop's card waits `CARD_GRACE_SECONDS` for the session to carry on
+    (`daemon._defer_card`). The suite's tests read the card straight after
+    the hook, so the wait is off; `test_card_grace.py` puts it back."""
+    import dark_army_daemon.daemon as daemon_mod
+    monkeypatch.setattr(daemon_mod, "CARD_GRACE_SECONDS", 0.0)
+
+
+@pytest.fixture(autouse=True)
 def _never_signal_a_real_terminal(monkeypatch):
     """Close ends every process on a tab's tty before closing it; a test tty
     such as `/dev/ttys007` may be a real tab on this Mac. No test signals a

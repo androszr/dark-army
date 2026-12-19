@@ -274,14 +274,16 @@ enum CardSections {
     /// Reviewed — `CardActionWeight.primary`'s Done order, so the window
     /// never leads with Reviewed on a branch still waiting to be merged.
     /// Every other verb sits under OTHER ACTIONS. A card waiting on the
-    /// person's decision leads with Answer, drawn like the message box in the
+    /// person's decision leads with Answer in every stage but Done, drawn like the message box in the
     /// body (its DECISION section), never in the header or the bar.
     static func nextAction(stage: Stage, reach: Reach) -> NextAction {
         switch stage {
         case .prep:
+            if reach.canAnswer { return .answer }
             if reach.canRefine { return .refine }
             return reach.canStart ? .start : .none
         case .backlog:
+            if reach.canAnswer { return .answer }
             return reach.canStart ? .start : .none
         case .running:
             if reach.canAnswer { return .answer }

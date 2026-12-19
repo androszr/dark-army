@@ -102,6 +102,34 @@ final class AutopilotModelsTests: XCTestCase {
         XCTAssertEqual(AutopilotPageState.choose(current: "x", in: []), "")
     }
 
+    @MainActor
+    func testTheProjectRailChoiceScopesTheGoalsAndMovesTheChoice() {
+        func row(_ id: String, _ project: String, _ state: String) -> AutopilotGoalRow {
+            var r = AutopilotGoalRow(); r.id = id; r.project = project; r.state = state; return r
+        }
+        let goals = [row("m1", "magpie", "idle"), row("r1", "recap", "running"),
+                     row("m2", "magpie", "running")]
+        XCTAssertEqual(AutopilotPageState.inScope(goals, selected: []).map(\.id), ["m1", "r1", "m2"])
+        XCTAssertEqual(AutopilotPageState.inScope(goals, selected: ["magpie"]).map(\.id), ["m1", "m2"])
+        XCTAssertEqual(AutopilotPageState.inScope(goals, selected: ["other"]).map(\.id), [])
+
+        let page = AutopilotPageState()
+        var list = AutopilotList(); list.goals = goals
+        page.apply(list: list)
+        XCTAssertEqual(page.selected, "r1")
+        page.setScope(["magpie"])
+        XCTAssertEqual(page.selected, "m2", "the chosen goal left the scope: the scope's running goal")
+        XCTAssertEqual(page.visibleGoals.map(\.id), ["m1", "m2"])
+        page.selected = "m1"
+        page.setScope(["magpie", "recap"])
+        XCTAssertEqual(page.selected, "m1", "a goal still in scope stays chosen")
+        page.setScope(["other"])
+        XCTAssertEqual(page.selected, "")
+        XCTAssertNil(page.selectedRow)
+        page.setScope([])
+        XCTAssertEqual(page.selected, "r1")
+    }
+
     func testARoutedRowAndHeaderDecodeTheirRouteWords() throws {
         let page = try decode(AutopilotPage.self, """
         {"supported": true, "available": true, "detail": {

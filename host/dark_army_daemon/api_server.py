@@ -60,6 +60,7 @@ from typing import Callable, Optional
 from urllib.parse import unquote, parse_qs
 
 from . import cpu_watch
+from . import github_remote
 from . import (access_log, agent_report, attachments, bearings, board,
                board_workflow, card_timeline, claude_usage, codex_spenders,
                command_receipts, comm_complete, conversation, daemon_board,
@@ -1748,6 +1749,19 @@ class ApiServer:
                 status, ctype, body = await self._scratch_space_for(request.query)
                 await self._respond(writer, status, ctype, body)
                 return
+            if request.path == "/api/hard-rules" and request.method == "GET":
+                # A project's hard rules and what keeps each
+                # (`docs/goal-readiness.md`): the person's own page. Desk
+                # token only (`_authorised`); deliberately not on
+                # `SESSION_READS`, on no sealed door and no phone list.
+                if not self._authorised(request):
+                    await self._respond(writer, 403, "application/json",
+                                        b'{"error":"forbidden"}')
+                    return
+                status, ctype, body = await self._hard_rules_for(
+                    request.query)
+                await self._respond(writer, status, ctype, body)
+                return
             if request.path == "/api/pilot-lessons" and request.method == "GET":
                 # Token-gated although a read: the pilots' lessons are the
                 # person's own page (`docs/pilot-lessons.md`). Desk token only
@@ -3046,6 +3060,26 @@ class ApiServer:
             fresh=params.get("fresh") == "1")
         return 200, "application/json", json.dumps(report).encode()
 
+    async def _hard_rules_for(self, query):
+        """`GET /api/hard-rules?root=<root>`: the cached list, never a scan.
+        400 with no root, 404 for a root that is not enrolled, otherwise the
+        daemon's `hard_rules_report` (`available: false` until measured)."""
+        from . import dispatch
+        params = dict(
+            pair.split("=", 1) for pair in (query or "").split("&") if "=" in pair
+        )
+        root = dispatch.normalise_root(unquote(params.get("root", "")))
+        if not root:
+            return 400, "application/json", b'{"error":"root required"}'
+        loop = asyncio.get_running_loop()
+        enrolled = {dispatch.normalise_root(r) for r in
+                    await loop.run_in_executor(None, enrollment.enrolled_roots)}
+        if root not in enrolled \
+                or not hasattr(self._daemon, "hard_rules_report"):
+            return 404, "application/json", b'{"error":"not found"}'
+        return 200, "application/json", json.dumps(
+            self._daemon.hard_rules_report(root)).encode()
+
     #: The pilot lessons' two verbs (`docs/pilot-lessons.md`): Settings' Save
     #: and Restore. Desk token only; on neither `LAN_ACTIONS` nor
     #: `REMOTE_ACTIONS` nor `_LAN_BOARD`, so no phone and no agent.
@@ -3313,11 +3347,15 @@ class ApiServer:
             return None
         payload = request.json()
         action = payload.get("action", "")
-        if action not in ("enroll_project", "unenroll_project"):
+        if action not in ("enroll_project", "unenroll_project",
+                          "github_remote_project"):
             return None
-        return action, str(payload.get("root") or "")
+        # `github: true` on an enrolment also makes a private GitHub
+        # repository its origin (`github_remote.py`); pushing nothing.
+        github = payload.get("github") is True
+        return action, str(payload.get("root") or ""), github
 
-    async def _enrollment(self, action: str, root: str):
+    async def _enrollment(self, action: str, root: str, github: bool = False):
         """Enrol or un-enrol one folder, and answer with the module's own words.
 
         Executed on the executor: both write files inside somebody's project,
@@ -3328,9 +3366,23 @@ class ApiServer:
         if not root:
             return 400, "application/json", b'{"ok":false,"detail":"no folder"}'
         loop = asyncio.get_running_loop()
+        if action == "github_remote_project":
+            ok, detail = await loop.run_in_executor(
+                None, github_remote.create_private, root)
+            if ok:
+                self._github_remote_landed(root)
+            body = json.dumps({"ok": ok, "detail": detail}).encode()
+            return (200 if ok else 409), "application/json", body
         fn = (enrollment.enroll if action == "enroll_project"
               else enrollment.unenroll)
         ok, detail = await loop.run_in_executor(None, fn, root)
+        if ok and github and action == "enroll_project":
+            # The enrolment stands whatever GitHub says: its words ride on.
+            made, why = await loop.run_in_executor(
+                None, github_remote.create_private, root)
+            detail = f"{detail} — {why}"
+            if made:
+                self._github_remote_landed(root)
         if ok and action == "enroll_project":
             # Enrolling is the person bringing the project in, so it goes on
             # the board's list (the rail) too, whichever surface enrolled it —
@@ -3361,6 +3413,15 @@ class ApiServer:
                                    "the board", root, exc_info=True)
         body = json.dumps({"ok": ok, "detail": detail}).encode()
         return (200 if ok else 409), "application/json", body
+
+    def _github_remote_landed(self, root: str) -> None:
+        """A new origin changes the project's readiness: measure it again."""
+        mark = getattr(self._daemon, "_mark_readiness_stale", None)
+        if callable(mark):
+            try:
+                mark(enrollment.normalise(root))
+            except Exception:
+                logger.debug("could not mark readiness stale", exc_info=True)
 
     def _devices_request(self, request: _Request):
         """`(action, payload)` if this is an authorised devices write, else None.

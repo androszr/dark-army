@@ -438,16 +438,9 @@ struct BoardCardSheet: View {
     private func nextActionVerb(_ live: BoardCard) -> some View {
         switch nextAction {
         case .refine:
-            Button("Refine") {
-                state.disarm()
-                PanelUsage.shared.cardVerb(.refine, via: .cardWindow, column: live.column, source: live.source)
-                state.refineCard(live, client: client)
-            }
-            .buttonStyle(AlarmOutline(variant: .primary))
-            .disabled(state.refining.contains(live.id))
-            .clickable(!state.refining.contains(live.id))
+            refineButton(live, primary: true)
         case .start:
-            startButton(live, ownTerminal: false)
+            startButton(live, ownTerminal: false, primary: true)
         case .markChecked:
             Button("Mark checked") { clearManual(live.id) }
                 .buttonStyle(AlarmOutline(variant: .primary))
@@ -587,11 +580,35 @@ struct BoardCardSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityElement(children: .combine)
             }
+            // The hard rules' line and the press that opens the list, the
+            // same count the Settings row and the tile show.
+            if let rules = readiness.rules, rules.hasLine {
+                hardRulesLine(rules) {
+                    requestHardRules(root: readiness.root, via: "card_window")
+                }
+            }
         }
         .font(Theme.Text.meta.prose())
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20)
         .padding(.vertical, 6)
+    }
+
+    /// The daemon's hard-rules line with **See the rules** beside it: amber
+    /// when a checkable rule is only asked for (the words say so, so colour is
+    /// never alone). A warning, never a gate.
+    private func hardRulesLine(_ rules: HardRulesSummary,
+                               open: @escaping () -> Void) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(rules.line)
+                .foregroundStyle(rules.proseOnly > 0 ? Theme.amber : Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("See the rules") { open() }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.phosphor)
+                .clickable()
+        }
+        .font(Theme.Text.micro.prose())
     }
 
     /// The window's banners, under the header: an armed irreversible verb's
@@ -1549,7 +1566,9 @@ struct BoardCardSheet: View {
             canFix: CardMerge.fixOffered(mergeState: live.mergeState,
                                          daemonOffers: live.mergeOffered,
                                          fixRunning: live.mergeFixRunning),
-            canAnswer: live.decisionDue)
+            // Delete leads a no-work card (`CardActionWeight`: Delete > Answer),
+            // so Answer stays in DECISION as `.quiet`, never a second outline.
+            canAnswer: live.decisionDue && !live.noWorkDue)
     }
 
     /// The one call into the rule; every guard below reads this.
@@ -1601,13 +1620,29 @@ struct BoardCardSheet: View {
     /// card starts at once; an unplanned one arms, and the pair under the
     /// header confirms with the skip flag. The arm slot is `BoardState`'s so
     /// the tile and this window share one.
-    private func startButton(_ live: BoardCard, ownTerminal: Bool) -> some View {
+    /// `.primary` only where Start is the window's next action (`headerVerb`);
+    /// under OTHER ACTIONS it draws `.quiet`, so one outline stays on the screen.
+    private func startButton(_ live: BoardCard, ownTerminal: Bool, primary: Bool = false) -> some View {
         let starting = state.starting.contains(live.id) || live.isQueued
             || live.isPreparingFolder
         return Button("Start") { pressStart(live, ownTerminal: ownTerminal) }
-            .buttonStyle(AlarmOutline(variant: .primary))
+            .buttonStyle(AlarmOutline(variant: primary ? .primary : .quiet))
             .disabled(starting)
             .clickable(!starting)
+    }
+
+    /// Refine, `.primary` only where it is the window's next action
+    /// (`headerVerb`); under OTHER ACTIONS, where a waiting decision leads
+    /// with Answer, it draws `.quiet`.
+    private func refineButton(_ live: BoardCard, primary: Bool = false) -> some View {
+        Button("Refine") {
+            state.disarm()
+            PanelUsage.shared.cardVerb(.refine, via: .cardWindow, column: live.column, source: live.source)
+            state.refineCard(live, client: client)
+        }
+        .buttonStyle(AlarmOutline(variant: primary ? .primary : .quiet))
+        .disabled(state.refining.contains(live.id))
+        .clickable(!state.refining.contains(live.id))
     }
 
     private func pressStart(_ live: BoardCard, ownTerminal: Bool) {
@@ -2706,8 +2741,9 @@ struct BoardCardSheet: View {
     /// it is renders as one line saying so plus the path, never a blank pane:
     /// the daemon's plan gate treats that card as unplanned again, and this
     /// line is where a person learns why.
-    /// The verbs that are not the one next action, behind MORE: Start where
-    /// Refine leads (a Prep card), and "start the work by itself the moment
+    /// The verbs that are not the one next action, behind MORE: Refine and
+    /// Start where Answer leads (a parked card waiting on a decision), Start
+    /// where Refine leads (a Prep card), and "start the work by itself the moment
     /// the plan lands" — the same immediate, unguarded toggle the card face
     /// draws (`BoardCardView.startWhenPlannedTick`) and the same two gates
     /// read off `live`: it appears exactly where a Refine could still
@@ -2715,6 +2751,9 @@ struct BoardCardSheet: View {
     /// rather than present and refused.
     @ViewBuilder
     private var otherVerbsSection: some View {
+        if let live, canRefine(live), !live.noWorkDue, nextAction != .refine {
+            refineButton(live)
+        }
         if let live, reach.canStart, nextAction != .start {
             startButton(live, ownTerminal: false)
         }
@@ -2736,6 +2775,11 @@ struct BoardCardSheet: View {
                      + "this card's plan is attached.")
                     .font(Theme.Text.micro.prose())
                     .foregroundStyle(Theme.subtle)
+                if let rules = feed.rules(for: live.root) {
+                    hardRulesLine(rules) {
+                        requestHardRules(root: live.root, via: "start_when_planned")
+                    }
+                }
             }
         }
         if let live, canPartner(live) {
@@ -4746,6 +4790,11 @@ struct BoardCardSheet: View {
                         .toggleStyle(.checkbox)
                         .font(Theme.Text.meta.prose())
                         .clickable()
+                    if let rules = feed.rules(for: editor.draft.root) {
+                        hardRulesLine(rules) {
+                            requestHardRules(root: editor.draft.root, via: "composer")
+                        }
+                    }
                     Button("Add & Refine") { saveAndRefine() }
                         .buttonStyle(AlarmOutline(color: Theme.phosphor))
                         .disabled(saveHeld)

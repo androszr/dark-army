@@ -80,7 +80,7 @@ def test_a_waiting_decision_leads_with_answer_in_both_copies():
         block = _squashed(_block(_read(path), ENUM))
         assert 'case answer = "Answer"' in block, path
         assert "var canAnswer = false }" in block, path
-        assert "if reach.canAnswer { return .answer }" in block, path
+        assert block.count("if reach.canAnswer { return .answer }") == 5, path
     mac = _code(_read(PANEL_VIEW))
     assert "case .reply, .answer, .none: EmptyView()" in " ".join(mac.split())
     assert "case .answer:" in mac
@@ -88,6 +88,23 @@ def test_a_waiting_decision_leads_with_answer_in_both_copies():
     assert ".fix, .answer, .none: EmptyView()" in phone
     assert "case .reply, .answer, .none: EmptyView()" in phone
     assert "nextAction != .reply && nextAction != .answer" in phone
+
+
+def test_a_waiting_decision_keeps_refine_and_start_reachable_as_dim_words():
+    """The outline moves to Answer in Prep and Backlog; Start and Refine stay
+    on both card screens under OTHER ACTIONS, drawn `.quiet`."""
+    sheet = " ".join(_code(_read(PANEL_VIEW)).split())
+    assert "func startButton(_ live: BoardCard, ownTerminal: Bool, primary: Bool = false)" in sheet
+    assert "func refineButton(_ live: BoardCard, primary: Bool = false)" in sheet
+    assert "startButton(live, ownTerminal: false, primary: true)" in sheet
+    assert "refineButton(live, primary: true)" in sheet
+    assert "canRefine(live), !live.noWorkDue, nextAction != .refine" in sheet
+    assert sheet.count("primary ? .primary : .quiet") >= 3
+    # A no-work Prep card keeps Delete as its one outline: Answer is not the next action.
+    assert "canAnswer: live.decisionDue && !live.noWorkDue" in sheet
+    phone = " ".join(_code(_read(PHONE_VIEW)).split())
+    assert "if canRefine && !card.noWorkDue && nextAction != .refine { refineButton" in phone
+    assert "(canRefine && !card.noWorkDue && nextAction != .refine)" in phone
 
 
 def test_a_doctored_copy_is_noticed():

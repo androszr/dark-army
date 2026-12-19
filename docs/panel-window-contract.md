@@ -518,11 +518,13 @@ on the board tile, the card window and the phone alike.
   never primary). `[ ] auto` / `[ ] start when planned` is a real checkbox,
   **Start when planned**. `CardActionWeight` keeps its rule byte-equal on
   both platforms; only labels moved (`test_card_action_weight.py`).
-- **A card waiting on a decision outlines Answer** (13 Dec 2026): in In
-  progress with `decision_due`, `CardActionWeight` (`answerOffered`) outlines
+- **A card waiting on a decision outlines Answer** (13 Dec 2026): in any
+  column but Done with `decision_due` (Backlog and Prep since 13 Dec 2026,
+  scouts included; Delete on a no-work Prep card still leads),
+  `CardActionWeight` (`answerOffered`) outlines
   Answer and `CardSections.nextAction` returns `.answer`, drawn like `.reply`
   in the body's DECISION section, never in the header. The tile and line
-  Answer opens the card window and writes nothing. Done is dim words.
+  Answer opens the card window and writes nothing. Done, Start and Refine are dim words (the window's `startButton` / `refineButton` take `primary:`, `.quiet` under OTHER ACTIONS).
 - **One confirmation rule** (B2): a reversible, expected verb fires at once
   — Refine, Start on a planned card, Done that clears nothing, Reviewed —
   and Done and Reviewed leave a 5-second **Undo** on the tile
