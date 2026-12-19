@@ -20,15 +20,20 @@ after a confirmed press per project.
   resync put the web+iOS template's `pnpm` / `xcodebuild` gate rows over
   vir-sunset's real `npm` ones). The template is a page of blanks that lives
   wholly between the markers, so it is in `pack_render.PROJECT_FILLED_KEYS`:
-  `_write_render` rewrites its region only when the file is absent, has no
-  markers yet (the region goes above the project's text), equals today's
-  render, or is byte-for-byte the region the pack last wrote there —
+  `_write_render` rewrites its region only when the file is absent, equals
+  today's render, or is byte-for-byte the region the pack last wrote there —
   `pack_render.managed_digest` (SHA-256 of the region, markers included, CRLF
   normalised), recorded per key in the ledger row's `pack_digests`. Any other
   region was edited by the project and the file is left alone, whatever the
   marker line says. A row an older build wrote has no digests, so an edited
   region is kept and an unedited one stops taking template changes; deleting
-  the file re-seeds it, as with `SEED_ONCE_KEYS`. Pinned by
+  the file re-seeds it, as with `SEED_ONCE_KEYS`. A file with **no markers**
+  (the project's own page, or the template with its marker lines taken out)
+  is the project's whole file and never spliced: until 19 Dec 2026 the pack
+  put the blanks back above magpie's text on every resync, the dirty file was
+  carried into each card folder, swallowed the agents' own edits to it and
+  refused every autopilot merge. A card worktree never carries this file
+  either (`pack_install.is_carried_pack_path`). Pinned by
   `test_agent_pack_filled.py`.
 - **An adapted `scripts/` or `.github/workflows/` file is the project's**
   (24 Sep 2026, after a resync put the iOS profile's stock

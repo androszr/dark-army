@@ -465,8 +465,11 @@ every reuse of a recorded folder.
   --untracked-files=all` in the main checkout over `pack_install.pack_pathspecs()`,
   decided by `worktrees.pack_copy_plan`: a regular file in main is copied, an
   absent one is deleted in the folder, a link or a non-pack path is dropped.
-  The daemon spells `pack_install.is_pack_path` and `pack_pathspecs`, never
-  the destinations constant. The main checkout is only ever read; every write
+  The daemon spells `pack_install.is_carried_pack_path` (a pack path, minus
+  `pack_render.PROJECT_FILLED_KEYS`: `docs/context.md` is a project doc the
+  agents edit, and a skip-worktree copy would hide their edit from the commit
+  and refuse the merge) and `pack_pathspecs`, never the destinations
+  constant; the manifest still parses with `is_pack_path`. The main checkout is only ever read; every write
   (`add -N`, `update-index`) runs in the worktree on its own index.
 - **How a copy is kept off the branch.** Written to a fresh temp name in the
   destination's folder (`O_EXCL | O_NOFOLLOW`) and `os.replace`d over the

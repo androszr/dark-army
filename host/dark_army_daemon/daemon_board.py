@@ -57,6 +57,7 @@ from . import card_prepare
 from . import channel_server
 from . import dispatch
 from . import enrollment
+from . import local_models
 from . import fleet_load
 from . import goals
 from . import hard_rules
@@ -904,8 +905,15 @@ class BoardVerbsMixin:
                     # a frame news; that is also why it is not in
                     # `api_server._CLOCK_FIELDS`, which is for fields that
                     # change without being news. This one never changes.
-                    "models": {t: list(m) for t, m in dispatch.MODELS.items()},
-                    "efforts": dispatch.effort_catalogue(),
+                    "models": self._model_catalogue(),
+                    "efforts": self._effort_catalogue(),
+                    # The local choices among them and the one caveat
+                    # sentence the pickers draw under them
+                    # (`docs/local-model.md`). Choices only: Ollama's memory
+                    # and clocks live in the `local_model` section.
+                    "local_models": [dispatch.LOCAL_PREFIX + t for t in
+                                     self._local_choice_tags()],
+                    "local_note": local_models.CAVEAT,
                     "done_clear_token": "",
                     "done_view_token": "",
                     "epics": [], "epic_regroup": self._epic_regroup_status(),
@@ -1144,10 +1152,17 @@ class BoardVerbsMixin:
             # than duplicated in Swift, so the panel re-derives nothing: the
             # daemon's snapshot stays the single source of truth for what a
             # card may name, exactly as `tools` is for who may take it.
-            "models": {t: list(m) for t, m in dispatch.MODELS.items()},
+            "models": self._model_catalogue(),
             # And which effort levels each tool (and each of its models) may
-            # be run at: static like `models`, `dispatch.effort_catalogue()`.
-            "efforts": dispatch.effort_catalogue(),
+            # be run at: `dispatch.effort_catalogue()`, with `[]` for each
+            # local choice.
+            "efforts": self._effort_catalogue(),
+            # The local choices already inside `models["claude"]`, named
+            # apart so a client can tell them from the shipped ones, and the
+            # caveat drawn under the picker (`docs/local-model.md`).
+            "local_models": [dispatch.LOCAL_PREFIX + t for t in
+                             self._local_choice_tags()],
+            "local_note": local_models.CAVEAT,
             # The projects a card may be filed against, with the folder each
             # would dispatch into. Published rather than left to the board to
             # guess, because the guard refuses a root it does not recognise —
@@ -1842,6 +1857,12 @@ class BoardVerbsMixin:
         line = launch_accounts.card_line(out.get("run_account"))
         if line:
             out["account_line"] = line
+        # The local model's one line (`local_usage.card_line`), beside the
+        # account's: absent on every card with no local run, quantised so a
+        # running session does not make every board frame news.
+        local_line = self._local_line_for_card(str(out.get("id") or ""))
+        if local_line:
+            out["local_line"] = local_line
         return out
 
     @staticmethod
@@ -5602,7 +5623,13 @@ class BoardVerbsMixin:
 
         ok, detail = dispatch.guard(
             card, roots=roots, in_flight=in_flight, now=time.time(),
-            last_attempt=self._dispatch_attempts.get(str(card_id)))
+            last_attempt=self._dispatch_attempts.get(str(card_id)),
+            local_tags=self._local_tags())
+        if not ok and card is not None and dispatch.is_local_choice(
+                card.get("model")) and detail.startswith(
+                "the local model "):
+            self._local_launch_refused(
+                "card", dispatch.local_tag(card.get("model")))
         if not ok:
             if batch is not None:
                 # A batch is never queued: the words, and nothing written.
@@ -5910,7 +5937,9 @@ class BoardVerbsMixin:
         # off, and then the argv is untouched.
         argv, run_account = await self._account_wrap(
             card["tool"], argv, ceiling=account_ceiling,
-            unknown_holds=account_ceiling is not None)
+            unknown_holds=account_ceiling is not None,
+            local=dispatch.local_tag(launch_model)
+            if card["tool"] == "claude" else "")
         # Everything the fleet already had. The session this launch produces is
         # the first one that is *not* in here — see `_bind_dispatched_card`.
         # Taken *before* the spawn await: the extension's reply can lose the
@@ -7333,7 +7362,8 @@ class BoardVerbsMixin:
                 card = await self._with_default_tool(card)
                 ok, detail = dispatch.guard(
                     card, roots=roots, in_flight=in_flight, now=now,
-                    last_attempt=self._dispatch_attempts.get(str(card["id"])))
+                    last_attempt=self._dispatch_attempts.get(str(card["id"])),
+                    local_tags=self._local_tags())
                 # A transient refusal is a skip too, never an enqueue: a
                 # queue of a batch is not a thing the drain can start.
                 refusal = "" if ok else detail
@@ -7547,7 +7577,8 @@ class BoardVerbsMixin:
                 # bounds do not apply; every per-card rung still does.
                 member = await self._with_default_tool(member)
                 ok, detail = dispatch.guard(member, roots=roots, in_flight=[],
-                                            now=now, last_attempt=None)
+                                            now=now, last_attempt=None,
+                                            local_tags=self._local_tags())
                 refusal = "" if ok else detail
             if not refusal:
                 unmet = await loop.run_in_executor(
@@ -8130,7 +8161,8 @@ class BoardVerbsMixin:
         return in_flight
 
     async def open_adhoc_terminal(self, root: str, tool: str, *,
-                                  prompt: str = "") -> tuple:
+                                  prompt: str = "",
+                                  local_model: str = "") -> tuple:
         """Start `tool` in `root` on a terminal Dark Army owns, with **no card**.
         `(ok, detail)`.
 
@@ -8165,8 +8197,16 @@ class BoardVerbsMixin:
         `open_autopilot_fix` composes it itself. With one, the argv is
         `dispatch.argv_for` (the prompt last, verbatim) after
         `dispatch.prompt_refusal`; every other guard is unchanged.
+
+        `local_model` is an Ollama tag (`docs/local-model.md`): the terminal
+        opens Claude Code on the local model. Claude only, the tag's shape and
+        its membership in Ollama's own list re-checked here under the lock.
         """
         prompt = str(prompt or "")
+        local_model = str(local_model or "")
+        if local_model and str(tool or "") != "claude":
+            return False, ("the local model runs through Claude Code; pick "
+                           "Claude to use it")
         if prompt:
             refusal = dispatch.prompt_refusal(str(tool or ""), prompt)
             if refusal:
@@ -8209,9 +8249,18 @@ class BoardVerbsMixin:
                 return False, dispatch.NOT_INSTALLED_REFUSAL.format(tool=tool)
             argv = (dispatch.argv_for(str(tool), executable, prompt)
                     if prompt else dispatch.adhoc_argv(str(tool), executable))
+            if local_model:
+                tag = dispatch.local_tag(f"{dispatch.LOCAL_PREFIX}{local_model}")
+                if not tag or tag not in self._local_tags():
+                    self._local_launch_refused("terminal", tag)
+                    return False, dispatch.LOCAL_MODEL_UNAVAILABLE_REFUSAL.format(
+                        tag=tag or local_model[:40])
+                argv = [executable, "--model", tag, *argv[1:]]
+                local_model = tag
             # + TERMINAL with Claude follows "Sessions start on" too; Codex
             # and Grok come back untouched (`docs/launch-accounts.md`).
-            argv, _account = await self._account_wrap(str(tool), argv)
+            argv, _account = await self._account_wrap(
+                str(tool), argv, local=local_model)
             name = f"{tool} · {label or 'terminal'}"[:40]
             # A terminal Dark Army opened on a press, and it says so too. There is
             # no card here — this is the one kind that names none — but a row
@@ -9096,10 +9145,11 @@ class BoardVerbsMixin:
                 None, self._open_prepare_scratch)
         except OSError:
             return None, "Dark Army could not make the helper's empty folder"
+        prep_local = ""
+        began = time.monotonic()
         try:
             try:
-                proc = await asyncio.create_subprocess_exec(
-                    *card_prepare.argv(
+                prep_argv = card_prepare.argv(
                         executable,
                         model=prep_model,
                         # Judged against the model the helper will really run.
@@ -9119,7 +9169,15 @@ class BoardVerbsMixin:
                         brief_name=brief.name,
                         brief_description=brief.description,
                         brief_path=brief_path,
-                    ),
+                    )
+                if helper == "claude":
+                    # The Claude route only (`docs/local-model.md`): the
+                    # other two helpers have no Anthropic endpoint to swap.
+                    prep_argv, timeout, prep_local = self._helper_launch(
+                        "prepare", prep_argv, timeout)
+                began = time.monotonic()
+                proc = await asyncio.create_subprocess_exec(
+                    *prep_argv,
                     # Closed rather than inherited: `codex exec` appends a piped
                     # stdin to the prompt and waits for its EOF.
                     stdin=asyncio.subprocess.DEVNULL,
@@ -9141,9 +9199,13 @@ class BoardVerbsMixin:
                         proc.kill()
                     except ProcessLookupError:
                         pass
+                self._record_local_helper(
+                    "prepare", False, time.monotonic() - began, prep_local)
                 return None, "Dark Army took too long to write the card text"
             except (OSError, ValueError):
                 return None, f"could not start {helper}"
+            self._record_local_helper("prepare", not proc.returncode,
+                                      time.monotonic() - began, prep_local)
             if proc.returncode:
                 return None, f"{helper} did not write the card text"
         finally:
@@ -10925,6 +10987,7 @@ class BoardVerbsMixin:
         # its card — in Prep, an ordinary card that starts nothing.
         goal_id = ""
         tool = str(msg.get("tool") or "")
+        step_model = ""
         held = self._channels.get(port) or {}
         if (held.get("secret") and hmac.compare_digest(
                 str(msg.get("secret") or ""), str(held["secret"]))):
@@ -10954,6 +11017,12 @@ class BoardVerbsMixin:
             # pilot that names none gets its goal card's own assistant.
             if goal_id and not tool and kind_word != goals.KIND_GOAL:
                 tool = str(goal.get("tool") or "")
+            # And the model its steps run on, copied daemon-side the way
+            # `tool` is: a goal set to run its steps on the local model files
+            # step cards that already name it (`docs/local-model.md`). Never
+            # a field the pilot sends; Claude steps only.
+            if goal_id and kind_word != goals.KIND_GOAL:
+                step_model = dispatch.goal_step_model(goal, tool)
 
         reserved = None
         if maintenance_chore:
@@ -10973,6 +11042,7 @@ class BoardVerbsMixin:
             "project": project,
             "root": root if root in known else "",
             "tool": tool,
+            "model": step_model,
             # Prep, unconditionally — `dark_army_add_card`'s schema still names no
             # column at all; only the default moved when Prep arrived. A card
             # is a note for a person; where it goes next is the person's
@@ -11319,7 +11389,10 @@ class BoardVerbsMixin:
                 "file_route", gid, root, payload, retire_ids, session_id,
                 time.time(), tool=str(goal.get("tool") or ""),
                 max_children=goals.MAX_GOAL_CARDS,
-                note_author="bob") or (None, "the board is not open")
+                note_author="bob",
+                model=dispatch.goal_step_model(
+                    goal, str(goal.get("tool") or ""))
+                ) or (None, "the board is not open")
         if result is None:
             status = ("refused_moved"
                       if detail == board.BoardStore.ROUTE_MOVED_REFUSAL
@@ -12226,31 +12299,39 @@ class BoardVerbsMixin:
             self._priority_shop.note_failed(card_id)
             return
         proc = None
+        argv, timeout, local_tag = self._helper_launch(
+            "priority", card_priority.argv(
+                claude_bin, title=title, summary=summary, project=project),
+            card_priority.TIMEOUT_SECONDS)
+        began = time.monotonic()
         # No tools and an empty scratch folder, not the state dir and not
         # a project, as Prepare's: a scorer reads a title and a summary
         # and `@` mentions are neutralised. Spawn and wait both stay inside the `with`.
         with tempfile.TemporaryDirectory(prefix="dark-army-priority-") as scratch:
             try:
                 proc = await asyncio.create_subprocess_exec(
-                    *card_priority.argv(claude_bin, title=title,
-                                        summary=summary, project=project),
+                    *argv,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.DEVNULL,
                     cwd=scratch,
                     env=subprocess_env.clean_env(),
                 )
                 out, _ = await asyncio.wait_for(
-                    proc.communicate(), timeout=card_priority.TIMEOUT_SECONDS)
+                    proc.communicate(), timeout=timeout)
             except (asyncio.TimeoutError, OSError, ValueError):
                 if proc is not None and proc.returncode is None:
                     try:
                         proc.kill()
                     except ProcessLookupError:
                         pass
+                self._record_local_helper(
+                    "priority", False, time.monotonic() - began, local_tag)
                 self._priority_shop.note_failed(card_id)
                 logger.debug("card priority for %s did not finish",
                              card_id[:8], exc_info=True)
                 return
+        self._record_local_helper("priority", not proc.returncode,
+                                  time.monotonic() - began, local_tag)
         if proc.returncode:
             # `card_prepare`'s check, and here it buys more: stderr is DEVNULL'd, so a
             # failing CLI's short stdout line is the only leak, and there is
@@ -12459,24 +12540,32 @@ class BoardVerbsMixin:
     async def _run_epic_helper_in(self, claude_bin: str, prompt: str,
                                   cwd: str) -> Optional[str]:
         proc = None
+        argv, timeout, local_tag = self._helper_launch(
+            "epics", card_epics.argv(claude_bin, prompt),
+            card_epics.TIMEOUT_SECONDS)
+        began = time.monotonic()
         try:
             proc = await asyncio.create_subprocess_exec(
-                *card_epics.argv(claude_bin, prompt),
+                *argv,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,
                 cwd=cwd,
                 env=subprocess_env.clean_env(),
             )
             out, _ = await asyncio.wait_for(
-                proc.communicate(), timeout=card_epics.TIMEOUT_SECONDS)
+                proc.communicate(), timeout=timeout)
         except (asyncio.TimeoutError, OSError, ValueError):
             if proc is not None and proc.returncode is None:
                 try:
                     proc.kill()
                 except ProcessLookupError:
                     pass
+            self._record_local_helper(
+                "epics", False, time.monotonic() - began, local_tag)
             logger.debug("epic helper did not finish", exc_info=True)
             return None
+        self._record_local_helper("epics", not proc.returncode,
+                                  time.monotonic() - began, local_tag)
         if proc.returncode:
             return None
         return out.decode("utf-8", "replace")
@@ -16075,7 +16164,8 @@ class BoardVerbsMixin:
             return True if stat_mod.S_ISREG(st.st_mode) else None
 
         plan = worktrees.pack_copy_plan(
-            worktrees.parse_status_z(out), pack_install.is_pack_path, exists)
+            worktrees.parse_status_z(out), pack_install.is_carried_pack_path,
+            exists)
         if not plan:
             return ""
         previous = {row["path"]: row for row in
@@ -21380,7 +21470,8 @@ class BoardVerbsMixin:
             helpers_by_account=dict(self._helper_tally))
 
     async def _account_wrap(self, tool: str, argv: list, *, ceiling=None,
-                            unknown_holds: bool = False) -> tuple:
+                            unknown_holds: bool = False,
+                            local: str = "") -> tuple:
         """`(argv, label)` — the launch's argv led by the chosen account's
         `CLAUDE_CONFIG_DIR` (`dispatch.account_argv`), and the label a card
         records (`""` while the switch is off, `Main` for Main once it is on).
@@ -21388,8 +21479,18 @@ class BoardVerbsMixin:
         Claude only: any other tool's argv comes back untouched with `""`.
         The chosen folder is re-checked on the executor at the instant of
         the launch — a folder that has gone is Main, reason `folder
-        missing` — and one log line names the account and why."""
+        missing` — and one log line names the account and why.
+
+        **A local launch (`local` is an Ollama tag) skips the account choice
+        entirely**: no Claude account is billed, the session uses Main's
+        `~/.claude` (where the hooks and the status line are installed),
+        Remote Control is not added (it needs Anthropic) and no account is
+        recorded. The argv is led by `dispatch.local_argv` — added last, here,
+        after every insert that follows `argv[0]` (`docs/local-model.md`)."""
         argv = list(argv)
+        if local and str(tool or "") == "claude":
+            logger.info("launch on the local model: %s", local)
+            return dispatch.local_argv(argv, local), ""
         if str(tool or "") != "claude" or not self.launch_accounts_enabled:
             return argv, ""
         account, reason = self._launch_account_for(
