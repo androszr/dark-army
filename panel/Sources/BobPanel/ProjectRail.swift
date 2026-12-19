@@ -14,8 +14,9 @@ import SwiftUI
 /// - **Order is the board's own list order and never activity.** A tile's
 ///   place, and so its ⌘ number, changes only when the list does — the
 ///   person's muscle memory is the point.
-/// - **State rides on the tile**: a red count of sessions waiting on a
-///   person, a phosphor dot while any session works.
+/// - **State rides on the tile** as the shared state mark (`StateMarkView`):
+///   `!` beside the count of sessions waiting on a person, `▸` while any
+///   session works.
 /// - **Two verbs, two gestures**: a click shows that project alone (a click
 ///   on the one already shown alone goes back to all); ⇧- or ⌘-click adds it
 ///   to, or takes it from, what is shown.
@@ -318,25 +319,12 @@ struct ProjectRail: View {
                 square(text: tile.monogram, lit: tile.selected, size: 12)
                     .overlay(alignment: .topTrailing) {
                         if tile.needsYou > 0 {
-                            // The one alarm colour and the ink drawn on it
-                            // (Q4): `onNeedsYou` on `needsYou`, never white
-                            // on the destructive-verb red.
-                            Text("\(tile.needsYou)")
-                                .font(Theme.mono(9, weight: .semibold))
-                                .foregroundStyle(Theme.onNeedsYou)
-                                .frame(minWidth: 15, minHeight: 15)
-                                .background(Circle().fill(Theme.needsYou))
-                                .overlay(Circle().stroke(Theme.bar, lineWidth: 2))
-                                .offset(x: 6, y: -6)
+                            waitingBadge(Text("\(tile.needsYou)"))
                         }
                     }
                     .overlay(alignment: .bottomTrailing) {
                         if tile.working > 0 {
-                            Circle()
-                                .fill(Theme.phosphor)
-                                .frame(width: 9, height: 9)
-                                .overlay(Circle().stroke(Theme.bar, lineWidth: 2))
-                                .offset(x: 4, y: 4)
+                            busyMark
                         }
                     }
                 caption(tile.name, lit: tile.selected)
@@ -366,6 +354,30 @@ struct ProjectRail: View {
         Binding(get: { unenrolAsked != nil }, set: { if !$0 { unenrolAsked = nil } })
     }
 
+    /// The shared `!` mark beside a plain count, on the rail's own colour so
+    /// it reads as a notch in the tile, not a signal: the mark alone is red.
+    /// One drawing for the project tiles and Mission Control's.
+    private func waitingBadge(_ count: Text) -> some View {
+        HStack(spacing: 1) {
+            StateMarkView(mark: .waiting, size: 10)
+            count
+                .font(Theme.mono(9, weight: .semibold))
+                .foregroundStyle(Theme.text)
+        }
+        .padding(.horizontal, 3)
+        .frame(minHeight: 15)
+        .background(Capsule().fill(Theme.bar))
+        .offset(x: 6, y: -6)
+    }
+
+    /// The shared `▸` working mark on the same notch.
+    private var busyMark: some View {
+        StateMarkView(mark: .working, size: 10)
+            .frame(minWidth: 12, minHeight: 12)
+            .background(Circle().fill(Theme.bar))
+            .offset(x: 4, y: 4)
+    }
+
     /// Mission Control's door: an icon in a box, lit while its terminals
     /// show.
     private var missionTile: some View {
@@ -383,22 +395,12 @@ struct ProjectRail: View {
                         .foregroundStyle(lit ? Theme.phosphorBright : Theme.dim))
                     .overlay(alignment: .topTrailing) {
                         if state.needsYou > 0 {
-                            Text("\(state.needsYou)")
-                                .font(Theme.mono(9, weight: .semibold))
-                                .foregroundStyle(Theme.onNeedsYou)
-                                .frame(minWidth: 15, minHeight: 15)
-                                .background(Circle().fill(Theme.needsYou))
-                                .overlay(Circle().stroke(Theme.bar, lineWidth: 2))
-                                .offset(x: 6, y: -6)
+                            waitingBadge(Text("\(state.needsYou)"))
                         }
                     }
                     .overlay(alignment: .bottomTrailing) {
                         if state.working > 0 {
-                            Circle()
-                                .fill(Theme.phosphor)
-                                .frame(width: 9, height: 9)
-                                .overlay(Circle().stroke(Theme.bar, lineWidth: 2))
-                                .offset(x: 4, y: 4)
+                            busyMark
                         }
                     }
                 Text("mission\ncontrol")
@@ -472,6 +474,11 @@ struct ProjectRail: View {
     // MARK: verbs
 
     private func press(_ name: String) {
+        let shown = tiles.first { $0.name == name }
+        PanelAnalytics.track("project_selected", [
+            "waiting": (shown?.needsYou ?? 0) > 0,
+            "working": (shown?.working ?? 0) > 0,
+        ])
         let flags = NSEvent.modifierFlags
         let kind: ProjectRailRules.Press =
             flags.contains(.shift) || flags.contains(.command) ? .toggle : .solo

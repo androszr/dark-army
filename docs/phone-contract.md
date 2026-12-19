@@ -329,9 +329,9 @@ so it can be cleared (`BoardProjects.names(open:)`, `Board.openProjectNames`;
 `test_phone_board_project_filter.py`, `ProjectSwitchTests`).
 
 **The phone's strip carries the Mac rail's tile marks** (1 Dec 2026), on
-Fleet and Board alike (`ProjectChipFacts`, `FleetView.swift`): a
-**red count** of sessions waiting on a person and a **phosphor dot** while one
-works, both from `Snapshot.projectChipFacts` with Mission Control's rows
+Fleet and Board alike (`ProjectChipFacts`, `FleetView.swift`): the
+**`!` state mark beside the count** of sessions waiting on a person and the
+**`▸` mark** while one works (`StateMarkView`), both from `Snapshot.projectChipFacts` with Mission Control's rows
 dropped (`CommRules.isMissionRow`), so a project reads the same on every tab
 whatever that tab counts. The chip already shown, tapped again, **opens the
 project's screen** (1 Dec 2026, below); ALL is its own pinned chip, so the way
