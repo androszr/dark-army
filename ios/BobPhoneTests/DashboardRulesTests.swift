@@ -37,6 +37,21 @@ final class DashboardRulesTests: XCTestCase {
                        "3 more waiting in other projects")
     }
 
+    private func owner(_ session: String) -> VitalsOwner {
+        VitalsOwner(sessionId: session, cpuPct: nil, ramMb: 0)
+    }
+
+    func testResourcesKeepOnlyTheChosenProjectsSessions() {
+        let owners = [owner("a1"), owner(""),
+                      owner("mc"), owner("b1"),
+                      owner("gone")]
+        let projects = ["a1": "trains", "mc": "trains", "b1": "dark-army"]
+        XCTAssertEqual(DashboardRules.scopedOwners(owners, chosen: "", projects: projects,
+                                                   missions: ["mc"]), owners)
+        XCTAssertEqual(DashboardRules.scopedOwners(owners, chosen: "trains", projects: projects,
+                                                   missions: ["mc"]).map(\.sessionId), ["a1"])
+    }
+
     func testListsAreCutAndCountWhatIsLeft() {
         XCTAssertEqual(DashboardRules.shown(count: 4, cap: 6).rows, 4)
         XCTAssertEqual(DashboardRules.shown(count: 4, cap: 6).more, 0)

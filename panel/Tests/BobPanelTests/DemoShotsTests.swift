@@ -136,12 +136,12 @@ final class DemoShotsTests: XCTestCase {
             && !$0.canStop && !$0.canClose && !$0.canJump && !$0.canTerminalInput })
         XCTAssertEqual(rows.filter(\.canType).map(\.nickname), ["Cipher"])
 
-        // The inbox: Cipher's answer and the Done card's look — two things.
-        // Forge's card decision is the board's DECISION mark, not an entry.
+        // The inbox: Cipher's answer, the Done card's look and Forge's
+        // parked card decision (an ANSWER entry, `decision`) — three things.
         let waitingRows = main.agents.waiting.map { SectionRow(agent: $0, category: .waiting) }
         let inbox = Inbox.items(rows: waitingRows, prompts: main.permissions,
                                 cards: cards, now: day.now)
-        XCTAssertEqual(inbox.count, 2)
+        XCTAssertEqual(inbox.count, 3)
 
         // The first-run frame shows the checklist with one step done.
         XCTAssertEqual(FirstRunChecklist.decide(enrollment: first.enrollment, completed: false),

@@ -693,6 +693,10 @@ CREATE TABLE IF NOT EXISTS cards (
     -- A goal's route step (no version of its own): '' for a card that is no
     -- step, a place as text, or 'replaced'. `file_route` writes it alone.
     route_step TEXT NOT NULL DEFAULT '',
+    -- A standing loop's renewal (no version of its own): the ISO local date
+    -- (YYYY-MM-DD) the person's last Keep going for a week press extended
+    -- the loop to, '' on every other card. `renew_loop` writes it alone.
+    loop_renewed_until TEXT NOT NULL DEFAULT '',
     -- Retired at v22 as unused '' text. Kept so an older build's INSERT
     -- and SELECT still work. This build never reads or writes them.
     initiative_id   TEXT NOT NULL DEFAULT '',
@@ -1095,6 +1099,10 @@ SINGLE_WRITER = {
     # A goal's route step: `file_route` alone numbers a step and marks a
     # replaced one, in one transaction with the cards it files.
     "route_step": "file_route",
+    # A standing loop's renewal: the person's Keep going for a week press is
+    # the one writer (`renew_loop`), so no agent can renew a loop
+    # (`docs/standing-loops.md`).
+    "loop_renewed_until": "renew_loop",
     # Epics (v36): `set_card_epic` for a person's placement,
     # `apply_epic_regroup` for the helper's, whose every UPDATE carries
     # `epic_pinned=''` in its own WHERE.
@@ -1139,6 +1147,9 @@ REVISED_COLUMNS = frozenset({
     "decision_question", "decision_answer",
     # The no-work reason: drawn on the card, so a stale phone re-fetches.
     "no_work_note",
+    # A loop's renewal date: drawn on the card's line, so a stale phone
+    # re-fetches.
+    "loop_renewed_until",
 })
 
 #: What a save guarded by a stale `expected_revision` is refused with. The
@@ -1577,6 +1588,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         # A goal's route step (no version of its own). Same spelling as
         # `_SCHEMA` above.
         ("route_step", "TEXT NOT NULL DEFAULT ''"),
+        # A standing loop's renewal (no version of its own). Same spelling as
+        # `_SCHEMA` above: an older build INSERTs without it, never reads it.
+        ("loop_renewed_until", "TEXT NOT NULL DEFAULT ''"),
     ),
         # `card_messages` gains `delivery` (no version of its own, the
         # `no_work_note` precedent): what a goal-thread post did, in the
@@ -4030,6 +4044,46 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         if not changed:
             return None, "that card moved — nothing was attached"
         return self.get(card_id), "attached"
+
+    def renew_loop(self, card_id: str, until_day: str) -> tuple:
+        """Extend a standing loop to the end of `until_day` (an ISO local
+        date). `(card_or_None, detail)`.
+
+        The one writer of `loop_renewed_until` (`SINGLE_WRITER`). The guard
+        rides in the UPDATE's own WHERE, `approve_plan`'s shape: the card is
+        a goal and is not Done *at the moment of the write*, and the date
+        never shortens (`loop_renewed_until < ?`), so a second press the
+        same day, or a press on a loop already renewed further, changes
+        nothing and bumps nothing.
+        """
+        day = str(until_day or "").strip()
+        try:
+            time.strptime(day, "%Y-%m-%d")
+        except ValueError:
+            return None, "a renewal needs a date like 2026-12-19"
+        if self.get(card_id) is None:
+            return None, "no such card"
+        now = time.time()
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE cards SET loop_renewed_until = ?,"
+                " updated_at = ?, revision = revision + 1"
+                " WHERE id = ? AND kind = 'goal' AND column_name <> 'done'"
+                " AND loop_renewed_until < ?",
+                (day, now, str(card_id), day))
+            self._conn.commit()
+            changed = cur.rowcount
+        if changed:
+            return self.get(card_id), "renewed"
+        # Nothing written: either the loop already runs to this day or
+        # beyond (never shortened, same-day press idempotent), or the card
+        # is no longer a live goal.
+        current = self.get(card_id)
+        if (current is not None
+                and str(current.get("kind") or "") == "goal"
+                and str(current.get("column_name") or "") != "done"):
+            return current, "already renewed"
+        return None, "that card moved or was deleted — nothing was renewed"
 
     def approve_plan(self, card_id: str, plan_path: str, digest: str,
                      approved_at: float) -> tuple:

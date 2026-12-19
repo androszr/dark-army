@@ -500,6 +500,28 @@ async def test_a_release_while_merging_is_deferred(daemon, repo, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_a_review_taken_back_after_a_restart_keeps_its_folder(
+        daemon, repo, monkeypatch):
+    """Right after a restart the review's consult is back from disk but its
+    session is not in the (empty) agents snapshot yet: the folder stays."""
+    d, store = daemon
+    card = await _done_card(d, store, repo)
+    d._agents_snapshot_cache = {}
+    d._consults[card["id"]] = {"purpose": "review_merge", "session_id": "s9",
+                               "started": time.time(),
+                               "restored_at": time.time()}
+    assert await d._maybe_release_worktree({"id": card["id"]}) is False
+    assert os.path.isdir(card["worktree_path"])
+    assert card["id"] in d._worktree_release_queue
+    assert await d._release_still_safe(
+        card["id"], card["worktree_path"], False) == "wait"
+    d._consults.pop(card["id"])
+    d._worktree_release_queue = []
+    assert await d._maybe_release_worktree({"id": card["id"]}) is True
+    assert not os.path.exists(card["worktree_path"])
+
+
+@pytest.mark.asyncio
 async def test_a_card_dragged_out_of_done_during_the_checks_is_not_merged(
         daemon, repo, tmp_path, monkeypatch):
     d, store = daemon

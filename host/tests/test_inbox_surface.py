@@ -127,3 +127,16 @@ def test_merge_trip_is_the_seventh_wire_name_a_look_at_and_dismissable_on_both()
         assert text.index("case reviewPicks") < text.index("case mergeTrip"), name
     assert "trips: [MergeTrip]" in INBOX
     assert "snapshot.board.mergeTrips" in PHONE_INBOX
+
+
+def test_a_waiting_decision_is_the_last_wire_and_an_answer():
+    """`decision` is appended last (every earlier raw value and stored id
+    unchanged), its own `.answer` line, read off the published `decisionDue`,
+    and the panel opens the card, where the answer box is."""
+    assert 'case .decision: return "decision"' in INBOX
+    assert "case .decision: return .answer" in INBOX
+    assert "card.decisionDue" in INBOX
+    block = INBOX.split("enum InboxWireKind")[1].split("var name")[0]
+    assert re.findall(r"case (\w+)", block)[-1] == "decision"
+    panel = (ROOT / "panel" / "Sources" / "BobPanel" / "PanelView.swift").read_text()
+    assert "item.wire == .decision" in panel

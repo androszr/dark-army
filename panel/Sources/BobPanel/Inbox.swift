@@ -68,6 +68,16 @@ enum InboxWireKind: Int, Hashable {
     /// its kind is LOOK AT, and the entry routes to the project, where Resume
     /// lives — the inbox routes and does not answer.
     case mergeTrip
+    /// Mission Control proposes turning one Settings switch on or off
+    /// (`SettingProposal`). Last so every earlier raw value — and so every
+    /// stored id — is unchanged; its kind is ANSWER, and the entry routes to
+    /// Settings, where Apply lives — the inbox routes and does not answer.
+    case settingProposed
+    /// A card parked on a one-way question (`decision_due`,
+    /// `dark_army_needs_decision`). Last so every earlier raw value — and so
+    /// every `InboxItem.id` — is unchanged; its kind is ANSWER, the person
+    /// decides. The answer box is on the card, so the entry opens the card.
+    case decision
 
     var name: String {
         switch self {
@@ -79,12 +89,16 @@ enum InboxWireKind: Int, Hashable {
         case .startAsked: return "start_asked"
         case .reviewPicks: return "review_picks"
         case .mergeTrip: return "merge_trip"
+        case .settingProposed: return "setting_proposed"
+        case .decision: return "decision"
         }
     }
 
     var kind: InboxKind {
         switch self {
         case .permission, .question, .startAsked, .reviewPicks: return .answer
+        case .settingProposed: return .answer
+        case .decision: return .answer
         case .endedWork, .manualCheck, .mergeTrip: return .look
         case .waiting: return .stopped
         }
@@ -138,7 +152,11 @@ enum InboxFingerprint {
             return value(kind: name, material: card?.manualSteps ?? "")
         case .startAsked:
             return value(kind: name, material: card?.startAskId ?? "")
+        case .decision:
+            return value(kind: name, material: card?.decisionQuestion ?? "")
         case .reviewPicks, .mergeTrip:
+            return value(kind: name, material: material)
+        case .settingProposed:
             return value(kind: name, material: material)
         case .permission, .endedWork:
             return value(kind: name, material: "")
@@ -155,6 +173,8 @@ enum InboxTarget: Hashable {
     case review(String)
     /// A paused project (`p:<root>`).
     case project(String)
+    /// A proposed Settings switch (`g:<setting id>`).
+    case setting(String)
 
     var key: String {
         switch self {
@@ -162,6 +182,7 @@ enum InboxTarget: Hashable {
         case .card(let id): return "c:" + id
         case .review(let id): return "r:" + id
         case .project(let root): return "p:" + root
+        case .setting(let id): return "g:" + id
         }
     }
 }
@@ -207,6 +228,12 @@ enum Inbox {
     static let startAskedDetail =
         "Mission Control asks to start this. Open it and press Start, or Dismiss."
 
+    /// The line under a proposed-setting entry (`SettingProposal`). Here, not
+    /// beside `SettingProposalRules`, because the pure inbox file is compiled
+    /// alone by `test_phone_inbox.py`.
+    static let settingProposedDetail =
+        "Mission Control proposes this. Open it to Apply, or Dismiss."
+
     /// The line under a Prep card whose refinement found nothing to plan,
     /// the same words on the phone: the planner's reason after the dash.
     static func nothingToDoDetail(_ note: String) -> String {
@@ -237,7 +264,8 @@ enum Inbox {
                       acks: [InboxAckRecord] = [],
                       fleet: Agents = Agents(),
                       review: ReviewSection = ReviewSection(),
-                      trips: [MergeTrip] = []) -> [InboxItem] {
+                      trips: [MergeTrip] = [],
+                      proposals: [SettingProposal] = []) -> [InboxItem] {
         var out: [InboxItem] = []
 
         for row in rows {
@@ -299,7 +327,25 @@ enum Inbox {
             // needs a person happened. A card the daemon dated with none
             // falls back to when it was written — never to `now`, which
             // would restart the clock on every frame.
-            if card.needsYou {
+            if card.decisionDue {
+                // A parked one-way question outranks everything else the
+                // card is live under: it is the specific thing the person
+                // must do, and the card holds one entry. Dated from the bound
+                // row's quiet moment where the fleet has it, else undated —
+                // never the card's `createdAt`.
+                let bound = card.sessionId.isEmpty ? nil
+                    : rows.first(where: { $0.agent.sessionId == card.sessionId })?.agent
+                        ?? fleet.row(session: card.sessionId)?.0
+                var since: Double = 0
+                if let bound = bound, now > 0, bound.idleSeconds > 0 {
+                    since = now - bound.idleSeconds
+                }
+                out.append(InboxItem(wire: .decision, project: card.project,
+                                     title: name, detail: card.decisionQuestion,
+                                     target: target, cardId: card.id,
+                                     sessionId: card.sessionId,
+                                     since: since))
+            } else if card.needsYou {
                 // What the ended session reported, where its row carries a
                 // report (`fleet`, every bucket); the card's summary else.
                 let ended = card.sessionId.isEmpty ? nil
@@ -358,6 +404,17 @@ enum Inbox {
                 title: "Automatic starts paused", detail: trip.line,
                 target: .project(trip.root), cardId: "", sessionId: "",
                 since: trip.trippedAt, material: trip.material))
+        }
+
+        // One entry per proposed switch, the daemon's own sentence as the
+        // title. The entry opens Settings at the row, where Apply lives.
+        for proposal in proposals where !proposal.setting.isEmpty
+            && !proposal.sentence.isEmpty {
+            out.append(InboxItem(
+                wire: .settingProposed, project: "",
+                title: proposal.sentence, detail: Inbox.settingProposedDetail,
+                target: .setting(proposal.setting), cardId: "", sessionId: "",
+                since: proposal.askedAt, material: proposal.id))
         }
 
         if !acks.isEmpty {

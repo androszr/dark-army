@@ -320,5 +320,5 @@ final class PushRegistrar {
 /// The route words a buzz may carry (`relay_client.PUSH_ROUTES`): each is a
 /// `PhoneTab(stored:)` host, so the tap goes through `PhoneRouter.open`.
 enum PushRoute {
-    static let words: Set<String> = ["scouting", "worktrees"]
+    static let words: Set<String> = ["scouting", "worktrees", "needs"]
 }
