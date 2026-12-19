@@ -659,6 +659,9 @@ struct ReviewLossy<T: Decodable>: Decodable {
 struct VitalsSection: Decodable, Equatable {
     var available = false
     var cpuPct: Int? = nil
+    /// The graphics processor's busy share, rounded to 5%; nil from an
+    /// older Mac or one whose driver publishes none.
+    var gpuPct: Int? = nil
     var ramPct: Int? = nil
     var pingMs: Int? = nil
     var online = false
@@ -669,14 +672,16 @@ struct VitalsSection: Decodable, Equatable {
     enum CodingKeys: String, CodingKey {
         case available, online, top
         case cpuPct = "cpu_pct"
+        case gpuPct = "gpu_pct"
         case ramPct = "ram_pct"
         case pingMs = "ping_ms"
     }
 
-    init(available: Bool = false, cpuPct: Int? = nil, ramPct: Int? = nil,
-         pingMs: Int? = nil, online: Bool = false) {
+    init(available: Bool = false, cpuPct: Int? = nil, gpuPct: Int? = nil,
+         ramPct: Int? = nil, pingMs: Int? = nil, online: Bool = false) {
         self.available = available
         self.cpuPct = cpuPct
+        self.gpuPct = gpuPct
         self.ramPct = ramPct
         self.pingMs = pingMs
         self.online = online
@@ -686,6 +691,7 @@ struct VitalsSection: Decodable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         available = c.value(.available, false)
         cpuPct = c.maybe(.cpuPct)
+        gpuPct = c.maybe(.gpuPct)
         ramPct = c.maybe(.ramPct)
         pingMs = c.maybe(.pingMs)
         online = c.value(.online, false)

@@ -33,6 +33,9 @@ struct PowerSection: Decodable, Equatable {
 struct VitalsSection: Decodable, Equatable {
     var available = false
     var cpuPct: Int? = nil
+    /// The graphics processor's busy share, rounded to 5%; nil from an
+    /// older daemon or a Mac whose driver publishes none.
+    var gpuPct: Int? = nil
     var ramPct: Int? = nil
     var pingMs: Int? = nil
     var online = false
@@ -43,15 +46,18 @@ struct VitalsSection: Decodable, Equatable {
     enum CodingKeys: String, CodingKey {
         case available, online, top
         case cpuPct = "cpu_pct"
+        case gpuPct = "gpu_pct"
         case ramPct = "ram_pct"
         case pingMs = "ping_ms"
     }
 
     init() {}
 
-    init(available: Bool, cpuPct: Int?, ramPct: Int?, pingMs: Int?, online: Bool) {
+    init(available: Bool, cpuPct: Int?, gpuPct: Int? = nil, ramPct: Int?, pingMs: Int?,
+         online: Bool) {
         self.available = available
         self.cpuPct = cpuPct
+        self.gpuPct = gpuPct
         self.ramPct = ramPct
         self.pingMs = pingMs
         self.online = online
@@ -61,6 +67,7 @@ struct VitalsSection: Decodable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         available = c.value(.available, false)
         cpuPct = c.maybe(.cpuPct)
+        gpuPct = c.maybe(.gpuPct)
         ramPct = c.maybe(.ramPct)
         pingMs = c.maybe(.pingMs)
         online = c.value(.online, false)
@@ -221,6 +228,7 @@ struct VitalsHistory: Decodable, Equatable {
     struct Sample: Decodable, Equatable {
         var ts: Double = 0
         var cpuPct: Int? = nil
+        var gpuPct: Int? = nil
         var ramPct: Int? = nil
         var pingMs: Int? = nil
         var online = false
@@ -232,14 +240,17 @@ struct VitalsHistory: Decodable, Equatable {
         enum CodingKeys: String, CodingKey {
             case ts, online, percent, source
             case cpuPct = "cpu_pct"
+            case gpuPct = "gpu_pct"
             case ramPct = "ram_pct"
             case pingMs = "ping_ms"
         }
 
-        init(ts: Double, cpuPct: Int? = nil, ramPct: Int? = nil, pingMs: Int? = nil,
-             online: Bool = true, percent: Int? = nil, source: String = "") {
+        init(ts: Double, cpuPct: Int? = nil, gpuPct: Int? = nil, ramPct: Int? = nil,
+             pingMs: Int? = nil, online: Bool = true, percent: Int? = nil,
+             source: String = "") {
             self.ts = ts
             self.cpuPct = cpuPct
+            self.gpuPct = gpuPct
             self.ramPct = ramPct
             self.pingMs = pingMs
             self.online = online
@@ -251,6 +262,7 @@ struct VitalsHistory: Decodable, Equatable {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             ts = c.value(.ts, 0)
             cpuPct = c.maybe(.cpuPct)
+            gpuPct = c.maybe(.gpuPct)
             ramPct = c.maybe(.ramPct)
             pingMs = c.maybe(.pingMs)
             online = c.value(.online, false)
@@ -293,12 +305,13 @@ enum DashboardRules {
         let hot: Bool
     }
 
-    /// CPU, memory, internet and battery, in that order. Unmeasured is a
-    /// dash; an older daemon (`available` false) draws no gauges at all.
+    /// CPU, GPU, memory, internet and battery, in that order. Unmeasured is
+    /// a dash; an older daemon (`available` false) draws no gauges at all.
     static func gauges(vitals: VitalsSection, power: PowerSection) -> [Gauge] {
         var out: [Gauge] = []
         if vitals.available {
             out.append(percentGauge("cpu", vitals.cpuPct))
+            out.append(percentGauge("gpu", vitals.gpuPct))
             out.append(percentGauge("ram", vitals.ramPct))
             if let ms = vitals.pingMs {
                 out.append(Gauge(label: "net", value: "\(ms) ms", fill: nil, hot: ms >= 200))
@@ -671,7 +684,8 @@ enum MachineChartRules {
         history.samples.count < 2
     }
 
-    /// CPU, memory, the internet round trip and the battery, in that order.
+    /// CPU, GPU, memory, the internet round trip and the battery, in that
+    /// order.
     static func series(_ history: VitalsHistory) -> [Series] {
         let samples = history.samples
         guard let last = samples.last?.ts else { return [] }
@@ -680,6 +694,7 @@ enum MachineChartRules {
         // A missed reading longer than this breaks the line (the Mac slept).
         let breakAfter = max(history.intervalS, 1) * 3
         let cpu = samples.map { $0.cpuPct.map(Double.init) }
+        let gpu = samples.map { $0.gpuPct.map(Double.init) }
         let ram = samples.map { $0.ramPct.map(Double.init) }
         let net = samples.map { $0.online ? $0.pingMs.map(Double.init) : nil }
         let bat = samples.map { $0.percent.map(Double.init) }
@@ -695,6 +710,9 @@ enum MachineChartRules {
         return [
             Series(label: "cpu", now: percent(newest.cpuPct), note: peakNote(cpu, unit: "%"),
                    runs: runs(cpu, ts: ts, x: x, breakAfter: breakAfter), top: 100,
+                   threshold: threshold, gaps: []),
+            Series(label: "gpu", now: percent(newest.gpuPct), note: peakNote(gpu, unit: "%"),
+                   runs: runs(gpu, ts: ts, x: x, breakAfter: breakAfter), top: 100,
                    threshold: threshold, gaps: []),
             Series(label: "ram", now: percent(newest.ramPct), note: peakNote(ram, unit: "%"),
                    runs: runs(ram, ts: ts, x: x, breakAfter: breakAfter), top: 100,

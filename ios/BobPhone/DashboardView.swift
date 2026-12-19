@@ -373,6 +373,7 @@ struct DashboardView: View {
                                   charge: snapshot.power.charge)
         let vitals = MacVitals.line(available: snapshot.vitals.available,
                                     cpuPct: snapshot.vitals.cpuPct,
+                                    gpuPct: snapshot.vitals.gpuPct,
                                     ramPct: snapshot.vitals.ramPct,
                                     pingMs: snapshot.vitals.pingMs,
                                     online: snapshot.vitals.online)

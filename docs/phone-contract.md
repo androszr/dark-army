@@ -2572,19 +2572,22 @@ Pinned by `test_power_source.py` and `test_phone_mac_power.py`.
 
 ## The Fleet tab names the Mac's vitals
 
-`machine_vitals.py` reads CPU and memory (psutil) and one ICMP echo to
+`machine_vitals.py` reads CPU and memory (psutil), the GPU's "Device
+Utilization %" (`/usr/sbin/ioreg -r -d 1 -c IOAccelerator`, the busiest
+accelerator, no root) and one ICMP echo to
 `1.1.1.1` (`/sbin/ping`, one second's wait) on the snapshot executor,
 memoised `VITALS_INTERVAL` (15s) on both clocks, and publishes the omittable
 `vitals` section beside `power`: `available`, `cpu_pct` (rounded to 5),
-`ram_pct` (whole), `ping_ms` (5 ms steps under 100, 10 above) and `online`.
+`gpu_pct` (rounded to 5, `null` where the driver publishes none), `ram_pct` (whole), `ping_ms` (5 ms steps under 100, 10 above) and `online`.
 **Quantised and clock-free** so it is news only when a figure moves; the
 first CPU reading after start measures nothing and is `null`. The echo is
 the only outbound traffic: a few dozen bytes every 15 seconds. `MacVitals.line`
-(`FleetView.swift`) owns the phone's words — `mac cpu 35% · ram 64% · net
-15 ms`, or `net offline` — drawn as a label under the battery line; an
+(`FleetView.swift`) owns the phone's words — `mac cpu 35% · gpu 60% · ram
+64% · net 15 ms`, or `net offline` — drawn as a label under the battery line; an
 unmeasured figure is left out, never said as zero, and an older Mac draws
 nothing. The Mac panel draws the same section on the dashboard
-(`DashboardRules.gauges`). Pinned by `test_machine_vitals.py` and
+(`DashboardRules.gauges`, gpu beside cpu) and keeps `gpu_pct` in the hour's
+history for its own chart (`MachineChartRules.series`). Pinned by `test_machine_vitals.py` and
 `DashboardRulesTests`.
 
 ## Deliberate interactions have finite decrypt decoration
