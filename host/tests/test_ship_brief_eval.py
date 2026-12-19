@@ -222,6 +222,27 @@ def test_a_missing_file_and_a_seeded_clean_scenario_fail(mini):
 
 # --- the copy builder ---------------------------------------------------------------------
 
+def _object_counts(text: str) -> dict[str, str]:
+    """The identity-bearing fields of ``git count-objects -v``. ``size``, ``size-pack`` and
+    ``size-garbage`` measure allocated disk blocks, which differ for equal content, so they stay out."""
+    keep = {"count", "in-pack", "packs", "prune-packable", "garbage"}
+    pairs = (line.split(":", 1) for line in text.splitlines() if ":" in line)
+    return {k.strip(): v.strip() for k, v in pairs if k.strip() in keep}
+
+
+def _source_snapshot(repo: Path) -> dict[str, object]:
+    """What a repository holds, leaving out disk-usage figures: HEAD, refs, objects, counts, packs, status."""
+    pack_dir = repo / ".git" / "objects" / "pack"
+    return {
+        "head": _git(repo, "rev-parse", "HEAD"),
+        "refs": _git(repo, "for-each-ref", "--format=%(refname) %(objectname)"),
+        "objects": _git(repo, "cat-file", "--batch-all-objects", "--batch-check=%(objectname) %(objecttype)"),
+        "counts": _object_counts(_git(repo, "count-objects", "-v")),
+        "packs": sorted(p.name for p in pack_dir.iterdir()) if pack_dir.is_dir() else [],
+        "status": _git(repo, "--no-optional-locks", "status", "--porcelain", "--untracked-files=all"),
+    }
+
+
 def _build(mini, n, arm, tmp_path):
     repo, fx = mini
     dest = tmp_path / f"copy-{n}-{arm}"
@@ -275,10 +296,48 @@ def test_other_roles_keep_their_full_briefs_in_the_lean_arm(mini, tmp_path):
 
 def test_the_copy_never_writes_into_the_source_repository(mini, tmp_path):
     repo, _ = mini
-    before = (_git(repo, "rev-parse", "HEAD"), _git(repo, "count-objects", "-v"), _git(repo, "status", "--porcelain"))
+    before = _source_snapshot(repo)
     dest, _ = _build(mini, 5, "lean", tmp_path)
-    assert before == (_git(repo, "rev-parse", "HEAD"), _git(repo, "count-objects", "-v"), _git(repo, "status", "--porcelain"))
+    after = _source_snapshot(repo)
+    moved = {k: (before[k], after[k]) for k in before if before[k] != after[k]}
+    assert before == after, f"the copy wrote into the source repository; moved: {moved}"
     assert _git(dest, "rev-parse", "--show-toplevel").strip() == str(dest.resolve())
+
+
+@pytest.mark.parametrize("leak", ["object", "ref", "commit", "worktree"])
+def test_the_source_snapshot_catches_a_write_into_the_source(mini, tmp_path, monkeypatch, leak):
+    repo, _ = mini
+    ran = []
+    original = sbe.export_tree
+
+    def leaking(*args, **kwargs):
+        result = original(*args, **kwargs)
+        ran.append(leak)
+        if leak == "object":
+            blob = tmp_path / "leak-blob.txt"
+            blob.write_text("leaked")
+            _git(repo, "hash-object", "-w", str(blob))
+        elif leak == "ref":
+            _git(repo, "update-ref", "refs/heads/leak", "HEAD")
+        elif leak == "commit":
+            _git(repo, "commit", "-q", "--allow-empty", "-m", "leak")
+        else:
+            (repo / "leak.txt").write_text("x")
+        return result
+
+    monkeypatch.setattr(sbe, "export_tree", leaking)
+    before = _source_snapshot(repo)
+    _build(mini, 5, "lean", tmp_path)
+    assert ran == [leak]
+    assert _source_snapshot(repo) != before
+
+
+def test_the_source_snapshot_ignores_disk_usage_but_not_counts():
+    one = "count: 3\nsize: 12\nin-pack: 0\npacks: 0\nsize-pack: 0\nprune-packable: 0\ngarbage: 0\nsize-garbage: 0\n"
+    other = "count: 3\nsize: 16\nin-pack: 0\npacks: 0\nsize-pack: 4\nprune-packable: 0\ngarbage: 0\nsize-garbage: 8\n"
+    more = one.replace("count: 3", "count: 4")
+    assert _object_counts(one) == _object_counts(other)
+    assert _object_counts(one) != _object_counts(more)
 
 
 def test_a_plan_is_committed_even_though_plans_is_gitignored(mini, tmp_path):
