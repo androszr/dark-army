@@ -113,7 +113,10 @@ session either: it is the autopilot wake's argument (`docs/context-host.md`).
   opens Mission Control, never calls `dispatch`, and a closed one means the
   day passes: the next morning's first pass notes `analytics_review` `missed`
   once.
-- **The numbers.** The projects are the enrolled roots the daemon also knows
+- **The numbers.** The gather also records each project's silent-event count
+  (the digest's *Listed as live but silent* list, `analytics_review.silent_events`)
+  as a standing loop's daily reading, once a local day
+  (`docs/standing-loops.md`). The projects are the enrolled roots the daemon also knows
   whose `analytics/events.md` names an App id (bounded 256 KB read, a regular
   file inside the root), one per App id. Two HogQL queries per app run on the
   review's own one-worker executor through the agent pack's `analytics_pull.py`

@@ -12,7 +12,8 @@ struct AutopilotGoalRow: Decodable, Equatable, Identifiable {
     var id = ""
     var title = ""
     var project = ""
-    /// `running`, `waiting`, `paused`, `idle` or `finished`.
+    /// `running`, `waiting`, `paused`, `idle`, `finished` or `lapsed` (a
+    /// standing loop whose week ran out).
     var state = ""
     var stateWords = ""
     var goalLine = ""
@@ -20,9 +21,12 @@ struct AutopilotGoalRow: Decodable, Equatable, Identifiable {
     var total = 0
     var startedAt: Double?
     var updatedAt: Double?
+    /// A standing loop (`docs/standing-loops.md`); `false` from an older
+    /// daemon, which sends none.
+    var loop = false
 
     enum CodingKeys: String, CodingKey {
-        case id, title, project, state, done, total
+        case id, title, project, state, done, total, loop
         case stateWords = "state_words"
         case goalLine = "goal_line"
         case startedAt = "started_at"
@@ -43,6 +47,7 @@ struct AutopilotGoalRow: Decodable, Equatable, Identifiable {
         total = c.value(.total, 0)
         startedAt = c.maybe(.startedAt)
         updatedAt = c.maybe(.updatedAt)
+        loop = c.value(.loop, false)
     }
 
     var displayTitle: String { title.isEmpty ? "A goal" : title }
@@ -278,6 +283,97 @@ struct AutopilotHeader: Decodable, Equatable {
     }
 }
 
+/// One day's reading of a standing loop's number, marked in line or over.
+/// A reading with no value is no reading: it throws, and
+/// `AutopilotLoop`'s list drops that one row and keeps the rest.
+struct AutopilotReading: Decodable, Equatable {
+    var dayWords = ""
+    var value = 0
+    var inLine = false
+
+    enum CodingKeys: String, CodingKey {
+        case value
+        case dayWords = "day_words"
+        case inLine = "in_line"
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        guard let number: Int = c.maybe(.value) else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .value, in: c, debugDescription: "a reading has a value")
+        }
+        value = number
+        dayWords = c.value(.dayWords, "")
+        inLine = c.value(.inLine, false)
+    }
+}
+
+/// An element the lossy list could not read; consumes it so the next one is.
+private struct AutopilotSkipped: Decodable {
+    init(from decoder: Decoder) throws {}
+}
+
+/// A standing loop's page block (`goal_detail["loop"]`): `{}` for an
+/// ordinary goal and absent from an older daemon, both an empty value.
+struct AutopilotLoop: Decodable, Equatable {
+    var numberWords = ""
+    var bound = 0
+    var unitWords = ""
+    var latestWords = ""
+    var inLine = false
+    /// Newest first, at most fourteen.
+    var readings: [AutopilotReading] = []
+    var open = 0
+    var cap = 0
+    var renewsWords = ""
+    var lapsed = false
+    /// Whether the page draws **Keep going for a week**.
+    var renewOffered = false
+
+    enum CodingKeys: String, CodingKey {
+        case bound, readings, open, cap, lapsed
+        case numberWords = "number_words"
+        case unitWords = "unit_words"
+        case latestWords = "latest_words"
+        case inLine = "in_line"
+        case renewsWords = "renews_words"
+        case renewOffered = "renew_offered"
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        numberWords = c.value(.numberWords, "")
+        bound = c.value(.bound, 0)
+        unitWords = c.value(.unitWords, "")
+        latestWords = c.value(.latestWords, "")
+        inLine = c.value(.inLine, false)
+        open = c.value(.open, 0)
+        cap = c.value(.cap, 0)
+        renewsWords = c.value(.renewsWords, "")
+        lapsed = c.value(.lapsed, false)
+        renewOffered = c.value(.renewOffered, false)
+        readings = []
+        if var list = try? c.nestedUnkeyedContainer(forKey: .readings) {
+            while !list.isAtEnd {
+                if let row = try? list.decode(AutopilotReading.self) {
+                    readings.append(row)
+                } else {
+                    _ = try? list.decode(AutopilotSkipped.self)
+                }
+            }
+        }
+    }
+
+    /// Whether the goal is a loop at all: the daemon's block is empty for
+    /// an ordinary goal.
+    var isLoop: Bool { cap > 0 || !numberWords.isEmpty }
+}
+
 struct AutopilotDetail: Decodable, Equatable {
     var header = AutopilotHeader()
     var needsYou: [AutopilotNeed] = []
@@ -285,9 +381,10 @@ struct AutopilotDetail: Decodable, Equatable {
     var cardsHidden = 0
     var trouble: [AutopilotTrouble] = []
     var charter = AutopilotCharter()
+    var loop = AutopilotLoop()
 
     enum CodingKeys: String, CodingKey {
-        case header, cards, trouble, charter
+        case header, cards, trouble, charter, loop
         case needsYou = "needs_you"
         case cardsHidden = "cards_hidden"
     }
@@ -302,6 +399,7 @@ struct AutopilotDetail: Decodable, Equatable {
         cardsHidden = c.value(.cardsHidden, 0)
         trouble = c.value(.trouble, [AutopilotTrouble]())
         charter = c.value(.charter, AutopilotCharter())
+        loop = c.value(.loop, AutopilotLoop())
     }
 }
 
@@ -347,7 +445,7 @@ enum AutopilotTone: Equatable {
         case "running": return .active
         case "finished": return .good
         case "waiting": return .waiting
-        case "paused": return .waiting
+        case "paused", "lapsed": return .waiting
         default: return .neutral
         }
     }

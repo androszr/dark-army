@@ -796,12 +796,13 @@ def test_the_handshake_now_advertises_tools():
     assert "claude/channel" in caps["experimental"]
 
 
-def test_tools_list_names_exactly_the_twenty_two_verbs():
-    """Twenty-two — the board verbs, the goal thread's post and read, the two
-    knowledge ones, the two pilot-lessons ones, Mission Control's ask to start a card, a batch session's
+def test_tools_list_names_exactly_the_twenty_four_verbs():
+    """Twenty-four — the board verbs, the goal thread's post and read, the two
+    knowledge ones, Mission Control's ask to start a card, a batch session's
     move to its next card, Mission Control's new project and its daily-review
-    card, and the pilot's route — and the list is exhaustive on purpose:
-    every name here is something an agent can do to Dark Army, and a
+    card, the pilot's route, the tidy verb and Mission Control's two Settings
+    verbs (propose a switch, open a row) and the two pilot-lessons ones — and the list is exhaustive on
+    purpose: every name here is something an agent can do to Dark Army, and a
     twenty-third arriving unnoticed is the thing this assertion exists to
     prevent."""
     reply = _run(_server(), [{"jsonrpc": "2.0", "id": 2,
@@ -818,6 +819,7 @@ def test_tools_list_names_exactly_the_twenty_two_verbs():
         "dark_army_report_issue",
         "dark_army_report_papercut", "dark_army_file_route",
         "dark_army_tidy_cards",
+        "dark_army_propose_setting", "dark_army_open_setting",
         "dark_army_pilot_lessons_read", "dark_army_pilot_lessons_write"]
 
 

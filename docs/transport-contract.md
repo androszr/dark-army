@@ -1198,3 +1198,16 @@ key; `devices` is on the ungated loopback `/api/state`) and doubles as the
 version marker: an older Mac sends none, which decodes false, and the phone
 sends nothing. A bundle that arrives while off is answered 200 with
 `collecting: false` and tracked nowhere. Tests: `test_phone_analytics.py`.
+
+## Mission Control's settings asks are loopback-only
+
+Mission Control reads the Settings list at `GET /api/settings-list`, an
+ungated loopback read like `/api/analytics-review`: plain text, one line per
+row (`<crumb> › <title> — on|off [<row id>]`, `[may propose: <id>]` on the
+six), 404 before the panel has published a list. The panel posts the list and
+"this proposal was applied" on `/api/action` as `settings_inventory` and
+`setting_proposal_apply` (`ApiServer.SETTING_ACTIONS`, desk token and Origin,
+`_scratch_request`'s shape). The `setting_asks` state section is in
+`_LOOPBACK_ONLY_SECTIONS`, so `phone_picture` strips it from both sealed
+`state` reads; none of the verbs is on `LAN_ACTIONS`, `REMOTE_ACTIONS` or
+`SESSION_ACTIONS`. The phone gets nothing.

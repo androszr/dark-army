@@ -69,6 +69,21 @@ enum DashboardRules {
         chosen.isEmpty || project == chosen
     }
 
+    /// The resources rows under the shared project choice, order kept: every
+    /// row under ALL; under one project only its own sessions. Dark Army
+    /// itself and Mission Control are nobody's project, so a choice drops
+    /// them — the working tile's rule. `projects` maps a session to its
+    /// agent's project; a session it lacks has ended and belongs to none.
+    static func scopedOwners(_ owners: [VitalsOwner], chosen: String,
+                             projects: [String: String],
+                             missions: Set<String>) -> [VitalsOwner] {
+        guard !chosen.isEmpty else { return owners }
+        return owners.filter { owner in
+            !owner.isDarkArmy && !missions.contains(owner.sessionId)
+                && projects[owner.sessionId] == chosen
+        }
+    }
+
     /// The line under a narrowed Decide now: how many wait outside the
     /// choice. Nil when none do — nothing waiting is ever hidden silently.
     static func elsewhere(total: Int, shown: Int) -> String? {
@@ -206,6 +221,13 @@ struct DashboardView: View {
                         .id("refresh")
                 }
                 PromptLine(path: narrowed ? "~/dashboard/\(chosen)" : "~/dashboard")
+                // The Board's and Fleet's strip: the one shared choice, so a
+                // project picked here is the project on every tab. `ALL`
+                // stays pressable while a choice is up, even one with no
+                // names listed (Fleet's rule).
+                if !projects.isEmpty || narrowed {
+                    projectStrip(live: live)
+                }
                 headline(working: workingCount(withMission(live)))
                 machine
                 resources
@@ -240,6 +262,33 @@ struct DashboardView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Dashboard")
+    }
+
+    // MARK: - the project strip
+
+    /// The board's open projects, the names every tab's strip shows.
+    private var projects: [String] { choice.names(board: snapshot.board) }
+
+    /// The shared strip (`PhoneProjectStrip`), fed the live fleet's facts as
+    /// Fleet feeds it: live agents per project. A second press on the chosen
+    /// chip pushes that project's screen on this tab's own stack.
+    private func projectStrip(live: [FleetView.Row]) -> some View {
+        var counts: [String: Int] = [:]
+        for row in live { counts[row.agent.project, default: 0] += 1 }
+        return PhoneProjectStrip(names: projects, active: chosen,
+                                 total: live.count, counts: counts,
+                                 live: snapshot.projectChipFacts,
+                                 noun: (one: "agent", many: "agents"),
+                                 addable: PhoneProjectShow.addable(board: snapshot.board,
+                                                                   choice: choice),
+                                 onShow: PhoneProjectShow.onShow(
+                                    board: snapshot.board, client: client, choice: choice,
+                                    surface: PhoneTab.dashboard.rawValue),
+                                 onHide: PhoneProjectShow.onHide(
+                                    board: snapshot.board, client: client, choice: choice,
+                                    surface: PhoneTab.dashboard.rawValue),
+                                 surface: PhoneTab.dashboard.rawValue,
+                                 press: { choice.handle($0, on: .dashboard) })
     }
 
     // MARK: - the rows
@@ -341,7 +390,7 @@ struct DashboardView: View {
     /// `fleet_load.owner_rows`) — the Mac dashboard's resources box.
     @ViewBuilder
     private var resources: some View {
-        let owners = snapshot.vitals.top
+        let owners = scopedOwners
         if snapshot.vitals.available, !owners.isEmpty {
             let shown = Array(owners.prefix(resourcesExpanded ? owners.count : 5))
             let peak = max(1.0, owners.compactMap(\.rowPct).max() ?? 1.0)
@@ -349,7 +398,8 @@ struct DashboardView: View {
                 : owners.compactMap(\.cpuPct).reduce(0, +)
             let ram = owners.map(\.ramMb).reduce(0, +)
             DashBox(title: "resources", symbol: "cpu", warn: false,
-                    tag: "\(VitalsOwner.cpuText(cpu)) of all cpu · \(VitalsOwner.ramText(ram))") {
+                    tag: (narrowed ? "\(chosen) · " : "")
+                        + "\(VitalsOwner.cpuText(cpu)) of all cpu · \(VitalsOwner.ramText(ram))") {
                 ForEach(shown) { owner in
                     resourceRow(owner, peak: peak)
                 }
@@ -359,6 +409,20 @@ struct DashboardView: View {
                 }
             }
         }
+    }
+
+    /// The resources rows under the shared choice (`DashboardRules.scopedOwners`).
+    private var scopedOwners: [VitalsOwner] {
+        let owners = snapshot.vitals.top
+        guard narrowed else { return owners }
+        var projects: [String: String] = [:]
+        for owner in owners where !owner.isDarkArmy {
+            if let agent = snapshot.agents.row(session: owner.sessionId)?.0 {
+                projects[owner.sessionId] = agent.project
+            }
+        }
+        return DashboardRules.scopedOwners(owners, chosen: chosen, projects: projects,
+                                           missions: Set(missionRows.map(\.agent.sessionId)))
     }
 
     /// A Mission Control row on the resources list says which tab it is

@@ -209,3 +209,42 @@ def test_goal_board_prints_the_step_place_of_a_route_step():
     assert "- step 2 [backlog] Second" in out
     assert "- replaced [done] Dropped" in out
     assert "- [backlog] Plain" in out
+
+
+# --- standing loops (`docs/standing-loops.md`) ------------------------------
+
+
+def test_both_goal_copies_offer_a_loop_with_the_catalogue_number_only():
+    for path in GOAL.values():
+        flat = _flat(path)
+        assert "## A loop instead of a goal" in _text(path), path
+        assert "**Keeps:** silent_events at most" in flat, path
+        assert "analytics/events.md" in flat, path
+        assert "Keep going for a week" in flat, path
+        assert "unrenewed, it pauses by itself" in flat, path
+        assert "2 (Recommended)" in flat, path
+
+
+def test_both_autopilot_copies_fly_a_loop_and_never_close_it():
+    for path in AUTO.values():
+        flat = _flat(path)
+        assert "## Flying a loop" in _text(path), path
+        assert "A charter with a `Keeps:` line is a **loop**" in flat, path
+        assert "Never close a loop card" in flat, path
+        assert "you cannot" in flat and "Keep going for a week" in flat, path
+        assert "LOOP PAUSED" in flat, path
+
+
+def test_goal_board_prints_the_goal_line_under_the_heading():
+    gb = _goal_board("checkout")
+    cards = [
+        {"id": "g", "title": "Loop: X", "project": "p", "kind": "goal",
+         "column_name": "in_progress",
+         "goal_line": "LOOP · silent events 5, keep ≤ 3 · over · 1 of 2 open"},
+    ]
+    out = gb.render(cards, "g")
+    head, rest = out.split("## This goal's cards")
+    assert "LOOP · silent events 5, keep ≤ 3 · over · 1 of 2 open" in head
+    # A goal with no line prints exactly what it printed before.
+    plain = gb.render([dict(cards[0], goal_line="")], "g")
+    assert plain.startswith("# Loop: X (in_progress) — p\n\n## This goal's cards")
