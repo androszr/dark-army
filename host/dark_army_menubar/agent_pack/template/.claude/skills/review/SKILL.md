@@ -62,6 +62,8 @@ else the folder above `.worktrees/` when this folder sits in one; else *This
 folder* (a bare repository). It has no map of its own and `<main>`'s is the main
 line's, so a symbol only this branch adds is `UNKNOWN`, unresolved. Say that once,
 and never run `analyze` there: it rebuilds `<main>`'s.
+In a card folder run each CLI call below as `bash .claude/skills/buildidea/gate.sh gitnexus <command> …` (no `--repo`: it names `<main>`, reads only), or, where that helper is missing (no `--repo` on `list`):
+`M="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"; node "$M/.gitnexus/run.cjs" <command> … --repo "$M"`
 
 ```bash
 python3 -c "import json;print(json.load(open('<main>/.gitnexus/meta.json'))['lastCommit'][:12])"
