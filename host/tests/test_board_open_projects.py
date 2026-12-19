@@ -302,3 +302,32 @@ def test_an_unreadable_board_leaves_the_other_sources(tmp_path, monkeypatch):
     d._board = Broken()
     d._agents_snapshot_cache = {"running": [{"cwd": trains}]}
     assert [p["root"] for p in d._board_projects()] == [trains]
+
+
+def test_a_session_in_a_subfolder_opens_its_project_not_the_subfolder(
+        tmp_path, monkeypatch):
+    """19 Dec 2026: a session working in `dark-army/host` put a tile named
+    `host` on the rail. The real `root_enrolled` returns the containing
+    enrolled root; the list must carry that root, once."""
+    army = tmp_path / "dark-army"
+    sub = army / "host"
+    sub.mkdir(parents=True)
+    d = BobDaemon(sessions_path=tmp_path / "sessions.json")
+    owner = os.path.realpath(army)
+    monkeypatch.setattr(
+        enrollment, "root_enrolled",
+        lambda root: owner if os.path.realpath(root).startswith(owner) else "")
+    d._agents_snapshot_cache = {"running": [{"cwd": str(sub)},
+                                            {"cwd": str(army)}]}
+    assert d._board_projects() == [{"name": "dark-army", "root": owner}]
+
+
+def test_hiding_the_project_hides_a_session_in_its_subfolder(tmp_path, monkeypatch):
+    d, (army,), _, _ = _strip(tmp_path, monkeypatch, "dark-army")
+    (tmp_path / "dark-army" / "host").mkdir()
+    monkeypatch.setattr(
+        enrollment, "root_enrolled",
+        lambda root: army if os.path.realpath(root).startswith(army) else "")
+    asyncio.run(d.set_board_project_shown(army, False))
+    d._agents_snapshot_cache = {"running": [{"cwd": os.path.join(army, "host")}]}
+    assert d._board_projects() == []

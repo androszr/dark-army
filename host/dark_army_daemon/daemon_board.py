@@ -1996,14 +1996,19 @@ class BoardVerbsMixin:
         seen = set()
         for root in (list(marks["shown"]) + self._live_session_roots()
                      + self._open_card_roots()):
+            try:
+                owner = enrollment.root_enrolled(root)
+            except Exception:
+                continue
+            if not owner:
+                continue
+            # A session working in a subfolder (`dark-army/host`) opens its
+            # project, never a tile named after the subfolder (19 Dec 2026).
+            if isinstance(owner, str):
+                root = dispatch.normalise_root(owner) or root
             if root in seen or root in hidden:
                 continue
             seen.add(root)
-            try:
-                if not enrollment.root_enrolled(root):
-                    continue
-            except Exception:
-                continue
             out.append({"name": os.path.basename(root.rstrip("/")) or root,
                         "root": root})
         return out
