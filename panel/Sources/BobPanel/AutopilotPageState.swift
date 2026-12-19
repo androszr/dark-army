@@ -17,6 +17,20 @@ final class AutopilotPageState: ObservableObject {
     @Published var loading = false
     /// The list has been read at least once, so "no goals" is an answer.
     @Published var listed = false
+    /// The projects chosen on the project rail; empty is All. The strip and
+    /// the pane show only goals of these projects (`ProjectRailRules`'
+    /// scope, the same rule the Terminals view keeps).
+    @Published private(set) var scope: Set<String> = []
+
+    /// The goals a rail choice leaves: every goal under All, else those
+    /// whose project is chosen.
+    static func inScope(_ goals: [AutopilotGoalRow],
+                        selected: Set<String>) -> [AutopilotGoalRow] {
+        selected.isEmpty ? goals : goals.filter { selected.contains($0.project) }
+    }
+
+    /// The goals the strip shows under the current rail choice.
+    var visibleGoals: [AutopilotGoalRow] { Self.inScope(goals, selected: scope) }
 
     /// The goal to show after a list read: the one chosen if it is still
     /// listed, else the running goal, else the newest.
@@ -30,10 +44,23 @@ final class AutopilotPageState: ObservableObject {
     func apply(list: AutopilotList) {
         goals = list.goals
         listed = true
-        let next = Self.choose(current: selected, in: list.goals)
+        reselect()
+    }
+
+    /// A new rail choice: keep the chosen goal if it is still in scope,
+    /// else move to the scope's running, waiting or newest goal.
+    func setScope(_ chosen: Set<String>) {
+        guard chosen != scope else { return }
+        scope = chosen
+        reselect()
+    }
+
+    private func reselect() {
+        let next = Self.choose(current: selected, in: visibleGoals)
         if next != selected {
             selected = next
             detail = AutopilotDetail()
+            note = ""
         }
     }
 
@@ -48,5 +75,5 @@ final class AutopilotPageState: ObservableObject {
         }
     }
 
-    var selectedRow: AutopilotGoalRow? { goals.first { $0.id == selected } }
+    var selectedRow: AutopilotGoalRow? { visibleGoals.first { $0.id == selected } }
 }

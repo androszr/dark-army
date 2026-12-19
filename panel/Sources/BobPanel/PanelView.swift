@@ -1522,6 +1522,11 @@ struct PanelView: View {
                                           }
                                       }
                                   })
+                    // The project rail's choice scopes the goals, as it
+                    // scopes the board and the terminals.
+                    .onChange(of: boardMirror.projectFilter, initial: true) { _, chosen in
+                        autopilot.setScope(chosen)
+                    }
                 }
             }
             if case .scouting = workspacePane {
