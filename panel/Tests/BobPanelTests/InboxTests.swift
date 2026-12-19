@@ -499,7 +499,7 @@ extension InboxTests {
         XCTAssertEqual(items[0].detail, "Keep it?")
         XCTAssertEqual(items[0].target, .card("d"))
         XCTAssertEqual(InboxWireKind.decision.name, "decision")
-        XCTAssertEqual(InboxWireKind.decision.rawValue, 8)
+        XCTAssertEqual(InboxWireKind.decision.rawValue, 9)
         XCTAssertTrue(InboxWireKind.decision.dismissable)
     }
 

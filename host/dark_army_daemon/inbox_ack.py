@@ -37,9 +37,12 @@ logger = logging.getLogger("dark-army")
 # `decision` is a card waiting on the person's one-way answer
 # (`dark_army_needs_decision`); its material is the question, so a new
 # question unhides, and answering forgets the row (`forget_kind`).
+# `setting_proposed` is Mission Control proposing a Settings switch (key
+# `g:<setting id>`, `daemon_setting_asks.py`); its fingerprint is the proposal's
+# own id, so a newer proposal is a new subject, and Dismiss is the person's No.
 ACK_KINDS = frozenset({"question", "waiting", "ended_work", "manual_check",
                        "start_asked", "review_picks", "merge_trip",
-                       "decision"})
+                       "setting_proposed", "decision"})
 NEVER_KINDS = frozenset({"permission"})
 # Above `BobDaemon.BOARD_MANUAL_CHECK_LIMIT` with room for sessions: a
 # dismissed manual check stays a live subject until its steps are cleared,
@@ -77,6 +80,11 @@ def merge_trip_material(root: str, tripped_at) -> str:
     except (TypeError, ValueError):
         stamp = 0
     return f"{root}:{stamp}"
+
+
+def setting_proposed_material(proposal_id: str) -> str:
+    """The fingerprint material of a proposed setting: the proposal's id."""
+    return str(proposal_id or "")
 
 
 def question_material(questions: list) -> str:
@@ -131,7 +139,8 @@ def ack_set(records) -> set[tuple[str, str, str]]:
 def valid_key(key: str) -> bool:
     return isinstance(key, str) and (
         (key.startswith("s:") or key.startswith("c:")
-         or key.startswith("r:") or key.startswith("p:"))
+         or key.startswith("r:") or key.startswith("p:")
+         or key.startswith("g:"))
         and len(key) > 2)
 
 
@@ -321,7 +330,7 @@ __all__ = [
     "ACK_KINDS", "NEVER_KINDS", "MAX_INBOX_ACKS",
     "INBOX_ACK_STALE_REFUSAL", "INBOX_ACK_KIND_REFUSAL",
     "INBOX_ACK_MISSING_REFUSAL",
-    "fingerprint", "merge_trip_material", "question_material", "question_list", "ack_set",
+    "fingerprint", "merge_trip_material", "setting_proposed_material", "question_material", "question_list", "ack_set",
     "valid_key",
     "session_kind_and_fp", "card_kind_and_fp", "InboxAckStore",
 ]

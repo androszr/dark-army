@@ -164,6 +164,10 @@ after a confirmed press per project.
   `SHIP_BASELINE_CMD` with `{id}`, since the pack knows no runner), the
   three red-test classes (`classify`: YOURS / PRE-EXISTING / IN-FLIGHT) and
   the lane (`lane <regex>…`, the Reviewers table's regexes as arguments).
+  `gitnexus <command> …` is the GitNexus CLI and needs no `SCRATCH`: in a card
+  worktree it borrows the main checkout's runner and index, the same block as
+  Dark Army's own helper, pinned by `test_agent_pack_gate.py`
+  (`docs/card-worktrees.md`, *What a card run borrows from the main checkout*).
   Failing ids are read from pytest, XCTest, Jest/Vitest output or
   `SHIP_FAIL_REGEX`. It lands 0755 like the other `.sh` files, is mirrored
   under `.agents/skills/buildidea/`, and `settings.json` gains one owned allow row

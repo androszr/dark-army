@@ -361,3 +361,99 @@ def test_snapshot_refuses_the_prune_when_git_would_forget_a_present_folder(run):
     assert "not pruning" in out.stderr and str(hollow.resolve()) in out.stderr
     assert hollow.is_dir()
     assert str(dead.resolve()) in _porcelain(run.repo)
+
+
+# --- the GitNexus route: a card worktree borrows the main checkout's index ---
+
+LOCAL_GATE = ROOT / ".claude/skills/buildidea/gate.sh"
+_ROUTE_OPEN = "# --- gitnexus route (shared with the pack's gate.sh"
+_ROUTE_CLOSE = "# --- end gitnexus route ---"
+
+
+@pytest.fixture
+def gx(run, tmp_path):
+    repo = run.repo
+    runner = repo / ".gitnexus/run.cjs"
+    runner.parent.mkdir()
+    runner.write_text("")
+    meta = repo / ".gitnexus/meta.json"
+    meta.write_text(json.dumps({"lastCommit": "0123456789abcdef0123"}))
+    (repo / ".gitignore").write_text(".gitnexus/\n")
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "add", ".gitignore")
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "ignore")
+    wt = tmp_path / "wt"
+    _git(repo, "worktree", "add", "-q", "--detach", str(wt))
+    marker = tmp_path / "node.out"
+    node = tmp_path / "fakenode"
+    node.write_text(f'#!/bin/sh\necho "$@" >> "{marker}"\n')
+    node.chmod(0o755)
+
+    def _gx(cwd: Path, *args: str, scratch: bool = True):
+        env = {k: v for k, v in os.environ.items() if k != "SCRATCH"}
+        env["SHIP_NODE"] = str(node)
+        if scratch:
+            env["SCRATCH"] = str(run.scratch)
+        return subprocess.run(["bash", str(GATE), "gitnexus", *args], cwd=cwd, env=env,
+                              capture_output=True, text=True)
+
+    _gx.main, _gx.wt, _gx.marker, _gx.meta = repo, wt, marker, meta
+    _gx.meta_bytes = meta.read_bytes()
+    return _gx
+
+
+def test_gitnexus_worktree_borrows_the_main_runner(gx):
+    done = gx(gx.wt, "context", "Foo", "--repo", ".")
+    assert done.returncode == 0, done.stderr
+    assert gx.marker.read_text().split() == [str(gx.main / ".gitnexus/run.cjs"), "context",
+                                             "Foo", "--repo", str(gx.main)]
+    lines = [ln for ln in done.stderr.splitlines() if "using the main checkout's index" in ln]
+    assert len(lines) == 1 and "0123456789ab" in lines[0]
+
+
+def test_gitnexus_needs_no_scratch(gx):
+    done = gx(gx.wt, "context", "Foo", "--repo", ".", scratch=False)
+    assert done.returncode == 0, done.stderr
+    assert gx.marker.exists()
+
+
+def test_gitnexus_list_passes_no_repo(gx):
+    assert gx(gx.wt, "list").returncode == 0
+    assert gx.marker.read_text().split() == [str(gx.main / ".gitnexus/run.cjs"), "list"]
+
+
+@pytest.mark.parametrize("args", [("analyze",), ("cypher", "MATCH (n) RETURN n"), ()])
+def test_gitnexus_refuses_a_write_from_a_worktree(gx, args):
+    done = gx(gx.wt, *args)
+    assert done.returncode == 2 and "refused" in done.stderr
+    assert not gx.marker.exists()
+
+
+def test_gitnexus_in_main_passes_through(gx):
+    done = gx(gx.main, "context", "Foo", "--repo", ".")
+    assert done.returncode == 0, done.stderr
+    assert gx.marker.read_text().split() == [str(gx.main / ".gitnexus/run.cjs"), "context",
+                                             "Foo", "--repo", "."]
+
+
+def test_gitnexus_with_no_runner_anywhere_exits_2(gx):
+    (gx.main / ".gitnexus/run.cjs").unlink()
+    done = gx(gx.wt, "status")
+    assert done.returncode == 2 and "npx gitnexus analyze" in done.stderr
+
+
+def test_gitnexus_leaves_both_folders_untouched(gx):
+    gx(gx.wt, "context", "Foo", "--repo", ".")
+    gx(gx.wt, "analyze")
+    gx(gx.wt, "list")
+    assert _git(gx.wt, "status", "--porcelain", "--untracked-files=all") == ""
+    assert gx.meta.read_bytes() == gx.meta_bytes
+
+
+def _route(path: Path) -> str:
+    text = path.read_text()
+    start = text.index(_ROUTE_OPEN)
+    return text[start:text.index(_ROUTE_CLOSE, start) + len(_ROUTE_CLOSE)]
+
+
+def test_gitnexus_block_matches_the_local_helper():
+    assert _route(GATE) == _route(LOCAL_GATE)

@@ -102,6 +102,11 @@ HISTORY_PATH = STATE_DIR / "history.db"
 # When each project's cards were last grouped into epics, and what that did
 # (card_epics.RegroupLedger). Names project roots, so it is in _PRIVATE_FILES.
 EPIC_REGROUP_PATH = STATE_DIR / 'epic-regroup.json'
+# A standing loop's daily readings (loops.py): one number per project per
+# local day, keyed by project root. Names project roots, so it is in
+# _PRIVATE_FILES; a missing or damaged file reads as no reading at all, which
+# holds a loop's filing (docs/standing-loops.md).
+LOOP_READINGS_PATH = STATE_DIR / "loop-readings.json"
 # The Kanban board (board.py). Machine-local by decision — nothing is written
 # into a user's repository — which makes this the second SQLite file here, and
 # the second one to hold every project path on the machine plus the text of
@@ -196,6 +201,11 @@ REVIEW_RUNS_DIR = STATE_DIR / "review-runs"
 # one row per run with the broker handle of its terminal, and the day each chore
 # last filed its one Prep card, so 0600 in the ring below like review-runs.json.
 MAINTENANCE_PATH = STATE_DIR / "maintenance.json"
+
+#: The pilots' shared lessons about running a goal (`pilot_lessons.py`,
+#: `docs/pilot-lessons.md`): the current text and its last 30 versions.
+PILOT_LESSONS_NAME = "pilot-lessons.json"
+PILOT_LESSONS_PATH = STATE_DIR / PILOT_LESSONS_NAME
 # The board's daily copies (backups.py, contract in docs/backups.md): one
 # folder per local day holding board.db.gz, preferences.json and a
 # manifest.json, the last seven kept, plus the `before-restore-*` folders a
@@ -347,6 +357,9 @@ _PRIVATE_FILES = (MAINTENANCE_PATH.name,
                   # Dark Army's epic regroup ledger (card_epics.py): when each
                   # project was last regrouped, keyed by project root.
                   "epic-regroup.json",
+                  # A standing loop's daily readings (loops.py): project
+                  # roots and counts, the same ring.
+                  "loop-readings.json",
                   # Dark Army's frozen run-health readings (run_health.py): card
                   # ids, project roots and counts, so the same ring.
                   "run-health.json",
@@ -385,6 +398,10 @@ _PRIVATE_FILES = (MAINTENANCE_PATH.name,
                   # The feature-flag store (feature_flags.py): project roots
                   # and phone ids, so the same ring.
                   "feature-flags.json",
+                  # The pilots' shared lessons (pilot_lessons.py): prose
+                  # written by pilots and the person that may name projects,
+                  # so the same ring.
+                  PILOT_LESSONS_NAME,
                   CLAUDE_TRUST_GRANTS_PATH.name,
                   # Written by the panel, never read by the daemon: half-typed
                   # cards, which is project paths and instructions nobody has

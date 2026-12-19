@@ -155,6 +155,13 @@ KINDS = (
     # Mission Control tidying the board at the person's word
     # (`BoardVerbsMixin.tidy_cards`): counts only, never an id or a title.
     "board_tidy",
+    # A standing loop (`docs/standing-loops.md`): the person renewed it, its
+    # week ran out, a day's reading was stored for it, and its pilot was
+    # refused a card. Counts and fixed words only, never a project's path.
+    "loop_renewed",
+    "loop_lapsed",
+    "loop_reading",
+    "loop_card_refused",
 )
 
 #: Every key an entry may carry. The phone's `LogEntry` decodes exactly these
@@ -245,6 +252,35 @@ def _autopilot_sentence(kind: str, merged: dict, title: str) -> str:
         reason = reason[:119].rstrip() + "…"
     head = f"Autopilot's {what} of {name} was refused"
     return f"{head} — {reason}" if reason else head
+
+
+def _loop_sentence(kind: str, merged: dict, title: str) -> str:
+    """The standing loop kinds' lines (`docs/standing-loops.md`). Fixed words
+    and a count only: a refusal's `reason` is one of a closed set and the
+    sentence never carries a path or the pilot's words."""
+    name = title or "a loop"
+    try:
+        count = max(int(merged.get("count") or 0), 0)
+    except (TypeError, ValueError):
+        count = 0
+    if kind == "loop_renewed":
+        return f"You kept {name} going for a week"
+    if kind == "loop_lapsed":
+        plural = "" if count == 1 else "s"
+        return (f"{name} paused: its week ran out with {count} open "
+                f"card{plural}")
+    if kind == "loop_reading":
+        return f"{name} took today's reading: {count}"
+    why = {
+        "lapsed": "its week has run out",
+        "cap": "it already has its open cards",
+        "week_cap": "it filed its cards for the week",
+        "no_reading": "there is no recent reading",
+        "in_line": "its number is back in line",
+        "duplicate": "another loop keeps the same number",
+        "route": "a loop files one card at a time, never a route",
+    }.get(str(merged.get("reason") or ""), "its rules turned it away")
+    return f"{name} was refused a card: {why}"
 
 
 def sentence(kind: str, **fields) -> str:
@@ -457,6 +493,9 @@ def sentence(kind: str, **fields) -> str:
                 return 0
         return (f"Mission Control tidied the board: {_n('removed')} removed, "
                 f"{_n('count')} re-scored")
+    if kind in ("loop_renewed", "loop_lapsed", "loop_reading",
+                "loop_card_refused"):
+        return _loop_sentence(kind, merged, title)
     if kind == "analytics_review":
         status = str(merged.get("status") or "")
         reason = str(merged.get("reason") or "").replace("_", " ")

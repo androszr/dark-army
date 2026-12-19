@@ -17,6 +17,9 @@ struct AutopilotPane: View {
     /// Fix with an agent: in flight, and the daemon's words after the press.
     @State private var fixWorking = false
     @State private var fixWords = ""
+    /// Keep going for a week: in flight, and the daemon's words after.
+    @State private var renewWorking = false
+    @State private var renewWords = ""
 
     /// How often the page re-reads while shown.
     static let pollSeconds: UInt64 = 15
@@ -29,6 +32,9 @@ struct AutopilotPane: View {
                 } else {
                     header
                     needsYou
+                    if page.detail.loop.isLoop {
+                        readings
+                    }
                     cards
                     trouble
                     charter
@@ -210,6 +216,104 @@ struct AutopilotPane: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
+        }
+    }
+
+    /// A standing loop's number, its limit, the last two weeks of daily
+    /// readings (newest first, each marked in line or over), the open cards
+    /// against its cap, when the week ends and the one button that renews
+    /// it. Every word is the daemon's (`autopilot_view._loop_block`).
+    private var readings: some View {
+        let loop = page.detail.loop
+        return VStack(alignment: .leading, spacing: 8) {
+            heading("Readings", count: loop.readings.count)
+            if !loop.numberWords.isEmpty {
+                Text("Keeps " + loop.numberWords)
+                    .font(Theme.Text.body.prose())
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text("\(loop.unitWords.isEmpty ? "Number" : loop.unitWords): \(loop.latestWords) · keep at most \(loop.bound)")
+                    .font(Theme.mono(11, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("\(loop.open) of \(loop.cap) cards open")
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.faint)
+                if !loop.renewsWords.isEmpty {
+                    Text(loop.renewsWords)
+                        .font(Theme.mono(11))
+                        .foregroundStyle(loop.lapsed ? Theme.amber : Theme.faint)
+                }
+            }
+            if loop.readings.isEmpty {
+                Text("No reading yet. Dark Army takes one with the daily analytics review.")
+                    .font(Theme.Text.body.prose())
+                    .foregroundStyle(Theme.faint)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(Array(loop.readings.enumerated()), id: \.offset) { _, reading in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(reading.dayWords)
+                        .font(Theme.mono(10))
+                        .foregroundStyle(Theme.faint)
+                        .frame(width: 60, alignment: .leading)
+                    Text("\(reading.value)")
+                        .font(Theme.mono(12, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                        .frame(width: 36, alignment: .trailing)
+                    AutopilotChip(words: reading.inLine ? "in line" : "over",
+                                  tone: reading.inLine ? .good : .waiting)
+                    Spacer(minLength: 0)
+                }
+            }
+            if loop.renewOffered {
+                renewControl
+            }
+        }
+    }
+
+    /// **Keep going for a week**: the person's own press, the one thing that
+    /// extends a loop. The panel sends the goal's id and draws the words the
+    /// daemon sends back, then re-reads the page.
+    private var renewControl: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Button {
+                pressRenew()
+            } label: {
+                Text(renewWorking ? "Keeping going…" : "Keep going for a week")
+                    .font(Theme.mono(11, weight: .semibold))
+                    .foregroundStyle(Theme.phosphor)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .overlay(Rectangle().strokeBorder(Theme.phosphor, lineWidth: 1))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .clickable(!renewWorking)
+            .disabled(renewWorking)
+            .accessibilityLabel("Keep going for a week. Renews this loop to a week from today.")
+            if !renewWords.isEmpty {
+                Text(renewWords)
+                    .font(Theme.Text.meta.prose())
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func pressRenew() {
+        let goal = page.selected
+        guard !goal.isEmpty, !renewWorking else { return }
+        renewWorking = true
+        renewWords = ""
+        Task { @MainActor in
+            let result = await client.renewLoop(goal: goal)
+            renewWorking = false
+            renewWords = result.detail
+            await client.refresh()
+            await readPage()
         }
     }
 

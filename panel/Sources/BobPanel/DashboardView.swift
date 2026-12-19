@@ -30,10 +30,15 @@ struct DashboardView: View {
     /// Opens the Terminals view on Mission Control's terminals.
     var onMission: () -> Void = {}
     /// The project rail's choice (`BoardPanelMirror.projectFilter`): empty
-    /// is All. Read, never written — the rail is the one selector.
+    /// is All. The rail is covered while the dashboard is up, so the
+    /// headline's picker writes it back through `onScope` — the one choice,
+    /// never a copy of its own.
     var scope: Set<String> = []
     /// Every project the board knows, for `DashboardRules.scopeLabel`.
     var projectNames: [String] = []
+    /// The picker's choice: `""` is All, else that one project (the rail's
+    /// own Show only).
+    var onScope: (String) -> Void = { _ in }
 
     /// The last hour of machine readings, polled from
     /// `/api/vitals-history` while the dashboard is on screen.
@@ -166,13 +171,45 @@ struct DashboardView: View {
             Text(pulseWords(f))
                 .font(Theme.mono(12, weight: .semibold))
                 .foregroundStyle(client.connected ? Theme.phosphor : Theme.alarm)
+            // The scope is named in the top bar's prompt (`~/dashboard/` +
+            // `ProjectScopeLabel`) and chosen here, the board's rail being
+            // covered by this page.
+            scopePicker
             Spacer(minLength: 8)
-            // The scope itself is named in the top bar's prompt
-            // (`~/dashboard/` + `ProjectScopeLabel`), as on the board.
             if client.connected {
                 lastChangeStamp(f.snapshot.generatedAt)
             }
         }
+    }
+
+    /// Which project the page is about: All, or one project — History's
+    /// picker's shape, writing the rail's choice (`onScope`).
+    private var scopePicker: some View {
+        let label = DashboardRules.scopeLabel(selected: scope, allNames: projectNames)
+        let all = label == "All projects"
+        return Menu {
+            Button("All projects") { onScope("") }
+            ForEach(projectNames, id: \.self) { name in
+                Button(projectFilterDisplayName(name)) { onScope(name) }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(all ? "all projects" : label)
+                    .font(Theme.mono(11))
+                    .foregroundStyle(all ? Theme.dim : Theme.phosphor)
+                    .lineLimit(1)
+                Text("▾").font(Theme.mono(9)).foregroundStyle(Theme.faint)
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .overlay(Capsule().strokeBorder(all ? Theme.line : Theme.phosphor, lineWidth: 1))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .clickable()
+        .accessibilityLabel("Project")
+        .accessibilityValue(label)
     }
 
     /// When the picture last changed, its "ago" ticking whenever its words
@@ -236,7 +273,7 @@ struct DashboardView: View {
     /// assistant ran — a build or a test run counts against its session.
     @ViewBuilder
     private func resources(_ f: Figures) -> some View {
-        let owners = f.snapshot.vitals.top
+        let owners = scopedOwners(f.snapshot)
         if f.snapshot.vitals.available, !owners.isEmpty {
             let shown = Array(owners.prefix(resourcesExpanded ? owners.count : 6))
             let peak = max(1.0, owners.compactMap(\.rowPct).max() ?? 1.0)
@@ -244,7 +281,8 @@ struct DashboardView: View {
             let ram = owners.map(\.ramMb).reduce(0, +)
             DashPanel(title: "resources · now", symbol: "cpu", ink: Theme.phosphor,
                       tag: "agents use \(VitalsOwner.cpuText(owners.allSatisfy { $0.cpuPct == nil } ? nil : cpu)) of all cpu · \(VitalsOwner.ramText(ram))"
-                        + (f.narrowed ? " · all projects" : ""),
+                        + (f.narrowed ? " · " + DashboardRules.scopeLabel(
+                            selected: scope, allNames: projectNames) : ""),
                       trailing: nil, onTrailing: nil) {
                 VStack(spacing: 0) {
                     ForEach(shown) { owner in
@@ -258,6 +296,20 @@ struct DashboardView: View {
                 .padding(.vertical, 4)
             }
         }
+    }
+
+    /// The resources rows under the rail's choice (`DashboardRules.scopedOwners`).
+    private func scopedOwners(_ snapshot: Snapshot) -> [VitalsOwner] {
+        let owners = snapshot.vitals.top
+        guard !scope.isEmpty else { return owners }
+        var projects: [String: String] = [:]
+        for owner in owners where !owner.isDarkArmy {
+            if let agent = snapshot.agents.row(session: owner.sessionId)?.0 {
+                projects[owner.sessionId] = agent.project
+            }
+        }
+        return DashboardRules.scopedOwners(owners, selected: scope, projects: projects,
+                                           missions: Set(missions.map(\.agent.sessionId)))
     }
 
     /// The live row a resources line opens, from the fleet or Mission

@@ -60,7 +60,7 @@ def test_never_kinds_and_ack_kinds_partition():
     assert NEVER_KINDS == frozenset({"permission"})
     assert ACK_KINDS == frozenset(
         {"question", "waiting", "ended_work", "manual_check", "start_asked",
-         "review_picks", "merge_trip", "decision"})
+         "review_picks", "merge_trip", "setting_proposed", "decision"})
     assert ACK_KINDS.isdisjoint(NEVER_KINDS)
     assert "plan_ready" not in ACK_KINDS | NEVER_KINDS
     assert "awaiting_review" not in ACK_KINDS | NEVER_KINDS

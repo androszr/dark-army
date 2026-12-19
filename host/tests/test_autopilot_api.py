@@ -294,3 +294,41 @@ async def test_autopilot_fix_on_the_home_door_hides_the_handle(setup):
     assert status == 200
     assert json.loads(body) == {"ok": True, "detail": "started"}
     assert b"handle-9f3a" not in body
+
+
+# --- a standing loop's page through the real daemon read ----------------
+
+
+@pytest.mark.asyncio
+async def test_the_loop_block_comes_through_the_real_view_with_a_seeded_ledger(
+        setup, tmp_path):
+    from datetime import datetime, timedelta
+    from dark_army_daemon import loops
+    api, daemon, env = setup
+    today = datetime.now().date()
+    charter = tmp_path / "proj" / "goals" / "2999-01-01-x" / "loop.md"
+    charter.write_text(
+        "# Loop: events\n\n- **Goal:** Keep the list honest.\n"
+        "- **Keeps:** silent_events at most 3\n"
+        f"- **Renews:** {(today + timedelta(days=5)).isoformat()}\n"
+        "- **Open cards:** 2\n- **Budget:** half\n")
+    _sql(daemon._board, env["goal"], plan_path=os.path.realpath(charter),
+         created_at=datetime.now().timestamp() - 3600)
+    ledger = None
+    for back, value in ((2, 6), (1, 4), (0, 2)):
+        ledger, _ = loops.with_reading(
+            ledger, "silent_events", env["root"],
+            (today - timedelta(days=back)).isoformat(), value,
+            datetime.now().timestamp())
+    daemon._loop_readings = ledger
+    status, body = await _get(api, "/api/autopilot?goal=" + env["goal"])
+    assert status == 200, body
+    block = json.loads(body)["detail"]["loop"]
+    assert [r["value"] for r in block["readings"]] == [2, 4, 6]
+    assert [r["in_line"] for r in block["readings"]] == [True, False, False]
+    assert block["bound"] == 3 and block["cap"] == 2
+    assert block["renew_offered"] is True and block["lapsed"] is False
+    assert env["root"] not in body.decode()
+    status, body = await _get(api, "/api/autopilot")
+    row = json.loads(body)["goals"][0]
+    assert row["loop"] is True and row["state"] == "running"

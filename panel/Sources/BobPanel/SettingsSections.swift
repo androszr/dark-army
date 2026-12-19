@@ -1,9 +1,9 @@
 import Foundation
 
-/// The settings window's eight sidebar sections, in the order the sidebar
-/// lists them and ⌘1…⌘8 reach them.
+/// The settings window's nine sidebar sections, in the order the sidebar
+/// lists them and ⌘1…⌘9 reach them.
 enum SettingsSectionID: String, CaseIterable, Identifiable {
-    case general, sessions, board, models, projects, devices, security, advanced
+    case general, sessions, board, models, projects, devices, security, pilotLessons, advanced
 
     var id: String { rawValue }
 
@@ -16,6 +16,7 @@ enum SettingsSectionID: String, CaseIterable, Identifiable {
         case .projects: return "Projects"
         case .devices: return "Devices"
         case .security: return "Security"
+        case .pilotLessons: return "Pilot lessons"
         case .advanced: return "Advanced"
         }
     }
@@ -38,12 +39,15 @@ enum SettingsSectionID: String, CaseIterable, Identifiable {
             return "Your paired phone and how it reaches this Mac."
         case .security:
             return "Refused attempts to reach Dark Army over the phone doors."
+        case .pilotLessons:
+            return "What goal pilots have learnt about planning, shared by every goal. "
+                + "Earlier versions are kept, and Restore brings one back."
         case .advanced:
             return "Repairs, diagnostics and development tools. You should rarely need these."
         }
     }
 
-    /// 1…8: the case's ordinal, the digit ⌘ reaches it by.
+    /// 1…9: the case's ordinal, the digit ⌘ reaches it by.
     var keyDigit: Int {
         (Self.allCases.firstIndex(of: self) ?? 0) + 1
     }
@@ -80,6 +84,7 @@ enum SettingsSections {
         (.projects, ["submenu:projects"]),
         (.devices, ["submenu:devices"]),
         (.security, ["submenu:security"]),
+        (.pilotLessons, ["submenu:pilot-lessons"]),
         (.advanced, ["submenu:advanced", "submenu:temporary-folders", "submenu:design-system"]),
     ]
 
@@ -114,7 +119,7 @@ enum SettingsSections {
         dependents.first { $0.value.contains(id) }?.key
     }
 
-    /// Always eight pages, in `SettingsSectionID.allCases` order. A page may
+    /// Always nine pages, in `SettingsSectionID.allCases` order. A page may
     /// be empty where its groups are absent (Models against a menu bar that
     /// sends no table).
     static func pages(_ groups: [SettingsGroup]) -> [SettingsPage] {

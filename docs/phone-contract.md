@@ -1037,7 +1037,9 @@ now** (the first six `decisionItems`, each opened through `PhoneInboxRoute`),
 the live fleet (Mission Control left out, `FleetView.rows`), Mission Control's
 own sessions, the limits, the pipeline and a jump grid onto every tab, the
 Needs you list, New card, Catch up and every lit Menu section. It follows the
-shared project choice (`DashboardRules.inScope`) and says "N more waiting in
+shared project choice (`DashboardRules.inScope`), carrying Fleet's chip strip
+under its prompt and narrowing the resources rows too
+(`DashboardRules.scopedOwners`), and says "N more waiting in
 other projects" rather than hide a waiting person. The **full Needs you list**
 is pushed on the Dashboard's own stack ("needs you ›", the needs-you tile);
 a buzz or `bobphone://needs` lands on the Dashboard, Decide now at its top.

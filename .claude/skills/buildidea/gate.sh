@@ -24,7 +24,7 @@
 #   gate.sh reuse <gate>                   REUSE <log> or RERUN <reason>: may this run's last green full run stand?
 #   gate.sh phone                          run or skip the phone's simulator tests, from the delta
 #   gate.sh venv                           the venv the gates use; a card worktree with none borrows the main checkout's (exit 2: none)
-#   gate.sh gitnexus <cmd> [args…]         the GitNexus CLI; in a card worktree, main's runner and index (never analyze/clean/wiki)
+#   gate.sh gitnexus <cmd> [args…]         the GitNexus CLI, needs no SCRATCH; in a card worktree, main's runner and index (reads only)
 #
 # A linked worktree with no host/.venv of its own borrows the main checkout's,
 # read-only: `run` rewrites argv words that begin `.venv/bin/` to the borrowed
@@ -38,6 +38,54 @@
 # `pytest-fast` and `swift` queue on the machine-wide suite lock (tools/suite_lock.py); exit
 # 75 is that wait running out — nothing ran, and it is not an attempt.
 set -u
+
+# --- gitnexus route (shared with the pack's gate.sh; test_agent_pack_gate.py pins it) ---
+# gitnexus <cmd> [args…]: the GitNexus CLI, needing no SCRATCH. A card worktree
+# has no .gitnexus/, so the main checkout's runner and index serve it, read-only:
+# read commands get --repo <main>, `list` and friends pass through, and every
+# command that could write (analyze, clean, wiki, cypher, …) is refused.
+gitnexus_route() {
+    local g_repo g_main runner="" borrowed="" arg skip="" last
+    g_repo="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+    g_main="$(dirname "$(git -C "$g_repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" 2>/dev/null)"
+    [ -d "$g_main" ] || g_main="$g_repo"
+    if [ -f "$g_repo/.gitnexus/run.cjs" ]; then
+        runner="$g_repo/.gitnexus/run.cjs"
+    elif [ "$g_main" != "$g_repo" ] && [ -f "$g_main/.gitnexus/run.cjs" ]; then
+        runner="$g_main/.gitnexus/run.cjs"
+        borrowed=1
+    else
+        echo "gate.sh gitnexus: no .gitnexus/run.cjs in $g_repo or $g_main — bootstrap it in the main checkout (npx gitnexus analyze)" >&2
+        return 2
+    fi
+    local args=()
+    if [ -n "$borrowed" ]; then
+        case "${1:-}" in
+            query|context|impact|trace|detect-changes|detect_changes|check|status)
+                for arg in "$@"; do
+                    if [ -n "$skip" ]; then skip=""; continue; fi
+                    case "$arg" in
+                        --repo) skip=1 ;;
+                        --repo=*) ;;
+                        *) args+=("$arg") ;;
+                    esac
+                done
+                args+=(--repo "$g_main") ;;
+            list|doctor|help|-h|--help|-V|--version)
+                args=("$@") ;;
+            *)
+                echo "gate.sh: gitnexus ${1:-<no command>} is refused from a card worktree — the index is the main checkout's ($g_main); refresh it from there" >&2
+                return 2 ;;
+        esac
+        last="$(sed -n 's/.*"lastCommit"[[:space:]]*:[[:space:]]*"\([0-9a-fA-F]*\)".*/\1/p' "$g_main/.gitnexus/meta.json" 2>/dev/null | head -n 1 | cut -c1-12)"
+        echo "gitnexus: using the main checkout's index ($g_main, last analyzed at ${last:-unknown}); detect-changes reads this folder's diff; a symbol only on this branch is not in it — treat it as UNKNOWN" >&2
+    else
+        args=("$@")
+    fi
+    exec "${SHIP_NODE:-node}" "$runner" ${args[@]+"${args[@]}"}
+}
+# --- end gitnexus route ---
+if [ "${1:-}" = gitnexus ]; then shift; gitnexus_route "$@"; exit $?; fi
 
 SCRATCH="${SCRATCH:-}"
 if [ -z "$SCRATCH" ]; then
@@ -1082,47 +1130,6 @@ cmd_venv() {
     done
 }
 
-# gitnexus <cmd> [args…]: the GitNexus CLI. A card worktree has no .gitnexus/,
-# so the main checkout's runner and index serve it. Writes nothing itself.
-cmd_gitnexus() {
-    local runner="" borrowed="" arg
-    if [ -f "$REPO/.gitnexus/run.cjs" ]; then
-        runner="$REPO/.gitnexus/run.cjs"
-    elif [ -f "$MAIN/.gitnexus/run.cjs" ]; then
-        runner="$MAIN/.gitnexus/run.cjs"
-        [ "$MAIN" != "$REPO" ] && borrowed=1
-    else
-        echo "gate.sh gitnexus: no .gitnexus/run.cjs in $REPO or $MAIN — bootstrap with the line in CLAUDE.md's GitNexus block (bunx gitnexus@latest analyze)" >&2
-        exit 2
-    fi
-    if [ -n "$borrowed" ]; then
-        case "${1:-}" in
-            analyze|clean|wiki)
-                echo "gate.sh gitnexus: refusing '$1' — the index is the main checkout's; refresh it from there" >&2
-                exit 2 ;;
-        esac
-        local args=() skip=""
-        for arg in "$@"; do
-            if [ -n "$skip" ]; then skip=""; continue; fi
-            case "$arg" in
-                --repo) skip=1 ;;
-                --repo=*) ;;
-                *) args+=("$arg") ;;
-            esac
-        done
-        args+=(--repo "$MAIN")
-        local last
-        last="$(python3 -c 'import json,sys
-try:
-    print(json.load(open(sys.argv[1])).get("lastCommit") or "unknown")
-except Exception:
-    print("unknown")' "$MAIN/.gitnexus/meta.json" 2>/dev/null)"
-        echo "gitnexus: using the main checkout's index ($MAIN, last analyzed at ${last:-unknown}); detect-changes reads this worktree's diff; a symbol only on this branch is not in it — treat it as UNKNOWN" >&2
-        set -- "${args[@]}"
-    fi
-    exec "${SHIP_NODE:-node}" "$runner" "$@"
-}
-
 case "${1:-}" in
     snapshot) cmd_snapshot ;;
     dispatch) shift; cmd_dispatch "$@" ;;
@@ -1135,6 +1142,5 @@ case "${1:-}" in
     reuse) shift; cmd_reuse "$@" ;;
     phone) cmd_phone ;;
     venv) cmd_venv ;;
-    gitnexus) shift; cmd_gitnexus "$@" ;;
     *) sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
