@@ -169,3 +169,81 @@ def test_the_press_is_loopback_only():
     assert "branch_merge_start" not in ApiServer.LAN_ACTIONS
     assert "branch_merge_start" not in ApiServer.REMOTE_ACTIONS
     assert "branch_merge_start" in ApiServer.BRANCH_MERGE_ACTIONS
+
+
+# --- Review & merge all -----------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_merge_all_starts_the_first_and_queues_the_rest(
+        daemon, project, monkeypatch):
+    from dark_army_daemon import daemon_deploy
+    monkeypatch.setattr(daemon_deploy, "MERGE_ALL_POLL_SECONDS", 3600.0)
+    _branch(project, "one", filename="one.txt")
+    _branch(project, "two", filename="two.txt")
+    ok, detail = await daemon.merge_all_branches(str(project))
+    assert ok, detail
+    assert "1 more" in detail
+    root = dispatch.normalise_root(str(project))
+    [first] = daemon._merge_all_queues()[root]
+    rec = next(r for r in daemon._review_runs if r.get("mode") == branch_merges.MODE)
+    assert rec["branch"] != first
+    p = daemon.deploy_snapshot()["projects"][0]
+    assert p["merge_queue"] == [first]
+    ok, detail = await daemon.merge_all_branches(str(project))
+    assert not ok and "already" in detail
+    ok, _ = daemon.merge_all_stop(str(project))
+    assert ok and not daemon._merge_all_queues().get(root)
+
+
+@pytest.mark.asyncio
+async def test_merge_all_waits_out_a_busy_project_then_starts_the_next(
+        daemon, project, monkeypatch):
+    from dark_army_daemon import daemon_deploy
+    monkeypatch.setattr(daemon_deploy, "MERGE_ALL_POLL_SECONDS", 0.0)
+    root = dispatch.normalise_root(str(project))
+    calls = []
+    answers = [(False, deploys.BUSY_REFUSAL), (True, "run-2"),
+               (False, branch_merges.NOT_LISTED_REFUSAL)]
+
+    async def fake_start(r, name):
+        calls.append(name)
+        return answers.pop(0)
+    monkeypatch.setattr(daemon, "start_branch_merge", fake_start)
+    daemon._merge_all_queues()[root] = ["b", "c"]
+    await daemon._merge_all_rest(root)
+    assert calls == ["b", "b", "c"]
+    assert root not in daemon._merge_all_queues()
+    assert not daemon._merge_all_notes().get(root)
+
+
+@pytest.mark.asyncio
+async def test_merge_all_stops_on_a_lasting_refusal_and_says_why(
+        daemon, project, monkeypatch):
+    from dark_army_daemon import daemon_deploy
+    monkeypatch.setattr(daemon_deploy, "MERGE_ALL_POLL_SECONDS", 0.0)
+    root = dispatch.normalise_root(str(project))
+    calls = []
+
+    async def fake_start(r, name):
+        calls.append(name)
+        return False, "the checkout is on elsewhere"
+    monkeypatch.setattr(daemon, "start_branch_merge", fake_start)
+    daemon._merge_all_queues()[root] = ["b", "c"]
+    await daemon._merge_all_rest(root)
+    assert calls == ["b"]
+    assert "stopped at b" in daemon._merge_all_notes()[root]
+
+
+@pytest.mark.asyncio
+async def test_merge_all_with_nothing_listed_opens_nothing(daemon, project):
+    ok, detail = await daemon.merge_all_branches(str(project))
+    assert not ok and detail == "No branch is waiting to be merged."
+    assert daemon.opened == []
+
+
+def test_merge_all_is_loopback_only():
+    for name in ("branch_merge_all", "branch_merge_all_stop"):
+        assert name not in ApiServer.LAN_ACTIONS
+        assert name not in ApiServer.REMOTE_ACTIONS
+        assert name in ApiServer.BRANCH_MERGE_ACTIONS

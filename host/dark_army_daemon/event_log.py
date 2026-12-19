@@ -158,6 +158,9 @@ KINDS = (
     # paused and let go again. A project and counts only, never a title.
     "merge_trip",
     "merge_trip_resumed",
+    # Review & merge all on a project's unmerged branches
+    # (`DeployVerbsMixin.merge_all_branches`): a count only, never a name.
+    "branch_merge_all",
     # Mission Control tidying the board at the person's word
     # (`BoardVerbsMixin.tidy_cards`): counts only, never an id or a title.
     "board_tidy",
@@ -491,6 +494,14 @@ def sentence(kind: str, **fields) -> str:
             count = 0
         return (f"Automatic starts in {where} paused: {count} of the last 5 "
                 "merges stopped")
+    if kind == "branch_merge_all":
+        where = str(project or "").strip() or "a project"
+        try:
+            count = int(merged.get("count") or 0)
+        except (TypeError, ValueError):
+            count = 0
+        noun = "branch" if count == 1 else "branches"
+        return f"A person started merging all {count} {noun} in {where}"
     if kind == "board_tidy":
         def _n(key):
             try:
