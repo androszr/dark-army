@@ -487,6 +487,162 @@ enum CommChat {
         }
     }
 
+    // MARK: where the chat stands, at a glance
+
+    /// The chat's one state, the same four words on the Mac and the phone
+    /// (19 Dec 2026): working, waiting on a person, finished, gone — plus
+    /// the moment before a new session has its id.
+    enum Phase: String, Equatable {
+        case starting
+        case working
+        case needsYou
+        case yourTurn
+        case ended
+    }
+
+    /// The phase from `CommRules.status`'s word, whether the row is running
+    /// and whether a permission or a question waits on a person. A wait
+    /// outranks work: nothing moves until it is answered.
+    static func phase(status: String, running: Bool, waiting: Bool) -> Phase {
+        switch status {
+        case "ended", "off", "older Mac": return .ended
+        case "starting": return .starting
+        default: break
+        }
+        if waiting { return .needsYou }
+        if running || status == "thinking" { return .working }
+        return .yourTurn
+    }
+
+    /// The phase's word on the pill.
+    static func phaseWord(_ phase: Phase) -> String {
+        switch phase {
+        case .starting: return "STARTING"
+        case .working: return "WORKING"
+        case .needsYou: return "NEEDS YOU"
+        case .yourTurn: return "YOUR TURN"
+        case .ended: return "ENDED"
+        }
+    }
+
+    /// What typing does now, for the composer's empty field; empty where
+    /// the caller keeps its own words (starting, ended).
+    static func phaseHint(_ phase: Phase, name: String = title) -> String {
+        switch phase {
+        case .working: return "Working — a message now waits in line"
+        case .needsYou: return "Answer above, or type to \(name)"
+        case .yourTurn: return "Your turn — message \(name)"
+        case .starting, .ended: return ""
+        }
+    }
+
+    /// The step the agent is on, for the working line at the foot of the
+    /// chat: the newest tool call since the person last spoke, how many
+    /// calls that turn has made and when the turn began.
+    struct LiveStep: Equatable {
+        var line: String
+        var count: Int
+        var since: Double
+
+        init(line: String, count: Int, since: Double) {
+            self.line = line
+            self.count = count
+            self.since = since
+        }
+    }
+
+    /// The longest step line shown before it is cut.
+    static let stepLimit = 64
+
+    /// One tool call in words: "Read · CommChat.swift", the tool alone
+    /// without a brief, on one line and cut at `stepLimit`.
+    static func stepWords(tool: String, brief: String) -> String {
+        let name = normalised(tool).isEmpty ? "tool" : normalised(tool)
+        let said = normalised(brief)
+        let whole = said.isEmpty ? name : "\(name) · \(said)"
+        let chars = Array(whole)
+        guard chars.count > stepLimit else { return whole }
+        return String(chars[0..<(stepLimit - 1)]).trimmingCharacters(in: .whitespaces) + "…"
+    }
+
+    /// The live step of the turn under way: the tool calls after the
+    /// person's last words. `line` is empty before the first call; `since`
+    /// is the person's message time (0 with none).
+    static func liveStep(_ turns: [Turn]) -> LiveStep {
+        let sorted = turns.sorted { $0.seq < $1.seq }
+        var since = 0.0
+        var count = 0
+        var line = ""
+        for turn in sorted {
+            if turn.kind == "user", drawsBubble(kind: turn.kind, text: turn.text) {
+                since = turn.ts
+                count = 0
+                line = ""
+            } else if turn.kind == "tool" {
+                count += 1
+                line = stepWords(tool: turn.tool, brief: turn.brief)
+            }
+        }
+        return LiveStep(line: line, count: count, since: since)
+    }
+
+    /// "1 step", "12 steps".
+    static func stepCount(_ count: Int) -> String {
+        count == 1 ? "1 step" : "\(count) steps"
+    }
+
+    /// A span of time, short: "9s", "3m 05s", "1h 02m".
+    static func duration(_ seconds: Double) -> String {
+        let s = max(0, Int(seconds))
+        if s < 60 { return "\(s)s" }
+        if s < 3600 { return String(format: "%dm %02ds", s / 60, s % 60) }
+        return String(format: "%dh %02dm", s / 3600, (s % 3600) / 60)
+    }
+
+    /// The receipt under each finished exchange — "✓ Finished 14:32 ·
+    /// 3m 05s · 12 steps" — keyed by the `seq` of the exchange's last reply,
+    /// the agent bubble it is drawn under. An exchange runs from the
+    /// person's words to their next; one with no reply has no receipt, and
+    /// the newest has none while the agent is still `running`.
+    static func receipts(_ turns: [Turn], running: Bool,
+                         calendar: Calendar = .current) -> [Int: String] {
+        var out: [Int: String] = [:]
+        var start = 0.0
+        var open = false
+        var steps = 0
+        var reply: Int?
+        var end = 0.0
+        func close() {
+            guard open, let reply else { return }
+            let at = clock(end, calendar: calendar)
+            var parts = [at.isEmpty ? "✓ Finished" : "✓ Finished \(at)"]
+            if start > 0, end >= start { parts.append(duration(end - start)) }
+            if steps > 0 { parts.append(stepCount(steps)) }
+            out[reply] = parts.joined(separator: " · ")
+        }
+        for turn in turns.sorted(by: { $0.seq < $1.seq }) {
+            switch turn.kind {
+            case "user" where drawsBubble(kind: turn.kind, text: turn.text):
+                close()
+                open = true
+                start = turn.ts
+                steps = 0
+                reply = nil
+                end = turn.ts
+            case "tool":
+                steps += 1
+                end = max(end, turn.ts)
+            case "agent" where drawsBubble(kind: turn.kind, text: turn.text):
+                reply = turn.seq
+                end = max(end, turn.ts)
+            default:
+                continue
+            }
+        }
+        if !running { close() }
+        return out
+    }
+
     static let title = "Mission Control"
     static let placeholder = "Message Mission Control"
     static let emptyTitle = "Ask Mission Control anything"

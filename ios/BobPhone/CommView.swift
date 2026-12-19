@@ -140,6 +140,13 @@ struct CommView: View {
             rowState: rowState)
     }
 
+    /// The composer's empty words say what typing does now
+    /// (`CommChat.phaseHint`), the plain invitation where the phase has none.
+    private var composerHint: String {
+        let hint = CommChat.phaseHint(phase(for: terminalTab))
+        return hint.isEmpty ? CommChat.placeholder : hint
+    }
+
     /// The extra tabs' ids, in the Mac's order.
     private var extraIds: [String] { mission.tabs.map(\.id) }
 
@@ -318,14 +325,22 @@ struct CommView: View {
         id.isEmpty ? mission.sessionId : (mission.tabs.first { $0.id == id }?.sessionId ?? "")
     }
 
-    /// The tab's state dot, the Mac's colours: needs you, working, idle.
+    /// The tab's state dot, in its phase's colour (`CommChat.phase`), the
+    /// same as the page header's pill.
     private func tabDot(_ id: String) -> Color {
-        switch client.snapshot.agents.row(session: pageSession(id))?.1 ?? "" {
-        case "running": return CommPhoneLook.cyber
-        case "waiting": return Theme.attention
-        case "": return Theme.faint
-        default: return Theme.dim
-        }
+        CommPhoneLook.tint(phase(for: id))
+    }
+
+    /// Where one page's chat stands: its status word, whether its row runs
+    /// and whether a permission or a question waits on a person.
+    private func phase(for id: String) -> CommChat.Phase {
+        let session = pageSession(id)
+        let row = client.snapshot.agents.row(session: session)
+        let waiting = row?.1 == "waiting"
+            || !(row?.0.questionList ?? []).isEmpty
+            || client.snapshot.permissions.contains { $0.sessionId == session && !session.isEmpty }
+        return CommChat.phase(status: status(for: id), running: row?.1 == "running",
+                              waiting: waiting)
     }
 
     /// The pages' header: the showing terminal's state dot and name, one dot
@@ -516,7 +531,7 @@ struct CommView: View {
     private func missionPage(_ id: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             pageHeader(id)
-            Rectangle().fill(Theme.hair).frame(height: 1)
+            CommPhoneSweep(phase: phase(for: id), ticking: selected && id == terminalTab)
             if CommRules.showsOpen(status: status(for: id)) || !mission.available {
                 closed(id)
             } else {
@@ -564,26 +579,17 @@ struct CommView: View {
     }
 
     private func pageHeaderLine(_ id: String) -> some View {
-        let pageStatus = status(for: id)
-        return HStack(spacing: 10) {
+        HStack(spacing: 10) {
             CommPhoneBadge(size: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text(CommChat.title)
                     .font(Theme.Text.body.mono(.semibold))
                     .foregroundStyle(Theme.phosphorBright)
                     .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 6) {
-                    Circle().fill(pageStatus == "thinking" ? CommPhoneLook.cyber
-                                  : CommRules.canAsk(status: pageStatus) ? Theme.accent : Theme.faint)
-                        .frame(width: 6, height: 6)
-                        .accessibilityHidden(true)
-                    Text(CommChat.headline(status: pageStatus))
-                        .font(Theme.Text.micro.mono())
-                        .foregroundStyle(Theme.dim)
-                }
+                CommPhonePhasePill(phase: phase(for: id))
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("Mission Control status: \(pageStatus)")
+            .accessibilityLabel("Mission Control: \(CommChat.phaseWord(phase(for: id)).capitalized)")
             Spacer(minLength: 0)
             controls(for: id)
         }
@@ -792,8 +798,8 @@ struct CommView: View {
         HStack(alignment: .bottom, spacing: 8) {
             if pageHasMessages { moreMenu }
             CyberTextField(text: $draft,
-                           placeholder: CommRules.canAsk(status: status) ? CommChat.placeholder
-                               : "Mission Control is \(status)",
+                           placeholder: CommRules.canAsk(status: status)
+                               ? composerHint : "Mission Control is \(status)",
                            focused: $composerFocused,
                            busy: status == "thinking",
                            sentAt: sentAt,
