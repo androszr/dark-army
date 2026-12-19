@@ -62,7 +62,7 @@ SHORTCUTS = (
 )
 SETTINGS_SECTIONS = (
     "general", "sessions", "board", "models", "projects", "devices",
-    "security", "advanced", "search",
+    "security", "pilotLessons", "advanced", "search",
 )
 SETTINGS_VIA = ("open", "sidebar", "key", "search", "palette")
 CONTROLS = ("toggle", "pick", "action")

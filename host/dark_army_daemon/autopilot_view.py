@@ -23,7 +23,7 @@ import time
 from datetime import datetime
 from typing import Iterable, Mapping, Optional
 
-from . import board, board_queue, dispatch, goals, merges
+from . import board, board_queue, dispatch, goals, loops, merges
 
 #: The most goals the list shows, and the most rows each detail list shows.
 MAX_GOALS = 50
@@ -154,13 +154,16 @@ def _is_goal(card: Mapping) -> bool:
     return str(card.get("kind") or "") == goals.KIND_GOAL
 
 
-def goal_state(goal: Mapping, children: list) -> tuple:
+def goal_state(goal: Mapping, children: list, lapsed: bool = False) -> tuple:
     """`(state, words)` for a goal card. States: `running`, `waiting`
     (its own pilot parked a question), `paused`, `idle` (not started yet),
-    `finished`."""
+    `finished`, and `lapsed` (a standing loop whose week ran out and waits
+    for **Keep going for a week**)."""
     column = str(goal.get("column_name") or "")
     if column == "done":
         return "finished", "Finished"
+    if lapsed:
+        return "lapsed", "Paused \u2014 renew to resume"
     if column == "in_progress":
         if board_queue.decision_pending(goal):
             return "waiting", "Waiting on you"
@@ -259,9 +262,13 @@ def _card_row(card: Mapping, number: int, chip: str) -> dict:
 
 # ── the list ───────────────────────────────────────────────────────────
 
-def goal_list(cards: Iterable[Mapping], now: Optional[float] = None) -> list:
+def goal_list(cards: Iterable[Mapping], now: Optional[float] = None,
+              loop_info: Optional[Mapping] = None) -> list:
     """Every goal card as a list row, newest first. Never raises on a
-    damaged card."""
+    damaged card. `loop_info` maps a standing loop's goal id to
+    `{"lapsed": bool}` (the daemon read its charter); a goal not in it is no
+    loop."""
+    loop_info = loop_info or {}
     now = time.time() if now is None else now
     cards = [c for c in cards or () if isinstance(c, Mapping)]
     rows = []
@@ -269,7 +276,9 @@ def goal_list(cards: Iterable[Mapping], now: Optional[float] = None) -> list:
         if not _is_goal(goal):
             continue
         kids = goals.goal_children(str(goal.get("id") or ""), cards)
-        state, words = goal_state(goal, kids)
+        loop = loop_info.get(str(goal.get("id") or ""))
+        state, words = goal_state(goal, kids,
+                                  lapsed=bool(loop and loop.get("lapsed")))
         # A step a later route replaced is left out of both counts.
         kids = [k for k in kids if not goals.route_replaced(k)]
         done = sum(1 for k in kids
@@ -286,6 +295,7 @@ def goal_list(cards: Iterable[Mapping], now: Optional[float] = None) -> list:
             "state": state,
             "state_words": words,
             "goal_line": scrub(line, 240),
+            "loop": loop is not None,
             "done": done,
             "total": len(kids),
             "started_at": _num(goal.get("dispatched_at")),
@@ -346,10 +356,13 @@ def goal_detail(goal: Mapping, children: Iterable[Mapping],
                 progress_text: str, now: Optional[float] = None, *,
                 merging_ids: Iterable[str] = (),
                 reviewing_ids: Iterable[str] = (),
-                permission_ids: Iterable[str] = ()) -> dict:
+                permission_ids: Iterable[str] = (),
+                loop_readings: Optional[Iterable[Mapping]] = None) -> dict:
     """The whole detail of one goal. Every list is capped; a damaged or
     absent charter, progress file or rubric leaves its part empty and no
-    other."""
+    other. For a standing loop (`Keeps:` in its charter) `loop_readings` is
+    the ledger's rows for its number and project, and the detail gains the
+    `loop` block (`{}` for a goal)."""
     now = time.time() if now is None else now
     goal = goal if isinstance(goal, Mapping) else {}
     gid = str(goal.get("id") or "")
@@ -368,11 +381,18 @@ def goal_detail(goal: Mapping, children: Iterable[Mapping],
     permission_ids = set(permission_ids or ())
     charter = goals.parse_charter(charter_text)
     charter_ok = bool(charter) and not goals.check_charter(charter)
-    state, state_words = goal_state(goal, kids)
+    is_loop = loops.is_loop(charter)
+    loop_lapsed = bool(is_loop and charter_ok
+                       and loops.lapsed(goal, charter, now))
+    state, state_words = goal_state(goal, kids, lapsed=loop_lapsed)
     on = goals.goal_running(goal)
+    readings = list(loop_readings or ())
     line = str(goal.get("goal_line") or "")
     if not line:
-        line = goals.goal_line(goal, kids, charter, None, None, now=now)
+        line = (loops.loop_line(goal, kids, charter, readings, None, None,
+                                now)
+                if is_loop else
+                goals.goal_line(goal, kids, charter, None, None, now=now))
 
     rows = []
     chips = {}
@@ -394,6 +414,16 @@ def goal_detail(goal: Mapping, children: Iterable[Mapping],
         epoch = goals.deadline_epoch(str(charter.get("deadline") or ""))
         if epoch is not None:
             deadline = datetime.fromtimestamp(epoch).strftime("%-d %b %Y")
+    loop_block = {}
+    deadline_words = f"Deadline {deadline}" if deadline else ""
+    days_words = ("" if left is None else "Last day" if left == 0
+                  else "1 day left" if left == 1 else f"{left} days left")
+    if is_loop and charter_ok:
+        loop_block = _loop_block(goal, kids, charter, readings, now,
+                                 loop_lapsed)
+        # A loop has no deadline: the header's two lines carry its week.
+        deadline_words = loop_block["renews_words"]
+        days_words = _loop_days_words(goal, charter, now, loop_lapsed)
     budget = str(charter.get("budget") or "").strip().lower()
     header = {
         "id": gid,
@@ -406,9 +436,8 @@ def goal_detail(goal: Mapping, children: Iterable[Mapping],
         "total": sum(1 for r in rows if r["chip"] != "replaced"),
         "running": running,
         "route_words": route_header,
-        "deadline_words": (f"Deadline {deadline}" if deadline else ""),
-        "days_words": ("" if left is None else "Last day" if left == 0
-                       else "1 day left" if left == 1 else f"{left} days left"),
+        "deadline_words": deadline_words,
+        "days_words": days_words,
         "budget_words": (f"Budget: {budget} of each five-hour window"
                          if budget in goals.BUDGET_SHARES else ""),
         "charter_ok": charter_ok,
@@ -416,9 +445,12 @@ def goal_detail(goal: Mapping, children: Iterable[Mapping],
     }
 
     needs = _needs_you(goal, kids, rows, chips, permission_ids, state)
+    if loop_block:
+        _loop_needs(goal, charter, needs, now, loop_lapsed)
     trouble = _trouble(goal, kids, rows, chips, events or (), now)
     return {
         "header": header,
+        "loop": loop_block,
         "needs_you": needs[:MAX_NEEDS],
         "cards": rows[:MAX_CARDS],
         "cards_hidden": max(0, len(rows) - MAX_CARDS),
@@ -426,6 +458,82 @@ def goal_detail(goal: Mapping, children: Iterable[Mapping],
         "charter": {"outcomes": _outcomes(charter, progress_text),
                     "next": _next_lines(progress_text)},
     }
+
+
+def _loop_days_words(goal: Mapping, charter: Mapping, now: float,
+                     lapsed: bool) -> str:
+    if lapsed:
+        return "Paused"
+    ended = loops.end_day(goal, charter)
+    today = datetime.fromtimestamp(now).date()
+    if ended is None:
+        return ""
+    left = max(0, (ended - today).days)
+    return ("Last day" if left == 0 else "1 day left" if left == 1
+            else f"{left} days left")
+
+
+def _loop_block(goal: Mapping, kids: list, charter: Mapping, readings: list,
+                now: float, lapsed: bool) -> dict:
+    """A standing loop's readings and bounds, as numbers and words — never a
+    path, a root or a token (`docs/sealed-reads-contract.md`)."""
+    number = loops.number_of(charter)
+    bound = loops.bound_of(charter)
+    judged = loops.judge(charter, readings, now)
+    rows = []
+    for row in sorted((r for r in readings if isinstance(r, Mapping)),
+                      key=lambda r: str(r.get("day") or ""),
+                      reverse=True):
+        day = loops.iso_date(row.get("day"))
+        value = row.get("value")
+        if (day is None or isinstance(value, bool)
+                or not isinstance(value, int) or bound is None):
+            continue
+        rows.append({"day_words": loops.day_words(day), "value": value,
+                     "in_line": value <= bound})
+        if len(rows) >= loops.VIEW_READINGS:
+            break
+    if judged["latest"] is None:
+        latest = "No reading yet"
+    else:
+        word = ("in line" if judged["in_line"] else "over"
+                ) if judged["fresh"] else "too old to act on"
+        latest = f"{judged['latest']} on {loops.day_words(judged['day'])}" \
+                 f" ({word})"
+    ended = loops.end_day(goal, charter)
+    done = str(goal.get("column_name") or "") == "done"
+    return {
+        "number_words": loops.number_words(number),
+        "bound": bound if bound is not None else 0,
+        "unit_words": loops.number_short(number),
+        "latest_words": latest,
+        "in_line": bool(judged["in_line"]),
+        "readings": rows,
+        "open": len(loops.open_cards(kids)),
+        "cap": loops.open_limit(charter),
+        "renews_words": (("Week ended " if lapsed else "Week ends ")
+                         + loops.day_words(ended)) if ended else "",
+        "lapsed": lapsed,
+        "renew_offered": not done,
+    }
+
+
+def _loop_needs(goal: Mapping, charter: Mapping, needs: list, now: float,
+                lapsed: bool) -> None:
+    """A paused loop, or one whose week ends today, is the person's to
+    renew: one Needs you line, first."""
+    gid = str(goal.get("id") or "")
+    if str(goal.get("column_name") or "") == "done":
+        return
+    if lapsed:
+        words = ("This loop is paused \u2014 Keep going for a week "
+                 "resumes it")
+    elif loops.ends_today(goal, charter, now):
+        words = "This loop's week ends today"
+    else:
+        return
+    needs.insert(0, {"kind": "renew", "words": scrub(words, LINE_CHARS),
+                     "card_id": gid, "verb": "open_card"})
 
 
 #: The chips of a step that has stopped short of merging: it holds the steps

@@ -34,8 +34,12 @@ logger = logging.getLogger("dark-army")
 # `merge_trip` is a project whose automatic starts are paused (key `p:<root>`,
 # `docs/card-worktrees.md`); its fingerprint is `merge_trip_material`, so a
 # dismissed entry returns only with a new trip.
+# `setting_proposed` is Mission Control proposing a Settings switch (key
+# `g:<setting id>`, `daemon_setting_asks.py`); its fingerprint is the proposal's
+# own id, so a newer proposal is a new subject, and Dismiss is the person's No.
 ACK_KINDS = frozenset({"question", "waiting", "ended_work", "manual_check",
-                       "start_asked", "review_picks", "merge_trip"})
+                       "start_asked", "review_picks", "merge_trip",
+                       "setting_proposed"})
 NEVER_KINDS = frozenset({"permission"})
 # Above `BobDaemon.BOARD_MANUAL_CHECK_LIMIT` with room for sessions: a
 # dismissed manual check stays a live subject until its steps are cleared,
@@ -73,6 +77,11 @@ def merge_trip_material(root: str, tripped_at) -> str:
     except (TypeError, ValueError):
         stamp = 0
     return f"{root}:{stamp}"
+
+
+def setting_proposed_material(proposal_id: str) -> str:
+    """The fingerprint material of a proposed setting: the proposal's id."""
+    return str(proposal_id or "")
 
 
 def question_material(questions: list) -> str:
@@ -127,7 +136,8 @@ def ack_set(records) -> set[tuple[str, str, str]]:
 def valid_key(key: str) -> bool:
     return isinstance(key, str) and (
         (key.startswith("s:") or key.startswith("c:")
-         or key.startswith("r:") or key.startswith("p:"))
+         or key.startswith("r:") or key.startswith("p:")
+         or key.startswith("g:"))
         and len(key) > 2)
 
 
@@ -299,7 +309,7 @@ __all__ = [
     "ACK_KINDS", "NEVER_KINDS", "MAX_INBOX_ACKS",
     "INBOX_ACK_STALE_REFUSAL", "INBOX_ACK_KIND_REFUSAL",
     "INBOX_ACK_MISSING_REFUSAL",
-    "fingerprint", "merge_trip_material", "question_material", "question_list", "ack_set",
+    "fingerprint", "merge_trip_material", "setting_proposed_material", "question_material", "question_list", "ack_set",
     "valid_key",
     "session_kind_and_fp", "card_kind_and_fp", "InboxAckStore",
 ]

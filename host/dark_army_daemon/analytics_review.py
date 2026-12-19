@@ -253,6 +253,20 @@ def _trim(names, limit=MAX_LISTED):
     return text or "none"
 
 
+def silent_events(data: dict) -> list:
+    """The events one app's catalogue lists as `live` or `mapped` that sent
+    nothing in the last 30 days, in the catalogue's order. The digest's
+    *Listed as live but silent* line and a standing loop's `silent_events`
+    reading both come from this one list (`docs/standing-loops.md`)."""
+    data = data if isinstance(data, dict) else {}
+    seen = {n for (n, _a, _b, _c, _d) in (data.get("events") or [])
+            if _clean_event(n)}
+    catalogue = [(e, s) for (e, s) in (data.get("catalogue") or [])
+                 if _clean_event(e) and _SAFE_STATUS.fullmatch(str(s))]
+    return [e for e, s in catalogue
+            if s in ("live", "mapped") and e not in seen]
+
+
 def digest(day: str, gathered: dict) -> str:
     """The markdown Mission Control reads. Counts, validated names and fixed
     words only; every name is re-validated here, so what reaches the model is
@@ -268,7 +282,6 @@ def digest(day: str, gathered: dict) -> str:
                      if _clean_event(e) and _SAFE_STATUS.fullmatch(str(s))]
         failures = [(e, r, n) for (e, r, n) in (data.get("failures") or [])
                     if _clean_event(e)]
-        seen = {e[0] for e in events}
         catalogued = {e for e, _s in catalogue}
         parts.append("\n## App `%s`\n" % app)
         parts.append("| Event | 1 day | 7 days | 30 days | People (30 days) |")
@@ -280,8 +293,7 @@ def digest(day: str, gathered: dict) -> str:
             parts.append("| (no events in the last 30 days) | | | | |")
         uncatalogued = [e[0] for e in events
                         if e[0] not in catalogued and not e[0].startswith("$")]
-        silent = [e for e, s in catalogue
-                  if s in ("live", "mapped") and e not in seen]
+        silent = silent_events(data)
         planned = [e for e, s in catalogue if s == "planned"]
         parts.append("\nSeen in the data but not in the catalogue "
                      "(candidates to add or track): %s" % _trim(uncatalogued))

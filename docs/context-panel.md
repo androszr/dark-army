@@ -27,7 +27,9 @@ menu bar (`panel_process.py`), not respawned per click.
 draws one page over the wide pane *and* the rail — `LivePulse`, machine
 charts (`GET /api/vitals-history` every 15 s while shown), tiles, Decide
 now over the live fleet, limits, pipeline, jumps. **It follows the project
-rail**: Decide now, the fleet, the tiles and the pipeline keep the
+rail**, and its headline carries a picker (All, or one project) that
+writes the rail it covers: Decide now, the fleet, the tiles, the pipeline
+and the resources rows (`DashboardRules.scopedOwners`) keep the
 rail's choice (`DashboardRules.inScope`), "N more waiting in other
 projects" opens Inbox, the prompt reads `~/dashboard/<scope>`; machine,
 limits, spend, Mission Control and the pulse stay fleet-wide ("all
@@ -260,12 +262,12 @@ there is more than one project**, and draws **three kinds, named by what
 you do**, which are also their rank: `answer` (a permission ask or a
 question), `look` (a card whose assistant has gone, or a hand-check
 somebody asked for), `stopped` (an agent waiting on somebody).
-`InboxWireKind` (eight names, `permission` to `merge_trip`) is the name `inbox_ack` is keyed on and ranks inside a kind. **Nothing FYI is listed**: a ready plan
+`InboxWireKind` (nine names, `permission` to `setting_proposed`; a proposed Settings switch routes to Settings, whose strip is in `docs/panel-window-contract.md`) is the name `inbox_ack` is keyed on and ranks inside a kind. **Nothing FYI is listed**: a ready plan
 is the Backlog tab's, a closed card awaiting review the Done column's, a
 burst of refused knocks the access-log window's. No tag, every edge red,
 and the count is the length of the list on every surface.
 
-**The Autopilot page** (13 Dec 2026, `plans/2026-12-13-autopilot-page.md`; its Trouble section carries one **Fix with an agent** button, `BoardClient.autopilotFix(goal:)` posting `autopilot_fix` with the goal's id and drawing the daemon's words, disabled in flight, counted as `autopilot_fix_pressed`) is a tucked page built the way Reports is: `RailLayout.LeftPane.autopilot`, `EscapeRung.leaveAutopilot` (`keys.autopilotOpen`), drawn as one column (`pageWithStrip`): the goals as a strip of choices across the top (`AutopilotRail`, scrolling sideways when they outgrow it) and the chosen goal's page below (`AutopilotPane`), both across the pane's full width — no side column and no capped centred column: header and progress bar, **Needs you** (each item a button that opens the card window; an old Done card the live board no longer carries is fetched whole first), **Cards** in filing order (headed **Route**, in route order with each step's next, after, held-by or replaced words, on a goal whose pilot filed a route) with chip, review verdict, door, risk and recap, **Trouble** and the **Charter**. Every word is the daemon's (`GET /api/autopilot`, `autopilot_view.py`); the models (`AutopilotModels.swift`, copied to the phone) decode tolerantly and the only client-side rule is a chip's tone. The pane re-reads every 15 s while shown; `AutopilotPageState` is observed by the rail and pane alone.
+**The Autopilot page** (13 Dec 2026, `plans/2026-12-13-autopilot-page.md`; its Trouble section carries one **Fix with an agent** button, `BoardClient.autopilotFix(goal:)` posting `autopilot_fix` with the goal's id and drawing the daemon's words, disabled in flight, counted as `autopilot_fix_pressed`) is a tucked page built the way Reports is: `RailLayout.LeftPane.autopilot`, `EscapeRung.leaveAutopilot` (`keys.autopilotOpen`), drawn as one column (`pageWithStrip`): the goals as a strip of choices across the top (`AutopilotRail`, scrolling sideways when they outgrow it) and the chosen goal's page below (`AutopilotPane`), both across the pane's full width — no side column and no capped centred column: header and progress bar, **Needs you** (each item a button that opens the card window; an old Done card the live board no longer carries is fetched whole first), **Cards** in filing order (headed **Route**, in route order with each step's next, after, held-by or replaced words, on a goal whose pilot filed a route) with chip, review verdict, door, risk and recap, **Trouble** and the **Charter**; a standing loop's page adds a **Readings** section (its number, limit, daily readings marked in line or over, open cards against the cap, the week's end) and the **Keep going for a week** button (`BoardClient.renewLoop(goal:)`, `board_loop_renew`, loopback only; `docs/standing-loops.md`). Every word is the daemon's (`GET /api/autopilot`, `autopilot_view.py`); the models (`AutopilotModels.swift`, copied to the phone) decode tolerantly and the only client-side rule is a chip's tone. The pane re-reads every 15 s while shown; `AutopilotPageState` is observed by the rail and pane alone.
 
 **Which side decided each.** The daemon decides `endedWork` (`needs_you`) and
 `manualCheck` (`manual_check_due`) — both need hook-stream freshness that is
@@ -359,7 +361,7 @@ watchdog's route and releases `PanelLock` by hand, and sheet-detaching is legal
 writes the same `visible`/`boardOpen` gate stdin does, both idempotent through
 `didSet`, the covered edge after a grace; `Placement.swift` keeps **a frame per screen** and clamps on every
 show; `SettingsMenuModel.rows` is the settings window's only inventory,
-placed into eight sidebar sections by `SettingsSections` (diagnostics under
+placed into nine sidebar sections by `SettingsSections` (Pilot lessons before **Advanced**; diagnostics under
 **Advanced**; Restart, Quit and the kill switch in the sidebar footer) and a
 preference **key is never renamed**; the keyboard is one `NSEvent` monitor
 (`installKeyMonitor`) asking `KeyRouter.editing`, with Escape climbing

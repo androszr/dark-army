@@ -168,6 +168,7 @@ final class SettingsMenuModelTests: XCTestCase {
             "Devices",
             "Security",
             "—",
+            "Pilot lessons",
             "Design system",
             "—",
             "Advanced",
@@ -184,7 +185,7 @@ final class SettingsMenuModelTests: XCTestCase {
         XCTAssertEqual(submenus, [
             "Notifications", "Pipeline", "Accounts", "Maintenance", "Agent models", "Panel size", "Hosted terminal", "Analytics",
             "Dictation", "Talk to Mission Control",
-            "Projects", "Devices", "Security", "Design system", "Advanced",
+            "Projects", "Devices", "Security", "Pilot lessons", "Design system", "Advanced",
             "Temporary folders",
         ])
         let removed = [

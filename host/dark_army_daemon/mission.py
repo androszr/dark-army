@@ -130,6 +130,20 @@ CURL_RULE = f"Bash(curl -s {API_URL}/*)"
 PROPOSE_RULE = "mcp__%s__%s" % (channel_server.CURRENT_NAME,
                                 channel_server.tool_name("propose_card"))
 
+#: The two more pre-approved writes, composed the same way and for the same
+#: reason: `dark_army_propose_setting` and `dark_army_open_setting`. Each is
+#: safe because the daemon enforces everything the grant cannot. A proposal
+#: changes no preference: the caller must be Mission Control, the setting must
+#: be one of the six on `setting_asks.PROPOSABLE`, and the person's own press
+#: on Apply, in the panel, makes the change. Opening a row only navigates, and
+#: only when the person is reading Mission Control on the Mac. Without the
+#: rules each proposal would raise a permission prompt and then still need
+#: Apply, which is two gates for one change.
+PROPOSE_SETTING_RULE = "mcp__%s__%s" % (
+    channel_server.CURRENT_NAME, channel_server.tool_name("propose_setting"))
+OPEN_SETTING_RULE = "mcp__%s__%s" % (
+    channel_server.CURRENT_NAME, channel_server.tool_name("open_setting"))
+
 #: Dark Army's own logs, readable without a prompt so Mission Control can
 #: answer "why did that happen": the menu-bar app's log folder (the daemon
 #: logs to stderr, captured there — `dark_army_menubar/logsetup.py`) and the
@@ -170,7 +184,9 @@ def allowed_tools(root, projects=()) -> tuple:
     `Read` of the attachments folder (photos sent from the phone's Comm
     tab), and `curl -s` at the
     loopback API, and the daily review's one `dark_army_propose_card` rule
-    (`PROPOSE_RULE`, the only pre-approved board write). Never a bare `Read` — that would pre-approve
+    (`PROPOSE_RULE`, the only pre-approved board write) plus the two settings
+    rules (`PROPOSE_SETTING_RULE`, `OPEN_SETTING_RULE`: a proposal changes
+    nothing and a row open only navigates). Never a bare `Read` — that would pre-approve
     `~/.dark-army/api-token` (the loopback door's session token) and every
     other user-readable file — and
     never `Bash(curl:*)`, which is egress to any host. `Grep` and `Glob`
@@ -198,6 +214,8 @@ def allowed_tools(root, projects=()) -> tuple:
         f"Read(//{str(paths.ATTACHMENTS_DIR).lstrip('/')}/**)",
         CURL_RULE,
         PROPOSE_RULE,
+        PROPOSE_SETTING_RULE,
+        OPEN_SETTING_RULE,
     )
 
 #: The first user turn. A constant, so `dispatch.prompt_refusal` has nothing
