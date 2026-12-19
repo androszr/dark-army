@@ -60,7 +60,7 @@ def test_never_kinds_and_ack_kinds_partition():
     assert NEVER_KINDS == frozenset({"permission"})
     assert ACK_KINDS == frozenset(
         {"question", "waiting", "ended_work", "manual_check", "start_asked",
-         "review_picks", "merge_trip"})
+         "review_picks", "merge_trip", "decision"})
     assert ACK_KINDS.isdisjoint(NEVER_KINDS)
     assert "plan_ready" not in ACK_KINDS | NEVER_KINDS
     assert "awaiting_review" not in ACK_KINDS | NEVER_KINDS
@@ -360,3 +360,27 @@ def test_a_file_with_a_project_key_loads_and_prune_drops_it(tmp_path):
     assert {r["key"] for r in store.records()} == {"p:/proj", "c:one"}
     store.prune({"c:one"})
     assert [r["key"] for r in store.records()] == ["c:one"]
+
+
+def test_a_parked_decision_outranks_every_other_card_entry():
+    card = {"decision_due": True, "decision_question": "q",
+            "needs_you": True, "manual_check_due": True,
+            "manual_steps": "look", "start_ask_id": "k"}
+    assert card_kind_and_fp(card) == ("decision", fingerprint("decision", "q"))
+    # Its material is the question: a new question is a new subject.
+    assert card_kind_and_fp(dict(card, decision_question="r")) != \
+        card_kind_and_fp(card)
+    # An answered decision falls through to the old chain.
+    assert card_kind_and_fp(dict(card, decision_due=False))[0] == "ended_work"
+    assert card_kind_and_fp({"decision_due": False,
+                             "decision_question": "q"}) is None
+
+
+def test_forget_kind_drops_only_a_row_of_that_kind():
+    store = InboxAckStore()
+    store.ack("c:1", "decision", fingerprint("decision", "q"))
+    store.ack("c:2", "ended_work", fingerprint("ended_work", ""))
+    store.forget_kind("c:2", "decision")
+    store.forget_kind("c:1", "decision")
+    store.forget_kind("", "decision")
+    assert [r["key"] for r in store.records()] == ["c:2"]

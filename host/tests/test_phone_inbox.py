@@ -151,6 +151,29 @@ START_ASKED = {
 }
 
 
+#: A card parked on a one-way question (`dark_army_needs_decision`). `d1` is
+#: a waiting row bound to a decision card that also needs a look (the
+#: decision outranks it, and the row's own STOPPED entry folds into the
+#: card); `c:dd2` is a second decision with no session; `m1` is a hand-check.
+DECISION_PARKED = {
+    "rows": [
+        {"sessionId": "d1", "nickname": "Vex", "project": "P"},
+    ],
+    "prompts": [],
+    "cards": [
+        {"id": "dd1", "title": "Rework the store", "project": "P",
+         "sessionId": "d1", "needsYou": True, "decisionDue": True,
+         "decisionQuestion": "Keep the old column or drop it?"},
+        {"id": "dd2", "title": "Second", "project": "P", "decisionDue": True,
+         "decisionQuestion": "Which index?"},
+        {"id": "m1", "title": "Manual", "project": "P", "manualCheckDue": True,
+         "manualSteps": "look"},
+        {"id": "ans", "title": "Answered", "project": "P",
+         "decisionDue": False, "decisionQuestion": "old?"},
+    ],
+}
+
+
 #: Dismissals of every shape the buzz gate subtracts (`live_activity.
 #: shown_sessions`): a dismissed waiting row, a question dismissed on its
 #: material and another on stale material, a prompt that no ack can hide, a
@@ -320,6 +343,8 @@ struct BoardCard {
     var startAskedAt: Double = 0
     var noWorkNote = ""
     var noWorkDue = false
+    var decisionDue = false
+    var decisionQuestion = ""
 }
 enum BoardColumn: String { case backlog }
 
@@ -387,11 +412,14 @@ struct Fixture: Decodable {
         var manualSteps = ""
         var summary = ""
         var startAskId = ""
+        var decisionDue = false
+        var decisionQuestion = ""
 
         enum CodingKeys: String, CodingKey {
             case id, title, project, needsYou, manualCheckDue, closedBy
             case closeNote, column, planPath, sessionId, refineState
             case refineSessionId, manualSteps, summary, startAskId
+            case decisionDue, decisionQuestion
         }
 
         init(from decoder: Decoder) throws {
@@ -411,6 +439,8 @@ struct Fixture: Decodable {
             manualSteps = (try? c.decode(String.self, forKey: .manualSteps)) ?? ""
             summary = (try? c.decode(String.self, forKey: .summary)) ?? ""
             startAskId = (try? c.decode(String.self, forKey: .startAskId)) ?? ""
+            decisionDue = (try? c.decode(Bool.self, forKey: .decisionDue)) ?? false
+            decisionQuestion = (try? c.decode(String.self, forKey: .decisionQuestion)) ?? ""
         }
     }
 }
@@ -455,6 +485,8 @@ enum Runner {
             card.closedBy = c.closedBy ?? ""
             card.summary = c.summary
             card.startAskId = c.startAskId
+            card.decisionDue = c.decisionDue
+            card.decisionQuestion = c.decisionQuestion
             return card
         }
         let acks: [InboxAckRecord] = fixture.acks.map { a in
@@ -527,6 +559,8 @@ def _phone_snapshot(payload: dict) -> dict:
             "manual_steps": card.get("manualSteps", ""),
             "summary": card.get("summary", ""),
             "start_ask_id": card.get("startAskId", ""),
+            "decision_due": card.get("decisionDue", False),
+            "decision_question": card.get("decisionQuestion", ""),
         }
         cards.append(row)
     out = {
@@ -581,6 +615,7 @@ def binaries(tmp_path_factory):
     ("linked-subject", LINKED),
     ("start-asked", START_ASKED),
     ("bound-and-waiting", BOUND_AND_WAITING),
+    ("decision-parked", DECISION_PARKED),
 ])
 def test_desktop_and_phone_reducers_agree(binaries, name, payload):
     desktop_bin, phone_bin = binaries
@@ -821,7 +856,37 @@ def test_a_start_ask_is_an_answer_entry_and_a_hand_check_outranks_it(binaries):
     assert not any(key == "c:a3" for key, _, _ in rows)
 
 
-@pytest.mark.parametrize("name", ["five-kind", "bound-and-waiting", "dismissed-mix"])
+def test_a_parked_decision_is_the_eighth_wire_and_an_answer(binaries):
+    """Both reducers list the parked card as ANSWER (kind 0) with the last
+    wire raw value — appended after `mergeTrip`, so every earlier raw value
+    and stored id is unchanged. It outranks the card's own ended-run entry,
+    and the bound row's STOPPED entry folds into it. A card whose decision
+    is answered is not listed."""
+    desktop_bin, phone_bin = binaries
+    rows = _run(phone_bin, _phone_snapshot(DECISION_PARKED))
+    assert rows == _run(desktop_bin, DECISION_PARKED)
+    assert ("c:dd1", 8, 0) in rows
+    assert ("c:dd2", 8, 0) in rows
+    assert ("c:m1", 3, 1) in rows
+    assert not any(key in ("s:d1", "c:ans") for key, _, _ in rows)
+
+
+def test_a_decision_ack_hides_it_on_both_and_a_stale_one_does_not(binaries):
+    from dark_army_daemon.inbox_ack import fingerprint
+    desktop_bin, phone_bin = binaries
+    right = fingerprint("decision", "Keep the old column or drop it?")
+    hidden = dict(DECISION_PARKED, acks=[
+        {"key": "c:dd1", "kind": "decision", "fp": right}])
+    stale = dict(DECISION_PARKED, acks=[
+        {"key": "c:dd1", "kind": "decision",
+         "fp": fingerprint("decision", "an older question")}])
+    for binary, wrap in ((desktop_bin, lambda p: p),
+                         (phone_bin, _phone_snapshot)):
+        assert not any(k == "c:dd1" for k, _, _ in _run(binary, wrap(hidden)))
+        assert ("c:dd1", 8, 0) in _run(binary, wrap(stale))
+
+
+@pytest.mark.parametrize("name", ["five-kind", "bound-and-waiting", "dismissed-mix", "decision-parked"])
 def test_the_buzz_gates_dismissed_reading_is_the_phones_list(binaries, name):
     """The byte-level seam for the buzz gate: the phone's own
     `PhoneInbox.items(from:)` under swiftc, and `live_activity.
@@ -830,7 +895,8 @@ def test_the_buzz_gates_dismissed_reading_is_the_phones_list(binaries, name):
     that `listed_sessions` admits (a card never admits a session alone)."""
     from dark_army_daemon import live_activity
     payload = {"five-kind": FIVE_KIND, "bound-and-waiting": BOUND_AND_WAITING,
-               "dismissed-mix": _dismissed_mix()}[name]
+               "dismissed-mix": _dismissed_mix(),
+               "decision-parked": DECISION_PARKED}[name]
     _, phone_bin = binaries
     snapshot = _phone_snapshot(payload)
     items = _run(phone_bin, snapshot)

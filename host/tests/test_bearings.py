@@ -382,3 +382,20 @@ def test_a_running_goal_s_idle_pilot_reads_autopilot_on_not_asleep():
     assert "autopilot on" in text and "asleep" not in text
     card.pop("goal_on")
     assert "asleep" in bearings.underway(snapshot, [card])[0]["text"]
+
+
+def test_a_decision_card_reads_as_waiting_on_a_decision_after_a_question():
+    snapshot = {"waiting": [_row("q1", "Ann", questions=[{"text": "Q?"}]),
+                            _row("s1", "Vex")]}
+    cards = [
+        {"id": "c-look", "title": "Look please", "needs_you": True,
+         "session_id": "other"},
+        {"id": "c-dec", "title": "Rework", "decision_due": True,
+         "decision_question": "Keep it?", "needs_you": True,
+         "session_id": "s1"},
+    ]
+    items = bearings.needs_your_call(snapshot, {}, (), cards, ())
+    assert _kinds(items) == ["question", "decision", "ended_work"]
+    assert _texts(items)[1] == "Rework is waiting on your decision"
+    # One entry: the bound row's face adds no second one.
+    assert sum(1 for i in items if i["session_id"] == "s1") == 1
