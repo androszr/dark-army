@@ -57,7 +57,7 @@ struct ProcessRow: View, Equatable {
     /// stop because the window is ordered out.
     var ticking: Bool = true
     var onSelect: () -> Void = {}
-    /// `⌗` — put this session's card in front of the reader on the board,
+    /// `⌗` — open this session's card in the card window,
     /// the same request the detail header's `card ⌗` chip makes. Nil where
     /// the session is bound to no card: the chip is absent, never inert.
     var onShowCard: (() -> Void)? = nil
@@ -134,7 +134,7 @@ struct ProcessRow: View, Equatable {
                 ageCell
                 commandCell
                 chip("⌗", action: onShowCard, hover: $cardHover,
-                     label: "Show this session's card on the board")
+                     label: "Open this session's card")
                 chip("↗", action: onJump, hover: $jumpHover,
                      label: "Jump to terminal")
                 estimateSlot

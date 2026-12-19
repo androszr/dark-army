@@ -1446,13 +1446,18 @@ struct BoardView: View {
             // Which assistant runs it, the card screen's own tile row,
             // while that is still the person's to choose.
             if PhoneCardLine.retools(card), !board.tools.isEmpty {
-                let waiting = pendingTool[card.id].map { $0 != card.tool } ?? false
-                PhoneProviderSwitch(tools: board.tools,
+                // Local beside Claude: the tile the card's (tool, model)
+                // pair shows; the pending entry holds a tile, not a tool.
+                let shown = ProviderChoice.shown(tool: card.tool, model: card.model)
+                let waiting = pendingTool[card.id].map { $0 != shown } ?? false
+                PhoneProviderSwitch(tools: ProviderChoice.offered(
+                                        tools: board.tools, localModels: board.localModels,
+                                        model: card.model),
                                     installed: board.installed,
-                                    selected: waiting ? (pendingTool[card.id] ?? "") : card.tool,
+                                    selected: waiting ? (pendingTool[card.id] ?? "") : shown,
                                     sending: waiting,
                                     pick: { setOpenedTool($0, for: card) })
-                    .onChange(of: card.tool) { _, now in
+                    .onChange(of: shown) { _, now in
                         if now == pendingTool[card.id] { pendingTool[card.id] = nil }
                     }
             }
@@ -1577,14 +1582,23 @@ struct BoardView: View {
 
     /// The card screen's `setTool`: one field, sent at once, the tile
     /// moved on the tap and let go on a refusal.
-    private func setOpenedTool(_ tool: String, for card: BoardCard) {
-        if tool == card.tool { return }
+    /// A tap on the opened row's tiles. `ProviderChoice.write` turns the
+    /// tile into the card's (tool, model) pair: Local is Claude on a local
+    /// model, so a pick may write the model, the tool, or both at once.
+    private func setOpenedTool(_ picked: String, for card: BoardCard) {
+        guard let write = ProviderChoice.write(picked: picked, tool: card.tool,
+                                               model: card.model,
+                                               localModels: board.localModels)
+        else { return }
         arm.disarm()
         swipeRefusal[card.id] = nil
-        pendingTool[card.id] = tool
+        pendingTool[card.id] = picked
+        var fields = ["card_id": card.id]
+        if write.tool != card.tool { fields["tool"] = write.tool }
+        if write.tool == card.tool || !write.model.isEmpty { fields["model"] = write.model }
         Task { @MainActor in
             let result = await client.enqueue(action: PhoneActions.boardUpdate,
-                                              fields: ["card_id": card.id, "tool": tool],
+                                              fields: fields,
                                               scope: card.id)
             if !result.ok {
                 pendingTool[card.id] = nil

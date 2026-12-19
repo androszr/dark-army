@@ -296,7 +296,9 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # 2026-12-19 the local model: Test speed on the dashboard's local-model
     # box, the new-terminal sheet's Run on menu and the goal card's Steps run
     # on picker (`docs/local-model.md`): 326 to 329.
-    assert 80 <= count <= 329, (
+    # 2026-12-19 the Local tile's own model picker under the assistant row
+    # (`BoardCardSheet.localModelField`, `docs/local-model.md`): 329 to 330.
+    assert 80 <= count <= 330, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

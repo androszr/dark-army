@@ -210,10 +210,26 @@ struct ComposerView: View {
                         .accessibilityHidden(true)
                     // `fills`: the tiles share the width equally, so the
                     // usage columns beneath sit under their own tile.
-                    PhoneProviderSwitch(tools: board.tools, installed: board.installed,
-                                        selected: tool,
+                    // Local beside Claude: Claude on a `local:<tag>` model,
+                    // drawn as its own tile (`ProviderChoice.shown`).
+                    PhoneProviderSwitch(tools: ProviderChoice.offered(
+                                            tools: board.tools,
+                                            localModels: board.localModels,
+                                            model: model),
+                                        installed: board.installed,
+                                        selected: ProviderChoice.shown(tool: tool, model: model),
                                         fills: true,
-                                        pick: { tool = $0 })
+                                        pick: { picked in
+                                            if let write = ProviderChoice.write(
+                                                picked: picked, tool: tool, model: model,
+                                                localModels: board.localModels) {
+                                                tool = write.tool
+                                                model = write.model
+                                            }
+                                        })
+                    if ProviderChoice.shown(tool: tool, model: model) == ProviderChoice.local {
+                        modelPicker
+                    }
                     if !board.tools.isEmpty {
                         ComposerUsageRow(tools: board.tools, selected: tool, bars: client.usage)
                     }
@@ -276,7 +292,8 @@ struct ComposerView: View {
         field("summary", text: $summary, axis: .vertical,
               hint: "a sentence or two on what this is",
               multiline: true, dictation: "composer.summary")
-        if !board.modelOptions(for: tool).isEmpty {
+        if ProviderChoice.shown(tool: tool, model: model) != ProviderChoice.local,
+           !composerModels.isEmpty {
             modelPicker
         }
         if !board.effortOptions(for: tool, model: model).isEmpty {
@@ -455,7 +472,11 @@ struct ComposerView: View {
         .toolbarBackground(Theme.bar, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .onChange(of: tool) {
-            model = ""
+            // A Local pick names Claude and a local model together: a model
+            // the new assistant does offer is the pick's own, never stale.
+            if !board.modelOptions(for: tool).contains(model) {
+                model = ""
+            }
             effort = ""
         }
         .onChange(of: model) {
@@ -713,14 +734,24 @@ struct ComposerView: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
+    /// The models the chooser offers under the chosen tile.
+    private var composerModels: [String] {
+        ProviderChoice.models(shown: ProviderChoice.shown(tool: tool, model: model),
+                              options: board.modelOptions(for: tool))
+    }
+
     private var modelPicker: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("model")
                 .font(Theme.mono(11))
                 .foregroundStyle(Theme.faint)
             Menu {
-                DecryptButton("Default") { model = "" }
-                ForEach(board.modelOptions(for: tool), id: \.self) { name in
+                // Under Local a card always names one of its models, and
+                // under every other tile the local ones are Local's.
+                if ProviderChoice.shown(tool: tool, model: model) != ProviderChoice.local {
+                    DecryptButton("Default") { model = "" }
+                }
+                ForEach(composerModels, id: \.self) { name in
                     DecryptButton(Board.modelLabel(name)) { model = name }
                 }
             } label: {
@@ -1589,6 +1620,62 @@ enum ProviderChoice {
     /// Where the cursor starts: on the chosen tile, else the first.
     static func startCursor(tiles: [Tile]) -> Int {
         tiles.firstIndex(where: \.selected) ?? 0
+    }
+
+    /// The Local tile. **Not a fourth tool**: a card on a model Ollama serves
+    /// on this Mac keeps `tool` "claude" and holds `local:<tag>` as its model
+    /// (`docs/local-model.md`). The row draws it as a choice of its own, right
+    /// after Claude, and a press on it writes the pair.
+    static let local = "local"
+    static let localName = "Local"
+    static let localPrefix = "local:"
+
+    /// Whether a model id is a local choice (`local:<tag>`).
+    static func isLocalModel(_ model: String) -> Bool {
+        model.hasPrefix(localPrefix) && model.count > localPrefix.count
+    }
+
+    /// The tiles' tools: the daemon's list, with Local right after Claude
+    /// wherever the Mac lists a local model or the card already names one.
+    static func offered(tools: [String], localModels: [String],
+                        model: String) -> [String] {
+        guard let at = tools.firstIndex(of: "claude"), !tools.contains(local),
+              !localModels.isEmpty || isLocalModel(model) else { return tools }
+        var out = tools
+        out.insert(local, at: at + 1)
+        return out
+    }
+
+    /// The tile drawn as chosen: Local for Claude on a local model.
+    static func shown(tool: String, model: String) -> String {
+        tool == "claude" && isLocalModel(model) ? local : tool
+    }
+
+    /// What one press writes to the card.
+    struct Write: Equatable {
+        let tool: String
+        let model: String
+    }
+
+    /// The write a press on `picked` makes, or `nil` for none (the tile
+    /// already chosen, or Local with nothing listed): Local is Claude on the
+    /// first local model the Mac lists;
+    /// Claude from Local goes back to Claude's Default; any other assistant
+    /// writes the tool alone and the store clears the model.
+    static func write(picked: String, tool: String, model: String,
+                      localModels: [String]) -> Write? {
+        if picked == shown(tool: tool, model: model) { return nil }
+        if picked == local {
+            guard let first = localModels.first else { return nil }
+            return Write(tool: "claude", model: first)
+        }
+        return Write(tool: picked, model: "")
+    }
+
+    /// The models a chooser offers under the chosen tile: the local ones
+    /// alone under Local, every other one under any other tile.
+    static func models(shown: String, options: [String]) -> [String] {
+        options.filter { isLocalModel($0) == (shown == local) }
     }
 }
 

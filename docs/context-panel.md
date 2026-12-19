@@ -59,8 +59,8 @@ unselect the row (`deselect()`): a second click on the selected row
 (`RailLayout.selectionAfterTap`), Escape (`TriageIntent.deselect`), and the
 detail header's `‹ Board` button. `showCard(card:)` closes the detail so the
 reveal has a board to land on; a banner tap keeps the selection and opens
-the detail. The `card ⌗` chip calls `showCard` when a session has a card, so the board
-is what you see (Grok and Codex included). There is no reverse jump from an
+the detail. The `card ⌗` chip opens the session's card in the card window (`board.openEditor`, as a board click does) and leaves the detail up
+(Grok and Codex included). There is no reverse jump from an
 editor any more: the extension and `reveal_panel` are gone.
 **`showCard(card:)` sets `revealedForCard` after
 `deselect()`**: on a hidden panel the reveal runs *before* the open's aim,

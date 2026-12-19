@@ -21,9 +21,20 @@ The card's `tool` stays `claude`; its `model` column holds `local:<ollama tag>`
 session reports provider `claude`), would move the byte-pinned `ProviderChoice`,
 and would launch silently on Claude from an older build. As a model choice, an
 older build refuses Start in `dispatch.guard`'s existing words. The board
-snapshot's `models["claude"]` carries the live choices, so every picker (the
-card window, the phone's card screen and composer) lists them with no new
-chooser; `local_models` names them apart and `local_note` is the caveat.
+snapshot's `models["claude"]` carries the live choices and `local_models`
+names them apart; `local_note` is the caveat.
+
+**On a card it reads as a fourth assistant.** The assistant row (the Mac card
+window's lead and composer, the Mac tile, the phone's card screen, composer and
+opened board row) draws a **Local** tile right after Claude whenever the Mac
+lists a local model or the card already names one, and lights it for Claude on
+a `local:<tag>` model. The rule is `ProviderChoice` (`offered`, `shown`,
+`write`, `models`), byte-equal on both clients: a press on Local writes
+`tool=claude` and the first listed local model in one `board_update`; Claude
+from Local writes Claude's Default; any other assistant writes the tool alone.
+Under Local a **Local model** chooser (no Default) sits right under the row,
+and the ordinary Model chooser lists every model but the local ones. The wire,
+the store and `guard` are unchanged.
 
 ## The launch
 

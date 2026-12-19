@@ -826,7 +826,9 @@ struct PhoneCardDetailView: View {
             Rectangle().fill(Theme.hair).frame(height: 1)
             columnPicker
             // The assistant row is in the lead now, above the sections.
-            if canRetool, !board.modelOptions(for: card.tool).isEmpty {
+            if canRetool, shownAssistant != ProviderChoice.local,
+               !ProviderChoice.models(shown: shownAssistant,
+                                      options: board.modelOptions(for: card.tool)).isEmpty {
                 modelPicker
             }
             // The effort under the model, behind the same retool gate and
@@ -2323,13 +2325,32 @@ struct PhoneCardDetailView: View {
             // merely until the Mac said 200 — and drawn on the tile the
             // person tapped for that whole stretch, so the row says which
             // one is coming rather than which one the Mac last had.
-            PhoneProviderSwitch(tools: board.tools,
+            // Local beside Claude: a Claude card on a `local:<tag>` model,
+            // drawn as its own tile (`ProviderChoice.shown`).
+            PhoneProviderSwitch(tools: ProviderChoice.offered(
+                                    tools: board.tools, localModels: board.localModels,
+                                    model: pendingModel ?? card.model),
                                 installed: board.installed,
-                                selected: pendingTool ?? card.tool,
-                                sending: pressed == .tool,
-                                pick: setTool)
+                                selected: ProviderChoice.shown(
+                                    tool: pendingTool ?? card.tool,
+                                    model: pendingModel ?? card.model),
+                                // A Local pick on a Claude card is a model
+                                // write: the row waits on it all the same.
+                                sending: pressed == .tool || pressed == .model,
+                                pick: pickAssistant)
                 .disabled(sending)
+            // Local chosen: which model Ollama runs, right here rather than
+            // down in the editor.
+            if shownAssistant == ProviderChoice.local {
+                modelPicker
+            }
         }
+    }
+
+    /// The tile the row shows chosen, the pick on its way included.
+    private var shownAssistant: String {
+        ProviderChoice.shown(tool: pendingTool ?? card.tool,
+                             model: pendingModel ?? card.model)
     }
 
     /// Which assistant has the card once the switcher is gone — a bound,
@@ -2368,8 +2389,14 @@ struct PhoneCardDetailView: View {
                 // twice.
                 .accessibilityHidden(true)
             Menu {
-                DecryptButton("Default") { setModel("") }
-                ForEach(board.modelOptions(for: card.tool), id: \.self) { name in
+                // Under Local a card always names one of its models, and
+                // under every other tile the local ones are Local's.
+                if shownAssistant != ProviderChoice.local {
+                    DecryptButton("Default") { setModel("") }
+                }
+                ForEach(ProviderChoice.models(shown: shownAssistant,
+                                              options: board.modelOptions(for: card.tool)),
+                        id: \.self) { name in
                     DecryptButton(Board.modelLabel(name)) { setModel(name) }
                 }
             } label: {
@@ -2462,18 +2489,41 @@ struct PhoneCardDetailView: View {
         return name.isEmpty ? "Default" : Board.modelLabel(name)
     }
 
-    private func setTool(_ name: String) {
+    /// A tap on the row, turned into the card's (tool, model) pair by the
+    /// shared rule: Local is Claude on a local model, Claude from Local is
+    /// Claude's Default — a model write; any other pick is the tool alone.
+    private func pickAssistant(_ picked: String) {
+        let live = card
+        guard let write = ProviderChoice.write(
+            picked: picked, tool: pendingTool ?? live.tool,
+            model: pendingModel ?? live.model,
+            localModels: board.localModels) else { return }
+        if write.tool == live.tool {
+            setModel(write.model)
+        } else {
+            setTool(write.tool, model: write.model)
+        }
+    }
+
+    private func setTool(_ name: String, model: String = "") {
         let live = card
         if name == live.tool { return }
         // Acknowledged on the tap: the tile moves now and stays there
         // until the board names it; a refused enqueue never entered the
         // queue, so the tile goes back at once.
         pendingTool = name
+        var fields = ["card_id": live.id, "tool": name]
+        if !model.isEmpty {
+            // Local from another assistant: the model rides the same write.
+            pendingModel = model
+            fields["model"] = model
+        }
         Task {
-            let result = await send(PhoneActions.boardUpdate,
-                                    ["card_id": live.id, "tool": name],
-                                    as: .tool)
-            if !result.ok { pendingTool = nil }
+            let result = await send(PhoneActions.boardUpdate, fields, as: .tool)
+            if !result.ok {
+                pendingTool = nil
+                if !model.isEmpty { pendingModel = nil }
+            }
             apply(result)
         }
     }
