@@ -1121,7 +1121,8 @@ CREATE_PROJECT_TOOL = {
         "(lower-case letters, digits and dashes), the pack profile that fits "
         "(web for a website, web app or browser game; ios for an iPhone app; "
         "both for web and iPhone) and the purpose in one sentence in the "
-        "person's words."
+        "person's words. Set github to true only when the person asked for a "
+        "GitHub repository: a private one is made as its origin, nothing pushed."
     ),
     "inputSchema": {
         "type": "object",
@@ -1133,6 +1134,9 @@ CREATE_PROJECT_TOOL = {
                                         "both, or one of the person's own.")},
             "purpose": {"type": "string", "maxLength": 400,
                         "description": "What the project is for, one sentence."},
+            "github": {"type": "boolean",
+                       "description": ("Also make a private GitHub repository "
+                                       "its origin (nothing is pushed).")},
         },
         "required": ["name"],
     },
@@ -2374,6 +2378,7 @@ class ChannelServer:
             "name": name,
             "profile": str(args.get("profile") or "").strip()[:40],
             "purpose": str(args.get("purpose") or "").strip()[:400],
+            "github": args.get("github") is True,
         })
         if reply is None:
             return self._tool_result(

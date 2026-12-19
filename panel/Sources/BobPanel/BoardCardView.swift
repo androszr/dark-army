@@ -1090,10 +1090,34 @@ struct BoardCardView: View {
                     .foregroundStyle(readiness.warn ? Theme.amber : Theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            // Which hard rules are only asked for: the daemon's line under
+            // the readiness line, a press opens the list. Amber when any is
+            // only asked for, and the words say so too — colour is never
+            // alone. A warning, never a gate.
+            if let rules = card.readiness?.rules, rules.hasLine {
+                Button {
+                    requestHardRules(root: card.root, via: "goal_card")
+                } label: {
+                    Text(rules.line)
+                        .font(.system(size: 10))
+                        .foregroundStyle(rules.proseOnly > 0 ? Theme.amber : Theme.dim)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens the list of rules and what keeps each")
+                .clickable()
+            }
             if !card.goalMark.isEmpty {
+                // Where the card stands in its goal, first, so the clip
+                // takes the goal's title and not the state; the daemon's
+                // tone picks the ink (amber stuck, dim finished).
                 Text(card.goalMark)
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(card.goalMarkTone == "warn" ? Theme.amber
+                                     : card.goalMarkTone == "quiet" ? Theme.dim
+                                     : Theme.accent)
+                    .truncationMode(.tail)
                     .lineLimit(1)
             }
             if !card.dependencyLine.isEmpty {
@@ -1730,9 +1754,11 @@ struct BoardCardView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 // Refine leads: it is the column's own verb, and the one
-                // `CardActionWeight` outlines here. Start ▾ survives beside
+                // `CardActionWeight` outlines here, unless a decision waits:
+                // Answer then (Delete still first). Start ▾ survives beside
                 // it as dim words because the gate is a confirmation, not a
                 // wall — the inline pair says what a press would skip.
+                if card.decisionDue { answerButton }
                 if card.noWorkDue {
                     // The refinement found nothing to plan: Delete leads, and
                     // closes the planning terminal with the card.
@@ -1774,11 +1800,13 @@ struct BoardCardView: View {
             case .prep:
                 EmptyView()
             case .backlog:
+                if card.decisionDue { answerButton }
                 if canStart { startSplit }
                 // LEAVE BATCH is drawn below the switch, for every column.
             case .inProgress:
-                // Done is the row's outlined verb, so it leads; Back keeps
-                // its place beside it and nothing takes a second line.
+                // Done is the row's outlined verb unless a decision waits,
+                // when Answer leads; Back keeps its place beside it and
+                // nothing takes a second line.
                 if card.decisionDue { answerButton }
                 doneButton
                 small("Back") { move(to: .backlog) }
@@ -1831,7 +1859,7 @@ struct BoardCardView: View {
     }
 
     /// Answer on a card waiting on a decision: the tile's one outlined verb
-    /// there. It opens the card window, where the answer field is, and writes nothing.
+    /// there, in any column but Done. It opens the card window, where the answer field is, and writes nothing.
     private var answerButton: some View {
         weighted(.answer) {
             Button("Answer") { openDetail() }
@@ -1956,11 +1984,18 @@ struct BoardCardView: View {
                 state.disarm()
                 setStartWhenPlanned(on)
             }))
-            .toggleStyle(.checkbox)
-            .controlSize(.small)
+            .toggleStyle(.checkbox).controlSize(.small)
             .font(Theme.prose(11))
             .foregroundStyle(Theme.dim)
+            .accessibilityHint(hardRulesHint)
             .clickable()
+    }
+
+    /// The card's project's hard-rules line, for the tick's spoken hint (the
+    /// panel draws no tooltips): the daemon's words, `""` where unmeasured.
+    private var hardRulesHint: String {
+        client.snapshot.enrollment.readiness?.summary(for: card.root)?
+            .rules?.line ?? ""
     }
 
     private func setStartWhenPlanned(_ on: Bool) {

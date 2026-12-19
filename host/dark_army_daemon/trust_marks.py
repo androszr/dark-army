@@ -394,6 +394,29 @@ def trust_enrolled(folder: str, root: str = "",
         return False
 
 
+def trust_enrolled_roots(roots) -> int:
+    """`trust_enrolled` for every enrolled project root, in Main's
+    `~/.claude.json`. Run at start-up and after every enrolment change.
+
+    A card's Start already records trust for the folder it opens in. Every
+    other launch that opens in the project root (a refinement, a
+    `+ TERMINAL`, a review, a consult) did not. A newly enrolled project
+    that nobody had opened Claude in directly then stopped every such
+    session on "trust this folder?", where no hook fires. The session never
+    showed up on the agents list, and a refinement gave up after
+    `DISPATCH_BIND_WINDOW` (the 19 Dec 2026 meeting-dictation stall).
+    Trusting the root once, at enrolment, also gives `copy_to_account` an
+    entry to carry to a second account. Returns how many roots were
+    written. Never raises."""
+    written = 0
+    for root in sorted({str(r or "") for r in (roots or ())}):
+        if not root or root == os.sep or not os.path.isdir(root):
+            continue
+        if trust_enrolled(root):
+            written += 1
+    return written
+
+
 def copy_to_account(config_path: Optional[Path], roots) -> bool:
     """Copy Main's Claude trust for every enrolled project in `roots`, and
     every folder under one (its card worktrees), into another account's

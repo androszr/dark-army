@@ -255,7 +255,8 @@ struct FleetView: View {
                 .listRowInsets(EdgeInsets())
                 .listRowSeparator(.hidden)
                 .listRowBackground(Theme.bg)
-            if fold.live.isEmpty && fold.noRowsLine != nil {
+            group("AUTOPILOT", rows: fold.pilot)
+            if fold.live.isEmpty && fold.pilot.isEmpty && fold.noRowsLine != nil {
                 CommentLine(text: fold.noRowsLine ?? "")
                     .listRowInsets(EdgeInsets())
                     .listRowSeparator(.hidden)
@@ -376,6 +377,9 @@ struct FleetView: View {
     /// rows: the live, finished and dead groups (filtered, searched, sorted),
     /// the chips' live counts and the empty-list sentence.
     struct Fold {
+        /// A running goal's pilot: live, but asleep until Dark Army wakes it,
+        /// so it has its own group above the working rows.
+        var pilot: [Row] = []
         var live: [Row] = []
         var finished: [Row] = []
         var abandoned: [Row] = []
@@ -410,6 +414,10 @@ struct FleetView: View {
         }
         var fold = Fold()
         fold.live = shown(allLive)
+        // A running goal's pilot is drawn in its own AUTOPILOT group; it still
+        // counts on the chips as the live row it is.
+        fold.pilot = fold.live.filter { $0.agent.goalPilot }
+        fold.live.removeAll { $0.agent.goalPilot }
         fold.finished = shown(finished)
         fold.abandoned = shown(abandoned)
         fold.allLiveCount = allLive.count

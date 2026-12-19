@@ -281,7 +281,10 @@ def test_the_tool_is_claude_only():
 def test_the_tool_takes_a_name_and_never_a_path():
     tool = next(t for t in cs.tools_for_host(cs.HOST_CLAUDE)
                 if t["name"] == "dark_army_create_project")
-    assert set(tool["inputSchema"]["properties"]) == {"name", "profile", "purpose"}
+    assert set(tool["inputSchema"]["properties"]) == {"name", "profile", "purpose", "github"}
+    # A bool, never an address or an owner: the repository is always private
+    # and named after the folder.
+    assert tool["inputSchema"]["properties"]["github"]["type"] == "boolean"
 
 
 def test_the_message_type_is_answered_and_refused_with_a_reply():

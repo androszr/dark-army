@@ -2834,9 +2834,13 @@ struct PhoneBoardCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !card.goalMark.isEmpty {
+                // The Mac's tone picks the ink (amber stuck, dim
+                // finished); the words say the state too.
                 Text(card.goalMark)
                     .font(Theme.Text.micro.mono())
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(card.goalMarkTone == "warn" ? Theme.amber
+                                     : card.goalMarkTone == "quiet" ? Theme.faint
+                                     : Theme.accent)
             }
             // What this card waits on and what it unblocks — the Mac's two
             // sentences, verbatim, each only where the Mac sent one.

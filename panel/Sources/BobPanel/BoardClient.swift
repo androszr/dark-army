@@ -735,8 +735,16 @@ extension DaemonClient {
     /// Enrol a folder: Dark Army writes a private key file inside it, gitignores it,
     /// and records it. Only enrolled projects are visible to Dark Army or allowed to
     /// write to its board.
-    func enrollProject(_ root: String) async -> ActionResult {
-        await post(["action": "enroll_project", "root": root])
+    func enrollProject(_ root: String, github: Bool = false) async -> ActionResult {
+        guard github else { return await post(["action": "enroll_project", "root": root]) }
+        // `github` must reach the daemon as a real bool (`is True` there).
+        return await postAny(["action": "enroll_project", "root": root, "github": true])
+    }
+
+    /// Make a private GitHub repository this enrolled project's origin, with
+    /// the Mac's signed-in `gh`. Nothing is pushed (`github_remote.py`).
+    func makeGitHubRemote(_ root: String) async -> ActionResult {
+        await post(["action": "github_remote_project", "root": root])
     }
 
     /// Take a folder back out. It goes quiet on the next thing it says — the
@@ -764,6 +772,25 @@ extension DaemonClient {
         noteAuthRefused(code)
         guard code == 200 else { return nil }
         return try? JSONDecoder().decode(KnowledgeReport.self, from: data)
+    }
+
+    /// One project's hard rules (`GET /api/hard-rules?root=`, desk token via
+    /// `request(_:)`), the Hard rules window's list. `knowledgeReport`'s
+    /// shape: a 403 is noted and anything but 200 is `nil`.
+    func hardRulesReport(root: String) async -> HardRulesReport? {
+        guard !root.isEmpty,
+              let encoded = root.addingPercentEncoding(
+                withAllowedCharacters: Self.knowledgeRootUnreserved)
+        else { return nil }
+        var req = request("/api/hard-rules?root=\(encoded)")
+        req.timeoutInterval = 15
+        guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            return nil
+        }
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        noteAuthRefused(code)
+        guard code == 200 else { return nil }
+        return try? JSONDecoder().decode(HardRulesReport.self, from: data)
     }
 
     /// Every scout report the daemon lists, newest first, no bodies — or

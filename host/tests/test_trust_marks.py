@@ -331,3 +331,29 @@ def test_copy_to_account_copies_mains_trust_under_enrolled_roots_only(fake, tmp_
     missing = tmp_path / "none" / ".claude.json"
     assert trust_marks.copy_to_account(missing, {ROOT}) is False
     assert not missing.exists()
+
+
+def test_trust_enrolled_roots_trusts_every_root_nobody_opened_claude_in(fake, tmp_path):
+    """A newly enrolled project nobody opened Claude in directly: without the
+    root's trust, a refinement or `+ TERMINAL` there stops on the trust
+    screen and never appears (the 19 Dec 2026 meeting-dictation stall)."""
+    _codex, claude = fake
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+    known = tmp_path / "known"
+    known.mkdir()
+    claude.write_text(json.dumps({"projects": {
+        str(known): {"hasTrustDialogAccepted": True, "allowedTools": ["x"]},
+    }}) + "\n")
+    gone = str(tmp_path / "gone")
+    assert trust_marks.trust_enrolled_roots(
+        [str(fresh), str(known), gone, "", os.sep]) == 1
+    projects = json.loads(claude.read_text())["projects"]
+    assert projects[os.path.realpath(str(fresh))] == {"hasTrustDialogAccepted": True}
+    assert projects[str(known)] == {"hasTrustDialogAccepted": True,
+                                    "allowedTools": ["x"]}
+    assert gone not in projects
+    # Dark Army's grant, not the person's: the setup gate stays shut.
+    assert not trust_marks.root_trusted(str(fresh), "claude")
+    # A second sweep writes nothing.
+    assert trust_marks.trust_enrolled_roots([str(fresh), str(known)]) == 0
