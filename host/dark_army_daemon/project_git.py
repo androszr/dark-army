@@ -48,14 +48,16 @@ _CONFLICT = {"DD", "AU", "UD", "UA", "DU", "AA", "UU"}
 def argv_status(root: str) -> list:
     """Branch header and every changed path, untracked ones included,
     NUL-separated (`parse_status`)."""
-    return work_record._git(root) + [
+    return work_record._git_read(root) + [
         "status", "--porcelain=v1", "-z", "--branch", "--untracked-files=all"]
 
 
 def argv_numstat(root: str) -> list:
     """Added and removed line counts for tracked changes against `HEAD`,
     staged and unstaged together."""
-    return work_record._git(root) + ["diff", "HEAD", "--numstat", "-z", "--no-renames"]
+    return work_record._git_read(root) + [
+        "diff", *work_record.DIFF_HARDENING, "HEAD", "--numstat", "-z",
+        "--no-renames"]
 
 
 _LOG_FORMAT = "--format=%h%x1f%s%x1f%ct%x1f%an"
@@ -64,7 +66,7 @@ _LOG_FORMAT = "--format=%h%x1f%s%x1f%ct%x1f%an"
 def argv_log(root: str) -> list:
     """The last commits: short hash, subject, commit time, author — unit
     separated, one per line. Used when the branch has no upstream."""
-    return work_record._git(root) + [
+    return work_record._git_read(root) + [
         "log", "-n", str(MAX_COMMITS), _LOG_FORMAT]
 
 
@@ -72,20 +74,20 @@ def argv_log_unpushed(root: str) -> list:
     """Every commit on `HEAD` its upstream does not hold yet — the local
     ones, newest first. `@{upstream}` is git's own spelling, so no branch
     name from the status line ever reaches argv."""
-    return work_record._git(root) + [
+    return work_record._git_read(root) + [
         "log", "-n", str(MAX_UNPUSHED), _LOG_FORMAT, "@{upstream}..HEAD"]
 
 
 def argv_merge_base(root: str) -> list:
     """The newest commit both `HEAD` and its upstream hold."""
-    return work_record._git(root) + ["merge-base", "HEAD", "@{upstream}"]
+    return work_record._git_read(root) + ["merge-base", "HEAD", "@{upstream}"]
 
 
 def argv_log_pushed(root: str, base: str) -> list:
     """The last commits the upstream already holds, from the merge base
     down — so a branch that is behind never lists the remote's own new
     commits as if they were here. `base` is `argv_merge_base`'s hash."""
-    return work_record._git(root) + [
+    return work_record._git_read(root) + [
         "log", "-n", str(MAX_PUSHED), _LOG_FORMAT, base]
 
 
@@ -96,13 +98,13 @@ def is_sha(text: str) -> bool:
 
 
 def argv_stash(root: str) -> list:
-    return work_record._git(root) + ["stash", "list", "--format=%h"]
+    return work_record._git_read(root) + ["stash", "list", "--format=%h"]
 
 
 def argv_operation(root: str) -> list:
     """Where git keeps its in-progress markers, one per line, in order:
     a merge, a rebase (both kinds), a cherry-pick."""
-    return work_record._git(root) + [
+    return work_record._git_read(root) + [
         "rev-parse", "--git-path", "MERGE_HEAD", "--git-path", "rebase-merge",
         "--git-path", "rebase-apply", "--git-path", "CHERRY_PICK_HEAD"]
 
@@ -113,8 +115,8 @@ OPERATIONS = ("merging", "rebasing", "rebasing", "cherry-picking")
 def argv_file_diff(root: str, rel: str) -> list:
     """One tracked file's changes against `HEAD`, staged and unstaged.
     `--literal-pathspecs` so a file named `:(glob)…` is a name, not magic."""
-    return work_record._git(root) + [
-        "--literal-pathspecs", "diff", "HEAD", "--no-color", "--no-ext-diff", "--", rel]
+    return work_record._git_read(root) + [
+        "--literal-pathspecs", "diff", *work_record.DIFF_HARDENING, "HEAD", "--no-color", "--", rel]
 
 
 def word(x: str, y: str) -> str:
