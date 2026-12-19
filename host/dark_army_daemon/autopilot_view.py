@@ -698,6 +698,10 @@ def step_readings(kids: Iterable[Mapping], goal_on: bool,
                 words = f"Step {n} of {total} · up next"
             elif state == "waiting" and " · after " in words:
                 words = words.replace(" · after ", " · waits for ", 1)
+            elif state == "waiting":
+                # Nothing it builds on is open: only the one-at-a-time
+                # route order holds it behind the step that is up next.
+                words = f"Step {n} of {total} · ready, waits its turn"
             if not goal_on and state in ("next", "waiting"):
                 words += " · autopilot off"
             tone = ("warn" if state in _WARN_STATES

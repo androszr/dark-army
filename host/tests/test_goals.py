@@ -241,28 +241,30 @@ def _steps():
         _kid("e", "in_progress", route_step="5", link_state="ended"),
         _kid("f", route_step="6", blocked_by="e"),
         _kid("g", route_step="replaced"),
+        _kid("h", route_step="7"),
     ]
 
 
 def test_each_step_says_where_it_stands_on_the_board():
     from dark_army_daemon import autopilot_view
     read = autopilot_view.step_readings(_steps(), goal_on=True)
-    assert read["a"] == ("Step 1 of 6 · done", "quiet")
-    assert read["b"] == ("Step 2 of 6 · running", "")
-    assert read["c"] == ("Step 3 of 6 · waits for step 2", "")
-    assert read["d"] == ("Step 4 of 6 · up next", "")
-    assert read["e"] == ("Step 5 of 6 · stopped short", "warn")
+    assert read["a"] == ("Step 1 of 7 · done", "quiet")
+    assert read["b"] == ("Step 2 of 7 · running", "")
+    assert read["c"] == ("Step 3 of 7 · waits for step 2", "")
+    assert read["d"] == ("Step 4 of 7 · up next", "")
+    assert read["e"] == ("Step 5 of 7 · stopped short", "warn")
     assert read["f"][1] == "warn"
-    assert read["f"][0].startswith("Step 6 of 6 · held by step 5")
+    assert read["f"][0].startswith("Step 6 of 7 · held by step 5")
     assert read["g"] == ("Replaced by a later route", "quiet")
+    assert read["h"] == ("Step 7 of 7 · ready, waits its turn", "")
 
 
 def test_a_step_says_autopilot_is_off_while_it_is():
     from dark_army_daemon import autopilot_view
     read = autopilot_view.step_readings(_steps(), goal_on=False)
-    assert read["d"] == ("Step 4 of 6 · up next · autopilot off", "")
+    assert read["d"] == ("Step 4 of 7 · up next · autopilot off", "")
     assert read["c"][0].endswith("· autopilot off")
-    assert read["b"] == ("Step 2 of 6 · running", "")
+    assert read["b"] == ("Step 2 of 7 · running", "")
 
 
 def test_a_card_that_is_no_step_wears_its_chip():
@@ -284,7 +286,7 @@ def test_the_board_card_wears_its_step_and_tone(daemon):
                               step_memo=memo)
     by = {k["id"]: k for k in kids}
     assert by["b"]["goal_mark"] == \
-        "AUTO · Step 2 of 6 · running · Goal: Model trains"
+        "AUTO · Step 2 of 7 · running · Goal: Model trains"
     assert "goal_mark_tone" not in by["b"]
     assert by["e"]["goal_mark_tone"] == "warn"
     assert by["a"]["goal_mark_tone"] == "quiet"
