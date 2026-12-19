@@ -240,6 +240,19 @@ def test_a_partner_cost_amount_is_never_a_property_key():
     assert "cost_bucket" not in props
 
 
+def test_handoff_tries_and_step_are_sent():
+    event, props = analytics.event_from_diary("session_handoff_failed", {
+        "detail": {"reason": "person_typed", "tries": 2, "step": "spawn",
+                   "title": "x y"}})
+    assert event == "session_handoff_failed"
+    assert props["tries"] == 2 and props["step"] == "spawn"
+    assert props["reason"] == "person_typed" and "title" not in props
+    _event, props = analytics.event_from_diary("session_handed_off", {
+        "detail": {"kind": "card", "mode": "five_hour", "tries": 3,
+                   "duration_seconds": 12.7}})
+    assert props["tries"] == 3 and props["duration_seconds"] == 12
+
+
 def test_the_loop_kinds_map_and_an_unknown_refusal_reason_sends_other():
     from dark_army_daemon import loops
     assert analytics.DIARY_EVENTS["loop_renewed"] == "loop_renewed"
