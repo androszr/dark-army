@@ -211,7 +211,7 @@ or an idea's key (`docs/scouting.md`).
 | `session_unread_cleared` | an unread session is seen (diary `session_seen`) | `via`, `duration_seconds` | How long does a finished turn sit unread? | planned |
 | `session_unread_toggled` | Mark as unread / read from a session's right-click menu | `unread` | Do people mark sessions unread by hand? | planned |
 | `ui_check_attached` | a UI check folder is attached to a card (diary `card_ui_check`) | `platform`, `status`, `count` | Do agents check screens themselves instead of leaving manual checks? | planned |
-| `project_selected` | a project tile is chosen on the Mac rail | `waiting`, `working` | Do people go to the projects whose tile shows ! or ▸? | planned |
+| `project_selected` | a project tile is chosen on the Mac rail | `waiting`, `working` | Do people go to the projects whose tile shows ! or ▸? | live |
 | `terminal_tab_selected` | a terminal tab is chosen in the Terminals view | `unread` | Do people switch to the tabs drawn in bold? | planned |
 | `run_polls_flagged` | a card run's poll count crosses the threshold (diary `card_polls_flagged`) | `count` | How many card runs poll wastefully? | planned |
 | `agent_pack_synced` | the agent pack installs or re-syncs into a project (diary `agent_pack_synced`) | `provider`, `count`, `full` | How many roles run on the lean brief? | planned |

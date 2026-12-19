@@ -722,8 +722,12 @@ the fleet map (beside the name), the agent detail header (mark and the
 shared word), and the board card: the live agent row, the compact line's
 `NEEDS YOU` / `WORKING` (decorated at the `Text` only, so the pinned word
 order and the spoken sentence stay plain), the opened card and the card
-window. Phone: the Fleet row (`PhoneProcessRow`, both layouts), Needs you's
-`InboxRow`, the agent sheet's status line and the board card line.
+window, and the project rail's tile (`!` beside the waiting number, `▸` for
+work, on a `Theme.bar` notch in place of the red disc and the green dot).
+Phone: the Fleet row (`PhoneProcessRow`, both layouts), Needs you's
+`InboxRow`, the agent sheet's status line, the board card line and the
+project chip (`!` beside the waiting number, `▸` for work, in place of the red
+pill and the green dot).
 
 **What went, because it only repeated the mark.** The 2pt red edge on a
 `waiting` row (Mac and phone), the red dot beside a project tab's `!` and on
