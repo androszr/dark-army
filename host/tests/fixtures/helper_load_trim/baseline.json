@@ -1471,6 +1471,11 @@
    "home": ".claude/skills/buildidea/references/implement.md",
    "anchor": "takes no manual checks (`docs/agent-checks.md`): write the check file, close",
    "why": "manual checks are off, 13 Dec 2026: the unavailable-tool sentence became the rule"
+  },
+  "707f8c406ca2": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "compileall -q -x agent_pack dark_army_daemon dark_army_menubar",
+   "why": "the Python gate skips the vendored agent pack so it leaves no bytecode there, 13 Dec 2026"
   }
  }
 }
