@@ -216,6 +216,23 @@ def test_a_plan_title_still_on_the_board_is_the_queue_gates_business(
     assert _refusal(d, store, card, _plan(tmp_path, GONE_TITLE)) == ""
 
 
+def test_a_plan_prerequisite_left_out_of_a_set_list_refuses_until_done(
+        daemon, repo, tmp_path):
+    # The model-trains gate-gap card, re-filed 19 Dec 2026: three dependents
+    # were already linked to the fences card alone, and the prelude seeds an
+    # empty list only, so the re-filed prerequisite never joined them.
+    d, store = daemon
+    fence = _card(store, repo, title="Add garden fences")
+    gate = _card(store, repo, title="A gate gap and a garden path")
+    card = _card(store, repo, blocked_by=fence["id"])
+    plan = _plan(tmp_path, "Add garden fences | A gate gap and a garden path")
+    assert _refusal(d, store, card, plan) == (
+        daemon_board.UNLINKED_DEPENDENCY_REFUSAL.format(
+            title="A gate gap and a garden path"))
+    store.update(gate["id"], {"column_name": "done"})
+    assert _refusal(d, store, card, plan) == ""
+
+
 def test_a_linked_id_whose_card_is_gone_is_found_by_its_branch(daemon, repo):
     d, store = daemon
     gone = _card(store, repo, title=GONE_TITLE, column_name="done")
