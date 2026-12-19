@@ -27,7 +27,9 @@ menu bar (`panel_process.py`), not respawned per click.
 draws one page over the wide pane *and* the rail — `LivePulse`, machine
 charts (`GET /api/vitals-history` every 15 s while shown), tiles, Decide
 now over the live fleet, limits, pipeline, jumps. **It follows the project
-rail**: Decide now, the fleet, the tiles and the pipeline keep the
+rail**, and its headline carries a picker (All, or one project) that
+writes the rail it covers: Decide now, the fleet, the tiles, the pipeline
+and the resources rows (`DashboardRules.scopedOwners`) keep the
 rail's choice (`DashboardRules.inScope`), "N more waiting in other
 projects" opens Inbox, the prompt reads `~/dashboard/<scope>`; machine,
 limits, spend, Mission Control and the pulse stay fleet-wide ("all
@@ -260,7 +262,7 @@ there is more than one project**, and draws **three kinds, named by what
 you do**, which are also their rank: `answer` (a permission ask or a
 question), `look` (a card whose assistant has gone, or a hand-check
 somebody asked for), `stopped` (an agent waiting on somebody).
-`InboxWireKind` (eight names, `permission` to `merge_trip`) is the name `inbox_ack` is keyed on and ranks inside a kind. **Nothing FYI is listed**: a ready plan
+`InboxWireKind` (nine names, `permission` to `setting_proposed`; a proposed Settings switch routes to Settings, whose strip is in `docs/panel-window-contract.md`) is the name `inbox_ack` is keyed on and ranks inside a kind. **Nothing FYI is listed**: a ready plan
 is the Backlog tab's, a closed card awaiting review the Done column's, a
 burst of refused knocks the access-log window's. No tag, every edge red,
 and the count is the length of the list on every surface.

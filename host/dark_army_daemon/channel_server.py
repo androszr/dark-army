@@ -104,7 +104,7 @@ VERBS = ("add_card", "close_card", "attach_plan", "nothing_to_plan",
          "knowledge_read",
          "knowledge_write", "request_start", "next_card", "create_project",
          "propose_card", "report_issue", "report_papercut", "file_route",
-         "tidy_cards")
+         "tidy_cards", "propose_setting", "open_setting")
 
 
 def _known_name(name) -> str:
@@ -961,6 +961,64 @@ START_ASK_TOOL = {
 }
 
 
+#: Proposing a Settings switch: Mission Control asking the person to turn one
+#: of six harmless on/off switches on or off. Named for what it does to Dark
+#: Army, like its siblings.
+PROPOSE_SETTING_TOOL_NAME = tool_name("propose_setting")
+
+#: **This changes nothing.** The schema has **no enum** on `setting`, so the
+#: refusal in words is the daemon's and reachable: the closed list lives in
+#: `setting_asks.PROPOSABLE`, checked there, never here. What a forger who
+#: reaches this port achieves is one line on Needs you that the person
+#: dismisses; the change happens only when they press Apply in the panel.
+#: Claude only: Mission Control is a Claude session.
+PROPOSE_SETTING_TOOL = {
+    "name": PROPOSE_SETTING_TOOL_NAME,
+    "description": (
+        "Propose turning one Dark Army setting on or off. It changes "
+        "nothing: the person sees one sentence on Needs you on the Mac and "
+        "presses Apply. Only Mission Control may call it, only for the six "
+        "settings GET /api/settings-list marks 'may propose'. Safety "
+        "switches are refused."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "setting": {"type": "string", "maxLength": 64,
+                        "description": "The setting's id from the 'may "
+                                       "propose' mark."},
+            "on": {"type": "boolean",
+                   "description": "True to turn it on, false to turn it off."},
+        },
+        "required": ["setting", "on"],
+    },
+}
+
+#: Opening Settings at one row, when the person asks where a setting lives.
+OPEN_SETTING_TOOL_NAME = tool_name("open_setting")
+
+#: **This only navigates.** The row id crosses the wire and the daemon checks
+#: it against the published Settings list; the panel opens the window and
+#: flashes the row only when the person is reading Mission Control on the Mac.
+OPEN_SETTING_TOOL = {
+    "name": OPEN_SETTING_TOOL_NAME,
+    "description": (
+        "Open Dark Army's Settings window on the Mac at one row, when the "
+        "person asks where a setting lives. It changes nothing. Give the row "
+        "id in brackets from GET /api/settings-list. Only Mission Control "
+        "may call it."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "row": {"type": "string", "maxLength": 160,
+                    "description": "The row id in brackets."},
+        },
+        "required": ["row"],
+    },
+}
+
+
 #: The tenth tool: a batch session saying it has finished (or is leaving) the
 #: card it is on and is ready for the next. Named for what it does to Dark
 #: Army, like its siblings.
@@ -1415,7 +1473,8 @@ def _tools_for_host(host: str) -> list[dict]:
             DECISION_TOOL, ANSWER_TOOL, GOAL_POST_TOOL, GOAL_READ_TOOL,
             KNOWLEDGE_READ_TOOL, KNOWLEDGE_WRITE_TOOL,
             START_ASK_TOOL, NEXT_TOOL, CREATE_PROJECT_TOOL, PROPOSE_TOOL,
-            ISSUE_TOOL, PAPERCUT_TOOL, ROUTE_TOOL, TIDY_TOOL]
+            ISSUE_TOOL, PAPERCUT_TOOL, ROUTE_TOOL, TIDY_TOOL,
+            PROPOSE_SETTING_TOOL, OPEN_SETTING_TOOL]
 
 
 def host_from_argv(argv=None) -> str:
@@ -2076,6 +2135,10 @@ class ChannelServer:
             return self._call_report_papercut(args)
         if verb == "tidy_cards":
             return self._call_tidy_cards(args)
+        if verb == "propose_setting":
+            return self._call_propose_setting(args)
+        if verb == "open_setting":
+            return self._call_open_setting(args)
         return self._tool_result(f"unknown tool: {name}", is_error=True)
 
     @staticmethod
@@ -2292,6 +2355,65 @@ class ChannelServer:
             "'start asked'. It has not started — it starts when they open it "
             "and press Start, and Dismiss is their no. Tell them that; do not "
             "ask again unless they say so.")
+
+    def _call_propose_setting(self, args: dict) -> dict:
+        """`dark_army_propose_setting`. See `PROPOSE_SETTING_TOOL`: it proposes,
+        it never sets. The empty and non-bool refusals are local as well as at
+        the daemon, `_call_close_card`'s reasoning."""
+        setting = str(args.get("setting") or "").strip()[:64]
+        on = args.get("on")
+        if not setting:
+            return self._tool_result("name the setting by its id", is_error=True)
+        if not isinstance(on, bool):
+            return self._tool_result(
+                "say whether to turn it on (true) or off (false)", is_error=True)
+        reply = self.call_daemon({
+            "type": "setting_propose_request",
+            # Who is asking is resolved by the daemon from the port, never
+            # said here.
+            "port": self.port,
+            "pid": os.getppid(),
+            "setting": setting,
+            "on": on,
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — nothing was proposed.",
+                is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the proposal."),
+                is_error=True)
+        sentence = str(reply.get("sentence") or "").strip()
+        return self._tool_result(
+            f"Proposed: '{sentence}' is on the person's Needs you list in "
+            "Dark Army's panel on the Mac. Nothing has changed yet: it "
+            "changes when they press Apply, and Dismiss is their no. Say "
+            "that in one line.")
+
+    def _call_open_setting(self, args: dict) -> dict:
+        """`dark_army_open_setting`. See `OPEN_SETTING_TOOL`: it only
+        navigates, and only when the person is reading Mission Control on the
+        Mac."""
+        row = str(args.get("row") or "").strip()[:160]
+        if not row:
+            return self._tool_result(
+                "give the row id in brackets from GET /api/settings-list",
+                is_error=True)
+        reply = self.call_daemon({
+            "type": "setting_open_request",
+            "port": self.port,
+            "pid": os.getppid(),
+            "row": row,
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — nothing was opened.", is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused to open it."),
+                is_error=True)
+        return self._tool_result(str(reply.get("detail") or "Done."))
 
     def _call_knowledge_read(self, args: dict) -> dict:
         """`dark_army_knowledge_read`. No project crosses this boundary — see

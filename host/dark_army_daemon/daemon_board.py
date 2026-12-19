@@ -16463,7 +16463,7 @@ class BoardVerbsMixin:
                 return "the card is running"
         if cid in (getattr(self, "_worktree_preparing", None) or {}):
             return "the card is being prepared"
-        if not merging and self._merge_hold(cid):
+        if not merging and (self._merge_hold(cid) or self._consult_holds(cid)):
             return "wait"
         if cid in (getattr(self, "_spawn_shell_pids", None) or {}) \
                 or cid in (getattr(self, "_spawn_pty_pids", None) or {}):
@@ -16507,7 +16507,7 @@ class BoardVerbsMixin:
             return True
         if not deleting and str(current.get("column_name") or "") != "done":
             return True
-        if not merging and self._merge_hold(cid):
+        if not merging and (self._merge_hold(cid) or self._consult_holds(cid)):
             self._defer_worktree_release(current, deleting)
             return False
         if str(current.get("link_state") or "") in ("live", "dispatching"):
@@ -16624,6 +16624,18 @@ class BoardVerbsMixin:
             return True
         return self._helper_receipt_holds(
             (getattr(self, "_merge_helpers", None) or {}).get(cid))
+
+    def _consult_holds(self, card_id: str) -> bool:
+        """Whether a helper Dark Army started for the card (a review, a
+        Review & merge, a question) is still on record: its session works in
+        the card's folder, so the folder's release waits. `_session_inside`
+        alone is not enough right after a restart — the consult is taken
+        back from disk at once, but its session is not in the agents
+        snapshot until its next hook arrives, and a release in that gap
+        removed a folder from under a running review. `_bind_consults`
+        drops the entry when the helper never appears or has left (after
+        `_RESTORED_CONSULT_GRACE`), and the release goes ahead then."""
+        return str(card_id or "") in (getattr(self, "_consults", None) or {})
 
     @staticmethod
     def _helper_receipt_holds(entry) -> bool:
