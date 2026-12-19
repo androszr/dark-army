@@ -181,6 +181,17 @@ async def test_the_daemon_verb_renews_a_loop_a_week_from_today(env):
 
 
 @pytest.mark.asyncio
+async def test_a_second_press_the_same_day_logs_no_second_renewal(env):
+    card = env.goal(CHARTER.format(renews=_day(5)))
+    await env.d.renew_loop(card["id"])
+    published = len(env.published)
+    got, detail = await env.d.renew_loop(card["id"])
+    assert got is not None and detail.startswith("Kept going until ")
+    assert [k for k, _f in env.logged] == ["loop_renewed"]
+    assert len(env.published) == published
+
+
+@pytest.mark.asyncio
 async def test_a_lapsed_loop_renews_and_says_it_was_lapsed(env):
     card = env.goal(CHARTER.format(renews=_day(5)))
     env.store._conn.execute("UPDATE cards SET created_at = ? WHERE id = ?",
