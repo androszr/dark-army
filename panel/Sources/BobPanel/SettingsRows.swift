@@ -204,6 +204,8 @@ struct SettingsRowShell<Control: View>: View {
     var onFlashEnd: () -> Void
     let control: Control
 
+    static var textMinWidth: CGFloat { 150 }
+
     init(title: String = "", description: String = "", tooltip: String = "",
          indent: Bool = false, dimmed: Bool = false, highlighted: Bool = false,
          onFlashEnd: @escaping () -> Void = {},
@@ -239,7 +241,9 @@ struct SettingsRowShell<Control: View>: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                // The explanation keeps a readable column whatever the
+                // control beside it asks for.
+                .frame(minWidth: Self.textMinWidth, maxWidth: .infinity, alignment: .leading)
                 control
             }
         }
@@ -404,30 +408,50 @@ struct SettingsSegmented: View {
     let press: (SettingsEntry) -> Void
 
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-                if index > 0 {
-                    Rectangle().fill(Theme.control).frame(width: 1)
+        // Side by side where the row has room; otherwise stacked, one
+        // choice a line, so long choices (the GitHub-issue pair) never run
+        // past the pane's edge.
+        ViewThatFits(in: .horizontal) {
+            strip(HStack(spacing: 0) {
+                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                    if index > 0 {
+                        Rectangle().fill(Theme.control).frame(width: 1)
+                    }
+                    segment(entry, on: entry.id == selectedId)
                 }
-                segment(entry, on: entry.id == selectedId)
             }
+            .fixedSize())
+            strip(VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                    if index > 0 {
+                        Rectangle().fill(Theme.control).frame(height: 1)
+                    }
+                    segment(entry, on: entry.id == selectedId, wraps: true)
+                }
+            }
+            .frame(maxWidth: SettingsBorderedButton.maxWidth + 40))
         }
-        .fixedSize()
+    }
+
+    private func strip(_ content: some View) -> some View {
+        content
         .background(Theme.field)
         .clipShape(RoundedRectangle(cornerRadius: Theme.controlRadius))
         .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius)
             .stroke(Theme.control, lineWidth: 1))
     }
 
-    private func segment(_ entry: SettingsEntry, on: Bool) -> some View {
+    private func segment(_ entry: SettingsEntry, on: Bool, wraps: Bool = false) -> some View {
         Button {
             press(entry)
         } label: {
             Text(entry.row.title)
                 .font(Theme.prose(12.5, weight: on ? .semibold : .regular))
                 .foregroundStyle(on ? Theme.accent : Theme.text)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
+                .frame(maxWidth: wraps ? .infinity : nil, alignment: .leading)
                 .background(on ? Theme.raised : Color.clear)
                 .contentShape(Rectangle())
         }
@@ -493,6 +517,9 @@ struct SettingsBorderedButton: View {
     var fullWidth = false
     let press: () -> Void
 
+    /// The widest a row's button draws before its title wraps.
+    static let maxWidth: CGFloat = 240
+
     private var fill: Color {
         if armed { return Theme.danger }
         return danger ? Color.clear : Theme.raised
@@ -514,10 +541,15 @@ struct SettingsBorderedButton: View {
                 .font(Theme.prose(13, weight: .medium))
                 .foregroundStyle(ink)
                 .multilineTextAlignment(.center)
-                .fixedSize(horizontal: !fullWidth, vertical: true)
+                // Never fixed horizontally: a long title (the Hard rules
+                // line) would claim the whole row and squeeze the
+                // explanation beside it to one letter a line. It wraps
+                // past `maxWidth` instead, and keeps its one line when
+                // the row has room.
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 5)
-                .frame(maxWidth: fullWidth ? .infinity : nil)
+                .frame(maxWidth: fullWidth ? .infinity : Self.maxWidth)
                 .background(RoundedRectangle(cornerRadius: Theme.controlRadius).fill(fill))
                 .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius)
                     .stroke(edge, lineWidth: 1))
