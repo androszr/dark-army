@@ -796,7 +796,7 @@ final class PhoneInboxTests: XCTestCase {
         let item = try XCTUnwrap(snap.decisionItems.first)
         XCTAssertEqual(item.wire, .decision)
         XCTAssertEqual(item.kind, .answer)
-        XCTAssertEqual(item.wire.rawValue, 8)
+        XCTAssertEqual(item.wire.rawValue, 9)
         XCTAssertEqual(item.detail, "Keep it?")
         if case .card(let card)? = PhoneInboxRoute.sheet(for: item, snapshot: snap)?.subject {
             XCTAssertEqual(card.id, "dd1")
