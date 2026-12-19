@@ -645,8 +645,9 @@ do**, in this rank: **Answer** (a permission ask or a question), **Look at**
 (`PhoneInboxWireKind`: `permission`, `question`, `ended_work`,
 `manual_check`, `waiting`, `start_asked`, `review_picks`, `merge_trip`,
 `decision`) is what `inbox_ack` is keyed on and ranks inside a kind. `decision`
-is an **Answer**, appended last (raw value 8, so every earlier raw value and
-stored id is unchanged): a card with `decision_due`, the question under it,
+is an **Answer**, appended last (raw value 9, the Mac's — 8 is the Mac's
+`setting_proposed`, which the phone never lists — so every earlier raw value and
+stored id is unchanged and both reducers name an entry alike): a card with `decision_due`, the question under it,
 fingerprinted on the question so a new one unhides. It outranks everything
 else the card is live under (`decision` → `needs_you` → `manual_check_due` →
 `start_ask_id`, the same order in `Inbox.items`, `PhoneInbox.cardItems` and

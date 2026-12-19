@@ -864,17 +864,17 @@ def test_a_start_ask_is_an_answer_entry_and_a_hand_check_outranks_it(binaries):
     assert not any(key == "c:a3" for key, _, _ in rows)
 
 
-def test_a_parked_decision_is_the_eighth_wire_and_an_answer(binaries):
+def test_a_parked_decision_is_the_last_wire_and_an_answer(binaries):
     """Both reducers list the parked card as ANSWER (kind 0) with the last
-    wire raw value — appended after `mergeTrip`, so every earlier raw value
-    and stored id is unchanged. It outranks the card's own ended-run entry,
+    wire raw value, 9 — appended after the Mac's `settingProposed` (8, which
+    the phone skips), so every earlier raw value and stored id is unchanged. It outranks the card's own ended-run entry,
     and the bound row's STOPPED entry folds into it. A card whose decision
     is answered is not listed."""
     desktop_bin, phone_bin = binaries
     rows = _run(phone_bin, _phone_snapshot(DECISION_PARKED))
     assert rows == _run(desktop_bin, DECISION_PARKED)
-    assert ("c:dd1", 8, 0) in rows
-    assert ("c:dd2", 8, 0) in rows
+    assert ("c:dd1", 9, 0) in rows
+    assert ("c:dd2", 9, 0) in rows
     assert ("c:m1", 3, 1) in rows
     assert not any(key in ("s:d1", "c:ans") for key, _, _ in rows)
 
@@ -891,7 +891,7 @@ def test_a_decision_ack_hides_it_on_both_and_a_stale_one_does_not(binaries):
     for binary, wrap in ((desktop_bin, lambda p: p),
                          (phone_bin, _phone_snapshot)):
         assert not any(k == "c:dd1" for k, _, _ in _run(binary, wrap(hidden)))
-        assert ("c:dd1", 8, 0) in _run(binary, wrap(stale))
+        assert ("c:dd1", 9, 0) in _run(binary, wrap(stale))
 
 
 @pytest.mark.parametrize("name", ["five-kind", "bound-and-waiting", "dismissed-mix", "decision-parked"])

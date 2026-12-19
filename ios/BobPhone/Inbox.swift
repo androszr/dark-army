@@ -49,8 +49,11 @@ enum PhoneInboxWireKind: Int, Hashable {
     case mergeTrip
     /// A card parked on a one-way question — the Mac's
     /// `InboxWireKind.decision`, last for the same reason; its kind is
-    /// ANSWER and the entry opens the card, where the answer box is.
-    case decision
+    /// ANSWER and the entry opens the card, where the answer box is. Raw
+    /// value 9, the Mac's: 8 is the Mac's `settingProposed`, a Settings
+    /// switch the phone never lists, so the number is skipped here and both
+    /// reducers name every entry with the same id.
+    case decision = 9
 
     var name: String {
         switch self {
