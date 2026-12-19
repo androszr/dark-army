@@ -444,8 +444,8 @@ struct PanelView: View {
     /// The inbox routes and does not answer: a session entry goes to the
     /// process table, where the permission bar and the question buttons
     /// already know the burst rules, and a card entry goes to its agent's row
-    /// while that agent is live, else reveals the card on the board. A target
-    /// that no longer resolves is a log line and nothing else.
+    /// while that agent is live, else opens the card window. A target that no
+    /// longer resolves is a log line and nothing else.
     private func open(item: InboxItem) {
         switch item.target {
         case .session(let id):
@@ -456,10 +456,15 @@ struct PanelView: View {
             show(row)
         case .card(let id):
             // A parked decision opens the card, never the agent: the answer
-            // box is on the card (`BoardCardSheet.decisionSection`).
+            // box is on the card window (`BoardCardSheet.decisionSection`).
+            // The card window, never the board reveal: a reveal draws the
+            // card as the opened tile in place, the face a click stopped
+            // reaching on 13 Dec 2026 (`BoardRowDensity`), and the answer
+            // box is not on it (19 Dec 2026).
             if item.wire == .decision,
                let card = client.snapshot.board.cards.first(where: { $0.id == id }) {
-                showCard(card: card)
+                board.openEditor(card, client: client)
+                Trace.log("inbox — open card \(card.id)")
                 return
             }
             // A card whose assistant is still in the fleet opens that agent's
@@ -473,7 +478,8 @@ struct PanelView: View {
                 Trace.log("inbox — card gone \(id.prefix(8))")
                 return
             }
-            showCard(card: card)
+            board.openEditor(card, client: client)
+            Trace.log("inbox — open card \(card.id)")
         case .review(let id):
             // A run waiting on picks opens its own terminal's row, where its
             // assistant is; the panel has no review page.
