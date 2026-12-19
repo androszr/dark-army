@@ -13299,6 +13299,15 @@ class BoardVerbsMixin:
                     ok, detail = await self.merge_card(
                         card_id,
                         expected_tip=str(card.get("review_tip") or ""))
+                    if not ok and detail == merges.TIP_CHANGED_REFUSAL:
+                        # The branch moved after its review — a conflict
+                        # with main resolved on it, a late fix — so the
+                        # SHIP no longer covers it. Pinned again it would be
+                        # refused forever and the goal stall on a MERGE
+                        # meant for the person (19 Dec 2026). Review & merge
+                        # reviews the new tip; its SHIP merges as before.
+                        one_way = False
+                        ok, detail = await self.review_merge_card(card_id)
                 else:
                     ok, detail = await self.review_merge_card(card_id)
                 waiting = not ok and (

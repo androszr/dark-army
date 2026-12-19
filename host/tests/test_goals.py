@@ -1015,6 +1015,54 @@ async def test_the_flush_merges_a_one_way_ship_at_its_reviewed_tip(
     assert daemon._goal_merge_tries["a"][0] == 1
 
 
+@pytest.mark.asyncio
+async def test_a_one_way_ship_whose_branch_moved_is_reviewed_again(
+        daemon, monkeypatch):
+    """A conflict with main resolved on the card's branch after its SHIP
+    moved the tip, and the pinned merge was refused every pass while the
+    goal waited on the person (19 Dec 2026): the flush presses Review &
+    merge instead, which reviews the new tip."""
+    from dark_army_daemon import merges
+    merged, reviewed = [], []
+    _fake_board(daemon, monkeypatch, [_goal(), _one_way_kid(tip="f" * 40)])
+
+    async def merge_card(card_id, expected_tip=None, **kw):
+        merged.append((card_id, expected_tip))
+        return False, merges.TIP_CHANGED_REFUSAL
+
+    async def review_merge_card(card_id, **kw):
+        reviewed.append(card_id)
+        return True, "reviewing"
+
+    monkeypatch.setattr(daemon, "merge_card", merge_card)
+    monkeypatch.setattr(daemon, "review_merge_card", review_merge_card)
+    daemon._goal_merge_candidates = ["a"]
+    await daemon._flush_goal_merges()
+    assert merged == [("a", "f" * 40)]
+    assert reviewed == ["a"]
+    assert daemon._goal_merge_tries["a"][0] == 1
+
+
+@pytest.mark.asyncio
+async def test_a_one_way_ship_refused_for_another_reason_is_not_reviewed(
+        daemon, monkeypatch):
+    reviewed = []
+    _fake_board(daemon, monkeypatch, [_goal(), _one_way_kid(tip="f" * 40)])
+
+    async def merge_card(card_id, expected_tip=None, **kw):
+        return False, "some other refusal"
+
+    async def review_merge_card(card_id, **kw):
+        reviewed.append(card_id)
+        return True, "reviewing"
+
+    monkeypatch.setattr(daemon, "merge_card", merge_card)
+    monkeypatch.setattr(daemon, "review_merge_card", review_merge_card)
+    daemon._goal_merge_candidates = ["a"]
+    await daemon._flush_goal_merges()
+    assert reviewed == []
+
+
 def test_merge_picks_wait_out_a_running_review(daemon):
     cards = [_goal(), _done_kid()]
     daemon._consults = {"a": {"purpose": "review_merge"}}
