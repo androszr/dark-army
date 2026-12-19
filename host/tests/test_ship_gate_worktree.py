@@ -136,6 +136,30 @@ def test_gitnexus_refuses_analyze_from_a_worktree(world):
     assert not marker.exists()
 
 
+def test_gitnexus_needs_no_scratch(world):
+    main, wt, _, marker, node = world
+    env = {k: v for k, v in os.environ.items() if k != "SCRATCH"}
+    env["SHIP_NODE"] = str(node)
+    done = subprocess.run(["/bin/bash", str(GATE), "gitnexus", "context", "Foo", "--repo", "."],
+                          cwd=wt, env=env, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert marker.read_text().split() == [str(main / ".gitnexus/run.cjs"), "context", "Foo",
+                                          "--repo", str(main)]
+
+
+def test_gitnexus_list_takes_no_repo(world):
+    main, wt, scratch, marker, node = world
+    assert _gate(wt, scratch, node, "gitnexus", "list").returncode == 0
+    assert marker.read_text().split() == [str(main / ".gitnexus/run.cjs"), "list"]
+
+
+def test_gitnexus_refuses_cypher_from_a_worktree(world):
+    _, wt, scratch, marker, node = world
+    done = _gate(wt, scratch, node, "gitnexus", "cypher", "MATCH (n) RETURN n")
+    assert done.returncode == 2 and "refused" in done.stderr
+    assert not marker.exists()
+
+
 def test_gitnexus_in_main_passes_through(world):
     main, _, scratch, marker, node = world
     done = _gate(main, scratch, node, "gitnexus", "context", "Foo", "--repo", ".")

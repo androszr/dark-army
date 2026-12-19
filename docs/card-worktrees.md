@@ -287,6 +287,16 @@ where no link could be made, the argv rewrite below.
   are refused: they would rewrite main's index from the card's tree. The index
   is main's at its last analyze, so a symbol only on the card's branch is
   `UNKNOWN`; `detect-changes` reads the card's own diff.
+  The route is one block shared byte for byte with the pack's `gate.sh`
+  (`test_agent_pack_gate.py` pins it), dispatched before the `SCRATCH` guard, so
+  a review helper needs no build setup. From a card folder it is an allowlist:
+  `query`, `context`, `impact`, `trace`, `detect-changes`, `check` and `status`
+  get `--repo <main>`; `list`, `doctor` and the help and version flags pass
+  through with none, because `list` rejects `--repo`; everything else
+  (`analyze`, `clean`, `wiki`, `cypher`, …) is refused, so a later GitNexus
+  write command stays refused until named. `/review` in a card folder (Review
+  & merge, Run review) calls it, falls back to a by-hand line where the helper
+  is missing, never refreshes the map and never asks the person about it.
 
 ## The setup script
 
