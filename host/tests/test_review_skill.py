@@ -521,6 +521,50 @@ def test_the_template_keeps_the_grade_list_once_too():
         assert text.count(line) == 1, line
 
 
+# --- a card worktree borrows the main checkout's code map ---
+
+@pytest.mark.parametrize("path", [CANONICAL, TEMPLATE], ids=["canonical", "template"])
+def test_both_texts_name_the_card_worktree_route(path):
+    text = path.read_text(encoding="utf-8")
+    assert "gate.sh gitnexus" in text
+    assert "--git-common-dir" in text
+    assert "In a card folder skip this step" in text
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("path", [CANONICAL, TEMPLATE], ids=["canonical", "template"])
+def test_card_worktree_by_hand_line_resolves_the_main_checkout(path, tmp_path):
+    import subprocess
+
+    lines = [ln.strip() for ln in path.read_text(encoding="utf-8").splitlines()
+             if ln.strip().startswith("`M=") and "--git-common-dir" in ln]
+    assert len(lines) == 1, lines
+    assert lines[0].count("`") == 2
+    command = lines[0].strip("`").replace("<command> …", "context Foo")
+
+    def git(cwd, *args):
+        subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", *args],
+                       cwd=cwd, check=True, capture_output=True)
+
+    main = tmp_path / "main"
+    main.mkdir()
+    git(main, "init", "-q", ".")
+    git(main, "commit", "-q", "--allow-empty", "-m", "init")
+    wt = tmp_path / "wt"
+    git(main, "worktree", "add", "-q", "--detach", str(wt))
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    node = fake / "node"
+    node.write_text('#!/bin/sh\necho "$@"\n')
+    node.chmod(0o755)
+    env = {**os.environ, "PATH": f"{fake}:{os.environ['PATH']}"}
+    done = subprocess.run(["/bin/bash", "-c", command], cwd=wt, env=env,
+                          capture_output=True, text=True)
+    real = main.resolve()
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == f"{real}/.gitnexus/run.cjs context Foo --repo {real}"
+
+
 def test_template_header_names_the_pack_renderer_not_a_script():
     text = TEMPLATE.read_text(encoding="utf-8")
     body = text.split("\n---\n", 1)[1]           # after the frontmatter
