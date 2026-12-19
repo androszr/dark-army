@@ -87,6 +87,18 @@ clients, `test_comm_chat.py`): a centred mono 10 subtle label between hairlines
 above the first bubble of a new calendar day — "Today", "Yesterday", else "Fri
 11 Dec" — judged against the nearest earlier bubble that has a time.
 
+**Files an agent sends are drawn** (19 Dec 2026). The chat folds every tool
+call into a steps line it never draws, so a `SendUserFile` call (screenshots,
+a report) showed as nothing. `conversation.sent_files` now pushes an `agent`
+turn before the call's `tool` turn: its text is the caption (or `📎` and the
+files' names), and the turn's `files` key carries the paths, at most
+`SENT_FILES_MAX`. `CommChat.Turn` / `Bubble` carry `files` (byte-equal on both
+clients). The Mac draws them under the reply (`CommSentFiles.swift`): a picture
+as a 240 pt-high thumbnail in a horizontal strip, read off this Mac's disk away
+from the main thread, any other file as its name; a press opens it in its own
+app, and a file no longer on disk reads as its name, struck out. The phone
+draws the caption only: the paths name the Mac's disk, which it cannot read.
+
 ## The route (`comm_complete.py`)
 
 Loopback `GET /api/comm/complete?session=&kind=slash|file&q=`: **desk token**

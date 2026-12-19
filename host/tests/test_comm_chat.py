@@ -250,6 +250,11 @@ let exchange = [
     CommChat.Turn(seq: 8, kind: "user", ts: 1797116700, text: "third"),
     CommChat.Turn(seq: 9, kind: "tool", ts: 1797116710, text: "", tool: "Grep"),
 ]
+let sentFiles = CommChat.chatBubbles([
+    CommChat.Turn(seq: 0, kind: "agent", ts: 1, text: "two screens", files: ["/a.png", "/b.png"]),
+    CommChat.Turn(seq: 1, kind: "tool", ts: 1, text: "", tool: "SendUserFile"),
+])
+out["sentFiles"] = sentFiles.map { $0.files }
 let done = CommChat.receipts(exchange, running: false, calendar: utc)
 out["receipts"] = done.keys.sorted().map { "\($0)=\(done[$0]!)" }
 let busy = CommChat.receipts(exchange + [CommChat.Turn(seq: 10, kind: "agent", ts: 1797116720, text: "three")],
@@ -630,3 +635,7 @@ def test_both_chats_hold_the_small_fixes_of_the_repair_pass():
     update = completion[completion.index("func update(text:"):completion.index("func move(")]
     assert update.index("if next == nil { dismissed = nil }") < update.index("guard next?.key != trigger?.key")
     assert update.index("selected = 0") < update.index("guard let next, next.key != dismissed")
+
+
+def test_an_agent_turn_keeps_the_files_it_sent(ran):
+    assert ran["sentFiles"] == [["/a.png", "/b.png"]]
