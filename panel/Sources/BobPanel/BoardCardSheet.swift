@@ -1455,7 +1455,13 @@ struct BoardCardSheet: View {
             // merge, Deploy), the opened tile's drawing, timed off the
             // timeline this window already read; its open line is drawn
             // in the TIMELINE section, so the rail reads nothing itself.
-            CardJourneyRail(client: client, card: live, held: timeline, fetches: false)
+            if live.isGoal {
+                // A goal card draws its mission map instead: the route,
+                // what runs now, what was done and what is ahead.
+                GoalMissionBand(client: client, card: live)
+            } else {
+                CardJourneyRail(client: client, card: live, held: timeline, fetches: false)
+            }
             // The card face's cost-and-time line, under the status here:
             // `RunFigures.line`, absent where the card has never run.
             // The SCOUT tag is the header's chip.

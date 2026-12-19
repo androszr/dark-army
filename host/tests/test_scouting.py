@@ -305,7 +305,7 @@ async def test_add_writes_a_scout_card_in_the_own_root_and_starts_it(env):
     assert card["prompt"].startswith("Scouting page: https://example.com/a")
     assert len(spawns) == 1 and spawns[0]["root"] == root
     assert tracked == [("scouting_page_added", {
-        "ok": True, "started": True, "surface": "desk"})]
+        "ok": True, "started": True, "surface": "desk", "source": "page"})]
     assert "example.com/a" not in json.dumps(tracked)
 
 
