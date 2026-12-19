@@ -323,9 +323,9 @@ class FlagsMixin:
         """Run one git argv: `(returncode, stdout)`. Argv only, `cwd=root`,
         a clean environment and a timeout. Raises `subprocess.TimeoutExpired`
         or `OSError`; the caller records those as "not checked yet"."""
-        from . import subprocess_env
+        from . import work_record
         proc = subprocess.run(
-            argv, cwd=root, env=subprocess_env.clean_env(),
+            argv, cwd=root, env=work_record.git_env(),
             capture_output=True, timeout=ff.GIT_TIMEOUT_SECONDS, check=False)
         return proc.returncode, proc.stdout
 
