@@ -322,6 +322,14 @@ enum PhoneActions {
     /// confirmed; re-sending it is harmless, the Mac refuses a key that is
     /// no longer open.
     static let scoutingDelete = "scouting_delete"
+    /// Route: `BobDaemon.magpie_add` — send a link into Magpie's queue on the
+    /// Mac. The body is `url` only. Sent by `post`, never banked and never
+    /// replayed (`ReceiptLedger.neverReplayed`).
+    static let magpieAdd = "magpie_add"
+    /// Route: `BobDaemon.magpie_ask` — ask Magpie's knowledge base one
+    /// question (`question`); the answer arrives on the `magpie` section.
+    /// Sent by `post`, never banked and never replayed.
+    static let magpieAsk = "magpie_ask"
     /// Route: `BobDaemon.wrap_up_or_close_session` with `by_person` — close
     /// the agent's terminal and finish its card, the Mac's Wrap up. Offered
     /// where the row says `can_close`; armed then confirmed.

@@ -236,6 +236,7 @@ enum SettingsMenuModel {
         "set_analytics_review_enabled",
         "set_talk_enabled",
         "set_lan_access",
+        "set_magpie_enabled",
         "set_remote_access",
         "set_relay_ws",
     ]
@@ -595,7 +596,9 @@ enum SettingsMenuModel {
                                             relayWS: s.relayWS,
                                             unpairArmed: unpairArmed,
                                             awayOffArmed: awayOffArmed,
-                                            batteryBuzzPercent: s.batteryBuzzPercent)))
+                                            batteryBuzzPercent: s.batteryBuzzPercent,
+                                            magpieEnabled: s.magpieEnabled,
+                                            magpieInstalled: s.magpieInstalled)))
 
         out.append(submenu("Security", id: "submenu:security",
                            rows: securityRows(security)))

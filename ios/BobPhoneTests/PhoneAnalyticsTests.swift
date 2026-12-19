@@ -135,7 +135,7 @@ final class PhoneAnalyticsTests: XCTestCase {
         for tab in PhoneTab.allCases {
             XCTAssertNotEqual(PhoneAnalyticsRules.derive(sheet: nil, overlay: nil, menu: nil, tab: tab.rawValue), .other)
         }
-        for section in MenuSection.onGrid where section != .accounts && section != .maintenance {
+        for section in MenuSection.onGrid where section != .accounts && section != .maintenance && section != .magpie {
             XCTAssertNotEqual(PhoneAnalyticsRules.derive(sheet: nil, overlay: nil, menu: section.rawValue, tab: "menu"),
                               .other, section.rawValue)
         }

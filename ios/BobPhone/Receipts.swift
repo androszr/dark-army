@@ -458,6 +458,8 @@ final class ReceiptLedger: ObservableObject {
         PhoneActions.autopilotFix,
         // Each opens a terminal on the Mac: a lost reply is never sent again.
         PhoneActions.scoutingAdd, PhoneActions.scoutingPlan,
+        // Magpie runs a program on the Mac: a lost reply is never sent again.
+        PhoneActions.magpieAdd, PhoneActions.magpieAsk,
         // A deploy ends in a push: a lost reply is never sent again.
         PhoneActions.deployStart, PhoneActions.deployAll]
     /// Whether the sender must close this receipt instead of re-sending it: a

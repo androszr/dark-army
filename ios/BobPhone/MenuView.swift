@@ -16,6 +16,8 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     // Appended after `accounts`, so the pinned order of the earlier
     // tiles holds.
     case maintenance
+    // Appended after `maintenance`: Magpie on the phone.
+    case magpie
 
     var id: String { rawValue }
 
@@ -43,6 +45,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .autopilot: return "Autopilot"
         case .accounts: return "Accounts"
         case .maintenance: return "Maintenance"
+        case .magpie: return "Magpie"
         }
     }
 
@@ -61,6 +64,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .autopilot: return "airplane"
         case .accounts: return "person.2.circle"
         case .maintenance: return "moon.stars"
+        case .magpie: return "bird"
         }
     }
 
@@ -78,6 +82,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .autopilot: return false
         case .accounts: return false
         case .maintenance: return false
+        case .magpie: return false
         }
     }
 
@@ -94,8 +99,10 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
              plans: Bool = false, historyWeek: Bool = false,
              rebuild: Bool = false, files: Bool = false,
              flags: Bool = false, autopilot: Bool = false,
-             accounts: Bool = false, maintenance: Bool = false) -> Bool {
+             accounts: Bool = false, maintenance: Bool = false,
+             magpie: Bool = false) -> Bool {
         switch self {
+        case .magpie: return magpie
         case .maintenance: return maintenance
         case .accounts: return accounts
         case .autopilot: return autopilot
@@ -161,7 +168,8 @@ struct MenuView: View {
             accounts: AccountsScreen.published(client.snapshot.accounts),
             maintenance: MaintenanceRules.lit(
                 supported: client.snapshot.board.maintenanceSupported,
-                section: client.snapshot.maintenance))
+                section: client.snapshot.maintenance),
+            magpie: client.snapshot.magpie.supported)
     }
 
     var body: some View {
@@ -377,6 +385,10 @@ struct MenuSectionScreen: View {
                            sentence: MaintenanceRules.unsupportedLine)
                     .navigationTitle("maintenance")
             }
+        case .magpie:
+            // The screen itself says why an unsupported, missing or
+            // switched-off Magpie is not usable.
+            MagpieScreen(client: client)
         }
     }
 }

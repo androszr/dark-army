@@ -129,6 +129,7 @@ from .daemon_local import LocalModelMixin
 from . import local_models
 from .daemon_steering import SteeringMixin
 from .daemon_maintenance import MaintenanceVerbsMixin
+from .daemon_magpie import MagpieMixin
 from .daemon_review import ReviewVerbsMixin
 from .daemon_deploy import DeployVerbsMixin
 from .daemon_analytics_review import AnalyticsReviewMixin
@@ -1914,7 +1915,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 AnalyticsReviewMixin, RepoEconomyMixin, RecoveryMixin,
                 SteeringMixin, FlagsMixin, HandoffMixin, ScoutingVerbsMixin,
                 MergeTripMixin, GoalThreadMixin, LoopsMixin,
-                SettingAsksMixin, PilotLessonsMixin, LocalModelMixin):
+                SettingAsksMixin, PilotLessonsMixin, LocalModelMixin,
+                MagpieMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -16213,6 +16215,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
 
         for name in self._BACKGROUND_TASKS:
             await self._cancel_and_wait(getattr(self, name, None))
+        try:
+            await self._magpie_stop()
+        except Exception:
+            logger.debug("magpie tasks not stopped", exc_info=True)
         pool = getattr(self, "_scratch_executor", None)
         if pool is not None:
             pool.shutdown(wait=False, cancel_futures=True)
@@ -16375,6 +16381,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # bare `BobDaemon()`. It acts only while the person's switch is on.
         self._maintenance_task = asyncio.create_task(
             self._maintenance_scheduler())
+        # Magpie's first look (installed or not), so the first state a phone
+        # reads already says; never blocks start-up.
+        self._magpie_start()
         self._agents_poller.start()
         self._start_cpu_watch()
         try:

@@ -15,7 +15,9 @@ extension SettingsMenuModel {
                                    relayWS: Bool = false,
                                    unpairArmed: String?,
                                    awayOffArmed: String? = nil,
-                                   batteryBuzzPercent: Int = 0) -> [SettingsRow] {
+                                   batteryBuzzPercent: Int = 0,
+                                   magpieEnabled: Bool = true,
+                                   magpieInstalled: Bool? = nil) -> [SettingsRow] {
         var rows: [SettingsRow] = [
             toggle(
                 "Phone access",
@@ -36,6 +38,26 @@ extension SettingsMenuModel {
                     + "paired phone's sealed requests get an answer; anything "
                     + "arriving over a VPN is turned away.",
                 id: "info:lan-exposure"))
+        }
+        // The phone's Magpie tile (`docs/phone-contract.md`, Magpie): the
+        // key is never renamed and the daemon refuses a send while off. Below
+        // the exposure caption, which stays directly under Phone access.
+        rows.append(toggle(
+            "Magpie on the phone",
+            action: "set_magpie_enabled", isOn: magpieEnabled,
+            tooltip: "Let the paired phone send links into Magpie's queue "
+                + "on this Mac and ask its knowledge base questions. "
+                + "Magpie must be installed here too; the line below "
+                + "says whether Dark Army found it."))
+        switch magpieInstalled {
+        case .some(true):
+            rows.append(info("Magpie was found on this Mac",
+                             id: "info:magpie"))
+        case .some(false):
+            rows.append(info("Magpie is not installed on this Mac",
+                             id: "info:magpie"))
+        case .none:
+            break
         }
         // The away path's rows exist only when the daemon *said* anything
         // about it (`remoteStated`) — an older daemon publishes no

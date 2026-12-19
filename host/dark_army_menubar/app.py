@@ -937,6 +937,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # One line per card on the panel's board. On by default; the
             # daemon never reads it.
             "board_compact": bool(prefs.get("board_compact", True)),
+            # The phone's Magpie tile switch. The daemon reads it; the row's
+            # words read what the daemon found (`magpie_installed`, added to the context push).
+            "magpie_enabled": bool(prefs.get("magpie_enabled", True)),
             # Whether the phone listener is up. Off by default — see
             # preferences.DEFAULTS: this is the first time Dark Army's data leaves
             # loopback.
@@ -1101,6 +1104,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._settings.get("board_launcher", "") or "")
         self._daemon.board_autostart_enabled = bool(
             self._settings.get("board_autostart", True))
+        self._daemon.magpie_enabled = bool(
+            self._settings.get("magpie_enabled", True))
         self._daemon.board_epics_enabled = bool(
             self._settings.get("board_epics", True))
         # Where a new project goes; a non-string is read as "not set".
@@ -2586,6 +2591,22 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         save_preferences(updates={"board_autostart": enabled})
         if self._daemon:
             self._daemon.board_autostart_enabled = enabled
+            if self._loop:
+                asyncio.run_coroutine_threadsafe(
+                    self._daemon._publish_board(), self._loop)
+
+    def _set_magpie_enabled(self, enabled: bool) -> None:
+        """Switch the phone's Magpie tile on or off.
+
+        `_set_board_autostart`'s shape: save, tell the daemon, republish so
+        the phone's tile says it is switched off on the next state rather than
+        when something unrelated wakes it. The daemon reads the flag on its
+        loop and refuses a stale screen's send with `magpie_off`.
+        """
+        self._settings["magpie_enabled"] = bool(enabled)
+        save_preferences(updates={"magpie_enabled": bool(enabled)})
+        if self._daemon:
+            self._daemon.magpie_enabled = bool(enabled)
             if self._loop:
                 asyncio.run_coroutine_threadsafe(
                     self._daemon._publish_board(), self._loop)
@@ -4188,6 +4209,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_board_own_terminal":     lambda app, v: app._set_board_own_terminal(bool(v)),
         "set_board_launcher":         lambda app, v: app._set_board_launcher(str(v or "")),
         "set_board_autostart":        lambda app, v: app._set_board_autostart(bool(v)),
+        "set_magpie_enabled":         lambda app, v: app._set_magpie_enabled(bool(v)),
         "set_board_epics":            lambda app, v: app._set_board_epics(bool(v)),
         "regroup_epics":              lambda app, _v: app._request_epic_regroup(),
         "set_board_parallel":         lambda app, v: app._set_board_parallel(int(v)),
@@ -4400,6 +4422,11 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 # Deploy` therefore never became `Rebuilding…` — the button
                 # stayed live and silent for the whole of `build.sh --install`.
                 "rebuilding": self._rebuilding,
+                # Whether the daemon last found Magpie on this Mac; null
+                # before its first look (a dict read, no I/O).
+                "magpie_installed": (
+                    getattr(getattr(self, "_daemon", None),
+                            "magpie_installed_hint", lambda: None)()),
                 # Hold to talk: the switch, and the key read through the same
                 # validation the setter uses, so a malformed stored value
                 # reaches the panel as the default and never as garbage.

@@ -205,6 +205,17 @@ or an idea's key (`docs/scouting.md`).
 | `scouting_plans_created` | Create plans is confirmed | `ideas`, `refine_ok`, `surface` | How many scouted ideas become planned work? | live |
 | `scouting_ideas_deleted` | Delete is confirmed | `ideas`, `surface` | How many scouted ideas are unwanted? | live |
 
+### Magpie on the phone
+
+Sent by the daemon (`daemon_magpie.py`) for the phone's two Magpie verbs.
+An enum, a count and a duration only; never a link, a question or an answer
+(`docs/phone-contract.md`, *Magpie*).
+
+| Event | When it fires | Properties | Question it answers | Status |
+|---|---|---|---|---|
+| `magpie_link_sent` | the phone's `magpie_add` is answered | `outcome` (`ok` / `refused` / `failed`), `refusal_code` (`magpie_off`, `magpie_missing`, `bad_link`, `too_many`, `enqueue_failed` or `none`), `surface` (`phone`) | Is the phone's Magpie used to send links, and what refuses it? | live |
+| `magpie_question_asked` | a `magpie_ask` ends or is refused | `outcome` (`answered` / `failed` / `timed_out` / `refused`), `sources_count`, `seconds` | Do the phone's questions to the knowledge base get answered, and how long do they take? | live |
+
 ### Planned (from backlog plans)
 
 | Event | When it fires | Properties | Question it answers | Status |
