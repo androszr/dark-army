@@ -129,6 +129,7 @@ from .daemon_maintenance import MaintenanceVerbsMixin
 from .daemon_review import ReviewVerbsMixin
 from .daemon_deploy import DeployVerbsMixin
 from .daemon_analytics_review import AnalyticsReviewMixin
+from .daemon_loops import LoopsMixin
 from .daemon_repo_economy import RepoEconomyMixin
 from .daemon_scouting import ScoutingVerbsMixin
 from .daemon_merge_trip import MergeTripMixin
@@ -1889,7 +1890,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 MaintenanceVerbsMixin, DeployVerbsMixin,
                 AnalyticsReviewMixin, RepoEconomyMixin, RecoveryMixin,
                 SteeringMixin, FlagsMixin, HandoffMixin, ScoutingVerbsMixin,
-                MergeTripMixin, GoalThreadMixin, SettingAsksMixin):
+                MergeTripMixin, GoalThreadMixin, LoopsMixin,
+                SettingAsksMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,

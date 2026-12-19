@@ -303,7 +303,10 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     agent** verb `autopilot_fix` (`goal` id only; loopback route
     `_autopilot_fix_request`, 200 `started` / 409 words / 400 bad id) runs
     `open_autopilot_fix` (`docs/context-board.md`); on `LAN_ACTIONS`,
-    `REMOTE_ACTIONS` and `BOT_NEVER_ACTIONS`.
+    `REMOTE_ACTIONS` and `BOT_NEVER_ACTIONS`. A standing loop's page adds a
+    `loop` block (numbers and words, no path) and its renewal verb
+    `board_loop_renew` (loopback only, the desk token alone, on no phone
+    tuple; `daemon_loops.LoopsMixin.renew_loop`): `docs/standing-loops.md`.
 
     **The plan list and body** (`plan_index.py`, pure; loopback
     `GET /api/plans` / `GET /api/plan`; sealed `plans` / `plan`) are
