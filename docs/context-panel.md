@@ -878,6 +878,36 @@ a sentence only (nothing queues): a send still goes out at once and is
 refused in words if the Mac does not take it. Event `comm_link_lost_shown {surface}`
 (`panel_analytics.PANEL_EVENTS`, `analytics/events.md`).
 
+### Where the chat stands, at a glance (19 Dec 2026)
+
+One phase, the same words on the Mac and the phone (`CommChat.phase`, in the
+byte-equal `CommChat.swift`): **WORKING**, **NEEDS YOU** (a permission or a
+question waits, outranking work), **YOUR TURN**, **ENDED**, and **STARTING**
+before a new session has its id. Colours: working `CommChatLook.cyber`, needs
+you `Theme.needsYou`, your turn `CommChatLook.turn` (#7cb4ff, apart from the
+green in hue and lightness), ended `Theme.faint` with a hollow dot.
+
+- **The pill.** On the Mac, `CommPhaseBar` tops every chat pane (Comm and an
+  agent's Terminal tab): dot, word and a detail — the step count while
+  working, "permission" or "question" while waiting, "finished HH:mm" on
+  your turn. Under it 2 px: a painted sweep while working (static under
+  Reduce Motion or a hidden panel), solid alarm colour while waiting, the
+  hairline otherwise. On the phone the header's dot and word became
+  `CommPhonePhasePill`, the line under it `CommPhoneSweep`, and the pager's
+  tab dots take the phase colour.
+- **The working line names the step** (`CommChat.liveStep`): the newest tool
+  call since the person's last words ("Read · CommChat.swift", cut at 64),
+  then "step N · 1m 42s" counted from the person's message. On the Mac
+  `CommWorkingRow` keeps its verb only before the first call and paints the
+  clock alone; the phone draws `ChatWorkingLine` while the row runs.
+- **A receipt ends each exchange** (`CommChat.receipts`): "✓ Finished 14:32 ·
+  3m 05s · 12 steps" under the exchange's last reply, in the turn blue; the
+  newest exchange has none while the agent runs. The Mac caches receipts and
+  the live step in `CommChatFeed` beside the bubbles.
+- **The composer says what typing does** (`CommChat.phaseHint`): "Working —
+  a message now waits in line", "Answer above, or type to …", "Your turn —
+  message …".
+
 ### The composer keeps up with the terminal (13 Dec 2026)
 
 Focus on mount, Escape reaching the composer before `RailLayout.escapeRung`,

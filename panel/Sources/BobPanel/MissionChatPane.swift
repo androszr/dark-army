@@ -164,6 +164,8 @@ final class CommChatFeed: ObservableObject {
         misses[session] = nil
         lastGoodAt[session] = nil
         built[session] = nil
+        receipts[session] = nil
+        steps[session] = nil
         if logs[session] != nil { logs[session] = nil }
         if echoes[session] != nil { echoes[session] = nil }
     }
@@ -173,15 +175,27 @@ final class CommChatFeed: ObservableObject {
     /// screen once a second, the composer included.
     private func store(_ log: CommChatLog, _ session: String) {
         guard logs[session] != log else { return }
-        if logs[session]?.turns != log.turns { built[session] = CommChat.chatBubbles(log.turns) }
+        if logs[session]?.turns != log.turns {
+            built[session] = CommChat.chatBubbles(log.turns)
+            receipts[session] = CommChat.receipts(log.turns, running: false)
+            steps[session] = CommChat.liveStep(log.turns)
+        }
         logs[session] = log
     }
 
     /// The bubbles of each session's journal, rebuilt only when its turns
     /// change.
     private var built: [String: [CommChat.Bubble]] = [:]
+    /// Each finished exchange's receipt and the step under way, rebuilt with
+    /// the bubbles (`CommChat.receipts`, `CommChat.liveStep`).
+    private var receipts: [String: [Int: String]] = [:]
+    private var steps: [String: CommChat.LiveStep] = [:]
 
     func bubbles(_ session: String) -> [CommChat.Bubble] { built[session] ?? [] }
+    func receipts(_ session: String) -> [Int: String] { receipts[session] ?? [:] }
+    func liveStep(_ session: String) -> CommChat.LiveStep {
+        steps[session] ?? CommChat.LiveStep(line: "", count: 0, since: 0)
+    }
 
     func pending(_ session: String) -> [CommChat.Echo] {
         CommChat.pending(echoes[session] ?? [], turns: log(session).turns,
@@ -277,6 +291,9 @@ extension DaemonClient {
 /// decrypt tail and the thinking pulse.
 enum CommChatLook {
     static let cyber = Color(red: 0x50 / 255, green: 0xe0 / 255, blue: 0x80 / 255)
+    /// "Your turn": the one blue, apart from the working green by hue and
+    /// by lightness (`CommChat.Phase`).
+    static let turn = Color(red: 0x7c / 255, green: 0xb4 / 255, blue: 0xff / 255)
     static let personFill = Theme.accent.opacity(0.14)
     static let personStroke = Theme.accent.opacity(0.38)
     static let agentFill = Theme.raised
@@ -602,6 +619,12 @@ struct MissionChatPane: View {
         facts.facts.permissions
     }
     private var questions: [AgentQuestion] { row?.0.questionList ?? [] }
+    /// Where the chat stands (`CommChat.phase`): the bar on top, the
+    /// composer's words and the working line all read it.
+    private var phase: CommChat.Phase {
+        CommChat.phase(status: status, running: running,
+                       waiting: !permissions.isEmpty || !questions.isEmpty)
+    }
 
     /// The draft lives in `CommComposerMac`, not here: a keystroke redraws
     /// the composer alone, never the conversation above it. The bubbles and
@@ -620,6 +643,7 @@ struct MissionChatPane: View {
         let bubbles = self.bubbles
         let echoes = self.echoes
         VStack(spacing: 0) {
+            CommPhaseBar(phase: phase, detail: phaseDetail(bubbles), ticking: visible)
             CommLinkStrip(down: log.linkDown, lastGood: log.lastGood) {
                 let sid = session
                 Task { @MainActor in await feed.pull(sid, client: client) }
@@ -649,7 +673,7 @@ struct MissionChatPane: View {
                             chips: chips,
                             hasMessages: !bubbles.isEmpty || !echoes.isEmpty,
                             placeholder: log.linkDown ? CommChat.sendWaitsPlaceholder
-                                : canAsk ? placeholder : unavailable,
+                                : canAsk ? phasePlaceholder : unavailable,
                             dictation: facts.facts.dictation,
                             onInputFocus: onInputFocus,
                             press: press, send: send, complete: complete)
@@ -711,6 +735,9 @@ struct MissionChatPane: View {
                         // Banners after the person's last message are this
                         // turn's: only they light up for a running helper.
                         let lastAsk = bubbles.lastIndex(where: { $0.role == .person }) ?? -1
+                        // The newest exchange's receipt waits for the turn to end.
+                        let lastAskId = lastAsk >= 0 ? bubbles[lastAsk].id : -1
+                        let receipts = feed.receipts(session)
                         ForEach(Array(bubbles[start...].enumerated()), id: \.element.id) { offset, bubble in
                             if CommChat.startsDay(bubbles, at: start + offset) {
                                 CommDayDivider(label: CommChat.dayLabel(bubble.ts, now: now))
@@ -731,6 +758,11 @@ struct MissionChatPane: View {
                                            current: start + offset > lastAsk)
                             }
                             .id(bubble.id)
+                            if bubble.role == .agent, let receipt = receipts[bubble.id],
+                               !(running && bubble.id > lastAskId) {
+                                CommReceiptRow(text: receipt)
+                                    .padding(.leading, CommChatLook.clockGutter + 6)
+                            }
                         }
                     }
                     ForEach(echoes) { echo in
@@ -740,7 +772,10 @@ struct MissionChatPane: View {
                         }
                     }
                     Group {
-                        if running { CommWorkingRow(name: name, ticking: visible) }
+                        if running {
+                            CommWorkingRow(name: name, step: feed.liveStep(session),
+                                           ticking: visible)
+                        }
                         ForEach(helpers) { helper in
                             CommHelperRow(helper: helper, open: Binding(
                                 get: { openHelpers.contains(helper.id) },
@@ -1087,6 +1122,28 @@ struct MissionChatPane: View {
 
     private var isMission: Bool { name == CommChat.title }
     private var placeholder: String { isMission ? CommChat.placeholder : "Message \(name)" }
+    /// The composer's empty words say what typing does now.
+    private var phasePlaceholder: String {
+        let hint = CommChat.phaseHint(phase, name: name)
+        return hint.isEmpty ? placeholder : hint
+    }
+
+    /// The pill's second words: the step count while working, what waits
+    /// while waiting, when the last answer finished on your turn.
+    private func phaseDetail(_ bubbles: [CommChat.Bubble]) -> String {
+        switch phase {
+        case .working:
+            let step = feed.liveStep(session)
+            return step.count > 0 ? CommChat.stepCount(step.count) : ""
+        case .needsYou:
+            return !permissions.isEmpty ? "permission" : "question"
+        case .yourTurn:
+            guard let last = bubbles.last(where: { $0.role == .agent }), last.ts > 0 else { return "" }
+            return "finished \(CommChat.clock(last.ts))"
+        case .starting, .ended:
+            return ""
+        }
+    }
     /// The ask card's lead names whoever is asking: a card run's chat is not
     /// Mission Control, and its card said so before this.
     private var askLead: String { isMission ? CommChat.askLead : "\(name) is waiting on you" }
