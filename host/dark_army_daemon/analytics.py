@@ -105,6 +105,7 @@ DIARY_EVENTS = {
     "card_partner_handoffs": "card_partner_handoffs_recorded",
     "card_helper_accounts": "helper_accounts_recorded",
     "merge_trip": "merge_trip_raised",
+    "branch_merge_all": "branch_merge_all_started",
     "merge_trip_resumed": "merge_trip_resumed",
     "board_tidy": "board_cards_tidied",
     # Standing loops (`docs/standing-loops.md`).

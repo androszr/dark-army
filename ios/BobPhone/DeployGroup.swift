@@ -58,6 +58,11 @@ struct DeployProject: Decodable, Equatable, Identifiable {
     var mergeReason = ""
     /// The project's newest merge run; `id` empty when there is none.
     var mergeRun = DeployRun()
+    /// REVIEW & MERGE ALL's queue: the branches still to start, one after
+    /// another as each run finishes, and why a chain stopped. Empty from an
+    /// older Mac.
+    var mergeQueue: [String] = []
+    var mergeAllNote = ""
     /// The finished run whose terminal is still open and so holds DEPLOY
     /// and REVIEW & MERGE off; empty when none does. Ending it frees both.
     var heldRun = ""
@@ -81,6 +86,8 @@ struct DeployProject: Decodable, Equatable, Identifiable {
         case mergeOffered = "merge_offered"
         case mergeReason = "merge_reason"
         case mergeRun = "merge_run"
+        case mergeQueue = "merge_queue"
+        case mergeAllNote = "merge_all_note"
         case heldRun = "held_run"
         case heldNote = "held_note"
         case heldStale = "held_stale"
@@ -111,6 +118,8 @@ struct DeployProject: Decodable, Equatable, Identifiable {
         mergeOffered = c.value(.mergeOffered, false)
         mergeReason = c.value(.mergeReason, "")
         mergeRun = c.value(.mergeRun, DeployRun())
+        mergeQueue = c.value(.mergeQueue, [])
+        mergeAllNote = c.value(.mergeAllNote, "")
         heldRun = c.value(.heldRun, "")
         heldNote = c.value(.heldNote, "")
         heldStale = c.value(.heldStale, false)
@@ -331,7 +340,7 @@ enum DeployRules {
     static func signature(_ group: DeployGroup) -> [String] {
         group.projects.map {
             "\($0.root)|\($0.offered)|\($0.ahead)|\($0.changed)|\($0.run.id)|\($0.run.state)"
-                + "|\($0.mergeOffered)|\($0.mergeRun.id)|\($0.mergeRun.state)|\($0.heldRun)|"
+                + "|\($0.mergeOffered)|\($0.mergeRun.id)|\($0.mergeRun.state)|\($0.heldRun)|\($0.mergeQueue.count)|"
                 + $0.branches.map { "\($0.name)@\($0.sha)" }.joined(separator: ",")
         }
     }
@@ -461,6 +470,27 @@ enum DeployRules {
 
     static func mergeLabel(armed: Bool) -> String {
         armed ? "Review, fix and merge?" : "REVIEW & MERGE"
+    }
+
+    /// REVIEW & MERGE ALL is offered beside the heading when a merge may be
+    /// pressed, there are two branches or more and no chain is queued.
+    static func mergeAllOffered(_ project: DeployProject) -> Bool {
+        project.mergeOffered && project.mergeQueue.isEmpty
+            && project.branches.count + project.branchesMore >= 2
+    }
+
+    static func mergeAllLabel(_ project: DeployProject, armed: Bool) -> String {
+        let n = project.branches.count + project.branchesMore
+        return armed ? "Review, fix and merge all \(n), one by one?" : "REVIEW & MERGE ALL"
+    }
+
+    /// The line under the heading while Merge all has branches left to
+    /// start; nil when nothing is queued.
+    static func mergeQueueLine(_ project: DeployProject) -> String? {
+        let n = project.mergeQueue.count
+        guard n > 0 else { return nil }
+        return "Merge all: \(n) more \(n == 1 ? "branch" : "branches") queued, "
+            + "each starting when the one before finishes — next \(project.mergeQueue[0])"
     }
 
     /// `3 commits · in .worktrees/x` under a branch's name.
