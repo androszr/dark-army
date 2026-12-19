@@ -3429,7 +3429,20 @@ class BoardVerbsMixin:
             "flag_decision", open_cards[0]["id"], session_id, question)
         if card is not None:
             await self._publish_board()
-            self._log_card_event(card, "card_decision", session_id=session_id)
+            # One buzz per question: a re-flag of the same question is a
+            # repeat, a new one buzzes again. The body is route_push's
+            # closed set; the question never leaves the Mac.
+            cid = str(card.get("id") or "")
+            fp = inbox_ack.fingerprint(
+                "decision", str(card.get("decision_question") or ""))
+            if self._decision_buzzed.get(cid, ("", 0.0))[0] == fp:
+                status = "repeat"
+            else:
+                status = route_push.send(self, "needs").split(":")[0]
+                self._decision_buzzed[cid] = (fp, time.time())
+            self._log_card_event(card, "card_decision",
+                                 session_id=session_id, status=status)
+            await self._wake_surfaces()
         return card, detail
 
     async def answer_card_decision(self, card_id: str, answer: str,
@@ -3451,8 +3464,19 @@ class BoardVerbsMixin:
         if card is None:
             return False, detail
         await self._publish_board()
-        # Names the card only, never the question or the answer.
-        self._log_card_event(card, "card_decision_answered")
+        # Names the card only, never the question or the answer; the wait
+        # is a number, absent where a restart lost the stamp.
+        stamp = self._decision_buzzed.pop(card_id, None)
+        detail_extra = {}
+        if stamp:
+            detail_extra["duration_seconds"] = max(
+                0, round(time.time() - stamp[1]))
+        self._log_card_event(card, "card_decision_answered", **detail_extra)
+        store = getattr(self, "_inbox_acks", None)
+        if store is not None:
+            store.forget_kind("c:" + card_id, "decision")
+        self._settle_checked_card(card_id)
+        await self._wake_surfaces()
         session_id = str(card.get("session_id") or "")
         if session_id:
             content = (f"Your decision on this card: "

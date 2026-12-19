@@ -2467,6 +2467,11 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # the board on every agents push.
         self._manual_due_seen: dict = {}
         self._needs_you_seen: dict = {}
+        # A card's parked decision already buzzed the phone: card id ->
+        # (fingerprint of the question, flagged-at). Memory only — the buzz
+        # fires on the flag, never on a snapshot, so a restart re-arms
+        # nothing; dropped on answer so a later question buzzes again.
+        self._decision_buzzed: dict = {}
         # The cost-and-time line's last published drift keys, per card with
         # a run — `run_figures.drift_key`; the same detector, for the frame
         # that draws a moved cent, minute or percent.
@@ -14108,7 +14113,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         policy's own prompt view, the sessions holding a *published*
         notification card and the last published board's cards (the phone's
         one-entry rule needs the `needs_you` / `manual_check_due` card bound
-        to a session). Re-derives nothing; loop thread only.
+        to a session; a `decision_due` card bound to a live row is itself a
+        subject, kind `question`). Re-derives nothing; loop thread only.
 
         The cards are `_notification_snapshot()`'s, not `_active_notifications`'
         keys: the snapshot is what the observers publish and what the phone

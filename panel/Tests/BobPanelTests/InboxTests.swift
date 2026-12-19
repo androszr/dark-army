@@ -484,4 +484,53 @@ extension InboxTests {
             Board.self, from: Data(#"{"merge_trips":"nope"}"#.utf8))
         XCTAssertTrue(junk.mergeTrips.isEmpty)
     }
+
+    // MARK: a card parked on a decision
+
+    private var parked: String {
+        #"{"id":"d","title":"Rework","project":"P","session_id":"s1","decision_question":"Keep it?","decision_due":true}"#
+    }
+
+    func testADecisionEntryIsAnAnswerNamedDecisionCarryingTheQuestion() throws {
+        let items = Inbox.items(rows: [], prompts: [], cards: [try card(parked)])
+        XCTAssertEqual(items.count, 1)
+        XCTAssertEqual(items[0].wire, .decision)
+        XCTAssertEqual(items[0].kind, .answer)
+        XCTAssertEqual(items[0].detail, "Keep it?")
+        XCTAssertEqual(items[0].target, .card("d"))
+        XCTAssertEqual(InboxWireKind.decision.name, "decision")
+        XCTAssertEqual(InboxWireKind.decision.rawValue, 8)
+        XCTAssertTrue(InboxWireKind.decision.dismissable)
+    }
+
+    func testADecisionOutranksTheCardsOwnEndedRunAndManualCheck() throws {
+        let json = #"{"id":"d","title":"Rework","session_id":"s1","needs_you":true,"manual_check_due":true,"manual_steps":"look","decision_question":"Keep it?","decision_due":true}"#
+        let items = Inbox.items(rows: [], prompts: [], cards: [try card(json)])
+        XCTAssertEqual(items.map(\.wire), [.decision])
+    }
+
+    func testABoundWaitingRowCollapsesIntoItAndDatesIt() throws {
+        let waiting = try row(#"{"session_id":"s1","idle_seconds":90}"#)
+        let items = Inbox.items(rows: [waiting], prompts: [], cards: [try card(parked)],
+                                now: 1_000)
+        XCTAssertEqual(items.map(\.wire), [.decision])
+        XCTAssertEqual(items[0].since, 910, accuracy: 0.001)
+    }
+
+    func testADecisionWithNoBoundRowIsUndatedNeverTheCardsCreatedAt() throws {
+        let json = #"{"id":"d","title":"Rework","created_at":5,"decision_question":"Keep it?","decision_due":true}"#
+        let items = Inbox.items(rows: [], prompts: [], cards: [try card(json)], now: 1_000)
+        XCTAssertEqual(items[0].since, 0)
+    }
+
+    func testAnAnsweredDecisionIsNoEntryAndItsFingerprintIsTheQuestions() throws {
+        let answered = #"{"id":"d","title":"Rework","decision_question":"Keep it?","decision_answer":"yes"}"#
+        XCTAssertTrue(Inbox.items(rows: [], prompts: [], cards: [try card(answered)]).isEmpty)
+        // `inbox_ack.fingerprint("decision", question)`.
+        let fp = InboxFingerprint.value(wire: .decision, card: try card(parked))
+        XCTAssertEqual(fp, InboxFingerprint.value(kind: "decision", material: "Keep it?"))
+        let ack = InboxAckRecord(key: "c:d", kind: "decision", fp: fp)
+        XCTAssertTrue(Inbox.items(rows: [], prompts: [], cards: [try card(parked)],
+                                  acks: [ack]).isEmpty)
+    }
 }

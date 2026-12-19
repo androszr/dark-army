@@ -54,8 +54,8 @@ anonymous `distinct_id`.
 | `card_plan_attached` | a planning run attaches its plan | — | How many plans are written? | mapped |
 | `card_plan_approved` | a person approves a plan | — | How long do plans wait for approval? | mapped |
 | `card_nothing_to_plan` | a planning run reports a Prep card needs no work | — | How often does a refinement find nothing to plan? | mapped |
-| `card_decision_requested` | a card parks a one-way question | — | How often is a person's call needed? | mapped |
-| `card_decision_answered` | the person answers it | — | Are decisions answered or left? | mapped |
+| `card_decision_requested` | a card parks a one-way question | `status` | How often is a person's call needed? | mapped |
+| `card_decision_answered` | the person answers it | `duration_seconds` | Are decisions answered or left? | mapped |
 | `manual_check_flagged` | a run hands back a manual check | — | How much is left for people to check by hand? | mapped |
 | `manual_check_recorded` | a person records Passed or Failed | `status` | How often do manual checks fail? | mapped |
 | `card_work_recorded` | a run's work record is collected | `files`, `added`, `removed`, `delegations`, `research`, `risk` | How big is a typical card's change? | mapped |
