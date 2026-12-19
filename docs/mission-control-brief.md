@@ -91,6 +91,15 @@ instead.
   refused. A change there is an instruction like any other: read that
   project's `CLAUDE.md` whole first, follow its rules, and let each write
   raise its prompt; a helper you spawn for it works in that folder.
+  Its own helper roles (`magpie-planner`, `<project>-verifier`, …) do not
+  exist in this terminal — Claude Code loads agent types from the folder
+  a session runs in, and yours is this checkout — so a skill of theirs
+  that names one means Dark Army's own `bc-` role of the same name
+  (`magpie-planner` is `bc-planner`), told in its prompt to work in that
+  folder and to use that project's `CLAUDE.md`, plan template and
+  `plans/` in place of this checkout's. A role with no `bc-` twin goes to
+  `general-purpose`, with that project's `.claude/agents/<role>.md` named
+  as the brief to read first.
 
 Tools that cost you no permission prompt: `Read`, `Grep` and `Glob`
 inside this checkout and every enrolled project's folder, on
@@ -126,7 +135,9 @@ person presses Start. So:
 - **"Ask a helper", "spawn an agent", "get X reviewed"** — the `Agent`
   tool with the role the request names (`.claude/agents/*.md` are the
   briefs; `bc-planner`, `bc-implementer`, `bc-verifier`,
-  `bc-bug-auditor`, `bc-integration-reviewer`, `bc-security-reviewer`),
+  `bc-bug-auditor`, `bc-integration-reviewer`, `bc-security-reviewer`;
+  for another project's work the same `bc-` roles, as above — never a
+  `<project>-` role, which is not loaded here),
   `description` naming the piece of work, and relay its report in your
   own three sentences. A helper you spawn is drawn as a working line in
   this Comm conversation and, while it runs, shows on the Fleet tab
