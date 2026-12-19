@@ -675,6 +675,7 @@ struct PhoneCardDetailView: View {
         case .otherVerbs:
             return canSpawnHere || arm.startHere != nil
                 || (canRefine && board.startWhenPlannedSupported)
+                || (canRefine && !card.noWorkDue && nextAction != .refine)
                 || (canStart && nextAction != .start)
                 || (arm.done != nil && nextAction != .done)
                 || mergeControlsShown
@@ -2841,11 +2842,15 @@ struct PhoneCardDetailView: View {
         }
     }
 
-    /// The verbs that are not the one next action, behind MORE: START HERE,
-    /// the start-when-planned tick, Start where Refine leads, and the armed
-    /// Done the column mover raises.
+    /// The verbs that are not the one next action, behind MORE: Refine where
+    /// Answer leads (a parked card waiting on a decision), START HERE,
+    /// the start-when-planned tick, Start where Refine or Answer leads, and
+    /// the armed Done the column mover raises.
     @ViewBuilder
     private var otherVerbs: some View {
+        if canRefine && !card.noWorkDue && nextAction != .refine {
+            refineButton
+        }
         if canStart && nextAction != .start {
             startButton
         }
@@ -4257,14 +4262,16 @@ enum CardSections {
     /// Reviewed — `CardActionWeight.primary`'s Done order, so the window
     /// never leads with Reviewed on a branch still waiting to be merged.
     /// Every other verb sits under OTHER ACTIONS. A card waiting on the
-    /// person's decision leads with Answer, drawn like the message box in the
+    /// person's decision leads with Answer in every stage but Done, drawn like the message box in the
     /// body (its DECISION section), never in the header or the bar.
     static func nextAction(stage: Stage, reach: Reach) -> NextAction {
         switch stage {
         case .prep:
+            if reach.canAnswer { return .answer }
             if reach.canRefine { return .refine }
             return reach.canStart ? .start : .none
         case .backlog:
+            if reach.canAnswer { return .answer }
             return reach.canStart ? .start : .none
         case .running:
             if reach.canAnswer { return .answer }

@@ -600,7 +600,7 @@ a drag counts past 20pt and only when it is mostly sideways, the buttons
 are 148pt wide, and the row opens or shuts past 56pt or on a 300pt/s flick. One card is open at a time (`revealed`); a tap on an open
 card shuts it instead of opening it; select mode, a search, a project
 change, leaving the Board and a snapshot that no longer lists the card in
-Prep or Backlog all shut it. In progress and Done do not swipe.
+Prep or Backlog all shut it. In progress and Done do not swipe. A card waiting on a decision still swipes to Start or Refine (the swipe has no decision input); the Mac refuses the Start in words, and Answer is on the card screen.
 
 **The first button is the card screen's own rule.** `PhoneCardSwipe.primary`
 is the two arms of `CardSections.nextAction` this view reaches (Prep: Refine
@@ -1367,7 +1367,7 @@ starts nothing.
 copied byte-for-byte into `ios/BobPhone/CardActionWeight.swift` and pinned
 equal to the panel's by `test_phone_parity_verbs.py`; the card screen's
 `weighted(_:)` outlines the one verb the rule names (Refine in Prep, Start in
-Backlog, Done in In progress or Answer while a decision waits and the Mac takes it, Review & merge or Fix in Done) and every other
+Backlog, Done in In progress, Answer in any column but Done while a decision waits and the Mac takes it, Review & merge or Fix in Done) and every other
 verb draws dim.
 
 **Comm keeps history.** The Comm tab's chat is the conversation the Mac
@@ -2802,9 +2802,9 @@ through the queue as `board_decision_answer` with `expected_decision_question`,
 so a late replay against a replaced question is refused, not misapplied.
 **Answer is drawn absent** unless the board says `decision_answer_writable`;
 once answered the section reads "You answered: …". Where Answer is offered
-on an In progress card it is the card screen's outlined verb
+on a card outside Done it is the card screen's outlined verb
 (`weighted(.answer)`, `CardActionWeight`'s `answerOffered`; `CardSections`'
-`.answer` draws nothing in the bar), and "Done & close" draws dim. Answering starts nothing;
+`.answer` draws nothing in the bar), and "Done & close", Start and Refine (under OTHER ACTIONS) draw dim. Answering starts nothing;
 the bot paired on the phone link is refused the verb.
 
 (13 Dec 2026, `plans/2026-12-13-waiting-decision-needs-you.md`.) The parked

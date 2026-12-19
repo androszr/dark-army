@@ -11,12 +11,13 @@ import Foundation
 /// (a Backlog card that already has a session, a Prep card already planned)
 /// draws **no** primary rather than promoting another: `isPrimary` is false
 /// for every other verb, so nothing else ever asks for the outline. Start in
-/// a new tab (`.startHere`) is never primary. A card in In progress waiting
+/// a new tab (`.startHere`) is never primary. A card outside Done waiting
 /// on the person's decision outlines Answer where the screen offers it
-/// (`answerOffered`), and Done draws dim; without the offer Done stays
+/// (`answerOffered`) - ahead of Refine, Start and Done, the scout's Start
+/// included - and those draw dim; without the offer the column's verb stays
 /// primary, so an absent Answer promotes nothing. A Prep card whose
 /// refinement found nothing to plan (`deleteOffered`, the daemon's
-/// `no_work_due`) outlines Delete instead of Refine. Foundation only, column ids as the daemon's plain strings,
+/// `no_work_due`) outlines Delete first, ahead of Answer and Refine. Foundation only, column ids as the daemon's plain strings,
 /// so the phone compiles the same block with no panel column type in reach.
 enum CardActionWeight {
     enum Verb: String { case refine, start, startHere, done, reviewMerge, fix, answer, delete }
@@ -33,8 +34,9 @@ enum CardActionWeight {
         switch column {
         case "prep":
             if deleteOffered { return .delete }
+            if answerOffered { return .answer }
             return kind == "scout" ? .start : .refine
-        case "backlog": return .start
+        case "backlog": return answerOffered ? .answer : .start
         case "in_progress": return answerOffered ? .answer : .done
         case "done":
             if fixOffered { return .fix }
