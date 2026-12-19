@@ -26,6 +26,7 @@ from pathlib import Path
 import pytest
 
 from dark_army_daemon import session_stats
+from dark_army_menubar import pack_render
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -518,3 +519,19 @@ def test_the_template_keeps_the_grade_list_once_too():
     text = TEMPLATE.read_text(encoding="utf-8")
     for line in GRADE_LINES:
         assert text.count(line) == 1, line
+
+
+def test_template_header_names_the_pack_renderer_not_a_script():
+    text = TEMPLATE.read_text(encoding="utf-8")
+    body = text.split("\n---\n", 1)[1]           # after the frontmatter
+    assert body.lstrip().startswith("<!--")
+    header = body[:body.index("-->")]
+    assert re.search(r"tools/[\w./-]+", header) is None, header
+    assert "sync_skills" not in text and "check_pack" not in text
+    flat = " ".join(header.split())
+    assert "Dark Army's pack renderer" in flat
+    assert "`.agents/skills/review/SKILL.md`" in flat
+    assert "byte copy" in flat
+    mirrored = pack_render.mirror_skills(
+        {".claude/skills/review/SKILL.md": TEMPLATE.read_bytes()})
+    assert mirrored[".agents/skills/review/SKILL.md"] == TEMPLATE.read_bytes()
