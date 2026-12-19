@@ -795,6 +795,12 @@ CREATE INDEX IF NOT EXISTS initiatives_by_project ON initiatives(project, positi
 -- v11 build's `SELECT * FROM cards` never sees it and cannot blank it.
 -- `kind` is question | answer | note; `via` is '' | session | consultant —
 -- consultant is a helper session that was never the card's `session_id`.
+-- `delivery` is a goal-thread post's delivery words ("Woke X · Told Y") with
+-- no version of its own: `_ADDED_COLUMNS["card_messages"]` gives an older
+-- file the same column, and an older build INSERTs without it. The comment
+-- sits up here, not above the column: a comment holding a comma just before a
+-- table's last column breaks DROP COLUMN on older SQLite
+-- (`test_schema_drop_column_safe.py`).
 CREATE TABLE IF NOT EXISTS card_messages (
     id TEXT PRIMARY KEY,
     card_id TEXT NOT NULL,
@@ -803,9 +809,6 @@ CREATE TABLE IF NOT EXISTS card_messages (
     via TEXT NOT NULL DEFAULT '',
     text TEXT NOT NULL,
     created_at REAL NOT NULL,
-    -- A goal-thread post's delivery words ("Woke X · Told Y"), no version of
-    -- its own: `_ADDED_COLUMNS["card_messages"]` gives an older file the same
-    -- column, and an older build INSERTs without it.
     delivery TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS messages_by_card ON card_messages(card_id, created_at);
