@@ -13,6 +13,10 @@ implement <plan path>`, read that plan now — it is the whole brief, and the
 session that wrote it is gone. Take the Phase 0 baseline snapshot now if this
 session did not already (`SCRATCH="$SCRATCH" bash .claude/skills/buildidea/gate.sh snapshot`).
 
+Read and edit the plan at the absolute path the card or command gave; it is
+never copied into a card worktree's `plans/` (that folder is git-ignored crew
+output carried home at release, where a differing twin keeps the folder).
+
 Show the **Cipher** banner (`banners/implementer.txt`), then spawn
 `{{P}}-implementer` with:
 
