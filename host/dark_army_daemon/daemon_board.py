@@ -12619,7 +12619,8 @@ class BoardVerbsMixin:
     #: and merged and nothing is left to start.
     GOAL_IDLE_NUDGE = ("AUTOPILOT: every card filed so far is done and "
                        "nothing is left to start. Update progress.md, then "
-                       "file the next cards or finish the goal.")
+                       "file the next cards or finish the goal (finishing "
+                       "writes a dated pilot lesson first).")
 
     async def _pilot_goal_card(self, session_id: str, root: str = "") -> dict:
         """The goal card this session is the pilot of, `{}` when none: a card
@@ -12933,7 +12934,8 @@ class BoardVerbsMixin:
             return (f"AUTOPILOT: the card \"{title}\" "
                     f"is done{': ' + note if note else '.'} "
                     "Update progress.md, then file the next cards "
-                    "or finish the goal.")
+                    "or finish the goal (finishing writes a dated pilot "
+                    "lesson first).")
         if what == "start_refused":
             return (f"AUTOPILOT: the card \"{title}\" "
                     "could not start: "

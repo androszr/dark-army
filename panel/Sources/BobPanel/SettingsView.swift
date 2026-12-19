@@ -3,7 +3,7 @@ import SwiftUI
 import WebKit
 import UniformTypeIdentifiers
 
-/// The settings window: a sidebar of eight sections (`SettingsSections`)
+/// The settings window: a sidebar of nine sections (`SettingsSections`)
 /// beside the selected section's page, or — while the search box has text —
 /// every section's hits. Every entry drawn is read off `SettingsMenuModel.rows`
 /// through `SettingsSearch.groups`; the section table places groups and adds
@@ -81,7 +81,7 @@ struct SettingsWindowRoot: View {
                 .opacity(0)
                 .accessibilityHidden(true)
         )
-        // ⌘1…⌘8: the sections, on the same zero-size precedent. On this
+        // ⌘1…⌘9: the sections, on the same zero-size precedent. On this
         // window only — never the panel's main menu, which would make them
         // app-wide.
         .background(

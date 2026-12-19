@@ -1,6 +1,6 @@
 # The channel's inbound verbs
 
-The twenty-two tools `channel_server.tools_for_host` advertises, in full. Lifted out
+The twenty-four tools `channel_server.tools_for_host` advertises, in full. Lifted out
 of `CLAUDE.md` for the reason the other contract documents were (6 Sep 2026):
 that file is the current contract and is held under 30,000 UTF-8 bytes
 (`host/tests/test_claude_md_size.py` pins the ceiling), and this is the
@@ -9,9 +9,9 @@ paragraph was `CLAUDE.md`'s and is reproduced unchanged.
 
 `tools_for_host` is the single capability boundary and `call_tool` re-checks
 it, because omitting a tool from `tools/list` is not a guard. Claude gets all
-twenty-two; `HOST_CODEX` gets `dark_army_add_card` + `dark_army_close_card` +
+twenty-four; `HOST_CODEX` gets `dark_army_add_card` + `dark_army_close_card` +
 `dark_army_attach_plan` + `dark_army_nothing_to_plan` + `dark_army_attach_report` + `dark_army_needs_manual_check`
-+ `dark_army_needs_decision` + `dark_army_next_card` + `dark_army_report_issue` + `dark_army_report_papercut` + `dark_army_file_route` — the eleven that write a board row and type nothing, all
++ `dark_army_needs_decision` + `dark_army_next_card` + `dark_army_report_issue` + `dark_army_report_papercut` + `dark_army_file_route` + `dark_army_pilot_lessons_read` + `dark_army_pilot_lessons_write` — the thirteen that write a board row or Dark Army's own lessons file and type nothing, all
 attributed by `_board_request_session_fresh`; `channel_install`
 registers Grok for none of them, so a Grok session reaches none.
 
@@ -235,6 +235,11 @@ they did not have:
   card moves, nothing starts and no other goal is reachable. The read takes
   no arguments and writes nothing. Both types are on `CHANNEL_MESSAGE_TYPES`,
   on `_route_channel` **and** in `_handle_message`'s reply-on-refusal tuple.
+- `dark_army_pilot_lessons_read` / `dark_army_pilot_lessons_write` — **the pilots'
+  shared lessons about running a goal**, one capped, versioned page for every
+  goal; reads open to a placed session, writes the bound pilot's alone; in
+  full, with the three lists a new answered type must join, in
+  `docs/pilot-lessons.md`.
 - `dark_army_knowledge_read` / `dark_army_knowledge_write` — **the project's own
   question-and-answer notes**, in full in `docs/knowledge-notes.md`; what
   must hold: `knowledge_store.py` is schema 20's one table, keyed on the
@@ -431,12 +436,13 @@ remove never leaves only the passive `bob` registration); the adds then put `dar
   script with no flag, and that registration *is* the `bob` one, so
   `name_from_argv` reads an absent or unknown `--name=` as `bob`.
 
-The same twenty-two verbs, spelled for a session born before the rename:
+The same twenty-four verbs, spelled for a session born before the rename:
 
 - legacy `bob_add_card`, `bob_close_card`, `bob_attach_plan`, `bob_nothing_to_plan`, `bob_attach_report`;
 - legacy `bob_needs_manual_check`, `bob_needs_decision`, `bob_answer_card`, `bob_knowledge_read`, `bob_knowledge_write`, `bob_goal_post`, `bob_goal_read`;
 - legacy `bob_request_start`, `bob_next_card`, `bob_create_project`, `bob_propose_card`, `bob_report_issue`, `bob_report_papercut`, `bob_file_route`, `bob_tidy_cards`;
-- legacy `bob_propose_setting`, `bob_open_setting`.
+- legacy `bob_pilot_lessons_read`, `bob_pilot_lessons_write`,
+  `bob_propose_setting`, `bob_open_setting`.
 
 User scope means the harness spawns **both** copies in every session, and
 exactly one may speak (`channel_server.is_active`): the copy whose name the

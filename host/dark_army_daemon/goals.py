@@ -444,7 +444,8 @@ def pilot_prompt(card: Mapping) -> str:
                 "dark_army_attach_plan, then continue as its pilot with "
                 "/autopilot <charter path>.")
     return (f"/autopilot {path}\n\nYou are the pilot of the goal "
-            f"\"{title}\". Read the charter and its progress.md first.")
+            f"\"{title}\". Read the charter, its progress.md and the pilot "
+            "lessons first.")
 
 
 #: The lines a goal's card opens with, above the ordinary implement handoff.

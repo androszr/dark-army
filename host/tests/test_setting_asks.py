@@ -429,10 +429,13 @@ async def test_the_inventory_post_and_apply_post_reach_the_daemon(monkeypatch):
 # -- the channel -----------------------------------------------------------------
 
 
-def test_the_claude_list_ends_with_the_two_verbs_and_codex_has_neither():
+def test_the_claude_list_carries_the_two_verbs_and_codex_has_neither():
+    # The exhaustive order is `test_channel.py`'s; here the pair sits
+    # together (the pilot lessons' two verbs follow it).
     claude = [t["name"] for t in cs.tools_for_host(cs.HOST_CLAUDE)]
-    assert claude[-2:] == ["dark_army_propose_setting",
-                           "dark_army_open_setting"]
+    at = claude.index("dark_army_propose_setting")
+    assert claude[at:at + 2] == ["dark_army_propose_setting",
+                                 "dark_army_open_setting"]
     codex = [t["name"] for t in cs.tools_for_host(cs.HOST_CODEX)]
     assert not any("setting" in name for name in codex)
     schema = next(t for t in cs.tools_for_host(cs.HOST_CLAUDE)
