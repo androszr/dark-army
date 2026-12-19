@@ -101,3 +101,12 @@ end). The daemon composes every word (`compose_section`, the card's
 the phone's dashboard box draws it; it holds no path, URL, key or prompt.
 `local_model_speed_test` is loopback-only (desk token). The phone never starts a
 speed test.
+
+**What the environment cannot promise.** The launch sets
+`ANTHROPIC_API_KEY=` empty and an `ANTHROPIC_AUTH_TOKEN` of `ollama`, but a
+user-level `apiKeyHelper` in `~/.claude/settings.json` would still hand its key
+to the loopback Ollama URL. The address is the Mac's own, so the key leaves no
+machine, but a person who keeps one should know a local session reads it.
+A tag is checked with `fullmatch` (and `\A...\Z`): a trailing newline is not a
+tag, in the store, `guard`, the helpers' preference, and the names Ollama
+reports as listed or loaded.

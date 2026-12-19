@@ -364,7 +364,7 @@ def local_tag(model) -> str:
     if not text.startswith(LOCAL_PREFIX):
         return ""
     tag = text[len(LOCAL_PREFIX):]
-    return tag if LOCAL_TAG_RE.match(tag) else ""
+    return tag if LOCAL_TAG_RE.fullmatch(tag) else ""
 
 
 def is_local_choice(model) -> bool:

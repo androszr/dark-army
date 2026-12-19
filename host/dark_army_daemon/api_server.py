@@ -6122,7 +6122,15 @@ class ApiServer:
         leave the flag as a back door."""
         if action == "board_create" and "refine" in payload \
                 and "board_refine" not in actions:
-            return {k: v for k, v in payload.items() if k != "refine"}
+            payload = {k: v for k, v in payload.items() if k != "refine"}
+        # `step_model` (v44) is the Mac's alone: a sealed door, the paired
+        # bot included, never writes it. Dropped, not refused, so the rest of
+        # the write still lands (`docs/local-model.md`).
+        # Every sealed action, not a named list: any verb that reads
+        # `_board_fields` (board_reset, board_reorder, one added later) is
+        # covered.
+        if "step_model" in payload:
+            payload = {k: v for k, v in payload.items() if k != "step_model"}
         return payload
 
     async def _remote_run(self, kind: str, payload: dict, device_id: str,
