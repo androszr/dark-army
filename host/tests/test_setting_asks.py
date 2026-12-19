@@ -491,3 +491,27 @@ def test_nothing_in_the_ios_tree_knows_the_verbs():
     for path in (ROOT / "ios").rglob("*.swift"):
         body = path.read_text(errors="ignore")
         assert not any(name in body for name in names), path
+
+
+def test_comm_states_mission_control_while_it_draws_as_a_chat():
+    """`comm_chat` is on by default, and `open_setting` asks
+    `_panel_focused_sessions()`, which only the `panel_terminal` heartbeat
+    feeds. The chat branch must beat too, or every default Mac answers
+    `not_showing` and no row ever opens."""
+    rail = (ROOT / "panel/Sources/BobPanel/CommRail.swift").read_text()
+    chat = rail[rail.index("if showsChat {\n                        MissionChatPane"):]
+    chat = chat[:chat.index("} else {")]
+    assert "MissionFocusHeartbeat(session: activeSession" in chat
+    beat = (ROOT / "panel/Sources/BobPanel/MissionFocusHeartbeat.swift").read_text()
+    assert 'Panel.send(action: "panel_terminal", value: session)' in beat
+    assert 'Panel.send(action: "panel_terminal", value: "")' in beat
+
+
+def test_the_brief_keeps_the_settings_section_whole():
+    """The Settings section is its own heading and does not split the
+    instruction list: the push/commit rules stay under *How you act*."""
+    brief = (ROOT / "docs/mission-control-brief.md").read_text()
+    act = brief.index("## How you act on an instruction")
+    settings = brief.index("## Settings: propose, never set")
+    never = brief.index("- **Never** push, tag, install or release")
+    assert act < never < settings
