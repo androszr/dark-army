@@ -454,14 +454,17 @@ _SECRET_GLOBS = (".env", ".env.*", "*.pem", "*.key", "id_rsa*",
                  "id_ed25519*", "*.p12", "*.keystore")
 
 
-def _run_git(root: Path, args: list, timeout: float = 8.0):
+def _run_git(root: Path, args: list, timeout: float = 8.0, *,
+             write: bool = False):
     """One bounded git call: `(returncode, stdout, stderr)`; None when git
     cannot be run at all; `_TIMEOUT` when it ran past `timeout`. Argv list,
-    never a shell, the prompt-proof env."""
+    never a shell, the prompt-proof env. A read runs under the hardened
+    head; `write=True` (init, add, commit) keeps the project's own config."""
     from . import work_record
+    head = work_record._git if write else work_record._git_read
     try:
         done = subprocess.run(
-            work_record._git(str(root)) + list(args),
+            head(str(root)) + list(args),
             capture_output=True, text=True, timeout=timeout,
             env=work_record.git_env(), check=False)
     except subprocess.TimeoutExpired:
@@ -487,7 +490,7 @@ def _run_git_writing(root: Path, args: list, timeout: float = 60.0):
         if not os.path.isabs(lock):
             lock = os.path.join(str(root), lock)
     existed = bool(lock) and os.path.lexists(lock)
-    result = _run_git(root, args, timeout=timeout)
+    result = _run_git(root, args, timeout=timeout, write=True)
     if _timed_out(result) and lock and not existed:
         try:
             os.unlink(lock)
@@ -516,7 +519,7 @@ def _start_git(root: Path) -> str:
         return ""
     if probe[0] == 0 and probe[1].strip() == "true":
         return ""
-    made = _run_git(root, ["init", "-b", "main"])
+    made = _run_git(root, ["init", "-b", "main"], write=True)
     if made is None or made[0] != 0:
         return "could not start git here (" + _why(made, "git init failed", 8.0) + ")"
     return "git started"

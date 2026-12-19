@@ -45,7 +45,7 @@ _CARD_BRANCH_RE = re.compile(r"\Acard/([a-z0-9]{1,8})")
 def argv_unmerged(root: str, trunk: str) -> list:
     """Every local branch whose tip is not part of the trunk, newest commit
     first: `<name>\\x1f<sha>\\x1f<unix time>\\x1f<subject>\\x1e` each."""
-    return work_record._git(root) + [
+    return work_record._git_read(root) + [
         "for-each-ref", f"--no-merged=refs/heads/{trunk}",
         "--sort=-committerdate",
         "--format=%(refname:short)%1f%(objectname)%1f"
@@ -55,7 +55,7 @@ def argv_unmerged(root: str, trunk: str) -> list:
 
 def argv_ahead(root: str, trunk: str, branch: str) -> list:
     """How many commits the branch holds that the trunk has not got."""
-    return work_record._git(root) + [
+    return work_record._git_read(root) + [
         "rev-list", "--count", f"refs/heads/{trunk}..refs/heads/{branch}", "--"]
 
 

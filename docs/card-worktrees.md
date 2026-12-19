@@ -768,13 +768,44 @@ A card's `root` is never a card folder: `worktrees.checkout_root`,
 
 ## The git argv
 
-Three pure modules name the `git` executable — `work_record.py`,
-`worktrees.py` and `merges.py`, the second and third built on the first's
-`_git` head, so `--no-optional-locks` and `core.quotePath=false` ride every call — and every
-call runs through `BobDaemon._run_git` (`subprocess.run` on the executor,
-bounded, `git_env()`). `_run_git` takes a wider `timeout` for the add, the
-fetch and the merge, and an `env` (`merges.merge_env`) for the merge and the
-fast-forward only.
+`work_record.py` names the `git` executable, and `worktrees.py`, `merges.py`,
+`project_git.py`, `deploys.py`, `branch_merges.py` and `feature_flags.py`
+build their argv on its `_git` head (`--no-optional-locks`,
+`core.quotePath=false`, `-C <root>`). Five runners spawn the result:
+`BobDaemon._git_blocking` (behind `_run_git`, bounded, `git_env()`, or the
+caller's `env`: `merges.merge_env` for the merge and the fast-forward),
+`daemon_flags._flags_git`, `enrollment._run_git`,
+`daemon_issues._short_commit` and `github_remote._run` (whose two reads
+build inline on `_git_read`). `_run_git` takes a wider `timeout` for the add,
+the fetch and the merge.
+
+**Two heads.** A **read** builds on `work_record._git_read(root)`, which is
+`_git(root)` plus `READ_HARDENING`: `-c core.fsmonitor=false` (git runs the
+watcher program on `status`, `ls-files` and a worktree `diff`),
+`-c log.showSignature=false` (`log` would run `gpg.program`),
+`-c core.hooksPath=/dev/null` (belt and braces: no read fires a hook today)
+and `--no-pager`. Every `diff` argv also carries `DIFF_HARDENING`
+(`--no-ext-diff --no-textconv`) right after `diff`, because
+`diff.external`, `diff.<driver>.command` and `diff.<driver>.textconv` run a
+program on a patch diff (never on `--numstat`). A **write** the person pressed
+(merge, checkout, fast-forward, `stash create`, `update-ref`, branch delete,
+`worktree add`/`prune`/`remove`, `fetch`, the pack copies' index edits,
+enrolment's `init`, `add`, `commit`) keeps `_git` and so the project's own
+config and hooks. `tests/test_git_read_hardening.py` pins both lists and fails
+on a read built on `_git`.
+
+**Argv, not env.** The hardening travels with the builders through all five
+runners; `_short_commit` passed no env at all. `git_env()` is also the base of
+`merge_env` and `setup_env`, so a `GIT_CONFIG_*` there would reach the
+person's merge and setup script. `cpu_watch.spawn_label` reads the first
+`SPAWN_LABEL_ARGS` (24) argv items so the ledger still names the sub-command.
+
+**Known limits.** Clean/process filter drivers (on `status`/`diff`) and custom
+merge drivers (on `merge-tree`) can be switched off only per driver name, which
+needs an extra `git config --get-regexp` per read and makes `status` read every
+LFS file as modified. Not done. Both need a local config edit by someone who
+can already edit `.git/hooks`. Dark Army's own checkout (`version.py`,
+`build_check.py`) and `gh` are outside it.
 
 ## The excludes
 
