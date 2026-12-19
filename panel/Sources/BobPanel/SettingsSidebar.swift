@@ -48,7 +48,7 @@ struct SettingsSidebar: View {
                 .padding(12)
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(Theme.surface)
+        .glassInsetPane(fallback: Theme.surface)
     }
 
     /// The section `delta` rows away, wrapping at both ends.

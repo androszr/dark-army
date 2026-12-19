@@ -80,7 +80,7 @@ def test_a_waiting_decision_leads_with_answer_in_both_copies():
         block = _squashed(_block(_read(path), ENUM))
         assert 'case answer = "Answer"' in block, path
         assert "var canAnswer = false }" in block, path
-        assert "if reach.canAnswer { return .answer }" in block, path
+        assert block.count("if reach.canAnswer { return .answer }") == 5, path
     mac = _code(_read(PANEL_VIEW))
     assert "case .reply, .answer, .none: EmptyView()" in " ".join(mac.split())
     assert "case .answer:" in mac
@@ -88,6 +88,23 @@ def test_a_waiting_decision_leads_with_answer_in_both_copies():
     assert ".fix, .answer, .none: EmptyView()" in phone
     assert "case .reply, .answer, .none: EmptyView()" in phone
     assert "nextAction != .reply && nextAction != .answer" in phone
+
+
+def test_a_waiting_decision_keeps_refine_and_start_reachable_as_dim_words():
+    """The outline moves to Answer in Prep and Backlog; Start and Refine stay
+    on both card screens under OTHER ACTIONS, drawn `.quiet`."""
+    sheet = " ".join(_code(_read(PANEL_VIEW)).split())
+    assert "func startButton(_ live: BoardCard, ownTerminal: Bool, primary: Bool = false)" in sheet
+    assert "func refineButton(_ live: BoardCard, primary: Bool = false)" in sheet
+    assert "startButton(live, ownTerminal: false, primary: true)" in sheet
+    assert "refineButton(live, primary: true)" in sheet
+    assert "canRefine(live), !live.noWorkDue, nextAction != .refine" in sheet
+    assert sheet.count("primary ? .primary : .quiet") >= 3
+    # A no-work Prep card keeps Delete as its one outline: Answer is not the next action.
+    assert "canAnswer: live.decisionDue && !live.noWorkDue" in sheet
+    phone = " ".join(_code(_read(PHONE_VIEW)).split())
+    assert "if canRefine && !card.noWorkDue && nextAction != .refine { refineButton" in phone
+    assert "(canRefine && !card.noWorkDue && nextAction != .refine)" in phone
 
 
 def test_a_doctored_copy_is_noticed():
@@ -323,16 +340,16 @@ def test_the_mac_lead_assistant_row_is_the_tiles_and_writes_at_once():
     lead = _block(identity, 'field("Assistant", "Who takes it when it starts.") {')
     assert "editor.draft.tool" not in lead
     assert "if canRetool(live) {" in lead
-    assert "pick: { setTool(live, $0) }" in lead
+    assert "pick: { pickAssistant(live, $0) }" in lead
     assert "ProviderSwitch.recordMark(selected: live.tool)" in lead
     assert "interactive: false" in lead
     assert "if canRetool(live) || !live.tool.isEmpty {" in identity
     fields = _block(panel, "private var fields: some View {")
     draft = _block(fields, 'field("Assistant", "Who takes it when it starts.") {')
-    assert "pick: { editor.draft.tool = $0 }" in draft
+    assert "editor.draft.tool = write.tool" in draft
     retool = _block(panel, "private func canRetool(_ live: BoardCard) -> Bool {")
     assert "live.sessionId.isEmpty && !live.isDispatching" in retool
-    set_tool = _block(panel, "private func setTool(_ live: BoardCard, _ tool: String) {")
+    set_tool = _block(panel, 'private func setTool(_ live: BoardCard, _ tool: String, model: String = "") {')
     assert "state.disarm()" in set_tool
     # Save sends `draft.tool` at `draft.revision`; this write moved both.
     assert "editor.draft.tool = tool" in set_tool
@@ -349,7 +366,7 @@ def test_the_mac_lead_assistant_pick_is_guarded_and_adopts_the_replys_revision()
     daemon's guard on the next Save. The wire is `outcomeWrite`, the one
     seam that parses `revision`; `post()` / `boardUpdate` do not."""
     panel = _code(_read(PANEL_VIEW))
-    set_tool = _block(panel, "private func setTool(_ live: BoardCard, _ tool: String) {")
+    set_tool = _block(panel, 'private func setTool(_ live: BoardCard, _ tool: String, model: String = "") {')
     assert 'client.outcomeWrite(' in set_tool
     assert 'action: "board_update", cardId: live.id' in set_tool
     assert '"expected_revision": String(editor.draft.revision)' in set_tool

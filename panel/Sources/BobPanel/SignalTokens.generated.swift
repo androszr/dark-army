@@ -52,4 +52,13 @@ enum SignalTokens {
         static let phoneControl: CGFloat = 48
         static let phoneTarget: CGFloat = 44
     }
+
+    enum Glass {
+        static let tintAccent: CGFloat = 22
+        static let tintNeedsYou: CGFloat = 30
+        static let tintWell: CGFloat = 28
+        static let cardRadius: CGFloat = 14
+        static let panelRadius: CGFloat = 18
+        static let barRadius: CGFloat = 22
+    }
 }

@@ -83,6 +83,9 @@ CHARS_BUCKETS = ("lt_50", "lt_200", "lt_800", "gte_800")
 COLUMNS = ("prep", "backlog", "in_progress", "done", "other")
 #: Who added a card (`card_source.SOURCES`, plus `unknown` for an older Mac).
 CARD_SOURCES = ("owner", "workflow", "analytics", "papercut", "unknown")
+#: Where the Hard rules window was opened from.
+HARD_RULES_VIA = ("settings", "goal_card", "card_window", "maintenance",
+                  "start_when_planned", "composer")
 #: The board filter's facets and the values a choice may name
 #: (`BoardFacets.eventFacet` / `eventValue`); the phone's set, byte for byte.
 FILTER_FACETS = ("source", "kind", "area", "tool", "needs_you", "clear")
@@ -108,7 +111,9 @@ _COLUMN = _set(COLUMNS)
 # integer range ``(low, high)`` the value is clamped into, or ``IDENTIFIER``.
 PANEL_EVENTS: dict = {
     # The nine events the panel sent before the allow-list.
-    "panel_opened": {},
+    # `ui_look`: glass on this launch, or the opaque Classic look (an older
+    # macOS, Reduce Transparency or the Classic look switch).
+    "panel_opened": {"ui_look": _set(("glass", "classic"))},
     "board_viewed": {},
     "composer_opened": {},
     "settings_opened": {},
@@ -117,7 +122,13 @@ PANEL_EVENTS: dict = {
     "project_selected": {"waiting": bool, "working": bool},
     "permission_answer_pressed": {"allow": bool},
     "account_handoff_switched": {"on": bool},
+    # A person picked the local model somewhere (`docs/local-model.md`).
+    "local_model_chosen": {"surface": _set(("card", "terminal", "helpers",
+                                            "goal_steps"))},
     "autopilot_fix_pressed": {"ok": bool},
+    # The Hard rules window opened (`docs/goal-readiness.md`); counts only.
+    "hard_rules_opened": {"via": _set(HARD_RULES_VIA),
+                          "prose_only": (0, 1000)},
     # The twelve usage events.
     "panel_screen_viewed": {
         "screen": _SCREENS, "previous": _SCREENS, "rail": _set(RAILS),

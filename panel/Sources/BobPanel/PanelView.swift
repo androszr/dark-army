@@ -308,6 +308,9 @@ struct PanelView: View {
     @State private var adhocSheetShown = false
     @State private var adhocRoot = ""
     @State private var adhocTool = ""
+    /// The local choice picked in the sheet's "Run on" row, `""` for Claude's
+    /// own servers (`docs/local-model.md`).
+    @State private var adhocLocalModel = ""
     /// The daemon's own refusal, held until the next press so the sheet can
     /// draw it verbatim.
     @State private var adhocRefusal = ""
@@ -761,9 +764,13 @@ struct PanelView: View {
                 ProjectRail(client: client, board: board,
                             missionShown: terminalsOpen && terminalsMission,
                             onMission: { pressMission() })
-                Rectangle()
-                    .fill(Theme.rule)
-                    .frame(width: 1)
+                GlassReader { glass in
+                    if !glass {
+                        Rectangle()
+                            .fill(Theme.rule)
+                            .frame(width: 1)
+                    }
+                }
                 // The wide pane is the board, or the selected agent drawn
                 // large over it (`RailLayout.leftPane`); the rail keeps the
                 // compact table either way. The board is **mounted
@@ -791,8 +798,12 @@ struct PanelView: View {
                         AgentFilterRail(filter: agentFilter, onText: { _ in reaimIfSelectionLeft() }) {
                             rail(inbox: inbox)
                         }
-                            .frame(width: railWidth)
                             .frame(maxHeight: .infinity, alignment: .top)
+                            // Glass on: an inset glass inspector inside the rail's
+                            // width (the frame below holds the total, the inset
+                            // sits inside it); off: the rail as it was.
+                            .glassInsetPane()
+                            .frame(width: railWidth)
                             .environment(\.fleetRailWidth, railWidth)
                     }
                 }
@@ -1522,6 +1533,11 @@ struct PanelView: View {
                                           }
                                       }
                                   })
+                    // The project rail's choice scopes the goals, as it
+                    // scopes the board and the terminals.
+                    .onChange(of: boardMirror.projectFilter, initial: true) { _, chosen in
+                        autopilot.setScope(chosen)
+                    }
                 }
             }
             if case .scouting = workspacePane {
@@ -2540,6 +2556,43 @@ struct PanelView: View {
             // The first-run checklist, above whatever the tab shows — so the
             // default Inbox opening carries it and nothing below is hidden
             // or unmounted by it.
+            // Everything below the chrome is content and stays opaque Signal,
+            // so the rows keep their dark ground on the glass inspector. The
+            // wrapper exists only where glass is on.
+            GlassReader { glass in
+            if glass {
+                VStack(spacing: 0) { railBody(inbox: inbox) }
+                    .frame(maxHeight: .infinity)
+                    .background(Theme.bg)
+            } else {
+                railBody(inbox: inbox)
+            }
+            }
+        }
+        .backgroundUnlessGlass(Theme.bg)
+        // A sheet on the panel window, `DraftsSheet`'s pattern. The rail
+        // is deliberately **not** `.disabled` while it is up: `isEnabled`
+        // propagates into the sheet and would grey out its own Cancel.
+        .sheet(isPresented: $adhocSheetShown) {
+            AdhocTerminalSheet(
+                projects: snapshot.enrollment.enrolled,
+                tools: snapshot.board.tools,
+                installed: snapshot.board.installed,
+                root: $adhocRoot, tool: $adhocTool,
+                localChoices: AdhocSpawn.localChoices(
+                    tool: adhocTool, models: snapshot.board.localModels,
+                    terminalSupported: snapshot.localModel.terminalSupported),
+                localNote: snapshot.board.localNote,
+                localModel: $adhocLocalModel,
+                refusal: adhocRefusal, working: adhocWorking,
+                start: spawnAdhocTerminal)
+        }
+    }
+
+    /// The rail's body under its chrome: the checklist, the enrolment banner
+    /// and whichever tab is showing.
+    @ViewBuilder
+    private func railBody(inbox: [InboxItem]) -> some View {
             checklistBand
 
             if tab == .agents { enrolmentBanner }
@@ -2560,20 +2613,6 @@ struct PanelView: View {
             } else {
                 processSplit
             }
-        }
-        .background(Theme.bg)
-        // A sheet on the panel window, `DraftsSheet`'s pattern. The rail
-        // is deliberately **not** `.disabled` while it is up: `isEnabled`
-        // propagates into the sheet and would grey out its own Cancel.
-        .sheet(isPresented: $adhocSheetShown) {
-            AdhocTerminalSheet(
-                projects: snapshot.enrollment.enrolled,
-                tools: snapshot.board.tools,
-                installed: snapshot.board.installed,
-                root: $adhocRoot, tool: $adhocTool,
-                refusal: adhocRefusal, working: adhocWorking,
-                start: spawnAdhocTerminal)
-        }
     }
 
     /// Whether + TERMINAL is drawn. One read of `AdhocSpawn.shouldOffer`, so
@@ -2595,8 +2634,18 @@ struct PanelView: View {
         adhocWorking = true
         adhocRefusal = ""
         Task { @MainActor in
+            // Only a local choice, only on Claude, and only one the daemon
+            // still lists: anything else opens on Claude's servers.
+            let model = AdhocSpawn.model(
+                tool: adhocTool, picked: adhocLocalModel,
+                models: snapshot.board.localModels)
+            if !model.isEmpty {
+                PanelAnalytics.track("local_model_chosen",
+                                     ["surface": "terminal"])
+            }
             let result = await client.spawnTerminal(root: adhocRoot,
-                                                    tool: adhocTool)
+                                                    tool: adhocTool,
+                                                    model: model)
             adhocWorking = false
             if result.ok {
                 adhocSheetShown = false
@@ -2700,13 +2749,24 @@ struct PanelView: View {
         board.soloProjectFilter(name)
     }
 
-    /// The detail header's `card ⌗` chip's path: resolve the session, then the card.
+    /// The `card ⌗` chip's path (the row's and the detail header's): resolve
+    /// the session, then open that card in the card window — the same verb
+    /// as a click on a board card (`BoardState.openEditor`). It used to run
+    /// `showCard(card:)`, the board reveal, which closed the detail and
+    /// narrowed the board to the one card instead of opening it. The detail
+    /// stays put: the card window is its own window.
     private func showCard(session: String) {
         guard let card = client.snapshot.board.card(forSession: session) else {
             Trace.log("show card — none for \(session.prefix(8))")
             return
         }
-        showCard(card: card)
+        let current = client.snapshot.board.cards.filter { $0.id == card.id && $0.root == card.root }
+        guard current.count == 1, let live = current.first else {
+            Trace.log("show card — gone \(card.id.prefix(8))")
+            return
+        }
+        board.openEditor(live, client: client)
+        Trace.log("open card \(live.id)")
     }
 
     /// Start every startable card in one project, and keep the daemon's own
@@ -2995,10 +3055,14 @@ struct PanelView: View {
                     tab = item
                 } label: {
                     HStack(spacing: 4) {
-                        Text(item.rawValue.uppercased())
-                            .font(Theme.mono(10, weight: tab == item ? .semibold : .regular))
-                            .tracking(0.8)
-                            .foregroundStyle(tab == item ? Theme.phosphor : Theme.faint)
+                        GlassReader { on in
+                            Text(item.rawValue.uppercased())
+                                .font(Theme.mono(10, weight: tab == item ? .semibold : .regular))
+                                .tracking(0.8)
+                                .foregroundStyle(tab == item ? Theme.phosphor
+                                                 : (on ? Theme.muted : Theme.faint))
+                                .fixedSizeWhenGlass()
+                        }
                         // The same number the top bar draws, from the same
                         // function: two readouts of one count, never two rules.
                         if item == .inbox, blocking > 0 {
@@ -3017,7 +3081,7 @@ struct PanelView: View {
                 .reportsKeyboardFocus()
             }
         }
-        .overlay(Rectangle().strokeBorder(Theme.control, lineWidth: 1))
+        .modifier(RailTabSwitchLook())
         .padding(.horizontal, 12)
         .padding(.top, 8)
         .padding(.bottom, 8)
@@ -3405,6 +3469,22 @@ struct PanelView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
             Divider()
+        }
+    }
+}
+
+/// The fleet rail's Inbox / Agents / Map switch: one glass capsule where glass
+/// is on, the outlined box it always was where it is off.
+private struct RailTabSwitchLook: ViewModifier {
+    func body(content: Content) -> some View {
+        GlassReader { on in
+            if on {
+                content
+                    .clipShape(Capsule(style: .continuous))
+                    .glassOnly(in: Capsule(style: .continuous), interactive: true)
+            } else {
+                content.overlay(Rectangle().strokeBorder(Theme.control, lineWidth: 1))
+            }
         }
     }
 }

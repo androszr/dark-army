@@ -118,6 +118,7 @@ SLOW_FIXTURES: frozenset[tuple[str, str]] = frozenset({
     ("test_build_check.py", "fake_repo"),
     ("test_agents_poll.py", "fake_cli"),
     ("test_codex_attribution_freshness.py", "late_terminal"),
+    ("test_git_read_hardening.py", "trap"),
     ("test_merges.py", "repo"),
     ("test_pty_persist.py", "persist_host"),
     ("test_review_run_api.py", "project"),

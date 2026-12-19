@@ -926,6 +926,13 @@ struct BoardCardView: View {
                     .foregroundStyle(Theme.faint)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            // The local model's own line, verbatim; absent on every other card.
+            if !card.localLine.isEmpty {
+                Text(card.localLine)
+                    .font(Theme.Text.micro.mono())
+                    .foregroundStyle(Theme.faint)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if card.isAgentAuthored {
                 // Attribution matters here in a way it does not for a card
                 // somebody typed: this one arrived through a socket that
@@ -1089,6 +1096,24 @@ struct BoardCardView: View {
                     .font(.system(size: 10))
                     .foregroundStyle(readiness.warn ? Theme.amber : Theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            // Which hard rules are only asked for: the daemon's line under
+            // the readiness line, a press opens the list. Amber when any is
+            // only asked for, and the words say so too — colour is never
+            // alone. A warning, never a gate.
+            if let rules = card.readiness?.rules, rules.hasLine {
+                Button {
+                    requestHardRules(root: card.root, via: "goal_card")
+                } label: {
+                    Text(rules.line)
+                        .font(.system(size: 10))
+                        .foregroundStyle(rules.proseOnly > 0 ? Theme.amber : Theme.dim)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens the list of rules and what keeps each")
+                .clickable()
             }
             if !card.goalMark.isEmpty {
                 // Where the card stands in its goal, first, so the clip
@@ -1389,8 +1414,14 @@ struct BoardCardView: View {
     /// progress reads it.
     @ViewBuilder
     private var toolControl: some View {
-        let chipOnly = ProviderChoice.wordChipOnly(tools: chrome.tools,
-                                                   selected: card.tool)
+        // Local is a tile of its own beside Claude (a Claude card on a
+        // `local:<tag>` model), so the row reads the pair, not the tool.
+        let offered = ProviderChoice.offered(tools: chrome.tools,
+                                             localModels: chrome.localModels,
+                                             model: card.model)
+        let shown = ProviderChoice.shown(tool: card.tool, model: card.model)
+        let chipOnly = ProviderChoice.wordChipOnly(tools: offered,
+                                                   selected: shown)
         if canRetool {
             if chipOnly {
                 // A row that cannot show the truth hands back to the word
@@ -1403,11 +1434,11 @@ struct BoardCardView: View {
                           + "card names one it no longer offers — choose again "
                           + "in the card's detail window.")
             } else {
-                ProviderSwitch(tools: chrome.tools, installed: chrome.installed,
-                               selected: card.tool,
+                ProviderSwitch(tools: offered, installed: chrome.installed,
+                               selected: shown,
                                interactive: true,
                                showsNobody: false,
-                               pick: setTool,
+                               pick: pickAssistant,
                                // The panel's key monitor stands aside while
                                // the row holds the keyboard. Reported with
                                // this card's identity: another tile's
@@ -1736,9 +1767,11 @@ struct BoardCardView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 // Refine leads: it is the column's own verb, and the one
-                // `CardActionWeight` outlines here. Start ▾ survives beside
+                // `CardActionWeight` outlines here, unless a decision waits:
+                // Answer then (Delete still first). Start ▾ survives beside
                 // it as dim words because the gate is a confirmation, not a
                 // wall — the inline pair says what a press would skip.
+                if card.decisionDue { answerButton }
                 if card.noWorkDue {
                     // The refinement found nothing to plan: Delete leads, and
                     // closes the planning terminal with the card.
@@ -1780,11 +1813,13 @@ struct BoardCardView: View {
             case .prep:
                 EmptyView()
             case .backlog:
+                if card.decisionDue { answerButton }
                 if canStart { startSplit }
                 // LEAVE BATCH is drawn below the switch, for every column.
             case .inProgress:
-                // Done is the row's outlined verb, so it leads; Back keeps
-                // its place beside it and nothing takes a second line.
+                // Done is the row's outlined verb unless a decision waits,
+                // when Answer leads; Back keeps its place beside it and
+                // nothing takes a second line.
                 if card.decisionDue { answerButton }
                 doneButton
                 small("Back") { move(to: .backlog) }
@@ -1837,7 +1872,7 @@ struct BoardCardView: View {
     }
 
     /// Answer on a card waiting on a decision: the tile's one outlined verb
-    /// there. It opens the card window, where the answer field is, and writes nothing.
+    /// there, in any column but Done. It opens the card window, where the answer field is, and writes nothing.
     private var answerButton: some View {
         weighted(.answer) {
             Button("Answer") { openDetail() }
@@ -1962,11 +1997,18 @@ struct BoardCardView: View {
                 state.disarm()
                 setStartWhenPlanned(on)
             }))
-            .toggleStyle(.checkbox)
-            .controlSize(.small)
+            .toggleStyle(.checkbox).controlSize(.small)
             .font(Theme.prose(11))
             .foregroundStyle(Theme.dim)
+            .accessibilityHint(hardRulesHint)
             .clickable()
+    }
+
+    /// The card's project's hard-rules line, for the tick's spoken hint (the
+    /// panel draws no tooltips): the daemon's words, `""` where unmeasured.
+    private var hardRulesHint: String {
+        client.snapshot.enrollment.readiness?.summary(for: card.root)?
+            .rules?.line ?? ""
     }
 
     private func setStartWhenPlanned(_ on: Bool) {
@@ -2206,13 +2248,30 @@ struct BoardCardView: View {
         }
     }
 
-    private func setTool(_ tool: String) {
+    /// A press on the row: `ProviderChoice.write` turns the tile into the
+    /// card's (tool, model) pair — Local is Claude on a local model.
+    private func pickAssistant(_ picked: String) {
+        guard let write = ProviderChoice.write(picked: picked, tool: card.tool,
+                                               model: card.model,
+                                               localModels: chrome.localModels)
+        else { return }
+        if write.tool != card.tool {
+            setTool(write.tool, model: write.model)
+        } else {
+            setTool(nil, model: write.model)
+        }
+    }
+
+    private func setTool(_ tool: String?, model: String = "") {
         state.disarm()
         Task { @MainActor in
-            // Only `tool` — the store clears a now-wrong model itself, so no
-            // route can miss the clear and the panel keeps no bookkeeping of
-            // its own about which model belongs to which assistant.
-            let result = await client.boardUpdate(card.id, fields: ["tool": tool])
+            // `tool` alone for an ordinary pick — the store clears a
+            // now-wrong model itself. A pick of Local, or Claude from Local,
+            // names the model too, in the same write.
+            var fields: [String: String] = [:]
+            if let tool { fields["tool"] = tool }
+            if tool == nil || !model.isEmpty { fields["model"] = model }
+            let result = await client.boardUpdate(card.id, fields: fields)
             state.refusals[card.id] = result.ok ? "" : result.detail
             await client.refresh()
         }

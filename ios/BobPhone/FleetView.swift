@@ -103,16 +103,17 @@ extension Snapshot {
     }
 }
 
-/// The host Mac's CPU, memory and internet in words — the one rule the
+/// The host Mac's CPU, GPU, memory and internet in words — the one rule the
 /// Fleet line and its spoken label share. Pure, in this file for
 /// `MacPower`'s reason. `nil` draws nothing: an older Mac (`available`
 /// false). An unmeasured figure is left out, never said as zero.
 enum MacVitals {
-    static func line(available: Bool, cpuPct: Int?, ramPct: Int?,
+    static func line(available: Bool, cpuPct: Int?, gpuPct: Int? = nil, ramPct: Int?,
                      pingMs: Int?, online: Bool) -> String? {
         guard available else { return nil }
         var parts: [String] = []
         if let cpuPct { parts.append("cpu \(cpuPct)%") }
+        if let gpuPct { parts.append("gpu \(gpuPct)%") }
         if let ramPct { parts.append("ram \(ramPct)%") }
         if online, let pingMs {
             parts.append("net \(pingMs) ms")
@@ -205,9 +206,10 @@ struct FleetView: View {
                     .listRowSeparator(.hidden)
                     .listRowBackground(Theme.bg)
             }
-            // CPU, memory and the internet round trip: a label too.
+            // CPU, GPU, memory and the internet round trip: a label too.
             if let line = MacVitals.line(available: snapshot.vitals.available,
                                          cpuPct: snapshot.vitals.cpuPct,
+                                         gpuPct: snapshot.vitals.gpuPct,
                                          ramPct: snapshot.vitals.ramPct,
                                          pingMs: snapshot.vitals.pingMs,
                                          online: snapshot.vitals.online) {

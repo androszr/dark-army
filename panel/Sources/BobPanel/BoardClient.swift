@@ -255,8 +255,13 @@ extension DaemonClient {
     /// (the launcher preference, the enrolment ledger, the one-per-project
     /// launch bound, the cooldown) and every refusal comes back in `detail`
     /// as words to draw verbatim under the Start button.
-    func spawnTerminal(root: String, tool: String) async -> ActionResult {
-        await post(["action": "spawn_terminal", "root": root, "tool": tool])
+    func spawnTerminal(root: String, tool: String, model: String = "") async -> ActionResult {
+        var body: [String: String] = ["action": "spawn_terminal", "root": root,
+                                      "tool": tool]
+        // Only a local choice's Ollama tag, only when one was picked: an
+        // older daemon never sees the key it would ignore.
+        if !model.isEmpty { body["model"] = model }
+        return await post(body)
     }
 
     /// **Fix with an agent** on the Autopilot page: the daemon opens a Claude
@@ -434,6 +439,22 @@ extension DaemonClient {
     func boardWithPartner(_ cardId: String, on: Bool) async -> ActionResult {
         await post(["action": "board_update", "card_id": cardId,
                     "with_partner": on ? "1" : ""])
+    }
+
+    /// Choose the model a goal's step cards run on (`""` is Claude, else a
+    /// local choice). `boardWithPartner`'s shape: one field, no
+    /// `expected_revision`, the desk token through `post`; the store refuses a
+    /// malformed choice or a card that is not a goal, in words.
+    func boardStepModel(_ cardId: String, model: String) async -> ActionResult {
+        await post(["action": "board_update", "card_id": cardId,
+                    "step_model": model])
+    }
+
+    /// Measure the local model's speed and time to first word (Test speed on
+    /// the dashboard's local-model box). Loopback only, behind the desk token;
+    /// `detail` is the daemon's words (`started`, or why not).
+    func localSpeedTest() async -> ActionResult {
+        await post(["action": "local_model_speed_test"])
     }
 
     /// Press Start on every startable card in this project's Backlog, in
@@ -772,6 +793,25 @@ extension DaemonClient {
         noteAuthRefused(code)
         guard code == 200 else { return nil }
         return try? JSONDecoder().decode(KnowledgeReport.self, from: data)
+    }
+
+    /// One project's hard rules (`GET /api/hard-rules?root=`, desk token via
+    /// `request(_:)`), the Hard rules window's list. `knowledgeReport`'s
+    /// shape: a 403 is noted and anything but 200 is `nil`.
+    func hardRulesReport(root: String) async -> HardRulesReport? {
+        guard !root.isEmpty,
+              let encoded = root.addingPercentEncoding(
+                withAllowedCharacters: Self.knowledgeRootUnreserved)
+        else { return nil }
+        var req = request("/api/hard-rules?root=\(encoded)")
+        req.timeoutInterval = 15
+        guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            return nil
+        }
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        noteAuthRefused(code)
+        guard code == 200 else { return nil }
+        return try? JSONDecoder().decode(HardRulesReport.self, from: data)
     }
 
     /// Every scout report the daemon lists, newest first, no bodies — or

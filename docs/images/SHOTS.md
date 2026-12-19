@@ -48,6 +48,13 @@ Dark Army process that was up before it started is up after, same pid.
 - **Your state folder.** The strip is drawn in its own short-lived process
   whose `HOME` is a fresh temporary folder, checked before anything is drawn.
 
+- **Glass is drawn by the window server.** `NSView.cacheDisplay` draws no
+  Liquid Glass, so `DemoShotsTests` reads each off-screen window's image as
+  the window server composites it (`CGWindowListCreateImage`, looked up by
+  name; only the test process's own window, no screen-recording grant), on
+  the Signal canvas a real desktop would stand behind. It falls back to
+  `cacheDisplay` when that call is missing.
+
 ## Change the story
 
 Edit `panel/Tests/Fixtures/demo-shots.json`, then run `check` before

@@ -69,8 +69,11 @@ struct ProviderSwitch: View {
         knownMarks.contains(selected) ? selected : nil
     }
 
-    private static func name(for provider: String) -> String {
-        ProviderMark.displayName(provider)
+    /// The tile's spoken and drawn name. Local has no artwork and is not a
+    /// provider `ProviderMark` knows (its default would say "Claude").
+    static func name(for provider: String) -> String {
+        provider == ProviderChoice.local ? ProviderChoice.localName
+                                         : ProviderMark.displayName(provider)
     }
 
     @State private var cursor: Int = 0
@@ -109,7 +112,7 @@ struct ProviderSwitch: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(ProviderChoice.groupLabel)
         .accessibilityValue(ProviderChoice.value(selected: selected,
-                                                 name: ProviderMark.displayName))
+                                                 name: Self.name(for:)))
     }
 
     private func move(_ step: Int, count: Int) -> KeyPress.Result {
@@ -300,5 +303,61 @@ enum ProviderChoice {
     /// Where the cursor starts: on the chosen tile, else the first.
     static func startCursor(tiles: [Tile]) -> Int {
         tiles.firstIndex(where: \.selected) ?? 0
+    }
+
+    /// The Local tile. **Not a fourth tool**: a card on a model Ollama serves
+    /// on this Mac keeps `tool` "claude" and holds `local:<tag>` as its model
+    /// (`docs/local-model.md`). The row draws it as a choice of its own, right
+    /// after Claude, and a press on it writes the pair.
+    static let local = "local"
+    static let localName = "Local"
+    static let localPrefix = "local:"
+
+    /// Whether a model id is a local choice (`local:<tag>`).
+    static func isLocalModel(_ model: String) -> Bool {
+        model.hasPrefix(localPrefix) && model.count > localPrefix.count
+    }
+
+    /// The tiles' tools: the daemon's list, with Local right after Claude
+    /// wherever the Mac lists a local model or the card already names one.
+    static func offered(tools: [String], localModels: [String],
+                        model: String) -> [String] {
+        guard let at = tools.firstIndex(of: "claude"), !tools.contains(local),
+              !localModels.isEmpty || isLocalModel(model) else { return tools }
+        var out = tools
+        out.insert(local, at: at + 1)
+        return out
+    }
+
+    /// The tile drawn as chosen: Local for Claude on a local model.
+    static func shown(tool: String, model: String) -> String {
+        tool == "claude" && isLocalModel(model) ? local : tool
+    }
+
+    /// What one press writes to the card.
+    struct Write: Equatable {
+        let tool: String
+        let model: String
+    }
+
+    /// The write a press on `picked` makes, or `nil` for none (the tile
+    /// already chosen, or Local with nothing listed): Local is Claude on the
+    /// first local model the Mac lists;
+    /// Claude from Local goes back to Claude's Default; any other assistant
+    /// writes the tool alone and the store clears the model.
+    static func write(picked: String, tool: String, model: String,
+                      localModels: [String]) -> Write? {
+        if picked == shown(tool: tool, model: model) { return nil }
+        if picked == local {
+            guard let first = localModels.first else { return nil }
+            return Write(tool: "claude", model: first)
+        }
+        return Write(tool: picked, model: "")
+    }
+
+    /// The models a chooser offers under the chosen tile: the local ones
+    /// alone under Local, every other one under any other tile.
+    static func models(shown: String, options: [String]) -> [String] {
+        options.filter { isLocalModel($0) == (shown == local) }
     }
 }

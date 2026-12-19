@@ -15,6 +15,8 @@ struct NewTerminalSheet: View {
 
     @State private var root = ""
     @State private var tool = ""
+    /// The local choice picked in "Run on", `""` for Claude's own servers.
+    @State private var localModel = ""
     @State private var prompt = ""
     @State private var refusal = ""
     @State private var working = false
@@ -26,7 +28,12 @@ struct NewTerminalSheet: View {
 
     private var board: Board { client.snapshot.board }
     private var enrolled: [EnrolledProject] { client.snapshot.enrollment.enrolled }
-    private var key: String { "\(root)|\(tool)" }
+    private var key: String { "\(root)|\(tool)|\(localModel)" }
+    private var localChoices: [String] {
+        PhoneAdhocTerminal.localChoices(
+            tool: tool, models: board.localModels,
+            terminalSupported: client.snapshot.localModel.terminalSupported)
+    }
     private var armed: Bool { arm.spawnTerminal == key }
 
     var body: some View {
@@ -61,6 +68,32 @@ struct NewTerminalSheet: View {
                 }
                 .pickerStyle(.segmented)
                 .accessibilityLabel("Assistant")
+
+                // Claude on the local model, from the phone (`docs/local-model.md`).
+                // Drawn only when the Mac says it takes the choice.
+                if !localChoices.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Run on")
+                            .font(Theme.mono(11))
+                            .foregroundStyle(Theme.faint)
+                        Picker("Run on", selection: $localModel) {
+                            Text("Claude's servers").tag("")
+                            ForEach(localChoices, id: \.self) { choice in
+                                Text(Board.modelLabel(choice)).tag(choice)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .font(Theme.mono(13))
+                        .frame(minHeight: 44)
+                        .accessibilityLabel("Run on")
+                        if !localModel.isEmpty, !board.localNote.isEmpty {
+                            Text(board.localNote)
+                                .font(Theme.mono(11))
+                                .foregroundStyle(Theme.dim)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("First prompt, optional")
@@ -120,7 +153,11 @@ struct NewTerminalSheet: View {
             }
         }
         .onChange(of: root) { _, _ in arm.disarm() }
-        .onChange(of: tool) { _, _ in arm.disarm() }
+        .onChange(of: tool) { _, _ in
+            arm.disarm()
+            localModel = ""
+        }
+        .onChange(of: localModel) { _, _ in arm.disarm() }
         .onDisappear {
             arm.disarm()
             startTask?.cancel()
@@ -142,6 +179,8 @@ struct NewTerminalSheet: View {
         refusal = ""
         let chosenRoot = root
         let chosenTool = tool
+        let chosenModel = PhoneAdhocTerminal.model(
+            tool: tool, picked: localModel, models: board.localModels)
         let line = PhoneAdhocTerminal.promptLine(prompt)
         let label = enrolled.first(where: { $0.root == chosenRoot })?.label ?? ""
         let pressedAt = Date().timeIntervalSince1970
@@ -152,7 +191,10 @@ struct NewTerminalSheet: View {
         startTask = Task { @MainActor in
             let result = await client.post(
                 action: PhoneActions.spawnTerminal,
-                fields: ["root": chosenRoot, "tool": chosenTool])
+                fields: chosenModel.isEmpty
+                    ? ["root": chosenRoot, "tool": chosenTool]
+                    : ["root": chosenRoot, "tool": chosenTool,
+                       "model": chosenModel])
             guard !Task.isCancelled else { return }
             guard result.ok else {
                 working = false

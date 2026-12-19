@@ -202,16 +202,16 @@ def _same_url(a: str, b: str) -> bool:
 
 def argv_remotes(root: str) -> list:
     """`git remote -v`: `<name>\\t<url> (fetch|push)` per line."""
-    return work_record._git(root) + ["remote", "-v"]
+    return work_record._git_read(root) + ["remote", "-v"]
 
 
 def argv_head_branch(root: str) -> list:
-    return work_record._git(root) + ["symbolic-ref", "-q", "--short", "HEAD"]
+    return work_record._git_read(root) + ["symbolic-ref", "-q", "--short", "HEAD"]
 
 
 def argv_tracking(root: str, remote: str, branch: str) -> list:
     """Whether `refs/remotes/<remote>/<branch>` exists (exit 0 and its hash)."""
-    return work_record._git(root) + [
+    return work_record._git_read(root) + [
         "rev-parse", "--verify", "--quiet",
         f"refs/remotes/{remote}/{branch}^{{commit}}"]
 
@@ -221,7 +221,7 @@ def argv_unpushed(root: str, remote: str, branch: str, tracked: bool) -> list:
     one more than the page holds. `--first-parent` keeps a card's own branch
     commits out: a card is its merge commit. Without a tracking ref for the
     branch, everything no ref of that remote has."""
-    base = work_record._git(root) + [
+    base = work_record._git_read(root) + [
         "log", "--no-color", "--first-parent",
         "--format=%H%x1f%s%x1e", "-n", str(MAX_COMMITS + 1), "HEAD"]
     if tracked:
@@ -231,7 +231,7 @@ def argv_unpushed(root: str, remote: str, branch: str, tracked: bool) -> list:
 
 def argv_unpushed_count(root: str, remote: str, branch: str,
                         tracked: bool) -> list:
-    base = work_record._git(root) + ["rev-list", "--count", "--first-parent",
+    base = work_record._git_read(root) + ["rev-list", "--count", "--first-parent",
                                      "HEAD"]
     if tracked:
         return base + [f"^refs/remotes/{remote}/{branch}", "--"]

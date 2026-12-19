@@ -90,9 +90,10 @@ struct AutopilotPane: View {
             Text("Autopilot")
                 .font(Theme.Text.heading.prose(.semibold))
                 .foregroundStyle(Theme.text)
-            Text(page.listed
+            Text(!page.listed ? "Reading the goals…"
+                 : page.goals.isEmpty
                  ? "No goal has run yet. File a goal card, then press START: its progress, trouble and what needs you appear here."
-                 : "Reading the goals…")
+                 : "No goal has run for the project chosen on the left. File a goal card there and press START, or choose All to see every goal.")
                 .font(Theme.Text.body.prose())
                 .foregroundStyle(Theme.faint)
                 .fixedSize(horizontal: false, vertical: true)

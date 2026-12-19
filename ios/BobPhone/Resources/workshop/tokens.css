@@ -38,4 +38,10 @@
   --signal-size-desktopControl: 36px;
   --signal-size-phoneControl: 48px;
   --signal-size-phoneTarget: 44px;
+  --signal-glass-tintAccent: 22px;
+  --signal-glass-tintNeedsYou: 30px;
+  --signal-glass-tintWell: 28px;
+  --signal-glass-cardRadius: 14px;
+  --signal-glass-panelRadius: 18px;
+  --signal-glass-barRadius: 22px;
 }

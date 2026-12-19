@@ -9,3 +9,8 @@
 - **Generated Swift is regenerated, never hand-edited.** If contracts or
   tokens are generated from another tree, run the generator and commit its
   output alongside.
+- **No look of its own, no new look.** When the project defines no styling of
+  its own, new UI uses the Dark Army design kit in `design/apple/` (`Theme`,
+  `SignalTokens`, `Glass`): content stays Signal, chrome becomes glass, tint
+  means press this, never glass on glass. A project that has its own look
+  keeps it.

@@ -21,7 +21,7 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Iterable, Optional
 
 # Where Claude Code stores per-session transcripts:
 #   ~/.claude/projects/<encoded-cwd>/<session-id>.jsonl
@@ -1573,10 +1573,16 @@ def _record_miss(session_id: str) -> None:
     _TRANSCRIPT_MISSES[session_id] = now
 
 
-def resolve_transcript(session_id: str, projects_dir: Path = CLAUDE_PROJECTS_DIR) -> str:
+def resolve_transcript(session_id: str, projects_dir: Path = CLAUDE_PROJECTS_DIR,
+                       extra_dirs: Iterable = ()) -> str:
     """Locate a session's transcript by id (globbing across project dirs, since
     the daemon doesn't always receive the transcript_path). Returns the newest
     match, or "" if none. Session ids are UUIDs, so collisions are unrealistic.
+
+    ``extra_dirs`` are other accounts' ``<config_dir>/projects`` folders
+    (`docs/launch-accounts.md`): a session launched on another account writes
+    its transcript there, never under ``~/.claude``, and searched only here its
+    row had no stats and no question at all (19 Dec 2026).
 
     Memoised on the resolved path. A hit is re-checked with one stat: a transcript
     the user deleted must not keep being reported as present. A miss is memoised
@@ -1596,10 +1602,12 @@ def resolve_transcript(session_id: str, projects_dir: Path = CLAUDE_PROJECTS_DIR
             return ""
         del _TRANSCRIPT_MISSES[session_id]
 
-    try:
-        matches = list(projects_dir.glob(f"*/{session_id}.jsonl"))
-    except OSError:
-        return ""
+    matches = []
+    for folder in (projects_dir, *extra_dirs):
+        try:
+            matches.extend(Path(folder).glob(f"*/{session_id}.jsonl"))
+        except (OSError, TypeError, ValueError):
+            continue
     if not matches:
         _record_miss(session_id)
         return ""

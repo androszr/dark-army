@@ -91,7 +91,7 @@ final class KnowledgeWindowController: NSObject, NSWindowDelegate {
             backing: .buffered, defer: false)
         win.identifier = NSUserInterfaceItemIdentifier("bob-knowledge")
         let hosting = NSHostingView(
-            rootView: KnowledgeWindowRoot(client: client, state: state))
+            rootView: KnowledgeWindowRoot(client: client, state: state).signalLook(client))
         let host = ScaleHostView(hosting: hosting)
         scaleHost = host
         win.contentView = host

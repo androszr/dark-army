@@ -80,6 +80,9 @@ struct SettingsRow: Equatable, Identifiable {
         case stopPackSync(root: String)
         /// Inspect this enrolled project's knowledge notes.
         case knowledge(root: String)
+        /// Open the Hard rules window on this root: which of its "never" and
+        /// "always" rules are enforced and which are only asked for.
+        case hardRules(root: String, via: String = "settings")
         /// Open the Checks window on this enrolled project's manual checks.
         case manualChecks(root: String)
         /// Settings ▸ Projects ▸ Deploy ▸ Set the remote…: a text prompt for a
@@ -154,6 +157,29 @@ enum SettingsMenuModel {
         ("Grok", "grok"),
     ]
 
+    /// "Dark Army's helpers run on": Claude, then each local choice
+    /// (`set_helpers_local_model`). `nil` when there is nothing to choose.
+    static func helpersLocalSubmenu(settings s: DaemonClient.Settings,
+                                    localModels: [String]) -> SettingsRow? {
+        let chosen = s.helpersLocalModel
+        let choices = localModels + (chosen.isEmpty || localModels.contains(chosen)
+                                     ? [] : [chosen])
+        guard !choices.isEmpty else { return nil }
+        return submenu(
+            "Dark Army's helpers run on",
+            id: "submenu:helpers-local-model",
+            tooltip: "Naming sessions, scoring a card's importance, grouping "
+                + "cards and drafting with Prepare. On the local model they "
+                + "cost no Claude tokens but are slower and weaker; when "
+                + "Ollama is off they quietly use Claude as before.",
+            rows: [pick("Claude", action: "set_helpers_local_model",
+                        value: .string(""), selected: chosen.isEmpty)]
+                + choices.map { choice in
+                    pick(Board.modelLabel(choice), action: "set_helpers_local_model",
+                         value: .string(choice), selected: chosen == choice)
+                })
+    }
+
     /// The deploy watch's re-run rungs (`set_deploy_ci_reruns`): how many
     /// times a GitHub run no runner picked up is run again; 0 is off.
     static let ciRerunOptions: [(label: String, value: Int)] = [
@@ -203,6 +229,7 @@ enum SettingsMenuModel {
         "set_board_close_terminal",
         "set_board_compact",
         "set_board_epics",
+        "set_classic_look",
         "set_cyber_cursor",
         "set_comm_chat",
         "set_analytics_enabled",
@@ -250,7 +277,8 @@ enum SettingsMenuModel {
         talkConsent: TalkConsent = .unknown,
         talkClash: Bool = false,
         talkRegistrationRefusal: String = "",
-        githubNotes: [String: String] = [:]
+        githubNotes: [String: String] = [:],
+        localModels: [String] = []
     ) -> [SettingsRow] {
         let s = settings
         // The table rides the settings push; a caller may hand a different
@@ -424,7 +452,13 @@ enum SettingsMenuModel {
                              value: .string(option.value),
                              selected: s.defaultTool == option.value)
                     }),
-            ]))
+                // Dark Army's own small helpers (session names, importance
+                // scores, grouping, Prepare) on the local model, or Claude.
+                // Drawn only where the daemon lists a local choice, or one
+                // is already set so it can be cleared (`docs/local-model.md`).
+                // The stuck-turn judge stays on Claude.
+                helpersLocalSubmenu(settings: s, localModels: localModels),
+            ].compactMap { $0 }))
 
         // Which Claude account the sessions Dark Army opens use
         // (`docs/launch-accounts.md`); drawn on Board after Pipeline.
@@ -442,7 +476,7 @@ enum SettingsMenuModel {
         out.append(submenu(
             "Maintenance", id: "submenu:maintenance",
             tooltip: maintenanceTooltip,
-            rows: maintenanceRows(s, maintenance)))
+            rows: maintenanceRows(s, maintenance, enrollment: enrollment)))
 
         // Absent, not empty, against a menu bar that sends no table.
         if models.available {
@@ -492,6 +526,13 @@ enum SettingsMenuModel {
                      value: .int(step.percent),
                      selected: PanelScale.resolved(s.panelScale) == step.percent)
             }))
+
+        // The Classic look switch (19 Dec 2026): the opaque look from before
+        // Liquid Glass. A panel-only look, the cyber cursor's shape; the key
+        // is never renamed and it is not one of the proposable settings.
+        out.append(toggle(
+            "Classic look", action: "set_classic_look", isOn: s.classicLook,
+            tooltip: "The opaque look from before Liquid Glass. Older macOS always uses it."))
 
         // The cyber cursor's one switch (31 Oct 2026). The key is never
         // renamed; the action rides the stdin/stdout channel, no daemon table.
@@ -943,14 +984,32 @@ enum SettingsMenuModel {
     /// start hour. A chore the daemon does not list (an older Mac) still
     /// gets its switch; its line says so.
     static func maintenanceRows(_ s: DaemonClient.Settings,
-                                _ section: MaintenanceSection) -> [SettingsRow] {
-        var rows: [SettingsRow] = [
+                                _ section: MaintenanceSection,
+                                enrollment: Enrollment? = nil) -> [SettingsRow] {
+        var rows: [SettingsRow] = []
+        // Chores run only in Dark Army's own checkout, so the line above the
+        // switch is that project's hard rules, in the daemon's words: how
+        // many checkable rules are only asked for before the night runs.
+        if let enrollment,
+           let own = enrollment.checklist?.ownCheckoutRoots.sorted().first {
+            let line = enrollment.readiness?.summary(for: own)?.rules?.line ?? ""
+            rows.append(info(
+                line.isEmpty ? "Hard rules · not measured yet"
+                             : "Hard rules · \(line)",
+                id: "info:maintenance-hardrules"))
+            rows.append(SettingsRow(
+                id: "custom:hardRules:maintenance:\(own)",
+                title: "See the rules",
+                kind: .custom(.hardRules(root: own, via: "maintenance")),
+                tooltip: "A warning, never a gate: the chores run whatever "
+                    + "this says."))
+        }
+        rows.append(
             toggle("Run maintenance at night",
                    action: "set_maintenance", isOn: s.maintenanceEnabled,
                    tooltip: "Off until you turn it on. On, each switched-on "
                        + "chore below opens one session inside the night "
-                       + "window, at most once a day."),
-        ]
+                       + "window, at most once a day."))
         let chores: [(id: String, title: String, action: String, isOn: Bool)] = [
             ("docs", "Docs check", "set_maintenance_docs", s.maintenanceDocs),
             ("sweep", "Leftover folders", "set_maintenance_sweep", s.maintenanceSweep),

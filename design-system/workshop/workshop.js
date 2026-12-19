@@ -7,6 +7,7 @@
     radii: Object.keys(defaults.radii),
     type: Object.keys(defaults.type),
     size: Object.keys(defaults.size),
+    glass: Object.keys(defaults.glass),
   };
   const controls = document.getElementById("token-controls");
   const output = document.getElementById("export-json");

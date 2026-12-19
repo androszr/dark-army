@@ -152,9 +152,9 @@ def test_the_phone_card_screen_assistant_is_no_menu():
     # pick is on its way (until the board names the tool asked for), never
     # the Mac's old value under a dimmed row — that read as a tap that
     # missed and was tapped again.
-    assert "selected: pendingTool ?? card.tool" in picker
+    assert "tool: pendingTool ?? card.tool" in picker
     assert "pendingTool = name" in text
-    assert "if !result.ok { pendingTool = nil }" in text
+    assert "if !result.ok {\n                pendingTool = nil" in text
     model = _block(text, "private var modelPicker: some View {")
     assert "Text(shownModelLabel)" in model
     assert ".disabled(pressed == .model)" in model
@@ -165,7 +165,7 @@ def test_the_phone_composer_menu_helper_is_gone():
     text = _read(PHONE_RULE)
     assert "func picker(_ label: String" not in text
     assert 'picker("assistant"' not in text
-    assert "PhoneProviderSwitch(tools: board.tools, installed: board.installed," in text
+    assert "PhoneProviderSwitch(tools: ProviderChoice.offered(" in text
 
 
 def test_the_chip_only_gate_replaced_falls_back_to_chip():
