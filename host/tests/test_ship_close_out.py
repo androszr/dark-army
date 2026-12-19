@@ -69,7 +69,7 @@ class _Stub:
     grandparent), plus a recorder for every `/api/action` body and a count
     of every read."""
 
-    def __init__(self, replies, rows=None, raw_state=None):
+    def __init__(self, replies, rows=None, raw_state=None, port=0):
         self.replies = replies          # action -> bytes body (b"" = no body)
         self.rows = rows if rows is not None else {
             "running": [{"session_id": SESSION_ID, "pid": os.getpid()}],
@@ -78,7 +78,7 @@ class _Stub:
         self.actions = []               # actions seen, in order
         self.session_ids = []           # session_id on each action, in order
         self.gets = 0                   # every GET, whatever its path
-        self._server = HTTPServer(("127.0.0.1", 0), self._handler())
+        self._server = HTTPServer(("127.0.0.1", port), self._handler())
         self.port = self._server.server_port
         self._thread = threading.Thread(target=self._server.serve_forever,
                                         kwargs={"poll_interval": 0.05},
