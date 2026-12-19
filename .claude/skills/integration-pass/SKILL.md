@@ -317,3 +317,15 @@ SKIPPED: <any check not run, and why>
 Be explicit about what was skipped. A report that silently omits the bundle
 section reads as "packaging is fine" when nobody built it — and packaging is the
 one thing here that only fails after the user has already installed it.
+
+## When a check fails
+
+| What you see | What to do |
+|---|---|
+| The build prints a `REFUSED` line | Report the bundle half as not checked, quoting the line. A version refusal alone is passed by `--allow-untagged`; never use `--dev` to get past it. |
+| Paths resolve to `host/host/dist` | Run from the repo root with the absolute `APP`, as the block above does. |
+| The bundle's own interpreter is absent | The import check is *skipped*. Say so, and never run the app instead. |
+| `test_frozen_bundle.py` skips | A skip is not a pass. Report it as skipped, with its reason. |
+| A `NOT IN setup.py` hit | Cross-check how it is imported: a lazy import is `BLOCK`, a static one is `NOTE`. |
+| Check 7 prints a warning on stderr | The paths were wrong and nothing was scanned. That is a finding: list the two source directories literally. |
+| The banner cannot be read | Show no banner. |

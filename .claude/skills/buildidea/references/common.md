@@ -235,3 +235,23 @@ The integration and security stages consume these same artifacts independently.
 Independent read-heavy review agents may run in parallel only when their
 inputs are stable. Do not let multiple agents edit the same working tree
 concurrently.
+
+## When a step fails
+
+Each row points at the reference section that states the rule in full; that section wins.
+
+| What you see | What to do |
+|---|---|
+| Phase 0: `CLAUDE.md` is absent | Stop. It is the agents' ground truth. |
+| Phase 0: `host/.venv/bin/pytest` is absent | Say so and offer the setup line from CONTRIBUTING.md. The gates cannot run until it exists. |
+| Phase 0: no `swift` on PATH | The panel gate is *skipped*, not passed, and panel criteria become MANUAL. |
+| Phase 0 step 6: `impact` returns `UNKNOWN` | Inspect text callers and dynamic entry points, and proceed only when they bound the change. |
+| A banner file cannot be read | Show no banner. |
+| Preflight BLOCK (plan.md, Phase 4) | Iterate the plan. If the same check BLOCKs after two rounds, show the raw matched lines and offer the explicit override. |
+| Attach refuses, or replies with something unknown (plan.md, Phase 5) | Report it and leave the existing card alone. Never create a duplicate. |
+| `close-out.sh` prints a `close-out:` line (plan.md, Phase 5b) | End the turn on that line, verbatim. Never `/clear`, and never repeat a refused close. |
+| A gate is red on an id outside the delta (implement.md, Gates) | Run `gate.sh classify` once: the answer is `PRE-EXISTING`, `IN-FLIGHT` or `YOURS`. |
+| The suite lock times out (exit 75) | It is not an attempt. Run it through `gate.sh run` once the other suite has finished. |
+| The verifier says `FAIL` (implement.md, Phase 6f) | Re-dispatch the implementer with the FAIL list as gaps. After two verify cycles, surface it to the person. |
+| A door review returns `BLOCK` | Send it back to the implementer, then rerun the affected verification and the blocking review. |
+| `detect_changes` is partial, truncated, unavailable or `UNKNOWN` | Do not commit. Resolve it, or report the run incomplete. |
