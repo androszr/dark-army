@@ -14,6 +14,8 @@ of a run record somebody else wrote. Seven subcommands:
     each, with the room left), the preservation map in
     ``docs/ship-efficiency.md`` and the conservative fallback; the aggregate
     against the recorded baseline is printed as information, not a gate.
+    It also prints the instruction lint's `warning:` lines (shouting and effort
+    phrases, from `tools/skill_lint.py`), as information and not a gate.
     ``--source`` states in words where the measured tree came from and is
     written into the output as ``source`` — the recorded baseline fixture
     carries one, like the paragraph fixture.
@@ -91,6 +93,7 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import hashlib
+import importlib.util
 import json
 import re
 import sqlite3
@@ -1231,6 +1234,30 @@ def _skill_costs_module():
     return skill_costs
 
 
+def _skill_lint_module():
+    """`tools/skill_lint.py`, loaded by path: `tools/` is not on `sys.path` when
+    this file is itself loaded by path, so a plain import would depend on order."""
+    path = Path(__file__).with_name("skill_lint.py")
+    if not path.is_file():
+        return None
+    name = "_skill_lint_by_path"  # its own name: never shadows a test's `skill_lint`
+    module = sys.modules.get(name)
+    if module is None:
+        spec = importlib.util.spec_from_file_location(name, path)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module  # dataclasses reads its module while decorating
+        spec.loader.exec_module(module)
+    return module
+
+
+def instruction_warnings(root: Path) -> list[str]:
+    """The instruction lint's shouting warnings as printable lines."""
+    module = _skill_lint_module()
+    if module is None:
+        return []
+    return [f.text() for f in module.shouting(root)]
+
+
 def skills_report(history: Path, days: int, skill: str | None = None) -> dict:
     """The skill-cost fold over ``history.db`` read-only: the same adding-up
     (``skill_costs.fold``) the daemon serves, never a second one."""
@@ -1824,6 +1851,8 @@ def main(argv: list[str] | None = None) -> int:
                           f"({(1 - after / before) * 100:.1f}% smaller) — information, not a gate")
                 for note in edited:
                     print(f"note: {note}")
+                for line in instruction_warnings(root):
+                    print(line)
                 return _print_problems("inventory --check", problems)
             if not args.output:
                 print(json.dumps(result, indent=2, sort_keys=True))
