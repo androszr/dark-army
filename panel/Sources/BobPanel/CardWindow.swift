@@ -8,6 +8,11 @@ import SwiftUI
 enum CardWindowMetrics {
     static let minWidth: CGFloat = 620
     static let minHeight: CGFloat = 620
+    /// The size the window first opens at: half as large again as the floor,
+    /// so a card opens with room to read (and, at 930pt, its sidebar drawn).
+    /// Still clamped to the screen's visible frame on placement.
+    static let defaultWidth: CGFloat = minWidth * 1.5
+    static let defaultHeight: CGFloat = minHeight * 1.5
     /// From this width a saved card draws its properties sidebar (UI audit B1).
     static let sidebarFrom: CGFloat = 900
     static let sidebarWidth: CGFloat = 260
@@ -179,8 +184,8 @@ final class CardWindowController: NSObject, NSWindowDelegate {
         if let window { return window }
         let win = NSWindow(
             contentRect: NSRect(x: 0, y: 0,
-                                width: CardWindowMetrics.minWidth,
-                                height: CardWindowMetrics.minHeight),
+                                width: CardWindowMetrics.defaultWidth,
+                                height: CardWindowMetrics.defaultHeight),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered, defer: false)
         win.identifier = NSUserInterfaceItemIdentifier("bob-card")
@@ -211,8 +216,8 @@ final class CardWindowController: NSObject, NSWindowDelegate {
         guard let screen = screenHint?() ?? win.screen ?? NSScreen.main else { return }
         let visible = screen.visibleFrame
         let factor = PanelScale.factor(client.context.settings.panelScale)
-        let size = NSSize(width: CardWindowMetrics.minWidth * factor,
-                          height: CardWindowMetrics.minHeight * factor)
+        let size = NSSize(width: CardWindowMetrics.defaultWidth * factor,
+                          height: CardWindowMetrics.defaultHeight * factor)
         let frame = NSRect(x: (visible.midX - size.width / 2).rounded(),
                            y: (visible.midY - size.height / 2).rounded(),
                            width: size.width, height: size.height)
