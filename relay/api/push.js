@@ -82,7 +82,7 @@ const ACTIVITY_EVENTS = ["update", "end"];
 const ACTIVITY_KINDS = ["permission", "question", "picks", "attention"];
 const TOOL_CLASSES = ["bash", "edit", "write", "web", "mcp", "other"];  // the ask's class, off the tool name; relay_client.ACTIVITY_TOOL_CLASSES
 // The page a tap opens, pinned to relay_client.PUSH_ROUTES; off it is omitted, never a 400.
-const ROUTES = ["scouting", "worktrees"];
+const ROUTES = ["scouting", "worktrees", "needs"];
 // identity.NAMES lowercased, pinned by test_phone_buzz_kinds.py. The one
 // face check for the buzz and the live card alike: a face off this list is
 // dropped, and one the list knows always reaches the phone.

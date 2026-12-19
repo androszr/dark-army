@@ -716,10 +716,9 @@ surface; read raw, a stop-and-resume flicker inside the window cost an
 update and an end for a card the phone never started) — a non-empty
 `questions` list decides the kind and admits nothing, so a stale list on a
 row nobody lists pushes no card; kind prompt → question → attention; then
-the phone's one-entry rule, `live_activity.carded_sessions`: a `needs_you`
-or `manual_check_due` card whose `session_id` names an *attention* row
+the phone's one-entry rule, `live_activity.carded_sessions`: a `needs_you`, `manual_check_due` or `decision_due` card whose `session_id` names an *attention* row
 takes that row's entry, so it is no subject, while a prompt or a question
-outranks the card; ranked **exactly as the phone sorts its list** — kind,
+outranks the card (a `decision_due` card on a live row is itself a subject of kind `question`, ranked after a prompt, a question and a review run's picks and ahead of a merely stopped agent: `live_activity.SUBJECT_RANK`); ranked **exactly as the phone sorts its list** — kind,
 then the row's title
 (nickname, else name, else session id) as `localizedStandardCompare`
 orders it (`live_activity.title_key`: case-folded, digit runs by value),
@@ -837,8 +836,8 @@ Pinned by `test_live_activity.py`, `test_relay_push_box.py`, `test_phone_buzz_ki
 
 **A route buzz opens a page** (`route_push.py`, 2026-12-05): a scout report
 attaching to a card sends `route: "scouting"`, a merge that stops on a conflict
-`route: "worktrees"`. The body is `{title, badge, kind, route}` — fixed title
-words (`Scout report ready`, `A merge needs you`), the waiting badge, a kind
+`route: "worktrees"`, a card parking a one-way question (`dark_army_needs_decision`) `route: "needs"` (13 Dec 2026; the phone lands on Needs you's Dashboard, fired at the flag and never on a snapshot, once per question: `_decision_buzzed`, memory only, dropped on answer). The body is `{title, badge, kind, route}` — fixed title
+words (`Scout report ready`, `A merge needs you`, `A decision is waiting on you`), the waiting badge, a kind
 word for the sound and one word from `relay_client.PUSH_ROUTES`, which
 `push.js` re-checks (`ROUTES`; off the list is omitted, never a 400). No report
 text, path, card id or title rides; the leg is gated like every buzz

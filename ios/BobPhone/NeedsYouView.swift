@@ -773,6 +773,12 @@ enum PhoneInboxRoute {
             else { return nil }
             return .agent(agent, category)
         case .card(let id):
+            // A parked decision opens the card, never the agent: the answer
+            // box is on the card (the one exception to the rule below).
+            if item.wire == .decision,
+               let card = snapshot.board.cards.first(where: { $0.id == id }) {
+                return .card(card)
+            }
             // A card whose assistant is still in the fleet opens that agent —
             // its Main / Conversation / Details tabs, with OPEN CARD one press
             // away — because the entry is about what the agent did (3 Oct
