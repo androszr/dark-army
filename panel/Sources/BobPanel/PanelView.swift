@@ -1380,10 +1380,8 @@ struct PanelView: View {
     private func shownDetail() -> (session: String, memory: DetailMemory)? {
         if terminalsOpen {
             guard !terminalsMission, !terminalsShowGit else { return nil }
-            let entries = scopedTerminalEntries
-            let project = TerminalTabs.project(selected: terminalsProject, in: entries)
-            guard let sid = TerminalTabs.session(selected: terminalsSession,
-                                                 project: project, in: entries),
+            guard let sid = TerminalsScope.session(selected: terminalsSession,
+                                                   in: scopedTerminalEntries),
                   let row = liveRows.first(where: { $0.agent.sessionId == sid }),
                   row.agent.ownTerminal else { return nil }
             return (sid, terminalsMemory)
