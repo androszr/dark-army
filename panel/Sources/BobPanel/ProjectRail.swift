@@ -277,7 +277,8 @@ struct ProjectRail: View {
         }
         .frame(width: Self.width)
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(Theme.bar)
+        // Glass on: an inset glass pane; off: today's flat bar.
+        .glassInsetPane(fallback: Theme.bar)
         .background(numberShortcuts(tiles))
         .confirmationDialog("Un-enrol \(unenrolAsked?.name ?? "this project")?",
                             isPresented: unenrolDialogShown, titleVisibility: .visible,

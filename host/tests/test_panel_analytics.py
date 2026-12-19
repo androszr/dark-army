@@ -39,7 +39,7 @@ EXISTING_EVENTS = (
 
 #: One valid property set per event.
 VALID = {
-    "panel_opened": {}, "board_viewed": {}, "composer_opened": {},
+    "panel_opened": {"ui_look": "glass"}, "board_viewed": {}, "composer_opened": {},
     "settings_opened": {}, "card_window_opened": {"column": "backlog"},
     "terminals_toggled": {"open": True},
     "project_selected": {"waiting": True, "working": False},

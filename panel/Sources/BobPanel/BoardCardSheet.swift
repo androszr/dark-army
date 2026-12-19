@@ -244,13 +244,14 @@ struct BoardCardSheet: View {
             // At 900pt and wider a saved card keeps its properties in a
             // 260pt sidebar beside the sections (UI audit B1).
             if !isComposer, windowWidth >= CardWindowMetrics.sidebarFrom, let live {
-                Divider()
+                GlassReader { on in if !on { Divider() } }
                 propertiesSidebar(live)
                     .frame(width: CardWindowMetrics.sidebarWidth)
             }
             }
-            Divider()
+            GlassReader { on in if !on { Divider() } }
             footer
+                .floatingGlassBar()
         }
         .background(GeometryReader { geo in
             Color.clear
@@ -776,14 +777,16 @@ struct BoardCardSheet: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(Theme.card)
+        .glassInsetPane(fallback: Theme.card)
     }
 
     private func property(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(label)
-                .font(Theme.Text.micro.prose(.medium))
-                .foregroundStyle(Theme.subtle)
+            GlassReader { on in
+                Text(label)
+                    .font(Theme.Text.micro.prose(.medium))
+                    .foregroundStyle(on ? Theme.muted : Theme.subtle)
+            }
             Text(value)
                 .font(Theme.Text.meta.prose())
                 .foregroundStyle(Theme.text)
@@ -1494,6 +1497,7 @@ struct BoardCardSheet: View {
                 GoalMissionBand(client: client, card: live)
             } else {
                 CardJourneyRail(client: client, card: live, held: timeline, fetches: false)
+                    .glassPlate()
             }
             // The card face's cost-and-time line, under the status here:
             // `RunFigures.line`, absent where the card has never run.
@@ -4978,13 +4982,14 @@ struct BoardCardSheet: View {
                         }
                     }
                     Button("Add & Refine") { saveAndRefine() }
-                        .buttonStyle(AlarmOutline(color: Theme.phosphor))
+                        .buttonStyle(GlassOutlineButtonStyle(outline: AlarmOutline(color: Theme.phosphor)))
                         .disabled(saveHeld)
                         .clickable(!saveHeld)
                 }
             }
             Button(isComposer ? "Add to Prep" : "Save") { save() }
-                .buttonStyle(AlarmOutline(color: Theme.phosphor))
+                .buttonStyle(GlassOutlineButtonStyle(prominent: true,
+                                                     outline: AlarmOutline(color: Theme.phosphor)))
                 .keyboardShortcut(.defaultAction)
                 .disabled(saveHeld)
                 // One condition, two consumers: the gate and the hand cannot

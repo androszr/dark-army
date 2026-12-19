@@ -28,7 +28,7 @@ anonymous `distinct_id`.
 |---|---|---|---|---|
 | `daemon_started` | the daemon's `run()` comes up | — | How often is Dark Army (re)started; which versions are live? | live |
 | `daemon_stopped` | `_shutdown` begins | — | Do sessions end in a clean quit or a crash? | live |
-| `panel_opened` | the panel process finishes launching | — | How often is the panel opened? | live |
+| `panel_opened` | the panel process finishes launching | `ui_look` (`glass` \| `classic`) | How often is the panel opened? | live |
 
 ### Sessions and permissions (mapped from the diary)
 

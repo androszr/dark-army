@@ -190,7 +190,7 @@ final class CardWindowController: NSObject, NSWindowDelegate {
             backing: .buffered, defer: false)
         win.identifier = NSUserInterfaceItemIdentifier("bob-card")
         let hosting = NSHostingView(
-            rootView: CardWindowRoot(client: client, state: state, shown: shown))
+            rootView: CardWindowRoot(client: client, state: state, shown: shown).signalLook(client))
         let host = ScaleHostView(hosting: hosting)
         scaleHost = host
         win.contentView = host

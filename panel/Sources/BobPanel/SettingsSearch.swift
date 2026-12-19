@@ -61,6 +61,8 @@ enum SettingsSearch {
              "toggle:set_board_compact", "toggle:set_board_epics",
              "send:regroup_epics", "info:epic-regroup":
             return "Board"
+        case "toggle:set_classic_look":
+            return "Look"
         case "send:restart", "send:quit_app":
             return "This app"
         default:

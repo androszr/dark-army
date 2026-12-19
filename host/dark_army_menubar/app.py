@@ -928,6 +928,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # The cyber cursor in the hosted terminal. On by default; the
             # daemon never reads it.
             "cyber_cursor": bool(prefs.get("cyber_cursor", True)),
+            # The opaque look from before Liquid Glass. Off by default; a
+            # panel-only look, the daemon never reads it.
+            "classic_look": bool(prefs.get("classic_look", False)),
             # Hosted terminals draw as a chat. On by default; the
             # daemon never reads it.
             "comm_chat": bool(prefs.get("comm_chat", True)),
@@ -2706,6 +2709,16 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         self._settings["cyber_cursor"] = bool(enabled)
         save_preferences(updates={"cyber_cursor": bool(enabled)})
 
+    def _set_classic_look(self, enabled: bool) -> None:
+        """The opaque look from before Liquid Glass.
+
+        `_set_cyber_cursor`'s shape: a panel-only look with no daemon
+        attribute and no snapshot to republish; the dispatcher's context
+        push redraws the panel and the settings window.
+        """
+        self._settings["classic_look"] = bool(enabled)
+        save_preferences(updates={"classic_look": bool(enabled)})
+
     def _set_comm_chat(self, enabled: bool) -> None:
         """Hosted terminals draw as a chat, or as the raw terminal.
 
@@ -4191,6 +4204,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_agent_effort":           lambda app, v: app._set_agent_effort(v),
         "set_panel_scale":            lambda app, v: app._set_panel_scale(int(v)),
         "set_cyber_cursor":           lambda app, v: app._set_cyber_cursor(bool(v)),
+        "set_classic_look":           lambda app, v: app._set_classic_look(bool(v)),
         "set_comm_chat":              lambda app, v: app._set_comm_chat(bool(v)),
         "set_board_compact":          lambda app, v: app._set_board_compact(bool(v)),
         "set_board_close_terminal":   lambda app, v: app._set_board_close_terminal(bool(v)),

@@ -568,7 +568,7 @@ struct CommChatView: View {
                 .foregroundStyle(Theme.accent)
                 .padding(.horizontal, 14)
                 .frame(minHeight: 44)
-                .background(Capsule().stroke(Theme.accent.opacity(0.4), lineWidth: 1))
+                .glassCapsule(fallback: .clear, fallbackStroke: Theme.accent.opacity(0.4))
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -578,13 +578,15 @@ struct CommChatView: View {
 
     private var newPill: some View {
         DecryptButton(action: { jump += 1 }) {
-            Text("↓ \(unseen) new")
-                .font(Theme.Text.micro.mono(.semibold))
-                .foregroundStyle(Theme.accentInk)
-                .padding(.horizontal, 14)
-                .frame(minHeight: 44)
-                .background(Capsule().fill(Theme.accent))
-                .contentShape(Capsule())
+            GlassReader { glass in
+                Text("↓ \(unseen) new")
+                    .font(Theme.Text.micro.mono(.semibold))
+                    .foregroundStyle(glass ? Theme.accent : Theme.accentInk)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
+                    .glassCapsule(tint: .accent, fallback: Theme.accent, fallbackStroke: nil)
+                    .contentShape(Capsule())
+            }
         }
         .buttonStyle(.plain)
         .padding(.bottom, 8)

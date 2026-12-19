@@ -267,6 +267,7 @@ final class PairingWindowController: NSObject, NSWindowDelegate {
         let root = PairingView(client: client, session: session,
                                onClose: { [weak self] in self?.close() },
                                onRestart: onRestart)
+            .signalLook(client)
         let hosting = NSHostingController(rootView: root)
         if let window {
             window.contentViewController = hosting

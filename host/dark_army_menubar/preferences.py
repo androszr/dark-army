@@ -294,6 +294,10 @@ DEFAULTS = {
     # daemon never reads it. The key is never
     # renamed: a rename reads as absent and resets the switch.
     "cyber_cursor": True,
+    # The opaque look from before Liquid Glass (Settings > General > Classic
+    # look). **Off** by default. A panel-only look: the panel reads it off the
+    # context push, the daemon never reads it. The key is never renamed.
+    "classic_look": False,
     # Whether the panel draws hosted terminals — Comm's Mission Control and
     # every agent's Terminal tab — as a chat (Settings ▸ General ▸ Hosted
     # terminal ▸ Terminals as a chat) or as the raw terminal. **On** by default. A panel-only look: the pane reads it off the

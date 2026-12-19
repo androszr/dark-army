@@ -876,6 +876,7 @@ struct DashboardView: View {
     // MARK: - quick jumps
 
     private var jumps: some View {
+        GlassGroup(spacing: 8) {
         HStack(spacing: 8) {
             Text("jump").font(Theme.mono(10)).foregroundStyle(Theme.dim)
             JumpButton(title: "board", action: onBoard)
@@ -886,6 +887,7 @@ struct DashboardView: View {
             JumpButton(title: "reports", action: { onPage(.reports) })
             JumpButton(title: "history", action: { onPage(.history) })
             Spacer()
+        }
         }
     }
 }
@@ -1260,7 +1262,8 @@ private struct JumpButton: View {
 
     var body: some View {
         Button(title, action: action)
-            .buttonStyle(AlarmOutline(color: Theme.phosphor, size: 10))
+            .buttonStyle(GlassOutlineButtonStyle(
+                outline: AlarmOutline(color: Theme.phosphor, size: 10), size: 10))
             .clickable()
     }
 }

@@ -563,7 +563,7 @@ struct PhoneSheetFrame: View {
         .safeAreaInset(edge: .top, spacing: 0) { header }
         .presentationDetents(offeredDetents, selection: presentationBinding)
         .presentationDragIndicator(.visible)
-        .presentationBackground(Theme.bg)
+        .signalSheetBackground()
         .overlay(ScanlineOverlay())
         .environment(\.decryptActive, true)
         .interactiveDismissDisabled(kind == .notification && resolvedNotification != router.topState?.id)
@@ -717,4 +717,67 @@ private enum SheetArrival {
         guard let surface = host.surface, feedback.state.surface == surface else { return nil }
         return feedback.state.screen?.frame(at: feedback.instant, reduced: feedback.reduced)
     }
+}
+
+
+/// A sheet's backdrop: on Liquid Glass (iOS 26) the system's own glass sheet
+/// shows at its edges; everywhere else (older iOS, Reduce Transparency,
+/// Classic look) it is the opaque Signal `bg`. The sheet's content keeps its
+/// own opaque background either way.
+private struct SignalSheetBackground: ViewModifier {
+    @Environment(\.signalGlassAllowed) private var allowed
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        if Glass.isOn(allowed: allowed, reduceTransparency: reduceTransparency) {
+            content
+        } else {
+            content.presentationBackground(Theme.bg)
+        }
+    }
+}
+
+extension View {
+    func signalSheetBackground() -> some View { modifier(SignalSheetBackground()) }
+}
+
+/// The tab bar: on iOS 26 with glass on, the system's floating glass tab bar
+/// shows through; otherwise the opaque `bar` it always had.
+private struct SignalTabBarBackground: ViewModifier {
+    @Environment(\.signalGlassAllowed) private var allowed
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        if Glass.isOn(allowed: allowed, reduceTransparency: reduceTransparency) {
+            content
+        } else {
+            content
+                .toolbarBackground(Theme.bar, for: .tabBar)
+                .toolbarBackground(.visible, for: .tabBar)
+        }
+    }
+}
+
+extension View {
+    func signalTabBarBackground() -> some View { modifier(SignalTabBarBackground()) }
+}
+
+/// A filter chip's edge: a glass capsule on Liquid Glass, the hairline box it
+/// always was otherwise.
+private struct ChipChrome: ViewModifier {
+    let stroke: Color
+
+    func body(content: Content) -> some View {
+        GlassReader { glass in
+            if glass {
+                content.glassCapsule(interactive: false, fallback: Theme.raised, fallbackStroke: nil)
+            } else {
+                content.overlay(Rectangle().strokeBorder(stroke, lineWidth: 1))
+            }
+        }
+    }
+}
+
+extension View {
+    func chipChrome(stroke: Color) -> some View { modifier(ChipChrome(stroke: stroke)) }
 }

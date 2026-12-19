@@ -1043,7 +1043,8 @@ struct MissionChatPane: View {
                    actions: a.actions, client: client, onReplyFocus: a.onReplyFocus,
                    uncheckedFlagged: a.uncheckedFlagged, onOpenCheck: a.onOpenCheck,
                    checkKey: a.checkKey,
-                   messageHidden: true, chrome: false)
+                   messageHidden: true, chrome: false,
+                   composerReplies: true)
             .equatable()
             .environment(\.answerProse, true)
     }
@@ -1536,9 +1537,12 @@ private struct CommComposerMac: View, Equatable {
         .padding(.horizontal, 18)
         .padding(.top, 8)
         .padding(.bottom, 12)
+        // Glass on: the dock floats as a glass bar; the field inside stays
+        // an opaque well (content, with its own scanline-free ground).
+        .floatingGlassBar()
         .frame(maxWidth: 860)
         .frame(maxWidth: .infinity)
-        .background(Theme.bg)
+        .backgroundUnlessGlass(Theme.bg)
         .overlay(alignment: .topLeading) {
             if completion.isOpen {
                 CommCompletionPopover(items: completion.items, selected: completion.selected) { index in

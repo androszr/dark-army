@@ -579,7 +579,7 @@ struct BoardView: View {
                             .font(Theme.Text.micro.mono())
                             .foregroundStyle(Theme.phosphor)
                             .padding(.horizontal, 8).padding(.vertical, 6)
-                            .overlay(Rectangle().strokeBorder(Theme.faint, lineWidth: 1))
+                            .chipChrome(stroke: Theme.faint)
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                     }

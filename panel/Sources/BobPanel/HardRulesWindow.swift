@@ -198,7 +198,7 @@ final class HardRulesWindowController: NSObject, NSWindowDelegate {
             backing: .buffered, defer: false)
         win.identifier = NSUserInterfaceItemIdentifier("bob-hard-rules")
         let hosting = NSHostingView(
-            rootView: HardRulesWindowRoot(client: client, state: state))
+            rootView: HardRulesWindowRoot(client: client, state: state).signalLook(client))
         let host = ScaleHostView(hosting: hosting)
         scaleHost = host
         win.contentView = host

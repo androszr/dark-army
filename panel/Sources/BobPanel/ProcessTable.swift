@@ -484,6 +484,7 @@ extension StdoutPane: Equatable {
             && l.messageHidden == r.messageHidden
             && l.chrome == r.chrome
             && l.barsAbove == r.barsAbove
+            && l.composerReplies == r.composerReplies
             && ObjectIdentifier(l.client) == ObjectIdentifier(r.client)
     }
 }
@@ -518,6 +519,11 @@ struct StdoutPane: View {
     /// Summary's Needs you band): this pane then keeps only the last
     /// message and Stop, so nothing is offered twice.
     var barsAbove: Bool = false
+    /// Set by the Comm chat, whose own composer already types into this
+    /// terminal: the free-text `ReplyBar` would be a second input field for
+    /// the same session, so it is left out. Buttons, permission and wrap-up
+    /// still draw.
+    var composerReplies: Bool = false
 
     private var stopped: Bool { category == .waiting || category == .sleeping }
 
@@ -675,7 +681,7 @@ struct StdoutPane: View {
                 PermissionBar(agent: agent, prompt: prompt,
                               actions: actions, client: client)
             }
-            if layout.reply {
+            if layout.reply, !composerReplies {
                 ReplyBar(agent: agent, actions: actions, client: client,
                          bar: client.answerBars,
                          onFocusChange: onReplyFocus)
