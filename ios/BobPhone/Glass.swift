@@ -24,10 +24,21 @@ private struct SignalGlassAllowedKey: EnvironmentKey {
     static let defaultValue = true
 }
 
+/// True under a glass surface: glass never sits on glass, so a glass call
+/// made inside one draws a flat smoked capsule with a hairline instead.
+private struct SignalOnGlassKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
     var signalGlassAllowed: Bool {
         get { self[SignalGlassAllowedKey.self] }
         set { self[SignalGlassAllowedKey.self] = newValue }
+    }
+
+    var signalOnGlass: Bool {
+        get { self[SignalOnGlassKey.self] }
+        set { self[SignalOnGlassKey.self] = newValue }
     }
 }
 
@@ -93,6 +104,7 @@ struct GlassReader<Content: View>: View {
 private struct SignalGlassModifier<S: InsettableShape>: ViewModifier {
     @Environment(\.signalGlassAllowed) private var allowed
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.signalOnGlass) private var onGlass
     let shape: S
     let tint: GlassTint
     let interactive: Bool
@@ -101,7 +113,15 @@ private struct SignalGlassModifier<S: InsettableShape>: ViewModifier {
 
     func body(content: Content) -> some View {
         if Glass.isOn(allowed: allowed, reduceTransparency: reduceTransparency) {
-            glassed(content)
+            if onGlass {
+                // Inside another glass surface: the same shape, flat on smoke.
+                content
+                    .background(shape.fill(Glass.smoke))
+                    .background(tint.color.map { shape.fill($0) })
+                    .overlay(shape.strokeBorder(flatStroke, lineWidth: 1))
+            } else {
+                glassed(content.environment(\.signalOnGlass, true))
+            }
         } else {
             content
                 .background(shape.fill(fallback))
@@ -109,8 +129,16 @@ private struct SignalGlassModifier<S: InsettableShape>: ViewModifier {
         }
     }
 
+    private var flatStroke: Color {
+        switch tint {
+        case .accent: return Theme.accent
+        case .needsYou: return Theme.needsYou
+        default: return Theme.line
+        }
+    }
+
     @ViewBuilder
-    private func glassed(_ content: Content) -> some View {
+    private func glassed<C: View>(_ content: C) -> some View {
         if #available(iOS 26, *) {
             content
                 .background(shape.fill(Glass.smoke))
@@ -222,26 +250,31 @@ extension View {
     /// content is clipped to the pane's radius, laid on glass and inset from
     /// the window's edge; where it is off the content keeps `fallback`
     /// behind it, exactly as before, and no inset.
-    func glassInsetPane(fallback: Color? = nil, inset: CGFloat = 6) -> some View {
-        modifier(GlassInsetPaneModifier(fallback: fallback, inset: inset))
+    func glassInsetPane(fallback: Color? = nil, inset: CGFloat = 6,
+                        width: CGFloat? = nil) -> some View {
+        modifier(GlassInsetPaneModifier(fallback: fallback, inset: inset, width: width))
     }
 }
 
 private struct GlassInsetPaneModifier: ViewModifier {
     let fallback: Color?
     let inset: CGFloat
+    /// The pane's total width: the inset sits inside it, so a rail keeps the
+    /// width the layout was built for (glass on or off).
+    let width: CGFloat?
 
     func body(content: Content) -> some View {
         GlassReader { on in
             if on {
                 content
+                    .frame(width: width.map { $0 - 2 * inset })
                     .clipShape(RoundedRectangle(cornerRadius: Glass.panelRadius, style: .continuous))
                     .glassOnly(in: RoundedRectangle(cornerRadius: Glass.panelRadius, style: .continuous))
                     .padding(inset)
             } else if let fallback {
-                content.background(fallback)
+                content.frame(width: width).background(fallback)
             } else {
-                content
+                content.frame(width: width)
             }
         }
     }
@@ -276,11 +309,9 @@ struct GlassCapsuleButtonStyle: ButtonStyle {
         let resolved = tint ?? (prominent ? .accent : .none)
         return configuration.label
             .font(font)
-            // A label never wraps inside a capsule; on dark glass the accent
-            // verb reads as accent text, never dark text on a pale tint.
-            .lineLimit(1)
-            .fixedSize()
-            .foregroundStyle(resolved == .none ? Theme.text : (resolved == .needsYou ? Theme.text : Theme.accent))
+            // On dark glass the accent verb reads as accent text, never dark
+            // text on a pale tint. (The phone does not clip prose: no line cap.)
+            .foregroundStyle(resolved == .accent ? Theme.accent : Theme.text)
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
             .contentShape(Capsule())

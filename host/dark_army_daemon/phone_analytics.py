@@ -80,7 +80,8 @@ _REASONS = frozenset({"refused", "conflict", "too_large", "rate", "server",
 # A property rule is a frozenset of allowed strings, the type `bool`, or an
 # inclusive integer range `(low, high)` the value is clamped into.
 PHONE_EVENTS: dict = {
-    "phone_app_opened": {"entry": frozenset(ENTRIES), "cold": bool},
+    "phone_app_opened": {"entry": frozenset(ENTRIES), "cold": bool,
+                         "ui_look": frozenset({"glass", "classic"})},
     "phone_screen_viewed": {"screen": _SCREENS, "previous": _SCREENS,
                             "via": _VIA, "duration_seconds": (0, 3600)},
     "phone_card_opened": {

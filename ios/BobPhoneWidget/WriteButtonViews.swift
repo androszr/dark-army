@@ -54,10 +54,11 @@ struct NeedsYouButtonRow: View {
     }
 
     @Environment(\.widgetRenderingMode) private var renderingMode
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     @ViewBuilder
     private func label(_ button: NeedsYouButtons.Button) -> some View {
-        if #available(iOS 26, *), renderingMode == .fullColor {
+        if #available(iOS 26, *), renderingMode == .fullColor, !reduceTransparency {
             glassLabel(button)
         } else {
             plainLabel(button)
@@ -69,13 +70,21 @@ struct NeedsYouButtonRow: View {
     @available(iOS 26, *)
     private func glassLabel(_ button: NeedsYouButtons.Button) -> some View {
         let allow = button == .allow
+        let deny = button == .deny
+        // Dark smoke under every glass button, so a bright Lock Screen
+        // wallpaper never turns it milky; plain glass is deep Signal green.
+        let smoke = WidgetTheme.bg.opacity(0.55)
+        let deepGreen = Color(red: 10 / 255, green: 46 / 255, blue: 28 / 255).opacity(0.55)
         return Text(compact && button == .acknowledge ? "Dismiss" : button.title)
             .minimumScaleFactor(0.8)
             .font(.system(size: 15, weight: .semibold))
-            .foregroundStyle(allow ? WidgetTheme.accent : Color.white)
+            .foregroundStyle(allow ? WidgetTheme.accent : (deny ? WidgetTheme.danger : WidgetTheme.text))
             .frame(maxWidth: .infinity, minHeight: Self.minHeight)
-            .glassEffect(allow ? .regular.tint(WidgetTheme.accent.opacity(0.22)) : .regular,
+            .background(Capsule(style: .continuous).fill(smoke))
+            .glassEffect(.regular.tint(allow ? WidgetTheme.accent.opacity(0.22) : deepGreen),
                          in: Capsule(style: .continuous))
+            .overlay(Capsule(style: .continuous)
+                .strokeBorder(WidgetTheme.danger.opacity(deny ? 0.45 : 0), lineWidth: 1))
             .contentShape(Capsule())
             .accessibilityLabel(button.title)
     }

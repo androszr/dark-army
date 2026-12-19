@@ -2178,8 +2178,7 @@ struct BoardCardView: View {
                                       answerOffered: card.decisionDue,
                                       deleteOffered: card.noWorkDue) {
             button()
-                .buttonStyle(GlassOutlineButtonStyle(prominent: true,
-                                                     outline: AlarmOutline(filled: true)))
+                .buttonStyle(AlarmOutline(filled: true))
                 .disabled(!enabled)
                 .clickable(enabled)
                 .reportsKeyboardFocus()

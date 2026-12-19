@@ -2649,7 +2649,7 @@ struct PhoneCardDetailView: View {
                     if nextAction == .start, let readiness = card.readiness {
                         readinessList(readiness)
                     }
-                    GlassGroup(spacing: 12) {
+                    do {
                         HStack(spacing: 12) {
                             barVerb
                                 .frame(maxWidth: .infinity)
@@ -2662,13 +2662,17 @@ struct PhoneCardDetailView: View {
                         }
                     }
                 }
-                .environment(\.signalVerbOnGlassBar, glass)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity, minHeight: SignalTokens.Size.phoneControl)
                 if glass {
-                    // Floating: no bar behind it, the one verb on tinted glass.
+                    // One glass plate holds the whole bar; its verbs are
+                    // hairline capsules, never glass on glass.
                     bar
+                        .environment(\.signalVerbOnPlate, true)
+                        .glassBar(fallback: Theme.bg, fallbackStroke: nil)
+                        .padding(.horizontal, 10)
+                        .padding(.bottom, 4)
                 } else {
                     bar
                         .background(Theme.bg)
@@ -2990,7 +2994,7 @@ struct PhoneCardDetailView: View {
             verb, column: card.column, kind: card.kind,
             reviewMergeOffered: showsReviewMerge, fixOffered: showsMergeFix,
             answerOffered: answerOffered, deleteOffered: card.noWorkDue)
-            ? AlarmOutline() : AlarmOutline(color: Theme.dim)
+            ? AlarmOutline().asPrimaryVerb() : AlarmOutline(color: Theme.dim)
     }
 
     /// Start (UI audit F6, B2): a planned card starts at once; an armed

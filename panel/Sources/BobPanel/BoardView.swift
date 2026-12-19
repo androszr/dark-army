@@ -564,6 +564,7 @@ struct BoardView: View {
     private var searchBar: some View {
         let chrome = BoardSearchBar.chrome(queryEmpty: state.query.isEmpty)
         return VStack(spacing: 0) {
+        GlassGroup(spacing: 8) {
         HStack(spacing: 8) {
             GlassCluster(horizontal: 12, vertical: 5) {
             HStack(spacing: 8) {
@@ -605,6 +606,7 @@ struct BoardView: View {
             }
             filterMenu
             Spacer(minLength: 16)
+        }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
@@ -665,8 +667,7 @@ struct BoardView: View {
                  ? "FILTER" : "FILTER \(state.facets.activeCount)")
                 .font(Theme.mono(10, weight: .medium))
                 .foregroundStyle(Theme.phosphor)
-                .lineLimit(1)
-                .fixedSize()
+                .fixedSizeWhenGlass()
                 .padding(.horizontal, AlarmOutline.hPad)
                 .padding(.vertical, AlarmOutline.vPad / 2)
                 .modifier(FilterChipLook())
@@ -730,6 +731,7 @@ struct BoardView: View {
     /// Hairline lives here so the chrome block has exactly one rule under
     /// it, not two a band apart.
     private var createRow: some View {
+        GlassGroup(spacing: 8) {
         HStack(spacing: 8) {
             Button {
                 state.openComposer(defaultProject: defaultProject,
@@ -753,6 +755,7 @@ struct BoardView: View {
                 .clickable()
             }
             Spacer()
+        }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)

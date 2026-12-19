@@ -401,6 +401,13 @@ Motion, which leaves a still block. Hidden output never wakes it. **Switch:**
 row under General, **Hosted terminal**; off restores the pale caret via
 `TerminalLook.applyCaret`, apart from `apply(to:)` so its pins hold.
 
+**Classic look.** Chrome is Liquid Glass on macOS 26 (`Glass.swift`: one
+helper, smoked glass, never glass on glass); `classic_look` (off, never
+renamed, panel-only, off `PHONE_PREFERENCES` and the proposable settings),
+one row under General, draws every glass call as the opaque Signal look it
+was, as do Reduce Transparency and macOS 14. Every window's root sets
+`signalGlassAllowed` through `.signalLook(client)`.
+
 **A click claims the caret.** AppKit does not promote a plain `NSView` on
 click and SwiftTerm's `mouseDown` never asks, so once the caret left the pane
 nothing brought it back. `PaneTerminalView` overrides `mouseDown` — calling

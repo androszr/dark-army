@@ -41,7 +41,8 @@ struct SettingProposalBar: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let command {
                 Button("Apply") { apply(proposal, command) }
-                    .buttonStyle(AlarmOutline(variant: .primary))
+                    .buttonStyle(GlassOutlineButtonStyle(
+                        prominent: true, outline: AlarmOutline(variant: .primary)))
                     .clickable(!busy)
                     .disabled(busy)
             }
@@ -52,7 +53,9 @@ struct SettingProposalBar: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .glassSurface(radius: Glass.barRadius, classicRadius: 6, tint: .accent,
+        // Plain glass (accent tint is a card's one primary verb); Apply is
+        // the one accent element, drawn flat inside it.
+        .glassSurface(radius: Glass.barRadius, classicRadius: 6,
                       classicStroke: Theme.accent)
     }
 

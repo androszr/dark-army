@@ -83,7 +83,8 @@ def test_kit_tokens_match_tokens_json():
         assert f"--signal-{name}: {hexcode};" in css
     for name, value in TOKENS["glass"].items():
         assert f"static let {name}: CGFloat = {value}" in swift
-        assert f"--signal-glass-{name}: {value}px;" in css
+        unit = "%" if name.startswith("tint") else "px"
+        assert f"--signal-glass-{name}: {value}{unit};" in css
     assert "prefers-reduced-transparency" in css and ".glass-capsule" in css
     assert re.search(r"\.glass--accent", css)
 
@@ -99,7 +100,50 @@ def test_install_seeds_the_kit_once_and_never_overwrites(project):
     (root / "design/apple/README.md").unlink()
     _install(folder)
     assert (root / "design/apple/Glass.swift").read_text() == "// edited\n"
-    assert (root / "design/apple/README.md").is_file()  # absent: re-seeded
+    # Written once per project: a deleted file is not put back.
+    assert not (root / "design/apple/README.md").exists()
+
+
+def test_a_project_that_deletes_the_kit_never_gets_it_back(project):
+    root, folder = project
+    _install(folder)
+    import shutil
+    shutil.rmtree(root / "design")
+    _install(folder)
+    assert not (root / "design").exists()
+
+
+def test_tinted_glass_layers_over_the_smoke_and_tints_are_percentages():
+    css = pack_render.render("web", "xx", "sample-app")["design/web/signal.css"].decode()
+    assert "linear-gradient(color-mix(in srgb, var(--signal-accent)" in css
+    assert "rgba(11, 16, 15, 0.55)" in css
+    assert "--signal-glass-tintAccent: 22%;" in css and "tintAccent: 22px" not in css
+
+
+@pytest.mark.parametrize("make,kit", [
+    (lambda r: (r / "App").mkdir() or (r / "App/Theme.swift").write_text("//"), "apple"),
+    (lambda r: (r / "DesignTokens.swift").write_text("//"), "apple"),
+    (lambda r: (r / "tailwind.config.ts").write_text("export default { theme: {} }"), "web"),
+    (lambda r: (r / "styles").mkdir() or (r / "styles/tokens.css").write_text(":root{}"), "web"),
+])
+def test_a_project_with_its_own_look_is_not_seeded(project, make, kit):
+    root, folder = project
+    make(root)
+    _install(folder, "both")
+    other = "web" if kit == "apple" else "apple"
+    assert not (root / "design" / kit).exists()
+    assert (root / "design" / other).is_dir()
+
+
+def test_build_folders_do_not_count_as_a_look(project):
+    root, folder = project
+    (root / "node_modules/x").mkdir(parents=True)
+    (root / "node_modules/x/theme.css").write_text("")
+    (root / ".build").mkdir()
+    (root / ".build/Theme.swift").write_text("//")
+    _install(folder, "both")
+    assert (root / "design/apple/Glass.swift").is_file()
+    assert (root / "design/web/signal.css").is_file()
 
 
 def test_kit_is_the_projects_in_a_card_worktree():
