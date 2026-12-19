@@ -10457,6 +10457,24 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         self._registry_memo = (now, registry)
         return registry
 
+    def _claude_transcript(self, sid: str) -> str:
+        """A Claude session's transcript: the path its own hooks reported
+        when that file is there, else a search of `~/.claude/projects` and
+        every registered account's `<config_dir>/projects`. Searched under
+        `~/.claude` alone, a session on another account had no stats and no
+        question on its row, so an interview it was stopped on never showed
+        once the hook's copy was gone (a restart while it asked)."""
+        state = (getattr(self, "_session_states", None) or {}).get(sid) or {}
+        claimed = str(state.get("transcript_path") or "")
+        if claimed and claimed.endswith(".jsonl") and os.path.isfile(claimed):
+            return claimed
+        extra = []
+        for acc in getattr(self, "launch_accounts", None) or []:
+            folder = str(acc.get("config_dir") or "") if isinstance(acc, dict) else ""
+            if folder:
+                extra.append(Path(folder) / "projects")
+        return ss.resolve_transcript(sid, extra_dirs=extra)
+
     def _enrich_agent_stubs(self, stubs: list[dict]) -> dict:
         """Resolve + parse each stub's transcript and group by category. Blocking
         file I/O — run off the event loop (executor). Only one enrichment runs at
@@ -10557,7 +10575,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             elif provider == "codex":
                 parsed.append((stub, "", stub.get("_codex_stats") or ss.SessionStats()))
             else:
-                transcript = ss.resolve_transcript(sid)
+                transcript = self._claude_transcript(sid)
                 stats = cache.get(transcript)
                 # Background helpers drop out of the hook-fed live set when
                 # the spawning turn ends and again at the next prompt, while
@@ -12333,8 +12351,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             if folder is not None:
                 path = str(folder / "chat_history.jsonl")
         else:
-            state = self._session_states.get(sid) or {}
-            path = str(state.get("transcript_path") or "") or ss.resolve_transcript(sid)
+            path = self._claude_transcript(sid)
         return provider, path or "", sid
 
     async def comm_complete(self, session_id: str, kind: str, q: str) -> dict:
