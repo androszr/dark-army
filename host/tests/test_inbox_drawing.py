@@ -98,3 +98,11 @@ def test_the_rail_measures_nothing():
 
 def test_the_band_the_inbox_replaced_is_not_named_here():
     assert "NeedsYouCardsBand" not in VIEW
+
+
+def test_a_waiting_decision_reads_answer_on_its_own_line():
+    """The decision's verb is its own `case` line, so the three-wire
+    "Answer" pin above stays byte-for-byte."""
+    verbs = VIEW[VIEW.index("static func verb(for wire: InboxWireKind)"):]
+    verbs = verbs[:verbs.index("\n    }\n")]
+    assert 'case .decision: return "Answer"' in verbs

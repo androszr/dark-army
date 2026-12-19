@@ -28,7 +28,8 @@ LANDED_KINDS = ("card_done", "card_plan_attached", "card_plan_approved")
 
 #: Rank of Needs your call, most urgent first.
 CALL_KINDS = (
-    "permission", "question", "ended_work", "manual_check", "waiting",
+    "permission", "question", "decision", "ended_work", "manual_check",
+    "waiting",
     "awaiting_review",
 )
 
@@ -97,6 +98,9 @@ def needs_your_call(snapshot, prompts, notified, cards, acks,
         sid = str(waiter.get("session_id") or "")
         if not sid or sid in skip:
             continue
+        if waiter.get("card_id"):
+            # A parked decision's face: the card's own entry below says it.
+            continue
         kind = str(waiter.get("kind") or "")
         wire = "waiting" if kind == "attention" else kind
         if wire not in ("permission", "question", "waiting"):
@@ -142,7 +146,9 @@ def needs_your_call(snapshot, prompts, notified, cards, acks,
             kind, fp = kind_fp
             if ("c:" + cid, kind, fp) in ack_set:
                 continue
-            if kind == "ended_work":
+            if kind == "decision":
+                text = f"{title} is waiting on your decision"
+            elif kind == "ended_work":
                 text = f"{title} finished and wants a look"
             else:
                 text = f"{title} needs a manual check"

@@ -414,12 +414,15 @@ def test_dark_armys_own_checkout_dials_the_threshold_so_a_writer_reads_the_contr
     (root / ".claude" / "skills" / "shunt" / "SKILL.md").write_text("# shunt\n")
     (root / ".claude" / "settings.json").write_text(expected)
     (root / "docs").mkdir()
-    contract = repo / "docs" / "transport-contract.md"
-    (root / "docs" / "transport-contract.md").write_bytes(contract.read_bytes())
-    assert contract.read_text().count("\n") > 350, "the case needs a file over the default"
+    # A contract between 350 and 1200 lines; `transport-contract.md` itself
+    # sits at the dial and stops being a fair fixture the day it grows.
+    contract = repo / "docs" / "panel-window-contract.md"
+    (root / "docs" / "panel-window-contract.md").write_bytes(contract.read_bytes())
+    assert 350 < contract.read_text().count("\n") <= 1200, (
+        "the case needs a file over the default and under the dial")
     home = tmp_path / "home"
     home.mkdir()
-    writer = _read(root, "docs/transport-contract.md", agent_type="bc-implementer")
+    writer = _read(root, "docs/panel-window-contract.md", agent_type="bc-implementer")
     assert _run(writer, home) == ("", 0)
     # The dial is a ceiling, not a disarm.
     (root / "huge.md").write_text("x\n" * 1201)
