@@ -224,6 +224,14 @@ def test_lane_reads_lines_and_the_reviewer_regexes(run, lines, path, regexes, la
     assert f"lines: {lines} (fast at or under 150)" in out.stdout
 
 
+def test_the_generic_implement_reads_the_plan_where_it_lives():
+    template = ROOT / "host/dark_army_menubar/agent_pack/template"
+    text = " ".join((template / ".claude/skills/buildidea/references/implement.md")
+                    .read_text().split())
+    assert "never copied into" in text and "plans/" in text
+    assert "test_docs_current" not in text
+
+
 def test_the_generic_briefs_route_every_gate_through_the_helper():
     template = ROOT / "host/dark_army_menubar/agent_pack/template"
     implementer = (template / ".claude/agents/{{P}}-implementer.md").read_text()

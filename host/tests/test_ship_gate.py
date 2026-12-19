@@ -799,6 +799,11 @@ def _flat(path: Path) -> str:
     return " ".join(path.read_text(encoding="utf-8").split())
 
 
+def test_implement_reads_the_plan_where_it_lives():
+    text = _flat(IMPLEMENT)
+    assert "never copied into" in text and "plans/" in text
+
+
 def test_the_full_suite_runs_across_workers_everywhere_it_is_named():
     for path in (IMPLEMENTER, VERIFIER, IMPLEMENT):
         text = _flat(path)
