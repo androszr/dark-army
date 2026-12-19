@@ -55,7 +55,7 @@ async def test_a_helper_at_work_reads_fixing_and_offers_nothing(
     d, store = daemon
     card = await _done_card(d, store, repo)
     store.record_merge(card["id"], "conflict", "Merge needs you.")
-    monkeypatch.setattr(d, "_merge_hold", lambda cid: cid == card["id"])
+    d._hold_folder(card["id"], repo, "p", "fix")
     out = dict(store.get(card["id"]))
     d._decorate_merge(out)
     assert out["merge_fix_running"] is True
@@ -165,8 +165,9 @@ async def test_fixing_names_the_helper_so_the_line_can_jump_to_it(daemon, repo):
     assert out["merge_fix_running"] is True
     assert "merge_fix_session_id" not in out
     d._agents_snapshot_cache = {"running": [
-        {"session_id": "elsewhere", "cwd": repo},
-        {"session_id": "fixer-1", "cwd": os.path.join(path, "sub")},
+        {"session_id": "elsewhere", "cwd": path},
+        {"session_id": "fixer-1", "cwd": os.path.join(path, "sub"),
+         "origin_by": "card-merge-fix", "origin_card": cid},
     ]}
     out = dict(store.get(cid))
     d._decorate_merge(out)
@@ -191,13 +192,18 @@ async def test_a_helper_done_inside_the_bind_window_settles_at_once(
     d._hold_folder(cid, repo, "p", "fix")
     path = store.get(cid)["worktree_path"]
     inside = {"live": False}
-    monkeypatch.setattr(d, "_session_inside",
-                        lambda p: inside["live"] and p == path)
+
+    def seen():
+        d._agents_snapshot_cache = {"running": [
+            {"session_id": "s-h", "cwd": path}] if inside["live"] else []}
+
+    seen()
     # Spawned, not yet seen: the receipt holds the folder.
     d._bind_merge_helpers(store.cards())
     assert d._merge_hold(cid) is True
     # The helper's session appears in the folder: bound; it is what holds.
     inside["live"] = True
+    seen()
     d._bind_merge_helpers(store.cards())
     assert d._merge_hold(cid) is False
     out = dict(store.get(cid))
@@ -206,6 +212,7 @@ async def test_a_helper_done_inside_the_bind_window_settles_at_once(
     # It merges main in, commits and closes — well inside the window.
     _git(path, "merge", "-q", "--no-edit", "main")
     inside["live"] = False
+    seen()
     out = dict(store.get(cid))
     d._decorate_merge(out)
     assert "merge_fix_running" not in out

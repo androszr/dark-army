@@ -16118,17 +16118,17 @@ class BoardVerbsMixin:
         progress with its terminal still open in the folder."""
         return bool(self._session_id_inside(path))
 
-    def _session_id_inside(self, path: str) -> str:
-        """The first live session working in `path` or below it, or `""`.
-        `_session_inside`'s walk, naming the session so a Done card under
-        Fix can jump to the helper's terminal. Blocking; executor."""
+    def _rows_inside(self, path: str) -> list:
+        """Every live snapshot row working in `path` or below it, in snapshot
+        order. `_session_inside`'s walk. Blocking; executor."""
         snapshot = getattr(self, "_agents_snapshot_cache", None) or {}
         if not path or not isinstance(snapshot, dict):
-            return ""
+            return []
         live = self._board_live_ids(snapshot)
         # `cached_realpath`: inside a board snapshot every card asks about the
         # same live sessions, so each folder resolves once per snapshot.
         base = dispatch.cached_realpath(str(path)).rstrip(os.sep)
+        found: list = []
         for group in snapshot.values():
             if not isinstance(group, list):
                 continue
@@ -16140,8 +16140,43 @@ class BoardVerbsMixin:
                     continue
                 where = dispatch.cached_realpath(cwd)
                 if where == base or where.startswith(base + os.sep):
-                    return str(row.get("session_id") or "") or "?"
-        return ""
+                    found.append(row)
+        return found
+
+    def _session_id_inside(self, path: str) -> str:
+        """The first live session working in `path` or below it, or `""`.
+        Names the session so a caller can point at its terminal.
+        Blocking; executor."""
+        rows = self._rows_inside(path)
+        if not rows:
+            return ""
+        return str(rows[0].get("session_id") or "") or "?"
+
+    def _merge_fixer(self, card_id: str, path: str) -> tuple:
+        """`(at_work, session_id)`: whether Dark Army's own Fix helper for
+        this card is at work, and its session when known (else `""`). A
+        `fix` receipt in its bind window, a row stamped `card-merge-fix` for
+        the card, or the bound helper's recorded session. A review receipt or
+        any other session never counts. **Executor.**"""
+        cid = str(card_id or "")
+        entry = (getattr(self, "_merge_helpers", None) or {}).get(cid) or {}
+        rows = self._rows_inside(path) if path else []
+        stamped = ""
+        for row in rows:
+            if row.get("origin_by") == "card-merge-fix" \
+                    and str(row.get("origin_card") or "") == cid:
+                stamped = str(row.get("session_id") or "")
+                break
+        if entry.get("kind") == "fix" and self._helper_receipt_holds(entry):
+            return True, stamped
+        if stamped:
+            return True, stamped
+        if entry.get("kind") == "fix" and entry.get("bound"):
+            sid = str(entry.get("session_id") or "")
+            if sid and any(str(r.get("session_id") or "") == sid
+                           for r in rows):
+                return True, sid
+        return False, ""
 
     @staticmethod
     def _worktree_shared(card: dict, cards) -> tuple:
@@ -16692,8 +16727,17 @@ class BoardVerbsMixin:
                 path = paths.get(str(cid)) or ""
                 if not self._helper_receipt_holds(entry) or not path:
                     continue
-                if self._session_inside(path):
-                    fresh[cid] = {**entry, "bound": True}
+                rows = self._rows_inside(path)
+                if rows:
+                    want = "card-review" if entry.get("kind") == "review" \
+                        else "card-merge-fix"
+                    pick = next((r for r in rows
+                                 if r.get("origin_by") == want
+                                 and str(r.get("origin_card") or "") == str(cid)),
+                                rows[0])
+                    fresh[cid] = {**entry, "bound": True,
+                                  "session_id": str(pick.get("session_id")
+                                                    or "")}
                     changed = True
             if changed:
                 self._merge_helpers = fresh
@@ -17168,6 +17212,8 @@ class BoardVerbsMixin:
                     str(card_id or ""), "merge", str(expected_tip or ""))
                 if closed is not None:
                     return closed
+            if detail == merges.SESSION_INSIDE_REFUSAL:
+                await self._track_merge_held(card_id, "merge")
             return False, detail
         task = asyncio.ensure_future(self._merge_card_task(
             str(card_id or ""), root, token, str(expected_tip or "")))
@@ -17887,9 +17933,29 @@ class BoardVerbsMixin:
         refusal, card, _root, _branch, _path = await self._helper_gate(
             card_id, fix=True)
         if refusal:
+            if refusal == merges.SESSION_INSIDE_REFUSAL:
+                await self._track_merge_held(card_id, "fix", card)
             return False, refusal
         async with self._dispatch_lock:
             return await self._spawn_merge_fix_locked(str(card_id))
+
+    async def _track_merge_held(self, card_id: str, verb: str,
+                                card=None) -> None:
+        """Count a MERGE or Fix press finally refused because a session is
+        open in the folder of a card in a Fix state (`card_merge_held`: the
+        verb and the stop, never a session, path or title). A failure here
+        never breaks the press."""
+        try:
+            if card is None and self._board is not None:
+                card = await self._board_call("get", str(card_id or ""))
+            card = card or {}
+            state = merges.fix_state(card.get("merge_state"),
+                                     card.get("merge_note"))
+            if state in merges.FIXABLE_STATES:
+                self.analytics().track("card_merge_held", {
+                    "verb": verb, "state": state})
+        except Exception:
+            logger.debug("card_merge_held not counted", exc_info=True)
 
     async def _spawn_merge_fix_locked(self, card_id: str) -> tuple:
         # Everything is read afresh under the lock: the first look was a
@@ -19167,10 +19233,12 @@ class BoardVerbsMixin:
         fixable = merges.fix_state(state, note)
         if fixable in merges.FIXABLE_STATES:
             path = str(card.get("worktree_path") or "")
-            at_work = self._merge_hold(cid) or bool(
-                path and self._session_inside(path))
+            at_work = self._merge_fixer(cid, path)[0]
             if at_work:
                 note += merges.HELPER_AT_WORK_SUFFIX
+            elif self._merge_hold(cid) or bool(
+                    path and self._session_inside(path)):
+                note += merges.SESSION_OPEN_SUFFIX
             elif fixable == merges.SNAPSHOT_UNSAVED:
                 note += merges.PRESS_FIX_UNSAVED_SUFFIX
             elif fixable == merges.SNAPSHOT_FOLDER_DIRTY:
@@ -19270,11 +19338,11 @@ class BoardVerbsMixin:
         # and offers neither Fix again nor a merge over the helper's head.
         if stored in merges.FIXABLE_STATES:
             path = str(out.get("worktree_path") or "")
-            if self._merge_hold(cid) or bool(path and self._session_inside(path)):
+            at_work, fixer = self._merge_fixer(cid, path)
+            if at_work:
                 out["merge_fix_running"] = True
-                # The helper's terminal, so the card's line can jump to
-                # it; absent until its session is seen in the folder.
-                fixer = self._session_id_inside(path) if path else ""
+                # The Fix helper's own terminal, so the card's line can jump
+                # to it; absent until its session is known.
                 if fixer and fixer != "?":
                     out["merge_fix_session_id"] = fixer
                 out["merge_offered"] = False

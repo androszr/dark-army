@@ -101,14 +101,18 @@ async def test_conflict_offers_fix_in_the_card_folder(
 
 
 @pytest.mark.asyncio
-async def test_a_session_inside_the_folder_reads_as_at_work(
+async def test_only_the_fix_helper_reads_as_at_work(
         daemon, repo, monkeypatch):
     d, store = daemon
     card = await _done_card(d, store, repo)
     store.record_merge(card["id"], "conflict", "Merge needs you: stopped.")
     path = store.get(card["id"])["worktree_path"]
-    d._agents_snapshot_cache = _inside_row(path)
     got = store.get(card["id"])
+    d._agents_snapshot_cache = _inside_row(path)
+    assert d._merge_line(got).endswith(merges.SESSION_OPEN_SUFFIX)
+    d._agents_snapshot_cache = {"running": [
+        {"session_id": "fx", "cwd": path, "origin_by": "card-merge-fix",
+         "origin_card": card["id"]}]}
     assert d._merge_line(got).endswith(merges.HELPER_AT_WORK_SUFFIX)
     d._agents_snapshot_cache = {}
     assert d._merge_line(got).endswith(merges.PRESS_AGAIN_SUFFIX)

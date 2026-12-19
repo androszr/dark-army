@@ -1026,8 +1026,24 @@ loops.
 
 **While a Fix helper works, the card says FIXING…** (`merge_fix_running`,
 set by `_decorate_merge` while the state is in `merges.FIXABLE_STATES` and
-the helper holds the folder): no Fix and no MERGE is offered, and FIX is the
-row's outlined verb otherwise (`CardActionWeight.fix`). Once the helper has
+`_merge_fixer` says Dark Army's own Fix helper is at work): no Fix and no
+MERGE is offered, and FIX is the row's outlined verb otherwise
+(`CardActionWeight.fix`). `_merge_fixer(cid, path)` is true for a `fix`
+receipt in its bind window, for a live row in the folder stamped
+`card-merge-fix` for this card, or for the bound helper's recorded
+`session_id`; its session id is `merge_fix_session_id`, the jump target. A
+review receipt, another card's helper and any other session in the folder
+(most often the card's own earlier assistant) never read as FIXING…: the card
+keeps its stop line plus `SESSION_OPEN_SUFFIX` ("A session is still open in
+this card's folder — close it, then press Fix or MERGE."), MERGE and Fix stay
+offered, and a press is refused by the unchanged busy rung
+(`SESSION_INSIDE_REFUSAL`; MERGE first closes a finished own assistant).
+`card_merge_held` counts that final refusal. The occupancy readers (the busy
+rung, the release defer, `_removal_busy`, the settle look) still treat any
+session as occupying the folder. A stop's line ends with one of four
+suffixes: `HELPER_AT_WORK_SUFFIX`, `SESSION_OPEN_SUFFIX`,
+`PRESS_FIX_UNSAVED_SUFFIX` / `PRESS_FIX_FOLDER_SUFFIX`, or `PRESS_AGAIN_SUFFIX`.
+Once the helper has
 committed and the trunk is contained in the card branch,
 `_consider_settled_fixes` queues one look and `record_merge(cid, "")` clears
 the stop, so the card reads Review & merge again. A helper that ends on
@@ -1036,10 +1052,11 @@ ever, so the agents push closes it (`_close_ready_merge_fixers`, once per
 session, `check_stopped=False` as the reviewer's close after SHIP): a running
 helper, one holding a question and one ending `## Merge needs you` stay open.
 **The spawn receipt lets go once the helper is seen** (`_bind_merge_helpers`,
-each reconcile, marks the entry `bound` when a live session is in the folder;
-`_helper_receipt_holds` is the one reading). A helper only starts with nobody
-in the folder, so that session is the helper; from then on `_session_inside`
-alone holds, and a helper that finishes inside the 120 s window settles the
+each reconcile, marks the entry `bound` and records its `session_id` — a row
+stamped for the receipt's kind first, else the first live session in the
+folder, as a helper only starts with nobody there; `_helper_receipt_holds` is
+the one reading). From then on the recorded session, still live in the folder,
+is what holds, and a helper that finishes inside the 120 s window settles the
 card on its end instead of reading FIXING… with no verb until the window runs
 out (the 30 Nov stall, `test_merge_fix_journey.py`).
 
@@ -1170,7 +1187,7 @@ next pass fills it). Each waiting card publishes `review_merge_place`
 
 **The card says so.** Decoration (`_decorate_merge`) publishes `merge_state`
 (`merging` while the task runs), `merge_line` (composed on the daemon, with
-`HELPER_AT_WORK_SUFFIX` or `PRESS_AGAIN_SUFFIX` on a stop), `review_verdict`
+`HELPER_AT_WORK_SUFFIX`, `SESSION_OPEN_SUFFIX`, `PRESS_FIX_UNSAVED_SUFFIX` / `PRESS_FIX_FOLDER_SUFFIX` or `PRESS_AGAIN_SUFFIX` on a stop), `review_verdict`
 and `review_running` where non-empty; the stored `merge_note`, `review_tip`
 and `review_rubric` never ride a snapshot (the raw card read, `card` /
 `card_sync` and loopback `GET /api/board?card=`, carries them as stored). No git runs on the snapshot path. `_worktree_note`
