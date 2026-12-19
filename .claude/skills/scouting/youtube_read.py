@@ -6,7 +6,14 @@
 
 Writes into --out (a scratch folder outside the checkout):
 
-    manifest.json    id, title, channel, duration, transcript source, frames, warnings
+    manifest.json    id, title, channel, duration, transcript source, frames, warnings,
+                     and `coverage`: how much of the running time the voice and
+                     the frames reach, the largest gap between frames, and a
+                     verdict `full` (both reach 90%) or `partial`
+    run.log          every step, time-stamped: the tools found, each yt-dlp
+                     try, the file's real size, resolution, length and sound
+                     track, the transcription, the frame cut, and the
+                     `COVERAGE` line (also printed)
     transcript.md    one `[mm:ss] text` line per spoken segment
     description.txt  the video's own description
     frames/f_NNNN.jpg  at most 120 pictures: every slide change (the same
@@ -41,6 +48,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import urllib.parse
 from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
@@ -289,6 +297,8 @@ def download(video_id: str, work: str, *, ytdlp: str, browser: Optional[str],
             return 1, "timed out"
         except OSError:
             return 127, "yt-dlp did not run"
+        log("yt-dlp: exit %d%s" % (proc.returncode, "" if proc.returncode == 0 else
+                                   " (%s)" % (scrub(proc.stderr or "", keep=1).strip()[:160])))
         return proc.returncode, (proc.stderr or "") + "\n" + (proc.stdout or "")
 
     code, out = attempt(False, False)
@@ -400,7 +410,7 @@ def render_transcript(segments: Sequence[Segment]) -> str:
 
 
 def transcribe(video: str, work: str, *, ffmpeg: str, mw: str, model: str,
-               runner: Runner) -> List[Segment]:
+               runner: Runner, log: Callable[[str], None] = lambda s: None) -> List[Segment]:
     check_local_model(model)  # before any sound is touched
     wav = os.path.join(work, "audio.wav")
     srt = os.path.join(work, "transcript.srt")
@@ -410,6 +420,13 @@ def transcribe(video: str, work: str, *, ffmpeg: str, mw: str, model: str,
         raise ReadError("audio extraction did not run")
     if proc.returncode != 0 or not os.path.isfile(wav):
         raise ReadError("audio extraction failed (no sound track?)")
+    try:
+        size = os.path.getsize(wav)
+    except OSError:
+        size = 0
+    # 16 kHz mono 16-bit: 32,000 bytes a second, after a 44-byte header.
+    log("sound: %.1f MB of 16 kHz mono, about %s long; mw %s running" % (
+        size / 1e6, fmt_time(max(0, size - 44) / 32000.0), model))
     try:
         proc = runner(mw_args(mw, wav, model, srt), timeout=MW_TIMEOUT)
     except (OSError, subprocess.TimeoutExpired):
@@ -431,15 +448,85 @@ def probe_args(ffprobe: str, video: str) -> List[str]:
     return [ffprobe, "-v", "error", "-of", "json", "-show_format", "-show_streams", video]
 
 
-def probe_duration(video: str, *, ffprobe: Optional[str], runner: Runner) -> float:
+def probe_video(video: str, *, ffprobe: Optional[str], runner: Runner) -> Dict:
+    """What the downloaded file really holds: `duration`, `width`, `height`,
+    `has_audio`, `bytes` — zeros and False when ffprobe cannot say."""
+    facts = {"duration": 0.0, "width": 0, "height": 0, "has_audio": False, "bytes": 0}
+    try:
+        facts["bytes"] = os.path.getsize(video)
+    except OSError:
+        pass
     if not ffprobe:
-        return 0.0
+        return facts
     try:
         proc = runner(probe_args(ffprobe, video), timeout=PROBE_TIMEOUT)
         data = json.loads(proc.stdout or "{}")
-        return float((data.get("format") or {}).get("duration") or 0.0)
+        facts["duration"] = float((data.get("format") or {}).get("duration") or 0.0)
+        for s in data.get("streams") or []:
+            if not isinstance(s, dict):
+                continue
+            if s.get("codec_type") == "video" and not facts["width"]:
+                facts["width"] = int(s.get("width") or 0)
+                facts["height"] = int(s.get("height") or 0)
+            elif s.get("codec_type") == "audio":
+                facts["has_audio"] = True
     except (OSError, subprocess.TimeoutExpired, ValueError, TypeError, AttributeError):
-        return 0.0
+        pass
+    return facts
+
+
+#: A read counts as the whole video when its words and its pictures both
+#: reach this share of the running time.
+FULL_SHARE = 0.9
+
+
+def coverage(duration: float, segments: Sequence[Segment], frames: Sequence[Frame],
+             frames_cut: int, source: str) -> Dict:
+    """How much of the video the run heard and saw — the proof that it was
+    watched whole, not just its opening."""
+    def share(t: float) -> float:
+        return round(min(1.0, t / duration), 3) if duration > 0 else 0.0
+
+    voice = {"source": source, "lines": len(segments),
+             "words": sum(len(s.text.split()) for s in segments),
+             "first_s": round(segments[0].start, 1) if segments else None,
+             "last_s": round(segments[-1].end, 1) if segments else None,
+             "share": share(segments[-1].end) if segments else 0.0}
+    times = [f.t for f in frames]
+    gaps = [b - a for a, b in zip(times, times[1:])]
+    if times and duration > 0:
+        gaps.append(duration - times[-1])
+    pictures = {"cut": frames_cut, "kept": len(frames),
+                "first_s": round(times[0], 1) if times else None,
+                "last_s": round(times[-1], 1) if times else None,
+                "max_gap_s": round(max(gaps), 1) if gaps else None,
+                "share": share(times[-1]) if times else 0.0}
+    short = []
+    if voice["share"] < FULL_SHARE:
+        short.append("voice reaches %d%%" % round(voice["share"] * 100))
+    if pictures["share"] < FULL_SHARE:
+        short.append("frames reach %d%%" % round(pictures["share"] * 100))
+    if duration <= 0:
+        short.append("running time unknown")
+    return {"duration_s": round(duration, 1), "voice": voice, "frames": pictures,
+            "verdict": "partial" if short else "full", "short_of_full": short}
+
+
+def coverage_line(cov: Dict) -> str:
+    v, f, d = cov["voice"], cov["frames"], cov["duration_s"]
+
+    def span(a, b):
+        return "%s–%s" % (fmt_time(a), fmt_time(b)) if a is not None else "none"
+
+    return ("COVERAGE %s: video %s; voice (%s) %s, %d lines, %d words, %d%%; "
+            "frames %s, %d kept of %d cut, largest gap %s, %d%%%s" % (
+                cov["verdict"].upper(), fmt_time(d), v["source"],
+                span(v["first_s"], v["last_s"]), v["lines"], v["words"],
+                round(v["share"] * 100), span(f["first_s"], f["last_s"]),
+                f["kept"], f["cut"],
+                "%ds" % f["max_gap_s"] if f["max_gap_s"] is not None else "n/a",
+                round(f["share"] * 100),
+                " — short: " + "; ".join(cov["short_of_full"]) if cov["short_of_full"] else ""))
 
 
 def select_filter() -> str:
@@ -487,7 +574,9 @@ def thin_evenly(items: Sequence, k: int) -> list:
     return out
 
 
-def cut_frames(video: str, frames_dir: str, *, ffmpeg: str, runner: Runner) -> List[Frame]:
+def cut_frames(video: str, frames_dir: str, *, ffmpeg: str, runner: Runner,
+               log: Callable[[str], None] = lambda s: None) -> Tuple[List[Frame], int]:
+    """`(kept frames, how many ffmpeg cut before thinning)`."""
     os.makedirs(frames_dir, exist_ok=True)
     try:
         proc = runner(frames_args(ffmpeg, video, frames_dir), timeout=FRAMES_TIMEOUT)
@@ -507,7 +596,10 @@ def cut_frames(video: str, frames_dir: str, *, ffmpeg: str, runner: Runner) -> L
     for f in frames:
         if f.name not in names:
             os.unlink(os.path.join(frames_dir, f.name))
-    return keep
+    log("frames: ffmpeg cut %d pictures (%s–%s), kept %d%s" % (
+        len(frames), fmt_time(frames[0].t), fmt_time(frames[-1].t), len(keep),
+        "" if len(keep) == len(frames) else " evenly spread (cap %d)" % MAX_FRAMES))
+    return keep, len(frames)
 
 
 # --------------------------------------------------------------------- run
@@ -532,50 +624,98 @@ def read_video(url: str, out: str, *, browser: Optional[str] = DEFAULT_BROWSER,
     if ffmpeg:
         env["PATH"] = os.path.dirname(ffmpeg) + os.pathsep + env.get("PATH", "")
     warnings: List[str] = []
+    log_path = os.path.join(out, "run.log")
+    started = time.monotonic()
+
+    def say(line: str) -> None:
+        # Every step goes to run.log in the folder as well as to the caller,
+        # so a finished run can prove what it did. Never a cookie: yt-dlp's
+        # own output is not written here.
+        stamped = "[+%s] %s" % (fmt_time(time.monotonic() - started), line)
+        try:
+            with open(log_path, "a", encoding="utf-8") as fh:
+                fh.write(stamped + "\n")
+        except OSError:
+            pass
+        log(stamped)
+
+    say("video %s; tools: yt-dlp %s, ffmpeg %s, ffprobe %s, mw %s" % (
+        video_id, ytdlp, ffmpeg or "MISSING", ffprobe or "MISSING", mw or "MISSING"))
     try:
         video, captions, info, dl_warnings = download(
             video_id, work, ytdlp=ytdlp, browser=browser, runner=runner, env=env,
-            extra=pot_args(locate), log=log)
+            extra=pot_args(locate), log=say)
         warnings += dl_warnings
+        facts = probe_video(video, ffprobe=ffprobe, runner=runner) if video else {}
+        if video:
+            say("downloaded: %s, %.1f MB, %dx%d, %s long, sound track %s" % (
+                os.path.basename(video), facts["bytes"] / 1e6, facts["width"],
+                facts["height"], fmt_time(facts["duration"]),
+                "yes" if facts["has_audio"] else "NO"))
+        else:
+            say("downloaded: NO VIDEO (captions file %s)" % ("yes" if captions else "no"))
+        if info:
+            say("YouTube says: %r by %s, %s long, %d chapters" % (
+                info.get("title") or "", info.get("channel") or info.get("uploader") or "?",
+                fmt_time(float(info.get("duration") or 0)) if isinstance(
+                    info.get("duration"), (int, float)) else "?",
+                len(info.get("chapters") or [])))
 
         segments: List[Segment] = []
         source = "none"
         if video and ffmpeg and mw:
-            log("transcribing on this Mac with %s" % model)
+            say("voice: extracting the sound to transcribe on this Mac")
             try:
                 segments = transcribe(video, work, ffmpeg=ffmpeg, mw=mw, model=model,
-                                      runner=runner)
+                                      runner=runner, log=say)
                 source = "mw" if segments else "none"
+                say("voice: mw gave %d lines" % len(segments))
             except ReadError as exc:
                 warnings.append("transcribe_failed: %s" % exc.reason)
+                say("voice: mw FAILED (%s)" % exc.reason)
         elif video:
             warnings.append("transcribe_skipped: %s missing" % ("ffmpeg" if not ffmpeg else "mw"))
+            say("voice: transcription SKIPPED, %s missing" % ("ffmpeg" if not ffmpeg else "mw"))
         if not segments and captions:
             with open(captions, encoding="utf-8", errors="replace") as fh:
                 segments = parse_cues(fh.read())
             if segments:
                 source = "captions"
+                say("voice: fell back to YouTube's captions, %d lines" % len(segments))
         if not segments:
             warnings.append("no_transcript")
+            say("voice: NO TRANSCRIPT")
 
         frames: List[Frame] = []
+        frames_cut = 0
         frames_dir = os.path.join(out, "frames")
         duration = float(info.get("duration") or 0.0) if isinstance(
             info.get("duration"), (int, float)) else 0.0
+        if video and facts.get("duration"):
+            # The file itself is the truth about what was watched; a cut-short
+            # download shows here as a shorter running time than YouTube's.
+            if duration and facts["duration"] < duration * FULL_SHARE:
+                warnings.append("download_short: %s of %s" % (
+                    fmt_time(facts["duration"]), fmt_time(duration)))
+                say("WARNING: the file is %s but YouTube says %s" % (
+                    fmt_time(facts["duration"]), fmt_time(duration)))
+            duration = duration or facts["duration"]
         if video and ffmpeg:
-            if not duration:
-                duration = probe_duration(video, ffprobe=ffprobe, runner=runner)
-            log("cutting key frames")
+            say("frames: one ffmpeg pass over the whole video (slide changes + every %ds)"
+                % FLOOR_SECONDS)
             try:
-                frames = cut_frames(video, frames_dir, ffmpeg=ffmpeg, runner=runner)
+                frames, frames_cut = cut_frames(video, frames_dir, ffmpeg=ffmpeg,
+                                                runner=runner, log=say)
             except ReadError as exc:
                 warnings.append("frames_failed: %s" % exc.reason)
+                say("frames: FAILED (%s)" % exc.reason)
         elif not video:
             warnings.append("no_frames: the video itself did not download")
         else:
             warnings.append("no_frames: ffmpeg missing")
 
         if not segments and not frames:
+            say("FAILED: neither a transcript nor frames came")
             raise ReadError("neither a transcript nor frames came: " + "; ".join(warnings))
 
         with open(os.path.join(out, "transcript.md"), "w", encoding="utf-8") as fh:
@@ -599,9 +739,17 @@ def read_video(url: str, out: str, *, browser: Optional[str] = DEFAULT_BROWSER,
                        for f in frames],
             "warnings": warnings,
         }
+        cov = coverage(duration, segments, frames, frames_cut, source)
+        manifest["coverage"] = cov
+        manifest["log"] = "run.log"
+        say(coverage_line(cov))
+        say("done; the video and its sound are deleted now")
         with open(os.path.join(out, "manifest.json"), "w", encoding="utf-8") as fh:
             json.dump(manifest, fh, ensure_ascii=False, indent=2)
         return manifest
+    except ReadError as exc:
+        say("FAILED: %s" % exc.reason)
+        raise
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
