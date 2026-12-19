@@ -223,6 +223,74 @@ def test_the_child_mark_names_the_goal():
     assert goals.child_mark(None) == "AUTO"
 
 
+def test_the_child_mark_puts_the_state_before_the_goal():
+    """The state first, so a one-line clip takes the goal's title."""
+    assert goals.child_mark(_goal(), "Step 2 of 5 · running") == \
+        "AUTO · Step 2 of 5 · running · Goal: Model trains"
+    assert goals.child_mark(None, "building") == "AUTO · building"
+
+
+def _steps():
+    return [
+        _kid("a", "done", route_step="1", merge_state="merged",
+             worktree_branch="b/a"),
+        _kid("b", "in_progress", route_step="2", link_state="live",
+             blocked_by="a"),
+        _kid("c", route_step="3", blocked_by="b"),
+        _kid("d", route_step="4", blocked_by="a"),
+        _kid("e", "in_progress", route_step="5", link_state="ended"),
+        _kid("f", route_step="6", blocked_by="e"),
+        _kid("g", route_step="replaced"),
+    ]
+
+
+def test_each_step_says_where_it_stands_on_the_board():
+    from dark_army_daemon import autopilot_view
+    read = autopilot_view.step_readings(_steps(), goal_on=True)
+    assert read["a"] == ("Step 1 of 6 · done", "quiet")
+    assert read["b"] == ("Step 2 of 6 · running", "")
+    assert read["c"] == ("Step 3 of 6 · waits for step 2", "")
+    assert read["d"] == ("Step 4 of 6 · up next", "")
+    assert read["e"] == ("Step 5 of 6 · stopped short", "warn")
+    assert read["f"][1] == "warn"
+    assert read["f"][0].startswith("Step 6 of 6 · held by step 5")
+    assert read["g"] == ("Replaced by a later route", "quiet")
+
+
+def test_a_step_says_autopilot_is_off_while_it_is():
+    from dark_army_daemon import autopilot_view
+    read = autopilot_view.step_readings(_steps(), goal_on=False)
+    assert read["d"] == ("Step 4 of 6 · up next · autopilot off", "")
+    assert read["c"][0].endswith("· autopilot off")
+    assert read["b"] == ("Step 2 of 6 · running", "")
+
+
+def test_a_card_that_is_no_step_wears_its_chip():
+    from dark_army_daemon import autopilot_view
+    read = autopilot_view.step_readings(
+        [_kid("x", "in_progress", link_state="live"),
+         _kid("y", decision_question="Which store?")], goal_on=True)
+    assert read["x"] == ("building", "")
+    assert read["y"] == ("needs a decision", "warn")
+    assert autopilot_view.step_readings([], goal_on=True) == {}
+
+
+def test_the_board_card_wears_its_step_and_tone(daemon):
+    goal = _goal()
+    kids = _steps()
+    memo = {}
+    for kid in kids:
+        daemon._decorate_goal(kid, {"g1": goal}, [goal] + kids, (10.0, None),
+                              step_memo=memo)
+    by = {k["id"]: k for k in kids}
+    assert by["b"]["goal_mark"] == \
+        "AUTO · Step 2 of 6 · running · Goal: Model trains"
+    assert "goal_mark_tone" not in by["b"]
+    assert by["e"]["goal_mark_tone"] == "warn"
+    assert by["a"]["goal_mark_tone"] == "quiet"
+    assert list(memo) == ["g1"]
+
+
 # ── the prompts ────────────────────────────────────────────────────────
 
 
@@ -785,9 +853,12 @@ def test_both_clients_decode_and_draw_the_goal_words(models, view):
     assert 'case goalMark = "goal_mark"' in model
     assert 'goalLine = c.value(.goalLine, "")' in model
     assert 'goalMark = c.value(.goalMark, "")' in model
+    assert 'case goalMarkTone = "goal_mark_tone"' in model
+    assert 'goalMarkTone = c.value(.goalMarkTone, "")' in model
     drawn = (ROOT / view).read_text()
     assert "Text(card.goalLine)" in drawn
     assert "Text(card.goalMark)" in drawn
+    assert 'card.goalMarkTone == "warn" ? Theme.amber' in drawn
 
 
 # --- the account the next goal card would start on (docs/launch-accounts.md) --

@@ -1091,9 +1091,15 @@ struct BoardCardView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !card.goalMark.isEmpty {
+                // Where the card stands in its goal, first, so the clip
+                // takes the goal's title and not the state; the daemon's
+                // tone picks the ink (amber stuck, dim finished).
                 Text(card.goalMark)
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(card.goalMarkTone == "warn" ? Theme.amber
+                                     : card.goalMarkTone == "quiet" ? Theme.dim
+                                     : Theme.accent)
+                    .truncationMode(.tail)
                     .lineLimit(1)
             }
             if !card.dependencyLine.isEmpty {

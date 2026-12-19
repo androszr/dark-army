@@ -271,8 +271,13 @@ steps, made by the helper itself (the project's driver, else an automated
 test committed on the card branch), a failing step a STOP, a person-only step
 named under `Left for a person:` without holding the merge; the check file
 is still settled as not checked (`docs/agent-checks.md`). Both clients
-draw `goal_line` (goal card) and `goal_mark` (`AUTO · <goal>`) verbatim,
-absent where empty. **A running goal reads as running** (13 Dec 2026):
+draw `goal_line` (goal card) and `goal_mark` verbatim, absent where empty.
+`goal_mark` puts where the card stands first (`AUTO · Step 4 of 15 · waits
+for step 3 · <goal>`; a card that is no step wears its chip's words), read
+by `autopilot_view.step_readings` — the Autopilot page's own `card_chip` /
+`_route_rows` reading, once per goal per frame — and `goal_mark_tone` picks
+the ink: `warn` amber (held, stopped, a decision), `quiet` dim (done,
+replaced), absent the accent; the words always say the state too. **A running goal reads as running** (13 Dec 2026):
 the pilot idles between wakes by design, so a goal card carries `goal_on`
 (`goals.goal_running`) and a pilot's Stop on it raises no "Waiting for
 input" card (`_goal_pilot_idle`, beside `_mission_reply`); a pilot that

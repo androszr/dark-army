@@ -1036,8 +1036,11 @@ class BoardVerbsMixin:
             if any(str(c.get("kind") or "") == goals.KIND_GOAL
                    or str(c.get("goal_id") or "") for c in cards):
                 reading = self._goal_window_reading()
+                # Each goal's step readings once for the frame, not per card.
+                step_memo: dict = {}
                 for card in cards:
-                    self._decorate_goal(card, by_id, cards, reading)
+                    self._decorate_goal(card, by_id, cards, reading,
+                                        step_memo=step_memo)
             # Compatibility alias: `ready` is a copy of `backlog`, not a
             # fourth column. Surfaces shipped against schema 1 still index it.
             counts = board.with_ready_alias(self._board.counts())
@@ -14115,7 +14118,8 @@ class BoardVerbsMixin:
         return readiness.compose(items, root, time.time())
 
     def _decorate_goal(self, out: dict, by_id: dict, cards: list,
-                       reading: Optional[tuple] = None) -> None:
+                       reading: Optional[tuple] = None,
+                       step_memo: Optional[dict] = None) -> None:
         """The goal line on a goal card and the AUTO mark on its cards,
         composed here and drawn verbatim by both clients. Absent where
         empty. Blocking (reads the charter on a goal); executor only."""
@@ -14161,13 +14165,36 @@ class BoardVerbsMixin:
         gid = str(out.get("goal_id") or "")
         if gid:
             goal = by_id.get(gid)
-            out["goal_mark"] = goals.child_mark(goal)
+            # Where this card stands in its goal — the Autopilot page's own
+            # reading (`autopilot_view.step_readings`), once per goal per
+            # frame — and the tone both clients draw it in. The goal row is
+            # the frame's decorated one when there is one (`cards`), so the
+            # reading and `goal_on` agree. Tone absent where plain.
+            memo = step_memo if step_memo is not None else {}
+            if gid not in memo:
+                memo[gid] = self._goal_step_readings(gid, goal, cards)
+            words, tone = memo[gid].get(str(out.get("id") or ""), ("", ""))
+            out["goal_mark"] = goals.child_mark(goal, words)
+            if tone:
+                out["goal_mark_tone"] = tone
             # A finished card Dark Army will Review & merge by itself under
             # the goal's START (`_goal_merge_picks`): nobody's call yet, so
             # surfaces say "autopilot is merging it" rather than "review".
             # `goal_line`'s own "N merging" test. Absent where false.
             if goals.goal_merges_on(goal) and goals.auto_merge_ready(out):
                 out["goal_merging"] = True
+
+    def _goal_step_readings(self, gid: str, goal: Optional[dict],
+                            cards: list) -> dict:
+        """`autopilot_view.step_readings` for one goal's cards. Never
+        raises: a reading that fails leaves the plain mark."""
+        try:
+            return autopilot_view.step_readings(
+                goals.goal_children(gid, cards), goals.goal_running(goal),
+                set(getattr(self, "_merging", None) or {}))
+        except Exception:
+            logger.debug("goal step readings unavailable", exc_info=True)
+            return {}
 
     # --- Starting the work by itself once the plan lands ------------------
 

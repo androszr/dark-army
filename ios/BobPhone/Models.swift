@@ -3249,6 +3249,11 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// older Mac and on every other card.
     var goalLine = ""
     var goalMark = ""
+    /// `goal_mark_tone`: how the AUTO mark is drawn — `warn` (amber: the
+    /// step is stuck and somebody has to look), `quiet` (dim: finished or
+    /// replaced), `""` (the accent). The words say the state too, so colour
+    /// is never alone. `""` from an older daemon.
+    var goalMarkTone = ""
     /// `goal_on` / `goal_merging` (`goals.py`, the Mac's `BoardCard`): a
     /// goal whose autopilot runs, and a goal's finished card Dark Army
     /// will Review & merge by itself. `false` from an older daemon.
@@ -3638,6 +3643,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case dependentsLine = "dependents_line"
         case goalLine = "goal_line"
         case goalMark = "goal_mark"
+        case goalMarkTone = "goal_mark_tone"
         case goalOn = "goal_on"
         case goalMerging = "goal_merging"
         case readiness
@@ -3754,6 +3760,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         dependentsLine = c.value(.dependentsLine, "")
         goalLine = c.value(.goalLine, "")
         goalMark = c.value(.goalMark, "")
+        goalMarkTone = c.value(.goalMarkTone, "")
         goalOn = c.value(.goalOn, false)
         goalMerging = c.value(.goalMerging, false)
         readiness = c.maybe(.readiness)
