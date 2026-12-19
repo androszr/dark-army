@@ -7,6 +7,8 @@ import SwiftUI
 final class TalkWindowModel: ObservableObject {
     @Published var state = TalkViewState()
     @Published var hovering = false
+    /// False under Classic look (`signalGlassAllowed`); set on every update.
+    @Published var glassAllowed = true
     var onDismiss: (() -> Void)?
     var onOpenComm: (() -> Void)?
 }
@@ -33,6 +35,11 @@ final class TalkWindows: TalkWindowsDriving {
     }
 
     private let model = TalkWindowModel()
+    private weak var client: DaemonClient?
+
+    init(client: DaemonClient? = nil) {
+        self.client = client
+    }
     private var pill: NSPanel?
     private var bubble: NSPanel?
     private var timer: Timer?
@@ -42,6 +49,7 @@ final class TalkWindows: TalkWindowsDriving {
 
     func update(_ state: TalkViewState, anchor: CGRect?) {
         model.state = state
+        model.glassAllowed = !(client?.context.settings.classicLook ?? false)
         switch state.phase {
         case .idle:
             close()
@@ -173,6 +181,7 @@ final class TalkWindows: TalkWindowsDriving {
 // MARK: - Views
 
 private struct TalkSurface<Content: View>: View {
+    var allowed = true
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -180,11 +189,9 @@ private struct TalkSurface<Content: View>: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .frame(width: TalkRules.windowWidth, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.raised))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Theme.line, lineWidth: 1))
+            .signalGlass(in: RoundedRectangle(cornerRadius: 12, style: .continuous),
+                         fallback: Theme.raised, fallbackStroke: Theme.line)
+            .environment(\.signalGlassAllowed, allowed)
     }
 }
 
@@ -194,7 +201,7 @@ struct TalkPillView: View {
 
     var body: some View {
         let state = model.state
-        TalkSurface {
+        TalkSurface(allowed: model.glassAllowed) {
             HStack(alignment: .top, spacing: 8) {
                 Circle()
                     .fill(Theme.accent)
@@ -234,7 +241,7 @@ struct TalkBubbleView: View {
 
     var body: some View {
         let bubble = model.state.bubble
-        TalkSurface {
+        TalkSurface(allowed: model.glassAllowed) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text(TalkRules.heading)

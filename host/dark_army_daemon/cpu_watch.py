@@ -199,6 +199,11 @@ def spawn_caller() -> str:
     return found
 
 
+#: How far into an argv the label reader looks for the sub-command: a git
+#: read's hardening head puts it past index 13.
+SPAWN_LABEL_ARGS = 24
+
+
 def spawn_label(args) -> str:
     """Program and sub-command only — never a path or an argument value."""
     try:
@@ -206,7 +211,7 @@ def spawn_label(args) -> str:
             argv = (args.decode() if isinstance(args, bytes) else args).split()
         else:
             argv = [a.decode() if isinstance(a, bytes) else str(a)
-                    for a in list(args)[:8]]
+                    for a in list(args)[:SPAWN_LABEL_ARGS]]
     except Exception:  # noqa: BLE001
         return "?"
     if not argv:

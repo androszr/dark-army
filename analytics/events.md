@@ -28,7 +28,7 @@ anonymous `distinct_id`.
 |---|---|---|---|---|
 | `daemon_started` | the daemon's `run()` comes up | — | How often is Dark Army (re)started; which versions are live? | live |
 | `daemon_stopped` | `_shutdown` begins | — | Do sessions end in a clean quit or a crash? | live |
-| `panel_opened` | the panel process finishes launching | — | How often is the panel opened? | live |
+| `panel_opened` | the panel process finishes launching | `ui_look` (`glass` \| `classic`) | How often is the panel opened? | live |
 
 ### Sessions and permissions (mapped from the diary)
 
@@ -95,6 +95,8 @@ anonymous `distinct_id`.
 | `composer_opened` | the New card composer opens | — | How many cards start as a typed idea? | live |
 | `terminals_toggled` | the Terminals view opens or closes | `open` | Do people work in Dark Army's own terminals? | live |
 | `autopilot_fix_pressed` | Fix with an agent pressed on the Autopilot page's Trouble section | `ok` | Do people hand a goal's trouble to an agent, and does it start? | live |
+| `hard_rules_opened` | the Hard rules window is opened | `via` (`settings`, `goal_card`, `card_window`, `maintenance`, `start_when_planned`, `composer`), `prose_only` | Do people look at the list before arming unattended work? | live |
+| `hard_rules_counted` | a root's hard-rule counts change from its last measurement (and once per root after a daemon start) | `prose_only`, `enforced`, `judgment`, `total`, `own_checkout` | Does the number of only-asked-for rules fall once people have seen it? | live |
 | `settings_opened` | the Settings window opens | — | How often are settings changed? | live |
 | `permission_answer_pressed` | Allow or Deny pressed on a panel prompt | `allow` | How many prompts are answered at the desk? | live |
 | `panel_screen_viewed` | a panel view or rail pair leaves the front (moved off, or the window went away); dwells under 1 s are not sent | `screen`, `previous`, `rail`, `via`, `ended`, `duration_seconds`, `arrow_moves` | Which views and rail tabs are used, reached how, and for how long? | live |
@@ -129,7 +131,7 @@ anonymous `distinct_id`.
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
 | `phone_action_sent` | any press from the paired phone reaches the Mac | `action`, `ok`, `status`, `refusal_code` (the kind of a 409, `refusals.CODES`, else `none`) | Which phone verbs are used, at home or away, and do they work? | mapped |
-| `phone_app_opened` | the phone app comes forward and unlocks | `entry`, `cold` | How is the app opened: icon, widget, Lock Screen card, Control Centre, notification or link? | live |
+| `phone_app_opened` | the phone app comes forward and unlocks | `entry`, `cold`, `ui_look` (`glass` \| `classic`) | How is the app opened: icon, widget, Lock Screen card, Control Centre, notification or link? | live |
 | `phone_screen_viewed` | a phone screen leaves the front | `screen`, `previous`, `via`, `duration_seconds` | Which tabs, menu pages and sheets are used, in what order and for how long? | live |
 | `phone_card_opened` | a card sheet opens on the phone | `column`, `via` | From which column are cards opened, and how? | live |
 | `phone_sheet_closed` | the phone's sheet stack empties | `kind`, `acted`, `duration_seconds` | Are sheets opened and closed without doing anything? | live |
@@ -199,7 +201,7 @@ or an idea's key (`docs/scouting.md`).
 
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
-| `scouting_page_added` | a link is accepted on the Scouting page | `ok`, `started`, `surface` (`desk` / `phone`) | Is the Scouting page used, and do starts get refused? | live |
+| `scouting_page_added` | a link is accepted on the Scouting page | `ok`, `started`, `surface` (`desk` / `phone`), `source` (`page` / `github` / `youtube`) | Is the Scouting page used, and do starts get refused? | live |
 | `scouting_plans_created` | Create plans is confirmed | `ideas`, `refine_ok`, `surface` | How many scouted ideas become planned work? | live |
 | `scouting_ideas_deleted` | Delete is confirmed | `ideas`, `surface` | How many scouted ideas are unwanted? | live |
 
@@ -230,6 +232,10 @@ or an idea's key (`docs/scouting.md`).
 | `session_handed_off` | a running session's work moves to a fresh session on another Claude account (diary `session_handed_off`) | `kind`, `mode`, `status`, `duration_seconds`, `tries` | How often does a hand-off fire, on which limit, does the old session write its own brief, and how many tries did it take? | mapped |
 | `session_handoff_failed` | an account hand-off gave up (diary `session_handoff_failed`) | `kind`, `mode`, `reason`, `tries`, `step` | Why and where do hand-offs fail, and after how many tries? | mapped |
 | `account_handoff_switched` | Settings' "Hand off running sessions when their account reaches its limit" is flipped | `on` | How many people turn account hand-off on? | live |
+| `local_run_ended` | a session on the local model leaves the fleet (diary `local_run_ended`) | `status` (`ok` / `errors`), `duration_seconds`, `tokens_k` (whole thousands, in plus out), `tok_s` (whole number), `kind` (`card` / `terminal` / `other`) | Is the local model used, does the work finish, and how fast is it? No model name, no money. | mapped |
+| `local_launch_refused` | a start or a new terminal on the local model is refused because Ollama cannot serve it (diary `local_launch_refused`) | `reason` (`down` / `missing`), `kind` (`card` / `terminal`) | Is Ollama usually off when somebody wants the local model? | mapped |
+| `local_speed_tested` | Test speed finishes (diary `local_speed_tested`) | `status` (`ok` / `failed`), `tok_s`, `ttft_ms` | How fast is the local model on the machines that use it? | mapped |
+| `local_model_chosen` | a person picks the local model on a card, a new terminal, the helpers setting or a goal's steps | `surface` (`card` / `terminal` / `helpers` / `goal_steps`) | Where do people reach for the local model? | live |
 | `setting_proposal_made` | Mission Control's `dark_army_propose_setting` is answered | `setting` (the six ids or `outside`), `status` (`proposed` / `replaced` / `refused`), `reason` | Does Mission Control propose Settings changes, for which switches, and how often is the list too narrow? | live |
 | `setting_proposal_closed` | a Settings proposal leaves Needs you | `setting`, `outcome` (`applied` / `dismissed` / `matched` / `expired`), `duration_seconds` | Do people take Mission Control's proposals instead of hunting through Settings? | live |
 | `settings_row_opened` | Mission Control's `dark_army_open_setting` is answered | `outcome` (`opened` / `not_showing` / `unknown_row` / `no_list` / `not_mission`), `section` | Does asking where a setting lives end in an opened row? | live |

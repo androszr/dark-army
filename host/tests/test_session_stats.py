@@ -200,6 +200,23 @@ def test_resolve_transcript_globs_by_id(tmp_path):
     assert resolve_transcript("", projects_dir=tmp_path) == ""
 
 
+def test_resolve_transcript_searches_other_accounts_folders(tmp_path):
+    """A session on another account writes under `<config_dir>/projects`,
+    never `~/.claude/projects`: searched there alone its row had no stats and
+    no question (19 Dec 2026)."""
+    main = tmp_path / "main"
+    main.mkdir()
+    other = tmp_path / "acct" / "projects" / "-Users-me-proj"
+    other.mkdir(parents=True)
+    t = other / "acct-sid-1.jsonl"
+    t.write_text("{}\n")
+    assert resolve_transcript("acct-sid-1", projects_dir=main) == ""
+    import dark_army_daemon.session_stats as ss
+    ss._TRANSCRIPT_MISSES.pop("acct-sid-1", None)
+    assert resolve_transcript("acct-sid-1", projects_dir=main,
+                              extra_dirs=[tmp_path / "acct" / "projects"]) == str(t)
+
+
 def test_stats_cache_rereads_only_on_mtime_change(tmp_path, monkeypatch):
     path = _write(tmp_path, [
         _assistant("2026-07-25T10:00:00.000Z", "claude-opus-4-8", {"output_tokens": 5}),

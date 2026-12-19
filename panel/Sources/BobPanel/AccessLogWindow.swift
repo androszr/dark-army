@@ -278,7 +278,7 @@ final class AccessLogWindowController: NSObject, NSWindowDelegate {
             backing: .buffered, defer: false)
         win.identifier = NSUserInterfaceItemIdentifier("bob-access-log")
         let hosting = NSHostingView(
-            rootView: AccessLogWindowRoot(client: client, state: state))
+            rootView: AccessLogWindowRoot(client: client, state: state).signalLook(client))
         let host = ScaleHostView(hosting: hosting)
         scaleHost = host
         win.contentView = host

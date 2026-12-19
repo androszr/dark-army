@@ -113,7 +113,7 @@ struct CommandPaletteView: View {
                 .padding(.vertical, 6)
         }
         .frame(width: Self.width, height: Self.height)
-        .background(Theme.bar)
+        .sheetBackground(Theme.bar)
         .background(PaletteWindowReader())
         .preferredColorScheme(.dark)
         .onAppear {
@@ -266,7 +266,7 @@ struct ShortcutSheet: View {
         }
         .padding(20)
         .frame(width: Self.width)
-        .background(Theme.bar)
+        .sheetBackground(Theme.bar)
         .preferredColorScheme(.dark)
     }
 }

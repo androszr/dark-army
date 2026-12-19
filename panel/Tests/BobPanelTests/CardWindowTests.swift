@@ -73,6 +73,11 @@ final class CardWindowTests: XCTestCase {
         XCTAssertEqual(CardWindowMetrics.minHeight, 620)
     }
 
+    func testTheWindowOpensHalfAsLargeAgainAsItsFloor() {
+        XCTAssertEqual(CardWindowMetrics.defaultWidth, 930)
+        XCTAssertEqual(CardWindowMetrics.defaultHeight, 930)
+    }
+
     @MainActor
     func testPresentingNeverOrdersTheWindowOnScreen() {
         let (controller, state, _) = makeController()

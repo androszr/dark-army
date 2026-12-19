@@ -31,7 +31,8 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
-from . import account_handoff, dispatch, enrollment, launch_accounts, origin
+from . import account_handoff, dispatch, enrollment, goals, launch_accounts
+from . import origin
 from . import paths, session_io, trust_marks
 from . import session_stats as ss
 
@@ -165,8 +166,10 @@ class HandoffMixin:
                     and str(card.get("session_id") or "") == sid
                     and card.get("link_state") in _ACTIVE_LINKS
                     and str(card.get("column") or card.get("column_name")
-                            or "") != "done"
-                    and str(card.get("kind") or "") not in ("goal",)):
+                            or "") != "done"):
+                # A goal's pilot is a card run like any other: a pilot that
+                # stops on its account's limit is moved too, or the whole
+                # goal stalls until the window resets.
                 return "card", f"card:{card.get('id')}", card
         if self._session_origin_by(sid) == "adhoc":
             return "adhoc", f"adhoc:{sid}", None
@@ -200,6 +203,10 @@ class HandoffMixin:
                 sid = entry.get("session_id") or ""
                 if (not sid or (entry.get("provider") or "claude") != "claude"
                         or entry.get("kind") == "background"
+                        # A session on the local model uses none of any
+                        # account's window and its argv leads with `env`
+                        # (`docs/local-model.md`): never handed off.
+                        or entry.get("local_model")
                         or self._session_provider(sid) not in (None, "", "claude")):
                     continue
                 live.add(sid)
@@ -543,6 +550,10 @@ class HandoffMixin:
         prompt = S.handoff_prompt(
             brief, from_label=ep.from_label, to_label=ep.to_label,
             brief_path=brief_path)
+        if str((card or {}).get("kind") or "") == goals.KIND_GOAL:
+            # A pilot's successor opens on its charter, as START opened the
+            # first one, so the autopilot skill loads before the brief.
+            prompt = goals.pilot_prompt(card) + "\n\n" + prompt
         old_term = self._pty.get(ep.handle)
         intent = await self._handoff_journal(
             ep, "spawn",

@@ -35,17 +35,23 @@ final class CardActionWeightTests: XCTestCase {
         XCTAssertNil(CardMerge.branchLine(branch: "", mergeState: ""))
     }
 
-    /// A card waiting on a decision outlines Answer in In progress only,
-    /// where the screen offers it; Done then draws dim, and no other column moves.
-    func testAnswerLeadsAnInProgressCardWaitingOnADecision() {
+    /// A card waiting on a decision outlines Answer in every column but Done,
+    /// where the screen offers it; Refine, Start and Done then draw dim, and the Done column does not move.
+    func testAnswerLeadsACardWaitingOnADecisionOutsideDone() {
         XCTAssertEqual(CardActionWeight.primary(column: "in_progress", answerOffered: true), .answer)
         XCTAssertEqual(CardActionWeight.primary(column: "in_progress"), .done)
         XCTAssertFalse(CardActionWeight.isPrimary(.done, column: "in_progress", answerOffered: true))
         XCTAssertTrue(CardActionWeight.isPrimary(.answer, column: "in_progress", answerOffered: true))
         XCTAssertFalse(CardActionWeight.isPrimary(.answer, column: "in_progress"))
-        XCTAssertEqual(CardActionWeight.primary(column: "prep", answerOffered: true), .refine)
-        XCTAssertEqual(CardActionWeight.primary(column: "prep", kind: "scout", answerOffered: true), .start)
-        XCTAssertEqual(CardActionWeight.primary(column: "backlog", answerOffered: true), .start)
+        XCTAssertEqual(CardActionWeight.primary(column: "prep", answerOffered: true), .answer)
+        XCTAssertEqual(CardActionWeight.primary(column: "prep", kind: "scout", answerOffered: true), .answer)
+        XCTAssertEqual(CardActionWeight.primary(column: "backlog", kind: "scout", answerOffered: true), .answer)
+        XCTAssertFalse(CardActionWeight.isPrimary(.refine, column: "prep", answerOffered: true))
+        XCTAssertFalse(CardActionWeight.isPrimary(.start, column: "prep", kind: "scout", answerOffered: true))
+        XCTAssertFalse(CardActionWeight.isPrimary(.start, column: "backlog", answerOffered: true))
+        // Delete still outranks Answer in Prep.
+        XCTAssertEqual(CardActionWeight.primary(column: "prep", answerOffered: true, deleteOffered: true), .delete)
+        XCTAssertEqual(CardActionWeight.primary(column: "backlog", answerOffered: true), .answer)
         XCTAssertNil(CardActionWeight.primary(column: "done", answerOffered: true))
         XCTAssertEqual(CardActionWeight.primary(column: "done", reviewMergeOffered: true,
                                                 answerOffered: true), .reviewMerge)

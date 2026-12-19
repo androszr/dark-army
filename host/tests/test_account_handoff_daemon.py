@@ -158,10 +158,11 @@ class World:
             self.pty.terms[handle].exited_at = time.time()
         return True, ""
 
-    def run_card(self, sid="old"):
+    def run_card(self, sid="old", **extra):
         card, detail = self.store.create({
             "title": "do the thing", "project": "proj", "root": str(self.root),
-            "prompt": "go", "tool": "claude", "column_name": "backlog"})
+            "prompt": "go", "tool": "claude", "column_name": "backlog",
+            **extra})
         assert card is not None, detail
         self.store.bind_session(card["id"], sid)
         self.cid = card["id"]
@@ -278,6 +279,36 @@ async def test_composed_brief_on_a_limit_card_types_no_ask(world):
     assert w.events[0][1]["detail"]["status"] == "composed_brief"
     assert w.events[0][1]["detail"]["mode"] == "rate_limit"
     assert w.store.get(w.cid)["run_account"] == "Work"
+
+
+@pytest.mark.asyncio
+async def test_a_goal_pilot_on_the_usage_limit_is_handed_off_on_its_charter(world):
+    # A pilot stopped on its account's limit stalled the whole goal until the
+    # window reset: it is a card run, moved like any other, and its successor
+    # opens on `/autopilot <charter>` so the skill loads before the brief.
+    w = world
+    charter = str(w.root / "goals" / "g" / "charter.md")
+    w.run_card(kind="goal")
+    w.store._conn.execute("UPDATE cards SET plan_path = ? WHERE id = ?",
+                          (charter, w.cid))
+    w.store._conn.commit()
+    w.d._board_state = {"cards": [w.store.get(w.cid)]}
+    assert w.store.get(w.cid)["kind"] == "goal"
+    assert w.d._handoff_kind_of("old") == (
+        "card", f"card:{w.cid}", w.d._board_state["cards"][0])
+    w.d._active_notifications["old"] = {
+        "hook": "StopFailure", "error_kind": "rate_limit", "message": "x"}
+    w.d._decide_account_handoffs({"waiting": [w.row()]})
+    await w.flush()
+    assert w.typed == []
+    assert len(w.spawned) == 1
+    argv = w.spawned[0]["argv"]
+    prompt = argv[-1]
+    assert prompt.startswith(f"/autopilot {charter}\n\n")
+    assert "You are taking over work" in prompt
+    new_sid = argv[argv.index("--session-id") + 1]
+    card = w.store.get(w.cid)
+    assert card["session_id"] == new_sid and card["run_account"] == "Work"
 
 
 @pytest.mark.asyncio

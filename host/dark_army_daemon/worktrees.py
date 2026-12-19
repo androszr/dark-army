@@ -11,9 +11,9 @@ argv here runs through `BobDaemon._run_git`, bounded and on the executor.
 It runs no subprocess, opens no file and imports nothing from the daemon
 but `work_record`, whose `_git` head every argv here is built on — so
 `--no-optional-locks` and `core.quotePath=false` ride every call, and
-`work_record.git_env` is the environment. **The git argv live in three pure
-modules, `work_record.py`, this one and `merges.py`; every call runs through
-`_run_git`** — a grep criterion, not a style note (`docs/card-worktrees.md`).
+`work_record.git_env` is the environment. **A read builds on `_git_read`
+(the head plus its hardening); a write the person pressed keeps `_git`**
+(`docs/card-worktrees.md`, *The git argv*).
 
 **No `--force`, anywhere.** `git worktree remove` without it refuses a tree
 with modified tracked files or untracked files (ignored ones — `.venv`,
@@ -290,7 +290,7 @@ def inside(root: str, path: str) -> bool:
 
 def argv_remote_url(root: str) -> list:
     """Whether the project has an `origin` to fetch from."""
-    return work_record._git(root) + ["remote", "get-url", "origin"]
+    return work_record._git_read(root) + ["remote", "get-url", "origin"]
 
 
 def argv_fetch(root: str) -> list:
@@ -301,19 +301,19 @@ def argv_fetch(root: str) -> list:
 
 def argv_base_ref(root: str) -> list:
     """`origin/HEAD` as a short name (`origin/main`), or nothing."""
-    return work_record._git(root) + [
+    return work_record._git_read(root) + [
         "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD"]
 
 
 def argv_branch_exists(root: str, branch: str) -> list:
     """Exit 0 when the local branch exists."""
-    return work_record._git(root) + [
+    return work_record._git_read(root) + [
         "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"]
 
 
 def argv_any_commit(root: str) -> list:
     """One commit id from any ref, or nothing in a project never committed."""
-    return work_record._git(root) + ["rev-list", "-n", "1", "--all"]
+    return work_record._git_read(root) + ["rev-list", "-n", "1", "--all"]
 
 
 def argv_worktree_add(root: str, path: str, branch: str,
@@ -335,7 +335,7 @@ def argv_is_ancestor(root: str, ancestor: str, descendant: str) -> list:
     How the base is chosen: local `main` when `origin/HEAD` is behind or
     level with it (the person's unpushed work is on the base), otherwise
     `origin/HEAD`."""
-    return work_record._git(root) + [
+    return work_record._git_read(root) + [
         "merge-base", "--is-ancestor", str(ancestor), str(descendant)]
 
 
@@ -345,7 +345,7 @@ def argv_setup_status(root: str, rel: str) -> list:
     untracked-or-ignored answer (`setup_status_allows`); a tracked file —
     under any case spelling on a case-insensitive disk, or inside a
     submodule — prints nothing, and nothing is refused."""
-    return work_record._git(root) + [
+    return work_record._git_read(root) + [
         "status", "--porcelain", "-z", "--ignored=matching",
         "--untracked-files=all", "--", str(rel)]
 
@@ -375,7 +375,7 @@ def argv_index_dotfiles(root: str) -> list:
     if it starts with a literal `.` — the dot has no case or canonical
     variants — so this is every candidate, without listing a large
     repository whole."""
-    return work_record._git(root) + ["ls-files", "-z", "--", ".*"]
+    return work_record._git_read(root) + ["ls-files", "-z", "--", ".*"]
 
 
 def _fold(text: str) -> str:
@@ -419,7 +419,7 @@ def argv_worktree_prune(root: str) -> list:
 
 def argv_worktree_list(root: str) -> list:
     """Every worktree git knows, in the machine-readable form."""
-    return work_record._git(root) + ["worktree", "list", "--porcelain"]
+    return work_record._git_read(root) + ["worktree", "list", "--porcelain"]
 
 
 def argv_worktree_remove(root: str, path: str) -> list:
@@ -437,7 +437,7 @@ CREW_OUTPUT = ("scout", "plans", "manual-check", "docs/research")
 def argv_crew_output(path: str) -> list:
     """What git says about the crew's output folders inside one worktree,
     ignored entries included, NUL-separated (`holds_crew_output`)."""
-    return work_record._git(path) + [
+    return work_record._git_read(path) + [
         "status", "--porcelain", "-z", "--ignored=matching", "--",
         *CREW_OUTPUT]
 
@@ -452,28 +452,28 @@ def holds_crew_output(output: bytes) -> bool:
 def argv_exclude_path(root: str) -> list:
     """Where this repository's `info/exclude` is — correct when `.git` is a
     file (the project is itself a linked worktree)."""
-    return work_record._git(root) + ["rev-parse", "--git-path", "info/exclude"]
+    return work_record._git_read(root) + ["rev-parse", "--git-path", "info/exclude"]
 
 
 def argv_pack_status(root: str, pathspecs) -> list:
     """What differs from the index among the pack's pathspecs in the main
     checkout: changed, new and removed files, NUL-separated, one path per
     entry (`--no-renames`), every untracked file listed. A read."""
-    return work_record._git(root) + [
+    return work_record._git_read(root) + [
         "--literal-pathspecs", "status", "--porcelain", "-z", "--no-renames",
         "--untracked-files=all", "--", *[str(p) for p in pathspecs]]
 
 
 def argv_ls_files(root: str, paths) -> list:
     """Which of `paths` the index at `root` tracks, NUL-separated."""
-    return work_record._git(root) + [
+    return work_record._git_read(root) + [
         "--literal-pathspecs", "ls-files", "-z", "--", *[str(p) for p in paths]]
 
 
 def argv_ls_files_marked(root: str, pathspecs) -> list:
     """The index's per-file flag letters (`-v`) over the pack pathspecs,
     NUL-separated: `S <path>` is a skip-worktree entry (`parse_skipped`)."""
-    return work_record._git(root) + [
+    return work_record._git_read(root) + [
         "--literal-pathspecs", "ls-files", "-v", "-z", "--",
         *[str(p) for p in pathspecs]]
 
@@ -481,13 +481,13 @@ def argv_ls_files_marked(root: str, pathspecs) -> list:
 def argv_cat_blob(root: str, rel: str) -> list:
     """`rel`'s committed bytes at HEAD, to put a carried file back when it
     could not be marked."""
-    return work_record._git(root) + ["cat-file", "blob", f"HEAD:{rel}"]
+    return work_record._git_read(root) + ["cat-file", "blob", f"HEAD:{rel}"]
 
 
 def argv_ls_tree(root: str, rel: str) -> list:
     """`rel`'s tree entry at HEAD (`<mode> blob <sha>\\t<path>`, NUL-ended),
     for the mode a restored file gets back (`parse_tree_mode`)."""
-    return work_record._git(root) + [
+    return work_record._git_read(root) + [
         "--literal-pathspecs", "ls-tree", "-z", "HEAD", "--", str(rel)]
 
 
@@ -535,7 +535,7 @@ IGNORE_FILE = ".gitignore"
 
 def argv_show_committed(root: str, rel: str) -> list:
     """The committed bytes of one file at the folder's HEAD."""
-    return work_record._git(root) + ["show", f"HEAD:{rel}"]
+    return work_record._git_read(root) + ["show", f"HEAD:{rel}"]
 
 
 def argv_restore_committed(root: str, rel: str) -> list:
@@ -908,7 +908,7 @@ def argv_check_ignored(root: str, rel: str, is_dir: bool) -> list:
     its trailing slash, because git answers "not ignored" for an absent
     `node_modules` against a `node_modules/` pattern."""
     target = f"{rel}/" if is_dir else str(rel)
-    return work_record._git(root) + ["check-ignore", "-q", "--", target]
+    return work_record._git_read(root) + ["check-ignore", "-q", "--", target]
 
 
 def copy_log_text(lines) -> str:

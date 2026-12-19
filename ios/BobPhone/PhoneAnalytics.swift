@@ -1,5 +1,6 @@
 import Foundation
 import CryptoKit
+import UIKit
 
 /// The queue file: what the phone has noted and not yet handed to the Mac.
 /// New and disposable — a torn, missing or foreign file reads as empty, and
@@ -328,9 +329,18 @@ final class PhoneAnalytics {
         track("phone_app_opened", [
             "entry": .word((notedEntry ?? .direct).rawValue),
             "cold": .flag(!openedBefore),
+            "ui_look": .word(Self.uiLook),
         ])
         openedBefore = true
         notedEntry = nil
+    }
+
+    /// `glass` or `classic` (an older system, Reduce Transparency or the
+    /// Classic look switch under Menu): the one enum word the opening carries.
+    static var uiLook: String {
+        Glass.isOn(allowed: !UserDefaults.standard.bool(forKey: "look.classic"),
+                   reduceTransparency: UIAccessibility.isReduceTransparencyEnabled)
+            ? "glass" : "classic"
     }
 
     // MARK: Screens

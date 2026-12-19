@@ -124,7 +124,7 @@ final class ManualChecksWindowController: NSObject, NSWindowDelegate {
         let hosting = NSHostingView(
             rootView: ManualChecksWindowRoot(
                 client: client, state: state,
-                onReveal: { [weak self] id in self?.onReveal?(id) }))
+                onReveal: { [weak self] id in self?.onReveal?(id) }).signalLook(client))
         let host = ScaleHostView(hosting: hosting)
         scaleHost = host
         win.contentView = host

@@ -1,0 +1,86 @@
+/* Dark Army's Signal tokens and glass classes, generated from design-system/tokens.json and
+   seeded once into this project by the agent pack (design/README.md). The project owns
+   this copy: edit it freely; a resync never rewrites it. */
+:root {
+  --signal-canvas: #0B100F;
+  --signal-surface: #141C19;
+  --signal-raised: #1B2621;
+  --signal-well: #0E1512;
+  --signal-text: #EDF3EE;
+  --signal-muted: #A2B2A7;
+  --signal-subtle: #7F9186;
+  --signal-accent: #9BE8A8;
+  --signal-accentInk: #0B2112;
+  --signal-line: #3C5145;
+  --signal-control: #6B8573;
+  --signal-attention: #F2C078;
+  --signal-danger: #FF9898;
+  --signal-needsYou: #FF6B5E;
+  --signal-onNeedsYou: #1A0503;
+  --signal-spacing-xs: 4px;
+  --signal-spacing-sm: 8px;
+  --signal-spacing-md: 12px;
+  --signal-spacing-lg: 16px;
+  --signal-spacing-xl: 24px;
+  --signal-spacing-xxl: 32px;
+  --signal-radii-control: 6px;
+  --signal-radii-card: 10px;
+  --signal-type-desktopMicro: 10px;
+  --signal-type-desktopMeta: 11px;
+  --signal-type-desktopBody: 13px;
+  --signal-type-desktopTitle: 15px;
+  --signal-type-desktopHeading: 20px;
+  --signal-type-desktopDisplay: 28px;
+  --signal-type-phoneMicro: 11px;
+  --signal-type-phoneMeta: 13px;
+  --signal-type-phoneBody: 15px;
+  --signal-type-phoneTitle: 17px;
+  --signal-type-phoneHeading: 22px;
+  --signal-type-phoneDisplay: 28px;
+  --signal-size-desktopControl: 36px;
+  --signal-size-phoneControl: 48px;
+  --signal-size-phoneTarget: 44px;
+  --signal-glass-tintAccent: 22%;
+  --signal-glass-tintNeedsYou: 30%;
+  --signal-glass-tintWell: 28%;
+  --signal-glass-cardRadius: 14px;
+  --signal-glass-panelRadius: 18px;
+  --signal-glass-barRadius: 22px;
+}
+
+/* Liquid-glass chrome: content stays Signal, chrome becomes glass. Tint means
+   "press this"; never put glass on glass. */
+.glass, .glass-bar, .glass-capsule {
+  background: var(--signal-surface);
+  border: 1px solid var(--signal-line);
+  color: var(--signal-text);
+  white-space: nowrap;
+}
+.glass { border-radius: var(--signal-glass-panelRadius); }
+.glass-bar { border-radius: var(--signal-glass-barRadius); }
+.glass-capsule { border-radius: 999px; background: var(--signal-raised); }
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  @media (prefers-reduced-transparency: no-preference) {
+    .glass, .glass-bar, .glass-capsule {
+      background: rgba(11, 16, 15, 0.55);
+      -webkit-backdrop-filter: blur(24px) saturate(1.6);
+      backdrop-filter: blur(24px) saturate(1.6);
+      border-color: color-mix(in srgb, var(--signal-text) 14%, transparent);
+    }
+    .glass--accent {
+      background:
+        linear-gradient(color-mix(in srgb, var(--signal-accent) var(--signal-glass-tintAccent), transparent),
+                        color-mix(in srgb, var(--signal-accent) var(--signal-glass-tintAccent), transparent)),
+        rgba(11, 16, 15, 0.55);
+    }
+    .glass--needs-you {
+      background:
+        linear-gradient(color-mix(in srgb, var(--signal-needsYou) var(--signal-glass-tintNeedsYou), transparent),
+                        color-mix(in srgb, var(--signal-needsYou) var(--signal-glass-tintNeedsYou), transparent)),
+        rgba(11, 16, 15, 0.55);
+    }
+  }
+}
+.glass-capsule, .glass-bar button { white-space: nowrap; }
+.glass--accent { color: var(--signal-accent); border-color: var(--signal-accent); }
+.glass--needs-you { color: var(--signal-text); border-color: var(--signal-needsYou); }

@@ -341,7 +341,7 @@ _OMITTABLE_SECTIONS = (
     "collaboration", "permissions",
     "board", "enrollment", "devices", "inbox", "security", "mission",
     "power", "vitals", "rebuild", "review", "fleet_activity", "spend",
-    "flags", "accounts", "maintenance", "setting_asks",
+    "flags", "accounts", "maintenance", "setting_asks", "local_model",
 )
 # Sections the Mac panel reads on the loopback door and no sealed door ever
 # carries. `phone_picture` is the one seam both phone sites call. `spend` is
@@ -1100,6 +1100,13 @@ class ApiServer:
             # `available` is stated; loopback-only, like `fleet_activity`.
             "spend": self._daemon.spend_snapshot()
             if hasattr(self._daemon, "spend_snapshot") else {},
+            # The local model (Ollama on this Mac): its state, the model
+            # loaded and today's and the month's figures, every word composed
+            # by the daemon (`local_models.compose_section`). Carried on the
+            # sealed doors too — the phone's dashboard box draws it — and it
+            # holds no path, URL, key or prompt (`docs/local-model.md`).
+            "local_model": self._daemon.local_model_snapshot()
+            if hasattr(self._daemon, "local_model_snapshot") else {},
             # Mission Control's Settings proposals and open request (Mac
             # panel only; `daemon_setting_asks.py`). `available` is stated;
             # loopback-only. Never a preference value beyond the proposal.
@@ -1749,6 +1756,19 @@ class ApiServer:
                 status, ctype, body = await self._scratch_space_for(request.query)
                 await self._respond(writer, status, ctype, body)
                 return
+            if request.path == "/api/hard-rules" and request.method == "GET":
+                # A project's hard rules and what keeps each
+                # (`docs/goal-readiness.md`): the person's own page. Desk
+                # token only (`_authorised`); deliberately not on
+                # `SESSION_READS`, on no sealed door and no phone list.
+                if not self._authorised(request):
+                    await self._respond(writer, 403, "application/json",
+                                        b'{"error":"forbidden"}')
+                    return
+                status, ctype, body = await self._hard_rules_for(
+                    request.query)
+                await self._respond(writer, status, ctype, body)
+                return
             if request.path == "/api/pilot-lessons" and request.method == "GET":
                 # Token-gated although a read: the pilots' lessons are the
                 # person's own page (`docs/pilot-lessons.md`). Desk token only
@@ -1908,6 +1928,15 @@ class ApiServer:
             if spawn is not None:
                 status, ctype, body = await self._spawn_terminal(*spawn)
                 await self._respond(writer, status, ctype, body)
+                return
+            # Test speed: the Mac panel's own button, behind `_authorised`
+            # like every panel write and on neither phone tuple. It spends
+            # the local model's time, so it is awaited for its refusals.
+            if self._local_speed_test_request(request):
+                ok, detail = await self._daemon.run_local_speed_test()
+                body = json.dumps({"ok": ok, "detail": detail or ""}).encode()
+                await self._respond(writer, 200 if ok else 409,
+                                    "application/json", body)
                 return
             # Fix with an agent opens a terminal and spends money: awaited.
             fix = self._autopilot_fix_request(request)
@@ -2811,7 +2840,9 @@ class ApiServer:
         return payload
 
     def _spawn_terminal_request(self, request: _Request):
-        """`(root, tool)` if this is an authorised `spawn_terminal`, else None.
+        """`(root, tool, model)` if this is an authorised `spawn_terminal`,
+        else None. `model` is the optional Ollama tag of a local terminal
+        (`""` when absent; the daemon re-checks it).
 
         `_prepare_request`'s shape verbatim, and on the same door for the same
         reason: a verb, not a board write. It is deliberately **not** in
@@ -2829,9 +2860,20 @@ class ApiServer:
         payload = request.json()
         if payload.get("action") != "spawn_terminal":
             return None
-        return str(payload.get("root") or ""), str(payload.get("tool") or "")
+        return (str(payload.get("root") or ""), str(payload.get("tool") or ""),
+                str(payload.get("model") or ""))
 
-    async def _spawn_terminal(self, root: str, tool: str):
+    def _local_speed_test_request(self, request: _Request) -> bool:
+        """Whether this is an authorised `local_model_speed_test` (desk token
+        and Origin through `_authorised`; loopback only — it is on neither
+        `LAN_ACTIONS` nor `REMOTE_ACTIONS`)."""
+        if request.path != "/api/action" or request.method != "POST":
+            return False
+        if not self._authorised(request):
+            return False
+        return request.json().get("action") == "local_model_speed_test"
+
+    async def _spawn_terminal(self, root: str, tool: str, model: str = ""):
         """Open an assistant terminal with no card behind it. `_enrollment`'s
         answer shape: 400 for a request that did not say what to start or
         where, 409 for one the daemon declined, in its own words."""
@@ -2841,7 +2883,11 @@ class ApiServer:
                 "detail": "say which folder and which assistant",
             }).encode()
             return 400, "application/json", body
-        ok, detail = await self._daemon.open_adhoc_terminal(root, tool)
+        if model:
+            ok, detail = await self._daemon.open_adhoc_terminal(
+                root, tool, local_model=model)
+        else:
+            ok, detail = await self._daemon.open_adhoc_terminal(root, tool)
         body = json.dumps({"ok": ok, "detail": detail or ""}).encode()
         return (200 if ok else 409), "application/json", body
 
@@ -3046,6 +3092,26 @@ class ApiServer:
         report = await self._daemon.scratch_space_report(
             fresh=params.get("fresh") == "1")
         return 200, "application/json", json.dumps(report).encode()
+
+    async def _hard_rules_for(self, query):
+        """`GET /api/hard-rules?root=<root>`: the cached list, never a scan.
+        400 with no root, 404 for a root that is not enrolled, otherwise the
+        daemon's `hard_rules_report` (`available: false` until measured)."""
+        from . import dispatch
+        params = dict(
+            pair.split("=", 1) for pair in (query or "").split("&") if "=" in pair
+        )
+        root = dispatch.normalise_root(unquote(params.get("root", "")))
+        if not root:
+            return 400, "application/json", b'{"error":"root required"}'
+        loop = asyncio.get_running_loop()
+        enrolled = {dispatch.normalise_root(r) for r in
+                    await loop.run_in_executor(None, enrollment.enrolled_roots)}
+        if root not in enrolled \
+                or not hasattr(self._daemon, "hard_rules_report"):
+            return 404, "application/json", b'{"error":"not found"}'
+        return 200, "application/json", json.dumps(
+            self._daemon.hard_rules_report(root)).encode()
 
     #: The pilot lessons' two verbs (`docs/pilot-lessons.md`): Settings' Save
     #: and Restore. Desk token only; on neither `LAN_ACTIONS` nor
@@ -4646,8 +4712,9 @@ class ApiServer:
         # open_adhoc_terminal re-runs board_dispatch_enabled and
         # dispatch.adhoc_guard, the cooldown, the launch bounds, one per
         # project and the enrolment ledger, under _dispatch_lock; the caller
-        # names a folder and an assistant and nothing else reaches the argv,
-        # and the terminal handle never crosses the door. wrap_up closes the
+        # names a folder, an assistant and, optionally, an Ollama tag:
+        # the daemon re-checks its shape and that Ollama itself listed it,
+        # and nothing else reaches the argv. The terminal handle never crosses the door. wrap_up closes the
         # session's terminal by identity through close_terminal with by_person.
         # board_reorder is the store's own slot rule. The two outcome verbs
         # ride decide_card_outcome and its revision echo. mission_tab_rename
@@ -5333,10 +5400,12 @@ class ApiServer:
         if action == "spawn_terminal":
             root = payload.get("root")
             tool = payload.get("tool")
-            if not isinstance(root, str) or not isinstance(tool, str):
+            model = payload.get("model", "")
+            if (not isinstance(root, str) or not isinstance(tool, str)
+                    or not isinstance(model, str)):
                 return 400, "application/json", json.dumps(
                     {"error": "unknown action", "action": action}).encode()
-            status, ctype, body = await self._spawn_terminal(root, tool)
+            status, ctype, body = await self._spawn_terminal(root, tool, model)
             if status == 200:
                 # The detail is the launcher's own words and may carry a
                 # terminal handle; neither sealed door ever sees one.
@@ -6053,7 +6122,15 @@ class ApiServer:
         leave the flag as a back door."""
         if action == "board_create" and "refine" in payload \
                 and "board_refine" not in actions:
-            return {k: v for k, v in payload.items() if k != "refine"}
+            payload = {k: v for k, v in payload.items() if k != "refine"}
+        # `step_model` (v44) is the Mac's alone: a sealed door, the paired
+        # bot included, never writes it. Dropped, not refused, so the rest of
+        # the write still lands (`docs/local-model.md`).
+        # Every sealed action, not a named list: any verb that reads
+        # `_board_fields` (board_reset, board_reorder, one added later) is
+        # covered.
+        if "step_model" in payload:
+            payload = {k: v for k, v in payload.items() if k != "step_model"}
         return payload
 
     async def _remote_run(self, kind: str, payload: dict, device_id: str,
@@ -7050,6 +7127,10 @@ class ApiServer:
     _BOARD_FIELDS = ("title", "summary", "prompt", "project", "root", "tool",
                      "column_name", "author", "workflow",
                      "attachments", "model",
+                     # The model a goal's steps run on (`step_model`, v44):
+                     # `''` or a local choice, refused by the store on a card
+                     # that is not a goal.
+                     "step_model",
                      # The reasoning effort, `model`'s neighbour: the same
                      # store-side judgement (`dispatch.efforts_for`), no new door.
                      "effort",

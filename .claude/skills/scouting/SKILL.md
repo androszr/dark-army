@@ -19,6 +19,11 @@ it. The list's checker is `scouting_check.py` beside this file:
 `ok` or one problem per line. The report's checker is
 `python3 .claude/skills/scout/scout_check.py <report.md>`.
 
+A YouTube link is watched, not fetched: `youtube_read.py` beside this file
+downloads the video, transcribes its voice on this Mac and cuts its key
+frames, and the run reads the transcript and every frame (the reference's
+*Phase 1V*).
+
 Read for the big picture first (the reference's *Phase 1B*): the source's
 bet, what using it feels like and where Dark Army stands, written as the
 file's `inspiration`, with at least one `direction` idea beside the

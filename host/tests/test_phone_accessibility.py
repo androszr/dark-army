@@ -408,6 +408,10 @@ def test_the_files_the_plan_named_were_all_opened():
 #: entries below sit in one file, so file granularity was never enough
 #: either. Adding a site means adding a reason **and** moving a number.
 IGNORE_SITES = {
+    ("CommChatView.swift", "ChatWorkingLine"):
+        (1, "the chat's working line — a caret, the step under way and a "
+            "ticking clock, with no press anywhere in it, spoken as one "
+            "sentence rather than a clock read out every second"),
     ("HistoryWeekView.swift", "HistoryWeekView"):
         (1, "the History screen's limit chart — drawn columns with no press "
             "anywhere in it, spoken as one sentence (`LimitPressure.Picture."

@@ -73,6 +73,11 @@ struct Snapshot: Decodable {
     /// none, which decodes `available == false`; the Menu tile is hidden.
     var maintenance = MaintenanceSection()
 
+    /// The local model — Ollama on the Mac, the model loaded and the figures
+    /// of what ran on it (`docs/local-model.md`). Older Macs send none, which
+    /// decodes `state == ""` and the dashboard box is absent.
+    var localModel = LocalModelSection()
+
     /// Live decision subjects, one per agent and one per card.
     var decisionItems: [PhoneInboxItem] { PhoneInbox.items(from: self) }
 
@@ -86,6 +91,7 @@ struct Snapshot: Decodable {
         case fleetFigures = "fleet_figures"
         case enrollment, inbox, security, mission, power, vitals, rebuild, review, flags, accounts
         case maintenance
+        case localModel = "local_model"
         case stateDigest = "state_digest"
     }
 
@@ -112,6 +118,7 @@ struct Snapshot: Decodable {
         flags = c.value(.flags, FlagsSection())
         accounts = c.value(.accounts, AccountsSection())
         maintenance = c.value(.maintenance, MaintenanceSection())
+        localModel = c.value(.localModel, LocalModelSection())
         stateDigest = c.value(.stateDigest, "")
     }
 
@@ -127,6 +134,7 @@ struct Snapshot: Decodable {
         case counts, notifications, agents, collaboration, permissions, board
         case enrollment, devices, inbox, security, mission, power, vitals, rebuild, review, flags, accounts
         case maintenance
+        case local_model
     }
 
     /// Take one section, named on the wire, from the picture already held.
@@ -156,8 +164,114 @@ struct Snapshot: Decodable {
         case .flags: flags = held.flags
         case .accounts: accounts = held.accounts
         case .maintenance: maintenance = held.maintenance
+        case .local_model: localModel = held.localModel
         }
         return true
+    }
+}
+
+/// The `local_model` section: Ollama on the Mac, the model loaded and the
+/// figures of what ran on it (`docs/local-model.md`). **The Mac composes every
+/// word**; the phone draws them and adds, averages and prices nothing. Every
+/// key decodes through `c.value` / `c.maybe`, so an older Mac, an empty object
+/// or one missing key never blanks the dashboard — `state == ""` is "no
+/// section" and the box is absent. Byte-equal in shape with the panel's
+/// `LocalModelSection`.
+struct LocalModelSection: Decodable, Equatable {
+    struct Figures: Decodable, Equatable {
+        var sessions = 0
+        var tokensIn = 0
+        var tokensOut = 0
+        var tokS: Double? = nil
+        var finished = 0
+        var errored = 0
+        var savedUsd: Double = 0
+        var words = ""
+
+        enum CodingKeys: String, CodingKey {
+            case sessions, finished, errored, words
+            case tokensIn = "tokens_in"
+            case tokensOut = "tokens_out"
+            case tokS = "tok_s"
+            case savedUsd = "saved_usd"
+        }
+
+        init() {}
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            sessions = c.value(.sessions, 0)
+            tokensIn = c.value(.tokensIn, 0)
+            tokensOut = c.value(.tokensOut, 0)
+            tokS = c.maybe(.tokS)
+            finished = c.value(.finished, 0)
+            errored = c.value(.errored, 0)
+            savedUsd = c.value(.savedUsd, 0)
+            words = c.value(.words, "")
+        }
+    }
+
+    /// `up`, `down`, `no_model`, or `""` from an older Mac.
+    var state = ""
+    var headline = ""
+    var models: [String] = []
+    var contextWarning = ""
+    var savingsNote = ""
+    var today = Figures()
+    var month = Figures()
+    /// The last speed test's words (the Mac's button measures it; the phone
+    /// has none).
+    var speedWords = ""
+    /// Whether this Mac takes `model` on `spawn_terminal`: an older Mac would
+    /// ignore the field and start on Claude, so the sheet's "Run on" row is
+    /// drawn only when this is true.
+    var terminalSupported = false
+
+    enum CodingKeys: String, CodingKey {
+        case state, headline, models, today, month
+        case contextWarning = "context_warning"
+        case savingsNote = "savings_note"
+        case speedTest = "speed_test"
+        case terminalSupported = "terminal_supported"
+    }
+
+    private struct Speed: Decodable {
+        var words = ""
+        enum CodingKeys: String, CodingKey { case words }
+        init() {}
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            words = c.value(.words, "")
+        }
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        state = c.value(.state, "")
+        headline = c.value(.headline, "")
+        models = c.value(.models, [])
+        contextWarning = c.value(.contextWarning, "")
+        savingsNote = c.value(.savingsNote, "")
+        today = c.value(.today, Figures())
+        month = c.value(.month, Figures())
+        speedWords = (c.value(.speedTest, Speed())).words
+        terminalSupported = c.value(.terminalSupported, false)
+    }
+}
+
+/// The LOCAL mark's one rule: a fleet row wears it when the Mac says the
+/// session runs on the local model. Never inferred from a model name; byte-equal
+/// with the panel's `LocalMark`.
+enum LocalMark {
+    static let word = "LOCAL"
+
+    static func shown(_ agent: Agent) -> Bool { !agent.localModel.isEmpty }
+
+    /// What a screen reader says for the mark.
+    static func spoken(_ agent: Agent) -> String {
+        "running on the local model, \(agent.localModel)"
     }
 }
 
@@ -545,6 +659,9 @@ struct ReviewLossy<T: Decodable>: Decodable {
 struct VitalsSection: Decodable, Equatable {
     var available = false
     var cpuPct: Int? = nil
+    /// The graphics processor's busy share, rounded to 5%; nil from an
+    /// older Mac or one whose driver publishes none.
+    var gpuPct: Int? = nil
     var ramPct: Int? = nil
     var pingMs: Int? = nil
     var online = false
@@ -555,14 +672,16 @@ struct VitalsSection: Decodable, Equatable {
     enum CodingKeys: String, CodingKey {
         case available, online, top
         case cpuPct = "cpu_pct"
+        case gpuPct = "gpu_pct"
         case ramPct = "ram_pct"
         case pingMs = "ping_ms"
     }
 
-    init(available: Bool = false, cpuPct: Int? = nil, ramPct: Int? = nil,
-         pingMs: Int? = nil, online: Bool = false) {
+    init(available: Bool = false, cpuPct: Int? = nil, gpuPct: Int? = nil,
+         ramPct: Int? = nil, pingMs: Int? = nil, online: Bool = false) {
         self.available = available
         self.cpuPct = cpuPct
+        self.gpuPct = gpuPct
         self.ramPct = ramPct
         self.pingMs = pingMs
         self.online = online
@@ -572,6 +691,7 @@ struct VitalsSection: Decodable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         available = c.value(.available, false)
         cpuPct = c.maybe(.cpuPct)
+        gpuPct = c.maybe(.gpuPct)
         ramPct = c.maybe(.ramPct)
         pingMs = c.maybe(.pingMs)
         online = c.value(.online, false)
@@ -1338,6 +1458,10 @@ struct Agent: Decodable, Identifiable {
     /// daemon *only* where the row would otherwise be unnamed. Empty means
     /// "nothing to say" — which is also what an older daemon decodes to.
     var cardTitle = ""
+    /// The Ollama tag this session runs on when it is a local session
+    /// (`docs/local-model.md`); `""` on every other row and from an older
+    /// Mac. Drawn as a LOCAL mark, never derived here.
+    var localModel = ""
     /// The daemon's own judgment that the row wears its placeholder name —
     /// published `true` only there, absent otherwise, so this decodes
     /// `false` against an older daemon. The phone never learns the
@@ -1470,6 +1594,7 @@ struct Agent: Decodable, Identifiable {
         case startedAt = "started_at"
         case currentTool = "current_tool"
         case cardTitle = "card_title"
+        case localModel = "local_model"
         case unnamed
         case originBy = "origin_by"
         case originCard = "origin_card"
@@ -1512,6 +1637,7 @@ struct Agent: Decodable, Identifiable {
         nickname = c.value(.nickname, "")
         name = c.value(.name, "")
         cardTitle = c.value(.cardTitle, "")
+        localModel = c.value(.localModel, "")
         unnamed = c.value(.unnamed, false)
         originBy = c.value(.originBy, "")
         originCard = c.value(.originCard, "")
@@ -1865,6 +1991,11 @@ struct Board: Decodable {
     /// Empty from a Mac too old to send it, which is exactly the gate the
     /// effort pickers key off: absent, never blank.
     var efforts: [String: [String: [String]]] = [:]
+    /// The local choices (`local:<tag>`) already inside `models["claude"]`,
+    /// and the one caveat sentence drawn under a picker holding one
+    /// (`docs/local-model.md`). Both empty from an older Mac.
+    var localModels: [String] = []
+    var localNote = ""
     var projects: [BoardProject] = []
     var dispatchEnabled = false
     /// Whether the Mac will write a card's instructions from plain words —
@@ -2152,6 +2283,8 @@ struct Board: Decodable {
         case accessLogSupported = "access_log_supported"
         case linkTimingSupported = "link_timing_supported"
         case available, cards, counts, tools, installed, models, efforts, projects
+        case localModels = "local_models"
+        case localNote = "local_note"
         case dispatchEnabled = "dispatch_enabled"
         case prepareEnabled = "prepare_enabled"
         case autostartEnabled = "autostart_enabled"
@@ -2234,6 +2367,8 @@ struct Board: Decodable {
         installed = c.value(.installed, [:])
         models = c.value(.models, [:])
         efforts = c.value(.efforts, [:])
+        localModels = c.value(.localModels, [])
+        localNote = c.value(.localNote, "")
         projects = c.value(.projects, [])
         dispatchEnabled = c.value(.dispatchEnabled, false)
         prepareEnabled = c.value(.prepareEnabled, false)
@@ -2441,8 +2576,14 @@ struct Board: Decodable {
 
     /// Presentation only; selection and dispatch keep the daemon's raw id.
     static func modelLabel(_ model: String) -> String {
-        model == "gpt-6-astra" ? "Astra 6" : model
+        if model.hasPrefix("local:"), model.count > 6 {
+            return "Local \u{00B7} " + model.dropFirst(6)
+        }
+        return model == "gpt-6-astra" ? "Astra 6" : model
     }
+
+    /// Whether a model id names a local choice the Mac listed.
+    func isLocal(_ model: String) -> Bool { localModels.contains(model) }
 }
 
 /// One open project: what to call it, and the folder a card filed against
@@ -3269,6 +3410,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// on a Main run, on a card from before accounts and from an older Mac.
     /// Read-only; the phone never composes it from `run_account`.
     var accountLine = ""
+    /// "Ran on this Mac · qwen3.6:27b · …" on a card that ran on the local
+    /// model (`docs/local-model.md`) — the Mac's words drawn verbatim; `""`
+    /// on every other card and from an older Mac.
+    var localLine = ""
     /// `docs`, `ordinary` or `sensitive` on a finished card whose run the
     /// daemon labelled (`change_risk.py`); `""` everywhere else and from an
     /// older daemon. Spelled by `ChangeRiskLabel`, never classified here.
@@ -3648,6 +3793,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case goalMerging = "goal_merging"
         case readiness
         case accountLine = "account_line"
+        case localLine = "local_line"
         case changeRisk = "change_risk"
     }
 
@@ -3765,6 +3911,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         goalMerging = c.value(.goalMerging, false)
         readiness = c.maybe(.readiness)
         accountLine = c.value(.accountLine, "")
+        localLine = c.value(.localLine, "")
         changeRisk = c.value(.changeRisk, "")
     }
 

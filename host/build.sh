@@ -278,6 +278,14 @@ find "$BUNDLE_LIB" -type d -name __pycache__ -prune -exec rm -rf {} +
     --invalidation-mode unchecked-hash -s "$SCRIPT_DIR/dist/" "$BUNDLE_LIB" \
     || DIE_HINT="none" die "could not recompile the bundle's Python bytecode"
 
+# py2app copies the agent pack resource as it finds it, and a cache left in a
+# developer's checkout can carry a home path. The pack ships no bytecode.
+PACK_RES="$SCRIPT_DIR/$APP/Contents/Resources/agent_pack"
+[[ -d "$PACK_RES" ]] \
+    || DIE_HINT="none" die "the bundle has no agent_pack resource to prune"
+find "$PACK_RES" -type d -name __pycache__ -prune -exec rm -rf {} +
+find "$PACK_RES" -type f \( -name '*.pyc' -o -name '*.pyo' \) -delete
+
 # Bundle the panel binary — and its resource bundle, which is not optional.
 # (The WARNING branches below are reachable only under --dev; the strict gates
 # above have already refused a missing panel.)

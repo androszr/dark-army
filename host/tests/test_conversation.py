@@ -657,6 +657,7 @@ async def test_an_unknown_session_is_refused_without_touching_disk():
 
     stub = Stub()
     stub.conversation_source = BobDaemon.conversation_source.__get__(stub)
+    stub._claude_transcript = BobDaemon._claude_transcript.__get__(stub)
     stub.conversation_page = BobDaemon.conversation_page.__get__(stub)
     out = await stub.conversation_page("missing", 0, "")
     assert out["available"] is False
@@ -708,6 +709,7 @@ async def test_the_source_is_resolved_per_provider(tmp_path, monkeypatch):
 
     stub = Stub()
     stub.conversation_source = BobDaemon.conversation_source.__get__(stub)
+    stub._claude_transcript = BobDaemon._claude_transcript.__get__(stub)
     stub.conversation_page = BobDaemon.conversation_page.__get__(stub)
 
     provider, path, sid = stub.conversation_source("g1")
@@ -1022,6 +1024,7 @@ def _helper_stub(tmp_path, provider="claude"):
 
     stub = Stub()
     stub.conversation_source = BobDaemon.conversation_source.__get__(stub)
+    stub._claude_transcript = BobDaemon._claude_transcript.__get__(stub)
     stub.conversation_page = BobDaemon.conversation_page.__get__(stub)
     return stub
 
@@ -1251,3 +1254,45 @@ def test_a_helpers_queued_prompt_stays_out_of_the_sessions_chat():
     assert acc.turns == []
     fold_claude(record, acc, sidechain=True)
     assert [t.text for t in acc.turns] == ["hi"]
+
+
+# --- an interview is drawn as the agent's words -----------------------------
+
+
+def _ask_line(questions):
+    return {
+        "type": "assistant", "timestamp": "2026-12-19T16:45:59.139Z",
+        "message": {"model": "claude-opus-5-5", "content": [
+            {"type": "text", "text": "Three questions before planning."},
+            {"type": "tool_use", "id": "toolu_q", "name": "AskUserQuestion",
+             "input": {"questions": questions}},
+        ]},
+    }
+
+
+def test_an_ask_user_question_becomes_an_agent_turn_with_its_options():
+    """The chat folds tool calls into a steps line it never draws, so an
+    interview was invisible: the lead-in showed and nothing after it."""
+    acc = conversation._Accum()
+    conversation.fold_claude(_ask_line([
+        {"question": "Where should the marks appear?", "header": "Marks",
+         "options": [{"label": "Mac and phone (Recommended)",
+                      "description": "Both surfaces."},
+                     {"label": "Mac first", "description": ""}]},
+        {"question": "Keep the old line?", "options": ["Yes", "No"]},
+    ]), acc)
+    kinds = [t.kind for t in acc.turns]
+    assert kinds == ["agent", "agent", "tool"]
+    asked = acc.turns[1].text
+    assert asked.startswith("**Marks** · Where should the marks appear?")
+    assert "- Mac and phone (Recommended) — Both surfaces." in asked
+    assert "- Mac first\n" in asked + "\n"
+    assert "**Keep the old line?**\n- Yes\n- No" in asked
+    # The tool turn stays, so its result still pairs with its call.
+    assert acc.turns[2].call_id == "toolu_q"
+
+
+def test_an_ask_with_no_question_adds_no_turn():
+    acc = conversation._Accum()
+    conversation.fold_claude(_ask_line([{"header": "x"}, "junk"]), acc)
+    assert [t.kind for t in acc.turns] == ["agent", "tool"]
