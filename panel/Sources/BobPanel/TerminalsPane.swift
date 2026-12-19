@@ -14,6 +14,10 @@ import SwiftUI
 /// drawn, so the pty keeps one width owner. The project tabs list only the
 /// projects the rail has chosen (`ProjectRailRules.terminalsInScope`).
 ///
+/// **No project tabs over the terminals** (19 Dec 2026): the rail's
+/// project choice scopes `entries`, and every terminal in scope is one
+/// session tab. Project tabs show only with git on, which needs one folder.
+///
 /// The rules — who is listed, the order, which project and tab are chosen —
 /// are `TerminalTabs`, shared byte-equal with the phone. This view only draws
 /// them and writes the two choices back.
@@ -59,8 +63,10 @@ struct TerminalsPane<Content: View, Mission: View>: View {
         return TerminalTabs.project(selected: project, in: entries)
     }
 
+    /// With git off there are no project tabs: the rail's choice is the
+    /// project filter, and every terminal in scope is one session tab.
     private var shownSession: String? {
-        TerminalTabs.session(selected: session, project: shownProject, in: entries)
+        TerminalsScope.session(selected: session, in: entries)
     }
 
     var body: some View {
@@ -113,7 +119,10 @@ struct TerminalsPane<Content: View, Mission: View>: View {
                 .foregroundStyle(Theme.phosphor)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.trailing, 6)
-            if !missionShown {
+            // Project tabs only for git, which shows one project's folder:
+            // the terminals follow the rail's project choice and draw no
+            // second chooser of their own (19 Dec 2026).
+            if !missionShown && showGit {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 4) {
                         ForEach(projectTabs) { item in
@@ -213,7 +222,7 @@ struct TerminalsPane<Content: View, Mission: View>: View {
     private var sessionStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 4) {
-                ForEach(entries.filter { $0.project == shownProject }) { entry in
+                ForEach(entries) { entry in
                     sessionTab(entry)
                 }
             }
@@ -283,5 +292,18 @@ struct TerminalsPane<Content: View, Mission: View>: View {
 
     static func colour(_ state: TerminalTabs.State) -> Color {
         StateMarkView.colour(state.mark)
+    }
+}
+
+/// Which terminal the pane shows with the project tabs gone: the chosen one
+/// while it is still in scope, else the first waiting on a person, else the
+/// first. `PanelView.shownDetail` reads the same rule, so the keys and the
+/// pane never disagree.
+enum TerminalsScope {
+    static func session(selected: String?, in entries: [TerminalTabs.Entry]) -> String? {
+        if let selected, entries.contains(where: { $0.sessionId == selected }) {
+            return selected
+        }
+        return (entries.first { $0.state == .waiting } ?? entries.first)?.sessionId
     }
 }

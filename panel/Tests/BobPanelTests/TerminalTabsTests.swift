@@ -82,4 +82,17 @@ final class TerminalTabsTests: XCTestCase {
         XCTAssertEqual(RailLayout.leftPane(tab: .reports, selected: nil, terminals: true), .reports)
         XCTAssertEqual(RailLayout.leftPane(tab: .agents, selected: "s"), .detail("s"))
     }
+
+    func testTheTerminalsFollowTheRailWithNoProjectTabs() {
+        let rows = TerminalTabs.entries([
+            entry("a", "army", bucket: "running"),
+            entry("b", "trains", bucket: "waiting"),
+            entry("c", "trains", bucket: "running"),
+        ], mission: "")
+        // A choice still in scope holds, whatever its project.
+        XCTAssertEqual(TerminalsScope.session(selected: "a", in: rows), "a")
+        // Gone: the first waiting on a person, across every project in scope.
+        XCTAssertEqual(TerminalsScope.session(selected: "gone", in: rows), "b")
+        XCTAssertNil(TerminalsScope.session(selected: nil, in: []))
+    }
 }
