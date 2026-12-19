@@ -161,6 +161,10 @@ PANEL_EVENTS: dict = {
     "comm_completion_used": {"kind": _set(COMM_COMPLETIONS)},
     "comm_copy_pressed": {"surface": _set(COMM_SURFACES),
                           "what": _set(COMM_COPIES)},
+    # An agent banner's monitor opened from the chat, with what the chat knew
+    # of its helper: running, done, or unknown where nobody said.
+    "comm_banner_opened": {"surface": _set(COMM_SURFACES),
+                           "state": _set(("running", "done", "unknown"))},
     "panel_connection_restored": {"duration_seconds": (0, 86400),
                                   "failed": (0, 10000)},
     # Hold to talk to Mission Control: one per hold, never the words.

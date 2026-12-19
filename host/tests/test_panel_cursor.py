@@ -287,7 +287,9 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # 2026-12-17 the Pilot lessons page's Save, Show and Restore
     # (`PilotLessonsPage.swift`, `plans/2026-12-17-pilot-lessons.md`): 319 to
     # 322.
-    assert 80 <= count <= 322, (
+    # 2026-12-19 the chat's control room: an agent banner's monitor opens
+    # the full banner (`Markdown.swift`'s `AgentBannerMonitor`): 322 to 323.
+    assert 80 <= count <= 323, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )
