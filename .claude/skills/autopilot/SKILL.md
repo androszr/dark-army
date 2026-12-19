@@ -142,6 +142,22 @@ see a dependency you leave out, and would start that step too early.
   you**. Read those in their reports and carry what matters into
   `progress.md`.
 
+## When something fails
+
+| What you see | What to do |
+|---|---|
+| `goal_board.py` shows a card failed or could not start | Read its reason, then file one smaller fix card, or drop the work and say so under `## Notes`. Never refile it unchanged. |
+| The plan has no `- **Goal:**` line | Add it yourself before the preflight. |
+| `preflight.sh` is not there | Run every fenced `bash` block of `PREFLIGHT-CHECKLIST.md` with `PLAN` exported. |
+| The preflight BLOCKs | Send the BLOCK lines back to the planner as `mode: iterate`, at most twice. If it still BLOCKs, do not file it, and write the slug and lines under `## Notes`. |
+| The preflight shows WARN only | File the card and copy the warnings into `## Notes`. |
+| A card waits for the person's decision | Note it. Never decide it and never refile it. |
+| A one-way choice the charter does not settle | Call `dark_army_needs_decision` on the goal card, then stop. |
+| A card's review stops, or its merge conflicts or fails its checks | Note it in `progress.md`. It waits for the person's MERGE; never merge it yourself. |
+| A permission prompt on any card | It waits for the person. Never answer it. |
+| `manual_check.py` refuses the goal's check file | Fix the lines it names, and check the file again before naming it in `report.md`. |
+| The deadline has passed or the goal is at its card limit | Finish as *Finishing* says, naming what was not reached. |
+
 ## Never
 
 - Never ask the person a question in words; this session is unattended.
