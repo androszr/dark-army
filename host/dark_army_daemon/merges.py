@@ -514,12 +514,12 @@ def merge_env(base=None) -> dict:
 
 def argv_head_branch(root: str) -> list:
     """The branch `HEAD` is on, short; exit 1 and nothing when detached."""
-    return work_record._git(root) + ["symbolic-ref", "-q", "--short", "HEAD"]
+    return work_record._git_read(root) + ["symbolic-ref", "-q", "--short", "HEAD"]
 
 
 def argv_tip(root: str, ref: str) -> list:
     """The commit a ref names (full hash), or nothing."""
-    return work_record._git(root) + [
+    return work_record._git_read(root) + [
         "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"]
 
 
@@ -528,27 +528,27 @@ def argv_landed(root: str, trunk: str, branch: str) -> list:
     nothing: Dark Army's own `Merge card/<id8>: <title>` or git's default
     `Merge branch '<branch>'`. Read only for a card whose branch is gone."""
     head = str(branch).split("-", 1)[0]
-    return work_record._git(root) + [
+    return work_record._git_read(root) + [
         "log", "-1", "--format=%H", "--fixed-strings",
         f"--grep=Merge {head}:", f"--grep=Merge branch '{branch}'",
         str(trunk), "--"]
 
 
 def argv_merge_base(root: str, left: str, right: str) -> list:
-    return work_record._git(root) + ["merge-base", str(left), str(right)]
+    return work_record._git_read(root) + ["merge-base", str(left), str(right)]
 
 
 def argv_ahead_behind(root: str, trunk: str, branch: str) -> list:
     """`<behind>\\t<ahead>`: commits only the trunk has, then commits only
     the branch has."""
-    return work_record._git(root) + [
+    return work_record._git_read(root) + [
         "rev-list", "--left-right", "--count", f"{trunk}...{branch}"]
 
 
 def argv_log(root: str, base: str, branch: str) -> list:
     """The branch's own commits since `base`, newest first, one more than the
     page holds so a cut is knowable."""
-    return work_record._git(root) + [
+    return work_record._git_read(root) + [
         "log", "--no-color", "--format=%H%x1f%an%x1f%at%x1f%s%x1e",
         "-n", str(MAX_COMMITS + 1), f"{base}..{branch}", "--"]
 
@@ -557,14 +557,15 @@ def argv_numstat_range(root: str, base: str, branch: str) -> list:
     """Files the branch changed since `base`, with line counts, NUL
     separated. No rename detection: a rename is a delete and an add, so a
     row's path is always a path that exists on one side."""
-    return work_record._git(root) + [
-        "diff", "--numstat", "-z", "--no-renames", str(base), str(branch), "--"]
+    return work_record._git_read(root) + [
+        "diff", *work_record.DIFF_HARDENING, "--numstat", "-z", "--no-renames",
+        str(base), str(branch), "--"]
 
 
 def argv_range_file_diff(root: str, base: str, branch: str, rel: str) -> list:
     """One file's changes since `base`, the path taken literally."""
-    return work_record._git(root) + [
-        "--literal-pathspecs", "diff", "--no-color", "--no-renames",
+    return work_record._git_read(root) + [
+        "--literal-pathspecs", "diff", *work_record.DIFF_HARDENING, "--no-color", "--no-renames",
         str(base), str(branch), "--", str(rel)]
 
 
@@ -598,22 +599,24 @@ def argv_merge_abort(path: str) -> list:
 
 def argv_unmerged(path: str) -> list:
     """The files a stopped merge left in conflict, NUL separated."""
-    return work_record._git(path) + [
-        "diff", "--name-only", "-z", "--diff-filter=U"]
+    return work_record._git_read(path) + [
+        "diff", *work_record.DIFF_HARDENING, "--name-only", "-z",
+        "--diff-filter=U"]
 
 
 def argv_status(path: str) -> list:
     """Everything uncommitted in a folder: modified, staged, every untracked
     file listed, NUL separated."""
-    return work_record._git(path) + [
+    return work_record._git_read(path) + [
         "status", "--porcelain", "-z", "--untracked-files=all"]
 
 
 def argv_incoming(root: str, base: str, tip: str) -> list:
     """The paths a move from `base` to `tip` changes in a work tree, NUL
     separated, renames as a delete and an add."""
-    return work_record._git(root) + [
-        "diff", "--name-only", "-z", "--no-renames", str(base), str(tip), "--"]
+    return work_record._git_read(root) + [
+        "diff", *work_record.DIFF_HARDENING, "--name-only", "-z", "--no-renames",
+        str(base), str(tip), "--"]
 
 
 def argv_ff(root: str, tip: str, *, autostash: bool = False) -> list:
@@ -638,7 +641,7 @@ def argv_stash_create(root: str) -> list:
 def argv_stash_count(root: str) -> list:
     """The stash list, one hash per line — counted before and after an
     autostash to tell whether git had to keep the changes there."""
-    return work_record._git(root) + ["stash", "list", "--format=%H"]
+    return work_record._git_read(root) + ["stash", "list", "--format=%H"]
 
 
 def argv_carry_check(root: str, base: str, tip: str, local: str) -> list:
@@ -647,7 +650,7 @@ def argv_carry_check(root: str, base: str, tip: str, local: str) -> list:
     three-way merge of the two over `base` computed in git's object store
     alone — no work tree, no index, no ref is touched. Exit 0 is clean;
     exit 1 is a conflict."""
-    return work_record._git(root) + [
+    return work_record._git_read(root) + [
         "merge-tree", "--write-tree", "--no-messages", "--name-only",
         f"--merge-base={base}", str(tip), str(local)]
 
@@ -656,7 +659,7 @@ def argv_trial_merge(root: str, trunk: str, branch: str) -> list:
     """Would `trunk` and `branch` merge cleanly now? Computed in git's
     object store alone — no work tree, no index, no ref is touched. Exit 0
     is clean; exit 1 is a conflict."""
-    return work_record._git(root) + [
+    return work_record._git_read(root) + [
         "merge-tree", "--write-tree", "--no-messages", "--name-only",
         str(trunk), str(branch)]
 
@@ -686,7 +689,7 @@ def argv_branch_delete_ref(root: str, branch: str, old: str) -> list:
 def argv_ls_files_tagged(path: str, paths) -> list:
     """Which of `paths` the folder's index holds, each with its state tag
     (`H` cached, `S` skip-worktree, …), NUL separated (`parse_tagged`)."""
-    return work_record._git(path) + [
+    return work_record._git_read(path) + [
         "--literal-pathspecs", "ls-files", "-t", "-z", "--",
         *[str(p) for p in paths]]
 
@@ -701,7 +704,7 @@ def argv_restore_head(path: str, paths) -> list:
 def argv_git_path(path: str, *names: str) -> list:
     """Where git keeps each of `names` for this work tree (correct when
     `.git` is a file), one line per name, in order."""
-    argv = work_record._git(path) + ["rev-parse"]
+    argv = work_record._git_read(path) + ["rev-parse"]
     for name in names:
         argv += ["--git-path", str(name)]
     return argv
@@ -711,7 +714,7 @@ def argv_status_tracked(path: str) -> list:
     """Only the tracked files with uncommitted changes: no untracked listing,
     so a large untracked tree costs nothing. NUL separated; read with
     `count_status_entries`."""
-    return work_record._git(path) + [
+    return work_record._git_read(path) + [
         "status", "--porcelain", "-z", "--untracked-files=no"]
 
 

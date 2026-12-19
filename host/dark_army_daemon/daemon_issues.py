@@ -35,6 +35,7 @@ from . import issue_report
 from . import merges
 from . import papercut
 from . import run_figures as run_figures_mod
+from . import work_record
 from . import worktrees
 from .paths import ISSUE_DRAFTS_DIR
 from .subprocess_env import clean_env
@@ -81,7 +82,8 @@ class IssueVerbsMixin:
             # in the daemon is built there (`test_merge_card`).
             out = subprocess.run(
                 merges.argv_tip(root, "HEAD"),
-                capture_output=True, text=True, timeout=GIT_TIMEOUT_SECONDS)
+                capture_output=True, text=True, timeout=GIT_TIMEOUT_SECONDS,
+                env=work_record.git_env())
             word = out.stdout.strip()
             return (word[:7] if out.returncode == 0 and merges.is_sha(word)
                     else "unknown")

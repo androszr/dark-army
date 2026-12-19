@@ -3199,7 +3199,7 @@ class BoardVerbsMixin:
         tree = str(card.get("worktree_path") or "")
         if tree and os.path.isdir(tree):
             ok, out, _why = self._git_blocking(
-                work_record._git(tree) + ["status", "--porcelain"], tree)
+                work_record._git_read(tree) + ["status", "--porcelain"], tree)
             if not ok or out.strip():
                 return False
         return True
@@ -6457,7 +6457,7 @@ class BoardVerbsMixin:
         if not missing_ids and not missing_titles:
             return ""
         ok, out, _why = self._git_blocking(
-            work_record._git(root) + [
+            work_record._git_read(root) + [
                 "for-each-ref", "--format=%(refname:short)",
                 "refs/heads/" + worktrees.BRANCH_PREFIX], root)
         branches = ([line.strip() for line in
@@ -6519,7 +6519,7 @@ class BoardVerbsMixin:
         the reflog cannot be read or is empty: the fail-safe answer keeps the
         old reading, "contained means landed"."""
         ok, out, _why = self._git_blocking(
-            work_record._git(root) + [
+            work_record._git_read(root) + [
                 "reflog", "show", "--format=%gs", f"refs/heads/{branch}", "--"],
             root)
         if not ok:
