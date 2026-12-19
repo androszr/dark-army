@@ -55,10 +55,12 @@ final class BoardEpicsTests: XCTestCase {
         XCTAssertEqual(BoardEpics.pruned([key, "gone"], known: ["E"]), [key])
     }
 
-    func testMembersSortByRankWithUnrankedLastThenRowOrder() {
+    /// The row arrives in the board's order — priority first — and an epic
+    /// keeps it: its rank orders its starts, never its drawing.
+    func testMembersKeepTheRowsPriorityOrderNotTheirRank() {
         let cards = [m("a", "E", 0), m("b", "E", 2), m("c", "E", 1), m("d", "E", 0)]
         XCTAssertEqual(BoardEpics.sections(cards, known: ["E"]),
-                       [.epic(id: "E", members: ["c", "b", "a", "d"])])
+                       [.epic(id: "E", members: ["a", "b", "c", "d"])])
     }
 
     func testAnUnknownEpicIdIsLoose() {

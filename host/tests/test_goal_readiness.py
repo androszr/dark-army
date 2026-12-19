@@ -238,7 +238,9 @@ def _script(root, rel, mode):
 
 def test_measure_a_fresh_repo_has_no_remote_and_hides_the_address(d, project):
     summary = d._measure_readiness(str(project))
-    assert _item(summary, "remote")["state"] == readiness.MISSING
+    # A remote is optional: none still passes, and says so.
+    assert _item(summary, "remote")["state"] == readiness.PASS
+    assert _item(summary, "remote")["detail"] == readiness.NO_REMOTE_DETAIL
     assert _item(summary, "start")["state"] == readiness.PASS
     assert _item(summary, "knowledge")["state"] == readiness.MISSING
     _git(project, "remote", "add", "origin",
@@ -675,3 +677,31 @@ def test_a_paused_goal_sits_in_prep_or_backlog(d, project):
         goal = _goal(project, column)
         d._decorate_goal(goal, {}, [goal])
         assert "readiness" in goal
+
+
+# ── the hard rules ride beside the score (`hard_rules.py`) ─────────────
+
+
+def test_rules_ride_the_summary_without_changing_the_score():
+    rules = {"total": 9, "enforced": 2, "judgment": 4, "prose_only": 3,
+             "truncated": False, "line": "3 rules are only asked for"}
+    plain = readiness.compose(_all(), "/r", 5.0)
+    with_rules = readiness.compose(_all(), "/r", 5.0, rules)
+    assert "rules" not in plain
+    assert with_rules["rules"] == rules
+    for key in ("score", "total", "warn", "line", "items"):
+        assert with_rules[key] == plain[key]
+
+
+def test_same_sees_a_changed_prose_only_count_but_not_checked_at():
+    a = readiness.compose(_all(), "/r", 1.0, {"prose_only": 3})
+    b = readiness.compose(_all(), "/r", 2.0, {"prose_only": 3})
+    c = readiness.compose(_all(), "/r", 2.0, {"prose_only": 4})
+    assert readiness.same(a, b)
+    assert not readiness.same(a, c)
+
+
+def test_dispatch_mentions_neither_readiness_nor_hard_rules():
+    text = Path(dispatch.__file__).read_text()
+    assert "readiness" not in text
+    assert "hard_rules" not in text

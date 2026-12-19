@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 from typing import Optional
 
-from .session_stats import clip, questions_from_tool_input
+from .session_stats import clip, questions_from_tool_input, quiet_report
 
 #: The notify script's broker caps (`hooks.NOTIFY_SCRIPT`), mirrored.
 MAX_BROKER_DESCRIPTION_CHARS = 300
@@ -296,7 +296,14 @@ def _on_stop(hook: dict, seen: dict) -> dict:
         # should follow often never does. Ending the row here raises no
         # "waiting" card for a session nobody can answer.
         return _ended(seen, reason)
-    return _card(seen, "Stop", "Waiting for input")
+    extra = {}
+    # The turn's last message is on the Stop payload before the transcript
+    # holds it. Only the verdict travels, never the words, and the key is
+    # absent when the payload has no message.
+    last = _hook_get(hook, "last_assistant_message", "lastAssistantMessage")
+    if isinstance(last, str) and last:
+        extra["quiet_report"] = quiet_report(last)
+    return _card(seen, "Stop", "Waiting for input", **extra)
 
 
 def _on_stop_failure(hook: dict, seen: dict) -> dict:

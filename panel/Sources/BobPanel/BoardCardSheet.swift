@@ -580,11 +580,35 @@ struct BoardCardSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityElement(children: .combine)
             }
+            // The hard rules' line and the press that opens the list, the
+            // same count the Settings row and the tile show.
+            if let rules = readiness.rules, rules.hasLine {
+                hardRulesLine(rules) {
+                    requestHardRules(root: readiness.root, via: "card_window")
+                }
+            }
         }
         .font(Theme.Text.meta.prose())
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20)
         .padding(.vertical, 6)
+    }
+
+    /// The daemon's hard-rules line with **See the rules** beside it: amber
+    /// when a checkable rule is only asked for (the words say so, so colour is
+    /// never alone). A warning, never a gate.
+    private func hardRulesLine(_ rules: HardRulesSummary,
+                               open: @escaping () -> Void) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(rules.line)
+                .foregroundStyle(rules.proseOnly > 0 ? Theme.amber : Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("See the rules") { open() }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.phosphor)
+                .clickable()
+        }
+        .font(Theme.Text.micro.prose())
     }
 
     /// The window's banners, under the header: an armed irreversible verb's
@@ -2751,6 +2775,11 @@ struct BoardCardSheet: View {
                      + "this card's plan is attached.")
                     .font(Theme.Text.micro.prose())
                     .foregroundStyle(Theme.subtle)
+                if let rules = feed.rules(for: live.root) {
+                    hardRulesLine(rules) {
+                        requestHardRules(root: live.root, via: "start_when_planned")
+                    }
+                }
             }
         }
         if let live, canPartner(live) {
@@ -4761,6 +4790,11 @@ struct BoardCardSheet: View {
                         .toggleStyle(.checkbox)
                         .font(Theme.Text.meta.prose())
                         .clickable()
+                    if let rules = feed.rules(for: editor.draft.root) {
+                        hardRulesLine(rules) {
+                            requestHardRules(root: editor.draft.root, via: "composer")
+                        }
+                    }
                     Button("Add & Refine") { saveAndRefine() }
                         .buttonStyle(AlarmOutline(color: Theme.phosphor))
                         .disabled(saveHeld)

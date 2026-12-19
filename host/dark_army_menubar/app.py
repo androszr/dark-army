@@ -5159,6 +5159,17 @@ def _migrate_enrolment_keys() -> None:
             logger.info("enrolment key move: %s", line)
     except Exception:
         logger.warning("could not move the enrolment keys", exc_info=True)
+    # Every enrolled project gets Dark Army's default setup script and merge
+    # check where it has none (`project_scripts.py`); the same thread, the
+    # same register: small writes per root, a failure is a log line.
+    try:
+        from dark_army_daemon import enrollment, project_scripts
+        for line in project_scripts.ensure_all(
+                enrollment.enrolled_roots(), skip=(enrollment.self_root(),)):
+            logger.info("default scripts: %s", line)
+    except Exception:
+        logger.warning("could not write the default project scripts",
+                       exc_info=True)
 
 
 def main():

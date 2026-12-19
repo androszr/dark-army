@@ -263,3 +263,60 @@ def test_a_quiet_session_with_no_hosted_terminal_still_goes(tmp_path):
     daemon._session_staleness_timeout = 300
     daemon._evict_stale_sessions()
     assert SID not in daemon._session_states
+
+
+# --- a restart keeps a quiet hosted session whose terminal still runs ------
+
+
+def _saved_quiet_hosted(tmp_path, sid=SID, hosted=True):
+    session_store.save_sessions({sid: {
+        "state": "idle", "project": "p", "cwd": "/p", "provider": "claude",
+        "last_event": time.time() - 3600, "hosted": hosted}},
+        tmp_path / "sessions.json")
+
+
+def test_a_restart_keeps_a_quiet_pilot_whose_terminal_still_runs(tmp_path):
+    """19 Dec 2026: a Rebuild & restart came while two goal pilots sat idle
+    between wakes, silent past the five-minute timeout. The startup prune
+    judged them on the wall clock alone and dropped them; 90 seconds later
+    both goal cards read ENDED while the pilots ran on in their terminals."""
+    _saved_quiet_hosted(tmp_path)
+    daemon = _hosted_daemon(tmp_path)
+    assert SID not in daemon._session_states
+    _terminal(daemon._pty)
+    daemon._pty.bind("t1", SID)
+    assert daemon._readmit_hosted_quiet_sessions() == [SID]
+    state = daemon._session_states[SID]
+    assert isinstance(state["last_event_monotonic"], float)
+    # Once taken back, the running sweep keeps it the same way.
+    daemon._session_staleness_timeout = 300
+    daemon._evict_stale_sessions()
+    assert SID in daemon._session_states
+
+
+def test_a_restart_still_drops_a_quiet_session_whose_terminal_exited(tmp_path):
+    _saved_quiet_hosted(tmp_path)
+    daemon = _hosted_daemon(tmp_path)
+    term = _terminal(daemon._pty)
+    daemon._pty.bind("t1", SID)
+    term.exited_at = time.monotonic()
+    assert daemon._readmit_hosted_quiet_sessions() == []
+    assert SID not in daemon._session_states
+
+
+def test_a_restart_still_drops_a_quiet_session_never_hosted(tmp_path):
+    _saved_quiet_hosted(tmp_path, hosted=False)
+    daemon = _hosted_daemon(tmp_path)
+    _terminal(daemon._pty)
+    daemon._pty.bind("t1", SID)
+    assert daemon._readmit_hosted_quiet_sessions() == []
+    assert SID not in daemon._session_states
+
+
+def test_the_readmit_runs_after_the_attach_and_before_the_retire():
+    import inspect
+    src = inspect.getsource(BobDaemon.run)
+    attach = src.index("await self._pty.attach()")
+    readmit = src.index("self._readmit_hosted_quiet_sessions()")
+    retire = src.index("self._retire_hostless_sessions()")
+    assert attach < readmit < retire
