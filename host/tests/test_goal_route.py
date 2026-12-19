@@ -399,7 +399,8 @@ def test_a_non_routed_goal_still_wakes_on_every_done_card(daemon, tmp_path):
     assert starts == ["b"]
     assert wakes == [("pilot", 'AUTOPILOT: the card "card a" is done: '
                       'all good Update progress.md, then file the next '
-                      'cards or finish the goal.')]
+                      'cards or finish the goal (finishing writes a dated pilot '
+                      'lesson first).')]
 
 
 def test_a_non_routed_goal_still_holds_whole_while_a_card_is_stopped(

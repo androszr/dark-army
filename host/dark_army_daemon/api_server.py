@@ -1741,6 +1741,17 @@ class ApiServer:
                 status, ctype, body = await self._scratch_space_for(request.query)
                 await self._respond(writer, status, ctype, body)
                 return
+            if request.path == "/api/pilot-lessons" and request.method == "GET":
+                # Token-gated although a read: the pilots' lessons are the
+                # person's own page (`docs/pilot-lessons.md`). Desk token only
+                # (`_authorised`); deliberately not on `SESSION_READS`.
+                if not self._authorised(request):
+                    await self._respond(writer, 403, "application/json",
+                                        b'{"error":"forbidden"}')
+                    return
+                status, ctype, body = await self._pilot_lessons_for()
+                await self._respond(writer, status, ctype, body)
+                return
             if request.path == "/api/lifecycle" and request.method == "GET":
                 status, ctype, body = await self._lifecycle_report_for(request.query)
                 await self._respond(writer, status, ctype, body)
@@ -1925,6 +1936,14 @@ class ApiServer:
             scratch_action = self._scratch_request(request)
             if scratch_action is not None:
                 status, ctype, body = await self._scratch_action(scratch_action)
+                await self._respond(writer, status, ctype, body)
+                return
+            # The pilot lessons' Save and Restore are awaited: a refusal in
+            # words is the news the presser needs.
+            lessons_action = self._pilot_lessons_request(request)
+            if lessons_action is not None:
+                status, ctype, body = await self._pilot_lessons_action(
+                    *lessons_action)
                 await self._respond(writer, status, ctype, body)
                 return
             # The Review section's three verbs are awaited for the same
@@ -2996,6 +3015,72 @@ class ApiServer:
         )
         report = await self._daemon.scratch_space_report(
             fresh=params.get("fresh") == "1")
+        return 200, "application/json", json.dumps(report).encode()
+
+    #: The pilot lessons' two verbs (`docs/pilot-lessons.md`): Settings' Save
+    #: and Restore. Desk token only; on neither `LAN_ACTIONS` nor
+    #: `REMOTE_ACTIONS` nor `_LAN_BOARD`, so no phone and no agent.
+    PILOT_LESSONS_ACTIONS = ("pilot_lessons_save", "pilot_lessons_restore")
+
+    def _pilot_lessons_request(self, request: _Request):
+        """`(action, payload)` if this is an authorised pilot-lessons POST,
+        else None. `_scratch_request`'s shape: behind `_authorised` (desk
+        token **and** Origin); a session token falls through to `_route`'s
+        403 with `DESK_TOKEN_REFUSAL`."""
+        if request.path != "/api/action" or request.method != "POST":
+            return None
+        if not self._authorised(request):
+            return None
+        payload = request.json()
+        action = payload.get("action")
+        if action not in self.PILOT_LESSONS_ACTIONS:
+            return None
+        return str(action), payload
+
+    @staticmethod
+    def _whole_number(value):
+        """`value` as a non-negative int, or None (bools and words refuse)."""
+        if isinstance(value, bool):
+            return None
+        if isinstance(value, int):
+            return value if value >= 0 else None
+        if isinstance(value, str) and value.strip().isdigit():
+            return int(value.strip())
+        return None
+
+    async def _pilot_lessons_action(self, action: str, payload: dict):
+        """200 `{ok, detail, version}`, 409 with the daemon's words, 400 for a
+        missing or non-integer field."""
+        daemon = self._daemon
+        if action not in self.PILOT_LESSONS_ACTIONS \
+                or not hasattr(daemon, "pilot_lessons_report"):
+            return 404, "application/json", b'{"error":"not found"}'
+        based_on = self._whole_number(payload.get("based_on"))
+        if action == "pilot_lessons_save":
+            text = payload.get("text")
+            if based_on is None or not isinstance(text, str):
+                return 400, "application/json", \
+                    b'{"error":"text and based_on are required"}'
+            ok, detail, version = await daemon.pilot_lessons_save(
+                text, based_on)
+        else:
+            number = self._whole_number(payload.get("version"))
+            if based_on is None or number is None:
+                return 400, "application/json", \
+                    b'{"error":"version and based_on are required"}'
+            ok, detail, version = await daemon.pilot_lessons_restore(
+                number, based_on)
+        body = {"ok": bool(ok), "detail": detail or "", "version": version}
+        return (200 if ok else 409), "application/json", \
+            json.dumps(body).encode()
+
+    async def _pilot_lessons_for(self):
+        """`GET /api/pilot-lessons`: the page and its kept versions."""
+        if not hasattr(self._daemon, "pilot_lessons_report"):
+            return 503, "application/json", json.dumps({
+                "error": "Dark Army cannot read the pilot lessons right now"
+            }).encode()
+        report = await self._daemon.pilot_lessons_report()
         return 200, "application/json", json.dumps(report).encode()
 
     #: The Review section's three verbs, one name each (docs/review-runs.md).

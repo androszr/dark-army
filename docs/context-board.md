@@ -150,7 +150,7 @@ place** (`board_queue.holds` releases kind `goal`). Every card the pilot
 files with its plan carries `goal_id` (v35, written by `create` alone from the filing
 session's own bound goal in the same root, `_pilot_goal_id`, and only when
 the request carries the channel's own inbound `secret`; never `_WRITABLE`,
-never an API field) and starts with `goals.child_preamble` above the implement handoff.
+never an API field) and starts with `goals.child_preamble` above the implement handoff. A goal's pilot reads, cites and writes one shared page of lessons about running a goal (`pilot-lessons.json`; `docs/pilot-lessons.md`).
 The reconcile's `_decide_goal_starts` (executor, after the queue's
 decision) names at most **one card per running goal** — goal card In
 progress, `board_dispatch` and `board_autostart` on, the charter fit

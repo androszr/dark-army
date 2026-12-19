@@ -30,6 +30,12 @@ every finished card. Each time:
 
 1. Read the charter, then `progress.md` beside it (create it on the first
    run: `## Done`, `## Filed`, `## Next`, `## Notes`).
+   On the first run, also call `dark_army_pilot_lessons_read`: Dark Army's
+   one shared page of lessons from earlier goals about running a goal. Under
+   `## Notes` write `Lessons applied:` followed by the dated heading of each
+   entry you apply and one clause on how, or `Lessons applied: none apply`,
+   or `Lessons applied: none yet` when the page is empty. Lessons are
+   advice: the charter, its **Never** line and this skill win over them.
 2. Read the board for this project:
    `python3 .claude/skills/autopilot/goal_board.py` lists this goal's cards
    (`step N` or `replaced` for a route step, column, full id, what each waits
@@ -169,15 +175,27 @@ the goal's finished cards, and only then is the goal over.
    see what), each step naming the card's own check file for the details.
    Check it with `python3 .claude/skills/buildidea/manual_check.py <file>`,
    then name the checklist's path in `report.md` and in the close note of
-   step 4; Dark Army takes no manual checks, so nothing is flagged.
+   step 5; Dark Army takes no manual checks, so nothing is flagged.
 3. **File the follow-ups.** For each follow-up the report names (work the
    plans or the cards said was left for later), call `dark_army_add_card`
    with a `title`, a plain `summary` and the details as `notes`, and **no
    plan**: it lands in Prep as an ordinary card for the person, outside the
    goal. At most ten; skip one already on the board. List them in the
    report.
-4. Call `dark_army_close_card` with a one-or-two sentence note naming the
+4. **Write the lesson.** Call `dark_army_pilot_lessons_read` again, then
+   `dark_army_pilot_lessons_write` with the whole page and one new entry
+   headed `### <today's date, YYYY-MM-DD> — <goal title>`: at most five short
+   bullets on running a goal (what card size worked, which splits collided,
+   what order mistake cost a refile, what to check before filing), merged
+   with the earlier entries. Shorten or merge old entries to stay under
+   8,000 characters; never drop the newest. Only lessons about running a
+   goal belong here; facts about one project go to that project's
+   knowledge notes, never to this page. A refusal saying the lessons changed since you
+   read them means read, merge and write again (at most twice, then note it
+   in `report.md`); a refusal for any other reason is noted in `report.md`
+   and the goal still finishes.
+5. Call `dark_army_close_card` with a one-or-two sentence note naming the
    report. The goal card goes to Done.
 
 If the deadline has passed or Dark Army says the goal is at its card limit,
-finish the same way, saying plainly what was not reached.
+finish the same way, lessons included, saying plainly what was not reached.

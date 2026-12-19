@@ -132,6 +132,7 @@ from .daemon_analytics_review import AnalyticsReviewMixin
 from .daemon_repo_economy import RepoEconomyMixin
 from .daemon_scouting import ScoutingVerbsMixin
 from .daemon_merge_trip import MergeTripMixin
+from .daemon_pilot_lessons import PilotLessonsMixin
 from .daemon_goal_thread import GoalThreadMixin
 
 @dataclass(frozen=True)
@@ -863,6 +864,12 @@ KNOWLEDGE_UNPLACED_REFUSAL = ("Dark Army could not tell which project this "
                               "session is in, so it wrote nothing")
 KNOWLEDGE_STORE_REFUSAL = "Dark Army's board is not open — nothing was stored"
 
+# The pilot-lessons verbs' own refusal (`daemon_pilot_lessons.py`): it names
+# what did not happen, as the knowledge verbs' do.
+PILOT_LESSONS_NOT_PILOT_REFUSAL = (
+    "Only the pilot of a running goal may write the pilot lessons; "
+    "nothing was written.")
+
 # The preferences a *phone* may ask the Mac to change, and the whole set of
 # them. Named here rather than matched with a prefix, for `LAN_ACTIONS`'
 # reason: a prefix test would enrol whatever a future preference happens to be
@@ -1510,6 +1517,9 @@ CHANNEL_MESSAGE_TYPES = (
     # reason: they ride a `tools/call` and an unanswered id is a session
     # waiting for ever.
     "knowledge_read_request", "knowledge_write_request",
+    # The two pilot-lessons verbs (`daemon_pilot_lessons.py`): answered for
+    # the same reason.
+    "pilot_lessons_read_request", "pilot_lessons_write_request",
     # Mission Control asking for a card to be started. Answered like the
     # board verbs; it starts nothing (`BoardVerbsMixin.ask_start`).
     "board_start_ask_request",
@@ -1884,7 +1894,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 MaintenanceVerbsMixin, DeployVerbsMixin,
                 AnalyticsReviewMixin, RepoEconomyMixin, RecoveryMixin,
                 SteeringMixin, FlagsMixin, HandoffMixin, ScoutingVerbsMixin,
-                MergeTripMixin, GoalThreadMixin):
+                MergeTripMixin, GoalThreadMixin, PilotLessonsMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -3499,7 +3509,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                         "board_start_ask_request", "board_next_request",
                         "project_create_request", "board_propose_request",
                         "board_route_request", "board_tidy_request",
-                        "goal_post_request", "goal_read_request"):
+                        "goal_post_request", "goal_read_request",
+                        "pilot_lessons_read_request",
+                        "pilot_lessons_write_request"):
                 # These ride a `tools/call`. Refused *with a reply*: an
                 # unanswered id is a session waiting for ever, which is worse
                 # than the thing being prevented.
@@ -3565,6 +3577,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             return await self._handle_knowledge_read_request(msg)
         if msg.get("type") == "knowledge_write_request":
             return await self._handle_knowledge_write_request(msg)
+        if msg.get("type") == "pilot_lessons_read_request":
+            return await self._handle_pilot_lessons_read_request(msg)
+        if msg.get("type") == "pilot_lessons_write_request":
+            return await self._handle_pilot_lessons_write_request(msg)
         if msg.get("type") == "board_start_ask_request":
             return await self._handle_board_start_ask_request(msg)
         if msg.get("type") == "board_next_request":
