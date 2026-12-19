@@ -304,7 +304,7 @@ Run gates reached by the final delta:
   across workers, eight (never one per core); single-process under fleet load is where the two-hour runs went
 - Fix loop only, after a red full run: `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider -m "not slow" --dist load`
   (`pytest-fast`; the wrapper and worker argument follow the full suite's)
-- Python: `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar`
+- Python: `cd host && .venv/bin/python -m compileall -q -x agent_pack dark_army_daemon dark_army_menubar`
 - Swift: `cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'`
 - Packaging/hooks: `cd host && ./build.sh --allow-untagged`
 - Phone, only when `gate.sh phone` prints `PHONE: run` (an `ios/` path in the delta), once, at the end: `xcrun simctl bootstatus '<an available iPhone>' -b` first (boot it and leave it booted: `xcodebuild` shuts down a simulator it booted itself, and a cut-short cold boot crashes SpringBoard on the person's screen — `docs/machine-load.md`), then `cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination 'platform=iOS Simulator,name=<the same iPhone>' -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"`; otherwise CI's phone job

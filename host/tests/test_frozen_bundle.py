@@ -242,6 +242,15 @@ def test_build_recompiles_the_bundle_before_signing():
     assert text.index("setup.py py2app") < at < text.index('echo "==> Signing..."')
 
 
+def test_build_prunes_bytecode_from_the_shipped_pack():
+    text = BUILD_SH.read_text(encoding="utf-8")
+    at = text.index("Contents/Resources/agent_pack")
+    tail = text[at:text.index('echo "==> Signing..."')]
+    assert text.index("setup.py py2app") < at < text.index('echo "==> Signing..."')
+    assert "-name __pycache__" in tail
+    assert "'*.pyc'" in tail
+
+
 # ---------------------------------------------------------------- the bundle
 
 def _bundle_skip_reason() -> str:
@@ -512,3 +521,12 @@ def test_a_copied_bundle_is_never_rewritten(tmp_path):
         ["/usr/bin/codesign", "--verify", "--deep", "--strict", str(copy)],
         timeout=120, capture_output=True, text=True)
     assert seal.returncode == 0, seal.stderr[-2000:]
+
+
+@bundle
+def test_bundle_pack_resource_carries_no_bytecode():
+    pack = RESOURCES / "agent_pack"
+    assert pack.is_dir()
+    leftovers = [p.relative_to(pack).as_posix() for p in pack.rglob("*")
+                 if "__pycache__" in p.parts or p.suffix in {".pyc", ".pyo"}]
+    assert leftovers == []

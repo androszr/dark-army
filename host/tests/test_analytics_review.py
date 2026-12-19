@@ -9,7 +9,10 @@ and a real `BoardStore` on a temp file.
 import asyncio
 import json
 import os
+import sys
 import time
+
+from pathlib import Path
 
 import pytest
 
@@ -568,3 +571,29 @@ async def test_a_raise_while_recording_a_reading_leaves_the_review_unchanged(
     monkeypatch.setattr(env.d, "_record_loop_readings", boom)
     assert await env.d._analytics_review_pass(_at(10)) == "sent"
     assert env.typed
+
+
+def test_loading_the_read_back_writes_no_bytecode_beside_it(tmp_path, monkeypatch):
+    from dark_army_menubar import pack_install
+    real = (Path(ar.__file__).resolve().parents[1] / "dark_army_menubar"
+            / "agent_pack" / ar.PULL_RELPATH)
+    target = tmp_path / ar.PULL_RELPATH
+    target.parent.mkdir(parents=True)
+    target.write_bytes(real.read_bytes())
+    monkeypatch.setattr(sys, "dont_write_bytecode", False)
+    monkeypatch.setattr(sys, "pycache_prefix", None)  # conftest redirects caches; undo here
+    monkeypatch.setattr(pack_install, "pack_root", lambda: str(tmp_path))
+    module = ar.pull_module()
+    assert module is not None
+    assert callable(module.load_config)
+    assert not list(tmp_path.rglob("__pycache__"))
+    assert not list(tmp_path.rglob("*.pyc"))
+    assert sys.dont_write_bytecode is False
+    # the edges: no root, and a root without the file
+    monkeypatch.setattr(pack_install, "pack_root", lambda: None)
+    assert ar.pull_module() is None
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    monkeypatch.setattr(pack_install, "pack_root", lambda: str(empty))
+    assert ar.pull_module() is None
+    assert not list(empty.rglob("*"))

@@ -590,10 +590,8 @@ SHUNT_SKILL = (Path(__file__).resolve().parents[2]
 
 
 def _wrapper_module(name):
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("shunt_" + name, SHUNT_SKILL / (name + ".py"))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    from dark_army_daemon.script_loader import load_script
+    module = load_script("shunt_" + name, SHUNT_SKILL / (name + ".py"))
     return module
 
 

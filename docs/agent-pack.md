@@ -403,6 +403,15 @@ after a confirmed press per project.
 
 - **The rendered skills and briefs pass the skill lint** (16 Dec 2026): `test_skill_lint_pack.py`, rules in `docs/agents.md`, *The lint every skill and brief passes*.
 
+- **The vendored tree ships no bytecode** (13 Dec 2026, a second suite run
+  failed the home-path test on a cache the first run left): loaders of a
+  script under `agent_pack` go through `script_loader.load_script` (no cache
+  written, no process-global flag), the home-path test skips caches as
+  `pack_render._read_tree` does (pinned against the renderer's source), the
+  implement gate's `compileall` passes `-x agent_pack`, and `build.sh` prunes
+  `Contents/Resources/agent_pack` before signing. Pinned by
+  `test_script_loader.py`, `test_analytics_review.py` and `test_frozen_bundle.py`.
+
 Pinned by `host/tests/test_agent_pack_*.py`.
 
 ## Where an agent may search
