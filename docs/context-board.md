@@ -1087,13 +1087,20 @@ real columns and to what the prompt builders send.
   ordinary session; this does **not** sandbox the agent.
 
   **A card may name the model** its assistant runs on, chosen from
-  `dispatch.MODELS` — a curated tuple per tool, shipped in code, no runtime
-  discovery and no free text — and `argv_for` puts `--model <name>` on the
-  argv **before** codex's and grok's `--` separator; Default names nothing.
-  `guard()` refuses an off-list model in words, `board.py` refuses one at
-  the store and clears the field when a card is retooled, and
-  `dark_army_add_card` gains no model argument. Dark Army's own helpers keep their own
-  settings: the card's model applies to Start alone.
+  `dispatch.MODELS` — a curated tuple per tool, shipped in code, no free text
+  — and `argv_for` puts `--model <name>` on the argv **before** codex's and
+  grok's `--` separator; Default names nothing. **One runtime exception, on
+  `claude` alone: a local choice** `local:<ollama tag>`, read live from Ollama
+  (`local_models.py`), accepted by the store on shape (`local_tag`) and by
+  `guard(local_tags=)` only when its tag is in the list Ollama itself reported
+  (`docs/local-model.md`); property 5 holds as it does for `--model`, the value
+  being allowlisted by Ollama's own list. `guard()` refuses an off-list model in
+  words, `board.py` refuses one at the store and clears the field when a card
+  is retooled, and `dark_army_add_card` gains no model argument. Dark Army's own
+  helpers keep their own settings: the card's model applies to Start alone.
+  **`step_model`** (v44, ring 1, `''` or a local choice, goal cards only) is the
+  model a goal's step cards are filed with, copied daemon-side the way `tool`
+  is (`dispatch.goal_step_model`).
 
   **A card may name the effort** (v32, `effort`) its session thinks at, from
   `dispatch.EFFORTS` / `efforts_for(tool, model)`; `argv_for(effort=)` puts

@@ -839,7 +839,19 @@ struct AgentDetailView: View {
     /// timeline arrives; an older Mac without the timeline gets the rail
     /// with no times.
     @ViewBuilder private var journey: some View {
-        if let card = boardCard, !cardLine.isEmpty {
+        if let card = boardCard, card.kind == "goal" {
+            // A goal card's own map (`GoalMissionTile`): the route, what
+            // runs now, what is ahead and what was done.
+            GoalMissionTile(client: client, goalId: card.id, onOpen: { id in
+                if let step = client.snapshot.board.cards.first(where: { $0.id == id }) {
+                    sheets.show(.card(step))
+                }
+            })
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .phoneTile()
+        } else if let card = boardCard, !cardLine.isEmpty {
             let key = CardJourney.fetchKey(card)
             let report = journeyCardId == card.id ? journeyReport : nil
             let current = journeyHeldKey == key ? report : nil

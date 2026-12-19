@@ -421,7 +421,7 @@ def test_an_unauthenticated_press_never_reaches_the_daemon(monkeypatch):
     good = _Request("POST", "/api/action", {},
                     {"content-type": "application/json",
                      "x-bob-token": "the-secret"}, body)
-    assert server._spawn_terminal_request(good) == ("/a/bob", "claude")
+    assert server._spawn_terminal_request(good) == ("/a/bob", "claude", "")
 
 
 @pytest.mark.asyncio

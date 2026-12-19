@@ -106,8 +106,10 @@ SPLICED_KEYS = frozenset({
 #: `pack_install` rewrites such a region only while it is still the bytes the
 #: pack last wrote (`managed_digest`, recorded per project in the ledger's
 #: `pack_digests`); once the project has edited it, the file is the
-#: project's. A file with no markers at all is the project's own text: the
-#: pack splices its region in above it once, and never rewrites that text.
+#: project's. A file with no markers at all is the project's own text (its
+#: own page, or the template with the markers taken out): the pack leaves the
+#: whole file alone and a card worktree never carries it
+#: (`pack_install.is_carried_pack_path`). Deleting it re-seeds the template.
 PROJECT_FILLED_KEYS = frozenset({
     "docs/context.md",
 })
@@ -1002,6 +1004,8 @@ def _overlay_profile(profile: dict, mapping: dict[str, bytes]) -> None:
     mapping.update(_read_tree(root / "skills", ".claude/skills/"))
     mapping.update(_read_tree(root / "workflows", ".github/workflows/"))
     mapping.update(_read_tree(root / "scripts", "scripts/"))
+    # The design kit: seed-once (`pack_install.SEED_ONCE_PREFIXES`).
+    mapping.update(_read_tree(root / "design", "design/"))
     mapping.update(_read_tree(root / "leads", LEADS_DIR))
     for preflight in sorted(root.glob("PREFLIGHT-*.md")):
         if preflight.is_symlink() or not preflight.is_file():

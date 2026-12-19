@@ -298,9 +298,13 @@ struct ProjectReadiness: Decodable, Hashable {
     var line = ""
     var checkedAt: Double = 0
     var items: [ReadinessItem] = []
+    /// Which hard rules are enforced and which only asked for
+    /// (`HardRulesModels.swift`); `nil` from an older daemon or a `rules`
+    /// of the wrong shape, and readiness draws exactly as before.
+    var rules: HardRulesSummary?
 
     enum CodingKeys: String, CodingKey {
-        case root, score, total, warn, line, items
+        case root, score, total, warn, line, items, rules
         case checkedAt = "checked_at"
     }
 
@@ -315,6 +319,7 @@ struct ProjectReadiness: Decodable, Hashable {
         line = c.value(.line, "")
         checkedAt = c.value(.checkedAt, 0)
         items = c.value(.items, [])
+        rules = c.maybe(.rules)
     }
 }
 

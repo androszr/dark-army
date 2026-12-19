@@ -124,6 +124,12 @@ KINDS = (
     # on another Claude account, and one that gave up. Words only.
     "session_handed_off",
     "session_handoff_failed",
+    # The local model (`local_usage.py`, `docs/local-model.md`): a local
+    # session that left the fleet, a start refused because Ollama could not
+    # serve it, and a finished speed test. Fixed words and numbers only.
+    "local_run_ended",
+    "local_launch_refused",
+    "local_speed_tested",
     # The daily analytics review (`analytics_review.py`): the day's review
     # sent, closed or missed, and each card Mission Control proposed with its
     # outcome. Counts and fixed words only, never an event name or a title.
@@ -545,6 +551,19 @@ def sentence(kind: str, **fields) -> str:
         if str(merged.get("status") or "") == "held":
             return f"{what} {'is' if count == 1 else 'are'} waiting for its next run"
         return f"{what} {'was' if count == 1 else 'were'} sent to its agent"
+    if kind == "local_run_ended":
+        if str(merged.get("status") or "") == "errors":
+            return "A session on the local model ended with errors"
+        return "A session on the local model finished"
+    if kind == "local_launch_refused":
+        why = ("Ollama was not running"
+               if str(merged.get("reason") or "") == "down"
+               else "Ollama did not list that model")
+        return f"A start on the local model was refused: {why}"
+    if kind == "local_speed_tested":
+        if str(merged.get("status") or "") == "ok":
+            return "The local model's speed was measured"
+        return "The local model's speed test did not finish"
     if kind in ("session_handed_off", "session_handoff_failed"):
         mode = str(merged.get("mode") or "")
         why = {"five_hour": "its five-hour limit",

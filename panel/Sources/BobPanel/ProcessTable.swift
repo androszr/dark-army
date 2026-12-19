@@ -57,7 +57,7 @@ struct ProcessRow: View, Equatable {
     /// stop because the window is ordered out.
     var ticking: Bool = true
     var onSelect: () -> Void = {}
-    /// `⌗` — put this session's card in front of the reader on the board,
+    /// `⌗` — open this session's card in the card window,
     /// the same request the detail header's `card ⌗` chip makes. Nil where
     /// the session is bound to no card: the chip is absent, never inert.
     var onShowCard: (() -> Void)? = nil
@@ -134,7 +134,7 @@ struct ProcessRow: View, Equatable {
                 ageCell
                 commandCell
                 chip("⌗", action: onShowCard, hover: $cardHover,
-                     label: "Show this session's card on the board")
+                     label: "Open this session's card")
                 chip("↗", action: onJump, hover: $jumpHover,
                      label: "Jump to terminal")
                 estimateSlot
@@ -484,6 +484,7 @@ extension StdoutPane: Equatable {
             && l.messageHidden == r.messageHidden
             && l.chrome == r.chrome
             && l.barsAbove == r.barsAbove
+            && l.composerReplies == r.composerReplies
             && ObjectIdentifier(l.client) == ObjectIdentifier(r.client)
     }
 }
@@ -518,6 +519,11 @@ struct StdoutPane: View {
     /// Summary's Needs you band): this pane then keeps only the last
     /// message and Stop, so nothing is offered twice.
     var barsAbove: Bool = false
+    /// Set by the Comm chat, whose own composer already types into this
+    /// terminal: the free-text `ReplyBar` would be a second input field for
+    /// the same session, so it is left out. Buttons, permission and wrap-up
+    /// still draw.
+    var composerReplies: Bool = false
 
     private var stopped: Bool { category == .waiting || category == .sleeping }
 
@@ -675,7 +681,7 @@ struct StdoutPane: View {
                 PermissionBar(agent: agent, prompt: prompt,
                               actions: actions, client: client)
             }
-            if layout.reply {
+            if layout.reply, !composerReplies {
                 ReplyBar(agent: agent, actions: actions, client: client,
                          bar: client.answerBars,
                          onFocusChange: onReplyFocus)

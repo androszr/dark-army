@@ -150,7 +150,7 @@ def test_the_row_sits_under_the_switch_once():
     text = _read(COMPOSER)
     assert text.count("ComposerUsageRow(") == 1
     call = text.index("ComposerUsageRow(")
-    switch = text.index("PhoneProviderSwitch(tools: board.tools")
+    switch = text.index("PhoneProviderSwitch(tools: ProviderChoice.offered(")
     phase = text.index("if phaseTwoVisible {")
     assert switch < call < phase
     assert "bars: client.usage" in text[call:call + 200]

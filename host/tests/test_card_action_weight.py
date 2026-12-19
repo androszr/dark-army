@@ -57,8 +57,10 @@ TABLE = (
     ("done:scout", "none"),
     # `answer:<column>` probes with the Answer offered.
     ("answer:in_progress", "answer"),
-    ("answer:prep", "refine"),
-    ("answer:backlog", "start"),
+    ("answer:prep", "answer"),
+    ("answer:backlog", "answer"),
+    ("answer:prep:scout", "answer"),
+    ("answer:backlog:scout", "answer"),
     ("answer:done", "none"),
     # `delete:<column>` probes with Delete offered (the daemon's `no_work_due`):
     # only Prep honours it, and it outranks a scout's Start there.
@@ -132,7 +134,8 @@ def test_the_table_by_running_the_rule(tmp_path):
         "    if c.hasPrefix(\"delete:\") {\n"
         "        print(CardActionWeight.primary(column: String(c.dropFirst(7)), deleteOffered: true)?.rawValue ?? \"none\")\n"
         "    } else if c.hasPrefix(\"answer:\") {\n"
-        "        print(CardActionWeight.primary(column: String(c.dropFirst(7)), answerOffered: true)?.rawValue ?? \"none\")\n"
+        "        let rest = c.dropFirst(7).split(separator: \":\", maxSplits: 1)\n"
+        "        print(CardActionWeight.primary(column: String(rest[0]), kind: rest.count > 1 ? String(rest[1]) : \"\", answerOffered: true)?.rawValue ?? \"none\")\n"
         "    } else if c.hasPrefix(\"here:\") {\n"
         "        print(CardActionWeight.isPrimary(.startHere, column: String(c.dropFirst(5))))\n"
         "    } else if c.contains(\":\") {\n"
@@ -178,6 +181,8 @@ def test_the_panel_face_has_one_outline_site():
     Cancel and confirm (UI audit B2), which weigh no verb by column."""
     code = _code(_read(CARD_VIEW))
     assert code.count(".buttonStyle(AlarmOutline") == 3
+    # Answer is drawn on every face that can lead with it: Prep, Backlog, In progress.
+    assert code.count("if card.decisionDue { answerButton }") == 3
     helper = _block(code, HELPER)
     assert helper.count(".buttonStyle(AlarmOutline") == 1
     confirm = _block(code, "private func confirmBar(_ ask: ConfirmAsk) -> some View {")

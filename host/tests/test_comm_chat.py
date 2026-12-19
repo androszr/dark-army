@@ -215,6 +215,46 @@ out["draws"] = [CommChat.drawsBubble(kind: "user", text: " hi "),
                 CommChat.drawsBubble(kind: "result", text: "x")]
 out["drawsAgrees"] = CommChat.chatBubbles(turns).isEmpty
     == !turns.contains { CommChat.drawsBubble(kind: $0.kind, text: $0.text) }
+// where the chat stands (19 Dec 2026)
+out["phase"] = [
+    CommChat.phase(status: "thinking", running: true, waiting: false),
+    CommChat.phase(status: "ready", running: true, waiting: true),
+    CommChat.phase(status: "ready", running: false, waiting: false),
+    CommChat.phase(status: "ready", running: true, waiting: false),
+    CommChat.phase(status: "ended", running: false, waiting: true),
+    CommChat.phase(status: "off", running: false, waiting: false),
+    CommChat.phase(status: "older Mac", running: false, waiting: false),
+    CommChat.phase(status: "starting", running: false, waiting: false),
+].map { $0.rawValue }
+out["phaseWords"] = [CommChat.Phase.starting, .working, .needsYou, .yourTurn, .ended].map {
+    CommChat.phaseWord($0) }
+out["phaseHints"] = [CommChat.Phase.working, .needsYou, .yourTurn, .ended].map {
+    CommChat.phaseHint($0, name: "Ada") }
+let live = CommChat.liveStep(turns)
+out["live"] = [live.line, live.count, live.since] as [Any]
+let fresh = CommChat.liveStep(turns + [CommChat.Turn(seq: 9, kind: "user", ts: 200, text: "next")])
+out["liveFresh"] = [fresh.line, fresh.count, fresh.since] as [Any]
+out["stepWords"] = [CommChat.stepWords(tool: "Read", brief: "  a.swift \n"),
+                    CommChat.stepWords(tool: "", brief: ""),
+                    CommChat.stepWords(tool: "Bash", brief: String(repeating: "x", count: 100))]
+out["duration"] = [CommChat.duration(9.7), CommChat.duration(185), CommChat.duration(3720), CommChat.duration(-3)]
+let exchange = [
+    CommChat.Turn(seq: 0, kind: "agent", ts: 50, text: "hello before anyone spoke"),
+    CommChat.Turn(seq: 1, kind: "user", ts: 1797116400, text: "first"),
+    CommChat.Turn(seq: 2, kind: "tool", ts: 1797116410, text: "", tool: "Read"),
+    CommChat.Turn(seq: 3, kind: "agent", ts: 1797116430, text: "one"),
+    CommChat.Turn(seq: 4, kind: "tool", ts: 1797116500, text: "", tool: "Bash"),
+    CommChat.Turn(seq: 5, kind: "agent", ts: 1797116585, text: "two"),
+    CommChat.Turn(seq: 6, kind: "user", ts: 1797116600, text: "second"),
+    CommChat.Turn(seq: 7, kind: "agent", ts: 1797116609, text: "short"),
+    CommChat.Turn(seq: 8, kind: "user", ts: 1797116700, text: "third"),
+    CommChat.Turn(seq: 9, kind: "tool", ts: 1797116710, text: "", tool: "Grep"),
+]
+let done = CommChat.receipts(exchange, running: false, calendar: utc)
+out["receipts"] = done.keys.sorted().map { "\($0)=\(done[$0]!)" }
+let busy = CommChat.receipts(exchange + [CommChat.Turn(seq: 10, kind: "agent", ts: 1797116720, text: "three")],
+                             running: true, calendar: utc)
+out["receiptsBusy"] = busy.keys.sorted().map { "\($0)" }
 print(String(data: try! JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]),
              encoding: .utf8)!)
 '''
@@ -295,6 +335,49 @@ def test_the_pace_and_the_words(ran):
     assert ran["chat"] == [True, False, False, True, True]
     assert ran["headline"] == ["online", "thinking", "offline", "ended", "starting", "older Mac"]
     assert ran["age"] == ["", "now", "5m", "2h", "3d"]
+
+
+def test_the_chat_says_where_it_stands(ran):
+    # One phase, the same words on both clients: a wait outranks work, a
+    # gone session is ended whatever else is true.
+    assert ran["phase"] == ["working", "needsYou", "yourTurn", "working",
+                            "ended", "ended", "ended", "starting"]
+    assert ran["phaseWords"] == ["STARTING", "WORKING", "NEEDS YOU", "YOUR TURN", "ENDED"]
+    assert ran["phaseHints"] == ["Working — a message now waits in line",
+                                 "Answer above, or type to Ada",
+                                 "Your turn — message Ada", ""]
+
+
+def test_the_working_line_names_the_step_under_way(ran):
+    # The tool calls after the person's last words: the newest named, all counted.
+    assert ran["live"] == ["Read", 4, 100]
+    assert ran["liveFresh"] == ["", 0, 200]
+    assert ran["stepWords"][0] == "Read · a.swift"
+    assert ran["stepWords"][1] == "tool"
+    assert len(ran["stepWords"][2]) == 64 and ran["stepWords"][2].endswith("…")
+    assert ran["duration"] == ["9s", "3m 05s", "1h 02m", "0s"]
+
+
+def test_each_finished_exchange_ends_on_a_receipt(ran):
+    # Under the exchange's last reply: its end, how long and how many steps.
+    # Words before anyone spoke and an exchange with no reply have none.
+    assert ran["receipts"] == ["5=✓ Finished 23:03 · 3m 05s · 2 steps",
+                               "7=✓ Finished 23:03 · 9s"]
+    # The newest exchange has none while the agent still runs.
+    assert ran["receiptsBusy"] == ["5", "7"]
+
+
+def test_both_chats_draw_the_state_the_step_and_the_receipts():
+    mac = (PANEL / "MissionChatPane.swift").read_text()
+    phone = (PHONE / "CommChatView.swift").read_text()
+    header = (PHONE / "CommView.swift").read_text()
+    for name, text in (("mac", mac), ("phone", phone)):
+        assert "CommChat.liveStep(" in text, name
+        assert "CommChat.receipts(" in text or "receipts(" in text, name
+    assert "CommPhaseBar(" in mac
+    assert "CommChat.phase(" in mac and "CommChat.phase(" in header
+    assert "CommChat.phaseWord(" in header
+    assert "CommChat.phaseHint(" in mac and "CommChat.phaseHint(" in header
 
 
 def test_a_helper_reads_as_its_own_line(ran):

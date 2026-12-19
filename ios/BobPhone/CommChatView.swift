@@ -74,6 +74,9 @@ struct CommChatView: View {
     }
 
     private var bubbles: [CommChat.Bubble] { CommChat.chatBubbles(chatTurns) }
+    /// Each finished exchange's receipt, by its last reply's `seq`
+    /// (`CommChat.receipts`); the newest waits while the agent runs.
+    private var receipts: [Int: String] { CommChat.receipts(chatTurns, running: running) }
 
     private var waiting: Int { echoes.filter { $0.refusal.isEmpty }.count }
 
@@ -122,6 +125,7 @@ struct CommChatView: View {
                     let all = bubbles
                     let start = CommChat.firstShown(count: all.count, shown: shown)
                     let edgedId = CommChat.edged(all, baseline: baseline)
+                    let shownReceipts = receipts
                     if start > 0 {
                         // The button is the manual way; it also loads by
                         // itself when the reader scrolls up to it (the lazy
@@ -154,8 +158,14 @@ struct CommChatView: View {
                                    edgedId: edgedId,
                                    run: (all, start + offset))
                             .id(bubble.id)
+                        if bubble.role == .agent, let receipt = shownReceipts[bubble.id] {
+                            ChatReceiptLine(text: receipt)
+                        }
                     }
                     ForEach(echoes) { echo in echoView(echo) }
+                    if running {
+                        ChatWorkingLine(step: CommChat.liveStep(chatTurns), ticking: selected)
+                    }
                     ForEach(helpers) { helper in
                         ChatHelperLine(helper: helper, open: openHelpers.contains(helper.id)) {
                             if openHelpers.contains(helper.id) { openHelpers.remove(helper.id) }
@@ -558,7 +568,7 @@ struct CommChatView: View {
                 .foregroundStyle(Theme.accent)
                 .padding(.horizontal, 14)
                 .frame(minHeight: 44)
-                .background(Capsule().stroke(Theme.accent.opacity(0.4), lineWidth: 1))
+                .glassCapsule(fallback: .clear, fallbackStroke: Theme.accent.opacity(0.4))
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -568,13 +578,15 @@ struct CommChatView: View {
 
     private var newPill: some View {
         DecryptButton(action: { jump += 1 }) {
-            Text("↓ \(unseen) new")
-                .font(Theme.Text.micro.mono(.semibold))
-                .foregroundStyle(Theme.accentInk)
-                .padding(.horizontal, 14)
-                .frame(minHeight: 44)
-                .background(Capsule().fill(Theme.accent))
-                .contentShape(Capsule())
+            GlassReader { glass in
+                Text("↓ \(unseen) new")
+                    .font(Theme.Text.micro.mono(.semibold))
+                    .foregroundStyle(glass ? Theme.accent : Theme.accentInk)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
+                    .glassCapsule(tint: .accent, fallback: Theme.accent, fallbackStroke: nil)
+                    .contentShape(Capsule())
+            }
         }
         .buttonStyle(.plain)
         .padding(.bottom, 8)
@@ -587,6 +599,19 @@ struct CommChatView: View {
 /// the Mac) for the caret, the tail and the thinking pulse.
 enum CommPhoneLook {
     static let cyber = Color(red: 0x50 / 255, green: 0xe0 / 255, blue: 0x80 / 255)
+    /// "Your turn": the one blue, apart from the working green by hue and
+    /// by lightness (`CommChat.Phase`).
+    static let turn = Color(red: 0x7c / 255, green: 0xb4 / 255, blue: 0xff / 255)
+
+    /// A phase's colour, the Mac's (`CommPhaseBar.tint`).
+    static func tint(_ phase: CommChat.Phase) -> Color {
+        switch phase {
+        case .working, .starting: return cyber
+        case .needsYou: return Theme.needsYou
+        case .yourTurn: return turn
+        case .ended: return Theme.faint
+        }
+    }
     static let personFill = Theme.accent.opacity(0.14)
     static let personStroke = Theme.accent.opacity(0.38)
 }
@@ -614,6 +639,116 @@ struct CommPhoneBadge: View {
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
+    }
+}
+
+/// The header's state pill (19 Dec 2026): a dot and the phase's word
+/// (`CommChat.phaseWord`) in the phase's colour, hollow once ended.
+struct CommPhonePhasePill: View {
+    let phase: CommChat.Phase
+
+    var body: some View {
+        let tint = CommPhoneLook.tint(phase)
+        HStack(spacing: 6) {
+            Circle()
+                .fill(phase == .ended ? Color.clear : tint)
+                .overlay(Circle().stroke(tint, lineWidth: 1.5))
+                .frame(width: 7, height: 7)
+                .accessibilityHidden(true)
+            Text(CommChat.phaseWord(phase))
+                .font(Theme.Text.micro.mono(.bold))
+                .foregroundStyle(tint)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 3)
+        .background(Capsule().fill(tint.opacity(0.10)))
+        .overlay(Capsule().stroke(tint.opacity(0.7), lineWidth: 1))
+    }
+}
+
+/// The line under the header: a glow that sweeps while working (still
+/// under Reduce Motion or off screen), the alarm colour while a person is
+/// waited on, the plain hairline otherwise.
+struct CommPhoneSweep: View {
+    let phase: CommChat.Phase
+    var ticking: Bool = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let tint = CommPhoneLook.tint(phase)
+        switch phase {
+        case .working where !reduceMotion:
+            TimelineView(AnimationTimelineSchedule(minimumInterval: 1.0 / 30, paused: !ticking)) { context in
+                Canvas { ctx, size in
+                    let span: CGFloat = 140
+                    let t = context.date.timeIntervalSinceReferenceDate
+                    let x = CGFloat(t.truncatingRemainder(dividingBy: 1.6) / 1.6) * (size.width + span) - span
+                    ctx.fill(Path(CGRect(x: x, y: 0, width: span, height: size.height)),
+                             with: .linearGradient(Gradient(colors: [tint.opacity(0), tint, tint.opacity(0)]),
+                                                   startPoint: CGPoint(x: x, y: 0),
+                                                   endPoint: CGPoint(x: x + span, y: 0)))
+                }
+            }
+            .frame(height: 2)
+            .accessibilityHidden(true)
+        case .working:
+            Rectangle().fill(tint.opacity(0.6)).frame(height: 2).accessibilityHidden(true)
+        case .needsYou:
+            Rectangle().fill(tint).frame(height: 2).accessibilityHidden(true)
+        default:
+            Rectangle().fill(Theme.hair).frame(height: 1).accessibilityHidden(true)
+        }
+    }
+}
+
+/// The working line at the foot of the chat while the agent runs
+/// (`CommChat.liveStep`): the caret, the step under way, then "step 7 ·
+/// 1m 42s" counted from the person's message.
+struct ChatWorkingLine: View {
+    let step: CommChat.LiveStep
+    var ticking: Bool = true
+    @State private var appeared = Date()
+
+    private var start: Date {
+        step.since > 0 ? Date(timeIntervalSince1970: step.since) : appeared
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 8) {
+                CommPhoneCaret()
+                Text(step.line.isEmpty ? "thinking" : step.line)
+                    .font(Theme.Text.meta.mono())
+                    .foregroundStyle(CommPhoneLook.cyber)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let t = context.date.timeIntervalSince(start)
+                Text(step.count > 0 ? "\(CommChat.stepCount(step.count)) · \(CommChat.duration(t))"
+                                    : CommChat.duration(t))
+                    .font(Theme.Text.micro.mono().monospacedDigit())
+                    .foregroundStyle(Theme.faint)
+            }
+            .padding(.leading, 15)
+        }
+        .padding(.top, 2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(step.line.isEmpty ? "Mission Control is working"
+                            : "Mission Control is working: \(step.line), \(CommChat.stepCount(step.count))")
+        .onAppear { appeared = Date() }
+    }
+}
+
+/// The receipt under a finished exchange's last reply (`CommChat.receipts`).
+struct ChatReceiptLine: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(Theme.Text.micro.mono())
+            .foregroundStyle(CommPhoneLook.turn.opacity(0.85))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel(text.replacingOccurrences(of: "✓ ", with: ""))
     }
 }
 

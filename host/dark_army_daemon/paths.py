@@ -107,6 +107,11 @@ EPIC_REGROUP_PATH = STATE_DIR / 'epic-regroup.json'
 # _PRIVATE_FILES; a missing or damaged file reads as no reading at all, which
 # holds a loop's filing (docs/standing-loops.md).
 LOOP_READINGS_PATH = STATE_DIR / "loop-readings.json"
+# The local model's ledger (local_usage.py): one entry per local session and
+# helper call, the figures the dashboard draws and the last speed test. Model
+# names, token counts and card ids, so it is in _PRIVATE_FILES; a missing or
+# damaged file reads empty (docs/local-model.md).
+LOCAL_USAGE_PATH = STATE_DIR / "local-usage.json"
 # The Kanban board (board.py). Machine-local by decision — nothing is written
 # into a user's repository — which makes this the second SQLite file here, and
 # the second one to hold every project path on the machine plus the text of
@@ -343,6 +348,7 @@ DASHBOARD_MEMORY_NAME = "dashboard-memory.json"
 #: matter. It holds every project path and the full text of every instruction
 #: anybody queued on the board.
 _PRIVATE_FILES = (MAINTENANCE_PATH.name,
+                  LOCAL_USAGE_PATH.name,
                   "decisions.db", "decisions.db-wal", "decisions.db-shm",
                   "history.db", "history.db-shm", "history.db-wal",
                   "board.db",

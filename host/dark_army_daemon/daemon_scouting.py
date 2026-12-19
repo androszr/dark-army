@@ -130,7 +130,8 @@ class ScoutingVerbsMixin:
             card, detail = await self.create_card(fields)
             if card is None:
                 self.analytics().track("scouting_page_added", {
-                    "ok": False, "started": False, "surface": surface})
+                    "ok": False, "started": False, "surface": surface,
+                    "source": scouting.source_kind(url)})
                 return 409, {"ok": False, "detail": detail or
                              "Dark Army could not add that page"}
             card_id = str(card.get("id") or "")
@@ -140,7 +141,8 @@ class ScoutingVerbsMixin:
                                        {"dispatch_error": why})
                 await self._publish_board()
         self.analytics().track("scouting_page_added", {
-            "ok": True, "started": bool(started), "surface": surface})
+            "ok": True, "started": bool(started), "surface": surface,
+            "source": scouting.source_kind(url)})
         return 200, {"ok": True, "card_id": card_id, "started": bool(started),
                      "detail": "" if started else str(why or "")}
 

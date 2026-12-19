@@ -407,12 +407,17 @@ struct NeedsYouView: View {
             // Deny leading, Allow trailing (UI audit Q2): two equal halves of
             // the row, 48pt each through the chrome, 12pt apart. Each label
             // fills its half, so an armed label never moves the other button.
+            GlassGroup(spacing: PermissionVerdictRow.spacing) {
             HStack(spacing: PermissionVerdictRow.spacing) {
                 verdictButton("deny", on: item, inPlay: inPlay)
                     .buttonStyle(AlarmOutline(variant: .danger))
                 verdictButton("allow", on: item, inPlay: inPlay)
                     .buttonStyle(AlarmOutline(variant: .primary))
             }
+            }
+            // Large Allow / Deny on glass (Allow accent-tinted, Deny plain);
+            // `AlarmOutline` draws the glass itself where this is set.
+            .environment(\.signalVerbOnGlassBar, true)
             .padding(.horizontal, 12)
         } else {
             let note = PhoneInboxVerdict.note(item)
@@ -920,3 +925,4 @@ final class VerdictHold: ObservableObject {
         held = held.filter { live.contains($0.key) }
     }
 }
+

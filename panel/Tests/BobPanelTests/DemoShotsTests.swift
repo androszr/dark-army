@@ -477,10 +477,47 @@ private final class DemoWindow {
             hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
             bytesPerRow: 0, bitsPerPixel: 0))
         rep.size = area.size
-        host.cacheDisplay(in: area, to: rep)
+        if let composited = windowImage(area: area) {
+            // Liquid Glass is composited by the window server: `cacheDisplay`
+            // draws none of it (and, under a glass pane, none of the content
+            // either), so the picture is the window's own composited image.
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+            NSGraphicsContext.current?.imageInterpolation = .high
+            NSImage(cgImage: composited, size: area.size)
+                .draw(in: NSRect(origin: .zero, size: area.size))
+            NSGraphicsContext.restoreGraphicsState()
+        } else {
+            host.cacheDisplay(in: area, to: rep)
+        }
         let srgb = rep.converting(to: .sRGB, renderingIntent: .default) ?? rep
         let data = try XCTUnwrap(srgb.representation(using: .png, properties: [:]))
         try data.write(to: url)
+    }
+
+    /// This window's image as the window server composited it, cropped to
+    /// `area` (in the host view's coordinates), or nil where that is not
+    /// available. `CGWindowListCreateImage` is marked unavailable to Swift
+    /// in favour of ScreenCaptureKit, which needs a screen-recording grant;
+    /// a process reading its own window needs none, so the C symbol is
+    /// looked up directly. Only this test process's own window is read.
+    private func windowImage(area: NSRect) -> CGImage? {
+        typealias CreateImage = @convention(c) (CGRect, UInt32, UInt32, UInt32)
+            -> Unmanaged<CGImage>?
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), // RTLD_DEFAULT
+                                 "CGWindowListCreateImage") else { return nil }
+        let create = unsafeBitCast(symbol, to: CreateImage.self)
+        let includingWindow: UInt32 = 1 << 3       // kCGWindowListOptionIncludingWindow
+        let options: UInt32 = (1 << 0) | (1 << 3)   // boundsIgnoreFraming | bestResolution
+        guard let whole = create(.null, includingWindow, UInt32(window.windowNumber),
+                                 options)?.takeRetainedValue(),
+              whole.width > 0 else { return nil }
+        let scale = CGFloat(whole.width) / size.width
+        // The capture's origin is the window's top-left corner.
+        let top = host.isFlipped ? area.minY : size.height - area.maxY
+        let crop = CGRect(x: area.minX * scale, y: top * scale,
+                          width: area.width * scale, height: area.height * scale).integral
+        return whole.cropping(to: crop)
     }
 
     func close() { window.orderOut(nil); window.close() }
@@ -594,6 +631,9 @@ private struct DemoWindowChrome<Content: View>: View {
             .frame(height: 28)
             content
         }
+        // A real window has the desktop behind its glass; the off-screen one
+        // has nothing, so the Signal canvas stands in for it.
+        .background(Color(nsColor: Theme.nsBg))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
