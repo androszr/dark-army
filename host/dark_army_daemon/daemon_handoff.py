@@ -10,7 +10,7 @@ and lives in `account_handoff.py`; this module is where it meets the daemon:
   through the steering lane; the launch, the bind and the close run as one
   detached task per episode, the spawn under `_dispatch_lock`.
 
-This is the daemon's **fourth** place that acts on a session
+This is one of the daemon's six places that acts on a session
 (`docs/session-state-contract.md`, *Account handoff*). It starts no card and
 moves no column: it continues a session a person already started, under its
 own switch, and re-runs `account_handoff.launch_guard` plus
@@ -213,7 +213,12 @@ class HandoffMixin:
                         now, policy)
                 if ep is not None:
                     facts = self._handoff_facts(sid, ep, entry, category, card)
+                    before = ep.state
                     verdict = policy.consider(sid, facts, now)
+                    if (before in (account_handoff.ARMED, account_handoff.ASKED,
+                                   account_handoff.PAUSED)
+                            and ep.state == account_handoff.GAVE_UP):
+                        self._handoff_log_failed(ep, ep.fail_reason, before)
                     if verdict in (account_handoff.ASK, account_handoff.COMPOSE,
                                    account_handoff.LAUNCH):
                         queue.append((verdict, sid, ep))
@@ -235,6 +240,8 @@ class HandoffMixin:
             return S.line("waiting", to_label=ep.to_label)
         if ep.state == S.ASKED:
             return S.line("asking", to_label=ep.to_label)
+        if ep.state == S.PAUSED:
+            return S.line("paused", to_label=ep.to_label)
         phase = ep.phase or ("starting" if ep.own_brief else "composing")
         return S.line(phase, to_label=ep.to_label)
 
@@ -325,6 +332,7 @@ class HandoffMixin:
                     lambda sid=sid, ep=ep: self._handoff_ask_now(sid, ep))
                 if future is None:
                     policy.fail(sid, "timed_out")
+                    self._handoff_log_failed(ep, "timed_out", "asked")
                 continue
             if sid in tasks and not tasks[sid].done():
                 continue
@@ -375,17 +383,31 @@ class HandoffMixin:
                 "session_handed_off", session_id=ep.sid,
                 detail={"kind": ep.kind, "mode": ep.mode,
                         "status": "own_brief" if ep.own_brief else "composed_brief",
-                        "duration_seconds": int(duration)})
+                        "duration_seconds": int(duration),
+                        "tries": ep.tries})
+        elif (reason == "person_typed" and ep.state == S.LAUNCHING
+              and policy.pause(ep.sid, time.time(),
+                               int(self._prompt_submits.get(ep.sid, 0)))):
+            # Before the bind a person typing is "not now": the new pane is
+            # already closed, so wait for quiet and try again.
+            logger.info("Hand-off of %s paused: try %d of %d",
+                        ep.sid[:12], ep.tries, S.MAX_TRIES)
         else:
             policy.fail(ep.sid, reason)
-            self._log_event(
-                "session_handoff_failed", session_id=ep.sid,
-                detail={"kind": ep.kind, "mode": ep.mode, "reason": reason})
+            self._handoff_log_failed(ep, reason, ep.stage or "spawn")
         try:
             self._notify_activity()
             self._schedule_agents_push()
         except Exception:
             logger.debug("hand-off push failed", exc_info=True)
+
+    def _handoff_log_failed(self, ep, reason: str, step: str) -> None:
+        """The one `session_handoff_failed` line: why, after how many tries
+        and at which step (`armed|asked|paused|spawn|report|bind|close`)."""
+        self._log_event(
+            "session_handoff_failed", session_id=ep.sid,
+            detail={"kind": ep.kind, "mode": ep.mode, "reason": reason,
+                    "tries": ep.tries, "step": step})
 
     async def _handoff_execute(self, ep) -> tuple:
         """`(ok, reason)`. Rebind first, close second: closed first, the
@@ -403,6 +425,7 @@ class HandoffMixin:
         brief, brief_path = await loop.run_in_executor(
             None, self._handoff_write_brief, ep, card)
         ep.phase = "starting"
+        ep.stage = "spawn"
         new_sid = str(uuid.uuid4())
         async with self._dispatch_lock:
             ok, reason, spawned = await self._handoff_launch(
@@ -413,6 +436,7 @@ class HandoffMixin:
         ep.new_sid = new_sid
         new_handle = spawned.get("handle", "")
         # c. wait for the new session to report in.
+        ep.stage = "report"
         deadline = time.time() + S.NEW_SESSION_TIMEOUT_SECONDS
         while new_sid not in self._session_states:
             if time.time() >= deadline:
@@ -425,12 +449,14 @@ class HandoffMixin:
             return False, refused
         policy.note_bound(ep.sid, time.time())
         # d. bind.
+        ep.stage = "bind"
         ok, reason = await self._handoff_bind(ep, card, spawned)
         if not ok:
             await self._handoff_close_new(new_handle, new_sid)
             return False, reason
         # e. close the old terminal, by identity — unless the person has
         # since stepped in; then both stay and the person closes one.
+        ep.stage = "close"
         refused = self._handoff_consent(ep)
         if refused:
             return False, refused
@@ -458,7 +484,12 @@ class HandoffMixin:
             os.chmod(directory, 0o700)
         except OSError:
             pass
-        target = directory / f"{ep.episode_id or secrets.token_hex(6)}.md"
+        # One file per try: a retry after a refusal must not meet the first
+        # try's file under O_EXCL.
+        stem = ep.episode_id or secrets.token_hex(6)
+        if ep.tries > 1:
+            stem = f"{stem}-{ep.tries}"
+        target = directory / f"{stem}.md"
         # Never through a link and never over a file that is there.
         fd = os.open(str(target),
                      os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
