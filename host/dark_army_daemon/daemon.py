@@ -117,6 +117,7 @@ from . import card_epics
 from . import card_priority
 from . import attachments
 from . import worktrees
+from . import trust_marks
 from .session_store import save_sessions, load_sessions, load_pending_questions
 from .paths import PID_PATH, LOCK_PATH, STATE_DIR, ensure_state_dir
 from .daemon_board import BoardVerbsMixin
@@ -15184,6 +15185,33 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 max_workers=1, thread_name_prefix="backup")
         return self._backup_executor
 
+    def _start_enrolled_trust(self) -> None:
+        """Once, from `run()` on the loop: record Claude Code's folder trust
+        for every enrolled project root now, and again after every
+        enrolment change (`trust_marks.trust_enrolled_roots`). Without it a
+        project nobody opened Claude in directly stops every launch in its
+        root (a refinement, `+ TERMINAL`) on the trust screen, where no hook
+        fires, so the session never appears. File I/O: executor only."""
+        def sweep() -> None:
+            try:
+                n = trust_marks.trust_enrolled_roots(enrollment.enrolled_roots())
+                if n:
+                    logger.info("recorded Claude trust for %d enrolled "
+                                "project root(s)", n)
+            except Exception:
+                logger.info("could not record trust for enrolled roots",
+                            exc_info=True)
+
+        loop = asyncio.get_running_loop()
+
+        def poke() -> None:
+            # A listener may run on any thread; the sweep goes to the
+            # executor either way.
+            loop.call_soon_threadsafe(loop.run_in_executor, None, sweep)
+
+        enrollment.add_listener(poke)
+        loop.run_in_executor(None, sweep)
+
     def _start_backup_keeper(self) -> None:
         """Start `_backup_keeper` on the loop, only when the board opened:
         with no store there is nothing to copy. `run` calls it once, after
@@ -16189,6 +16217,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         self._start_backup_keeper()
         self._start_analytics_review_keeper()
         self._start_repo_economy()
+        self._start_enrolled_trust()
 
         # Grok leader client: constructed here, not in __init__, for the
         # same reason history is — tests construct BobDaemon constantly.
