@@ -2500,6 +2500,72 @@ def test_a_crashing_handler_does_not_end_the_stdio_loop():
     server.run()  # returns at EOF; must not raise on the way
     replies = [json.loads(line) for line in out.getvalue().splitlines()]
     assert any(r.get("id") == 2 and "result" in r for r in replies)
+    # The request whose handler raised is answered too, never left waiting.
+    assert any(r.get("id") == 1 and "error" in r for r in replies)
+
+
+def _stdio_server(lines: str):
+    server = cs.ChannelServer(stdin=io.StringIO(lines), stdout=io.StringIO())
+    server.listen = lambda: 0
+    server.serve_daemon = lambda: None
+    server.heartbeat = lambda once=False: None
+    out = io.StringIO()
+    server._out = out
+    return server, out
+
+
+def test_a_tool_call_whose_handler_raises_is_answered_as_an_error():
+    """An unanswered `tools/call` left a review waiting thirty minutes:
+    the failure comes back as an `isError` result the model can read."""
+    lines = json.dumps({"jsonrpc": "2.0", "id": 7, "method": "tools/call",
+                        "params": {"name": cs.tool_name("answer_card"),
+                                   "arguments": {"answer": "x"}}}) + "\n"
+    server, out = _stdio_server(lines)
+
+    def boom(params):
+        raise FileNotFoundError("cwd is gone")
+
+    server.call_tool = boom
+    server.run()
+    replies = [json.loads(line) for line in out.getvalue().splitlines()]
+    assert len(replies) == 1 and replies[0]["id"] == 7
+    assert replies[0]["result"]["isError"] is True
+    assert "nothing was stored" in replies[0]["result"]["content"][0]["text"]
+
+
+def test_a_session_whose_folder_was_removed_still_reaches_the_daemon(
+        monkeypatch):
+    """A card's folder released under a running session: `getcwd` raises.
+    The answer still goes up, keyed from the shell's own `PWD`."""
+    def gone():
+        raise FileNotFoundError("No such file or directory")
+
+    monkeypatch.setattr(cs.os, "getcwd", gone)
+    monkeypatch.setenv("PWD", "/nowhere/card-x")
+    monkeypatch.delenv("GROK_SESSION_ID", raising=False)
+    assert cs.session_cwd("") == "/nowhere/card-x"
+    server = cs.ChannelServer(stdin=io.StringIO(), stdout=io.StringIO())
+    sent = []
+
+    class Sock:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def sendall(self, data):
+            sent.append(json.loads(data))
+
+        def settimeout(self, t):
+            pass
+
+        def makefile(self, *a, **k):
+            return io.StringIO('{"ok": true}\n')
+
+    server._connect_daemon = lambda timeout: Sock()
+    assert server.call_daemon({"type": "board_answer_request"}) == {"ok": True}
+    assert sent and sent[0]["type"] == "board_answer_request"
 
 
 @pytest.mark.asyncio

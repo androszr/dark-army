@@ -1794,7 +1794,14 @@ def session_cwd(session_id: str = "", env=None) -> str:
         folder = grok_session_cwd(sid)
         if folder:
             return folder
-    return os.getcwd()
+    try:
+        return os.getcwd()
+    except OSError:
+        # The folder was removed under the session (a card's worktree
+        # released while it still ran). The shell's own record of where it
+        # started is the next best answer; never raise from here, because a
+        # raise on a tool call's path left the call unanswered.
+        return str(env.get("PWD") or "")
 
 
 #: A project's enrolment key folder and file. Dark Army only watches projects the
@@ -2065,8 +2072,8 @@ class ChannelServer:
     def notify_daemon(self, msg: dict) -> bool:
         """Fire-and-forget up to the daemon. Never raises: with no daemon there
         is nothing to be done about it, and this runs inside somebody's editor."""
-        msg = self._keyed(msg)
         try:
+            msg = self._keyed(msg)
             with self._connect_daemon(2.0) as sock:
                 sock.sendall(json.dumps(msg).encode("utf-8") + b"\n")
             return True
@@ -2090,8 +2097,8 @@ class ChannelServer:
         turns that into an MCP `isError` result rather than leaving the id
         unanswered. An unanswered `tools/call` is a session waiting forever.
         """
-        msg = self._keyed(msg)
         try:
+            msg = self._keyed(msg)
             with self._connect_daemon(self.CALL_TIMEOUT) as sock:
                 sock.sendall(json.dumps(msg).encode("utf-8") + b"\n")
                 sock.settimeout(self.CALL_TIMEOUT)
@@ -3099,10 +3106,36 @@ class ChannelServer:
                 continue
             try:
                 self.handle_stdio_message(msg)
-            except Exception:
+            except Exception as exc:
                 # A handler bug on one message must not end the process —
                 # exiting here silently severs the session's only channel.
+                # And a request is still answered: an unanswered id is a
+                # session waiting until its client gives up (thirty minutes
+                # for a tool call), so the failure goes back as an error.
+                self._answer_failed(msg, exc)
                 continue
+
+    def _answer_failed(self, msg, exc) -> None:
+        """Answer a request whose handler raised. A tool call gets an
+        `isError` result the model can read; any other request a JSON-RPC
+        error. A notification (no id) is owed nothing. Never raises."""
+        try:
+            if not isinstance(msg, dict) or msg.get("id") is None:
+                return
+            mid = msg.get("id")
+            why = f"{type(exc).__name__}: {exc}"[:300]
+            if msg.get("method") == "tools/call":
+                self.send({"jsonrpc": "2.0", "id": mid,
+                           "result": self._tool_result(
+                               "Dark Army's channel failed on this call "
+                               f"({why}) — nothing was stored.",
+                               is_error=True)})
+            else:
+                self.send({"jsonrpc": "2.0", "id": mid,
+                           "error": {"code": -32603,
+                                     "message": f"internal error: {why}"}})
+        except Exception:
+            pass  # stdout itself is gone; there is nobody left to answer
 
 
 def main(argv=None) -> None:
