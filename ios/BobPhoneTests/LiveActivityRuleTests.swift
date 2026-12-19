@@ -554,4 +554,44 @@ final class LiveActivityRuleTests: XCTestCase {
         XCTAssertEqual(NeedsYouActivityRule.plan(current: a, subject: b), .update(b))
         XCTAssertEqual(NeedsYouActivityRule.kindWord(.reviewPicks), "picks")
     }
+
+    // MARK: - a card parked on a decision
+
+    func testADecisionWearsItsBoundAgentsFaceWithKindQuestion() throws {
+        let snap = try snapshot("""
+        {
+          "generated_at": 1000,
+          "agents": {"waiting": [
+            {"session_id":"w1","nickname":"Vex","project":"P","idle_seconds":40}
+          ]},
+          "board": {"cards": [
+            {"id":"dd1","title":"Rework","project":"P","session_id":"w1",
+             "decision_question":"Keep it?","decision_due":true}
+          ]}
+        }
+        """)
+        XCTAssertEqual(snap.decisionItems.map(\.wire), [.decision])
+        let subject = try XCTUnwrap(NeedsYouActivityRule.subject(from: snap))
+        XCTAssertEqual(subject.sessionId, "w1")
+        XCTAssertEqual(subject.kind, "question")
+        XCTAssertEqual(subject.nickname, "Vex")
+        XCTAssertEqual(subject.slug, "vex")
+        XCTAssertEqual(subject.since, 960)
+    }
+
+    func testADecisionWithNoLiveAgentIsNoSubject() throws {
+        let snap = try snapshot("""
+        {
+          "agents": {},
+          "board": {"cards": [
+            {"id":"dd1","title":"Rework","project":"P","session_id":"gone",
+             "decision_question":"Keep it?","decision_due":true},
+            {"id":"dd2","title":"Other","project":"P",
+             "decision_question":"Which?","decision_due":true}
+          ]}
+        }
+        """)
+        XCTAssertEqual(snap.decisionItems.count, 2)
+        XCTAssertNil(NeedsYouActivityRule.subject(from: snap))
+    }
 }

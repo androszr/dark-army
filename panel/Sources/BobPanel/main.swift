@@ -161,6 +161,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// The one reused settings window. Presented only by the ⋯ button, the
     /// app menu's Settings… item and ⌘, — never by `show`.
     var settingsWindow: SettingsWindowController!
+    /// Mission Control's Settings list and open request
+    /// (`SettingsInventoryPublisher`, `SettingsOpenWatcher`), built after the
+    /// window whose rows they read.
+    var settingsInventoryPublisher: SettingsInventoryPublisher?
+    var settingsOpenWatcher: SettingsOpenWatcher?
     /// The one reused knowledge window, following Settings → Projects.
     var knowledgeWindow: KnowledgeWindowController!
     /// The one reused Flags window (feature flags), opened by the top bar's
@@ -295,6 +300,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         flagsWindow = FlagsWindowController(client: client)
         flagsWindow.screenHint = { [weak self] in self?.panel?.screen }
         flagsWindow.onOcclusionChange = { [weak self] in self?.publishSeen() }
+        settingsInventoryPublisher = SettingsInventoryPublisher(
+            client: client, actions: settingsWindow.actions)
+        settingsOpenWatcher = SettingsOpenWatcher(client: client)
         settingsWindow.actions.onKnowledge = { [weak self] root in
             self?.knowledgeWindow.present(root: root)
         }
@@ -326,6 +334,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         installBoardObserver()
         installCommObserver()
         installSettingsObserver()
+        installSettingsRowObserver()
         installAccessLogObserver()
         installFlagsObserver()
         installJumpObserver()
@@ -399,6 +408,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 if let section { self.settingsWindow?.state.section = section }
                 self.settingsWindow?.present()
                 Trace.log("settings shown")
+            }
+        }
+    }
+
+    /// A Needs you proposal's press and Mission Control's open request: open
+    /// Settings at one row (its id is the notification's object), on the
+    /// right page, flashing it. A row the tree no longer holds opens Settings
+    /// where it was and nothing else.
+    private func installSettingsRowObserver() {
+        NotificationCenter.default.addObserver(
+            forName: .panelOpenSettingsRow, object: nil, queue: .main
+        ) { [weak self] note in
+            let rowId = note.object as? String ?? ""
+            MainActor.assumeIsolated {
+                guard let self, let window = self.settingsWindow else { return }
+                if let hit = SettingsLocator.hit(rowId: rowId,
+                                                 rows: window.actions.rows()) {
+                    window.state.jump(to: hit)
+                }
+                window.present()
+                Trace.log("settings shown at a row")
             }
         }
     }

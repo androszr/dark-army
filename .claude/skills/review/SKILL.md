@@ -62,9 +62,8 @@ code-map line can also mean a card folder or a subfolder (*Where the map is*).
 index, not the working tree. A stale index does not fail — it confidently names
 callers that are gone and misses new ones: a review you would act on, and wrong.
 
-**Refreshing is not a decision the user should be asked to make**: the person
-cannot tell whether a stale map matters for *this* diff, and "want me to?" parks
-the session under Dark Army's *Needs you* for a chore. Check, and refresh unasked.
+**Refreshing is not the user's decision**: they cannot tell if a stale map matters
+for *this* diff, and "want me to?" parks the session under *Needs you*. Check, refresh unasked.
 
 **Where the map is.** CLI calls name the main checkout, `<main>`, by absolute
 path. *This folder* is `git rev-parse --show-toplevel`, and `<main>` too unless this
@@ -77,6 +76,8 @@ the common dir when that ends in `/.git`; else, for a submodule, what
 `.worktrees/` when this folder sits in one; else *This folder* (a bare repository).
 It has no map of its own and `<main>`'s is the main line's, so a symbol only this
 branch adds is `UNKNOWN`, unresolved. Say that once; never run `analyze` there.
+In a card folder run each CLI call below as `bash .claude/skills/buildidea/gate.sh gitnexus <command> …` (no `--repo`: it names `<main>`, reads only), or, where that helper is missing (no `--repo` on `list`):
+`M="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"; node "$M/.gitnexus/run.cjs" <command> … --repo "$M"`
 
 When both values are filled in under *At load*, compare those and skip these.
 ```bash

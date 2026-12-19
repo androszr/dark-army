@@ -1,5 +1,6 @@
-"""The two buzzes that open a page on the phone: a scout report attached to a
-card (`scouting`) and a card's merge stopped on a conflict (`worktrees`).
+"""The three buzzes that open a page on the phone: a scout report attached to a
+card (`scouting`), a card's merge stopped on a conflict (`worktrees`) and a
+card parked on a decision (`needs`, one per question).
 
 The leg is `BobDaemon._push_phone_alerts`' rule in a smaller body: gated by
 the `phone_push` preference, the away consent (`remote_access`) and a built
@@ -20,6 +21,7 @@ from . import relay
 ROUTES = {
     "scouting": ("Scout report ready", "finished"),
     "worktrees": ("A merge needs you", "attention"),
+    "needs": ("A decision is waiting on you", "attention"),
 }
 
 
