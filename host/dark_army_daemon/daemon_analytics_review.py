@@ -200,6 +200,18 @@ class AnalyticsReviewMixin:
         if not gathered:
             self._analytics_review_retry_at = now + ar.REVIEW_RETRY_SECONDS
             return self._review_skip("no_catalogue", "no project has an analytics list")
+        # The day's silent-event count is a standing loop's reading
+        # (`docs/standing-loops.md`): taken from the numbers already in hand,
+        # before the typing, so a later failure does not lose the day's
+        # reading. A raise is one log line and never blocks the review.
+        try:
+            await self._in_review_pool(
+                self._record_loop_readings, "silent_events",
+                {str(data["root"]): len(ar.silent_events(data))
+                 for data in gathered.values()})
+        except Exception:
+            logger.warning("analytics review: the loop readings were not "
+                           "recorded", exc_info=True)
         text = ar.digest(day, gathered)
         self._analytics_review_text_cache = text
         self._analytics_review_window = {

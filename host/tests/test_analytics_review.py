@@ -531,3 +531,40 @@ def test_the_review_reasons_match_the_diary_mapping():
         "analytics_proposal", {"detail": {"status": "filed", "kind": "add",
                                           "title": "never"}})
     assert event == "analytics_card_proposed" and "title" not in props
+
+
+# --- the loop reading (`docs/standing-loops.md`) --------------------------------
+
+def test_the_digest_lists_exactly_what_silent_events_returns(env):
+    projects = ar.projects_for({env.norm})
+    gathered = ar.gather(projects, env.pull)
+    silent = ar.silent_events(gathered["demo-app"])
+    assert silent == ["old_event"]
+    text = ar.digest("2026-12-14", gathered)
+    assert "Listed as live but silent for 30 days: %s" % ar._trim(silent) in text
+    assert ar.silent_events({}) == []
+    assert ar.silent_events({"catalogue": [("app_opened", "live"),
+                                           ("x", "bad status!")],
+                             "events": []}) == ["app_opened"]
+
+
+@pytest.mark.asyncio
+async def test_the_review_records_each_projects_silent_count_as_a_loop_reading(
+        env):
+    from dark_army_daemon import loops
+    await _open_review(env)
+    rows = loops.readings_for(env.d._loop_readings_now(), "silent_events",
+                              env.norm)
+    assert [r["value"] for r in rows] == [1]
+    assert loops.load(paths.LOOP_READINGS_PATH)["readings"]
+
+
+@pytest.mark.asyncio
+async def test_a_raise_while_recording_a_reading_leaves_the_review_unchanged(
+        env, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("the ledger is broken")
+
+    monkeypatch.setattr(env.d, "_record_loop_readings", boom)
+    assert await env.d._analytics_review_pass(_at(10)) == "sent"
+    assert env.typed
