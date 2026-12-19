@@ -88,6 +88,8 @@ from . import taste_canvas
 from . import trust_marks
 from . import work_record
 from . import worktree_list
+from . import project_scripts
+from . import github_remote
 from . import project_git
 from . import workspace
 from . import worktrees
@@ -5244,7 +5246,8 @@ class BoardVerbsMixin:
             enrollment.enrolled_roots())
 
     async def create_project(self, session_id: str, name: str,
-                             profile: str = "", purpose: str = "") -> tuple:
+                             profile: str = "", purpose: str = "",
+                             github: bool = False) -> tuple:
         """Mission Control makes a new project. `(root, detail)`; root is
         ``""`` on a refusal and `detail` is then the reason.
 
@@ -5287,6 +5290,12 @@ class BoardVerbsMixin:
         if not root:
             return "", detail
         parts = [f"Created {root}", detail]
+        if github:
+            # Asked for in words: a private repository as origin, nothing
+            # pushed (`github_remote.py`). A refusal is said, never fatal.
+            _made, why = await loop.run_in_executor(
+                None, github_remote.create_private, root)
+            parts.append(why)
         # The person asked for this project, so it goes on the board's list
         # at once — the strip's + on their behalf. Without it a new project
         # with no session running yet sat under + only, missing from the rail.
@@ -5325,7 +5334,8 @@ class BoardVerbsMixin:
         root, detail = await self.create_project(
             session_id, str(msg.get("name") or "")[:80],
             str(msg.get("profile") or "")[:40],
-            str(msg.get("purpose") or "")[:400])
+            str(msg.get("purpose") or "")[:400],
+            github=msg.get("github") is True)
         if not root:
             return {"ok": False, "detail": detail}
         return {"ok": True, "detail": detail, "root": root}
@@ -13991,8 +14001,12 @@ class BoardVerbsMixin:
                 worktrees.argv_remote_url(root), root)
             # The address is dropped on this line; it can carry a credential.
             has = bool(ok and out.strip())
-            return ((readiness.PASS, "origin is set") if has
-                    else (readiness.MISSING, "No origin remote"))
+            if has:
+                return readiness.PASS, "origin is set"
+            # `get-url` exits non-zero when there is no origin, so a failed
+            # read is "none" here, as it always was. Optional: a project with no remote keeps its work on this Mac,
+            # and merges land on local main all the same.
+            return readiness.PASS, readiness.NO_REMOTE_DETAIL
 
         def script(rel):
             verdict = self._setup_script_file_check(root, rel)
@@ -15068,9 +15082,27 @@ class BoardVerbsMixin:
         trusted = await loop.run_in_executor(
             None, trust_marks.root_trusted, root, tool)
         if not trusted:
+            # Dark Army's own unedited default in an enrolled project runs
+            # without the assistant's trust answer: enrolment is the person's
+            # decision, and the text runs nothing a card's agent does not
+            # (`project_scripts.py`). Every other rule still applies.
+            trusted = await loop.run_in_executor(
+                None, self._managed_script_in_enrolled, root, rel)
+        if not trusted:
             return worktrees.SETUP_UNTRUSTED_REFUSAL
         return await loop.run_in_executor(
             None, self._setup_script_git_refusal, root, rel)
+
+    @staticmethod
+    def _managed_script_in_enrolled(root: str, rel: str) -> bool:
+        """Executor only: `<root>/<rel>` is one of Dark Army's own default
+        texts, unedited, and `root` is itself an enrolled project."""
+        try:
+            here = enrollment.normalise(root)
+        except (OSError, ValueError):
+            return False
+        return bool(here) and here in enrollment.enrolled_roots() \
+            and project_scripts.managed(here, rel)
 
     def _setup_script_git_refusal(self, root: str,
                                   rel: str = worktrees.SETUP_SCRIPT) -> str:

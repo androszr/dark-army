@@ -735,8 +735,16 @@ extension DaemonClient {
     /// Enrol a folder: Dark Army writes a private key file inside it, gitignores it,
     /// and records it. Only enrolled projects are visible to Dark Army or allowed to
     /// write to its board.
-    func enrollProject(_ root: String) async -> ActionResult {
-        await post(["action": "enroll_project", "root": root])
+    func enrollProject(_ root: String, github: Bool = false) async -> ActionResult {
+        guard github else { return await post(["action": "enroll_project", "root": root]) }
+        // `github` must reach the daemon as a real bool (`is True` there).
+        return await postAny(["action": "enroll_project", "root": root, "github": true])
+    }
+
+    /// Make a private GitHub repository this enrolled project's origin, with
+    /// the Mac's signed-in `gh`. Nothing is pushed (`github_remote.py`).
+    func makeGitHubRemote(_ root: String) async -> ActionResult {
+        await post(["action": "github_remote_project", "root": root])
     }
 
     /// Take a folder back out. It goes quiet on the next thing it says — the

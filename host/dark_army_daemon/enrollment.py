@@ -639,6 +639,13 @@ def enroll(root: str) -> tuple:
     commit_note = _first_commit(here)
     if commit_note:
         notes.append(commit_note)
+    # Dark Army's default setup script and merge check, where the project has
+    # none of its own (`project_scripts.py`). After the first commit, which
+    # never sees them anyway: the folder ignores itself.
+    if normalise(str(here)) != self_root():
+        from . import project_scripts
+        if project_scripts.ensure(str(here)):
+            notes.append("default setup script and merge check written")
     note = " — ".join(notes)
     entries.append({
         "root": str(here),

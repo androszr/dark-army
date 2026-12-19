@@ -41,6 +41,10 @@ UNCHECKED_MARK = "No checks ran"
 #: Lines of `docs/context.md` read for the Identity table.
 CONTEXT_LINES = 200
 
+#: The remote item's words when there is none: it passes, because a remote
+#: is optional (work stays on this Mac and merges land on local main).
+NO_REMOTE_DETAIL = "None yet (optional): finished work stays on this Mac"
+
 _OWN_FILE_FIX = "Make it your own untracked file that nobody else can write"
 
 #: `(key, label, {state: fix sentence})`, in the order the clients draw them.
