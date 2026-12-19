@@ -70,7 +70,8 @@ def test_vendored_tree_has_no_home_paths():
         assert (root / "template" / ".claude" / "skills" / "buildidea" / "references" / f"{name}.md").is_file()
     hits = []
     for path in root.rglob("*"):
-        if not path.is_file() or "__pycache__" in path.parts:
+        # Mirrors `pack_render._read_tree`, which never delivers caches.
+        if not path.is_file() or "__pycache__" in path.parts or path.suffix in {".pyc", ".pyo"}:
             continue
         try:
             blob = path.read_bytes()
@@ -79,6 +80,11 @@ def test_vendored_tree_has_no_home_paths():
         if b"/Users/" in blob or b"/home/" in blob:
             hits.append(path.relative_to(REPO).as_posix())
     assert hits == []
+
+
+def test_home_path_skip_mirrors_the_renderer():
+    text = RENDER.read_text(encoding="utf-8")
+    assert 'if "__pycache__" in path.parts or path.suffix in {".pyc", ".pyo"}:' in text
 
 
 def test_ported_from_names_the_commit():
