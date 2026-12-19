@@ -75,6 +75,9 @@ anonymous `distinct_id`.
 | `autopilot_card_superseded` | autopilot closes an older card a goal's merged card replaced | — | How many old cards does a goal tidy away by itself? | mapped |
 | `autopilot_pilot_woken` | Dark Army's wake or nudge reaches a goal's pilot (delivered, typed or swapped) | `kind`, `mode`, `status` | Does filing the whole route cut pilot wakes per merged goal step? | mapped |
 | `autopilot_route_filed` | a goal's pilot's route call is answered | `status`, `count`, `removed` | Do pilots file whole routes, how often are they refused and why, and how many waiting steps does a revision replace? | mapped |
+| `pilot_lessons_read` | a pilot's read of the shared pilot lessons is answered | `version`, `chars`, `empty` | Do pilots read the lessons at START? | live |
+| `pilot_lessons_written` | a write of the pilot lessons is stored or found unchanged | `by`, `status`, `chars`, `version` | Do pilots write a lesson at the finish, do people edit or restore, and does the page grow towards its limit? | live |
+| `pilot_lessons_write_failed` | a write of the pilot lessons is refused | `by`, `reason` | Why are lesson writes refused (over the cap, stale, undated, not the pilot)? | live |
 | `loop_renewed` | a person presses Keep going for a week on a standing loop (diary `loop_renewed`) | `status` | Do people keep loops going week after week, and is it a lapsed loop they renew? | mapped |
 | `loop_lapsed` | a running standing loop's week ran out (diary `loop_lapsed`) | `count` | Is a lapse followed by a renewal within a few days, and how many cards were open when it lapsed? | mapped |
 | `loop_reading_taken` | a day's reading is stored for a project that has a loop on that number (diary `loop_reading`) | `kind`, `count` | Does a loop's number fall after its cards merge? | mapped |

@@ -82,6 +82,17 @@ def test_no_copy_hard_codes_the_port_and_each_reads_the_variable():
         assert "${BOB_COMPANION_API_PORT:-19874}" in text, path
 
 
+def test_autopilot_copies_carry_the_pilot_lessons_rule():
+    for path in AUTO.values():
+        flat = _flat(path)
+        for needle in ("dark_army_pilot_lessons_read",
+                       "dark_army_pilot_lessons_write", "Lessons applied:",
+                       "knowledge notes", "8,000 characters"):
+            assert needle in flat, f"{path}: {needle}"
+        assert flat.index("dark_army_pilot_lessons_write") < flat.index(
+            "Call `dark_army_close_card`")
+
+
 def test_the_never_rules_survive():
     for path in AUTO.values():
         flat = _flat(path)
