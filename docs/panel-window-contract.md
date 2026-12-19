@@ -75,6 +75,17 @@ anchor the menu bar sends on `show` picks the *screen*, nothing more.
 
 ## Settings is a window with a sidebar, built from one descriptor tree
 
+**Mission Control's proposals** draw as `SettingProposalBar`, one strip above
+the page whose row each concerns: the daemon's sentence verbatim, **Apply**
+(which calls `SettingsActions.sendToggle`, the row's own call, only when
+`SettingProposalRules.command` finds a live toggle row on the panel's own twin
+of `setting_asks.PROPOSABLE`) and **Dismiss**. `SettingsLocator` finds a row's
+page for the entry's press and for Mission Control's open request, and
+flattens the inventory `SettingsInventoryPublisher` posts: a projection of
+`SettingsMenuModel.rows`, never a second inventory. `SettingsOpenWatcher`
+records the first frame's serial and acts on nothing, and acts later only on
+a higher serial stamped within 30 s.
+
 `SettingsMenuModel.rows` is the only inventory; the ⋯ button, **Settings…**
 and ⌘, open `SettingsWindowController` (`SettingsWindow.swift`; `show` never
 re-presents it). `SettingsSearch.groups` heads each submenu and files loose

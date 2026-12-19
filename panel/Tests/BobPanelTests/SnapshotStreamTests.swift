@@ -73,13 +73,14 @@ final class SnapshotStreamTests: XCTestCase {
         (.flags, "flags", #"{"available": true, "flags": []}"#),
         (.accounts, "accounts", #"{"available": true, "enabled": true, "accounts": []}"#),
         (.maintenance, "maintenance", #"{"available": true, "chores": []}"#),
+        (.settingAsks, "setting_asks", #"{"available": true, "proposals": []}"#),
     ]
 
     func testEverySectionIsCoveredByTheCarryRule() {
         // The set the decoder marks and the set the client copies are the
-        // same twenty — the daemon's `_OMITTABLE_SECTIONS` minus `mesh` and
+        // same twenty-one — the daemon's `_OMITTABLE_SECTIONS` minus `mesh` and
         // `rebuild`, which the panel does not decode as sections.
-        XCTAssertEqual(Snapshot.Section.allCases.count, 20)
+        XCTAssertEqual(Snapshot.Section.allCases.count, 21)
         XCTAssertEqual(Set(Self.sectionSamples.map(\.0)),
                        Set(Snapshot.Section.allCases))
     }
@@ -91,8 +92,8 @@ final class SnapshotStreamTests: XCTestCase {
             """.utf8))
             XCTAssertFalse(snap.carried.contains(section),
                            "\(key) was present and must not be carried")
-            // The other nineteen were absent, so they are.
-            XCTAssertEqual(snap.carried.count, 19, key)
+            // The other twenty were absent, so they are.
+            XCTAssertEqual(snap.carried.count, 20, key)
         }
     }
 
@@ -219,7 +220,7 @@ final class SnapshotStreamTests: XCTestCase {
          "permissions": [], "board": {}, "enrollment": {}, "devices": {}, "inbox": {},
          "security": {}, "mission": {}, "power": {}, "vitals": {},
          "review": {}, "fleet_activity": {}, "spend": {}, "flags": {}, "accounts": {},
-         "maintenance": {}}
+         "maintenance": {}, "setting_asks": {}}
         """.utf8))
         let applied = fill(frame, store: &store, stamps: &stamps)
         XCTAssertTrue(applied.carried.isEmpty)

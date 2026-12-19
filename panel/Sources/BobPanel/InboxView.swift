@@ -38,6 +38,7 @@ enum InboxLayout {
         case .permission, .question, .startAsked: return "Answer"
         case .endedWork, .reviewPicks: return "Review"
         case .mergeTrip: return "Open"
+        case .settingProposed: return "Answer"
         case .manualCheck: return "Check"
         case .waiting: return "Open"
         }
@@ -494,6 +495,8 @@ struct InboxView: View {
             }
             return InboxFingerprint.value(wire: item.wire, questions: questions)
         case .reviewPicks, .mergeTrip:
+            return InboxFingerprint.value(wire: item.wire, material: item.material)
+        case .settingProposed:
             return InboxFingerprint.value(wire: item.wire, material: item.material)
         default:
             return InboxFingerprint.value(wire: item.wire, card: card(item))

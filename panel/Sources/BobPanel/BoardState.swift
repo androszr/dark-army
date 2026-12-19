@@ -14,6 +14,9 @@ extension Foundation.Notification.Name {
     /// posted for the same reason: the window lives in this process and a view
     /// has no handle on `AppDelegate`.
     static let panelOpenSettings = Foundation.Notification.Name("bob.panelOpenSettings")
+    /// Open the settings window at one row (its id as the object), flashing
+    /// it: a Needs you proposal's press and Mission Control's open request.
+    static let panelOpenSettingsRow = Foundation.Notification.Name("bob.panelOpenSettingsRow")
     /// Jump — from a row, a card, or "Open in editor" — is the user sending
     /// their attention to the editor. The panel yields so it is not covering
     /// the answer.
