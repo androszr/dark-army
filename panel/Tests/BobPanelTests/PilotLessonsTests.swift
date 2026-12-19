@@ -28,6 +28,17 @@ final class PilotLessonsTests: XCTestCase {
         XCTAssertTrue(report.versions[0].current)
     }
 
+    func testReturningToThePageKeepsAnUnsavedEdit() {
+        var loaded = PilotLessonsReport()
+        loaded.available = true
+        loaded.version = 3
+        loaded.text = "### 2026-12-18 — a goal"
+        XCTAssertTrue(PilotLessonsRules.rereadOnAppear(loaded: nil, draft: ""))
+        XCTAssertTrue(PilotLessonsRules.rereadOnAppear(loaded: loaded, draft: loaded.text))
+        XCTAssertFalse(PilotLessonsRules.rereadOnAppear(
+            loaded: loaded, draft: loaded.text + "\n- half typed"))
+    }
+
     func testAResultDecodesOnARefusalToo() throws {
         let result = try decode(PilotLessonsResult.self, #"{"ok": false, "detail": "no"}"#)
         XCTAssertFalse(result.ok)
