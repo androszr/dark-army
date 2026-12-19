@@ -31,18 +31,8 @@ SAMPLE_PROJECT = "the-sample-project-of-32-letters"
 # both shipped profile folders.
 PROFILES = ("web", "ios", "both")
 
-_SHARED = "Follow-up card: Skill lint: write failure tables for the nine listed skills"
-
-PACK_EXCEPTIONS = {
-    (".claude/skills/analytics/SKILL.md", "recovery-table"): (
-        "byte-equal to the checkout's copy, whose .agents twin the sandbox cannot write. "
-        + _SHARED),
-    (".claude/skills/autopilot/SKILL.md", "recovery-table"): (
-        "pinned beside the checkout copy by test_goal_autopilot_skills.py. " + _SHARED),
-    (".claude/skills/goal/SKILL.md", "recovery-table"): (
-        "pinned beside the checkout copy by test_goal_autopilot_skills.py. " + _SHARED),
-}
-PACK_EXCEPTIONS_CEILING = 3
+PACK_EXCEPTIONS = {}
+PACK_EXCEPTIONS_CEILING = 0
 
 _WEB = "web-next-vercel"
 _IOS = "ios-swift-testflight"
