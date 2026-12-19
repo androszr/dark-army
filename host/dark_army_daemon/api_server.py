@@ -1748,6 +1748,19 @@ class ApiServer:
                 status, ctype, body = await self._scratch_space_for(request.query)
                 await self._respond(writer, status, ctype, body)
                 return
+            if request.path == "/api/hard-rules" and request.method == "GET":
+                # A project's hard rules and what keeps each
+                # (`docs/goal-readiness.md`): the person's own page. Desk
+                # token only (`_authorised`); deliberately not on
+                # `SESSION_READS`, on no sealed door and no phone list.
+                if not self._authorised(request):
+                    await self._respond(writer, 403, "application/json",
+                                        b'{"error":"forbidden"}')
+                    return
+                status, ctype, body = await self._hard_rules_for(
+                    request.query)
+                await self._respond(writer, status, ctype, body)
+                return
             if request.path == "/api/pilot-lessons" and request.method == "GET":
                 # Token-gated although a read: the pilots' lessons are the
                 # person's own page (`docs/pilot-lessons.md`). Desk token only
@@ -3045,6 +3058,26 @@ class ApiServer:
         report = await self._daemon.scratch_space_report(
             fresh=params.get("fresh") == "1")
         return 200, "application/json", json.dumps(report).encode()
+
+    async def _hard_rules_for(self, query):
+        """`GET /api/hard-rules?root=<root>`: the cached list, never a scan.
+        400 with no root, 404 for a root that is not enrolled, otherwise the
+        daemon's `hard_rules_report` (`available: false` until measured)."""
+        from . import dispatch
+        params = dict(
+            pair.split("=", 1) for pair in (query or "").split("&") if "=" in pair
+        )
+        root = dispatch.normalise_root(unquote(params.get("root", "")))
+        if not root:
+            return 400, "application/json", b'{"error":"root required"}'
+        loop = asyncio.get_running_loop()
+        enrolled = {dispatch.normalise_root(r) for r in
+                    await loop.run_in_executor(None, enrollment.enrolled_roots)}
+        if root not in enrolled \
+                or not hasattr(self._daemon, "hard_rules_report"):
+            return 404, "application/json", b'{"error":"not found"}'
+        return 200, "application/json", json.dumps(
+            self._daemon.hard_rules_report(root)).encode()
 
     #: The pilot lessons' two verbs (`docs/pilot-lessons.md`): Settings' Save
     #: and Restore. Desk token only; on neither `LAN_ACTIONS` nor

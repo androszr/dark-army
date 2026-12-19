@@ -208,12 +208,14 @@ def pack_item(row) -> tuple:
     return FAIL, "Last sync: " + result[:80]
 
 
-def compose(items: dict, root: str = "", checked_at: float = 0.0) -> dict:
+def compose(items: dict, root: str = "", checked_at: float = 0.0,
+            rules: Optional[dict] = None) -> dict:
     """The summary every client draws.
 
     `items` maps an item key to `(state, detail)`; a key absent reads as
     `unknown`. `n/a` items are left out of `items` and `total`; `score`
-    counts `pass`; `warn` is any of `WARN_KEYS` not passing.
+    counts `pass`; `warn` is any of `WARN_KEYS` not passing. `rules`, when
+    given, is added as the `rules` key and changes none of those.
     """
     rows = []
     for key, label, fixes in ITEMS:
@@ -237,6 +239,11 @@ def compose(items: dict, root: str = "", checked_at: float = 0.0) -> dict:
                "warn": warn, "line": "", "checked_at": float(checked_at or 0.0),
                "items": rows}
     summary["line"] = line(summary)
+    # The hard rules' counts ride beside the score, never in it
+    # (`hard_rules.summary`): `score`, `total`, `warn` and `line` are
+    # untouched, and `same()` sees a changed count.
+    if isinstance(rules, dict) and rules:
+        summary["rules"] = dict(rules)
     return summary
 
 

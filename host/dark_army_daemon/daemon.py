@@ -2446,6 +2446,11 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # "stale"}, memory only and replaced, never mutated; the root the
         # reconcile named for the next measurement; the one detached task.
         self._readiness_by_root: dict = {}
+        # The hard rules' list per root (`hard_rules_report`), replaced never
+        # mutated; `_hard_rules_pending` carries one measurement's rows from
+        # the executor to `_measure_readiness_task`.
+        self._hard_rules_by_root: dict = {}
+        self._hard_rules_pending: dict = {}
         self._readiness_want: str = ""
         self._readiness_task = None
         self._readiness_stamps = None

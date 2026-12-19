@@ -78,6 +78,9 @@ struct SettingsRow: Equatable, Identifiable {
         case stopPackSync(root: String)
         /// Inspect this enrolled project's knowledge notes.
         case knowledge(root: String)
+        /// Open the Hard rules window on this root: which of its "never" and
+        /// "always" rules are enforced and which are only asked for.
+        case hardRules(root: String, via: String = "settings")
         /// Open the Checks window on this enrolled project's manual checks.
         case manualChecks(root: String)
         /// Settings ▸ Projects ▸ Deploy ▸ Set the remote…: a text prompt for a
@@ -439,7 +442,7 @@ enum SettingsMenuModel {
         out.append(submenu(
             "Maintenance", id: "submenu:maintenance",
             tooltip: maintenanceTooltip,
-            rows: maintenanceRows(s, maintenance)))
+            rows: maintenanceRows(s, maintenance, enrollment: enrollment)))
 
         // Absent, not empty, against a menu bar that sends no table.
         if models.available {
@@ -939,14 +942,32 @@ enum SettingsMenuModel {
     /// start hour. A chore the daemon does not list (an older Mac) still
     /// gets its switch; its line says so.
     static func maintenanceRows(_ s: DaemonClient.Settings,
-                                _ section: MaintenanceSection) -> [SettingsRow] {
-        var rows: [SettingsRow] = [
+                                _ section: MaintenanceSection,
+                                enrollment: Enrollment? = nil) -> [SettingsRow] {
+        var rows: [SettingsRow] = []
+        // Chores run only in Dark Army's own checkout, so the line above the
+        // switch is that project's hard rules, in the daemon's words: how
+        // many checkable rules are only asked for before the night runs.
+        if let enrollment,
+           let own = enrollment.checklist?.ownCheckoutRoots.sorted().first {
+            let line = enrollment.readiness?.summary(for: own)?.rules?.line ?? ""
+            rows.append(info(
+                line.isEmpty ? "Hard rules · not measured yet"
+                             : "Hard rules · \(line)",
+                id: "info:maintenance-hardrules"))
+            rows.append(SettingsRow(
+                id: "custom:hardRules:maintenance:\(own)",
+                title: "See the rules",
+                kind: .custom(.hardRules(root: own, via: "maintenance")),
+                tooltip: "A warning, never a gate: the chores run whatever "
+                    + "this says."))
+        }
+        rows.append(
             toggle("Run maintenance at night",
                    action: "set_maintenance", isOn: s.maintenanceEnabled,
                    tooltip: "Off until you turn it on. On, each switched-on "
                        + "chore below opens one session inside the night "
-                       + "window, at most once a day."),
-        ]
+                       + "window, at most once a day."))
         let chores: [(id: String, title: String, action: String, isOn: Bool)] = [
             ("docs", "Docs check", "set_maintenance_docs", s.maintenanceDocs),
             ("sweep", "Leftover folders", "set_maintenance_sweep", s.maintenanceSweep),

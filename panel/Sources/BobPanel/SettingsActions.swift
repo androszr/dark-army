@@ -188,6 +188,11 @@ final class SettingsActions {
     /// delegate so hide/close force-close it with card/settings/pairing.
     var onKnowledge: ((String) -> Void)?
 
+    /// Presents the Hard rules window on one enrolled root
+    /// (`HardRulesWindow.swift`); owned by the app delegate for the same
+    /// reason `onKnowledge` is.
+    var onHardRules: ((String, String) -> Void)?
+
     /// Presents the Checks window on one enrolled project's manual checks.
     /// Owned by the app delegate for the same reason `onKnowledge` is.
     var onManualChecks: ((String) -> Void)?
@@ -519,6 +524,12 @@ final class SettingsActions {
             state.packArmed = nil
             state.stopSyncArmed = nil
             onKnowledge?(root)
+        case .hardRules(let root, let via):
+            state.killArmed = false
+            state.deskTokenArmed = false
+            state.packArmed = nil
+            state.stopSyncArmed = nil
+            onHardRules?(root, via)
         case .manualChecks(let root):
             state.killArmed = false
             state.deskTokenArmed = false
