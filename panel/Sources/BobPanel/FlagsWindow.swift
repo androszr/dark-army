@@ -61,7 +61,7 @@ final class FlagsWindowController: NSObject, NSWindowDelegate {
             backing: .buffered, defer: false)
         win.identifier = NSUserInterfaceItemIdentifier("bob-flags")
         let hosting = NSHostingView(
-            rootView: FlagsWindowRoot(client: client, state: state))
+            rootView: FlagsWindowRoot(client: client, state: state).signalLook(client))
         let host = ScaleHostView(hosting: hosting)
         scaleHost = host
         win.contentView = host

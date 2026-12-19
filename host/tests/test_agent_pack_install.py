@@ -113,7 +113,7 @@ def test_editing_managed_region_rewrites_only_that_file(tmp_path, monkeypatch):
     assert "CHANGED" not in target.read_text(encoding="utf-8")
 
 
-def test_handwritten_context_survives_below_region(tmp_path, monkeypatch):
+def test_handwritten_context_is_left_whole(tmp_path, monkeypatch):
     root = tmp_path / "proj"
     root.mkdir()
     (root / "docs").mkdir()
@@ -128,8 +128,8 @@ def test_handwritten_context_survives_below_region(tmp_path, monkeypatch):
         folder, "web", "xx", "sample-app")
     assert ok, detail
     text = (root / "docs" / "context.md").read_text(encoding="utf-8")
-    assert pack_render.BEGIN_MARK in text
-    assert text.endswith("# Architecture\nkeep this paragraph\n")
+    # A context with no markers is the project's own page: never spliced.
+    assert text == "# Architecture\nkeep this paragraph\n"
 
 
 def test_dotdot_and_absolute_keys_are_refused():

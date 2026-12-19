@@ -190,6 +190,11 @@ final class SettingsActions {
     /// delegate so hide/close force-close it with card/settings/pairing.
     var onKnowledge: ((String) -> Void)?
 
+    /// Presents the Hard rules window on one enrolled root
+    /// (`HardRulesWindow.swift`); owned by the app delegate for the same
+    /// reason `onKnowledge` is.
+    var onHardRules: ((String, String) -> Void)?
+
     /// Presents the Checks window on one enrolled project's manual checks.
     /// Owned by the app delegate for the same reason `onKnowledge` is.
     var onManualChecks: ((String) -> Void)?
@@ -231,7 +236,8 @@ final class SettingsActions {
                 && TalkShortcut.clashesNow(combo: client.context.settings.talkShortcut),
             talkRegistrationRefusal: client.context.settings.talkEnabled
                 ? TalkHotKey.shared.registrationRefusal : "",
-            githubNotes: state.githubNotes)
+            githubNotes: state.githubNotes,
+            localModels: client.snapshot.board.localModels)
     }
 
     // MARK: - Pilot lessons
@@ -343,6 +349,12 @@ final class SettingsActions {
 
     func sendPick(action: String, value: SettingsRow.SendValue) {
         PanelUsage.shared.settingChanged(action, control: .pick)
+        // Counted anonymously when a person points the helpers at the local
+        // model (the surface, never the model's name).
+        if action == "set_helpers_local_model", case .string(let picked) = value,
+           !picked.isEmpty {
+            PanelAnalytics.track("local_model_chosen", ["surface": "helpers"])
+        }
         Panel.send(action: action, value: value.boxed)
     }
 
@@ -531,6 +543,12 @@ final class SettingsActions {
             state.packArmed = nil
             state.stopSyncArmed = nil
             onKnowledge?(root)
+        case .hardRules(let root, let via):
+            state.killArmed = false
+            state.deskTokenArmed = false
+            state.packArmed = nil
+            state.stopSyncArmed = nil
+            onHardRules?(root, via)
         case .manualChecks(let root):
             state.killArmed = false
             state.deskTokenArmed = false

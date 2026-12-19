@@ -126,11 +126,11 @@ def test_the_waiting_ceiling_refuses_with_nothing_written(store):
 
 
 def test_the_schema_is_the_new_number_and_cards_gains_no_column(store):
-    assert board_mod.SCHEMA_VERSION == 43
+    assert board_mod.SCHEMA_VERSION == 44
     cols = {r[1] for r in store._conn.execute("PRAGMA table_info(cards)")}
     assert not {c for c in cols if "line_note" in c}
     assert store._conn.execute(
-        "SELECT value FROM schema_meta WHERE key='version'").fetchone()[0] == "43"
+        "SELECT value FROM schema_meta WHERE key='version'").fetchone()[0] == "44"
 
 
 @pytest.mark.parametrize("how", ["delete", "clear", "prune"])

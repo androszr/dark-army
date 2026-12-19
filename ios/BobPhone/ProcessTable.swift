@@ -125,6 +125,7 @@ struct PhoneProcessRow: View {
                         .foregroundStyle(Theme.text)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
+                    localChip
                     // The shared state mark in its own slot, mark or none, so
                     // STATE stays under its heading; hidden from VoiceOver
                     // because `spoken` names the state.
@@ -177,6 +178,7 @@ struct PhoneProcessRow: View {
                     .foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                localChip
             }
             labelled("STATE", stateLabel, stateColor, mark: mark)
             labelledAge
@@ -187,6 +189,22 @@ struct PhoneProcessRow: View {
             commandLine
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The LOCAL mark on a session the Mac says runs on the local model
+    /// (`LocalMark`); hidden from VoiceOver because `spoken` says it.
+    @ViewBuilder
+    private var localChip: some View {
+        if LocalMark.shown(agent) {
+            Text(LocalMark.word)
+                .font(Theme.Text.micro.mono(.medium))
+                .foregroundStyle(Theme.phosphor)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 1)
+                .overlay(Rectangle().strokeBorder(Theme.phosphor.opacity(0.6),
+                                                  lineWidth: 1))
+                .accessibilityHidden(true)
+        }
     }
 
     /// One heading-over-value pair. No `.frame(width:)` and no line cap:
@@ -309,6 +327,7 @@ struct PhoneProcessRow: View {
         // Where it came from, folded into the one sentence rather than added
         // as a second element: a row is one thing to hear about.
         if !agent.originLine.isEmpty { parts.append(agent.originLine) }
+        if LocalMark.shown(agent) { parts.append(LocalMark.spoken(agent)) }
         return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 

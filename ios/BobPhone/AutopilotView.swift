@@ -614,3 +614,314 @@ struct AutopilotGoalView: View {
         }
     }
 }
+
+/// A goal card's mission map on the phone (19 Dec 2026) — the Mac's
+/// `GoalMissionBand` laid out for a narrow screen: state and progress, the
+/// route as a sideways line of numbered stops, then Now, Ahead, Done and
+/// *Done when* stacked. Drawn on a goal card's agent and card screens in
+/// place of the five-stage journey. Every word is the Mac's Autopilot read
+/// (`autopilot_view.py`); `GoalMap` only sorts it. A step row opens its
+/// card. Re-read every `GoalMap.pollSeconds` while on screen.
+struct GoalMissionTile: View {
+    @ObservedObject var client: PhoneClient
+    let goalId: String
+    /// Opens a step's card; `nil` draws the rows as plain text.
+    var onOpen: ((String) -> Void)? = nil
+
+    @State private var page = AutopilotPage()
+    @State private var pageGoal = ""
+    @State private var loaded = false
+    @State private var showAllDone = false
+
+    static let aheadLimit = 4
+    static let doneLimit = 3
+
+    var body: some View {
+        let detail = pageGoal == goalId ? page.detail : AutopilotDetail()
+        let stops = GoalMap.stops(detail.cards)
+        VStack(alignment: .leading, spacing: 14) {
+            header(detail, stops: stops)
+            if !loaded || pageGoal != goalId {
+                Text("Reading the goal's route…")
+                    .font(Theme.mono(12))
+                    .foregroundStyle(Theme.faint)
+            } else if !page.available {
+                Text(page.reason.isEmpty ? "The Mac could not read this goal." : page.reason)
+                    .font(Theme.mono(12))
+                    .foregroundStyle(Theme.amber)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if stops.isEmpty {
+                Text("No steps filed yet. The pilot reads the charter and files the whole route first; the map fills in as it does.")
+                    .font(Theme.Text.body.prose())
+                    .foregroundStyle(Theme.faint)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                PhoneGoalRouteLine(stops: stops)
+                needs(detail)
+                nowBlock(stops)
+                section("Ahead", GoalMap.head(GoalMap.ahead(stops), limit: Self.aheadLimit).shown,
+                        hidden: GoalMap.head(GoalMap.ahead(stops), limit: Self.aheadLimit).hidden,
+                        empty: "Nothing left to start.")
+                doneSection(GoalMap.done(stops))
+                outcomes(detail.charter)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .task(id: goalId) { await keepReading(goalId) }
+    }
+
+    private func keepReading(_ goal: String) async {
+        while !Task.isCancelled {
+            if let fetched = await client.autopilotPage(goal: goal), !Task.isCancelled {
+                page = fetched
+                pageGoal = goal
+                loaded = true
+            }
+            try? await Task.sleep(nanoseconds: GoalMap.pollSeconds * 1_000_000_000)
+        }
+    }
+
+    private func label(_ words: String, _ color: Color = Theme.faint) -> some View {
+        Text(words.uppercased())
+            .font(Theme.mono(11, weight: .semibold))
+            .foregroundStyle(color)
+    }
+
+    private func header(_ detail: AutopilotDetail, stops: [GoalMap.Stop]) -> some View {
+        let h = detail.header
+        let done = GoalMap.done(stops).count
+        let facts = [h.daysWords, h.deadlineWords].filter { !$0.isEmpty }
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 8) {
+                label("Mission", Theme.phosphor)
+                AutopilotChipView(words: h.stateWords, tone: AutopilotTone.state(h.state))
+                Spacer(minLength: 4)
+                if !stops.isEmpty {
+                    Text("\(done)/\(stops.count) done")
+                        .font(Theme.mono(12, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                }
+            }
+            if !stops.isEmpty {
+                AutopilotBarView(fraction: AutopilotProgress.fraction(done: done, total: stops.count),
+                                 tone: AutopilotTone.state(h.state), height: 5)
+            }
+            if !facts.isEmpty {
+                Text(facts.joined(separator: " · "))
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.faint)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !h.goalLine.isEmpty {
+                Text(h.goalLine)
+                    .font(Theme.mono(12))
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    @ViewBuilder private func needs(_ detail: AutopilotDetail) -> some View {
+        if let first = detail.needsYou.first {
+            VStack(alignment: .leading, spacing: 4) {
+                label(detail.needsYou.count > 1 ? "Needs you · \(detail.needsYou.count)" : "Needs you",
+                      Theme.amber)
+                Text(first.words)
+                    .font(Theme.Text.body.prose())
+                    .foregroundStyle(Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(Rectangle().strokeBorder(Theme.amber.opacity(0.6), lineWidth: 1))
+        }
+    }
+
+    @ViewBuilder private func nowBlock(_ stops: [GoalMap.Stop]) -> some View {
+        let running = GoalMap.now(stops) + GoalMap.held(stops)
+        let rows = running.isEmpty ? Array(GoalMap.ahead(stops).prefix(1)) : running
+        if !rows.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                label(running.isEmpty ? "Up next" : "Now")
+                ForEach(rows) { stop in
+                    row(stop, big: true)
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.well)
+            .overlay(Rectangle().strokeBorder(Theme.hair, lineWidth: 1))
+        }
+    }
+
+    private func section(_ title: String, _ shown: [GoalMap.Stop], hidden: Int,
+                         empty: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            label(title)
+            if shown.isEmpty {
+                Text(empty)
+                    .font(Theme.mono(12))
+                    .foregroundStyle(Theme.faint)
+            }
+            ForEach(shown) { stop in row(stop, big: false) }
+            if hidden > 0 {
+                Text("+ \(hidden) more")
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.faint)
+            }
+        }
+    }
+
+    private func doneSection(_ done: [GoalMap.Stop]) -> some View {
+        let list = showAllDone ? (shown: done, hidden: 0)
+            : GoalMap.tail(done, limit: Self.doneLimit)
+        return VStack(alignment: .leading, spacing: 8) {
+            label(done.isEmpty ? "Done" : "Done · \(done.count)")
+            if done.isEmpty {
+                Text("Nothing merged yet.")
+                    .font(Theme.mono(12))
+                    .foregroundStyle(Theme.faint)
+            }
+            if list.hidden > 0 {
+                DecryptButton("Show \(list.hidden) earlier") { showAllDone = true }
+                    .font(Theme.mono(12))
+                    .foregroundStyle(Theme.phosphor)
+                    .frame(minHeight: 44, alignment: .leading)
+            }
+            ForEach(list.shown) { stop in row(stop, big: false) }
+        }
+    }
+
+    @ViewBuilder private func row(_ stop: GoalMap.Stop, big: Bool) -> some View {
+        let content = HStack(alignment: .top, spacing: 10) {
+            PhoneGoalStopDot(stop: stop, size: big ? 18 : 14)
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(stop.title)
+                    .font(big ? Theme.Text.body.prose(.semibold) : Theme.Text.body.prose())
+                    .foregroundStyle(stop.mark == .done ? Theme.dim : Theme.text)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                let sub = stop.mark == .done && !stop.recap.isEmpty ? stop.recap
+                    : [stop.words, big ? stop.figures : ""].filter { !$0.isEmpty }
+                        .joined(separator: " · ")
+                if !sub.isEmpty {
+                    Text(sub)
+                        .font(Theme.mono(11))
+                        .foregroundStyle(stop.mark == .held ? Theme.amber
+                                         : stop.mark == .next ? Theme.phosphor : Theme.faint)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        if let onOpen, !stop.cardId.isEmpty {
+            DecryptButton(action: { onOpen(stop.cardId) }) { content }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens this step's card")
+        } else {
+            content
+        }
+    }
+
+    @ViewBuilder private func outcomes(_ charter: AutopilotCharter) -> some View {
+        if !charter.outcomes.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                label("Done when")
+                ForEach(charter.outcomes) { outcome in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(outcome.met == true ? "✓" : "○")
+                            .font(Theme.mono(13, weight: .semibold))
+                            .foregroundStyle(outcome.met == true ? Theme.phosphor : Theme.faint)
+                            .accessibilityLabel(outcome.met == true ? "met" : "open")
+                        Text(outcome.words)
+                            .font(Theme.Text.body.prose())
+                            .foregroundStyle(outcome.met == true ? Theme.dim : Theme.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The route as a sideways line of numbered stops, scrolled to the stop
+/// the map centres on.
+struct PhoneGoalRouteLine: View {
+    let stops: [GoalMap.Stop]
+
+    var body: some View {
+        ScrollViewReader { reader in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 0) {
+                    ForEach(Array(stops.enumerated()), id: \.element.id) { index, stop in
+                        if index > 0 {
+                            Rectangle()
+                                .fill(stops[index - 1].mark == .done ? Theme.phosphor : Theme.control)
+                                .frame(width: 16, height: 2)
+                        }
+                        PhoneGoalStopDot(stop: stop, size: 24, numbered: true)
+                            .id(stop.id)
+                    }
+                }
+                .padding(.vertical, 5)
+                .padding(.horizontal, 4)
+            }
+            .onAppear {
+                if let focus = GoalMap.focus(stops) { reader.scrollTo(focus.id, anchor: .center) }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Route: \(GoalMap.done(stops).count) of \(stops.count) steps done. "
+                            + GoalMap.place(stops))
+    }
+}
+
+/// One stop's mark — the Mac's `GoalStopDot` in the phone's ink.
+struct PhoneGoalStopDot: View {
+    let stop: GoalMap.Stop
+    var size: CGFloat = 14
+    var numbered = false
+
+    static func color(_ mark: GoalMap.Mark) -> Color {
+        switch mark {
+        case .done, .next: return Theme.phosphor
+        case .now: return Theme.phosphorBright
+        case .held: return Theme.amber
+        case .ahead: return Theme.faint
+        }
+    }
+
+    var body: some View {
+        let color = Self.color(stop.mark)
+        ZStack {
+            if stop.mark == .done {
+                Circle().fill(color)
+            } else if stop.mark == .now {
+                Circle().fill(Theme.well)
+                Circle().strokeBorder(color, lineWidth: 2.5)
+                Circle().strokeBorder(Theme.phosphor.opacity(0.45), lineWidth: 1)
+                    .padding(-3)
+            } else {
+                Circle().fill(Theme.well)
+                Circle().strokeBorder(color, style: StrokeStyle(
+                    lineWidth: stop.mark == .next || stop.mark == .held ? 1.5 : 1,
+                    dash: stop.mark == .ahead ? [2, 2] : []))
+            }
+            if numbered {
+                Text("\(stop.number)")
+                    .font(Theme.mono(size * 0.45, weight: .semibold))
+                    .foregroundStyle(stop.mark == .done ? Theme.bg : color)
+            } else if stop.mark == .done {
+                Text("✓")
+                    .font(Theme.mono(size * 0.55, weight: .bold))
+                    .foregroundStyle(Theme.bg)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}

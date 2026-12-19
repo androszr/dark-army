@@ -275,9 +275,10 @@ struct ProjectRail: View {
             missionTile
                 .padding(.vertical, 10)
         }
-        .frame(width: Self.width)
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(Theme.bar)
+        // Glass on: an inset glass pane inside the rail's own width; off:
+        // today's flat bar.
+        .glassInsetPane(fallback: Theme.bar, inset: 3, width: Self.width)
         .background(numberShortcuts(tiles))
         .confirmationDialog("Un-enrol \(unenrolAsked?.name ?? "this project")?",
                             isPresented: unenrolDialogShown, titleVisibility: .visible,

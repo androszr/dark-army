@@ -211,6 +211,13 @@ DEFAULTS = {
     # default; the daemon's setter reads anything it cannot launch as Claude.
     # A new key, never renamed: an older build ignores it.
     "default_tool": "claude",
+    # Dark Army's own small helpers (naming sessions, scoring a card's
+    # importance, grouping cards, drafting with Prepare) run on the local
+    # model: `""` is Claude (the default), else a local choice
+    # `local:<ollama tag>` (`docs/local-model.md`). The daemon reads one it
+    # cannot serve as Claude. A new key, never renamed: an older build ignores
+    # it.
+    "helpers_local_model": "",
     # How many times a deploy's watch of the GitHub checks its push started
     # (and Dark Army's own TestFlight step) re-runs a run no runner picked
     # up (`deploys.rerun_rule`). 0 is off; clamped to 0..3 by the daemon's
@@ -287,6 +294,10 @@ DEFAULTS = {
     # daemon never reads it. The key is never
     # renamed: a rename reads as absent and resets the switch.
     "cyber_cursor": True,
+    # The opaque look from before Liquid Glass (Settings > General > Classic
+    # look). **Off** by default. A panel-only look: the panel reads it off the
+    # context push, the daemon never reads it. The key is never renamed.
+    "classic_look": False,
     # Whether the panel draws hosted terminals — Comm's Mission Control and
     # every agent's Terminal tab — as a chat (Settings ▸ General ▸ Hosted
     # terminal ▸ Terminals as a chat) or as the raw terminal. **On** by default. A panel-only look: the pane reads it off the

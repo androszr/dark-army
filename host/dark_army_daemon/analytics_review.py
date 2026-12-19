@@ -16,7 +16,6 @@ project reaches nobody.
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import logging
 import os
@@ -28,6 +27,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import card_source, paths
+from .script_loader import load_script
 
 logger = logging.getLogger("dark-army.analytics-review")
 
@@ -61,7 +61,8 @@ PULL_RELPATH = Path("template") / ".claude" / "skills" / "analytics" / "analytic
 
 def pull_module():
     """The pack's `analytics_pull.py` loaded as a module, or None when the
-    pack or the file is absent. Blocking (file read); executor only."""
+    pack or the file is absent. Writes no bytecode beside the vendored source.
+    Blocking (file read); executor only."""
     try:
         from dark_army_menubar import pack_install
         root = pack_install.pack_root()
@@ -70,12 +71,7 @@ def pull_module():
         path = Path(root) / PULL_RELPATH
         if not path.is_file():
             return None
-        spec = importlib.util.spec_from_file_location(
-            "dark_army_analytics_pull", path)
-        if spec is None or spec.loader is None:
-            return None
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        module = load_script("dark_army_analytics_pull", path)
         return module
     except Exception:
         logger.warning("could not load the analytics read-back", exc_info=True)

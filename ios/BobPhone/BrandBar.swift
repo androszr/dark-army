@@ -61,7 +61,14 @@ struct PhoneBrandBar<Details: View>: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        GlassReader { glass in barBody(glass: glass) }
+    }
+
+    /// The bar on Liquid Glass (iOS 26) floats with a margin and keeps no
+    /// hairline; otherwise it is the flat bar it always was.
+    @ViewBuilder
+    private func barBody(glass: Bool) -> some View {
+        let column = VStack(spacing: 0) {
             // Past an accessibility size the identity line and the two
             // buttons stop sharing a line: at those sizes the prompt alone
             // wraps to three, and 88pt of buttons beside it leaves nothing.
@@ -71,9 +78,11 @@ struct PhoneBrandBar<Details: View>: View {
             // A hairline, never a coloured bar: a full-width green line read
             // as a second gauge beside the usage ring (12 Dec 2026). Who
             // needs you is the prompt line's words, in the alarm colour.
-            Rectangle()
-                .fill(Theme.hair)
-                .frame(height: 1)
+            if !glass {
+                Rectangle()
+                    .fill(Theme.hair)
+                    .frame(height: 1)
+            }
             // Drawn whether or not the last check-in landed: a line that
             // came and went with the link moved the whole page each time.
             if let line = awayLine {
@@ -83,14 +92,27 @@ struct PhoneBrandBar<Details: View>: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 3)
-                    .background(Theme.bar)
+                    .background(glass ? Color.clear : Theme.bar)
             }
         }
-        .background(Theme.bar)
+        if glass {
+            column
+                .glassBar(fallback: Theme.bar, fallbackStroke: nil)
+                .padding(.horizontal, 8)
+                .padding(.top, 4)
+                .overlay(alignment: .bottom) { linkDetails }
+        } else {
+            column
+                .background(Theme.bar)
+                .overlay(alignment: .bottom) { linkDetails }
+        }
+    }
+
+    private var linkDetails: some View {
+        Group {
         // Hung from the bar's foot, over the page and never in the inset,
         // so opening it moves nothing underneath. A tap anywhere on it
         // folds it again; its own `Retry now` still answers first.
-        .overlay(alignment: .bottom) {
             if showingLink {
                 details(isAway)
                     .contentShape(Rectangle())
@@ -349,7 +371,7 @@ struct UsageSheet: View {
         .tint(Theme.phosphor)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .presentationBackground(Theme.bg)
+        .signalSheetBackground()
         .presentationCornerRadius(28)
     }
 }

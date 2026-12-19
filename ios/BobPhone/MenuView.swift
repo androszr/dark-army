@@ -128,6 +128,7 @@ struct MenuView: View {
     let selected: Bool
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @AppStorage("look.classic") private var classicLook = false
 
     /// Two across at every text size: a half-width tile holds "Rebuild &
     /// restart" on one line at the default size and wraps cleanly at an
@@ -172,6 +173,7 @@ struct MenuView: View {
                         tile(section)
                     }
                 }
+                classicLookRow
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
@@ -183,6 +185,30 @@ struct MenuView: View {
             MenuSectionScreen(section: section, client: client,
                               selected: selected && open == section)
         }
+    }
+
+    /// The phone's own look switch (`look.classic`, off by default): on, every
+    /// glass call draws the opaque Signal look from before Liquid Glass.
+    private var classicLookRow: some View {
+        Toggle(isOn: $classicLook) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Classic look")
+                    .font(Theme.Text.body.prose(.medium))
+                    .foregroundStyle(Theme.text)
+                Text("The opaque look from before Liquid Glass. Older iOS always uses it.")
+                    .font(Theme.Text.meta.prose())
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .tint(Theme.phosphor)
+        .padding(.vertical, 10)
+        .padding(.horizontal, 12)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius))
+        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius)
+            .stroke(Theme.control, lineWidth: 1))
+        .accessibilityHint("Switches off Liquid Glass")
     }
 
     private func tile(_ section: MenuSection) -> some View {

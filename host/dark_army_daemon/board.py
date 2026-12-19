@@ -64,7 +64,7 @@ from .knowledge_store import KnowledgeStoreMixin
 # holds. Never call a launcher function from here. `normalise_root` is the
 # folder canonicaliser, pure path arithmetic, and the one spelling of "same
 # project" the dependency refusal in `_update_locked` shares with the queue.
-from .dispatch import MODELS, efforts_for, normalise_root
+from .dispatch import MODELS, efforts_for, local_tag, normalise_root
 from .paths import BOARD_PATH, STATE_DIR, ensure_state_dir
 
 logger = logging.getLogger("dark-army.board")
@@ -186,7 +186,11 @@ logger = logging.getLogger("dark-army.board")
 #: later revision of the route replaced it before it started. Written by
 #: `file_route` alone; a v42 build INSERTs without it, never reads it and
 #: walks a routed goal the old way.
-SCHEMA_VERSION = 43
+#: v44 adds `cards.step_model` (`''` or a local choice `local:<tag>`, ring 1,
+#: a thing a person states: the model a goal's step cards run on, goal cards
+#: only, never renamed or dropped). `TEXT NOT NULL DEFAULT ''`, so a v43
+#: build's INSERT still lands and it never reads it (`docs/local-model.md`).
+SCHEMA_VERSION = 44
 
 #: Ceiling for board.db-wal, applied per connection in `connect()`. SQLite
 #: reuses a WAL file from its start after a checkpoint but never shrinks
@@ -601,6 +605,11 @@ CREATE TABLE IF NOT EXISTS cards (
     -- only, and the sealed doors refuse it. Deliberately single-spaced so the
     -- CREATE and ALTER spellings can be pinned against each other by a grep.
     with_partner TEXT NOT NULL DEFAULT '',
+    -- The model a goal's step cards run on, at v44: `''` (Claude, the
+    -- default) or a local choice `local:<tag>`. A thing a person states
+    -- (ring 1, `_WRITABLE`), goal cards only. Single-spaced like its
+    -- neighbour so the CREATE and ALTER spellings can be pinned by a grep.
+    step_model TEXT NOT NULL DEFAULT '',
     -- How important this piece of work is, 0..100, at v18. A thing a person
     -- states (ring 1, `_WRITABLE`), on `model`'s and `tool`'s side of the
     -- line: Dark Army suggests one once per card and a person may retype or empty
@@ -1044,6 +1053,20 @@ def normalise_priority(value) -> tuple:
     return str(number), ""
 
 
+STEP_MODEL_REFUSAL = ("only a goal card names the model its steps run on, "
+                      "and it is a local model Dark Army can see")
+
+
+def model_allowed(tool: str, model: str) -> bool:
+    """Whether a card of `tool` may name `model`: a model of the shipped
+    catalogue, or a well-formed local choice (`local:<tag>`) on `claude`. The
+    *shape* only here; whether Ollama has the tag is `dispatch.guard`'s, at
+    the moment of Start (`docs/local-model.md`)."""
+    if model in MODELS.get(tool, ()):
+        return True
+    return tool == "claude" and bool(local_tag(model))
+
+
 #: The single-writer ring, as a checkable table rather than prose: each column
 #: here is written by exactly one named verb on `BoardStore`, and is therefore
 #: excluded from `_WRITABLE` — a surface that could set one through `update`
@@ -1131,7 +1154,7 @@ REVISED_COLUMNS = frozenset({
     "title", "summary", "prompt", "workflow", "column_name", "tool",
     "model", "effort", "project", "root", "blocked_by",
     "attachments", "plan_path", "closed_by", "close_note", "manual_steps",
-    "evidence_path", "start_when_planned", "with_partner",
+    "evidence_path", "start_when_planned", "with_partner", "step_model",
     # The importance number, at v18. In here because it is drawn on the card
     # face: a change to it must move the card's change number, or a phone
     # holding a stale copy would never re-fetch it. The
@@ -1320,6 +1343,10 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         # it, normalised to `'1'` / `''` and refused on a card that is not a
         # Claude card (`PARTNER_TOOL_REFUSAL`).
         "with_partner",
+        # The model a goal's steps run on, at v44: a person's statement,
+        # `''` or a well-formed local choice, refused on a card that is not a
+        # goal (`STEP_MODEL_REFUSAL`).
+        "step_model",
         # The importance number, at v18 — `model`'s own line of argument: a
         # thing a person states about their own card. Deliberately **not**
         # in `SINGLE_WRITER`: a person edits it, and Dark Army's one suggestion
@@ -1498,6 +1525,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         # The partner switch, at v43. Spelled identically to the CREATE path
         # above, both reading with_partner TEXT NOT NULL DEFAULT ''.
         ("with_partner", "TEXT NOT NULL DEFAULT ''"),
+        # The goal's step model, at v44. Spelled identically to the CREATE
+        # path above, both reading step_model TEXT NOT NULL DEFAULT ''.
+        ("step_model", "TEXT NOT NULL DEFAULT ''"),
         # The importance number, at v18. Same DEFAULT rule and `model`'s
         # precedent for the type: a schema-17 build opening this file goes
         # on INSERTing without naming it, and its surfaces simply draw no
@@ -2876,7 +2906,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         # with no tool, or a tool with no catalogue, refuse a model rather than
         # carry one nothing will ever honour.
         model = str(fields.get("model") or "")
-        if model and model not in MODELS.get(tool, ()):
+        if model and not model_allowed(tool, model):
             return None, f"this card names a model Dark Army does not offer for {tool}"
         effort = str(fields.get("effort") or "")
         if effort and effort not in efforts_for(tool, model):
@@ -2884,6 +2914,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         partner = normalise_flag(fields.get("with_partner"))
         if partner and tool != "claude":
             return None, PARTNER_TOOL_REFUSAL
+        step_model = str(fields.get("step_model") or "")
+        if step_model and (kind != "goal" or not local_tag(step_model)):
+            return None, STEP_MODEL_REFUSAL
         attached = "\n".join(attachments.split_field(fields.get("attachments")))
         reason = attachments.field_refusal(attached)
         if reason:
@@ -2931,6 +2964,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             "effort": effort,
             "start_when_planned": normalise_flag(fields.get("start_when_planned")),
             "with_partner": partner,
+            "step_model": step_model,
             "priority": priority,
             "area": area,
             "kind": kind,
@@ -3079,6 +3113,10 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 value = normalise_flag(value)
             elif key == "with_partner":
                 value = normalise_flag(value)
+            elif key == "step_model":
+                value = str(value or "")
+                if value and not local_tag(value):
+                    return None, STEP_MODEL_REFUSAL
             elif key == "area":
                 value, refusal = areas.normalise(value)
                 if refusal:
@@ -3149,10 +3187,14 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                     return None, PARTNER_TOOL_REFUSAL
                 if str(current.get("with_partner") or ""):
                     updates["with_partner"] = ""
+        if updates.get("step_model"):
+            new_kind = str(updates.get("kind", current.get("kind")) or "")
+            if new_kind != "goal":
+                return None, STEP_MODEL_REFUSAL
         if "model" in updates or "tool" in updates:
             new_tool = str(updates.get("tool", current.get("tool")) or "")
             named = str(updates.get("model") or "")
-            if named and named not in MODELS.get(new_tool, ()):
+            if named and not model_allowed(new_tool, named):
                 return None, ("this card names a model Dark Army does not offer "
                               f"for {new_tool}")
             retooled = "tool" in updates and updates["tool"] != current.get("tool")
@@ -3884,7 +3926,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
     def file_route(self, goal_id: str, root: str, steps: list,
                    retire_ids, author: str, now: float, *,
                    tool: str = "", max_children: int = 0,
-                   note_author: str = "user") -> tuple:
+                   note_author: str = "user", model: str = "") -> tuple:
         """A goal's pilot files its whole route. `(result_or_None, words)`;
         `result` is `{"cards": [...], "retired": [ids]}`.
 
@@ -3927,7 +3969,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                     "title": step.get("title"), "summary": step.get("summary"),
                     "prompt": step.get("summary"), "root": root,
                     "column_name": "prep", "goal_id": gid, "tool": tool,
-                    "author": author}, "")
+                    "model": model, "author": author}, "")
                 if card is None:
                     return None, refusal
                 card["route_step"] = str(place)

@@ -19,16 +19,17 @@ struct AutopilotRail: View {
             PageColumnHeader(page: "autopilot", readAt: page.readAt,
                              loading: page.loading, onRefresh: onRefresh,
                              onBoard: onBoard, boardTitle: boardTitle)
-            if page.goals.isEmpty {
-                Text(page.listed ? "No goals yet. File a goal card and press START."
-                                 : "reading the goals…")
+            if page.visibleGoals.isEmpty {
+                Text(!page.listed ? "reading the goals…"
+                     : page.goals.isEmpty ? "No goals yet. File a goal card and press START."
+                     : "No goals for the chosen project. Choose All on the left to see every goal.")
                     .font(Theme.mono(11))
                     .foregroundStyle(Theme.faint)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                ScrollView(.horizontal, showsIndicators: page.goals.count > 3) {
+                ScrollView(.horizontal, showsIndicators: page.visibleGoals.count > 3) {
                     HStack(spacing: 6) {
-                        ForEach(page.goals) { goal in goalButton(goal) }
+                        ForEach(page.visibleGoals) { goal in goalButton(goal) }
                     }
                     .padding(.bottom, 2)
                 }

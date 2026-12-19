@@ -37,7 +37,7 @@ def test_the_row_takes_both_chips_as_optional_actions():
     assert 'chip("⌗", action: onShowCard' in row
     assert 'chip("↗", action: onJump' in row
     assert "Jump to terminal" in row
-    assert "Show this session's card on the board" in row
+    assert "Open this session's card" in row
     # A chip with no action draws its empty slot, never a disabled button.
     assert "Color.clear.frame(width: Self.chipSize, height: Self.chipSize)" in row
     assert ".disabled(" not in row

@@ -97,7 +97,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         win.identifier = NSUserInterfaceItemIdentifier("bob-settings")
         win.title = "Settings"
         win.contentView = NSHostingView(
-            rootView: SettingsWindowRoot(client: client, state: state, actions: actions))
+            rootView: SettingsWindowRoot(client: client, state: state, actions: actions)
+                .signalLook(client))
         win.delegate = self
         win.level = .normal
         // The red button puts it away; the object is reused for the next open.

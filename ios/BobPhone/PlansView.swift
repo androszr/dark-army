@@ -146,7 +146,7 @@ struct PlansView: View {
         }
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .padding(.horizontal, 12)
-        .fieldWell(focused: searchFocused, onTap: { searchFocused = true })
+        .fieldWell(focused: searchFocused, glass: true, onTap: { searchFocused = true })
         .padding(.horizontal, 12)
     }
 

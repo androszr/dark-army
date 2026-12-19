@@ -124,16 +124,13 @@ def test_the_rendered_pack_carries_the_port_aware_autopilot():
 
 # --- the pilot's board read (goal_board.py) -------------------------------
 
-import importlib.util as _ilu
+from dark_army_daemon.script_loader import load_script
 
 
 def _goal_board(where: str):
     path = (ROOT / ".claude/skills/autopilot/goal_board.py" if where == "checkout"
             else PACK / "autopilot/goal_board.py")
-    spec = _ilu.spec_from_file_location(f"goal_board_{where}", path)
-    mod = _ilu.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_script(f"goal_board_{where}", path)
 
 
 def test_goal_board_copies_are_identical():

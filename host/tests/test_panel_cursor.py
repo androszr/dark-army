@@ -287,9 +287,18 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # 2026-12-17 the Pilot lessons page's Save, Show and Restore
     # (`PilotLessonsPage.swift`, `plans/2026-12-17-pilot-lessons.md`): 319 to
     # 322.
+    # 2026-12-19 the Hard rules window's Refresh, the goal tile's rules line
+    # and the card window's, composer's and tick's See the rules
+    # (`HardRulesWindow.swift`, `plans/2026-12-18-show-which-rules-are-
+    # enforced.md`): 322 to 325.
     # 2026-12-19 the chat's control room: an agent banner's monitor opens
-    # the full banner (`Markdown.swift`'s `AgentBannerMonitor`): 322 to 323.
-    assert 80 <= count <= 323, (
+    # the full banner (`Markdown.swift`'s `AgentBannerMonitor`): 325 to 326.
+    # 2026-12-19 the local model: Test speed on the dashboard's local-model
+    # box, the new-terminal sheet's Run on menu and the goal card's Steps run
+    # on picker (`docs/local-model.md`): 326 to 329.
+    # 2026-12-19 the Local tile's own model picker under the assistant row
+    # (`BoardCardSheet.localModelField`, `docs/local-model.md`): 329 to 330.
+    assert 80 <= count <= 330, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

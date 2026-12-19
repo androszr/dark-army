@@ -143,6 +143,63 @@ final class ProviderSwitchTests: XCTestCase {
         XCTAssertNil(state.switcherFocused)
     }
 
+    // MARK: - the Local tile (Claude on a `local:<tag>` model)
+
+    private let tags = ["local:qwen3.6:27b", "local:gemma4"]
+
+    func testLocalSitsRightAfterClaudeOnlyWhenThereIsALocalModel() {
+        XCTAssertEqual(ProviderChoice.offered(tools: three, localModels: tags, model: ""),
+                       ["claude", "local", "codex", "grok"])
+        XCTAssertEqual(ProviderChoice.offered(tools: three, localModels: [], model: ""), three)
+        // A card already on a local model keeps its tile while Ollama lists none.
+        XCTAssertEqual(ProviderChoice.offered(tools: three, localModels: [],
+                                              model: "local:gemma4"),
+                       ["claude", "local", "codex", "grok"])
+        // No Claude, no Local: it runs on Claude.
+        XCTAssertEqual(ProviderChoice.offered(tools: ["codex"], localModels: tags, model: ""),
+                       ["codex"])
+    }
+
+    func testTheShownTileReadsThePair() {
+        XCTAssertEqual(ProviderChoice.shown(tool: "claude", model: "local:gemma4"), "local")
+        XCTAssertEqual(ProviderChoice.shown(tool: "claude", model: "opus"), "claude")
+        XCTAssertEqual(ProviderChoice.shown(tool: "claude", model: "local:"), "claude")
+        XCTAssertEqual(ProviderChoice.shown(tool: "", model: ""), "")
+        XCTAssertFalse(ProviderChoice.wordChipOnly(
+            tools: ProviderChoice.offered(tools: three, localModels: tags, model: ""),
+            selected: "local"))
+    }
+
+    func testAPressWritesThePair() {
+        // Local from anywhere: Claude on the first local model.
+        XCTAssertEqual(ProviderChoice.write(picked: "local", tool: "codex", model: "",
+                                            localModels: tags),
+                       ProviderChoice.Write(tool: "claude", model: "local:qwen3.6:27b"))
+        XCTAssertEqual(ProviderChoice.write(picked: "local", tool: "claude", model: "opus",
+                                            localModels: tags),
+                       ProviderChoice.Write(tool: "claude", model: "local:qwen3.6:27b"))
+        // Claude from Local: Claude's Default.
+        XCTAssertEqual(ProviderChoice.write(picked: "claude", tool: "claude",
+                                            model: "local:gemma4", localModels: tags),
+                       ProviderChoice.Write(tool: "claude", model: ""))
+        // The chosen tile again is no write; Local with nothing listed is none.
+        XCTAssertNil(ProviderChoice.write(picked: "local", tool: "claude",
+                                          model: "local:gemma4", localModels: tags))
+        XCTAssertNil(ProviderChoice.write(picked: "local", tool: "", model: "",
+                                          localModels: []))
+        XCTAssertEqual(ProviderChoice.write(picked: "grok", tool: "claude",
+                                            model: "local:gemma4", localModels: tags),
+                       ProviderChoice.Write(tool: "grok", model: ""))
+    }
+
+    func testEachTileOffersItsOwnModels() {
+        let options = ["opus", "sonnet", "local:gemma4"]
+        XCTAssertEqual(ProviderChoice.models(shown: "local", options: options),
+                       ["local:gemma4"])
+        XCTAssertEqual(ProviderChoice.models(shown: "claude", options: options),
+                       ["opus", "sonnet"])
+    }
+
     func testTheLayoutConstantsAreThePinnedOnes() {
         XCTAssertEqual(ProviderSwitch.markSize, 10)
         XCTAssertEqual(ProviderSwitch.target, 16)

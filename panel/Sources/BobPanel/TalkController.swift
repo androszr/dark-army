@@ -94,7 +94,7 @@ final class TalkController: ObservableObject {
         guard transport == nil else { return }
         transport = client
         listener = TalkEngine()
-        windows = TalkWindows()
+        windows = TalkWindows(client: client)
         wireWindows()
         TalkHotKey.shared.onPress = { [weak self] in self?.pressed() }
         TalkHotKey.shared.onRelease = { [weak self] in self?.released() }
