@@ -3,7 +3,7 @@ import SwiftUI
 import WebKit
 import UniformTypeIdentifiers
 
-/// The settings window: a sidebar of eight sections (`SettingsSections`)
+/// The settings window: a sidebar of nine sections (`SettingsSections`)
 /// beside the selected section's page, or — while the search box has text —
 /// every section's hits. Every entry drawn is read off `SettingsMenuModel.rows`
 /// through `SettingsSearch.groups`; the section table places groups and adds
@@ -30,8 +30,11 @@ struct SettingsWindowRoot: View {
                                                   query: state.query),
                         query: state.query, state: state)
                 } else if let page = pages.first(where: { $0.id == state.section }) {
-                    SettingsPageView(page: page, rows: rows, actions: actions, state: state)
-                        .id(page.id)
+                    VStack(spacing: 0) {
+                        SettingProposalBar(client: client, state: state, actions: actions)
+                        SettingsPageView(page: page, rows: rows, actions: actions, state: state)
+                            .id(page.id)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -78,7 +81,7 @@ struct SettingsWindowRoot: View {
                 .opacity(0)
                 .accessibilityHidden(true)
         )
-        // ⌘1…⌘8: the sections, on the same zero-size precedent. On this
+        // ⌘1…⌘9: the sections, on the same zero-size precedent. On this
         // window only — never the panel's main menu, which would make them
         // app-wide.
         .background(

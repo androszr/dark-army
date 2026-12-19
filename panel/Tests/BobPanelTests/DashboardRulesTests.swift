@@ -2,6 +2,25 @@ import XCTest
 @testable import BobPanel
 
 final class DashboardRulesTests: XCTestCase {
+    private func owner(_ session: String) -> VitalsOwner {
+        VitalsOwner(sessionId: session, cpuPct: nil, ramMb: 0)
+    }
+
+    func testResourcesKeepOnlyTheChosenProjectsSessions() {
+        let owners = [owner("a1"), owner(""),
+                      owner("mc"), owner("b1"),
+                      owner("gone")]
+        let projects = ["a1": "trains", "mc": "trains", "b1": "dark-army"]
+        XCTAssertEqual(DashboardRules.scopedOwners(owners, selected: [], projects: projects,
+                                                   missions: ["mc"]), owners)
+        XCTAssertEqual(DashboardRules.scopedOwners(owners, selected: ["trains"],
+                                                   projects: projects, missions: ["mc"])
+                        .map(\.sessionId), ["a1"])
+        XCTAssertEqual(DashboardRules.scopedOwners(owners, selected: ["trains", "dark-army"],
+                                                   projects: projects, missions: ["mc"])
+                        .map(\.sessionId), ["a1", "b1"])
+    }
+
     func testAnOlderDaemonDrawsNoGauges() {
         XCTAssertEqual(DashboardRules.gauges(vitals: VitalsSection(), power: PowerSection()), [])
     }

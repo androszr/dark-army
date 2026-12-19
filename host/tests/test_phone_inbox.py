@@ -316,6 +316,14 @@ struct MergeTrip {
     var line = ""
     var material: String { "\(root):\(Int(trippedAt))" }
 }
+// A proposed Settings switch's shape `Inbox.items(proposals:)` reads. The
+// fixtures carry none, so the list stays empty here.
+struct SettingProposal {
+    var id = ""
+    var setting = ""
+    var sentence = ""
+    var askedAt: Double = 0
+}
 struct PermissionPrompt {
     var sessionId = ""
     var requestId = ""

@@ -119,3 +119,43 @@ turns autopilot on, moving it back to Backlog pauses it.** Finished cards
 wait on the Worktrees screen while Dark Army reviews and merges them by itself (Review &
 merge); one the review stops or a merge cannot land waits for the person's
 MERGE — autopilot never pushes. Stop there.
+
+## A loop instead of a goal
+
+A **loop** is a goal that never finishes: one purpose and one number to keep
+under a limit, run a week at a time. Use it when the person wants part of the
+project kept healthy over months (docs drift, unused features), not built
+once. Follow sections 1, 3 and 4 above as for a goal, with these changes.
+
+**The one screen** (instead of the two above; read what the tree answers
+first). Offer a loop only when the project has `analytics/events.md`:
+
+- *Which number should it keep?* — **Silent analytics events** (Recommended):
+  the events the list calls live that sent nothing for 30 days. It is the
+  only number Dark Army reads today, so offer no other.
+- *How many silent events are acceptable?* — a whole number, 0 to start.
+- *How many of the loop's cards may be open at once?* — 1 / **2
+  (Recommended)** / 3.
+- *Budget per five-hour usage window?* — Light / **Half (Recommended)** /
+  Most, as for a goal.
+
+**The loop charter** replaces `Done when` and `Deadline` with `Keeps`,
+`Renews` and `Open cards`; the answer block stays exactly this shape:
+
+```
+# Loop: <short title>
+
+- **Goal:** <one sentence, the person's words>
+- **Keeps:** silent_events at most <n>
+- **Renews:** <today plus six days, YYYY-MM-DD>
+- **Open cards:** 1 | 2 | 3
+- **Never:** <what must not happen, or none>
+- **Budget:** light | half | most
+```
+
+File it as in section 4. Dark Army refuses a second loop over the same number
+in the same project and says why.
+
+Then one line to the person: the loop card is on the board; **START turns it
+on, it runs a week at a time, and Keep going for a week on the Autopilot page
+renews it; unrenewed, it pauses by itself.** Stop there.
