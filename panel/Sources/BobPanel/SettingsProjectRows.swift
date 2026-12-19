@@ -8,6 +8,7 @@ extension SettingsMenuModel {
         ("web", "Web"),
         ("ios", "iOS"),
         ("both", "Both"),
+        ("mac", "Mac app"),
     ]
 
     static func projectRows(_ enrollment: Enrollment,
