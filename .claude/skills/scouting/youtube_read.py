@@ -16,8 +16,9 @@ Writes into --out (a scratch folder outside the checkout):
                      `COVERAGE` line (also printed)
     transcript.md    one `[mm:ss] text` line per spoken segment
     description.txt  the video's own description
-    frames/f_NNNN.jpg  at most 120 pictures: every slide change (the same
-                       picture twice is dropped) and one every 15 s
+    frames/f_NNNN.jpg  every slide change (the same picture twice is
+                       dropped) and one every 15 s; up to ten a minute,
+                       at least 120, backup pictures dropped first
 
 and deletes the video and its sound before it exits. Exit 0 when a transcript
 or frames came, else 1; the last stdout line is always the manifest's path or
@@ -67,12 +68,20 @@ LOCAL_ENGINES = frozenset(("whisperkit", "parakeet", "parakeet-pro", "whispercpp
 # scores well under 0.3, so the threshold is low; a one-second gap keeps a
 # camera cut or a build animation from flooding the cut, mpdecimate drops a
 # picture that barely differs from the one before (the same slide), and the
-# floor still takes a picture every 15 s. Up to 120 pictures, wide enough
-# that the words on a slide stay readable.
+# floor still takes a picture every 15 s. Wide enough that the words on a
+# slide stay readable.
+#
+# How many are kept grows with the video: ten a minute, never fewer than
+# MIN_FRAMES, never more than MAX_FRAMES (two hours' worth). Only a video
+# that changes more than that loses any, and then the 15-second backup
+# pictures go first (on a talk they are mostly the speaker), slide changes
+# last.
 SCENE_THRESHOLD = 0.1
 SCENE_GAP_SECONDS = 1
 FLOOR_SECONDS = 15
-MAX_FRAMES = 120
+FRAMES_PER_MINUTE = 10
+MIN_FRAMES = 120
+MAX_FRAMES = 1200
 MAX_WIDTH = 1568
 MAX_HEIGHT = 1080
 
@@ -574,6 +583,38 @@ def thin_evenly(items: Sequence, k: int) -> list:
     return out
 
 
+def frame_cap(duration_s: float) -> int:
+    """How many pictures a video of this length may keep."""
+    per_minute = int(-(-max(duration_s, 0.0) * FRAMES_PER_MINUTE // 60))
+    return max(MIN_FRAMES, min(MAX_FRAMES, per_minute))
+
+
+def is_floor_pick(prev_t: float, t: float) -> bool:
+    """True when a picture came from the 15-second backup, not a change on
+    screen: it lands a whole number of floor periods after the one before
+    (more than one when the same-picture filter dropped those between)."""
+    gap = t - prev_t
+    k = round(gap / FLOOR_SECONDS)
+    return k >= 1 and abs(gap - k * FLOOR_SECONDS) < 0.25
+
+
+def thin_for_cap(frames: Sequence[Frame], cap: int) -> List[Frame]:
+    """All frames when they fit; else drop backup pictures first (evenly),
+    and thin the rest evenly only when even that is not enough. The first
+    and the last picture always stay."""
+    n = len(frames)
+    if n <= cap:
+        return list(frames)
+    floor = [i for i in range(1, n - 1) if is_floor_pick(frames[i - 1].t, frames[i].t)]
+    drop_needed = n - cap
+    if len(floor) >= drop_needed:
+        kept_floor = set(thin_evenly(floor, len(floor) - drop_needed))
+        dropped = set(floor) - kept_floor
+        return [f for i, f in enumerate(frames) if i not in dropped]
+    changes = [f for i, f in enumerate(frames) if i not in set(floor)]
+    return thin_evenly(changes, cap)
+
+
 def cut_frames(video: str, frames_dir: str, *, ffmpeg: str, runner: Runner,
                log: Callable[[str], None] = lambda s: None) -> Tuple[List[Frame], int]:
     """`(kept frames, how many ffmpeg cut before thinning)`."""
@@ -591,14 +632,16 @@ def cut_frames(video: str, frames_dir: str, *, ffmpeg: str, runner: Runner,
             os.unlink(os.path.join(frames_dir, f))
         raise ReadError("%d pictures but %d times" % (len(files), len(times)))
     frames = [Frame(n, t) for n, t in zip(files, times)]
-    keep = thin_evenly(frames, MAX_FRAMES)
+    cap = frame_cap(frames[-1].t)
+    keep = thin_for_cap(frames, cap)
     names = {f.name for f in keep}
     for f in frames:
         if f.name not in names:
             os.unlink(os.path.join(frames_dir, f.name))
     log("frames: ffmpeg cut %d pictures (%s–%s), kept %d%s" % (
         len(frames), fmt_time(frames[0].t), fmt_time(frames[-1].t), len(keep),
-        "" if len(keep) == len(frames) else " evenly spread (cap %d)" % MAX_FRAMES))
+        " (cap %d)" % cap if len(keep) == len(frames) else
+        " (cap %d for this length: backup pictures dropped first)" % cap))
     return keep, len(frames)
 
 

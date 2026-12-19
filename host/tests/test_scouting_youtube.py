@@ -191,10 +191,46 @@ def test_frames_filter_is_one_argv_element():
 
 def test_a_talk_keeps_enough_pictures_to_read_its_slides():
     # A slide deck runs to dozens of slides; 24 pictures lost most of them.
-    assert yt.MAX_FRAMES >= 120 and yt.FLOOR_SECONDS <= 15
+    assert yt.MIN_FRAMES >= 120 and yt.FLOOR_SECONDS <= 15
     assert yt.SCENE_THRESHOLD <= 0.1
     assert "bv*[height<=1080]+ba/b[height<=1080]/b" in yt.ytdlp_args(
         "yt-dlp", VID, "/w", None, False)
+
+
+def test_the_cap_grows_with_the_video():
+    assert yt.frame_cap(0) == yt.MIN_FRAMES
+    assert yt.frame_cap(20 * 60) == 200  # a 20-minute talk: ten a minute
+    assert yt.frame_cap(23 * 60 + 1) == 231
+    assert yt.frame_cap(60 * 60) == 600
+    assert yt.frame_cap(10 * 60 * 60) == yt.MAX_FRAMES
+
+
+def test_a_busy_video_loses_backup_pictures_before_slide_changes():
+    F = yt.Frame
+    # slide changes at odd times, backup pictures 15 s after each
+    frames = [F("f_0001.jpg", 0.0)]
+    t = 0.0
+    for i in range(10):
+        t += 3.3
+        frames.append(F("c%d" % i, t))      # a change on screen
+        t += 15.0
+        frames.append(F("b%d" % i, t))      # the 15-second backup
+    t += 2.0
+    frames.append(F("last", t))
+    kept = yt.thin_for_cap(frames, 16)
+    names = [f.name for f in kept]
+    assert len(kept) == 16
+    assert all("c%d" % i in names for i in range(10))  # every change kept
+    assert names[0] == "f_0001.jpg" and names[-1] == "last"
+    assert yt.thin_for_cap(frames, 100) == frames
+    # fewer slots than changes: backups all go, changes thinned evenly
+    few = yt.thin_for_cap(frames, 5)
+    assert len(few) == 5 and not any(n.name.startswith("b") for n in few)
+
+
+def test_a_backup_picture_is_told_from_a_change():
+    assert yt.is_floor_pick(10.0, 25.0) and yt.is_floor_pick(10.0, 40.04)
+    assert not yt.is_floor_pick(10.0, 13.3) and not yt.is_floor_pick(10.0, 31.0)
 
 
 def test_the_reference_has_the_run_write_up_every_slide():
@@ -294,9 +330,9 @@ def test_a_video_is_heard_and_seen(tmp_path):
     out, m = _run(tmp_path, tools)
     assert m["transcript_source"] == "mw"
     assert (out / "transcript.md").read_text() == "[00:02] Spoken words.\n"
-    assert len(m["frames"]) == 120  # thinned
+    assert len(m["frames"]) == 150  # 74 minutes may keep 745: none dropped
     assert m["frames"][0] == {"file": "frames/f_0001.jpg", "at": "00:00", "t": 0.0}
-    assert len(list((out / "frames").glob("*.jpg"))) == 120
+    assert len(list((out / "frames").glob("*.jpg"))) == 150
     assert m["title"] == "A talk" and m["channel"] == "Chan" and m["duration_s"] == 95
     assert (out / "description.txt").read_text() == "About agents."
     assert not (out / ".work").exists()  # the video and the sound are gone
