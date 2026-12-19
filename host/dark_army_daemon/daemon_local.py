@@ -16,6 +16,7 @@ does, so `daemon.py` grows only the call sites. Four rules hold throughout:
 
 import asyncio
 import logging
+import threading
 import time
 from typing import Optional
 
@@ -28,6 +29,17 @@ logger = logging.getLogger(__name__)
 
 
 class LocalModelMixin:
+    def _local_lock(self):
+        """The one lock over every read-modify-write of the ledger: the
+        executor (`_observe_local_usage`, `_local_refresh`) and the loop
+        (`_record_local_helper`, the speed test) both write it. Re-entrant,
+        never held across network I/O or an await."""
+        lock = self.__dict__.get("_local_usage_lock")
+        if lock is None:
+            lock = self.__dict__.setdefault("_local_usage_lock",
+                                            threading.RLock())
+        return lock
+
     # --- Ollama's state ---------------------------------------------------
 
     def _local_ledger_path(self):
@@ -66,15 +78,19 @@ class LocalModelMixin:
         self._local_reading_at = now
         self._local_reading_wall = wall
         try:
-            state = self._local_ledger()
             names = [m["name"] for m in reading.get("models") or []]
-            remembered = local_usage.remember_models(state, names)
-            if remembered is not state and (remembered["known_models"]
-                                            != state.get("known_models")):
-                self._local_usage = remembered
+            with self._local_lock():
+                state = self._local_ledger()
+                remembered = local_usage.remember_models(state, names)
+                moved = (remembered is not state
+                         and remembered["known_models"]
+                         != state.get("known_models"))
+                if moved:
+                    self._local_usage = remembered
+                self._local_known = list(self._local_usage.get("known_models")
+                                         or [])
+            if moved:
                 self._local_save()
-            self._local_known = list(self._local_usage.get("known_models")
-                                     or [])
         except Exception:
             logger.debug("local model ledger failed", exc_info=True)
         if self._local_choice_tags() != before:
@@ -94,10 +110,20 @@ class LocalModelMixin:
             logger.debug("could not republish the board", exc_info=True)
 
     def _local_save(self) -> None:
+        # The disk write holds only its own lock, never the ledger's: the
+        # snapshot is taken after that lock is won, so a later save always
+        # writes a state at least as new as an earlier one's. The ledger is
+        # replaced, never mutated, so the reference is a stable snapshot.
         try:
-            local_usage.save(self._local_ledger_path(),
-                             self.__dict__.get("_local_usage")
-                             or local_usage.empty())
+            save_lock = self.__dict__.get("_local_save_lock")
+            if save_lock is None:
+                save_lock = self.__dict__.setdefault(
+                    "_local_save_lock", threading.Lock())
+            with save_lock:
+                with self._local_lock():
+                    snapshot = (self.__dict__.get("_local_usage")
+                                or local_usage.empty())
+                local_usage.save(self._local_ledger_path(), snapshot)
         except Exception:
             logger.debug("could not save the local-usage ledger",
                          exc_info=True)
@@ -162,9 +188,15 @@ class LocalModelMixin:
         that ended. Executor only (a file write when it changed)."""
         rows = []
         for category, entries in (snapshot or {}).items():
-            if category in ("finished", "abandoned"):
+            if category == "abandoned":
                 continue
             for entry in entries or []:
+                # `_enrich_agent_stubs` promotes a live-but-quiet row into
+                # `finished` with `alive=True`: still live. Only a real
+                # tombstone (not alive) is skipped.
+                if (category == "finished" and isinstance(entry, dict)
+                        and entry.get("alive") is not True):
+                    continue
                 if isinstance(entry, dict) and entry.get("local_model"):
                     rows.append({
                         "session_id": entry.get("session_id") or "",
@@ -172,17 +204,21 @@ class LocalModelMixin:
                         "stop_failures": entry.get("stop_failures") or 0,
                         "metrics": entry.get("metrics") or {}})
         self._live_local_rows = rows
-        state = self._local_ledger()
-        if not rows and not any(e.get("status") == "live"
-                                for e in state.get("entries") or []):
+        with self._local_lock():
+            state = self._local_ledger()
+            idle = not rows and not any(e.get("status") == "live"
+                                        for e in state.get("entries") or [])
+        if idle:
             return
         try:
             cards = self._card_ids_by_session()
         except Exception:
             cards = {}
-        new, ended, changed = local_usage.observe(
-            state, rows, time.time(), card_by_sid=cards)
-        self._local_usage = new
+        with self._local_lock():
+            state = self._local_ledger()
+            new, ended, changed = local_usage.observe(
+                state, rows, time.time(), card_by_sid=cards)
+            self._local_usage = new
         if changed:
             self._local_save()
         for entry in ended:
@@ -249,9 +285,10 @@ class LocalModelMixin:
         memory update; the write goes to the executor."""
         if not tag:
             return
-        state = self.__dict__.get("_local_usage") or local_usage.empty()
-        self._local_usage = local_usage.record_helper(
-            state, helper, ok, seconds, tag, time.time())
+        with self._local_lock():
+            state = self.__dict__.get("_local_usage") or local_usage.empty()
+            self._local_usage = local_usage.record_helper(
+                state, helper, ok, seconds, tag, time.time())
         loop = self.__dict__.get("_loop")
         if loop is None:
             return
@@ -293,8 +330,9 @@ class LocalModelMixin:
             finally:
                 self._local_speed_running = False
             stored = {**result, "model": tag, "at": time.time()}
-            state = self.__dict__.get("_local_usage") or local_usage.empty()
-            self._local_usage = local_usage.with_speed_test(state, stored)
+            with self._local_lock():
+                state = self.__dict__.get("_local_usage") or local_usage.empty()
+                self._local_usage = local_usage.with_speed_test(state, stored)
             await loop.run_in_executor(None, self._local_save)
             self._log_event(
                 "local_speed_tested",

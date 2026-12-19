@@ -1221,3 +1221,5 @@ caller's. The `local_model` section is in `_OMITTABLE_SECTIONS` and **not** in
 counts and model tags and **no path, URL, key or prompt**. `local_model_speed_test`
 is the Mac panel's own loopback verb (desk token and Origin through
 `_authorised`) and is on neither `LAN_ACTIONS` nor `REMOTE_ACTIONS`.
+
+`model = local:<tag>` is accepted on the existing `board_update` / `board_create` `model` field of both sealed doors (shape-checked in the store; Start re-checks the tag against Ollama's live list). `step_model` is **loopback-only**: `_door_payload` drops it from **every** sealed action (not a named list: `board_reset`, `board_reorder` and any verb added later that reads `_board_fields` are covered) on both doors and for the paired bot, dropped rather than refused so the rest of the write lands.

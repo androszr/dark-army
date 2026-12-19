@@ -54,7 +54,7 @@ def _clean(raw) -> dict:
     models = raw.get("known_models")
     if isinstance(models, list):
         out["known_models"] = [m for m in models if isinstance(m, str)
-                               and local_models.LOCAL_TAG_RE.match(m)]
+                               and local_models.LOCAL_TAG_RE.fullmatch(m)]
     speed = raw.get("speed_test")
     if isinstance(speed, dict):
         out["speed_test"] = speed
@@ -147,7 +147,7 @@ def observe(state: dict, rows, now: float, card_by_sid: Optional[dict] = None):
         tin = _num(m.get("ctx_input_tokens"), 0)
         tout = _num(m.get("ctx_output_tokens"), 0)
         errors = _num(row.get("stop_failures"), 0)
-        if tag not in known and local_models.LOCAL_TAG_RE.match(tag):
+        if tag not in known and local_models.LOCAL_TAG_RE.fullmatch(tag):
             known.add(tag)
             changed = True
         entry = by_id.get(sid)

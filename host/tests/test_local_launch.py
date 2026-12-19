@@ -550,9 +550,18 @@ def test_state_local_model_section(daemon):
         assert key in today
     assert today["sessions"] == 1 and today["tokens_in"] == 12000
     assert today["tok_s"] == 50.0
-    # the sealed door's picture carries it too, and nothing secret rides it
-    picture = api_server.phone_picture(server.state())
-    assert picture["local_model"]["today"]["sessions"] == 1
+    # the sealed door's own state read carries every figure, and nothing
+    # secret rides it
+    import asyncio
+    status, _c, raw = asyncio.run(server._sealed_run(
+        "state", {}, "fixture", actions=server.LAN_ACTIONS,
+        check_lease=False, record=False))
+    assert status == 200
+    picture = json.loads(raw)
+    sealed_today = picture["local_model"]["today"]
+    for key in ("sessions", "tokens_in", "tokens_out", "tok_s", "saved_usd"):
+        assert key in sealed_today, key
+    assert sealed_today["sessions"] == 1
     blob = json.dumps(picture["local_model"])
     assert "127.0.0.1" not in blob and "token" not in blob.lower().replace(
         "tokens_in", "").replace("tokens_out", "")

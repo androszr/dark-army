@@ -51,7 +51,7 @@ CAVEAT = ("Runs on this Mac through Ollama: free and private, but much weaker "
 #: (a flag), no `..`, no space, nothing a shell or a parser would read.
 _SEG = r"[A-Za-z0-9][A-Za-z0-9._-]*"
 LOCAL_TAG_RE = re.compile(
-    "^(?=.{1,100}$)" + _SEG + "(?:/" + _SEG + ")?(?::" + _SEG + ")?$")
+    r"\A(?=.{1,100}\Z)" + _SEG + "(?:/" + _SEG + ")?(?::" + _SEG + r")?\Z")
 
 
 def is_local_model_id(model_id) -> bool:
@@ -65,7 +65,7 @@ def is_local_model_id(model_id) -> bool:
     text = model_id.strip()
     if not text or "claude" in text.lower() or ":" not in text:
         return False
-    return LOCAL_TAG_RE.match(text) is not None
+    return LOCAL_TAG_RE.fullmatch(text) is not None
 
 
 def env_pairs(tag: str) -> list:
@@ -136,7 +136,7 @@ def parse_reading(version, tags, ps) -> dict:
     for item in _dict(tags).get("models") or []:
         item = _dict(item)
         name = str(item.get("name") or "").strip()
-        if not name or LOCAL_TAG_RE.match(name) is None:
+        if not name or LOCAL_TAG_RE.fullmatch(name) is None:
             continue
         caps = item.get("capabilities")
         if isinstance(caps, list) and "tools" not in caps:
@@ -147,7 +147,7 @@ def parse_reading(version, tags, ps) -> dict:
     for item in _dict(ps).get("models") or []:
         item = _dict(item)
         name = str(item.get("name") or "").strip()
-        if not name:
+        if not name or LOCAL_TAG_RE.fullmatch(name) is None:
             continue
         loaded.append({
             "name": name,
