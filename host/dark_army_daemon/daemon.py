@@ -1479,6 +1479,11 @@ POWER_SOURCE_INTERVAL = 60.0
 # an API error the human still wants to see the moment it happens.
 PARKED_CARD_HOOKS = ("Stop", "Notification")
 
+#: How long a Stop or idle Notification that nothing explains waits before it
+#: raises its card: the board's own hysteresis (`session_stats`), so a turn
+#: that carries on within it never shows Needs you, chimes or buzzes.
+CARD_GRACE_SECONDS = ss.WAITING_HYSTERESIS_SECONDS
+
 # What a subagent's own hook event is allowed to do to its parent's row.
 #
 # Grok fires a child's PreToolUse / PostToolUse / UserPromptSubmit / SessionEnd
@@ -1897,6 +1902,9 @@ class _HookStep(NamedTuple):
     subagent_type: str
     now: float
     now_mono: float
+    #: A prompt Claude Code submitted by itself (a helper's hand-back, a
+    #: background task's result), the hook handler's `machine_prompt`.
+    machine_prompt: bool = False
 
 
 class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
@@ -3655,14 +3663,107 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         elif event == "add":
             details.append(f"msg={msg.get('message', '')[:30]}")
         details.extend(f"{key}={msg[key]}" for key in ("source", "reason", "pid") if msg.get(key))
+        if msg.get("machine_prompt") is True:
+            details.append("machine=1")
         held = self._session_states.get(session_id) if session_id else None
         named = ((held or {}).get("project") or project) if session_id else ""
         logger.info("Hook message: event=%s hook=%s session=%s%s%s",
                     event, hook, session_id[:12], f" [{named}]" if named else "",
                     "".join(" " + item for item in details))
 
-    def _drop_card(self, session_id: str) -> None:
+    def _drop_card(self, session_id: str, outcome: str = "dismissed") -> None:
         self._active_notifications.pop(session_id, None)
+        self._end_needs_you(session_id, outcome)
+
+    def _end_needs_you(self, session_id: str, outcome: str) -> None:
+        """Record how a raised Stop / Notification card ended, once: a log
+        line and the anonymous `needs_you_ended` event
+        (`tools/needs_you_audit.py` reads the line). Reads and writes nothing
+        else; a session with no recorded raise leaves nothing."""
+        raised = self.__dict__.setdefault("_card_raised_at", {})
+        entry = raised.pop(session_id, None)
+        if entry is None:
+            return
+        seconds = max(0, int(round(time.monotonic() - entry[0])))
+        logger.info("Needs-you ended for %s: %s after %ss",
+                    session_id[:12], outcome, seconds)
+        try:
+            self.analytics().track("needs_you_ended", {
+                "outcome": outcome, "seconds": seconds,
+                "card_run": bool(entry[1]),
+            })
+        except Exception:  # pragma: no cover - a count never breaks a hook
+            logger.debug("needs_you_ended not counted", exc_info=True)
+
+    def _cancel_card_grace(self, session_id: str) -> None:
+        handle = self.__dict__.setdefault("_card_grace", {}).pop(session_id, None)
+        if handle is not None:
+            handle.cancel()
+
+    def _defer_card(self, session_id: str, msg: dict) -> bool:
+        """Hold a Stop / idle-Notification card for `CARD_GRACE_SECONDS`.
+
+        Only the card is held (the state is already set, so the bucket and
+        its hysteresis are as before); the chime, the alert and the buzz all
+        follow `_raise_card`. A card already showing is refreshed at once.
+        False when the card should be raised now: nothing to wait for, or no
+        loop to wait on. Any later hook for the session cancels the wait
+        (`_handle_message`), `_forget_session` too."""
+        if CARD_GRACE_SECONDS <= 0 or session_id in self._active_notifications:
+            return False
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return False
+        graces = self.__dict__.setdefault("_card_grace", {})
+        self._cancel_card_grace(session_id)
+        # The state the session held before this Stop's own step moves it, so
+        # a re-check that finds it parked can put it back.
+        prior = (self._session_states.get(session_id) or {}).get("state")
+        tasks = self.__dict__.setdefault("_grace_tasks", set())
+
+        def fire() -> None:
+            graces.pop(session_id, None)
+            task = loop.create_task(self._grace_recheck(session_id, msg, prior))
+            tasks.add(task)  # a reference, or the task may be collected
+            task.add_done_callback(tasks.discard)
+
+        graces[session_id] = loop.call_later(CARD_GRACE_SECONDS, fire)
+        return True
+
+    async def _grace_recheck(self, session_id: str, msg: dict,
+                             prior: Optional[str] = None) -> None:
+        """The one more look: the same parking rungs and the transcript's
+        quiet read, then the card through `_raise_card` as ever. A session
+        forgotten meanwhile raises nothing. Withholds or delays, never acts
+        on a session."""
+        entry = self._session_states.get(session_id)
+        if entry is None:
+            return
+        hook = str(msg.get("hook") or "")
+        parked = (self._parked_reason(entry)
+                  or self._async_subagent_reason(session_id)
+                  or self._background_task_reason(session_id))
+        # The Stop's own verdict is honoured; the transcript is read only
+        # when the message carried none.
+        quiet = False if parked else self._finished_quietly(session_id, msg)
+        if parked:
+            logger.info("Suppressing %s card for %s — parked on %s (re-check)",
+                        hook, session_id[:12], parked)
+            # A parked turn keeps the state it had (`_step_add`).
+            if prior and entry.get("state") in ("idle", "confused"):
+                entry["state"] = prior
+        elif quiet:
+            logger.info("No %s card for %s — the turn ended on a work report "
+                        "(re-check)", hook, session_id[:12])
+            entry["state"] = "idle"
+            self._drop_card(session_id, "finished")
+        else:
+            self._raise_card(session_id, msg)
+        if self._observers:
+            self._notify_observers("on_notification_change",
+                                   self._notification_snapshot())
+        await self._wake_surfaces()
 
     def _raise_card(self, session_id: str, msg: dict) -> None:
         # Stop and then Claude Code's own idle Notification both say "waiting
@@ -3670,6 +3771,12 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # not chime again. Only a card that is new arms the chime.
         fresh = session_id not in self._active_notifications
         self._active_notifications[session_id] = msg
+        if fresh and msg.get("hook") in PARKED_CARD_HOOKS:
+            # The stretch's start, for `_end_needs_you`; a refresh keeps it.
+            stamp = str(self._session_states.get(session_id, {}).get("origin")
+                        or msg.get("origin") or "")
+            self.__dict__.setdefault("_card_raised_at", {})[session_id] = (
+                time.monotonic(), str(origin.parse(stamp).get("by") or "").startswith("card-"))
         if fresh:
             self._pending_sound_sessions.add(session_id)
             self._schedule_notification_sound()
@@ -3680,7 +3787,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         still wants to see, and the retry after it is itself a tool call."""
         card = self._active_notifications.get(session_id)
         if card and card.get("hook") in PARKED_CARD_HOOKS:
-            self._drop_card(session_id)
+            self._drop_card(session_id, "self_resumed")
             logger.info("Dismissing stale %s card for %s — %s",
                         card.get("hook"), session_id[:12], why)
 
@@ -3765,6 +3872,17 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 if event == "permission" and parent in self._session_states:
                     self._session_states[parent]["ask_note"] = (
                         "Raised inside a helper agent — answer it in the terminal.")
+        if session_id and (
+                event in ("add", "tool_failed", "subagent_start", "permission")
+                or (event == "tool_use"
+                    and not is_ask_user_question(msg.get("tool_name", "")))
+                or (event == "dismiss"
+                    and hook in ("UserPromptSubmit", "SessionEnd"))):
+            # Only an event that says the session moved on ends the wait a
+            # deferred card is in; a late SubagentStop, a compact or a
+            # PostToolUse proves nothing. An `add` that wants a card
+            # schedules its own below.
+            self._cancel_card_grace(session_id)
         if (session_id and event == "dismiss" and hook == "UserPromptSubmit"
                 and msg.get("machine_prompt") is not True):
             self._prompt_submits[session_id] = (
@@ -3896,7 +4014,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 # goes to idle rather than being held — the row sleeps
                 # instead of asking. Reads the transcript tail on the loop,
                 # once per Stop, for the same reason its siblings do.
-                quiet = self._finished_quietly(session_id)
+                quiet = self._finished_quietly(session_id, msg)
             if parked:
                 logger.info(
                     "Suppressing %s card for %s — parked on %s",
@@ -3910,11 +4028,20 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 )
                 # An earlier Stop's card for the same session is the same
                 # turn's earlier draft: the report supersedes it.
-                self._drop_card(session_id)
+                self._drop_card(session_id, "finished")
+            elif hook in PARKED_CARD_HOOKS and self._defer_card(session_id, msg):
+                logger.info("Holding the %s card for %s for %ss", hook,
+                            session_id[:12], CARD_GRACE_SECONDS)
             else:
                 self._raise_card(session_id, msg)
         elif event == "dismiss":
-            self._drop_card(session_id)
+            if hook == "SessionEnd":
+                outcome = "ended"
+            elif msg.get("machine_prompt") is True:
+                outcome = "machine_prompt"
+            else:
+                outcome = "person"
+            self._drop_card(session_id, outcome)
         elif event == "subagent_start":
             # Defensive against hook-delivery reordering: if a "Waiting for
             # input" Stop/Notification card is already showing for this session,
@@ -3984,6 +4111,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             # one; `_probe_grok_origin` below reads it there.
             origin_stamp=("" if msg.get("provider") == "grok"
                           else str(msg.get("origin") or "")),
+            machine_prompt=msg.get("machine_prompt") is True,
         )
 
         # SessionEnd can arrive before we ever stamped provider on the
@@ -4231,12 +4359,21 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 return True
         return False
 
-    def _finished_quietly(self, session_id: str) -> bool:
+    def _finished_quietly(self, session_id: str,
+                          msg: Optional[dict] = None) -> bool:
         """Whether this session's turn ended on a work report and nothing
         asked — `session_stats.finished_quietly` over the transcript the
         hook named. Claude only: the report hint is never printed to Grok,
         and Codex runs no hook handler. Any doubt is False, which is the old
-        behaviour exactly."""
+        behaviour exactly.
+
+        The Stop hook's own verdict (`quiet_report`, a bool the handler works
+        out from the turn's last message) comes first: at Stop time the
+        transcript may not yet hold the closing report. Only a message with
+        no bool verdict (an older handler, a Notification) reads the file."""
+        if (msg is not None and isinstance(msg.get("quiet_report"), bool)
+                and msg.get("provider") not in ("grok", "codex")):
+            return msg["quiet_report"]
         state = self._session_states.get(session_id)
         if not state:
             return False
@@ -4257,6 +4394,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         if session_id not in self._active_notifications:
             return
         self._active_notifications.pop(session_id, None)
+        self._end_needs_you(session_id, "dismissed")
         if self._observers:
             self._notify_observers("on_notification_change", self._notification_snapshot())
         await self._wake_surfaces()
@@ -6950,7 +7088,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         self, event: str, hook: str, session_id: str,
         agent_id: str = "", tool_name: str = "", pid: Optional[int] = None,
         parked: bool = False, quiet: bool = False, subagent_type: str = "",
-        origin_stamp: str = "",
+        origin_stamp: str = "", machine_prompt: bool = False,
     ) -> bool:
         """Apply one hook event to the state Dark Army keeps for `session_id`.
 
@@ -6981,7 +7119,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         was_live = before.get("subagents", set()).copy() if before else None
         step = _HookStep(hook=hook, agent_id=agent_id, tool_name=tool_name,
                          parked=parked, quiet=quiet, subagent_type=subagent_type,
-                         now=time.time(), now_mono=time.monotonic())
+                         now=time.time(), now_mono=time.monotonic(),
+                         machine_prompt=machine_prompt)
         apply = self._STATE_STEPS.get(event)
         if apply is not None and apply(self, session_id, step) is False:
             return False
@@ -7127,22 +7266,48 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             # The one route that knows the session ended on purpose.
             self._forget_session(session_id, "ended")
         elif step.hook == "UserPromptSubmit":
-            self._step_prompt(session_id, step.now)
+            self._step_prompt(session_id, step.now,
+                              machine=bool(getattr(step, "machine_prompt", False)))
         else:
             self._touch_session(session_id, step.now)
 
-    def _step_prompt(self, session_id: str, now: float) -> None:
+    def _step_prompt(self, session_id: str, now: float,
+                     machine: bool = False) -> None:
+        """A `UserPromptSubmit`: the session is thinking again.
+
+        A *machine* prompt (a helper's hand-back, a background task's
+        result: Claude Code submitted it, nobody typed it) moves the state to
+        `thinking` and, through the caller's `dismiss`, takes the waiting card
+        down, and nothing else: the live helper set, its clocks and
+        `prompted` are a person's bookkeeping and stay as they are,
+        because the siblings of the helper that reported are still running.
+        Decided for each other reader of a prompt: `_prompt_submits` (the
+        hand-off's count) already skips machine prompts; the stuck-turn
+        counter, the limit-resume episode and `_typed_line_fate` keep reading
+        them as a prompt, which is the old behaviour and fails toward
+        raising, not hiding. The rebuild marker's clear is read off the
+        transcript's own user records (`session_stats`), not this step, so a
+        hand-back is unchanged there. The hand-off counts typed prompts
+        only (`_prompt_submits`). The inbox acks are forgotten for a machine
+        prompt too: the run moved on, so a later real wait lists and buzzes
+        again."""
         entry = self._session_states.setdefault(
             session_id, {"state": "thinking", "last_event": now})
-        entry.update(state="thinking", last_event=now, prompted=True)
-        # The person moved the session on: the wait they dismissed (or
-        # settled from a card) is over, so the next one must list and buzz.
+        if machine:
+            entry.update(state="thinking", last_event=now)
+        else:
+            entry.update(state="thinking", last_event=now, prompted=True)
+        # The session moved on, by a person or by a hand-back: the wait
+        # that was dismissed (or settled from a card) is over, so the next
+        # one must list and buzz.
         store = getattr(self, "_inbox_acks", None)
         if store is not None:
             try:
                 store.forget_waiting(session_id)
             except Exception:  # pragma: no cover - a hide never fails a hook
                 logger.debug("forget_waiting %s failed", session_id[:8], exc_info=True)
+        if machine:
+            return
         # The harness takes no prompt while a child of the last turn still
         # runs, so whatever children it had are done, including any whose
         # SubagentStop never arrived and any async ones still owed an answer.
@@ -7372,6 +7537,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                     state["tool_name"] = ""
                 if card.get("hook") in PARKED_CARD_HOOKS:
                     self._active_notifications.pop(sid, None)
+                    self._end_needs_you(sid, "dismissed")
                     dropped = True
                 changed = True
         if dropped:
@@ -14977,7 +15143,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         is_grok = (state is not None and state.get("provider") == "grok") or sid in self._grok_records
         if is_grok and reason in GROK_END_REASONS:
             self._grok_ended.add(sid)
+        self._cancel_card_grace(sid)
         self._active_notifications.pop(sid, None)
+        self._end_needs_you(sid, "ended")
         self._low_priority_sent.pop(sid, None)
         self.__dict__.get("_prompt_submits", {}).pop(sid, None)
         # Both are keyed by session id and neither had a removal path, so a daemon

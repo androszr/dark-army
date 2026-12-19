@@ -105,6 +105,7 @@ anonymous `distinct_id`.
 | `card_merge_held` | a MERGE or Fix press on a stopped card is finally refused because a session is open in its folder | `verb` (`merge` or `fix`), `state` | How often does an open session, not Dark Army's Fix assistant, hold a stopped merge back, and on which stop? | live |
 | `session_verb_pressed` | an agent verb is sent | `verb`, `via` | Which agent verbs are used, by key, button or palette? | live |
 | `finished_row_dismissed` | a finished agent's row is cleared off Fleet by a person (`dismiss_finished_session`) | `provider`, `end_reason`, `via`, `minutes_since_finish` | Do people clear finished agents by hand, which kinds, and how soon after they finish? | live |
+| `needs_you_ended` | a raised Stop or idle-Notification card is dropped (`BobDaemon._end_needs_you`) | `outcome` (`self_resumed`, `finished`, `person`, `machine_prompt`, `ended`, `dismissed`), `seconds`, `card_run` | How many Needs you stretches end without a person typing, and how long do they last? | live |
 | `panel_shortcut_used` | a keyboard shortcut is pressed (arrows ride `arrow_moves`) | `shortcut` | How much of the panel is driven from the keyboard? | live |
 | `panel_composer_closed` | the new-card composer ends | `outcome`, `prepared`, `resumed`, `failed_saves`, `duration_seconds` | Are new cards saved, kept as drafts or abandoned? | live |
 | `settings_section_viewed` | a Settings section is left or the window closes | `section`, `via`, `duration_seconds` | Which Settings sections are opened, and how long are they read? | live |
