@@ -614,6 +614,7 @@ EXPECTED_PREFERENCE_KEYS = {
     "classic_look",
     "comm_chat",
     "board_compact",
+    "magpie_enabled",
     "session_timeout",
     "session_title",
     "notification_sound",

@@ -133,7 +133,7 @@ PHONE_NAVIGATION_TITLES = {
     '"knowledge"', '"access log"', '"usage"', '"project"',
     '"scouting"', '"manual checks"', '"scout reports"', '"report"',
     '"Design system"', '"plans"', '"plan"', '"history"', '"rebuild"',
-    '"terminals"', '"files"', '"flags"', '"maintenance"', '"quick decisions"',
+    '"terminals"', '"files"', '"flags"', '"maintenance"', '"magpie"', '"quick decisions"',
     '"needs you"', '"autopilot"', '"goal"', '"accounts"'}
 
 #: Exactly-n counts over one Swift file: `(folder, file, block_start, needle,

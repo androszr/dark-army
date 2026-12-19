@@ -60,6 +60,20 @@ def _no_real_fleet_load(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_magpie(monkeypatch, tmp_path_factory):
+    """The daemon looks for Magpie and reads its history; a test never sees
+    this Mac's Magpie or its `~/Library` folder (`test_magpie_phone.py` puts
+    a fake one in place)."""
+    from dark_army_daemon import magpie_bridge
+    nowhere = tmp_path_factory.getbasetemp() / "no-magpie"
+    monkeypatch.setattr(magpie_bridge, "app_candidates",
+                        lambda home=None: [])
+    monkeypatch.setattr(magpie_bridge, "HISTORY_PATH",
+                        nowhere / "app-history.json")
+    monkeypatch.setattr(magpie_bridge, "INBOX_DIR", nowhere / "inbox")
+
+
+@pytest.fixture(autouse=True)
 def _no_card_grace(monkeypatch):
     """A Stop's card waits `CARD_GRACE_SECONDS` for the session to carry on
     (`daemon._defer_card`). The suite's tests read the card straight after

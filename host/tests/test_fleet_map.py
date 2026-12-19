@@ -233,8 +233,9 @@ def test_phone_picture_strips_the_section_and_keeps_the_rest():
 
 
 def test_fleet_activity_is_omittable_and_loopback_only():
-    assert api_mod._OMITTABLE_SECTIONS[-5:] == (
-        "flags", "accounts", "maintenance", "setting_asks", "local_model")
+    assert api_mod._OMITTABLE_SECTIONS[-6:] == (
+        "flags", "accounts", "maintenance", "setting_asks", "local_model",
+        "magpie")
     assert "spend" in api_mod._OMITTABLE_SECTIONS
     assert api_mod._LOOPBACK_ONLY_SECTIONS == (
         "fleet_activity", "spend", "setting_asks")

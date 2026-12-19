@@ -73,6 +73,12 @@ struct Snapshot: Decodable {
     /// none, which decodes `available == false`; the Menu tile is hidden.
     var maintenance = MaintenanceSection()
 
+    /// Magpie on the phone: whether the Mac supports it, is switched on and
+    /// has Magpie installed, plus the links sent and the questions asked.
+    /// Older Macs send none, which decodes `supported == false` and the Menu
+    /// tile is hidden.
+    var magpie = MagpieSection()
+
     /// The local model — Ollama on the Mac, the model loaded and the figures
     /// of what ran on it (`docs/local-model.md`). Older Macs send none, which
     /// decodes `state == ""` and the dashboard box is absent.
@@ -90,7 +96,7 @@ struct Snapshot: Decodable {
         case counts, agents, board, notifications, permissions, devices, collaboration
         case fleetFigures = "fleet_figures"
         case enrollment, inbox, security, mission, power, vitals, rebuild, review, flags, accounts
-        case maintenance
+        case maintenance, magpie
         case localModel = "local_model"
         case stateDigest = "state_digest"
     }
@@ -118,6 +124,7 @@ struct Snapshot: Decodable {
         flags = c.value(.flags, FlagsSection())
         accounts = c.value(.accounts, AccountsSection())
         maintenance = c.value(.maintenance, MaintenanceSection())
+        magpie = c.value(.magpie, MagpieSection())
         localModel = c.value(.localModel, LocalModelSection())
         stateDigest = c.value(.stateDigest, "")
     }
@@ -134,6 +141,7 @@ struct Snapshot: Decodable {
         case counts, notifications, agents, collaboration, permissions, board
         case enrollment, devices, inbox, security, mission, power, vitals, rebuild, review, flags, accounts
         case maintenance
+        case magpie
         case local_model
     }
 
@@ -164,6 +172,7 @@ struct Snapshot: Decodable {
         case .flags: flags = held.flags
         case .accounts: accounts = held.accounts
         case .maintenance: maintenance = held.maintenance
+        case .magpie: magpie = held.magpie
         case .local_model: localModel = held.localModel
         }
         return true
@@ -279,6 +288,98 @@ enum LocalMark {
 /// the schedule's master switch, the start hour and one `line` per chore the
 /// Mac composed. The phone draws every line verbatim and re-derives nothing;
 /// `FlagLossy` (`FlagRules.swift`) drops one malformed chore, never the frame.
+struct MagpieSource: Decodable, Equatable, Identifiable {
+    var n = 0
+    var title = ""
+    var id: Int { n }
+    enum CodingKeys: String, CodingKey { case n, title }
+    init() {}
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        n = c.value(.n, 0)
+        title = c.value(.title, "")
+    }
+}
+
+struct MagpieSend: Decodable, Equatable, Identifiable {
+    var id = ""
+    var url = ""
+    var at = ""
+    var state = ""
+    var title = ""
+    var detail = ""
+    enum CodingKeys: String, CodingKey { case id, url, at, state, title, detail }
+    init() {}
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = c.value(.id, "")
+        url = c.value(.url, "")
+        at = c.value(.at, "")
+        state = c.value(.state, "")
+        title = c.value(.title, "")
+        detail = c.value(.detail, "")
+    }
+}
+
+struct MagpieAsk: Decodable, Equatable, Identifiable {
+    var id = ""
+    var question = ""
+    var at = ""
+    var state = ""
+    var answerMarkdown = ""
+    var sources: [MagpieSource] = []
+    var notCovered: [String] = []
+    var detail = ""
+    enum CodingKeys: String, CodingKey {
+        case id, question, at, state, sources, detail
+        case answerMarkdown = "answer_markdown"
+        case notCovered = "not_covered"
+    }
+    init() {}
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = c.value(.id, "")
+        question = c.value(.question, "")
+        at = c.value(.at, "")
+        state = c.value(.state, "")
+        answerMarkdown = c.value(.answerMarkdown, "")
+        let rows: [FlagLossy<MagpieSource>] = c.value(.sources, [])
+        sources = rows.compactMap(\.value)
+        notCovered = c.value(.notCovered, [])
+        detail = c.value(.detail, "")
+    }
+}
+
+/// The `magpie` section. Every key decodes tolerantly; an absent section is
+/// `supported == false`.
+struct MagpieSection: Decodable, Equatable {
+    var supported = false
+    var enabled = false
+    var installed = false
+    var sends: [MagpieSend] = []
+    var asks: [MagpieAsk] = []
+    var busy = false
+
+    enum CodingKeys: String, CodingKey { case supported, enabled, installed, sends, asks, busy }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        supported = c.value(.supported, false)
+        enabled = c.value(.enabled, false)
+        installed = c.value(.installed, false)
+        let s: [FlagLossy<MagpieSend>] = c.value(.sends, [])
+        sends = s.compactMap(\.value)
+        let a: [FlagLossy<MagpieAsk>] = c.value(.asks, [])
+        asks = a.compactMap(\.value)
+        busy = c.value(.busy, false)
+    }
+
+    /// Any ask still being answered.
+    var running: Bool { busy || asks.contains { $0.state == "running" } }
+}
+
 struct MaintenanceSection: Decodable, Equatable {
     var available = false
     var enabled = false

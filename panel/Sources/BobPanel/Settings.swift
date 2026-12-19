@@ -144,6 +144,13 @@ extension DaemonClient {
         /// On by default and when the key is absent (an older menu bar
         /// never sends it); the key is never renamed.
         var boardCompact = true
+        /// Whether the phone's Magpie tile works (`magpie_enabled`). On by
+        /// default and when the key is absent; the key is never renamed.
+        var magpieEnabled = true
+        /// Whether the daemon last found Magpie on this Mac
+        /// (`magpie_installed`); nil before its first look or from an older
+        /// menu bar, and the row then draws no verdict.
+        var magpieInstalled: Bool? = nil
         /// Whether a card arriving in Done disposes the assistant's terminal
         /// tab. False by default — a pre-upgrade daemon omits the key
         /// entirely, and the toggle must render off rather than blank the
@@ -284,6 +291,8 @@ extension DaemonClient {
             if let v = raw["analytics_review_enabled"] as? Bool { analyticsReviewEnabled = v }
             if let v = raw["comm_chat"] as? Bool { commChat = v }
             if let v = raw["board_compact"] as? Bool { boardCompact = v }
+            if let v = raw["magpie_enabled"] as? Bool { magpieEnabled = v }
+            if let v = raw["magpie_installed"] as? Bool { magpieInstalled = v }
             if let v = raw["board_close_terminal"] as? Bool { boardCloseTerminal = v }
             if let v = raw["board_own_terminal"] as? Bool { boardOwnTerminal = v }
             if let v = raw["board_launcher"] as? String { boardLauncher = v }

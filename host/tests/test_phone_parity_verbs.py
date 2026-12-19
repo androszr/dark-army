@@ -341,6 +341,9 @@ def test_the_bot_never_list_is_exactly_these_four():
         "set_launch_account_choice", "set_account_thresholds",
         "set_account_handoff", "scouting_add", "scouting_plan",
         "scouting_delete",
+        # Magpie on the phone: a link into Magpie's queue and a question
+        # that spends Claude usage are a person's calls (`test_magpie_phone.py`).
+        "magpie_add", "magpie_ask",
         # The merge-conflict trip's Resume (this card): the andon cord is
         # reset by a person (`test_merge_trip_api.py`).
         "board_merge_trip_resume"}

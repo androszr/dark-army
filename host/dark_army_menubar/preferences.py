@@ -309,6 +309,8 @@ DEFAULTS = {
     # look: the board reads it off the context push and the daemon never
     # reads it. The key is never renamed.
     "board_compact": True,
+    # Whether the phone's Magpie tile works (Magpie must also be installed).
+    "magpie_enabled": True,
     # Whether a card arriving in Done disposes the session's terminal tab.
     # Only the toggle ever writes this key, so every stored value is a
     # deliberate press and sticks.

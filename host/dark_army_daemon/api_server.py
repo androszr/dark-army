@@ -342,6 +342,7 @@ _OMITTABLE_SECTIONS = (
     "board", "enrollment", "devices", "inbox", "security", "mission",
     "power", "vitals", "rebuild", "review", "fleet_activity", "spend",
     "flags", "accounts", "maintenance", "setting_asks", "local_model",
+    "magpie",
 )
 # Sections the Mac panel reads on the loopback door and no sealed door ever
 # carries. `phone_picture` is the one seam both phone sites call. `spend` is
@@ -1090,6 +1091,11 @@ class ApiServer:
             # stated, never inferred; no handle, path or run id rides here.
             "maintenance": self._daemon.maintenance_snapshot()
             if hasattr(self._daemon, "maintenance_snapshot") else {},
+            # Magpie on the phone: the switch, whether Magpie was found, the
+            # last sends and asks. No path of any kind rides here
+            # (docs/phone-contract.md, Magpie).
+            "magpie": self._daemon.magpie_snapshot()
+            if hasattr(self._daemon, "magpie_snapshot") else {},
             # The fleet activity map (Mac panel only): tool and station
             # names and a sequence number, no clock. Loopback-only: the
             # phone's two picture sites go through `phone_picture`.
@@ -2927,6 +2933,9 @@ class ApiServer:
     SCOUTING_FIELDS = {"scouting_add": "url", "scouting_delete": "keys",
                        "scouting_plan": "keys"}
 
+    #: The phone's two Magpie verbs and the payload string each reads.
+    MAGPIE_FIELDS = {"magpie_add": "url", "magpie_ask": "question"}
+
     def _scouting_request(self, request: _Request):
         """`(action, value)` if this is an authorised Scouting write, else
         None. `_autopilot_fix_request`'s shape: behind `_authorised` (the desk
@@ -4738,6 +4747,12 @@ class ApiServer:
         "scouting_add",
         "scouting_plan",
         "scouting_delete",
+        # Magpie on the phone. magpie_add sends one link into Magpie's own
+        # queue and magpie_ask asks the knowledge base one question; both run
+        # Magpie's command from the installed app and refuse in words while
+        # the switch is off or Magpie is missing. The payload is one string.
+        "magpie_add",
+        "magpie_ask",
     )
 
     #: The phone writes **from away**, and the whole set of them. It starts
@@ -5013,6 +5028,12 @@ class ApiServer:
         "scouting_add",
         "scouting_plan",
         "scouting_delete",
+        # Magpie on the phone. magpie_add sends one link into Magpie's own
+        # queue and magpie_ask asks the knowledge base one question; both run
+        # Magpie's command from the installed app and refuse in words while
+        # the switch is off or Magpie is missing. The payload is one string.
+        "magpie_add",
+        "magpie_ask",
     )
 
     #: Verbs the paired bot never reaches, whatever its Write grant says. It
@@ -5025,6 +5046,9 @@ class ApiServer:
         "autopilot_fix",
         # What to scout and which ideas to plan or drop is the person's call.
         "scouting_add", "scouting_plan", "scouting_delete",
+        # Sending a link to Magpie and spending the person's Claude usage on
+        # a question are the person's calls.
+        "magpie_add", "magpie_ask",
         # An answer to a one-way question is a person's decision.
         "board_decision_answer",
         # Which account bills is a person's call, never an agent's.
@@ -5417,6 +5441,15 @@ class ApiServer:
                 return 400, "application/json", json.dumps(
                     {"error": "unknown action", "action": action}).encode()
             return await self._scouting_action(action, value, surface="phone")
+        if action in self.MAGPIE_FIELDS:
+            value = payload.get(self.MAGPIE_FIELDS[action])
+            handler = getattr(self._daemon, action, None)
+            if not isinstance(value, str) or handler is None:
+                return 400, "application/json", json.dumps(
+                    {"error": "unknown action", "action": action}).encode()
+            status, body = await handler(value, surface="phone")
+            return status, "application/json", json.dumps(
+                body, allow_nan=False).encode()
         if action == "autopilot_fix":
             goal = payload.get("goal")
             if not isinstance(goal, str):
@@ -5543,7 +5576,8 @@ class ApiServer:
         self._daemon.forget_live_activity(device_id)
         return 200, "application/json", b'{"ok": true}'
 
-    def _state_answer(self, payload: dict, *, prebuilt=None):
+    def _state_answer(self, payload: dict, *, prebuilt=None,
+                      headless: bool = False):
         """The sealed `state` read, answered conditionally.
 
         The phone may quote the digest of the picture it is already holding.
@@ -5582,11 +5616,15 @@ class ApiServer:
         # The digest a phone quotes must fingerprint the picture it was
         # actually sent: a phone that asked for the review-only board and got
         # the full board's digest would hold one and quote the other for ever.
-        if prebuilt is not None:
+        if prebuilt is not None and not headless:
             state, digest, section_digests = prebuilt
         else:
             state = phone_picture(
                 self.state(done_review=payload.get("done") == "review"))
+            if headless:
+                # The paired bot never sees the Magpie section: what the
+                # person asks their notes is not an agent's to read.
+                state = {k: v for k, v in state.items() if k != "magpie"}
             digest, section_digests = _state_digests(state)
         if _valid_state_digest(payload.get("digest")) == digest:
             return 200, "application/json", json.dumps({
@@ -5752,7 +5790,7 @@ class ApiServer:
             return status, "application/json", json.dumps(reply).encode()
         if kind == "state":
             status, content_type, body = self._state_answer(
-                payload, prebuilt=prebuilt)
+                payload, prebuilt=prebuilt, headless=headless)
             if status == 200 and payload.get("with_usage"):
                 body = await self._state_with_usage(
                     body, str(payload.get("usage_query") or ""))

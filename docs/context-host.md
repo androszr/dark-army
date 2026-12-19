@@ -461,6 +461,22 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     card a day each: `docs/maintenance-runs.md`.
   - **Deploy** (`deploys.py`, `daemon_deploy.py`): `docs/deploy.md`.
   - **Scouting** (`scouting.py`, `daemon_scouting.py`, the /scouting skill): `docs/scouting.md`.
+  - **Magpie on the phone** (`magpie_bridge.py` pure, `daemon_magpie.py`'s
+    `MagpieMixin`): the phone's `magpie_add` (a link joins Magpie's own queue
+    through `magpie enqueue --json -- LINK`, then `/usr/bin/open -g -a` wakes a
+    closed Magpie) and `magpie_ask` (`magpie ask --json -- QUESTION`, one at a
+    time and 20 an hour, in a background task cancelled at shutdown; the
+    answer is rebuilt from `paragraphs`, never Magpie's own markdown). Magpie is found from `Magpie.app`'s plist in
+    `/Applications` or `~/Applications` (`MagpiePipelinePath`: absolute,
+    named `magpie`, executable); both commands run as argument lists, never a
+    shell, with `--` before the phone's text. The `magpie` state section
+    (`supported`, `enabled`, `installed`, `sends`, `asks`, `busy`) carries no
+    path, and its sends and asks live in memory only (the last 20 each). A
+    send's state is read from Magpie's own inbox folder and `app-history.json`
+    (at most 1 MB, never written). The switch is the `magpie_enabled`
+    preference (default on), set by the menu-bar app's `_set_magpie_enabled`
+    from the Devices group of Settings; the verbs refuse `magpie_off` and
+    `magpie_missing` in words. Contract: `docs/phone-contract.md`, *Magpie*.
   - **Board backups** (`backups.py`, `_backup_keeper`) — one checked,
     gzipped copy of `board.db` (with `preferences.json`) a local day in
     `~/.dark-army/backups/`, seven kept, on its own one-worker executor;
