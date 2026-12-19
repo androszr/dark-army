@@ -311,11 +311,14 @@ the snapshot the phone already holds and sends no request. Pinned by
 
 **The project strip names only open projects** (17 Oct 2026), on the
 phone and the Mac alike: a chip is one of the board's `projects` — every enrolled project the
-person brought onto the list on the Mac or a live session works in, minus the ones hidden
+person brought onto the list on the Mac, a live session works in, or (19 Dec 2026)
+with a card not yet in Done, minus the ones hidden
 (`_board_projects`, saved in `board-projects.json`; `board_project_show` /
 `board_project_hide`, keyed on `root`, on the Mac's loopback and, since 1 Dec 2026, on
-both phone tuples behind `project_show_writable`) — never a project known only
-from its cards. **On the Mac the chip row is gone** (30 Nov 2026): the top bar's prompt
+both phone tuples behind `project_show_writable`). A project whose cards are all in Done
+is never on the list for them alone, and × beats open cards, so a long-closed project
+does not linger: a newly made project with only planned cards shows before any session
+runs there. **On the Mac the chip row is gone** (30 Nov 2026): the top bar's prompt
 reads `~/board/<scope>`, the path alone with no host (6 Dec 2026), and the scope is the project picker (`ProjectPicker.swift`, ⌘P;
 `ProjectPickerTests`); ⌘1…⌘9 and the always-visible tiles are the left-edge project rail
 (`ProjectRail.swift`, contract in its header). The picker lists the open projects (those

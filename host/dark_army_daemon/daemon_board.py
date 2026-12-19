@@ -1983,8 +1983,8 @@ class BoardVerbsMixin:
 
     def _board_projects(self) -> list:
         """The open projects as `{name, root}`: every enrolled project a
-        person added to the strip with + or a live session is working in,
-        minus the ones they removed with ×. Blocking; executor only, like its
+        person added to the strip with +, a live session is working in, or
+        with a card not yet in Done, minus the ones they removed with ×. Blocking; executor only, like its
         caller.
 
         What `_known_project_roots` unions for dispatch is a superset, so what
@@ -1994,7 +1994,8 @@ class BoardVerbsMixin:
         hidden = set(marks["hidden"])
         out = []
         seen = set()
-        for root in list(marks["shown"]) + self._live_session_roots():
+        for root in (list(marks["shown"]) + self._live_session_roots()
+                     + self._open_card_roots()):
             if root in seen or root in hidden:
                 continue
             seen.add(root)
@@ -2118,6 +2119,26 @@ class BoardVerbsMixin:
         self._board_marks = marks
         await self._publish_board()
         return True, ""
+
+    def _open_card_roots(self) -> list:
+        """The checkout of every card not yet in Done (19 Dec 2026): a
+        project with work waiting on the board belongs on the rail even
+        before a session runs there or anybody presses +. Empty when the
+        board is closed or unreadable — never a reason to blank the list."""
+        store = getattr(self, "_board", None)
+        if store is None:
+            return []
+        try:
+            roots = store.open_card_roots()
+        except Exception:
+            logger.warning("open card folders unreadable", exc_info=True)
+            return []
+        out = []
+        for raw in roots:
+            root = dispatch.normalise_root(worktrees.checkout_root(raw))
+            if root and root not in out:
+                out.append(root)
+        return out
 
     def _live_session_roots(self) -> list:
         """The checkout every live session works in, in snapshot order —

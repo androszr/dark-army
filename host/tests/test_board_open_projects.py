@@ -247,3 +247,58 @@ def test_an_unenrolment_republishes_the_board_so_the_rail_drops_it(monkeypatch):
     monkeypatch.setattr(enrollment, "unenroll", lambda root: (True, "un-enrolled"))
     status, _ctype, _out = asyncio.run(srv._enrollment("unenroll_project", "/tmp/x"))
     assert status == 200
+
+
+# --- open cards put their project on the rail (19 Dec 2026) -------------------
+
+from dark_army_daemon.board import BoardStore  # noqa: E402
+
+
+def test_a_project_with_an_open_card_is_on_the_list_and_done_ones_are_not(
+        tmp_path, monkeypatch):
+    """`meeting-dictation` had three cards and no session, and was missing
+    from the rail: an enrolled project with work not yet in Done is shown."""
+    d, (dictation, finished), store_path, _ = _strip(
+        tmp_path, monkeypatch, "meeting-dictation", "finished")
+    store = BoardStore(tmp_path / "board.db")
+    store.connect()
+    try:
+        store.create({"title": "build it", "project": "meeting-dictation",
+                      "root": dictation})
+        old, _ = store.create({"title": "old", "project": "finished",
+                               "root": finished})
+        store.move(old["id"], "done")
+        d._board = store
+        assert d._board_projects() == [
+            {"name": "meeting-dictation", "root": dictation}]
+        assert [p["root"] for p in d._addable_projects(d._board_projects())] == [
+            finished]
+    finally:
+        store.close()
+
+
+def test_x_still_hides_a_project_with_open_cards(tmp_path, monkeypatch):
+    d, (dictation,), store_path, _ = _strip(tmp_path, monkeypatch, "dictation")
+    store = BoardStore(tmp_path / "board.db")
+    store.connect()
+    try:
+        store.create({"title": "build it", "project": "dictation",
+                      "root": dictation})
+        d._board = store
+        ok, _ = asyncio.run(d.set_board_project_shown(dictation, False))
+        assert ok
+        assert d._board_projects() == []
+    finally:
+        store.close()
+
+
+def test_an_unreadable_board_leaves_the_other_sources(tmp_path, monkeypatch):
+    d, (trains,), _, _ = _strip(tmp_path, monkeypatch, "trains")
+
+    class Broken:
+        def open_card_roots(self):
+            raise RuntimeError("disk gone")
+
+    d._board = Broken()
+    d._agents_snapshot_cache = {"running": [{"cwd": trains}]}
+    assert [p["root"] for p in d._board_projects()] == [trains]
