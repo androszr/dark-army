@@ -708,6 +708,9 @@ struct MissionChatPane: View {
                     }
                     if log.loaded {
                         let now = Date().timeIntervalSince1970
+                        // Banners after the person's last message are this
+                        // turn's: only they light up for a running helper.
+                        let lastAsk = bubbles.lastIndex(where: { $0.role == .person }) ?? -1
                         ForEach(Array(bubbles[start...].enumerated()), id: \.element.id) { offset, bubble in
                             if CommChat.startsDay(bubbles, at: start + offset) {
                                 CommDayDivider(label: CommChat.dayLabel(bubble.ts, now: now))
@@ -724,7 +727,8 @@ struct MissionChatPane: View {
                                                                             firstShown: start),
                                            edgedId: edgedId,
                                            runEnd: bubble.role == .agent
-                                               ? runEnd(bubbles, at: start + offset) : nil)
+                                               ? runEnd(bubbles, at: start + offset) : nil,
+                                           current: start + offset > lastAsk)
                             }
                             .id(bubble.id)
                         }
@@ -848,7 +852,8 @@ struct MissionChatPane: View {
     /// drawn once per run of its turns (`CommChat.opensRun`).
     @ViewBuilder
     private func bubbleView(_ bubble: CommChat.Bubble, opens: Bool, edgedId: Int?,
-                            runEnd: (id: Int, markdown: String?)? = nil) -> some View {
+                            runEnd: (id: Int, markdown: String?)? = nil,
+                            current: Bool = false) -> some View {
         switch bubble.role {
         case .person:
             HStack {
@@ -870,7 +875,12 @@ struct MissionChatPane: View {
                     if opens { speaker }
                     MarkdownText(source: bubble.text, base: 13, onCopyCode: {
                         PanelAnalytics.track("comm_copy_pressed", ["surface": "mac", "what": "code"])
+                    }, onOpenBanner: { live in
+                        PanelAnalytics.track("comm_banner_opened",
+                                             ["surface": "mac", "state": "\(live)"])
                     }).equatable()
+                        .environment(\.agentBannerHelpers,
+                                     current ? helpers.map(\.kind) : [])
                         .textSelection(.enabled)
                         .measuredOnce(bubble.text)
                         .modifier(CommArrival(
