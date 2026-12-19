@@ -2327,11 +2327,22 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # alone. From here on every clock is monotonic, which sleep and wake
         # do not disturb.
         saved_at_most = time.time() - self._session_staleness_timeout
-        self._session_states: dict[str, dict] = {
-            sid: entry for sid, entry in loaded_states.items()
-            if self._waiting_on_human(sid, entry)
-            or entry.get("last_event", saved_at_most) >= saved_at_most
-        }
+        self._session_states: dict[str, dict] = {}
+        # A quiet session that ran in a terminal Dark Army hosts is not judged
+        # on the wall clock alone: an idle goal pilot sits silent between
+        # wakes for far longer than the timeout, and dropping it here ended
+        # its card's link 90s after a Rebuild & restart while its process ran
+        # on (19 Dec 2026, two pilots). Held aside until the broker attach,
+        # where `_readmit_hosted_quiet_sessions` takes back each one whose
+        # terminal is still running — the witness the running sweep uses
+        # (`_hosted_and_running`).
+        self._quiet_at_restart: dict[str, dict] = {}
+        for sid, entry in loaded_states.items():
+            if (self._waiting_on_human(sid, entry)
+                    or entry.get("last_event", saved_at_most) >= saved_at_most):
+                self._session_states[sid] = entry
+            elif entry.get("hosted"):
+                self._quiet_at_restart[sid] = entry
         restarted = time.monotonic()
         for entry in self._session_states.values():
             entry["last_event_monotonic"] = restarted
@@ -12212,6 +12223,30 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         term = pty.get(handle) if handle else None
         return term is not None and not term.exited
 
+    def _readmit_hosted_quiet_sessions(self) -> list[str]:
+        """Take back every session the startup prune held aside only for
+        being quiet, whose hosted terminal the broker still lists as running.
+        Each comes back with a fresh monotonic stamp, as the prune's survivors
+        do; the rest are dropped, as before. Run once, right after the broker
+        attach: with no broker link there is no witness, and nothing returns.
+        Answers the ids taken back."""
+        held = getattr(self, "_quiet_at_restart", None) or {}
+        self._quiet_at_restart = {}
+        back: list[str] = []
+        now_mono = time.monotonic()
+        for sid, entry in held.items():
+            if sid in self._session_states or not self._hosted_and_running(sid):
+                continue
+            entry["last_event_monotonic"] = now_mono
+            entry.setdefault("ask_note", "")
+            self._session_states[sid] = entry
+            back.append(sid)
+            logger.info("Session %s was quiet across the restart but its "
+                        "terminal still runs; kept it", sid[:12])
+        if back:
+            self._persist_sessions()
+        return back
+
     def _retire_hostless_sessions(self) -> list[str]:
         """Forget every session whose hosted terminal is gone, with the
         `terminal closed` verdict. Run once after the broker attach at
@@ -16258,9 +16293,12 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 "pty broker unavailable (a greeting over %d bytes, or no "
                 "socket); Dark Army will keep trying",
                 ptyhost.BROKER_LINE_LIMIT, exc_info=True)
-        # Before the first snapshot: a restored session whose terminal did
-        # not come back with the broker is dead, and drawing it would say
-        # "runs in a terminal" about a terminal that never was there.
+        # A quiet hosted session whose terminal is still running comes back
+        # (the startup prune held it aside); then, before the first snapshot,
+        # a restored session whose terminal did not come back with the broker
+        # is dead, and drawing it would say "runs in a terminal" about a
+        # terminal that never was there.
+        self._readmit_hosted_quiet_sessions()
         self._retire_hostless_sessions()
         self._adopt_review_terminals()
         # Review & merge in flight when the last run stopped (a Rebuild &
