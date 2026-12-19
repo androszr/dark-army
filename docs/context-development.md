@@ -45,7 +45,8 @@ time/mode, component and toolchain versions), written
 beside `repo-root` before signing. Non-fatal; no runtime reader.
 
 Bytecode is recompiled `unchecked-hash` before signing and never written at
-run time (`launcher.py`); `test_frozen_bundle.py` pins both.
+run time (`launcher.py`); `test_frozen_bundle.py` pins both; the vendored
+pack ships none (`docs/agent-pack.md`).
 
 ### Tests
 
