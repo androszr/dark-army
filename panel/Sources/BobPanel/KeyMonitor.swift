@@ -69,6 +69,13 @@ extension AppDelegate {
                 || self.flagsWindow?.isKey == true {
                 return event
             }
+            // **And the Hard rules window**, same two-test shape as the
+            // Checks window's: it is a read-only list, but a press there must
+            // never fire a triage key on the board behind it.
+            if self.hardRulesWindow?.owns(event.window) == true
+                || self.hardRulesWindow?.isKey == true {
+                return event
+            }
             // **And the Checks window**, same two-test shape: its search and
             // note fields are editors with no caret guard of their own.
             if self.manualChecksWindow?.owns(event.window) == true

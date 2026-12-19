@@ -33,6 +33,7 @@ EXISTING_EVENTS = (
     "panel_opened", "board_viewed", "composer_opened", "settings_opened",
     "card_window_opened", "terminals_toggled", "permission_answer_pressed",
     "account_handoff_switched", "autopilot_fix_pressed",
+    "hard_rules_opened",
 )
 
 #: One valid property set per event.
@@ -44,6 +45,7 @@ VALID = {
     "permission_answer_pressed": {"allow": False},
     "account_handoff_switched": {"on": True},
     "autopilot_fix_pressed": {"ok": True},
+    "hard_rules_opened": {"via": "goal_card", "prose_only": 3},
     "panel_screen_viewed": {
         "screen": "board", "previous": "detail_terminal", "rail": "agents",
         "via": "key", "ended": "screen", "duration_seconds": 30,

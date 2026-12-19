@@ -774,6 +774,25 @@ extension DaemonClient {
         return try? JSONDecoder().decode(KnowledgeReport.self, from: data)
     }
 
+    /// One project's hard rules (`GET /api/hard-rules?root=`, desk token via
+    /// `request(_:)`), the Hard rules window's list. `knowledgeReport`'s
+    /// shape: a 403 is noted and anything but 200 is `nil`.
+    func hardRulesReport(root: String) async -> HardRulesReport? {
+        guard !root.isEmpty,
+              let encoded = root.addingPercentEncoding(
+                withAllowedCharacters: Self.knowledgeRootUnreserved)
+        else { return nil }
+        var req = request("/api/hard-rules?root=\(encoded)")
+        req.timeoutInterval = 15
+        guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            return nil
+        }
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        noteAuthRefused(code)
+        guard code == 200 else { return nil }
+        return try? JSONDecoder().decode(HardRulesReport.self, from: data)
+    }
+
     /// Every scout report the daemon lists, newest first, no bodies — or
     /// one enrolled project's; with a `query`, only the reports whose body
     /// holds it, each with a snippet (`?q=`, `manualChecks`' encoding).
