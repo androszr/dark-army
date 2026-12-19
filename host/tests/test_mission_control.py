@@ -145,11 +145,18 @@ def test_the_grant_is_scoped_to_the_checkout_the_scratch_file_and_loopback():
     assert "Read(//tmp/darkarmy-state.json)" in rules
     assert "Read(//private/tmp/darkarmy-state.json)" in rules
     assert "Grep" in rules and "Glob" in rules
-    # The one pre-approved board write: exactly one `mcp__` rule, composed
-    # from the channel's own constants, never typed by hand.
+    # The pre-approved writes: exactly three `mcp__` rules, composed from the
+    # channel's own constants, never typed by hand — the daily review's card
+    # and the two Settings verbs (a proposal changes nothing, a row open only
+    # navigates).
     from dark_army_daemon import channel_server
     mcp = [r for r in rules if r.startswith("mcp__")]
-    assert mcp == [mission.PROPOSE_RULE]
+    assert mcp == [mission.PROPOSE_RULE, mission.PROPOSE_SETTING_RULE,
+                   mission.OPEN_SETTING_RULE]
+    assert mission.PROPOSE_SETTING_RULE == (
+        "mcp__dark-army__dark_army_propose_setting")
+    assert mission.OPEN_SETTING_RULE == (
+        "mcp__dark-army__dark_army_open_setting")
     assert mission.PROPOSE_RULE == (
         "mcp__" + channel_server.CURRENT_NAME + "__"
         + channel_server.tool_name("propose_card"))

@@ -472,6 +472,7 @@ final class DaemonClient: ObservableObject {
         case .flags: target.flags = source.flags
         case .accounts: target.accounts = source.accounts
         case .maintenance: target.maintenance = source.maintenance
+        case .settingAsks: target.settingAsks = source.settingAsks
         }
     }
 

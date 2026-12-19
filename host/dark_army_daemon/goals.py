@@ -55,7 +55,12 @@ MAX_ROUTE_STEPS = 20
 #: The charter's answer block: `- **Key:** value` lines, read case-blind.
 _LINE_RE = re.compile(r"^\s*[-*]\s+\*\*([^*:]+):\*\*\s*(.*?)\s*$")
 CHARTER_KEYS = ("goal", "done when", "for whom", "never", "deadline",
-                "budget", "merge", "permissions")
+                "budget", "merge", "permissions",
+                # A standing loop's own lines (`loops.py`): the number it
+                # keeps, the week it runs to and its open-card cap. An older
+                # build reads none of them and refuses the charter
+                # (`CHARTER_UNFIT`), so a downgrade starts nothing.
+                "keeps", "renews", "open cards")
 REQUIRED_KEYS = ("goal", "done when", "deadline", "budget")
 #: How far into the file the block may start; the block is at the top.
 _HEAD_LINES = 60
@@ -91,7 +96,12 @@ CHARTER_UNFIT = "Autopilot waits — the charter cannot be read"
 
 
 def check_charter(fields: Mapping) -> list:
-    """What is wrong with a parsed charter, as short phrases; `[]` when fit."""
+    """What is wrong with a parsed charter, as short phrases; `[]` when fit.
+    A charter with a `Keeps:` line is a standing loop's and is judged by the
+    loop's own required lines (`loops.check_loop`)."""
+    if str((fields or {}).get("keeps") or "").strip():
+        from . import loops  # lazy: `loops` imports this module
+        return loops.check_loop(fields)
     problems = []
     for key in REQUIRED_KEYS:
         if not str(fields.get(key) or "").strip():
@@ -314,7 +324,11 @@ def goal_merges_on(goal: Optional[Mapping], now: Optional[float] = None) -> bool
 
 
 def stop_reason(charter: Mapping, children_count: int, now: float) -> str:
-    """A reason no further card of this goal may start, `""` for none."""
+    """A reason no further card of this goal may start, `""` for none.
+    A loop is exempt from the card cap and has no deadline: its week is
+    judged by `loops.stop_reason`, which `_goal_allows` asks for it."""
+    if str((charter or {}).get("keeps") or "").strip():
+        return ""
     deadline = deadline_epoch(str((charter or {}).get("deadline") or ""))
     if deadline is not None and now > deadline:
         return "Autopilot stopped — the deadline has passed"
@@ -430,7 +444,8 @@ def pilot_prompt(card: Mapping) -> str:
                 "dark_army_attach_plan, then continue as its pilot with "
                 "/autopilot <charter path>.")
     return (f"/autopilot {path}\n\nYou are the pilot of the goal "
-            f"\"{title}\". Read the charter and its progress.md first.")
+            f"\"{title}\". Read the charter, its progress.md and the pilot "
+            "lessons first.")
 
 
 #: The lines a goal's card opens with, above the ordinary implement handoff.
