@@ -234,9 +234,12 @@ class LoopsMixin:
             None, self._renew_loop_sync, str(card_id or ""), today)
         if card is None:
             return None, detail
-        self._log_loop_event(card, "loop_renewed", {
-            "status": "lapsed" if was_lapsed else "running"})
-        await self._publish_board()
+        if detail == "renewed":
+            # A second press the same day writes nothing (the store's own
+            # WHERE): it is no renewal, so it logs and publishes nothing.
+            self._log_loop_event(card, "loop_renewed", {
+                "status": "lapsed" if was_lapsed else "running"})
+            await self._publish_board()
         until = card.get("loop_renewed_until") or ""
         try:
             words = datetime.strptime(until, "%Y-%m-%d").strftime("%-d %b")
