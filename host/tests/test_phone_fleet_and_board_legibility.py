@@ -270,12 +270,11 @@ def test_fleet_chip_order_and_size_are_unchanged():
     assert ".sorted()" in names
     assert text.count("minHeight: 44") == 1
     assert text.count("padding(.vertical, 6)") == 2
-    # The waiting mark is the Mac rail's red count, the working mark its
-    # phosphor dot (1 Dec 2026); the red is the one alarm colour, with its
-    # own ink (UI audit F1, 6 Dec 2026).
-    assert "Capsule().fill(Theme.needsYou)" in text
-    assert ".foregroundStyle(Theme.onNeedsYou)" in text
-    assert "Circle().fill(Theme.phosphor)" in text
+    # The marks are the shared state mark, as on the Mac rail (6 Dec 2026).
+    assert "StateMarkView(mark: .waiting)" in text
+    assert "StateMarkView(mark: .working)" in text
+    assert "Capsule().fill(Theme.needsYou)" not in text
+    assert "Circle().fill(Theme.phosphor)" not in text
 
 
 def test_fleet_view_is_not_byte_pinned_to_the_panel():
