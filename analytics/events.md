@@ -75,6 +75,9 @@ anonymous `distinct_id`.
 | `autopilot_card_superseded` | autopilot closes an older card a goal's merged card replaced | — | How many old cards does a goal tidy away by itself? | mapped |
 | `autopilot_pilot_woken` | Dark Army's wake or nudge reaches a goal's pilot (delivered, typed or swapped) | `kind`, `mode`, `status` | Does filing the whole route cut pilot wakes per merged goal step? | mapped |
 | `autopilot_route_filed` | a goal's pilot's route call is answered | `status`, `count`, `removed` | Do pilots file whole routes, how often are they refused and why, and how many waiting steps does a revision replace? | mapped |
+| `pilot_lessons_read` | a pilot's read of the shared pilot lessons is answered | `version`, `chars`, `empty` | Do pilots read the lessons at START? | live |
+| `pilot_lessons_written` | a write of the pilot lessons is stored or found unchanged | `by`, `status`, `chars`, `version` | Do pilots write a lesson at the finish, do people edit or restore, and does the page grow towards its limit? | live |
+| `pilot_lessons_write_failed` | a write of the pilot lessons is refused | `by`, `reason` | Why are lesson writes refused (over the cap, stale, undated, not the pilot)? | live |
 | `goal_thread_posted` | a post is stored on a goal's thread | `woken`, `told`, `unmatched`, `capped`, `poster`, `running` | Do a goal's cards use the thread to hand work to each other, and does naming a card reach it? | mapped |
 | `goal_thread_wake_landed` | a held goal-thread wake is typed, given up or dropped | `outcome`, `duration_seconds` | How often is a named card busy for so long that its wake gives up? | mapped |
 | `card_setup_ran` | a Start's own setup script finishes or fails (not a merge check) | `status`, `duration_seconds`, `resumed` | How long do setup scripts keep people waiting, and how often does a long one fail? | live |

@@ -85,7 +85,7 @@ def _real_enrolment(monkeypatch, *roots):
 # --- the tool surface ---------------------------------------------------------
 
 
-def test_claude_lists_exactly_nineteen_tools_in_order():
+def test_claude_lists_exactly_twenty_two_tools_in_order():
     """Exhaustive on purpose: every name here is something an agent can do to
     Dark Army, and a twentieth arriving unnoticed is what this assertion
     prevents."""
@@ -99,10 +99,11 @@ def test_claude_lists_exactly_nineteen_tools_in_order():
         "dark_army_create_project", "dark_army_propose_card",
         "dark_army_report_issue",
         "dark_army_report_papercut", "dark_army_file_route",
-        "dark_army_tidy_cards"]
+        "dark_army_tidy_cards",
+        "dark_army_pilot_lessons_read", "dark_army_pilot_lessons_write"]
 
 
-def test_codex_still_lists_exactly_the_nine_board_verbs():
+def test_codex_lists_the_board_verbs_and_the_lessons_pair():
     """Codex gets the verbs that write a board row and type nothing. The
     knowledge notes are not among them, and a tenth arriving unnoticed is
     what this assertion prevents."""
@@ -111,7 +112,8 @@ def test_codex_still_lists_exactly_the_nine_board_verbs():
         "dark_army_nothing_to_plan", "dark_army_attach_report", "dark_army_needs_manual_check",
         "dark_army_needs_decision", "dark_army_next_card",
         "dark_army_report_issue",
-        "dark_army_report_papercut", "dark_army_file_route"]
+        "dark_army_report_papercut", "dark_army_file_route",
+        "dark_army_pilot_lessons_read", "dark_army_pilot_lessons_write"]
 
 
 @pytest.mark.parametrize("tool", [cs.KNOWLEDGE_READ_TOOL,

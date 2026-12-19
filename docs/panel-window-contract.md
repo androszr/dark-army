@@ -87,9 +87,10 @@ lives in `preferences.DEFAULTS`.
 
 **`SettingsSections.placement` is the second heading table**, beside
 `looseSection` (`SettingsSections.swift`, Foundation only): it places every
-*group* on one of eight sidebar sections — **General** (Notifications, Panel
+*group* on one of nine sidebar sections — **General** (Notifications, Panel
 size, Hosted terminal, Dictation), **Sessions**, **Board** (the loose board switches, then
-Pipeline), **Models**, **Projects**, **Devices**, **Security**, **Advanced**
+Pipeline), **Models**, **Projects**, **Devices**, **Security**, **Pilot lessons** (the shared lessons
+pilots keep about running a goal, `docs/pilot-lessons.md`), **Advanced**
 (Advanced, then Design system) — or in the sidebar's **foot** (the kill
 switch, Restart, Quit, on every section). It names groups, never rows, and a
 group it does not know has no placement at all: there is no fallback section,
@@ -130,7 +131,7 @@ Reduce Motion — and the row clears the mark when the flash ends;
 `jump(to:)` clears it itself after `markSeconds`, so a target that draws no
 flash never strands it.
 
-**Keys.** ⌘1…⌘8 pick a section through zero-size buttons on this window only
+**Keys.** ⌘1…⌘9 pick a section through zero-size buttons on this window only
 (never the main menu, which would make them app-wide); ↑ / ↓ move the
 sidebar's selection, wrapping, once it holds the keyboard; Escape clears the
 query first and closes the window second. The section, the project and the
@@ -243,7 +244,7 @@ An outside push-to-talk shortcut set to ⌥⌘ and a digit would fire here too.
   the views (Inbox, Agents, Map, Board, Terminals, Reports, History); the
   window's rail toggle, the sheet and the filter; the rail's projects
   (⌘1…⌘9, All, More projects… ⌘P); every agent row; every card (opened in
-  the card window, `openEditor`); and Settings and its eight sections (the
+  the card window, `openEditor`); and Settings and its nine sections (the
   `.panelOpenSettings` post carries the section). Every word of the query
   must match; a title starting with the query sorts first. It is a sheet:
   the monitor's palette rung, **above** the sheet guard, takes ↑ / ↓

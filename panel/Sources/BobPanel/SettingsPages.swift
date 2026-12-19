@@ -53,7 +53,20 @@ struct SettingsPageView: View {
         case .models: modelsBody
         case .projects: projectsBody
         case .devices: devicesBody
+        case .pilotLessons: pilotLessonsBody
         default: plainBody
+        }
+    }
+
+    // MARK: - Pilot lessons
+
+    /// The group's own words (search finds the page by them), then the page.
+    private var pilotLessonsBody: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            ForEach(page.groups) { group in
+                groupBlock(group)
+            }
+            PilotLessonsPage(actions: actions, state: state)
         }
     }
 

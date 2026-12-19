@@ -796,13 +796,13 @@ def test_the_handshake_now_advertises_tools():
     assert "claude/channel" in caps["experimental"]
 
 
-def test_tools_list_names_exactly_the_nineteen_verbs():
-    """Nineteen — the board verbs, the goal thread's post and read, the two
-    knowledge ones, Mission Control's ask to start a card, a batch session's
+def test_tools_list_names_exactly_the_twenty_two_verbs():
+    """Twenty-two — the board verbs, the goal thread's post and read, the two
+    knowledge ones, the two pilot-lessons ones, Mission Control's ask to start a card, a batch session's
     move to its next card, Mission Control's new project and its daily-review
     card, and the pilot's route — and the list is exhaustive on purpose:
     every name here is something an agent can do to Dark Army, and a
-    twentieth arriving unnoticed is the thing this assertion exists to
+    twenty-third arriving unnoticed is the thing this assertion exists to
     prevent."""
     reply = _run(_server(), [{"jsonrpc": "2.0", "id": 2,
                               "method": "tools/list"}])[0]
@@ -817,7 +817,8 @@ def test_tools_list_names_exactly_the_nineteen_verbs():
         "dark_army_create_project", "dark_army_propose_card",
         "dark_army_report_issue",
         "dark_army_report_papercut", "dark_army_file_route",
-        "dark_army_tidy_cards"]
+        "dark_army_tidy_cards",
+        "dark_army_pilot_lessons_read", "dark_army_pilot_lessons_write"]
 
 
 def test_host_argument_defaults_to_claude_and_accepts_codex():
@@ -840,13 +841,15 @@ def test_codex_lists_only_the_board_verbs():
         "dark_army_nothing_to_plan", "dark_army_attach_report", "dark_army_needs_manual_check",
         "dark_army_needs_decision", "dark_army_next_card",
         "dark_army_report_issue",
-        "dark_army_report_papercut", "dark_army_file_route"]
+        "dark_army_report_papercut", "dark_army_file_route",
+        "dark_army_pilot_lessons_read", "dark_army_pilot_lessons_write"]
     assert [tool["name"] for tool in cs.tools_for_host(cs.HOST_CODEX)] == [
         "dark_army_add_card", "dark_army_close_card", "dark_army_attach_plan",
         "dark_army_nothing_to_plan", "dark_army_attach_report", "dark_army_needs_manual_check",
         "dark_army_needs_decision", "dark_army_next_card",
         "dark_army_report_issue",
-        "dark_army_report_papercut", "dark_army_file_route"]
+        "dark_army_report_papercut", "dark_army_file_route",
+        "dark_army_pilot_lessons_read", "dark_army_pilot_lessons_write"]
 
 
 def test_codex_may_flag_a_manual_check_on_its_card(monkeypatch):
@@ -1096,7 +1099,8 @@ def test_tools_for_host_spells_every_verb_with_its_own_prefix(name, prefix):
                      ("add_card", "close_card", "attach_plan",
                       "nothing_to_plan", "attach_report",
                       "needs_manual_check", "needs_decision", "next_card",
-                      "report_issue", "report_papercut", "file_route")]
+                      "report_issue", "report_papercut", "file_route",
+                      "pilot_lessons_read", "pilot_lessons_write")]
     # The descriptions name siblings in the same spelling, never the other.
     other = "bob_" if prefix == "dark_army_" else "dark_army_"
     for tool in cs.tools_for_host(cs.HOST_CLAUDE, name):

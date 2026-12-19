@@ -297,3 +297,53 @@ extension DaemonClient {
         return result
     }
 }
+
+extension DaemonClient {
+    // Settings ▸ Pilot lessons (`PilotLessonsPage.swift`).
+    /// The page and its kept versions. `scratchSpaceReport`'s shape: the desk
+    /// token rides `request(_:)`, a 403 is noted, anything but a 200 is nil.
+    func pilotLessons() async -> PilotLessonsReport? {
+        var req = request("/api/pilot-lessons")
+        req.timeoutInterval = 15
+        guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            return nil
+        }
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        noteAuthRefused(code)
+        guard code == 200 else { return nil }
+        return try? JSONDecoder().decode(PilotLessonsReport.self, from: data)
+    }
+
+    /// Save the whole text, based on the version the page last read.
+    func savePilotLessons(text: String, basedOn: Int) async -> PilotLessonsResult {
+        await postPilotLessons(["action": "pilot_lessons_save", "text": text,
+                                "based_on": String(basedOn)])
+    }
+
+    /// Restore a kept version as a new one, based on the version last read.
+    func restorePilotLessons(version: Int, basedOn: Int) async -> PilotLessonsResult {
+        await postPilotLessons(["action": "pilot_lessons_restore",
+                                "version": String(version),
+                                "based_on": String(basedOn)])
+    }
+
+    private func postPilotLessons(_ body: [String: String]) async -> PilotLessonsResult {
+        var req = request("/api/action")
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        req.timeoutInterval = 15
+        guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            return PilotLessonsResult(ok: false, detail: "The daemon did not answer.")
+        }
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        noteAuthRefused(code)
+        guard code == 200 || code == 409,
+              let result = try? JSONDecoder().decode(PilotLessonsResult.self, from: data)
+        else {
+            return PilotLessonsResult(
+                ok: false, detail: ActionResult.refusalText(detail: ""))
+        }
+        return result
+    }
+}

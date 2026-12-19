@@ -557,6 +557,15 @@ enum SettingsMenuModel {
 
         out.append(divider("after-projects"))
 
+        // The Pilot lessons page draws its own body (`PilotLessonsPage`); the
+        // group is here so search finds the page and `rows` stays the one
+        // inventory.
+        out.append(submenu("Pilot lessons", id: "submenu:pilot-lessons", rows: [
+            info("Lessons goal pilots keep about running a goal, shared by every goal. "
+                 + "Edit them, or restore one of the last 30 versions.",
+                 id: "info:pilot-lessons"),
+        ]))
+
         out.append(submenu("Design system", id: "submenu:design-system", rows: [
             SettingsRow(id: "custom:design-system", title: "Open Signal workshop",
                         kind: .custom(.designSystem),
