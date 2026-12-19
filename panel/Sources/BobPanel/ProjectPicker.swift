@@ -460,10 +460,10 @@ struct ProjectPickerView: View {
     }
 
     /// Enrol a folder, put it on the list and show it alone.
-    private func enrol(_ root: String) {
+    private func enrol(_ root: String, github: Bool = false) {
         refusal = ""
         Task { @MainActor in
-            let result = await client.enrollProject(root)
+            let result = await client.enrollProject(root, github: github)
             guard result.ok else {
                 refusal = result.detail.isEmpty ? "Dark Army could not enrol \(root)." : result.detail
                 return
@@ -484,7 +484,7 @@ struct ProjectPickerView: View {
         // never fight over the key window.
         DispatchQueue.main.async {
             guard let url = SettingsActions.folderPicker() else { return }
-            enrol(url.path)
+            enrol(url.path, github: SettingsActions.takePickerGitHub())
         }
     }
 

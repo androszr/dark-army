@@ -422,10 +422,14 @@ ROUTE_END_HELD = (
     "person and finish what you can.")
 
 
-def child_mark(goal: Optional[Mapping]) -> str:
-    """The `AUTO` mark a goal's card wears, naming the goal."""
+def child_mark(goal: Optional[Mapping], status: str = "") -> str:
+    """The `AUTO` mark a goal's card wears: where the card stands in its
+    goal (`autopilot_view.step_readings`, e.g. `Step 4 of 15 · running`)
+    first, so a one-line clip loses the goal's long title rather than the
+    state, then the goal it belongs to."""
     title = str((goal or {}).get("title") or "").strip()
-    return f"AUTO · {title}" if title else "AUTO"
+    parts = ["AUTO"] + [p for p in (str(status or "").strip(), title) if p]
+    return " · ".join(parts)
 
 
 # ── the prompts ────────────────────────────────────────────────────────

@@ -25,7 +25,8 @@ USAGE_EVENTS = (
     "setting_changed", "panel_request_failed", "panel_connection_restored",
     "panel_retry_pressed", "card_save_merged",
     "comm_message_sent", "comm_stop_pressed", "comm_link_lost_shown",
-    "comm_completion_used", "comm_copy_pressed", "board_filter_changed",
+    "comm_completion_used", "comm_copy_pressed", "comm_banner_opened",
+    "board_filter_changed",
     "talk_used", "card_change_opened", "project_selected",
 )
 EXISTING_EVENTS = (
@@ -75,6 +76,7 @@ VALID = {
     "comm_link_lost_shown": {"surface": "mac"},
     "comm_completion_used": {"kind": "slash"},
     "comm_copy_pressed": {"surface": "mac", "what": "markdown"},
+    "comm_banner_opened": {"surface": "mac", "state": "running"},
     "talk_used": {"outcome": "sent", "opened": True},
     "card_change_opened": {"is_test": True, "position": 0, "tests": 3},
 }

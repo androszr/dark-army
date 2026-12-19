@@ -344,3 +344,25 @@ deliberate edit in the same diff as the new entry. The test refuses an entry
 that has started passing ("delete this entry"), so the list only shrinks. A
 skill whose twin is byte-pinned (`.agents/skills/<name>`) is listed rather
 than edited, because the twin only syncs from a normal terminal.
+
+**Warnings: shouting and effort phrases.** Newer models take a shouted rule
+too literally and apply it where it does not belong, and effort belongs to the
+effort level, not to words in a brief. So the lint also warns, by file and
+line, on the capitalised words `MUST`, `NEVER` and `IMPORTANT` (case-sensitive:
+`Never` and `must` pass) and on the phrases "think hard", "think harder",
+"ultrathink" and "be thorough". It reads `CLAUDE.md`, `AGENTS.md`, every `.md`
+inside every skill folder, every `.claude/agents/*.md` and the same four sets
+inside the agent pack template. It skips fenced code, inline code spans and
+identifiers such as `NEVER_RETRY` or `MUST-HAVE` (quoted text is not an
+instruction), the block between `<!-- gitnexus:start -->` and
+`<!-- gitnexus:end -->` unless it carries `<!-- gitnexus:keep -->` (the tool
+writes it and rewrites it on every re-index; a kept block is hand-written), the
+`gitnexus-*` skills (same reason) and `security-audit/upstream/` (Cloudflare's
+files byte for byte, pinned). `ALWAYS` and `CRITICAL` are not flagged:
+`CRITICAL` is a risk level used as an identifier. A phrase split across a line
+break is missed. A line reads `warning: <path>:<line>: <rule>: <what>; fix:
+<hint>`, rule `shouting` or `effort-phrase`; the fix is a plain sentence of
+reason, or a deny row in `.claude/settings.json` or a hook for a rule that must
+never break. It prints from `tools/skill_lint.py` before the ok line and from
+`tools/ship_efficiency.py inventory --check`, and fails neither; making it a
+failure is a later card, once the tree has stayed at zero.

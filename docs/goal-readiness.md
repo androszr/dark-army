@@ -13,8 +13,8 @@ In this order (the first is keyed `start`, not `git`: `test_merge_card` greps th
 | Key | Label | Passes when | Source |
 |---|---|---|---|
 | `start` | Clean starting point | a git checkout with a commit, no merge, rebase, cherry-pick, revert or bisect in progress, at most `DIRTY_ENOUGH_PATHS` (10) tracked files with unsaved changes (untracked files do not count) | `git rev-list`, `rev-parse --git-path`, `status` |
-| `remote` | A remote | `origin` exists | `git remote get-url origin` |
-| `setup` | Worktree setup script | `.dark-army/worktree-setup.sh` passes the file and git gate; `n/a` where no card worktree is ever made | `_setup_script_file_check`, `_setup_script_git_refusal` |
+| `remote` | A remote | always, because a remote is **optional**: `origin is set`, or `NO_REMOTE_DETAIL` when there is none (work stays on this Mac; merges land on local main) | `git remote get-url origin` |
+| `setup` | Worktree setup script | `.dark-army/worktree-setup.sh` passes the file and git gate; `n/a` where no card worktree is ever made. Every enrolled project is given Dark Army's default (`project_scripts.py`, `docs/card-worktrees.md`) | `_setup_script_file_check`, `_setup_script_git_refusal` |
 | `tests` | Test command | declared by a `docs/context.md` Identity row whose key holds `test` with a filled backticked value, or a merge check is present; and the newest merge outcome in the root is not `checks_failed` | `readiness.parse_test_gate`, `last_check_outcome` over the root's cards |
 | `merge_check` | Merge check | `.dark-army/merge-check.sh` passes the same gate (trust is asked at MERGE, not here: it needs an assistant) | the same two checks |
 | `knowledge` | Knowledge notes | at least one note for the root | `BoardStore.knowledge_count` |
@@ -25,6 +25,22 @@ a client draws: the `line` (`READY 5 of 7 · missing: merge check, knowledge
 notes`), each item's `detail` and its one-line `fix` (at most 140 characters).
 Both clients draw them verbatim and re-derive nothing; a client draws an item
 by its `label`, never by a switch on `key`.
+
+## A remote is optional, and one click away
+
+A project with no `origin` passes the remote item. When the person wants
+one, **Settings ▸ Projects ▸ the project ▸ Make a private GitHub
+repository**, the **Also make a private GitHub repository** box in the
+Enrol chooser (remembered), or Mission Control's `dark_army_create_project`
+with `github: true` runs `github_remote.create_private` on the executor:
+the Mac's signed-in `gh` makes a **private** repository named after the
+folder under the person's own account and adds it as `origin`
+(`gh repo create <name> --private --source <root> --remote origin`).
+**Nothing is pushed.** It refuses a folder that is not enrolled, one that
+already has an `origin`, and a Mac without a signed-in `gh`; its words carry
+no address. The API action is `github_remote_project` (loopback, behind
+`_authorised`), and `enroll_project` takes `github: true`; a success marks
+the root's readiness stale.
 
 ## The warn rule, and why it never gates
 

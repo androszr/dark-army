@@ -187,6 +187,27 @@ async def test_mission_control_makes_an_enrolled_git_project(
 
 
 @pytest.mark.asyncio
+async def test_a_new_project_lands_on_the_boards_list(
+        tmp_path, monkeypatch, ledger):
+    """A project made with no session in it yet is on the rail at once, not
+    only under + (19 Dec 2026: `meeting-dictation` was missing)."""
+    from dark_army_daemon import paths
+    monkeypatch.setattr(paths, "BOARD_PROJECTS_PATH",
+                        tmp_path / "board-projects.json")
+    daemon, store, base = _daemon(tmp_path, monkeypatch)
+    try:
+        reply = await _ask(daemon, name="trains")
+        assert reply["ok"] is True, reply
+        root = reply["root"]
+        projects = daemon._board_projects()
+        assert root in [p["root"] for p in projects]
+        assert root not in [p["root"] for p in daemon._addable_projects(projects)]
+        assert "not added to the board" not in reply["detail"]
+    finally:
+        store.close()
+
+
+@pytest.mark.asyncio
 async def test_only_mission_control_may_make_a_project(
         tmp_path, monkeypatch, ledger):
     daemon, store, base = _daemon(tmp_path, monkeypatch, caller="some-worker")
@@ -260,7 +281,10 @@ def test_the_tool_is_claude_only():
 def test_the_tool_takes_a_name_and_never_a_path():
     tool = next(t for t in cs.tools_for_host(cs.HOST_CLAUDE)
                 if t["name"] == "dark_army_create_project")
-    assert set(tool["inputSchema"]["properties"]) == {"name", "profile", "purpose"}
+    assert set(tool["inputSchema"]["properties"]) == {"name", "profile", "purpose", "github"}
+    # A bool, never an address or an owner: the repository is always private
+    # and named after the folder.
+    assert tool["inputSchema"]["properties"]["github"]["type"] == "boolean"
 
 
 def test_the_message_type_is_answered_and_refused_with_a_reply():

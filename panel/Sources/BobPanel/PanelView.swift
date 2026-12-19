@@ -662,9 +662,11 @@ struct PanelView: View {
         }
         guard let slices = tabSlices else { return byStart(liveRows) }
         return tabTableRows(
+            pilot: slices.pilot,
             live: slices.live,
             finished: slices.finished,
             abandoned: slices.abandoned,
+            pilotOpen: !isCollapsed(.pilot),
             liveOpen: !isCollapsed(.active),
             finishedOpen: !isCollapsed(.category(.finished)),
             abandonedOpen: !isCollapsed(.category(.abandoned)))
@@ -676,10 +678,13 @@ struct PanelView: View {
     /// rows the keyboard walks can never disagree — a collapsed footer's rows
     /// are out of both.
     private var tabSlices:
-        (live: [SectionRow], finished: [SectionRow], abandoned: [SectionRow])? {
+        (pilot: [SectionRow], live: [SectionRow], finished: [SectionRow],
+         abandoned: [SectionRow])? {
         guard filter.isEmpty, case .project(let name) = resolvedTab
         else { return nil }
-        return (byStart(liveRows.filter { $0.agent.project == name }),
+        let live = byStart(liveRows.filter { $0.agent.project == name })
+        return (live.filter { $0.agent.goalPilot },
+                live.filter { !$0.agent.goalPilot },
                 finishedRows.filter { $0.agent.project == name },
                 abandonedRows.filter { $0.agent.project == name })
     }
@@ -2732,6 +2737,7 @@ struct PanelView: View {
                 // the selection prune agree with the screen.
                 ScrollViewReader { scroll in
                     VStack(spacing: 0) {
+                        processBand(.pilot, rows: slices.pilot)
                         processBand(.active, rows: slices.live)
                         processBand(.category(.finished), rows: slices.finished)
                         processBand(.category(.abandoned), rows: slices.abandoned)

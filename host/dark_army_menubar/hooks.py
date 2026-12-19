@@ -1215,12 +1215,36 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         return _stamped(seen, {"event": "compact"})
 
 
+    # session_stats.quiet_report's rule, byte for byte in behaviour: a work
+    # report or the close-out "left open" line as the last line, and neither
+    # the bob-tldr nor the bob-actions marker. A parity test pins the two.
+    _REPORT_RE = re.compile(r"^##[ \\t]+Work done[ \\t]*$", re.M)
+    _LEFT_OPEN_RE = re.compile(r"^[ \\t>]*close-out: terminal left open\\b", re.M)
+    _TLDR_RE = re.compile(r"<!--\\s*bob-tldr:\\s*(.*?)\\s*-->", re.I | re.S)
+    _ACTIONS_RE = re.compile(r"<!--\\s*bob-actions:\\s*(.*?)\\s*-->", re.I | re.S)
+
+
+    def _quiet_report(text):
+        lines = [ln for ln in text.splitlines() if ln.strip()]
+        left_open = bool(lines) and bool(_LEFT_OPEN_RE.match(lines[-1]))
+        if not (_REPORT_RE.search(text) or left_open):
+            return False
+        return not (_TLDR_RE.search(text) or _ACTIONS_RE.search(text))
+
+
     def _on_stop(hook, seen):
         reason = _get(hook, "reason", default=None)
         if seen["event"] == "Stop" and reason in _STOP_TEARDOWN:
             # Grok's tab-close Stop ends the session outright.
             return _ended(seen, reason)
-        return _card(seen, "Stop", "Waiting for input")
+        extra = {}
+        # The turn's last message is on the Stop payload before the
+        # transcript holds it: only the verdict travels, never the words, and
+        # the key is absent when the payload has no message.
+        last = _get(hook, "last_assistant_message", "lastAssistantMessage")
+        if isinstance(last, str) and last:
+            extra["quiet_report"] = _quiet_report(last)
+        return _card(seen, "Stop", "Waiting for input", extra or None)
 
 
     def _on_stop_failure(hook, seen):

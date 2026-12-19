@@ -1025,6 +1025,11 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// from an older daemon and on every other card.
     var goalLine = ""
     var goalMark = ""
+    /// `goal_mark_tone`: how the AUTO mark is drawn — `warn` (amber: the
+    /// step is stuck and somebody has to look), `quiet` (dim: finished or
+    /// replaced), `""` (the accent). The words say the state too, so colour
+    /// is never alone. `""` from an older daemon.
+    var goalMarkTone = ""
     /// `goal_on`: a goal card whose autopilot is running. Its pilot idles
     /// between wakes by design, so the card reads as running whatever the
     /// pilot's session is doing. `false` from an older daemon.
@@ -1281,6 +1286,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case dependentsLine = "dependents_line"
         case goalLine = "goal_line"
         case goalMark = "goal_mark"
+        case goalMarkTone = "goal_mark_tone"
         case goalOn = "goal_on"
         case goalMerging = "goal_merging"
         case readiness
@@ -1455,6 +1461,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         dependentsLine = c.value(.dependentsLine, "")
         goalLine = c.value(.goalLine, "")
         goalMark = c.value(.goalMark, "")
+        goalMarkTone = c.value(.goalMarkTone, "")
         goalOn = c.value(.goalOn, false)
         goalMerging = c.value(.goalMerging, false)
         readiness = c.maybe(.readiness)

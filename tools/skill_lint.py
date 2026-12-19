@@ -31,6 +31,13 @@ them in, through `lint_rendered`, by `host/tests/test_skill_lint_pack.py`,
 which owns the render because the render needs `dark_army_menubar`; the
 pack's exceptions live in that test.
 
+A second, wider pass only warns: `shouting()` reads `CLAUDE.md`, `AGENTS.md`,
+every `.md` inside every skill folder, every brief and the agent pack
+template's copies for all-caps `MUST`, `NEVER`, `IMPORTANT` and for effort
+phrases such as "think hard". It prints one `warning:` line per hit before the
+ok line and never changes the exit code. The rule is described in
+`docs/agents.md`, *The lint every skill and brief passes*.
+
 Standard library only, Python 3.9 or newer.
 """
 
@@ -244,6 +251,132 @@ def split_fences(lines):
         elif match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence):
             fence = None
     return outside, tags
+
+
+# ------------------------------------------------- the shouting warning scan
+
+SHOUTED_WORDS = ("MUST", "NEVER", "IMPORTANT")
+_SHOUT_RE = re.compile(r"(?<![\w-])(MUST|NEVER|IMPORTANT)(?![\w-])")
+EFFORT_PHRASES_RE = re.compile(
+    r"\bthink\s+(?:really\s+|very\s+)?hard(?:er)?\b|\bultrathink\b|\bbe\s+thorough\b",
+    re.IGNORECASE,
+)
+
+# `gitnexus analyze` writes the block between these markers and rewrites it on
+# every re-index, so an edit there is lost; the keep marker turns that off and
+# leaves the block hand-written, so it is scanned.
+TOOL_BLOCK_START = "<!-- gitnexus:start -->"
+TOOL_BLOCK_END = "<!-- gitnexus:end -->"
+TOOL_BLOCK_KEEP = "<!-- gitnexus:keep -->"
+
+_PACK_TEMPLATE = "host/dark_army_menubar/agent_pack/template/"
+
+# Text that is not ours to edit: a relative-path prefix, and why.
+SHOUT_EXEMPT = {
+    ".claude/skills/gitnexus-": "rewritten by `gitnexus analyze`; an edit is lost on the next index",
+    ".claude/skills/security-audit/upstream/": (
+        "Cloudflare's files byte for byte, pinned by upstream-pin.json, never edited by hand"
+    ),
+    _PACK_TEMPLATE + ".claude/skills/security-audit/upstream/": (
+        "Cloudflare's files byte for byte, pinned by upstream-pin.json, never edited by hand"
+    ),
+}
+
+_SHOUT_HINT = (
+    "say why the rule holds in a plain sentence; a rule that must never break "
+    "belongs in a deny row in .claude/settings.json or a hook, not in capitals"
+)
+_EFFORT_HINT = "drop it; set the effort level for the run instead of asking for effort in words"
+
+
+@dataclass
+class Finding:
+    path: str
+    lineno: int
+    rule: str
+    message: str
+    hint: str
+
+    def text(self):
+        return "warning: %s:%d: %s: %s; fix: %s" % (
+            self.path, self.lineno, self.rule, self.message, self.hint)
+
+
+def _numbered_outside_fences(lines):
+    """(line number, line) for each line outside fenced code, numbered from 1."""
+    fence = None
+    for number, line in enumerate(lines, 1):
+        match = _FENCE_RE.match(line)
+        if fence is None:
+            if match:
+                fence = match.group(1)
+            else:
+                yield number, line
+        elif match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence):
+            fence = None
+
+
+def _tool_block_lines(lines):
+    """Line numbers inside a tool-written block, markers included."""
+    skipped = set()
+    start = None
+    for number, line in enumerate(lines, 1):
+        if start is None:
+            if TOOL_BLOCK_START in line:
+                start = number
+        elif TOOL_BLOCK_END in line:
+            block = lines[start - 1:number]
+            if not any(TOOL_BLOCK_KEEP in b for b in block):
+                skipped.update(range(start, number + 1))
+            start = None
+    return skipped
+
+
+def scan_text(rel, text):
+    lines = text.splitlines()
+    skipped = _tool_block_lines(lines)
+    found = []
+    for number, line in _numbered_outside_fences(lines):
+        if number in skipped:
+            continue
+        bare = _TICKS_RE.sub("", line)
+        for match in _SHOUT_RE.finditer(bare):
+            found.append(Finding(rel, number, "shouting",
+                                 'all-caps "%s"' % match.group(1), _SHOUT_HINT))
+        for match in EFFORT_PHRASES_RE.finditer(bare):
+            found.append(Finding(rel, number, "effort-phrase",
+                                 '"%s"' % match.group(0), _EFFORT_HINT))
+    return found
+
+
+def instruction_files(root):
+    found = set()
+    for base in (root, root / _PACK_TEMPLATE):
+        for name in ("CLAUDE.md", "AGENTS.md"):
+            if (base / name).is_file():
+                found.add(base / name)
+        skills = base / ".claude" / "skills"
+        if skills.is_dir():
+            found.update(p for p in skills.rglob("*.md") if p.is_file())
+        agents = base / ".claude" / "agents"
+        if agents.is_dir():
+            found.update(p for p in agents.glob("*.md") if p.is_file())
+    return sorted(found)
+
+
+def _shout_exempt(rel):
+    return any(rel.startswith(prefix) for prefix in SHOUT_EXEMPT)
+
+
+def shouting(root):
+    out = []
+    for path in instruction_files(root):
+        rel = path.relative_to(root).as_posix()
+        if _shout_exempt(rel):
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        out.extend(scan_text(rel, text))
+    return out
 
 
 def _reference_candidates(outside_lines):
@@ -615,6 +748,8 @@ def main(argv=None):
             print("allowed: " + v.line())
         for rel, listing, body in _measure(root):
             print("%s: name+description %d chars, body %d lines" % (rel, listing, body))
+    for w in shouting(root):
+        print(w.text())
     if failing:
         return 1
     subjects = _subjects(root)

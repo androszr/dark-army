@@ -96,7 +96,9 @@ a row into sections and decides what a fold draws; the phone carries a
 byte-equal copy (`test_board_epics_pin.py`). The panel draws `EpicHeading`
 and a right-click menu (move to epic, new epic from this card, take out,
 earlier / later); folds persist in `panel-position.json` as
-`board_epic_folds`, and a fold set joins the row stack's identity. Epics come first in a row, ordered by their best-placed member; every card with
+`board_epic_folds`, and a fold set joins the row stack's identity. Epics come first in a row, ordered by their best-placed member, and inside
+an epic the cards keep the board's order — priority first — so a row reads by
+priority everywhere (the epic's rank orders its starts, not its drawing); every card with
 no epic is gathered after them under one foldable "Not in an epic" divider
 (`BoardEpics.looseTitle`, fold key `none:<row>`, no START, no menu, never a
 tray), and a row with no epic card draws flat. In progress and Done stay flat.
