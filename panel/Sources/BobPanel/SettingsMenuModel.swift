@@ -59,6 +59,8 @@ struct SettingsRow: Equatable, Identifiable {
         /// Open System Settings on Privacy ▸ Microphone.
         case openPrivacySettings
         case unenrol(root: String)
+        /// Make a private GitHub repository the project's origin.
+        case githubRemote(root: String)
         case pairDevice
         case unpair(deviceId: String)
         case relayAddress
@@ -247,7 +249,8 @@ enum SettingsMenuModel {
         recordingTalkShortcut: Bool = false,
         talkConsent: TalkConsent = .unknown,
         talkClash: Bool = false,
-        talkRegistrationRefusal: String = ""
+        talkRegistrationRefusal: String = "",
+        githubNotes: [String: String] = [:]
     ) -> [SettingsRow] {
         let s = settings
         // The table rides the settings push; a caller may hand a different
@@ -542,7 +545,8 @@ enum SettingsMenuModel {
                                              agentModels: models,
                                              deployRemotes: s.deployRemotes,
                                              quietRoots: s.quietRoots,
-                                             agentIssueRoots: s.agentIssueRoots)))
+                                             agentIssueRoots: s.agentIssueRoots,
+                                             githubNotes: githubNotes)))
 
         out.append(submenu("Devices", id: "submenu:devices",
                            rows: deviceRows(devices, lanAccess: s.lanAccess,
