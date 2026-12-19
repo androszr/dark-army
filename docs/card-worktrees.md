@@ -771,11 +771,12 @@ A card's `root` is never a card folder: `worktrees.checkout_root`,
 `work_record.py` names the `git` executable, and `worktrees.py`, `merges.py`,
 `project_git.py`, `deploys.py`, `branch_merges.py` and `feature_flags.py`
 build their argv on its `_git` head (`--no-optional-locks`,
-`core.quotePath=false`, `-C <root>`). Four runners spawn the result:
+`core.quotePath=false`, `-C <root>`). Five runners spawn the result:
 `BobDaemon._git_blocking` (behind `_run_git`, bounded, `git_env()`, or the
 caller's `env`: `merges.merge_env` for the merge and the fast-forward),
-`daemon_flags._flags_git`, `enrollment._run_git` and
-`daemon_issues._short_commit`. `_run_git` takes a wider `timeout` for the add,
+`daemon_flags._flags_git`, `enrollment._run_git`,
+`daemon_issues._short_commit` and `github_remote._run` (whose two reads
+build inline on `_git_read`). `_run_git` takes a wider `timeout` for the add,
 the fetch and the merge.
 
 **Two heads.** A **read** builds on `work_record._git_read(root)`, which is
@@ -793,7 +794,7 @@ enrolment's `init`, `add`, `commit`) keeps `_git` and so the project's own
 config and hooks. `tests/test_git_read_hardening.py` pins both lists and fails
 on a read built on `_git`.
 
-**Argv, not env.** The hardening travels with the builders through all four
+**Argv, not env.** The hardening travels with the builders through all five
 runners; `_short_commit` passed no env at all. `git_env()` is also the base of
 `merge_env` and `setup_env`, so a `GIT_CONFIG_*` there would reach the
 person's merge and setup script. `cpu_watch.spawn_label` reads the first

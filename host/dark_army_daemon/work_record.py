@@ -15,9 +15,10 @@ no file and imports nothing from the daemon.
 not a style note: no other daemon module names the `git` executable
 (`workspace.py` states "No subprocess, no `git`" as a property of itself).
 `merges.py`, `worktrees.py`, `project_git.py`, `deploys.py`,
-`branch_merges.py` and `feature_flags.py` build on it, four runners spawn
+`branch_merges.py` and `feature_flags.py` build on it, five runners spawn
 the result (`BobDaemon._git_blocking`, `daemon_flags._flags_git`,
-`enrollment._run_git`, `daemon_issues._short_commit`), and **a read builds
+`enrollment._run_git`, `daemon_issues._short_commit`,
+`github_remote._run`), and **a read builds
 on `_git_read`** (the head plus `READ_HARDENING`: no file-watcher, signature
 program or hook, no pager; `DIFF_HARDENING` on every `diff`) while a write
 the person pressed keeps `_git` and the project's own config
@@ -162,7 +163,7 @@ def _git(root: str) -> list:
 #: `log.showSignature` makes `log` run `gpg.program`; `core.hooksPath` is belt
 #: and braces for any hook a future read might fire; `--no-pager` keeps
 #: `core.pager` out of it. In the argv, not the env: it travels with the
-#: builders through all four runners, and `git_env()` is also the base of the
+#: builders through all five runners, and `git_env()` is also the base of the
 #: person's merge and setup script, which keep their config and hooks.
 READ_HARDENING = ("-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
                   "-c", "log.showSignature=false", "--no-pager")
