@@ -1668,6 +1668,8 @@ DISMISS_PROMPT_REFUSAL = "A permission prompt from this agent is still open."
 # merely sleeping — `session_stats.FINISHED_IDLE_GRACE_SECONDS`, the one number
 # `alerts.py` also reads for a work report's freshness.
 FINISHED_IDLE_GRACE_SECONDS = ss.FINISHED_IDLE_GRACE_SECONDS
+#: The snapshot buckets that hold live work, in which a goal pilot is marked.
+_LIVE_SNAPSHOT_BUCKETS = ("waiting", "running", "sleeping")
 
 # Bound on the tombstone store. Retention already bounds it in practice; this is
 # the backstop for a machine churning through sessions faster than they expire.
@@ -10945,12 +10947,22 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # two minutes. The consequence to know about is that the panel's `idle` KPI
         # now covers Sleeping *plus* the live rows here — one bucket shown in two
         # places, not two surfaces disagreeing.
+        #
+        # A running goal's pilot is the exception: it files its route and then
+        # sleeps *by design* until Dark Army wakes it, so its quiet is not work
+        # stopping. It stays live and carries `goal_pilot`, which the Mac rail
+        # draws as its own Autopilot band on the project's tab.
+        for bucket in _LIVE_SNAPSHOT_BUCKETS:
+            for e in out[bucket]:
+                if self._goal_pilot_idle(str(e.get("session_id") or "")):
+                    e["goal_pilot"] = True
         promoted = [
             e for e in out["sleeping"]
             # `idle_is_age` marks a reconciler-only row whose number is age since
             # start, not silence. A background agent still being listed is not one
             # that stopped, however old it is.
             if not e.get("idle_is_age")
+            and not e.get("goal_pilot")
             and FINISHED_IDLE_GRACE_SECONDS < e.get("idle_seconds", 0) <= FINISHED_RETENTION_SECONDS
         ]
         if promoted:

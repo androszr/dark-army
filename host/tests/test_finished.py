@@ -137,6 +137,38 @@ def test_a_quiet_session_moves_out_of_sleeping_once_past_the_grace():
     assert snap["finished"][0]["alive"] is True
 
 
+def _goal_card(sid, *, goal_on=True, link_state="live"):
+    return {"id": "g1", "kind": "goal", "session_id": sid,
+            "link_state": link_state, "goal_on": goal_on}
+
+
+def test_a_running_goals_pilot_stays_live_and_is_marked():
+    """A pilot sleeps by design until Dark Army wakes it: not finished work."""
+    d = make_daemon()
+    _live(d, "pilot", idle=FINISHED_IDLE_GRACE_SECONDS + 60)
+    d._board_state = {"cards": [_goal_card("pilot")]}
+
+    snap = d.detailed_snapshot()
+    assert snap["finished"] == []
+    assert [e["session_id"] for e in snap["sleeping"]] == ["pilot"]
+    assert snap["sleeping"][0]["goal_pilot"] is True
+
+
+@pytest.mark.parametrize("card", [
+    _goal_card("pilot", goal_on=False),
+    _goal_card("pilot", link_state="ended"),
+    {**_goal_card("pilot"), "kind": "task"},
+])
+def test_a_session_that_is_not_a_running_goals_pilot_is_still_promoted(card):
+    d = make_daemon()
+    _live(d, "pilot", idle=FINISHED_IDLE_GRACE_SECONDS + 60)
+    d._board_state = {"cards": [card]}
+
+    snap = d.detailed_snapshot()
+    assert [e["session_id"] for e in snap["finished"]] == ["pilot"]
+    assert "goal_pilot" not in snap["finished"][0]
+
+
 def test_a_session_between_turns_stays_in_sleeping():
     """Sleeping is what a short pause looks like; promoting it would flap."""
     d = make_daemon()

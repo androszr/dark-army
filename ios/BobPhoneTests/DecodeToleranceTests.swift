@@ -208,6 +208,14 @@ final class DecodeToleranceTests: XCTestCase {
         XCTAssertTrue(agent.canLowPriority)
     }
 
+    func testTheGoalPilotFlagDecodesAndDefaultsFalse() throws {
+        XCTAssertTrue(try decode(Agent.self, #"{"session_id": "s", "goal_pilot": true}"#).goalPilot)
+        XCTAssertFalse(try decode(Agent.self, #"{"session_id": "s"}"#).goalPilot)
+        let wrong = try decode(Agent.self, #"{"session_id": "s", "project": "app", "goal_pilot": "yes"}"#)
+        XCTAssertFalse(wrong.goalPilot)
+        XCTAssertEqual(wrong.project, "app")
+    }
+
     func testTheFinishedRowKeysDecodeAndDefaultWithoutBlankingTheRow() throws {
         let present = try decode(
             Agent.self, #"{"session_id": "s", "can_dismiss": true, "finished_at": 13480.5}"#)
