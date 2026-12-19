@@ -46,6 +46,9 @@ Require it to read `.claude/agents/bc-implementer.md` and preserve the
 recorded baseline. On a re-dispatch the packet adds `gaps:` — the concrete
 unresolved findings, and nothing else from the reviewers' prose.
 
+If the opening prompt carries a line starting `Partner: on`, add `partner: on`
+to the packet; otherwise `partner: off`.
+
 ### Phase 6.5: the run budget and the question
 
 At every implementer spawn — the first, a verify re-dispatch, an audit
@@ -104,6 +107,10 @@ table: `MET` / `NOT MET` / `CANNOT TELL` and a sentence. Surface that row to
 the user verbatim. It never changes `VERIFY VERDICT`: a `NOT MET` beside an
 all-PASS table is still `PASS`, a sentence for the person to weigh, and only
 the person accepts the outcome.
+
+**The `Tests first` line is reported, never gated.** Surface the verifier's
+`Tests first:` line verbatim beside the Success criterion row and carry it
+into the handoff's **Verified:** line, which the card's work record keeps.
 
 Independent `bc-verifier` is required even when every criterion is an executable
 command. The implementer's test execution is not independent verification.
@@ -374,8 +381,14 @@ release remain separate explicit decisions.
 
 Run `loop.py close` (`python3 .claude/skills/buildidea/loop.py close --help`; `--friction`: what slowed the run). File a `FRICTION NEW` title as one Prep card (`Friction from: <card> — <plan>`, else `Follow-ups not filed`); list each `RULE ok` in **Changed:** and the log.
 
-Run `SCRATCH="$SCRATCH" bash .claude/skills/buildidea/close-out.sh` to free the
-baseline worktree; the terminal stays open.
+**The very last act is the close-out**, after the completion report below
+is printed: `SCRATCH="$SCRATCH" bash .claude/skills/buildidea/close-out.sh --done`.
+It frees the baseline worktree and, when Dark Army's board shows this
+session's card in Done (Phase 7b's close went through), closes this terminal
+— the work is on the card, so the tab has nothing left to read. After a close
+say nothing; when it prints a `close-out:` line instead (a refused or missing
+close, a run left open), end the turn on that line, verbatim. Never retry a
+refusal and never `/clear`.
 
 **End the handoff message with the standard completion report** — the same
 shape Dark Army's SessionStart hint asks every agent for, so a finished run reads

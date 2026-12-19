@@ -26,6 +26,9 @@ main folder, the home folder (or anything above it), anything under
 `~/.dark-army` or `~/.bob-companion`, a duplicate folder (by realpath), id or
 label, and anything past `MAX_ACCOUNTS` (4) are dropped. The folder is stored
 as its realpath. `managed` marks a folder Dark Army prepared and resyncs.
+The shunt wrappers also read a folder, by id, from `preferences.json` on the
+same Mac (*Helpers on another account*); it never leaves that file, the
+panel's stdin and the wrappers' own process.
 
 **No folder ever rides a snapshot or a door.** The list reaches the panel on
 its stdin context push only; `api_server.py` names no folder, and none of the
@@ -135,7 +138,10 @@ recorded.
 **Stays on Main by decision:** a fresh Mission Control main terminal
 (`open_mission`, also after `end_mission`) and the small `claude -p` helpers
 (card text, priority, session titles) and the `claude agents` poller. They
-are Dark Army's own background work and bill Main. An account **hand-off**
+are Dark Army's own background work and bill Main. The **agents'** shunt
+helper (`bulk_read.py`, `code_write.py`, `research.py`, `check_loop.py`) is
+not on this list: it is the agent's helper and follows **Helpers use**
+(*Helpers on another account*). An account **hand-off**
 may move a running Mission Control terminal or tab to another account (*Handing
 a running session over*); the next `open_mission` starts on Main again.
 
@@ -303,7 +309,10 @@ precedence over `limit_resume`, is `docs/session-state-contract.md`,
   task re-checks (`_handoff_consent`): both switches on, the episode still
   the policy's, no permission prompt or question on the old session, and no
   prompt typed since the ask. A failure closes the **new** pane by its handle
-  and ends the episode as `switched_off`, `prompt_open` or `person_typed`;
+  and ends the episode as `switched_off` or `prompt_open`; a `person_typed`
+  before the bind only pauses it: the hand-off waits for `QUIET_SECONDS` of
+  quiet and tries again (three tries in all), ending as `person_typed` on the
+  third; after the bind it ends as before;
   turning the switch off never drops a launching episode from `owns`, so
   `limit_resume` stays off a session mid-hand-off. The close re-checks the
   recorded handle and pid before each attempt.
@@ -316,8 +325,9 @@ precedence over `limit_resume`, is `docs/session-state-contract.md`,
   implementation run (`_record_outcome_binding`), so the card's cost and
   attempts keep the old session's rows and add the new one's.
 - **Guards.** Nothing moves while a permission or a question is open, or a
-  reply is unread; a person typing during the ask ends the episode
-  (`person_typed`); one episode per session; a lineage (card, Mission
+  reply is unread; a person typing during the ask pauses the episode, which
+  tries again once the session has been quiet (the third interruption ends it
+  as `person_typed`); one episode per session; a lineage (card, Mission
   Control, tab) is not moved again for 30 minutes; one hand-off at a time.
   With no account with room, `limit_resume`'s `continue` is kept.
 - **Not a place beyond five.** It is the fourth place the daemon acts on a
@@ -347,6 +357,62 @@ accepted and the phone holds its value until a snapshot shows it. A Mac that
 sends no section keeps the page that says so. Adding, removing, repairing,
 signing in and the master switch stay at the desk; "Hand off running
 sessions now" is a Mac button (`account_handoff_now`).
+
+## Helpers on another account
+
+Settings ▸ Board ▸ Accounts ▸ **Helpers use** (`helper_account_choice` in
+`preferences.json`: `main`, the default, or a registered account's id; there
+is no Automatic) sends the agents' cheap shunt helper to another account, so
+a long card's reading and boilerplate bill that account and Main's five-hour
+window is kept for the lead. It is machine-wide, desk-only (the setter
+`set_helper_account_choice` is on `PANEL_ACTIONS` and on neither
+`LAN_ACTIONS` nor `REMOTE_ACTIONS`) and Claude only; Codex and Grok helpers
+never move.
+
+**"Main" means no override, not "force Main".** The helper has always
+inherited `CLAUDE_CONFIG_DIR` from the lead, so a card started on account B
+already sends its helper to B. Helpers use on Main changes nothing: no env
+key, no ledger key, byte for byte as before.
+
+**Dark Army publishes the decision, never the folder.** The menu bar's
+30-second limits worker and the two setters (the choice, the master switch)
+write `~/.dark-army/helper-account.json` (`paths.HELPER_ACCOUNT_PATH`, 0600,
+in `_PRIVATE_FILES`): `{version, choice, account, reason, decided_at}`, ids
+and an enum only. The decision is `launch_accounts.choose_helper`, over the
+readiness and thresholds a launch uses: the account when ready and with room
+(an unknown reading counts as room), else Main with reason `not_ready` or
+`near_limit`. Unlike a pinned launch, a helper **never** lands on a full
+account. With the switch off or the choice Main the file is removed.
+
+**The wrapper resolves it itself.** `helper_account(env, provider)`, one
+block copied byte for byte into the four wrappers, reads `preferences.json`
+(switch on, a non-Main choice; else it returns at once), then the decision
+file. It uses the account only when the decision is at most 120 seconds old
+(and no more than 60 s ahead), names the stored choice and says `ready`; the
+folder comes from `preferences.json` by id, must be absolute, a directory,
+and not `~/.claude`, the home folder or above it, or inside Dark Army's state
+folder. Then `CLAUDE_CONFIG_DIR` is set on the helper's environment alone.
+Any other outcome falls back to where the lead runs and never waits; a quit
+or crashed Dark Army degrades to that within two minutes. Nothing in the
+account folder is opened beyond `isdir` and `realpath`: no credential is
+read, and Claude Code opens the folder's own sign-in.
+
+**The ledger says which account.** A record gains `account` (an id, `main`
+or `other`: where the job ran, by the inherited folder on a fallback) and,
+on a fallback, `account_fallback` (`not_ready`, `near_limit`, `no_decision`
+or `folder_missing`). Neither key appears with the switch off, Helpers use on
+Main or a Codex/Grok helper. `read_shunt_ledger` and `shunt` counting ignore
+them; `work_record.helper_account_counts` feeds the diary
+`card_helper_accounts` (`on_account`, `fallbacks`: counts only), and
+`work_record.helper_tally_since` the Accounts page.
+
+**The Accounts page counts them.** Each account's row on the Mac gets
+"Helpers today: N hand-off(s)" (`launch_accounts.helper_line`; Main's also
+says how many fell back to it) and the phone's sessions line gains
+" · N helper hand-offs today" from `accounts_section(helpers_by_account=…)`.
+A `-p` helper sends no statusline payload, so the account's five-hour reading
+catches up only when a live session there reports; the count is the immediate
+evidence.
 
 ## Scoped out
 

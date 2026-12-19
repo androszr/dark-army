@@ -469,8 +469,13 @@ def test_a_second_ask_is_not_typed_when_a_person_typed_first(world):
     snap = {"sleeping": [w.row()]}
     w.d._decide_account_handoffs(snap)
     ep = w.d._handoff_policy().episode("old")
-    assert ep.fail_reason == "person_typed"
-    assert snap["sleeping"][0]["handoff_line"].endswith("you typed to the agent")
+    assert ep.fail_reason == ""
+    assert ep.state == ah.PAUSED
+    assert snap["sleeping"][0]["handoff_line"].endswith(
+        "waiting until you have finished")
+    assert snap["sleeping"][0]["handoff_line"] == \
+        "Handing off to Work: waiting until you have finished"
+    assert len(w.d._handoff_queue_list()) == 1      # only the one ask
 
 
 @pytest.mark.asyncio
@@ -567,23 +572,181 @@ async def test_switching_off_mid_launch_closes_the_new_pane_and_keeps_the_old(wo
     assert w.events[0][1]["detail"]["reason"] == "switched_off"
 
 
-@pytest.mark.asyncio
-async def test_a_person_typing_mid_launch_aborts_it(world):
-    w = world
-    w.run_card()
+def _spawn_typed_once(w, submits=1, times=1):
+    """A spawn after which the person types to the old session `times` times."""
     real = w._spawn
+    left = {"n": times}
 
     async def spawn_then_typed(root, argv, name, **kw):
         out = await real(root, argv, name, **kw)
-        w.d._prompt_submits["old"] = 1
+        if left["n"] > 0:
+            left["n"] -= 1
+            w.d._prompt_submits["old"] = int(
+                w.d._prompt_submits.get("old", 0)) + submits
         return out
 
     w.mp.setattr(dispatch, "spawn_local", spawn_then_typed)
+
+
+@pytest.mark.asyncio
+async def test_typing_mid_launch_closes_the_new_pane_and_retries(world, monkeypatch):
+    w = world
+    w.run_card()
+    _spawn_typed_once(w)
     _limit(w)
     w.d._decide_account_handoffs({"waiting": [w.row()]})
     await w.flush()
+    # The new pane is closed, the card stays, nothing is logged, it waits.
     assert w.pty.closed == ["h2"] and w.closed == []
-    assert w.events[0][1]["detail"]["reason"] == "person_typed"
+    assert w.store.get(w.cid)["session_id"] == "old"
+    assert w.events == []
+    policy = w.d._handoff_policy()
+    assert policy.episode("old").state == ah.PAUSED and policy.owns("old")
+    assert len(w.spawned) == 1
+    # Quiet long enough: the second try finishes the move.
+    monkeypatch.setattr(ah, "QUIET_SECONDS", 0.0)
+    w.d._decide_account_handoffs({"waiting": [w.row()]})
+    w.d._decide_account_handoffs({"waiting": [w.row()]})
+    await w.flush()
+    assert len(w.spawned) == 2
+    assert w.kinds() == ["session_handed_off"]
+    assert w.events[0][1]["detail"]["tries"] == 2
+    new_sid = w.spawned[1]["argv"][w.spawned[1]["argv"].index("--session-id") + 1]
+    assert w.store.get(w.cid)["session_id"] == new_sid
+    names = sorted(p.name for p in paths.HANDOFFS_DIR.glob("*.md"))
+    assert len(names) == 2
+    assert names[0].endswith("-2.md") or names[1].endswith("-2.md")
+
+
+@pytest.mark.asyncio
+async def test_typing_after_the_ask_pauses_then_retries_and_hands_off(
+        world, monkeypatch):
+    w = world
+    w.run_card()
+    w.d._decide_account_handoffs({"running": [w.row()]})
+    w.d._decide_account_handoffs({"sleeping": [w.row()]})
+    await w.flush()
+    assert len(w.typed) == 1
+    w.d._prompt_submits["old"] = 3           # the ask and the person, twice
+    snap = {"sleeping": [w.row()]}
+    w.d._decide_account_handoffs(snap)
+    await w.flush()
+    assert snap["sleeping"][0]["handoff_line"].endswith(
+        "waiting until you have finished")
+    assert w.events == [] and len(w.typed) == 1
+    # About two quiet minutes later (the clock is the policy's own constant).
+    monkeypatch.setattr(ah, "QUIET_SECONDS", 0.0)
+    w.d._decide_account_handoffs({"sleeping": [w.row()]})
+    await w.flush()
+    w.d._decide_account_handoffs({"sleeping": [w.row()]})
+    await w.flush()
+    assert len(w.typed) == 2
+    w.d._prompt_submits["old"] = 4           # the second ask
+    w.reply_with(BRIEF)
+    w.d._decide_account_handoffs({"sleeping": [w.row()]})
+    await w.flush()
+    assert len(w.spawned) == 1
+    assert w.kinds() == ["session_handed_off"]
+    assert w.events[0][1]["detail"]["tries"] == 2
+    assert w.store.get(w.cid)["run_account"] == "Work"
+
+
+@pytest.mark.asyncio
+async def test_the_third_interruption_logs_person_typed_with_tries_and_step(world):
+    w = world
+    w.run_card()
+    _spawn_typed_once(w)
+    _limit(w)
+    w.d._decide_account_handoffs({"waiting": [w.row()]})
+    w.d._handoff_policy().episode("old").tries = ah.MAX_TRIES
+    await w.flush()
+    assert w.pty.closed == ["h2"] and w.closed == []
+    assert w.kinds() == ["session_handoff_failed"]
+    assert w.events[0][1]["detail"] == {
+        "kind": "card", "mode": "rate_limit", "reason": "person_typed",
+        "tries": 3, "step": "report"}
+    assert not w.d._handoff_policy().owns("old")
+
+
+@pytest.mark.asyncio
+async def test_a_policy_side_timeout_is_logged_once(world):
+    w = world
+    w.run_card()
+    w.d._decide_account_handoffs({"running": [w.row()]})
+    ep = w.d._handoff_policy().episode("old")
+    assert ep.state == ah.ARMED
+    ep.opened_at -= ah.GIVE_UP_SECONDS + 1
+    w.d._decide_account_handoffs({"running": [w.row()]})
+    assert w.kinds() == ["session_handoff_failed"]
+    assert w.events[0][1]["detail"] == {
+        "kind": "card", "mode": "five_hour", "reason": "timed_out",
+        "tries": 1, "step": "armed"}
+    w.d._decide_account_handoffs({"running": [w.row()]})
+    assert w.kinds() == ["session_handoff_failed"]
+
+
+@pytest.mark.asyncio
+async def test_a_person_typing_after_the_bind_is_not_retried(world, monkeypatch):
+    w = world
+    w.run_card()
+    real_bind = w.d._handoff_bind
+
+    async def bind_then_typed(ep, card, spawned):
+        out = await real_bind(ep, card, spawned)
+        w.d._prompt_submits["old"] = 9
+        return out
+
+    monkeypatch.setattr(w.d, "_handoff_bind", bind_then_typed)
+    _limit(w)
+    w.d._decide_account_handoffs({"waiting": [w.row()]})
+    await w.flush()
+    assert w.kinds() == ["session_handoff_failed"]
+    detail = w.events[0][1]["detail"]
+    assert detail["reason"] == "person_typed" and detail["step"] == "close"
+    assert w.d._handoff_policy().episode("old").state == ah.GAVE_UP
+    assert w.closed == []
+    monkeypatch.setattr(ah, "QUIET_SECONDS", 0.0)
+    w.d._decide_account_handoffs({"waiting": [w.row()]})
+    w.d._decide_account_handoffs({"waiting": [w.row()]})
+    await w.flush()
+    assert len(w.spawned) == 1
+
+
+def _pause_old(w):
+    w.d._decide_account_handoffs({"running": [w.row()]})
+    w.d._decide_account_handoffs({"sleeping": [w.row()]})
+    w.d._prompt_submits["old"] = 3
+    w.d._decide_account_handoffs({"sleeping": [w.row()]})
+    assert w.d._handoff_policy().episode("old").state == ah.PAUSED
+
+
+def test_the_limit_resume_stays_off_a_paused_session(world):
+    w = world
+    w.run_card()
+    _pause_old(w)
+    _limit(w)
+    snap = {"waiting": [w.row()]}
+    w.d._decide_limit_resumes(snap)
+    assert snap["waiting"][0]["limit_resume_at"] is None
+    assert w.d._limit_resume_queue == []
+
+
+def test_a_paused_episode_holds_the_one_slot(world):
+    w = world
+    w.run_card()
+    _pause_old(w)
+    # A second card run on the same account, past its threshold too.
+    card, _ = w.store.create({
+        "title": "other", "project": "proj", "root": str(w.root),
+        "prompt": "go", "tool": "claude", "column_name": "backlog"})
+    w.store.bind_session(card["id"], "old2")
+    w.d._board_state = {"cards": [w.store.get(w.cid), w.store.get(card["id"])]}
+    w._session("old2", origin.stamp("card-start", card["id"], ""))
+    w.pty.add(FakeTerm("h3", "other", 4343, "old2"))
+    snap = {"running": [w.row("old2")], "sleeping": [w.row()]}
+    w.d._decide_account_handoffs(snap)
+    assert w.d._handoff_policy().episode("old2") is None
+    assert w.d._handoff_policy().in_flight() == 1
 
 
 @pytest.mark.asyncio

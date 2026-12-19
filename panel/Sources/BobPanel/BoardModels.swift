@@ -118,9 +118,13 @@ struct CardMessage: Decodable, Equatable, Identifiable {
     var via = ""
     var text = ""
     var createdAt: Double = 0
+    /// A goal-thread post's own words about who it woke and who it only
+    /// told, drawn verbatim; `""` on every other message and on an older
+    /// daemon's.
+    var delivery = ""
 
     enum CodingKeys: String, CodingKey {
-        case id, author, kind, via, text
+        case id, author, kind, via, text, delivery
         case cardId = "card_id"
         case authorName = "author_name"
         case createdAt = "created_at"
@@ -136,6 +140,7 @@ struct CardMessage: Decodable, Equatable, Identifiable {
         via = c.value(.via, "")
         text = c.value(.text, "")
         createdAt = c.value(.createdAt, 0)
+        delivery = c.value(.delivery, "")
     }
 
     init() {}
@@ -289,6 +294,11 @@ struct WorkRecord: Decodable, Equatable {
     var shuntLinesKeptOut = 0
     var shuntWorkerCostUsd: Double?
     var shuntWords = ""
+    /// What the partner did, the daemon's own sentence (`partner_words`),
+    /// drawn verbatim when `partnerHandoffs` is above zero. Absent from an
+    /// older daemon, which decodes to nothing drawn.
+    var partnerHandoffs = 0
+    var partnerWords = ""
 
     enum CodingKeys: String, CodingKey {
         case verdict, report, summary, files
@@ -306,6 +316,8 @@ struct WorkRecord: Decodable, Equatable {
         case shuntLinesKeptOut = "shunt_lines_kept_out"
         case shuntWorkerCostUsd = "shunt_worker_cost_usd"
         case shuntWords = "shunt_words"
+        case partnerHandoffs = "partner_handoffs"
+        case partnerWords = "partner_words"
     }
 
     init(from decoder: Decoder) throws {
@@ -328,6 +340,8 @@ struct WorkRecord: Decodable, Equatable {
         shuntLinesKeptOut = c.value(.shuntLinesKeptOut, 0)
         shuntWorkerCostUsd = c.maybe(.shuntWorkerCostUsd)
         shuntWords = c.value(.shuntWords, "")
+        partnerHandoffs = c.value(.partnerHandoffs, 0)
+        partnerWords = c.value(.partnerWords, "")
     }
 }
 
@@ -408,10 +422,16 @@ struct CardChangeFile: Decodable, Equatable, Identifiable {
     var added = 0
     var removed = 0
     var binary = false
+    /// The daemon's rule (`tests_first.is_test_path`); the listing is already
+    /// tests-first and the panel never re-derives either.
+    var isTest = false
 
     var id: String { path }
 
-    enum CodingKeys: String, CodingKey { case path, added, removed, binary }
+    enum CodingKeys: String, CodingKey {
+        case path, added, removed, binary
+        case isTest = "is_test"
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -419,6 +439,7 @@ struct CardChangeFile: Decodable, Equatable, Identifiable {
         added = c.value(.added, 0)
         removed = c.value(.removed, 0)
         binary = c.value(.binary, false)
+        isTest = c.value(.isTest, false)
     }
 }
 
@@ -681,6 +702,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// column must never make every card look armed. Spent by the daemon on
     /// the attempt, so it clears itself once Dark Army has acted on it.
     var startWhenPlanned = false
+    /// The "Run with a partner" switch: `'1'` on the wire is on, `''` and an
+    /// **absent** key are both off (a daemon older than the column must never
+    /// make every card look opted in). Only a person sets it, on a Claude card.
+    var withPartner = false
     /// How important this piece of work is, `"0"`..`"100"`, or `""` for
     /// **nobody has scored it**. A string end to end, because the store's
     /// column is TEXT and `""` and `"0"` are different states: `""` draws
@@ -1021,6 +1046,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// another Claude account (`docs/launch-accounts.md`) — the daemon's
     /// words, drawn verbatim; `""` on a Main run and from an older daemon.
     var accountLine = ""
+    /// `docs`, `ordinary` or `sensitive` on a finished card whose run the
+    /// daemon labelled (`change_risk.py`); `""` everywhere else and from an
+    /// older daemon. Spelled by `ChangeRiskLabel`, never classified here.
+    var changeRisk = ""
     var isGoal: Bool { kind == "goal" }
 
     /// `blockedBy` as a list of ids, the store's own split.
@@ -1187,6 +1216,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case planApproved = "plan_approved"
         case planApprovedAt = "plan_approved_at"
         case startWhenPlanned = "start_when_planned"
+        case withPartner = "with_partner"
         case priority, area, kind, source
         case reportPath = "report_path"
         case reportVerdict = "report_verdict"
@@ -1256,6 +1286,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case readiness
         case goalId = "goal_id"
         case accountLine = "account_line"
+        case changeRisk = "change_risk"
     }
 
     init(from decoder: Decoder) throws {
@@ -1305,6 +1336,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         planApproved = c.value(.planApproved, "")
         planApprovedAt = c.value(.planApprovedAt, 0)
         startWhenPlanned = c.value(.startWhenPlanned, "") == "1"
+        withPartner = c.value(.withPartner, "") == "1"
         priority = c.value(.priority, "")
         area = c.value(.area, "")
         source = c.value(.source, "")
@@ -1428,6 +1460,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         readiness = c.maybe(.readiness)
         goalId = c.value(.goalId, "")
         accountLine = c.value(.accountLine, "")
+        changeRisk = c.value(.changeRisk, "")
     }
 
     init() {}
@@ -1770,6 +1803,11 @@ struct Board: Decodable, Equatable {
     var epicRegroup = EpicRegroupStatus()
     /// Whether this daemon takes `board_start_epic`; false from an older one.
     var startEpicSupported = false
+    /// Whether this daemon knows the `with_partner` card column
+    /// (`partner_supported`). Absent from an older daemon, which decodes
+    /// false, so the *Run with a partner* switch is drawn absent rather than
+    /// present and refused.
+    var partnerSupported = false
     var counts: [String: Int] = [:]
     /// `counts` over the projects with an open window only (`open_counts`).
     /// Nil when absent; empty means "no window is open — count everything".
@@ -2122,6 +2160,7 @@ struct Board: Decodable, Equatable {
         case epics
         case epicRegroup = "epic_regroup"
         case startEpicSupported = "start_epic_supported"
+        case partnerSupported = "partner_supported"
     }
 
     init(from decoder: Decoder) throws {
@@ -2135,6 +2174,7 @@ struct Board: Decodable, Equatable {
         epics = epicBoxes.compactMap { $0.epic }
         epicRegroup = c.value(.epicRegroup, EpicRegroupStatus())
         startEpicSupported = c.value(.startEpicSupported, false)
+        partnerSupported = c.value(.partnerSupported, false)
         counts = c.value(.counts, [:])
         openCounts = c.maybe(.openCounts)
         doneClearToken = c.value(.doneClearToken, "")

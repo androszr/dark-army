@@ -101,4 +101,103 @@ final class AutopilotModelsTests: XCTestCase {
         XCTAssertEqual(AutopilotPageState.choose(current: "x", in: [row("z", "finished")]), "z")
         XCTAssertEqual(AutopilotPageState.choose(current: "x", in: []), "")
     }
+
+    func testARoutedRowAndHeaderDecodeTheirRouteWords() throws {
+        let page = try decode(AutopilotPage.self, """
+        {"supported": true, "available": true, "detail": {
+          "header": {"id": "g1", "route_words": "Route: 1 of 3 done · next: \\"B\\""},
+          "cards": [{"card_id": "k1", "number": 1, "title": "A", "chip": "merged",
+                     "route_state": "done", "route_words": "Step 1 · done"},
+                    {"card_id": "k2", "number": 2, "title": "B", "chip": "planned",
+                     "route_state": "held",
+                     "route_words": "Step 2 · held by step 1 (stopped short)"}]}}
+        """)
+        XCTAssertEqual(page.detail.header.routeWords, "Route: 1 of 3 done · next: \"B\"")
+        XCTAssertEqual(page.detail.cards[0].routeState, "done")
+        XCTAssertEqual(page.detail.cards[1].routeWords, "Step 2 · held by step 1 (stopped short)")
+    }
+
+    func testAnOlderDaemonsPageHasNoRouteWords() throws {
+        let page = try decode(AutopilotPage.self, """
+        {"supported": true, "available": true, "detail": {
+          "header": {"id": "g1", "title": "T"},
+          "cards": [{"card_id": "k1", "number": 1, "title": "A", "chip": "merged"}]}}
+        """)
+        XCTAssertEqual(page.detail.header.routeWords, "")
+        XCTAssertEqual(page.detail.cards[0].routeState, "")
+        XCTAssertEqual(page.detail.cards[0].routeWords, "")
+        // A wrong-typed key falls back too.
+        let odd = try decode(AutopilotCardRow.self, #"{"route_words": 4, "route_state": null}"#)
+        XCTAssertEqual(odd.routeWords, "")
+        XCTAssertEqual(odd.routeState, "")
+    }
+
+    func testTheReplacedChipHasATone() {
+        XCTAssertEqual(AutopilotTone.chip("replaced"), .neutral)
+    }
+
+    // MARK: a standing loop's block (`docs/standing-loops.md`)
+
+    func testALoopBlockDecodesItsReadingsAndRenewal() throws {
+        let page = try decode(AutopilotPage.self, """
+        {"supported": true, "available": true, "detail": {
+          "header": {"id": "g1", "title": "Loop", "state": "lapsed",
+                     "state_words": "Paused \u{2014} renew to resume"},
+          "needs_you": [{"kind": "renew", "words": "This loop is paused", "card_id": "g1"}],
+          "loop": {"number_words": "analytics events listed as live that sent nothing in 30 days",
+                   "bound": 3, "unit_words": "silent events",
+                   "latest_words": "5 on 17 Dec (over)", "in_line": false,
+                   "readings": [{"day_words": "17 Dec", "value": 5, "in_line": false},
+                                {"day_words": "16 Dec", "value": 2, "in_line": true}],
+                   "open": 2, "cap": 2, "renews_words": "Week ends 22 Dec",
+                   "lapsed": true, "renew_offered": true}}}
+        """)
+        let loop = page.detail.loop
+        XCTAssertTrue(loop.isLoop)
+        XCTAssertEqual(loop.bound, 3)
+        XCTAssertEqual(loop.readings.map(\.value), [5, 2])
+        XCTAssertEqual(loop.readings.map(\.inLine), [false, true])
+        XCTAssertEqual(loop.open, 2)
+        XCTAssertEqual(loop.cap, 2)
+        XCTAssertEqual(loop.renewsWords, "Week ends 22 Dec")
+        XCTAssertTrue(loop.lapsed)
+        XCTAssertTrue(loop.renewOffered)
+        XCTAssertEqual(page.detail.header.state, "lapsed")
+        XCTAssertEqual(AutopilotTone.state("lapsed"), .waiting)
+        XCTAssertEqual(page.detail.needsYou.first?.kind, "renew")
+    }
+
+    func testAPageWithoutALoopBlockHasAnEmptyLoop() throws {
+        let plain = try decode(AutopilotPage.self, """
+        {"supported": true, "available": true, "detail": {"header": {"id": "g1"}}}
+        """)
+        XCTAssertEqual(plain.detail.loop, AutopilotLoop())
+        XCTAssertFalse(plain.detail.loop.isLoop)
+        let empty = try decode(AutopilotDetail.self, #"{"loop": {}}"#)
+        XCTAssertFalse(empty.loop.isLoop)
+        let odd = try decode(AutopilotDetail.self, #"{"loop": "nope"}"#)
+        XCTAssertFalse(odd.loop.isLoop)
+        let row = try decode(AutopilotGoalRow.self, #"{"id": "g1"}"#)
+        XCTAssertFalse(row.loop)
+        let loopRow = try decode(AutopilotGoalRow.self, #"{"id": "g2", "loop": true}"#)
+        XCTAssertTrue(loopRow.loop)
+    }
+
+    func testOneMalformedReadingDropsOnlyItself() throws {
+        let loop = try decode(AutopilotLoop.self, """
+        {"number_words": "n", "cap": 2, "bound": 3,
+         "readings": [{"day_words": "17 Dec", "value": 5, "in_line": false},
+                      {"day_words": "16 Dec"},
+                      "not an object",
+                      {"day_words": "15 Dec", "value": "many"},
+                      {"day_words": "14 Dec", "value": 1, "in_line": true}]}
+        """)
+        XCTAssertEqual(loop.readings.map(\.dayWords), ["17 Dec", "14 Dec"])
+        XCTAssertEqual(loop.cap, 2)
+        XCTAssertTrue(loop.isLoop)
+        // A wrong-typed list is no readings, and everything else survives.
+        let odd = try decode(AutopilotLoop.self, #"{"readings": 4, "cap": 1}"#)
+        XCTAssertEqual(odd.readings, [])
+        XCTAssertEqual(odd.cap, 1)
+    }
 }

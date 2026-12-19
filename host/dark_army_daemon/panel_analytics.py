@@ -62,7 +62,7 @@ SHORTCUTS = (
 )
 SETTINGS_SECTIONS = (
     "general", "sessions", "board", "models", "projects", "devices",
-    "security", "advanced", "search",
+    "security", "pilotLessons", "advanced", "search",
 )
 SETTINGS_VIA = ("open", "sidebar", "key", "search", "palette")
 CONTROLS = ("toggle", "pick", "action")
@@ -82,12 +82,12 @@ COMM_COPIES = ("reply", "markdown", "code")
 CHARS_BUCKETS = ("lt_50", "lt_200", "lt_800", "gte_800")
 COLUMNS = ("prep", "backlog", "in_progress", "done", "other")
 #: Who added a card (`card_source.SOURCES`, plus `unknown` for an older Mac).
-CARD_SOURCES = ("owner", "workflow", "analytics", "unknown")
+CARD_SOURCES = ("owner", "workflow", "analytics", "papercut", "unknown")
 #: The board filter's facets and the values a choice may name
 #: (`BoardFacets.eventFacet` / `eventValue`); the phone's set, byte for byte.
 FILTER_FACETS = ("source", "kind", "area", "tool", "needs_you", "clear")
 FILTER_VALUES = (
-    "owner", "workflow", "analytics", "build", "scout", "goal",
+    "owner", "workflow", "analytics", "papercut", "build", "scout", "goal",
     "backbone", "desk", "pocket", "ledger", "play", "conductor", "gate",
     "universal", "claude", "codex", "grok", "other", "none",
 )
@@ -114,6 +114,7 @@ PANEL_EVENTS: dict = {
     "settings_opened": {},
     "card_window_opened": {"column": _COLUMN},
     "terminals_toggled": {"open": bool},
+    "project_selected": {"waiting": bool, "working": bool},
     "permission_answer_pressed": {"allow": bool},
     "account_handoff_switched": {"on": bool},
     "autopilot_fix_pressed": {"ok": bool},
@@ -164,6 +165,10 @@ PANEL_EVENTS: dict = {
                                   "failed": (0, 10000)},
     # Hold to talk to Mission Control: one per hold, never the words.
     "talk_used": {"outcome": _set(TALK_OUTCOMES), "opened": bool},
+    # A file opened in a Done card's CHANGES list: whether it is a test, its
+    # listing index (tests sit lowest) and how many tests the page listed.
+    "card_change_opened": {"is_test": bool, "position": (0, 200),
+                           "tests": (0, 200)},
 }
 
 

@@ -340,12 +340,14 @@ _OMITTABLE_SECTIONS = (
     "collaboration", "permissions",
     "board", "enrollment", "devices", "inbox", "security", "mission",
     "power", "vitals", "rebuild", "review", "fleet_activity", "spend",
-    "flags", "accounts", "maintenance",
+    "flags", "accounts", "maintenance", "setting_asks",
 )
 # Sections the Mac panel reads on the loopback door and no sealed door ever
 # carries. `phone_picture` is the one seam both phone sites call. `spend` is
 # the dashboard's day at API prices; the phone keeps `fleet_figures`.
-_LOOPBACK_ONLY_SECTIONS = ("fleet_activity", "spend")
+# `setting_asks` is Mission Control's Settings proposals and open request:
+# Mac only, the phone gets nothing (`docs/transport-contract.md`).
+_LOOPBACK_ONLY_SECTIONS = ("fleet_activity", "spend", "setting_asks")
 
 
 # What the phone's picture may weigh, counted the way the sealed envelope
@@ -1097,6 +1099,11 @@ class ApiServer:
             # `available` is stated; loopback-only, like `fleet_activity`.
             "spend": self._daemon.spend_snapshot()
             if hasattr(self._daemon, "spend_snapshot") else {},
+            # Mission Control's Settings proposals and open request (Mac
+            # panel only; `daemon_setting_asks.py`). `available` is stated;
+            # loopback-only. Never a preference value beyond the proposal.
+            "setting_asks": self._daemon.setting_asks_snapshot()
+            if hasattr(self._daemon, "setting_asks_snapshot") else {},
             # Feature flags (`feature_flags.section`): every switch with its
             # rules and, per enrolled project, whether it is on and why.
             # `available` is stated; no secret and no moving clock ride here.
@@ -1741,6 +1748,17 @@ class ApiServer:
                 status, ctype, body = await self._scratch_space_for(request.query)
                 await self._respond(writer, status, ctype, body)
                 return
+            if request.path == "/api/pilot-lessons" and request.method == "GET":
+                # Token-gated although a read: the pilots' lessons are the
+                # person's own page (`docs/pilot-lessons.md`). Desk token only
+                # (`_authorised`); deliberately not on `SESSION_READS`.
+                if not self._authorised(request):
+                    await self._respond(writer, 403, "application/json",
+                                        b'{"error":"forbidden"}')
+                    return
+                status, ctype, body = await self._pilot_lessons_for()
+                await self._respond(writer, status, ctype, body)
+                return
             if request.path == "/api/lifecycle" and request.method == "GET":
                 status, ctype, body = await self._lifecycle_report_for(request.query)
                 await self._respond(writer, status, ctype, body)
@@ -1925,6 +1943,21 @@ class ApiServer:
             scratch_action = self._scratch_request(request)
             if scratch_action is not None:
                 status, ctype, body = await self._scratch_action(scratch_action)
+                await self._respond(writer, status, ctype, body)
+                return
+            # The pilot lessons' Save and Restore are awaited: a refusal in
+            # words is the news the presser needs.
+            lessons_action = self._pilot_lessons_request(request)
+            if lessons_action is not None:
+                status, ctype, body = await self._pilot_lessons_action(
+                    *lessons_action)
+                await self._respond(writer, status, ctype, body)
+                return
+            # The panel's two bookkeeping posts for Mission Control's Settings
+            # proposals: the inventory and "this proposal was applied".
+            setting_action = self._setting_request(request)
+            if setting_action is not None:
+                status, ctype, body = await self._setting_action(*setting_action)
                 await self._respond(writer, status, ctype, body)
                 return
             # The Review section's three verbs are awaited for the same
@@ -2163,6 +2196,21 @@ class ApiServer:
                 return 404, "text/plain; charset=utf-8", \
                     b"no analytics review is open right now\n"
             return 200, "text/markdown; charset=utf-8", text.encode("utf-8")
+        if request.path == "/api/settings-list" and request.method == "GET":
+            # The Settings inventory the panel published, for Mission
+            # Control's `curl` (`docs/transport-contract.md`, *Mission
+            # Control's settings asks are loopback-only*). An ungated
+            # loopback read like `/api/analytics-review`: past
+            # `_loopback_host`, on no sealed door and no action list. Row
+            # names and on/off only; never a value anybody typed.
+            text = ""
+            if hasattr(self._daemon, "settings_list_text"):
+                text = str(self._daemon.settings_list_text() or "")
+            if not text:
+                from . import setting_asks
+                return 404, "text/plain; charset=utf-8", \
+                    (setting_asks.NO_LIST_REFUSAL + "\n").encode("utf-8")
+            return 200, "text/plain; charset=utf-8", text.encode("utf-8")
         if request.path == "/api/state/pretty" and request.method == "GET":
             # The same picture, indented — for a reader that works in lines.
             # `/api/state` is one line of ~100 KB, which Mission Control's
@@ -2997,6 +3045,110 @@ class ApiServer:
         report = await self._daemon.scratch_space_report(
             fresh=params.get("fresh") == "1")
         return 200, "application/json", json.dumps(report).encode()
+
+    #: The pilot lessons' two verbs (`docs/pilot-lessons.md`): Settings' Save
+    #: and Restore. Desk token only; on neither `LAN_ACTIONS` nor
+    #: `REMOTE_ACTIONS` nor `_LAN_BOARD`, so no phone and no agent.
+    PILOT_LESSONS_ACTIONS = ("pilot_lessons_save", "pilot_lessons_restore")
+
+    def _pilot_lessons_request(self, request: _Request):
+        """`(action, payload)` if this is an authorised pilot-lessons POST,
+        else None. `_scratch_request`'s shape: behind `_authorised` (desk
+        token **and** Origin); a session token falls through to `_route`'s
+        403 with `DESK_TOKEN_REFUSAL`."""
+        if request.path != "/api/action" or request.method != "POST":
+            return None
+        if not self._authorised(request):
+            return None
+        payload = request.json()
+        action = payload.get("action")
+        if action not in self.PILOT_LESSONS_ACTIONS:
+            return None
+        return str(action), payload
+
+    @staticmethod
+    def _whole_number(value):
+        """`value` as a non-negative int, or None (bools and words refuse)."""
+        if isinstance(value, bool):
+            return None
+        if isinstance(value, int):
+            return value if value >= 0 else None
+        if isinstance(value, str) and value.strip().isdigit():
+            return int(value.strip())
+        return None
+
+    async def _pilot_lessons_action(self, action: str, payload: dict):
+        """200 `{ok, detail, version}`, 409 with the daemon's words, 400 for a
+        missing or non-integer field."""
+        daemon = self._daemon
+        if action not in self.PILOT_LESSONS_ACTIONS \
+                or not hasattr(daemon, "pilot_lessons_report"):
+            return 404, "application/json", b'{"error":"not found"}'
+        based_on = self._whole_number(payload.get("based_on"))
+        if action == "pilot_lessons_save":
+            text = payload.get("text")
+            if based_on is None or not isinstance(text, str):
+                return 400, "application/json", \
+                    b'{"error":"text and based_on are required"}'
+            ok, detail, version = await daemon.pilot_lessons_save(
+                text, based_on)
+        else:
+            number = self._whole_number(payload.get("version"))
+            if based_on is None or number is None:
+                return 400, "application/json", \
+                    b'{"error":"version and based_on are required"}'
+            ok, detail, version = await daemon.pilot_lessons_restore(
+                number, based_on)
+        body = {"ok": bool(ok), "detail": detail or "", "version": version}
+        return (200 if ok else 409), "application/json", \
+            json.dumps(body).encode()
+
+    async def _pilot_lessons_for(self):
+        """`GET /api/pilot-lessons`: the page and its kept versions."""
+        if not hasattr(self._daemon, "pilot_lessons_report"):
+            return 503, "application/json", json.dumps({
+                "error": "Dark Army cannot read the pilot lessons right now"
+            }).encode()
+        report = await self._daemon.pilot_lessons_report()
+        return 200, "application/json", json.dumps(report).encode()
+
+    #: The panel's two bookkeeping posts for Mission Control's Settings
+    #: proposals. Desk token only; on neither `LAN_ACTIONS` nor
+    #: `REMOTE_ACTIONS` nor `SESSION_ACTIONS`, so no phone and no agent. Neither
+    #: carries a preference: the row's own toggle goes by the menu-bar app.
+    SETTING_ACTIONS = ("settings_inventory", "setting_proposal_apply")
+
+    def _setting_request(self, request: _Request):
+        """`(action, payload)` if this is an authorised settings-ask POST,
+        else None. `_scratch_request`'s shape: behind `_authorised` (desk
+        token **and** Origin)."""
+        if request.path != "/api/action" or request.method != "POST":
+            return None
+        if not self._authorised(request):
+            return None
+        payload = request.json()
+        action = payload.get("action")
+        if action not in self.SETTING_ACTIONS:
+            return None
+        return str(action), payload
+
+    async def _setting_action(self, action: str, payload: dict):
+        daemon = self._daemon
+        if action == "settings_inventory":
+            if not hasattr(daemon, "note_settings_inventory"):
+                return 404, "application/json", b'{"error":"not found"}'
+            from . import setting_asks
+            await daemon.note_settings_inventory(
+                setting_asks.clean_inventory(payload.get("entries")),
+                str(payload.get("digest") or "")[:64])
+            return 200, "application/json", b'{"ok":true}'
+        if not hasattr(daemon, "apply_setting_proposal"):
+            return 404, "application/json", b'{"error":"not found"}'
+        ok, detail = await daemon.apply_setting_proposal(
+            str(payload.get("setting") or "")[:64],
+            str(payload.get("proposal_id") or "")[:64])
+        return (200 if ok else 409), "application/json", json.dumps(
+            {"ok": bool(ok), "detail": detail or ""}).encode()
 
     #: The Review section's three verbs, one name each (docs/review-runs.md).
     REVIEW_ACTIONS = ("review_start", "review_continue", "review_end")
@@ -4137,6 +4289,13 @@ class ApiServer:
                      # LAN_ACTIONS, REMOTE_ACTIONS nor _LAN_BOARD, because it
                      # publishes outside the Mac (a phone press is a follow-up).
                      "board_open_issue",
+                     # A person's Keep going for a week on a standing loop
+                     # (`docs/standing-loops.md`). **Loopback only**, the
+                     # desk token alone: on neither LAN_ACTIONS,
+                     # REMOTE_ACTIONS nor _LAN_BOARD, so no agent and no
+                     # paired bot can renew a loop (the phone is a follow-up,
+                     # which will also add it to `BOT_NEVER_ACTIONS`).
+                     "board_loop_renew",
                      # A person's Passed / Failed on a manual check file.
                      # Keyed on the file, never a card: handled before the
                      # card_id check. On both phone tuples — see
@@ -5688,6 +5847,13 @@ class ApiServer:
             # keys is still refused here, before the action tuple.
             if action != "board_create" and any(k in payload for k in ("beneficiary", "intended_benefit", "success_criterion", "outcome_check_on")):
                 return 403, "application/json", b'{"error":"outcome editing is available on the Mac"}'
+            if "with_partner" in payload:
+                # The partner switch is a person's statement on the Mac: the
+                # phone draws it read-only, so any sealed action that carries
+                # it (`board_reset` passes the board fields too) is refused
+                # here, before the action tuple, in words.
+                return 403, "application/json", json.dumps(
+                    {"error": self.PARTNER_MAC_ONLY}).encode("utf-8")
             if action not in actions:
                 return 404, "application/json", b'{"error":"not found"}'
             # A review run's Rebuild and Restart steps reach what
@@ -6794,6 +6960,9 @@ class ApiServer:
             return None
         return action, payload
 
+    #: What a sealed door says to an action that carries `with_partner`.
+    PARTNER_MAC_ONLY = "the partner switch is set on the Mac"
+
     #: Card fields a request may set, and the type each is parsed to. Every
     #: value arrives as a string — `DaemonClient.post` is `[String: String]` —
     #: so the handler parses rather than trusting, and an unlisted key is
@@ -6862,6 +7031,12 @@ class ApiServer:
                      # own — the auto-start it later triggers is the
                      # ordinary `dispatch_card`, which re-runs every guard.
                      "start_when_planned",
+                     # The "Run with a partner" switch: a thing a person
+                     # states about their own card, `start_when_planned`'s
+                     # side of the line. It changes how the implementer
+                     # works and arms nothing; the sealed doors refuse it
+                     # (`PARTNER_MAC_ONLY`).
+                     "with_partner",
                      # The importance number, 0..100. `model`'s side of the
                      # line again: a thing a person states about their own
                      # card, and the field Dark Army's own suggestion writes
@@ -7245,6 +7420,16 @@ class ApiServer:
             ok, detail = await self._daemon.open_issue(card_id, by="person")
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
+        if action == "board_loop_renew":
+            # A person's renewal of a standing loop's week. The desk token
+            # alone reaches here (`_authorised`), and the verb re-checks the
+            # card and its charter at the moment it writes.
+            card, detail = await self._daemon.renew_loop(card_id)
+            body = json.dumps({
+                "ok": card is not None, "detail": detail,
+                "card_id": (card or {}).get("id", ""),
+            }).encode()
+            return (200 if card is not None else 409), "application/json", body
         if action == "board_promote":
             card, detail = await self._daemon.promote_card(card_id)
             body = json.dumps({
@@ -7556,6 +7741,9 @@ class ApiServer:
                 # (`work_record.shunt_words`); both clients draw it verbatim
                 # and count nothing themselves.
                 full["shunt_words"] = work_record.shunt_words(full)
+                # And the partner's, kept apart: `""` where it took no
+                # hand-off, which a client draws nothing for.
+                full["partner_words"] = work_record.partner_words(full)
                 card["work_record_full"] = full
         # Opening a goal card asks for a fresh readiness reading: a dict
         # replace, no I/O, measured on the daemon's next pass.
@@ -8809,6 +8997,7 @@ class ApiServer:
                 # (`work_record.shunt_words`); `""` where nothing was
                 # delegated, which a client draws nothing for.
                 record["shunt_words"] = work_record.shunt_words(record)
+                record["partner_words"] = work_record.partner_words(record)
             return 200, "application/json", json.dumps(
                 {"available": True, "generated_at": time.time(),
                  "record": record if isinstance(record, dict) else None,

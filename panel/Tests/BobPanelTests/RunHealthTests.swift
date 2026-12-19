@@ -154,3 +154,33 @@ final class RunHealthTests: XCTestCase {
         XCTAssertNil(c.runHealth)
     }
 }
+
+final class ChangeRiskLabelTests: XCTestCase {
+    func testTheThreeWordsTextAndSpokenForms() {
+        XCTAssertEqual(ChangeRiskLabel.word("docs"), "DOCS")
+        XCTAssertEqual(ChangeRiskLabel.word("ordinary"), "ORDINARY")
+        XCTAssertEqual(ChangeRiskLabel.word("sensitive"), "SENSITIVE")
+        XCTAssertEqual(ChangeRiskLabel.text("docs"), "DOCS · documentation only")
+        XCTAssertEqual(ChangeRiskLabel.text("ordinary"), "ORDINARY · no sensitive path")
+        XCTAssertEqual(ChangeRiskLabel.text("sensitive"),
+                       "SENSITIVE · touches a sensitive path")
+        XCTAssertEqual(ChangeRiskLabel.spoken("docs"), "change: documentation only")
+        XCTAssertEqual(ChangeRiskLabel.spoken("sensitive"),
+                       "change: touches a sensitive path")
+    }
+
+    func testAnUnknownOrEmptyValueDrawsNothing() {
+        for raw in ["", "fourth", "SENSITIVE"] {
+            XCTAssertNil(ChangeRiskLabel.word(raw))
+            XCTAssertNil(ChangeRiskLabel.text(raw))
+            XCTAssertNil(ChangeRiskLabel.spoken(raw))
+            XCTAssertFalse(ChangeRiskLabel.warns(raw))
+        }
+    }
+
+    func testOnlySensitiveWarns() {
+        XCTAssertTrue(ChangeRiskLabel.warns("sensitive"))
+        XCTAssertFalse(ChangeRiskLabel.warns("docs"))
+        XCTAssertFalse(ChangeRiskLabel.warns("ordinary"))
+    }
+}

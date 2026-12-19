@@ -41,16 +41,48 @@ def test_every_kind_has_a_sentence_case_here():
         "card_merge_blocked", "card_review_verdict", "action_interrupted",
         "steer_not_delivered", "steer_replayed", "autopilot_pilot_swapped",
         "autopilot_merge_refused", "autopilot_merge_started",
-        "autopilot_card_superseded",
+        "autopilot_card_superseded", "autopilot_pilot_woken",
+        "autopilot_route_filed",
         "session_handed_off", "session_handoff_failed",
         "analytics_review", "analytics_proposal", "papercut_report",
         "card_diff_notes", "card_seeded", "card_taste_canvas",
-        "merge_trip", "merge_trip_resumed",
+        "card_partner_switched", "card_partner_handoffs",
+        "merge_trip", "merge_trip_resumed", "board_tidy",
+        "goal_thread_post", "goal_thread_wake",
+        "loop_renewed", "loop_lapsed", "loop_reading", "loop_card_refused",
     }
     assert covered == set(KINDS)
     for kind in KINDS:
         assert sentence(kind, nickname="Vex", title="t", project="bob",
                         tool="Bash", outcome="allow") != ""
+
+
+def test_the_loop_sentences_say_what_happened_and_hold_no_path():
+    assert sentence("loop_renewed", title="Loop: events") == \
+        "You kept Loop: events going for a week"
+    assert sentence("loop_lapsed", title="Loop: events", count=2) == \
+        "Loop: events paused: its week ran out with 2 open cards"
+    assert sentence("loop_lapsed", title="L", count=1).endswith("1 open card")
+    assert sentence("loop_reading", title="L", count=4) == \
+        "L took today's reading: 4"
+    for reason in ("lapsed", "cap", "week_cap", "no_reading", "in_line",
+                   "duplicate", "other"):
+        text = sentence("loop_card_refused", title="L", reason=reason,
+                        path="/Users/someone/proj")
+        assert text.startswith("L was refused a card: ")
+        assert "/" not in text and "someone" not in text
+
+
+def test_the_route_sentences_name_the_goal_and_a_count_only():
+    assert sentence("autopilot_pilot_woken", title="Goal: X", project="p",
+                    detail={"kind": "stopped", "mode": "route"}) \
+        == "Autopilot woke the pilot of Goal: X"
+    assert sentence("autopilot_route_filed", title="Goal: X",
+                    detail={"status": "filed", "count": 5, "removed": 1}) \
+        == "The pilot of Goal: X filed a route of 5 steps"
+    assert sentence("autopilot_route_filed", title="Goal: X",
+                    detail={"status": "refused_cycle", "count": 0}) \
+        == "The pilot of Goal: X was refused a route"
 
 
 def test_merge_trip_sentences_name_the_project_and_counts_only():
@@ -500,3 +532,14 @@ def test_papercut_report_sentences():
         "papercut_report", detail={"status": "capped"})
     assert "turned down" in sentence(
         "papercut_report", detail={"status": "refused"})
+
+
+def test_goal_thread_sentences_hold_counts_and_words_only():
+    assert sentence("goal_thread_post", title="Goal: X",
+                    detail={"poster": "card", "woken": 1, "told": 2}) \
+        == "A card posted on the thread of Goal: X, woke 1 and told 2"
+    assert sentence("goal_thread_post", title="Goal: X",
+                    detail={"poster": "person", "told": 1}) \
+        == "A person posted on the thread of Goal: X, woke 0 and told 1"
+    assert "gave up" in sentence("goal_thread_wake", title="Goal: X",
+                                 detail={"outcome": "gave_up"})

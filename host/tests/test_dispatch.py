@@ -3344,3 +3344,36 @@ def test_resume_block_names_the_commits_and_the_uncommitted_files():
     assert "Never reset, stash" in text
     only_edits = dispatch.resume_block(branch="", commits=0, changed=4)
     assert "(4 uncommitted files)" in only_edits
+
+
+# --- the partner line -------------------------------------------------------------
+
+def _planned(**extra):
+    card = {"plan_path": "plans/p.md", "prompt": "idea", "tool": "claude"}
+    card.update(extra)
+    return card
+
+
+def test_a_planned_claude_card_with_the_switch_on_gets_the_partner_line():
+    off = dispatch.start_prompt(_planned())
+    on = dispatch.start_prompt(_planned(with_partner="1"))
+    assert on == off.replace(
+        "do not re-plan it.", "do not re-plan it.\n\n" + dispatch.PARTNER_LINE)
+    assert on.startswith("Plan: plans/p.md") and "Partner: on." in on
+    assert "check_loop.py" in on
+
+
+def test_the_partner_line_comes_before_the_taste_tail():
+    tail = dispatch.start_prompt(_planned(with_partner="1", taste_canvas=[]))
+    assert tail.endswith(dispatch.PARTNER_LINE)
+
+
+def test_partner_off_card_prompt_is_byte_identical_and_other_cards_get_no_line():
+    base = dispatch.start_prompt(_planned())
+    assert dispatch.start_prompt(_planned(with_partner="")) == base
+    assert "Partner:" not in base
+    assert "Partner:" not in dispatch.start_prompt(_planned(with_partner="1", tool="codex"))
+    assert "Partner:" not in dispatch.start_prompt(_planned(with_partner="1", kind="scout"))
+    assert "Partner:" not in dispatch.start_prompt(_planned(with_partner="1", kind="goal"))
+    assert dispatch.start_prompt(
+        {"prompt": "go", "tool": "claude", "with_partner": "1"}) == "go"

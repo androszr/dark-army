@@ -1,6 +1,7 @@
 import Foundation
 
-/// The run-health line, drawn verbatim wherever a card with a run is shown:
+/// The run-health line (`RunHealthLine`) and the change-risk word
+/// (`ChangeRiskLabel`, below), drawn verbatim wherever a card with a run is shown:
 /// the card tile, the card window's status section and the phone's card
 /// screen. The daemon decides every figure (`run_health.py`); this file only
 /// spells them, so both clients read the same words from the same object.
@@ -91,4 +92,46 @@ enum RunHealthLine {
     static func plural(_ n: Int, _ noun: String) -> String {
         n == 1 ? "1 \(noun)" : "\(n) \(noun)s"
     }
+}
+
+/// How much a finished card's change can hurt: one closed word the daemon
+/// decided once, from the paths the run changed (`change_risk.py`). This
+/// file only spells it, so the Mac and the phone read the same words.
+/// An unknown value (a newer daemon's fourth label) gives `nil` and draws
+/// nothing, never a raw string. The word comes first in `text`, so the
+/// label reads without colour; `warns` is a second signal, never the only
+/// one. Foundation only: the colour choice stays in the views.
+enum ChangeRiskLabel {
+    /// The mark word for the card's one-line view, `nil` for no label.
+    static func word(_ raw: String) -> String? {
+        switch raw {
+        case "docs": return "DOCS"
+        case "ordinary": return "ORDINARY"
+        case "sensitive": return "SENSITIVE"
+        default: return nil
+        }
+    }
+
+    /// The full line for the card and its window, `nil` for no label.
+    static func text(_ raw: String) -> String? {
+        switch raw {
+        case "docs": return "DOCS · documentation only"
+        case "ordinary": return "ORDINARY · no sensitive path"
+        case "sensitive": return "SENSITIVE · touches a sensitive path"
+        default: return nil
+        }
+    }
+
+    /// The line for VoiceOver, `nil` for no label.
+    static func spoken(_ raw: String) -> String? {
+        switch raw {
+        case "docs": return "change: documentation only"
+        case "ordinary": return "change: no sensitive path"
+        case "sensitive": return "change: touches a sensitive path"
+        default: return nil
+        }
+    }
+
+    /// True for the one label worth a slower look.
+    static func warns(_ raw: String) -> Bool { raw == "sensitive" }
 }

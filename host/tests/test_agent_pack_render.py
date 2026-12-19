@@ -548,8 +548,8 @@ def test_the_ship_adapter_and_its_three_references_render_and_mirror(profile):
 
 # --- the shunt skill ------------------------------------------------------------
 
-SHUNT_FILES = ("SKILL.md", "bulk_read.py", "code_write.py", "exempt.py", "research.py",
-               "workers.json")
+SHUNT_FILES = ("SKILL.md", "bulk_read.py", "check_loop.py", "code_write.py", "exempt.py",
+               "research.py", "workers.json")
 
 
 @pytest.mark.parametrize("profile", pack_render.PROFILES)
@@ -637,9 +637,9 @@ def test_workers_json_is_pinned_from_the_worker_cells_before_the_mirror():
     assert mapping[".agents/skills/shunt/workers.json"] == mapping[pack_render.WORKERS_KEY]
 
 
-def test_the_four_shunt_allow_rows_are_owned():
+def test_the_five_shunt_allow_rows_are_owned():
     rows = pack_render.settings_allow_rows(_mapping("web")[pack_render.SETTINGS_KEY])
-    for name in ("bulk_read", "code_write", "exempt", "research"):
+    for name in ("bulk_read", "check_loop", "code_write", "exempt", "research"):
         assert f"Bash(python3 .claude/skills/shunt/{name}.py:*)" in rows
     settings = json.loads(_mapping("web")[pack_render.SETTINGS_KEY])
     assert "hooks" not in settings and "env" not in settings
@@ -713,6 +713,20 @@ def test_the_manual_check_checker_renders_mirrors_and_is_allowed(profile):
         assert key not in pack_render.executable_keys(mapping), key
     rows = pack_render.settings_allow_rows(mapping[pack_render.SETTINGS_KEY])
     assert "Bash(python3 .claude/skills/buildidea/manual_check.py:*)" in rows
+
+
+@pytest.mark.parametrize("profile", pack_render.PROFILES)
+def test_the_tests_first_helper_renders_mirrors_and_is_allowed(profile):
+    """`tests_first.py` ships beside `manual_check.py`: byte-equal to the
+    daemon's module, 0644, with its own allow row in every profile."""
+    mapping = _mapping(profile)
+    module = (_REPO / "host" / "dark_army_daemon" / "tests_first.py").read_bytes()
+    for key in (".claude/skills/buildidea/tests_first.py",
+                ".agents/skills/buildidea/tests_first.py"):
+        assert mapping[key] == module, key
+        assert key not in pack_render.executable_keys(mapping), key
+    rows = pack_render.settings_allow_rows(mapping[pack_render.SETTINGS_KEY])
+    assert "Bash(python3 .claude/skills/buildidea/tests_first.py:*)" in rows
 
 
 @pytest.mark.parametrize("profile", pack_render.PROFILES)

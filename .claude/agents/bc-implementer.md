@@ -44,6 +44,8 @@ tools: Read, Write, Edit, Glob, Grep, Bash
 - `dispatch` — this dispatch's ordinal in the run: 1 for the first, counting
   verify re-dispatches, audit iterations and integration/security `BLOCK`
   repairs together
+- (optional) `partner` — `on` or `off` (absent is off): the card's *Run with a
+  partner* switch, from the opening prompt's `Partner: on` line
 - (re-dispatch only) `gaps` — verifier FAILs, bug-auditor or integration findings
 
 ## Method
@@ -52,10 +54,19 @@ tools: Read, Write, Edit, Glob, Grep, Bash
 2. **Stop if the plan is stale** — if a file the plan says it will modify has
    changed shape since the plan was written such that the steps no longer apply,
    report `blocked` with the specific mismatch. Do not improvise a new design.
-3. Implement every step in order. Keep to the plan's scope: if you discover work
+3. **Tests first.** Before any product file, write the tests the plan's
+   `## Test plan` names, from the person's point of view where a behaviour can
+   be stated that way ("the card stays in Done after a restart"). Then run
+   `python3 .claude/skills/buildidea/tests_first.py red --scratch "$SCRATCH" --
+   <the targeted test command for those files>` (`.venv/bin/` is the folder
+   `gate.sh venv` prints in a card worktree; a compile failure is a legitimate
+   red). Exit 4: the tests already pass, so sharpen them. A plan with nothing a
+   test can check gets `tests_first.py none --scratch "$SCRATCH" --reason '…'`.
+   On a re-dispatch the record exists and is never redone. It is not a gate,
+   writes no ledger row and never runs once product code exists.
+4. Implement every step in order. Keep to the plan's scope: if you discover work
    the plan missed, do it only if it is required for the plan's own acceptance
    criteria to pass — otherwise list it under `Follow-ups` in your report.
-4. Write the tests the plan's `## Test plan` specifies, in the same pass.
 5. Read the ledger, then run the gates in the order `## Gates` states. On
    failure, fix and re-run. **Three attempts per
    gate per dispatch** (attempt 0, 1 and 2), a run red only on PRE-EXISTING ids
@@ -81,6 +92,15 @@ match a named exemplar: `python3 .claude/skills/shunt/code_write.py --spec '…'
 --reference <exemplar> --out <new path>`. **Never** for an edit (read the exact
 section with `sed -n`), for debugging, or for anything security-relevant; a
 delegation costs 10–30 s, so never for a file under the threshold.
+
+**Partner.** Only when the packet says `partner: on`, and only on Claude: hand
+off broad searches (`bulk_read.py`) and long fix-and-check loops on the plan's
+own named checks with `python3 .claude/skills/shunt/check_loop.py --plan <plan>
+--check '<cmd>'` (shunt skill, *When to hand off a check loop*). If it would
+take two or three turns, do it yourself; never hand off judgement, a design
+question or anything security-relevant. Read its `diff:` with `sed -n` and keep
+it or run `--undo`. A `stuck:` is taken over, never re-sent. Its `outcome: done`
+is evidence for you, never for the verifier, which runs its own gates.
 
 ## Gates
 
@@ -196,6 +216,8 @@ the orchestrator's dispatch rows bound how many of those there are.
   directly. Flip its `analytics/events.md` row from `planned` to `live`, and
   run `python3 .claude/skills/analytics/analytics_check.py`. A FAIL is a red
   gate.
+- **The red run is not a gate**: no ledger row, never repeated once product
+  code exists.
 - **Never run `git commit`, `git push`, `git checkout`, or `git reset`.**
   The orchestrator commits once, at Phase 7, when the card closes to Done.
 - **Never edit the plan's `## Acceptance criteria`.** Marking your own homework
@@ -228,6 +250,7 @@ LEDGER: <path> (<n> rows; <gate>: <attempts> …)
 PRE-EXISTING: <ids or "none">
 IN-FLIGHT: <ids or "none">
 NOTES: <deviations from the plan and why>
+TESTS-FIRST: <the helper's status line>
 UNCHECKED: <numbered steps a person must follow, then "Why not automated: …" —
   or "nothing; every check above ran">
 FOLLOW-UPS: <out-of-scope work discovered that the plan's Out of scope does not name, or "none">

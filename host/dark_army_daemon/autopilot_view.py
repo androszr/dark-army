@@ -23,7 +23,7 @@ import time
 from datetime import datetime
 from typing import Iterable, Mapping, Optional
 
-from . import board_queue, goals, merges
+from . import board, board_queue, dispatch, goals, loops, merges
 
 #: The most goals the list shows, and the most rows each detail list shows.
 MAX_GOALS = 50
@@ -62,6 +62,10 @@ CHIP_WORDS = {
     "checks_failed": "checks failed",
     "blocked": "merge turned away",
     "done": "done",
+    "replaced": "replaced",
+    # A route step's own reading, never a card chip: a Backlog step whose
+    # start was refused for good (the daemon counts it stuck).
+    "refused": "could not start",
 }
 
 _PATHISH = re.compile(r"(?<![\w.:])(?:~|\.\.?)?/[^\s,;)\]]+")
@@ -150,13 +154,16 @@ def _is_goal(card: Mapping) -> bool:
     return str(card.get("kind") or "") == goals.KIND_GOAL
 
 
-def goal_state(goal: Mapping, children: list) -> tuple:
+def goal_state(goal: Mapping, children: list, lapsed: bool = False) -> tuple:
     """`(state, words)` for a goal card. States: `running`, `waiting`
     (its own pilot parked a question), `paused`, `idle` (not started yet),
-    `finished`."""
+    `finished`, and `lapsed` (a standing loop whose week ran out and waits
+    for **Keep going for a week**)."""
     column = str(goal.get("column_name") or "")
     if column == "done":
         return "finished", "Finished"
+    if lapsed:
+        return "lapsed", "Paused \u2014 renew to resume"
     if column == "in_progress":
         if board_queue.decision_pending(goal):
             return "waiting", "Waiting on you"
@@ -172,6 +179,8 @@ def card_chip(card: Mapping, *, goal_on: bool = False, merging: bool = False,
     column = str(card.get("column_name") or "")
     merge_state = str(card.get("merge_state") or "")
     verdict = str(card.get("review_verdict") or "")
+    if goals.route_replaced(card):
+        return "replaced"
     if merge_state == "merged":
         return "merged"
     if column == "done":
@@ -253,9 +262,13 @@ def _card_row(card: Mapping, number: int, chip: str) -> dict:
 
 # ── the list ───────────────────────────────────────────────────────────
 
-def goal_list(cards: Iterable[Mapping], now: Optional[float] = None) -> list:
+def goal_list(cards: Iterable[Mapping], now: Optional[float] = None,
+              loop_info: Optional[Mapping] = None) -> list:
     """Every goal card as a list row, newest first. Never raises on a
-    damaged card."""
+    damaged card. `loop_info` maps a standing loop's goal id to
+    `{"lapsed": bool}` (the daemon read its charter); a goal not in it is no
+    loop."""
+    loop_info = loop_info or {}
     now = time.time() if now is None else now
     cards = [c for c in cards or () if isinstance(c, Mapping)]
     rows = []
@@ -263,7 +276,11 @@ def goal_list(cards: Iterable[Mapping], now: Optional[float] = None) -> list:
         if not _is_goal(goal):
             continue
         kids = goals.goal_children(str(goal.get("id") or ""), cards)
-        state, words = goal_state(goal, kids)
+        loop = loop_info.get(str(goal.get("id") or ""))
+        state, words = goal_state(goal, kids,
+                                  lapsed=bool(loop and loop.get("lapsed")))
+        # A step a later route replaced is left out of both counts.
+        kids = [k for k in kids if not goals.route_replaced(k)]
         done = sum(1 for k in kids
                    if str(k.get("merge_state") or "") == "merged"
                    or (str(k.get("column_name") or "") == "done"
@@ -278,6 +295,7 @@ def goal_list(cards: Iterable[Mapping], now: Optional[float] = None) -> list:
             "state": state,
             "state_words": words,
             "goal_line": scrub(line, 240),
+            "loop": loop is not None,
             "done": done,
             "total": len(kids),
             "started_at": _num(goal.get("dispatched_at")),
@@ -338,25 +356,43 @@ def goal_detail(goal: Mapping, children: Iterable[Mapping],
                 progress_text: str, now: Optional[float] = None, *,
                 merging_ids: Iterable[str] = (),
                 reviewing_ids: Iterable[str] = (),
-                permission_ids: Iterable[str] = ()) -> dict:
+                permission_ids: Iterable[str] = (),
+                loop_readings: Optional[Iterable[Mapping]] = None) -> dict:
     """The whole detail of one goal. Every list is capped; a damaged or
     absent charter, progress file or rubric leaves its part empty and no
-    other."""
+    other. For a standing loop (`Keeps:` in its charter) `loop_readings` is
+    the ledger's rows for its number and project, and the detail gains the
+    `loop` block (`{}` for a goal)."""
     now = time.time() if now is None else now
     goal = goal if isinstance(goal, Mapping) else {}
     gid = str(goal.get("id") or "")
     kids = [c for c in children or () if isinstance(c, Mapping)]
     kids.sort(key=lambda c: _num(c.get("created_at")) or 0.0)
+    routed = goals.has_route(kids)
+    if routed:
+        # Route order: the steps by place, whatever the board's order says,
+        # then any card that is no step, then the replaced ones last.
+        kids.sort(key=lambda c: (
+            2 if goals.route_replaced(c)
+            else 0 if goals.route_place(c) is not None else 1,
+            goals.route_place(c) or 0))
     merging_ids = set(merging_ids or ())
     reviewing_ids = set(reviewing_ids or ())
     permission_ids = set(permission_ids or ())
     charter = goals.parse_charter(charter_text)
     charter_ok = bool(charter) and not goals.check_charter(charter)
-    state, state_words = goal_state(goal, kids)
+    is_loop = loops.is_loop(charter)
+    loop_lapsed = bool(is_loop and charter_ok
+                       and loops.lapsed(goal, charter, now))
+    state, state_words = goal_state(goal, kids, lapsed=loop_lapsed)
     on = goals.goal_running(goal)
+    readings = list(loop_readings or ())
     line = str(goal.get("goal_line") or "")
     if not line:
-        line = goals.goal_line(goal, kids, charter, None, None, now=now)
+        line = (loops.loop_line(goal, kids, charter, readings, None, None,
+                                now)
+                if is_loop else
+                goals.goal_line(goal, kids, charter, None, None, now=now))
 
     rows = []
     chips = {}
@@ -366,6 +402,9 @@ def goal_detail(goal: Mapping, children: Iterable[Mapping],
                          reviewing=kid_id in reviewing_ids)
         chips[kid_id] = chip
         rows.append(_card_row(kid, number, chip))
+    route_header = ""
+    if routed:
+        route_header = _route_rows(kids, rows, chips)
     merged = sum(1 for r in rows if r["chip"] in ("merged", "done"))
     running = sum(1 for r in rows if r["chip"] == "building")
 
@@ -375,6 +414,16 @@ def goal_detail(goal: Mapping, children: Iterable[Mapping],
         epoch = goals.deadline_epoch(str(charter.get("deadline") or ""))
         if epoch is not None:
             deadline = datetime.fromtimestamp(epoch).strftime("%-d %b %Y")
+    loop_block = {}
+    deadline_words = f"Deadline {deadline}" if deadline else ""
+    days_words = ("" if left is None else "Last day" if left == 0
+                  else "1 day left" if left == 1 else f"{left} days left")
+    if is_loop and charter_ok:
+        loop_block = _loop_block(goal, kids, charter, readings, now,
+                                 loop_lapsed)
+        # A loop has no deadline: the header's two lines carry its week.
+        deadline_words = loop_block["renews_words"]
+        days_words = _loop_days_words(goal, charter, now, loop_lapsed)
     budget = str(charter.get("budget") or "").strip().lower()
     header = {
         "id": gid,
@@ -384,11 +433,11 @@ def goal_detail(goal: Mapping, children: Iterable[Mapping],
         "state_words": state_words,
         "goal_line": scrub(line, 240),
         "done": merged,
-        "total": len(rows),
+        "total": sum(1 for r in rows if r["chip"] != "replaced"),
         "running": running,
-        "deadline_words": (f"Deadline {deadline}" if deadline else ""),
-        "days_words": ("" if left is None else "Last day" if left == 0
-                       else "1 day left" if left == 1 else f"{left} days left"),
+        "route_words": route_header,
+        "deadline_words": deadline_words,
+        "days_words": days_words,
         "budget_words": (f"Budget: {budget} of each five-hour window"
                          if budget in goals.BUDGET_SHARES else ""),
         "charter_ok": charter_ok,
@@ -396,9 +445,12 @@ def goal_detail(goal: Mapping, children: Iterable[Mapping],
     }
 
     needs = _needs_you(goal, kids, rows, chips, permission_ids, state)
+    if loop_block:
+        _loop_needs(goal, charter, needs, now, loop_lapsed)
     trouble = _trouble(goal, kids, rows, chips, events or (), now)
     return {
         "header": header,
+        "loop": loop_block,
         "needs_you": needs[:MAX_NEEDS],
         "cards": rows[:MAX_CARDS],
         "cards_hidden": max(0, len(rows) - MAX_CARDS),
@@ -406,6 +458,193 @@ def goal_detail(goal: Mapping, children: Iterable[Mapping],
         "charter": {"outcomes": _outcomes(charter, progress_text),
                     "next": _next_lines(progress_text)},
     }
+
+
+def _loop_days_words(goal: Mapping, charter: Mapping, now: float,
+                     lapsed: bool) -> str:
+    if lapsed:
+        return "Paused"
+    ended = loops.end_day(goal, charter)
+    today = datetime.fromtimestamp(now).date()
+    if ended is None:
+        return ""
+    left = max(0, (ended - today).days)
+    return ("Last day" if left == 0 else "1 day left" if left == 1
+            else f"{left} days left")
+
+
+def _loop_block(goal: Mapping, kids: list, charter: Mapping, readings: list,
+                now: float, lapsed: bool) -> dict:
+    """A standing loop's readings and bounds, as numbers and words — never a
+    path, a root or a token (`docs/sealed-reads-contract.md`)."""
+    number = loops.number_of(charter)
+    bound = loops.bound_of(charter)
+    judged = loops.judge(charter, readings, now)
+    rows = []
+    for row in sorted((r for r in readings if isinstance(r, Mapping)),
+                      key=lambda r: str(r.get("day") or ""),
+                      reverse=True):
+        day = loops.iso_date(row.get("day"))
+        value = row.get("value")
+        if (day is None or isinstance(value, bool)
+                or not isinstance(value, int) or bound is None):
+            continue
+        rows.append({"day_words": loops.day_words(day), "value": value,
+                     "in_line": value <= bound})
+        if len(rows) >= loops.VIEW_READINGS:
+            break
+    if judged["latest"] is None:
+        latest = "No reading yet"
+    else:
+        word = ("in line" if judged["in_line"] else "over"
+                ) if judged["fresh"] else "too old to act on"
+        latest = f"{judged['latest']} on {loops.day_words(judged['day'])}" \
+                 f" ({word})"
+    ended = loops.end_day(goal, charter)
+    done = str(goal.get("column_name") or "") == "done"
+    return {
+        "number_words": loops.number_words(number),
+        "bound": bound if bound is not None else 0,
+        "unit_words": loops.number_short(number),
+        "latest_words": latest,
+        "in_line": bool(judged["in_line"]),
+        "readings": rows,
+        "open": len(loops.open_cards(kids)),
+        "cap": loops.open_limit(charter),
+        "renews_words": (("Week ended " if lapsed else "Week ends ")
+                         + loops.day_words(ended)) if ended else "",
+        "lapsed": lapsed,
+        "renew_offered": not done,
+    }
+
+
+def _loop_needs(goal: Mapping, charter: Mapping, needs: list, now: float,
+                lapsed: bool) -> None:
+    """A paused loop, or one whose week ends today, is the person's to
+    renew: one Needs you line, first."""
+    gid = str(goal.get("id") or "")
+    if str(goal.get("column_name") or "") == "done":
+        return
+    if lapsed:
+        words = ("This loop is paused \u2014 Keep going for a week "
+                 "resumes it")
+    elif loops.ends_today(goal, charter, now):
+        words = "This loop's week ends today"
+    else:
+        return
+    needs.insert(0, {"kind": "renew", "words": scrub(words, LINE_CHARS),
+                     "card_id": gid, "verb": "open_card"})
+
+
+#: The chips of a step that has stopped short of merging: it holds the steps
+#: that build on it, and nothing else.
+_STUCK_CHIPS = ("stalled", "decision", "stopped", "conflict", "checks_failed",
+                "blocked", "refused")
+
+
+def _route_rows(kids: list, rows: list, chips: dict) -> str:
+    """Give each row of a routed goal its `step`, `route_state` and
+    `route_words`, and return the header's `route_words`. Pure: it reads only
+    the cards and chips it is handed.
+
+    `route_state`: `done`, `running`, `next` (the first startable step in
+    route order), `waiting` (builds on a step not yet done), `held` (it has
+    stopped itself, or builds — directly or through another step — on one
+    that has), `replaced`, or `""` for a card that is no step."""
+    # The daemon's own predicate: a Backlog card with a lasting start error
+    # (the no-assistant refusal is cured at Start and holds nothing).
+    chips = dict(chips)
+    for k in kids:
+        if (str(k.get("column_name") or "") == "backlog"
+                and str(k.get("dispatch_error") or "")
+                and not dispatch.stale_no_tool_error(k)
+                and not goals.route_replaced(k)):
+            chips[str(k.get("id") or "")] = "refused"
+    place = {str(k.get("id") or ""): goals.route_place(k) for k in kids}
+    kid_by_id = {str(k.get("id") or ""): k for k in kids}
+    title_of = {str(k.get("id") or ""): scrub(k.get("title"), TITLE_CHARS)
+                for k in kids}
+
+    def deps(kid_id: str) -> list:
+        return [d for d in board.parse_ids(kid_by_id[kid_id].get("blocked_by"))
+                if d in kid_by_id and not goals.route_replaced(kid_by_id[d])]
+
+    def name(kid_id: str) -> str:
+        n = place.get(kid_id)
+        return f"step {n}" if n is not None else f"\"{title_of.get(kid_id, '')}\""
+
+    def stuck_ancestor(kid_id: str, seen: set) -> str:
+        for dep in deps(kid_id):
+            if dep in seen:
+                continue
+            seen.add(dep)
+            if chips.get(dep) in _STUCK_CHIPS:
+                return dep
+            found = stuck_ancestor(dep, seen)
+            if found:
+                return found
+        return ""
+
+    state = {}
+    words = {}
+    next_taken = False
+    next_title = ""
+    for kid in kids:
+        kid_id = str(kid.get("id") or "")
+        n = place.get(kid_id)
+        chip = chips.get(kid_id, "")
+        if chip == "replaced":
+            state[kid_id], words[kid_id] = "replaced", "Replaced by a later route"
+            continue
+        if n is None:
+            state[kid_id], words[kid_id] = "", ""
+            continue
+        head = f"Step {n}"
+        if chip in ("merged", "done"):
+            state[kid_id], words[kid_id] = "done", f"{head} · done"
+        elif chip in ("building", "reviewing", "merging"):
+            state[kid_id], words[kid_id] = "running", f"{head} · running"
+        elif chip == "finished":
+            # Finished, its merge still to come (a goal that is off): the
+            # daemon holds the route on it as on a running step.
+            state[kid_id], words[kid_id] = "running", f"{head} · finished"
+        elif chip in _STUCK_CHIPS:
+            state[kid_id] = "held"
+            words[kid_id] = f"{head} · {CHIP_WORDS.get(chip, chip)}"
+        else:
+            stuck = stuck_ancestor(kid_id, set())
+            if stuck:
+                state[kid_id] = "held"
+                words[kid_id] = (f"{head} · held by {name(stuck)} "
+                                 f"({CHIP_WORDS.get(chips.get(stuck), '')})")
+                continue
+            unmet = [d for d in deps(kid_id)
+                     if chips.get(d) not in ("merged", "done")]
+            if unmet:
+                state[kid_id] = "waiting"
+                words[kid_id] = f"{head} · after {name(unmet[0])}"
+            elif chip in ("planned", "queued") and not next_taken:
+                next_taken = True
+                next_title = title_of.get(kid_id, "")
+                state[kid_id], words[kid_id] = "next", f"{head} · next"
+            else:
+                state[kid_id], words[kid_id] = "waiting", f"{head} · waiting"
+    for row in rows:
+        kid_id = row["card_id"]
+        row["step"] = place.get(kid_id) or 0
+        row["route_state"] = state.get(kid_id, "")
+        row["route_words"] = words.get(kid_id, "")
+    steps = [v for k, v in state.items() if v not in ("", "replaced")]
+    if not steps:
+        return ""
+    parts = [f"Route: {steps.count('done')} of {len(steps)} done"]
+    if steps.count("running"):
+        parts.append(f"{steps.count('running')} running")
+    if next_title:
+        parts.append(f"next: \"{next_title}\"")
+    if steps.count("held"):
+        parts.append(f"{steps.count('held')} held")
+    return " · ".join(parts)
 
 
 def _needs_you(goal, kids, rows, chips, permission_ids, state) -> list:

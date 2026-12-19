@@ -164,6 +164,10 @@ after a confirmed press per project.
   `SHIP_BASELINE_CMD` with `{id}`, since the pack knows no runner), the
   three red-test classes (`classify`: YOURS / PRE-EXISTING / IN-FLIGHT) and
   the lane (`lane <regex>…`, the Reviewers table's regexes as arguments).
+  `gitnexus <command> …` is the GitNexus CLI and needs no `SCRATCH`: in a card
+  worktree it borrows the main checkout's runner and index, the same block as
+  Dark Army's own helper, pinned by `test_agent_pack_gate.py`
+  (`docs/card-worktrees.md`, *What a card run borrows from the main checkout*).
   Failing ids are read from pytest, XCTest, Jest/Vitest output or
   `SHIP_FAIL_REGEX`. It lands 0755 like the other `.sh` files, is mirrored
   under `.agents/skills/buildidea/`, and `settings.json` gains one owned allow row
@@ -272,7 +276,10 @@ after a confirmed press per project.
   `.claude/skills/buildidea/manual_check.py` is the third copy;
   `test_manual_check_file.py` pins all three), mirrored under
   `.agents/skills/buildidea/`, 0644, run as `python3 <path>`, with one owned allow
-  row (`Bash(python3 .claude/skills/buildidea/manual_check.py:*)`). The starter
+  row (`Bash(python3 .claude/skills/buildidea/manual_check.py:*)`). `tests_first.py`
+  ships the same way (`host/dark_army_daemon/tests_first.py`, three byte copies
+  pinned by `test_tests_first.py`, allow row
+  `Bash(python3 .claude/skills/buildidea/tests_first.py:*)`). The starter
   block gains `/manual-check/` after `/scout/`, anchored; offer-once, so a
   project already offered `/scout/` receives it on its next launch resync.
   `docs/context.md`'s template names the folder in one table row.

@@ -168,6 +168,7 @@ final class SettingsMenuModelTests: XCTestCase {
             "Devices",
             "Security",
             "—",
+            "Pilot lessons",
             "Design system",
             "—",
             "Advanced",
@@ -184,7 +185,7 @@ final class SettingsMenuModelTests: XCTestCase {
         XCTAssertEqual(submenus, [
             "Notifications", "Pipeline", "Accounts", "Maintenance", "Agent models", "Panel size", "Hosted terminal", "Analytics",
             "Dictation", "Talk to Mission Control",
-            "Projects", "Devices", "Security", "Design system", "Advanced",
+            "Projects", "Devices", "Security", "Pilot lessons", "Design system", "Advanced",
             "Temporary folders",
         ])
         let removed = [
@@ -252,6 +253,7 @@ final class SettingsMenuModelTests: XCTestCase {
                                       "set_board_load_ceiling", "set_default_tool",
                                       "set_deploy_ci_reruns",
                                       "set_launch_account_choice",
+                                      "set_helper_account_choice",
                                       "set_account_thresholds",
                                       "set_maintenance_hour",
                                       "set_panel_scale", "set_battery_buzz_percent"])
@@ -1074,6 +1076,60 @@ final class SettingsMenuModelTests: XCTestCase {
         XCTAssertEqual(sent, ["auto", "main", "a1b2c3d4"])
         XCTAssertEqual(selected, ["a1b2c3d4"])
         XCTAssertEqual(choices.map(\.title).last, "Work")
+    }
+
+    func testHelpersUseFollowsSessionsStartOnAndPicksMainPlusEachAccount() {
+        let flat = SettingsMenuModel.flattened(rows(settings: accountSettings()))
+        let ids = flat.map(\.id)
+        let sessions = ids.firstIndex(of: "submenu:new-sessions-use")
+        let helpers = ids.firstIndex(of: "submenu:helpers-use")
+        XCTAssertNotNil(helpers)
+        if let sessions, let helpers { XCTAssertTrue(helpers > sessions) }
+        let choices = submenuRows(rows(settings: accountSettings()),
+                                  id: "submenu:helpers-use") ?? []
+        var sent: [String] = []
+        for row in choices {
+            guard case .pick(let action, let value, _) = row.kind,
+                  case .string(let text) = value else { return XCTFail("not a pick") }
+            XCTAssertEqual(action, "set_helper_account_choice")
+            sent.append(text)
+        }
+        XCTAssertEqual(sent, ["main", "a1b2c3d4"])
+    }
+
+    func testHelpersUseSelectionFollowsTheStoredChoiceAndReadsMainWhenAbsent() {
+        XCTAssertEqual(DaemonClient.Settings().helperAccountChoice, "main")
+        var settings = accountSettings()
+        settings = DaemonClient.Settings(["helper_account_choice": "a1b2c3d4"],
+                                         base: settings)
+        var selected: [String] = []
+        for row in submenuRows(rows(settings: settings), id: "submenu:helpers-use") ?? [] {
+            if case .pick(_, .string(let text), true) = row.kind { selected.append(text) }
+        }
+        XCTAssertEqual(selected, ["a1b2c3d4"])
+        let plain = submenuRows(rows(settings: accountSettings()),
+                                id: "submenu:helpers-use") ?? []
+        var plainSelected: [String] = []
+        for row in plain {
+            if case .pick(_, .string(let text), true) = row.kind { plainSelected.append(text) }
+        }
+        XCTAssertEqual(plainSelected, ["main"])
+    }
+
+    func testHelperInfoRowsAppearOnlyWithANonEmptyLine() {
+        XCTAssertEqual(DaemonClient.LaunchAccount(row: ["id": "x1"])?.helperLine, "")
+        let none = SettingsMenuModel.flattened(rows(settings: accountSettings())).map(\.id)
+        XCTAssertFalse(none.contains("info:account-helpers:a1b2c3d4"))
+        XCTAssertFalse(none.contains("info:account-helpers:main"))
+        let with = DaemonClient.Settings([
+            "launch_accounts_enabled": true,
+            "launch_accounts": [["id": "a1b2c3d4", "label": "Work",
+                                 "helper_line": "Helpers today: 1 hand-off"]],
+            "launch_account_main": ["helper_line": "Helpers today: 2 hand-offs, 2 of them a fallback"],
+        ], base: DaemonClient.Settings())
+        let ids = SettingsMenuModel.flattened(rows(settings: with)).map(\.id)
+        XCTAssertTrue(ids.contains("info:account-helpers:a1b2c3d4"))
+        XCTAssertTrue(ids.contains("info:account-helpers:main"))
     }
 
     func testTheLimitsReadTheirDefaultsAndFollowTheStoredValues() {

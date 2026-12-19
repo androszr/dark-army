@@ -3,11 +3,12 @@ name: review
 description: "Review a change — working tree, a recent commit, a branch or a PR — with the GitNexus code graph; with no argument it asks which. Grades every finding BLOCK / FIX / WARN / NOTE, opens with VERDICT: SHIP or STOP, explains risks in plain language and offers findings as Backlog cards. Use for /review, \"review my changes\", \"is this safe to commit/merge\", \"what could this break\", or a commit/PR risk question. For a line-by-line sweep with inline fixes, use /code-review."
 ---
 
-<!-- This file is the canonical /review skill. `.agents/skills/review/SKILL.md`
-     (Codex and Grok) is a byte copy of it produced by `tools/sync_skills.py`.
-     Edit `.claude/skills/review/SKILL.md`, then run the sync. A hand edit to
-     the copy is overwritten on the next run and fails `tools/check_pack.py`
-     meanwhile. -->
+<!-- This file is the /review skill Dark Army's agent pack installs in this
+     project. `.agents/skills/review/SKILL.md` (Codex and Grok) is a byte copy
+     of it, made by Dark Army's pack renderer each time Dark Army installs or
+     resyncs the pack. Both copies belong to the pack: a hand edit to either
+     is overwritten on the next resync, so change the text in Dark Army's
+     pack template instead. -->
 
 # /review
 
@@ -61,6 +62,8 @@ else the folder above `.worktrees/` when this folder sits in one; else *This
 folder* (a bare repository). It has no map of its own and `<main>`'s is the main
 line's, so a symbol only this branch adds is `UNKNOWN`, unresolved. Say that once,
 and never run `analyze` there: it rebuilds `<main>`'s.
+In a card folder run each CLI call below as `bash .claude/skills/buildidea/gate.sh gitnexus <command> …` (no `--repo`: it names `<main>`, reads only), or, where that helper is missing (no `--repo` on `list`):
+`M="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"; node "$M/.gitnexus/run.cjs" <command> … --repo "$M"`
 
 ```bash
 python3 -c "import json;print(json.load(open('<main>/.gitnexus/meta.json'))['lastCommit'][:12])"
@@ -85,26 +88,15 @@ git -C "<main>" rev-parse HEAD | cut -c1-12
 
 ### When the refresh fails
 
-Two failures are known and they are handled differently.
+Each failure has a fixed next step; none is a loop.
 
-**A corrupted full-text index.** The incremental pass dies with
-`FTS index 'file_fts' is inconsistent: document for node offset N is missing
-during delete`. Measured here on 22 Aug 2026. It is recoverable and the recovery
-is not destructive to the graph:
-
-```bash
-node .gitnexus/run.cjs analyze --repair-fts   # then the normal analyze again
-```
-
-Do that once, automatically. It is the documented remedy for exactly this error,
-not a guess. If it fails a second time, stop retrying.
-
-**Anything else, or a repair that did not take.** Do not loop, and do not
-silently proceed as if the map were good. Fall back to the stale-map behaviour
-the old step 0 described: say once at the top that the map could not be
-refreshed and why, and label **every** graph-derived claim *provisional*. A
-review from a map you know is wrong is still worth something as long as the
-reader knows which half to distrust.
+| What you see | What to do |
+|---|---|
+| `analyze` dies with `FTS index 'file_fts' is inconsistent: document for node offset N is missing during delete` | Run `node .gitnexus/run.cjs analyze --repair-fts` once, automatically, then the normal analyze again. It is the documented remedy for exactly this error and does not destroy the graph. A second failure falls to the next row. |
+| Any other `analyze` failure, a repair that did not take, or `lastCommit` still behind `HEAD` after the refresh | Do not loop and do not proceed as if the map were good. Say once, at the top, that the map could not be refreshed and why, and label every graph-derived claim *provisional*. |
+| No `.gitnexus/` folder | The one case that asks: say the project is not indexed and offer `npx gitnexus analyze`. Meanwhile review from the diff alone, with no blast-radius claim. |
+| `Repository "x" not found` | Call `list_repos` and match on `path`; never guess the name from the folder. |
+| The refresh in Step 8 fails | Add one line saying the map is now behind and naming `node .gitnexus/run.cjs analyze`; the verdict above it stands. |
 
 Uncommitted changes are invisible to the index by definition, and no refresh
 changes that — `analyze` reads commits. For a working-tree review, read the

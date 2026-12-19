@@ -94,6 +94,7 @@ KINDS: dict = {
     "limit_resume": Kind(False, False, "own"),
     "account_handoff": Kind(False, False, "own"),
     "goal_wake": Kind(False, False, ""),
+    "goal_thread_wake": Kind(False, False, ""),
     "analytics_review": Kind(False, False, ""),
     "stuck_nudge": Kind(False, False, ""),
     "permission_key": Kind(False, False, ""),
@@ -113,6 +114,7 @@ WORDS: dict = {
     "limit_resume": "a continue after the usage limit",
     "account_handoff": "a hand-off brief request",
     "goal_wake": "an autopilot wake",
+    "goal_thread_wake": "a goal-thread wake",
     "analytics_review": "the daily analytics review line",
     "stuck_nudge": "a stuck-turn nudge",
     "permission_key": "a permission key",
@@ -140,6 +142,7 @@ TYPING_SITES = frozenset({
     "_ask_card_push_now",
     "_decision_push_now",
     "_goal_wake_now",
+    "_goal_thread_wake_now",
     "_analytics_review_now",
 })
 

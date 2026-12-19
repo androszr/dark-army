@@ -267,6 +267,15 @@ extension DaemonClient {
         await post(["action": "autopilot_fix", "goal": goal])
     }
 
+    /// **Keep going for a week** on a standing loop: the person's renewal,
+    /// the loop runs to a week from today. Loopback only — the desk token
+    /// `post` sends as `X-Bob-Token`, never a phone verb — and the daemon
+    /// re-checks the card and its charter when it writes; `detail` is its
+    /// words (a refusal, or the day the loop now runs to).
+    func renewLoop(goal: String) async -> ActionResult {
+        await post(["action": "board_loop_renew", "card_id": goal])
+    }
+
     /// Open Mission Control — the one standing chief-of-staff session — or
     /// find it alive. `spawnTerminal`'s shape and door (`X-Bob-Token`
     /// through `post`); the daemon starts nothing while one is alive and
@@ -417,6 +426,14 @@ extension DaemonClient {
     func boardStartWhenPlanned(_ cardId: String, on: Bool) async -> ActionResult {
         await post(["action": "board_update", "card_id": cardId,
                     "start_when_planned": on ? "1" : ""])
+    }
+
+    /// Turn "Run with a partner" on or off. `boardStartWhenPlanned`'s shape:
+    /// one field, no `expected_revision`, the desk token through `post`.
+    /// The daemon refuses it on a card that is not a Claude card, in words.
+    func boardWithPartner(_ cardId: String, on: Bool) async -> ActionResult {
+        await post(["action": "board_update", "card_id": cardId,
+                    "with_partner": on ? "1" : ""])
     }
 
     /// Press Start on every startable card in this project's Backlog, in

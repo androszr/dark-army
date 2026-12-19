@@ -27,6 +27,12 @@ session entries of the three kinds it can draw a face for):
   the session's own *attention* entry — a card entry is a ``LOOK AT``, an
   agent that merely stopped a ``STOPPED`` — so that session is no subject;
   a prompt or a question outranks the card and the session stays;
+* **a board card parked on a decision** (``decision_due``) whose bound
+  session is a live row is a subject of its own (rank `decision`, wire
+  kind ``question``, "has a question"), unless that session already holds
+  a prompt or a question (the phone's one-entry rule: those outrank the
+  card) or the person dismissed the entry; a card with no live session
+  draws no face;
 * **a review run waiting on picks is a subject of its own** (kind
   `picks`, `docs/review-runs.md`): read off the published `review` runs
   (`review_runs`), ranked after a prompt and a question and before a row
@@ -74,6 +80,13 @@ from . import cast, inbox_ack
 #: standing subject: `security` is about the machine, `finished` waits on
 #: nobody. `relay_client.ACTIVITY_KINDS` restates it at the wire.
 KINDS = ("permission", "question", "picks", "attention")
+
+#: The order subjects are ranked in — `PhoneInbox.before`'s over the entries
+#: that can wear a face: a prompt, a question, a review run's picks, a card's
+#: parked `decision` (kind `question` on the wire, so `KINDS` is unchanged),
+#: then an agent that merely stopped. Mirrors the phone's sorted list or the
+#: card it starts locally and the Mac's first update name different agents.
+SUBJECT_RANK = ("permission", "question", "picks", "decision", "attention")
 
 #: The buckets a subject may come from — the phone's `liveBuckets`.
 LIVE_BUCKETS = ("running", "waiting", "sleeping")
@@ -470,7 +483,7 @@ def waiters(snapshot: dict, prompts: dict, notified=None,
                 # The tool's name, classed; never its command or path.
                 item["tool_class"] = tool_class(
                     prompt.get("tool_name") if isinstance(prompt, dict) else "")
-            candidates.append((KINDS.index(kind), title_key(nickname or name or sid), sid, item))
+            candidates.append((SUBJECT_RANK.index(kind), title_key(nickname or name or sid), sid, item))
     for run in picks_runs:
         bound = str(run.get("session_id") or "")
         if bound in held:
@@ -486,7 +499,7 @@ def waiters(snapshot: dict, prompts: dict, notified=None,
         # root>" (`PhoneInbox.reviewItems`), so a tie between two runs
         # breaks the same way on both ends whatever the bound rows are called.
         tie = "Review · " + (name or str(run.get("root") or ""))
-        candidates.append((KINDS.index("picks"), title_key(tie), run_id, {
+        candidates.append((SUBJECT_RANK.index("picks"), title_key(tie), run_id, {
             "session_id": sid,
             "run_id": run_id,
             "nickname": nickname or name,
@@ -495,6 +508,48 @@ def waiters(snapshot: dict, prompts: dict, notified=None,
             "idle_seconds": 0.0,
             "quiet_since": _finite_stamp(run.get("findings_at")),
         }))
+    # A card parked on a decision wears its bound live row's face, kind
+    # `question`. The first card of an id wins (`cardItems`).
+    ack_triples = inbox_ack.ack_set(acks) if acks is not None else None
+    seen_cards: set[str] = set()
+    for card in cards or ():
+        if not isinstance(card, dict) or not card.get("decision_due"):
+            continue
+        cid = str(card.get("id") or "")
+        if not cid or cid in seen_cards:
+            continue
+        seen_cards.add(cid)
+        sid = str(card.get("session_id") or "")
+        row = live_rows.get(sid) if sid else None
+        if row is None or sid in held:
+            continue
+        fp = inbox_ack.fingerprint(
+            "decision", str(card.get("decision_question") or ""))
+        if ack_triples is not None and ("c:" + cid, "decision", fp) in ack_triples:
+            continue
+        try:
+            idle = float(row.get("idle_seconds") or 0.0)
+        except (TypeError, ValueError):
+            idle = 0.0
+        if idle != idle or idle < 0:
+            idle = 0.0
+        nickname = str(row.get("nickname") or "")
+        name = str(row.get("name") or "")
+        candidates.append((
+            SUBJECT_RANK.index("decision"),
+            title_key(str(card.get("title") or "") or "Untitled card"),
+            "c:" + cid, {
+                "session_id": sid,
+                "nickname": nickname,
+                "name": name,
+                "kind": "question",
+                "idle_seconds": idle,
+                "quiet_since": _finite_stamp(row.get("quiet_since")),
+                # Names the card behind the face; never on the wire
+                # (`content_state` reads its own keys). Bearings reads the
+                # card's own entry, so it skips this waiter.
+                "card_id": cid,
+            }))
     return [item[3] for item in sorted(candidates, key=lambda item: item[:3])]
 
 
@@ -561,14 +616,15 @@ def fleet_face(snapshot: dict, prompts: dict, notified=None,
 
 def carded_sessions(cards) -> set[str]:
     """The session ids a board card entry would name on the phone's
-    decision list — `PhoneInbox.cardItems`: a card with ``needs_you`` or
-    ``manual_check_due`` set, keyed on its ``session_id`` alone (never
+    decision list — `PhoneInbox.cardItems`: a card with ``needs_you``,
+    ``manual_check_due`` or ``decision_due`` set, keyed on its ``session_id`` alone (never
     ``refine_session_id``, which the phone's card entry does not carry)."""
     out: set[str] = set()
     for card in cards or ():
         if not isinstance(card, dict):
             continue
-        if not (card.get("needs_you") or card.get("manual_check_due")):
+        if not (card.get("needs_you") or card.get("manual_check_due")
+                or card.get("decision_due")):
             continue
         sid = str(card.get("session_id") or "")
         if sid:

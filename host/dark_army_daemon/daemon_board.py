@@ -50,6 +50,7 @@ from . import card_epics
 from . import card_line_notes
 from . import card_source
 from . import card_priority
+from . import change_risk
 from . import cpu_watch
 from . import git_fingerprint
 from . import card_prepare
@@ -63,6 +64,7 @@ from . import identity
 from . import inbox_ack
 from . import launch_accounts
 from . import limits
+from . import loops
 from . import maintenance
 from . import manual_check
 from . import merges
@@ -548,6 +550,13 @@ MISSING_DEPENDENCY_REFUSAL = (
     'Not started — its plan waits on "{title}", and no card in this project '
     "is called that, so nothing shows that work was ever done. File that card "
     "and finish it first (or, if it is already built, take it off the plan's "
+    "Depends on line), then press Start.")
+#: `_stray_dependency_refusal_sync`: the plan's `Depends on:` names a card
+#: that **is** on the board and not finished, but the card's own wait list
+#: (seeded only while empty) never took it in. `.format(title)`.
+UNLINKED_DEPENDENCY_REFUSAL = (
+    'Not started — its plan waits on "{title}", which is on the board but '
+    "not finished. Finish that card first (or take it off the plan's "
     "Depends on line), then press Start.")
 
 
@@ -1256,6 +1265,10 @@ class BoardVerbsMixin:
             # `_board_named_fields`, which refuses an update whose named
             # fields were all dropped.
             "start_when_planned_supported": True,
+            # The partner switch: an older daemon sends no key, which decodes
+            # false, so the Mac draws no switch against it rather than one
+            # whose write `_board_named_fields` would refuse.
+            "partner_supported": True,
             # And a seventh, on `queue_writable`'s argument once more: this
             # daemon knows the `priority` card column, and an older one
             # simply sends no key — which decodes false, so the number box
@@ -1722,7 +1735,16 @@ class BoardVerbsMixin:
         # words and the file list — never rides SSE; it is fetched per card.
         head = (run_heads or {}).get(str(out.get("id") or ""))
         if isinstance(head, dict):
-            out["work_record"] = dict(head)
+            head = dict(head)
+            # The change-risk word (`change_risk.py`) is decided once, when
+            # the run ended, and rides the card as its own top-level key: on
+            # a Done card only, **absent where none** (no map, no run, a card
+            # still in flight, a label this build does not know). Both clients
+            # draw it verbatim through `ChangeRiskLabel`; neither classifies.
+            risk = change_risk.normalise(head.pop("change_risk", ""))
+            out["work_record"] = head
+            if risk and str(out.get("column_name") or "") == "done":
+                out["change_risk"] = risk
         # Where this card's bug report stands on GitHub (`card_issues`, the
         # daemon's own ledger): **absent where the card has no row**, the
         # `work_record` rule. Both clients draw `line` verbatim.
@@ -2914,6 +2936,15 @@ class BoardVerbsMixin:
         if (str(after.get("column_name") or "") == "done"
                 and str(before.get("column_name") or "") != "done"):
             self._log_card_event(after, "card_done", closed_by="user")
+        # The partner switch flipped by a person, in the diary: its state and
+        # the card's tool, nothing typed. A retool that cleared a stored `'1'`
+        # is the store's own write and reads as the switch going off.
+        if (str(after.get("with_partner") or "")
+                != str(before.get("with_partner") or "")):
+            self._log_card_event(
+                after, "card_partner_switched",
+                state="on" if str(after.get("with_partner") or "") == "1"
+                else "off", tool=str(after.get("tool") or ""))
         await self._wrap_up_for_done(before, after)
         # A Done arrival whose session is already gone frees the card's own
         # worktree now; one still live is released at the reconcile's
@@ -3399,7 +3430,20 @@ class BoardVerbsMixin:
             "flag_decision", open_cards[0]["id"], session_id, question)
         if card is not None:
             await self._publish_board()
-            self._log_card_event(card, "card_decision", session_id=session_id)
+            # One buzz per question: a re-flag of the same question is a
+            # repeat, a new one buzzes again. The body is route_push's
+            # closed set; the question never leaves the Mac.
+            cid = str(card.get("id") or "")
+            fp = inbox_ack.fingerprint(
+                "decision", str(card.get("decision_question") or ""))
+            if self._decision_buzzed.get(cid, ("", 0.0))[0] == fp:
+                status = "repeat"
+            else:
+                status = route_push.send(self, "needs").split(":")[0]
+                self._decision_buzzed[cid] = (fp, time.time())
+            self._log_card_event(card, "card_decision",
+                                 session_id=session_id, status=status)
+            await self._wake_surfaces()
         return card, detail
 
     async def answer_card_decision(self, card_id: str, answer: str,
@@ -3421,8 +3465,19 @@ class BoardVerbsMixin:
         if card is None:
             return False, detail
         await self._publish_board()
-        # Names the card only, never the question or the answer.
-        self._log_card_event(card, "card_decision_answered")
+        # Names the card only, never the question or the answer; the wait
+        # is a number, absent where a restart lost the stamp.
+        stamp = self._decision_buzzed.pop(card_id, None)
+        detail_extra = {}
+        if stamp:
+            detail_extra["duration_seconds"] = max(
+                0, round(time.time() - stamp[1]))
+        self._log_card_event(card, "card_decision_answered", **detail_extra)
+        store = getattr(self, "_inbox_acks", None)
+        if store is not None:
+            store.forget_kind("c:" + card_id, "decision")
+        self._settle_checked_card(card_id)
+        await self._wake_surfaces()
         session_id = str(card.get("session_id") or "")
         if session_id:
             content = (f"Your decision on this card: "
@@ -4108,7 +4163,8 @@ class BoardVerbsMixin:
         return {"available": True, "path": resolved, "text": text,
                 "files": files, "reason": ""}
 
-    async def _seed_from_plan(self, card: dict, resolved: str) -> dict:
+    async def _seed_from_plan(self, card: dict, resolved: str, *,
+                              links: bool = True) -> dict:
         """Fill the area and objective a just-attached plan names, where
         nobody has typed one. Both plan-attach routes call this — the
         refinement's `attach_plan_by_session` and `dark_army_add_card` given a
@@ -4139,8 +4195,11 @@ class BoardVerbsMixin:
         # or ambiguous seeds nothing (a partial list would let the card
         # start early) and says why in the log; the card is attached either
         # way, since the attach is the refinement's success, not this line's.
-        refs = await loop.run_in_executor(
+        # A route step (`links=False`) takes its links from the route its
+        # pilot filed, never from its plan's header.
+        refs = (await loop.run_in_executor(
             None, board_workflow.read_plan_depends_on, resolved)
+            if links else [])
         if refs:
             ids, refusal = await loop.run_in_executor(
                 None, functools.partial(
@@ -4934,8 +4993,7 @@ class BoardVerbsMixin:
         refused, so an agent working a card cannot put asks for other work
         in front of the person.
         """
-        mission_sid = str((self.mission_snapshot() or {}).get("session_id") or "")
-        if not session_id or not mission_sid or session_id != mission_sid:
+        if not self._is_mission_session(session_id):
             return None, "only Mission Control can ask Dark Army to start a card"
         if not self.board_dispatch_enabled:
             return None, "Dark Army is not allowed to start sessions (see the ⋯ menu)"
@@ -4990,6 +5048,167 @@ class BoardVerbsMixin:
                 "column": card.get("column_name"), "title": card.get("title"),
                 "project": card.get("project")}
 
+    #: The columns `tidy_cards` may touch: work nobody has started.
+    TIDY_COLUMNS = ("prep", "backlog")
+    #: Bounds on one tidy call, `channel_server`'s twins re-checked here.
+    MAX_TIDY_REMOVALS = 50
+    MAX_TIDY_PRIORITIES = 200
+    #: The shortest id prefix a tidy call may name a card by.
+    TIDY_MIN_PREFIX = 8
+
+    @staticmethod
+    def _tidy_resolve(cards: list, ref: str) -> tuple:
+        """`(card_or_None, refusal)` for one id or id prefix. A prefix must
+        be at least `TIDY_MIN_PREFIX` characters and match exactly one card,
+        so a short or ambiguous name never picks a card by luck. Pure."""
+        ref = str(ref or "").strip().lower()
+        if len(ref) < BoardVerbsMixin.TIDY_MIN_PREFIX or len(ref) > 64:
+            return None, "name it by an id of at least 8 characters"
+        hits = [c for c in cards if str(c.get("id") or "").lower() == ref]
+        if not hits:
+            hits = [c for c in cards
+                    if str(c.get("id") or "").lower().startswith(ref)]
+        if not hits:
+            return None, "no card has that id"
+        if len(hits) > 1:
+            return None, "more than one card starts with that id"
+        return hits[0], ""
+
+    @staticmethod
+    def _tidy_refusal(card: dict) -> str:
+        """Why `tidy_cards` may not touch `card`, or "" if it may. Pure."""
+        if str(card.get("column_name") or "") not in BoardVerbsMixin.TIDY_COLUMNS:
+            return "only a card in Prep or Backlog can be tidied"
+        if card.get("session_id") or card.get("link_state") == "dispatching":
+            return "this card is being worked on"
+        if card.get("refine_state") in ("dispatching", "live"):
+            return "this card is being refined"
+        if card.get("queue_state"):
+            return "this card is queued to start"
+        return ""
+
+    def _is_mission_session(self, session_id: str) -> bool:
+        """True when `session_id` is Mission Control: its main terminal or
+        one of its live extra tabs (`open_mission_tab`). A tab is a second
+        Comm conversation with the same brief, so the person's word there is
+        as good as in the main one; refusing it left a tab unable to tidy,
+        ask a start or make a project. Loop-only."""
+        if not session_id:
+            return False
+        snap = self.mission_snapshot() or {}
+        if session_id == str(snap.get("session_id") or ""):
+            return True
+        return any(session_id == str(tab.get("session_id") or "")
+                   for tab in (snap.get("tabs") or []))
+
+    async def tidy_cards(self, session_id: str, remove, priority) -> tuple:
+        """Mission Control removes and re-scores cards at the person's word.
+        `(result_or_None, detail)`; `result` holds `removed`, `rescored` and
+        `refused`, each a list of `(id, title[, note])`.
+
+        Only the Mission Control session may call it, and only on cards in
+        Prep or Backlog with no run, start, planner or queue place
+        (`_tidy_refusal`), judged on the card as it is when the call lands.
+        A removal is the person's own `delete_card` — the same locks, the
+        same live-run refusal, the same worktree and attachment clean-up. A
+        score is the ordinary `update_card` of the `priority` field, the
+        write the panel's priority box makes. Nothing starts, moves column or
+        reaches Done. The tool is never pre-approved
+        (`mission.allowed_tools`), so each call is a person's press.
+        """
+        if not self._is_mission_session(session_id):
+            return None, "only Mission Control can tidy the board"
+        if self._board is None:
+            return None, "the board is not open"
+        remove = [str(r or "") for r in (remove if isinstance(remove, list) else [])
+                  ][:self.MAX_TIDY_REMOVALS]
+        scores = {}
+        for ref, value in list((priority if isinstance(priority, dict) else {})
+                               .items())[:self.MAX_TIDY_PRIORITIES]:
+            try:
+                score = int(value) if not isinstance(value, bool) else -1
+            except (TypeError, ValueError):
+                score = -1
+            scores[str(ref or "")] = score
+        if not remove and not scores:
+            return None, "name cards to remove or scores to set"
+        cards = await self._board_call("cards") or []
+        result = {"removed": [], "rescored": [], "refused": []}
+        doomed = set()
+        for ref in remove:
+            card, why = self._tidy_resolve(cards, ref)
+            if card is not None:
+                why = self._tidy_refusal(card)
+            if why:
+                result["refused"].append((ref, (card or {}).get("title") or "", why))
+                continue
+            ok, detail = await self.delete_card(str(card.get("id")))
+            if ok:
+                doomed.add(str(card.get("id")))
+                result["removed"].append((str(card.get("id")), card.get("title") or ""))
+            else:
+                result["refused"].append((ref, card.get("title") or "",
+                                          str(detail or "refused")))
+        for ref, score in scores.items():
+            card, why = self._tidy_resolve(cards, ref)
+            if card is not None and str(card.get("id")) in doomed:
+                why = "removed in this same call"
+            elif card is not None:
+                why = self._tidy_refusal(card)
+            if not why and not 0 <= score <= 100:
+                why = "a score is a whole number from 0 to 100"
+            if why:
+                result["refused"].append((ref, (card or {}).get("title") or "", why))
+                continue
+            updated, detail = await self.update_card(
+                str(card.get("id")), {"priority": str(score)})
+            if updated is not None:
+                result["rescored"].append((str(card.get("id")),
+                                           card.get("title") or "", str(score)))
+            else:
+                result["refused"].append((ref, card.get("title") or "",
+                                          str(detail or "refused")))
+        # Counts only (`docs/analytics.md`): never an id or a title.
+        self._log_event("board_tidy", detail={
+            "removed": len(result["removed"]),
+            "count": len(result["rescored"]),
+            "refused": len(result["refused"])})
+        logger.info("Mission Control tidied the board: %d removed, %d re-scored, "
+                    "%d refused", len(result["removed"]),
+                    len(result["rescored"]), len(result["refused"]))
+        return result, "tidied"
+
+    @staticmethod
+    def tidy_reply(result: dict) -> str:
+        """The tool's answer for a `tidy_cards` result: one line per card,
+        short ids and titles, so Mission Control can relay it. Pure."""
+        lines = [f"Removed {len(result['removed'])}, re-scored "
+                 f"{len(result['rescored'])}, refused {len(result['refused'])}."]
+        for cid, title in result["removed"]:
+            lines.append(f"removed {cid[:8]} {title}")
+        for cid, title, score in result["rescored"]:
+            lines.append(f"scored {score} {cid[:8]} {title}")
+        for ref, title, why in result["refused"]:
+            lines.append(f"refused {ref[:8]} {title} — {why}".rstrip())
+        return "\n".join(lines)
+
+    async def _handle_board_tidy_request(self, msg: dict) -> dict:
+        """`dark_army_tidy_cards`, through Dark Army's channel. The caller is
+        resolved from the port, never taken from the message, and must be
+        Mission Control (`tidy_cards`)."""
+        port = int(msg.get("port") or 0)
+        session_id = (await self._board_request_session_fresh(port) or "") if port else ""
+        if not session_id:
+            return {"ok": False, "detail": "Dark Army could not tell which session asked"}
+        result, detail = await self.tidy_cards(
+            session_id, msg.get("remove"), msg.get("priority"))
+        if result is None:
+            return {"ok": False, "detail": detail}
+        return {"ok": True, "detail": self.tidy_reply(result),
+                "removed": len(result["removed"]),
+                "rescored": len(result["rescored"]),
+                "refused": len(result["refused"])}
+
     def projects_folder(self) -> str:
         """Where a new project goes: the person's choice, else the parent
         folder holding the most enrolled projects. Reads the enrolment
@@ -5010,8 +5229,7 @@ class BoardVerbsMixin:
         must not be able to make folders elsewhere on the Mac. It starts no
         session and files no card.
         """
-        mission_sid = str((self.mission_snapshot() or {}).get("session_id") or "")
-        if not session_id or not mission_sid or session_id != mission_sid:
+        if not self._is_mission_session(session_id):
             return "", "only Mission Control can create a project"
         slug, refusal = new_project.check_name(name)
         if refusal:
@@ -6157,6 +6375,7 @@ class BoardVerbsMixin:
             present = self._board.cards_by_id(missing_ids)
             missing_ids = [dep for dep in missing_ids if dep not in present]
         missing_titles: list = []
+        unlinked_ids: list = []
         plan_path = str(card.get("plan_path") or "")
         if plan_path:
             # Asked whether or not the card has links: a list seeded from
@@ -6172,6 +6391,22 @@ class BoardVerbsMixin:
                     refs, root, str(card.get("id") or ""))
                 if not match["refusal"]:
                     missing_titles = list(match["missing"])
+                    # An empty list is the prelude's to fill and the queue
+                    # gate's to judge; only a list already set is stuck.
+                    unlinked_ids = ([i for i in match["ids"] if i not in linked]
+                                    if linked else [])
+        if unlinked_ids:
+            # A header title that names a card on the board which the card's
+            # own list never took in: the prelude seeds an **empty** list
+            # only, so a prerequisite filed after the first link was made
+            # never joined it, and Start cut the worktree without it (the
+            # model-trains gate-gap card, re-filed 19 Dec 2026 behind three
+            # cards already linked to the fences card alone).
+            unmet = self._unmet_dependencies(
+                {"blocked_by": board.join_ids(unlinked_ids)}, by_id)
+            if unmet:
+                return UNLINKED_DEPENDENCY_REFUSAL.format(
+                    title=unmet[0]["title"] or unmet[0]["id"][:8])
         if not missing_ids and not missing_titles:
             return ""
         ok, out, _why = self._git_blocking(
@@ -7714,6 +7949,10 @@ class BoardVerbsMixin:
             return True, ("Typed into the terminal, but not recorded on the "
                           f"card: {detail}")
         await self._publish_board()
+        # A card of a goal: the person's words are copied onto the goal's
+        # thread as fyi for the pilot. Wakes nobody, never raises
+        # (`daemon_goal_thread.py`).
+        await self._goal_thread_copy_person(card, text)
         return True, "sent"
 
     def _launch_inflight(self, all_cards: list) -> list:
@@ -10620,6 +10859,16 @@ class BoardVerbsMixin:
             if problems:
                 return {"ok": False,
                         "detail": goals.charter_problems_sentence(problems)}
+            if loops.is_loop(charter):
+                # One loop per number per project: a second would file the
+                # same cards twice (`docs/standing-loops.md`).
+                duplicate = await self._loop_duplicate_refusal(root, charter)
+                if duplicate:
+                    self._log_event(
+                        "loop_card_refused", project=project,
+                        title=str(msg.get("title") or ""),
+                        detail={"reason": "duplicate"})
+                    return {"ok": False, "detail": duplicate}
         # A card filed by a goal's pilot belongs to that goal: the calling
         # session's own bound goal card, never a field the caller sends, and
         # only in the goal's own project. A goal child starts with no further
@@ -10641,6 +10890,17 @@ class BoardVerbsMixin:
             # *Finishing*) — and stays an ordinary Prep card, outside the
             # goal's band and its card limit.
             goal_id = str(goal.get("id") or "") if resolved_plan else ""
+            if goal_id and kind_word != goals.KIND_GOAL:
+                # A standing loop's pilot files only while its number is over
+                # its limit and its cap and week allow it
+                # (`loops.filing_refusal`); Dark Army refuses in words.
+                refusal = await loop.run_in_executor(
+                    None, self._loop_pilot_refusal, goal, root)
+                if refusal:
+                    reason, words = refusal
+                    self._log_loop_event(goal, "loop_card_refused",
+                                         {"reason": reason})
+                    return {"ok": False, "detail": words}
             # A goal child starts by itself, and a card naming no assistant
             # cannot start at all ("this card does not say which assistant
             # should take it"), so the goal would stall on its first card. A
@@ -10752,6 +11012,295 @@ class BoardVerbsMixin:
                 "plan_attached": bool(card.get("plan_path")),
                 "plan_detail": plan_detail,
                 "dependencies_detail": dependencies_detail}
+
+    #: Words a refused route says when the caller is no goal's pilot.
+    ROUTE_NOT_PILOT_REFUSAL = ("only the pilot of a running goal, in the "
+                               "goal's own project, may file its route")
+
+    @staticmethod
+    def _route_waiting(card: dict, preparing=()) -> bool:
+        """A **waiting route step**: numbered, in Backlog, bound to no
+        session, no link, not queued, never dispatched, not being refined and
+        not having its work folder prepared. The one reading the pilot's
+        `keep` list and a revision share; the store re-states it in its own
+        UPDATE's `WHERE` at the moment of the write."""
+        return (goals.route_place(card) is not None
+                and str(card.get("column_name") or "") == "backlog"
+                and not str(card.get("session_id") or "")
+                and not str(card.get("link_state") or "")
+                and str(card.get("queue_state") or "") != "queued"
+                and card.get("dispatched_at") is None
+                and not str(card.get("refine_state") or "")
+                and str(card.get("id") or "") not in preparing)
+
+    @staticmethod
+    def _route_clamp_step(step: dict) -> dict:
+        """One request step with every string clipped to the tool's bounds
+        and `depends_on` cut to one more than `board.MAX_BLOCKERS` raw
+        entries (so a ninth distinct one is still refused)."""
+        deps = step.get("depends_on")
+        return {
+            "key": str(step.get("key") or "").strip()[:32],
+            "title": str(step.get("title") or "").strip()[:120],
+            "summary": str(step.get("summary") or "").strip()[:400],
+            "plan": str(step.get("plan") or "").strip()[:1024],
+            "depends_on": [str(d).strip()[:64] for d in
+                           deps[:board.MAX_BLOCKERS + 1]
+                           if isinstance(d, (str, int)) and str(d).strip()]
+            if isinstance(deps, list) else [],
+        }
+
+    @staticmethod
+    def _route_shape_refusal(steps) -> str:
+        """`""` or why a route's shape is wrong: 1..`MAX_ROUTE_STEPS` steps,
+        unique non-empty keys, titles and plans, no plan named twice, at most
+        `board.MAX_BLOCKERS` dependencies each, no loop among the steps."""
+        if not isinstance(steps, list) or not steps:
+            return "a route needs at least one step"
+        if len(steps) > goals.MAX_ROUTE_STEPS:
+            return (f"a route has at most {goals.MAX_ROUTE_STEPS} steps; "
+                    f"this one has {len(steps)}")
+        keys: set = set()
+        plans: set = set()
+        for n, step in enumerate(steps, 1):
+            if not isinstance(step, dict):
+                return f"step {n} is not a step"
+            key = str(step.get("key") or "").strip()
+            if not key:
+                return f"step {n} has no key"
+            if key in keys:
+                return f"two steps are keyed \"{key[:32]}\""
+            keys.add(key)
+            if not str(step.get("title") or "").strip():
+                return f"the step \"{key[:32]}\" has no title"
+            plan = str(step.get("plan") or "").strip()
+            if not plan:
+                return f"the step \"{key[:32]}\" has no plan"
+            if plan in plans:
+                return f"two steps name the plan {plan[:80]}"
+            plans.add(plan)
+            deps = step.get("depends_on") or []
+            if not isinstance(deps, list):
+                return f"the step \"{key[:32]}\" has a malformed depends_on"
+            if len({str(d) for d in deps}) > board.MAX_BLOCKERS:
+                return (f"the step \"{key[:32]}\" names more than "
+                        f"{board.MAX_BLOCKERS} dependencies")
+        return ""
+
+    @staticmethod
+    def _route_cycle(steps) -> str:
+        """The key of a step on a loop among the route's own steps, `""` for
+        none. Existing cards cannot point at new ones, so a loop can only
+        close among the new steps."""
+        edges = {str(s.get("key")): [str(d) for d in (s.get("depends_on") or [])
+                                      if str(d) in {str(x.get("key"))
+                                                    for x in steps}]
+                 for s in steps}
+        state: dict = {}
+
+        def visit(key: str) -> str:
+            state[key] = 1
+            for nxt in edges.get(key, ()):
+                if state.get(nxt) == 1:
+                    return nxt
+                if state.get(nxt) is None:
+                    found = visit(nxt)
+                    if found:
+                        return found
+            state[key] = 2
+            return ""
+
+        for key in edges:
+            if state.get(key) is None:
+                found = visit(key)
+                if found:
+                    return found
+        return ""
+
+    async def _handle_board_route_request(self, msg: dict) -> dict:
+        """A goal's pilot filing the goal's whole route in one call
+        (`dark_army_file_route`, `docs/channel-tools.md`). All or nothing:
+        every refusal returns before anything is written, and the store's
+        `file_route` is one transaction.
+
+        The socket authenticates nothing, so, as for a goal's child card
+        (`_handle_board_card_request`), the request needs the session
+        resolved fresh by pid, **and** the channel's own inbound secret, **and**
+        that session to be the pilot of a goal In progress in this project:
+        a route creates cards that start by themselves. Without the secret it
+        is refused outright — a route has no unplanned form. It files Backlog
+        cards only and arms nothing; the goal's START is the standing gesture.
+        Runs on the loop; plan files and the dependency read go to the
+        executor, the write is one store call made under `_dispatch_lock`."""
+        port = int(msg.get("port") or 0)
+        session_id = ((await self._board_request_session_fresh(port) or "")
+                      if port else "")
+        if not session_id:
+            return {"ok": False,
+                    "detail": "Dark Army could not tell which session asked"}
+        if self._board is None:
+            return {"ok": False, "detail": "the board is not open"}
+        # The attribution guard every channel board write takes (a Codex
+        # session's fresh native-holder proof), asked again under the lock.
+        author_guard = self._board_author_guard(port)
+        held = self._channels.get(port) or {}
+        if not (held.get("secret") and hmac.compare_digest(
+                str(msg.get("secret") or ""), str(held["secret"]))):
+            return {"ok": False, "detail": self.ROUTE_NOT_PILOT_REFUSAL}
+        loop = asyncio.get_running_loop()
+        own_cwd, _project = self._session_place(session_id)
+        if not own_cwd:
+            own_cwd = str(held.get("cwd") or "")
+        known = await loop.run_in_executor(None, self._known_project_roots)
+        root = (dispatch.normalise_root(worktrees.checkout_root(
+            dispatch.normalise_root(own_cwd))) if own_cwd else "")
+        if root not in known:
+            root = ""
+        goal = await self._pilot_goal_card(session_id, root) if root else {}
+        if not goal:
+            return {"ok": False, "detail": self.ROUTE_NOT_PILOT_REFUSAL}
+        gid = str(goal["id"])
+        # A standing loop files one gated card at a time
+        # (`loops.filing_refusal`); a whole route would skip every rung.
+        goal_charter = await loop.run_in_executor(
+            None, goals.read_charter, str(goal.get("plan_path") or ""),
+            str(goal.get("root") or ""))
+        if loops.is_loop(goal_charter):
+            self._log_loop_event(goal, "loop_card_refused",
+                                 {"reason": "route"})
+            return {"ok": False, "detail": loops.ROUTE_REFUSAL}
+
+        async def refuse(status: str, detail: str) -> dict:
+            self._log_card_event(goal, "autopilot_route_filed",
+                                 session_id=session_id, status=status,
+                                 count=0, removed=0)
+            return {"ok": False, "detail": detail}
+
+        steps = msg.get("steps")
+        # Clamped here as the channel script clamps, since the socket
+        # authenticates nothing: a forged request is bounded all the same.
+        steps = [self._route_clamp_step(s) for s in
+                 steps[:goals.MAX_ROUTE_STEPS + 1] if isinstance(s, dict)] \
+            if isinstance(steps, list) else []
+        refusal = self._route_shape_refusal(steps)
+        if refusal:
+            return await refuse("refused_shape", refusal)
+        resolved_plans = []
+        for step in steps:
+            resolved, refusal = await loop.run_in_executor(
+                None, self._plan_path_refusal, root, str(step["plan"]))
+            if refusal:
+                return await refuse(
+                    "refused_plan",
+                    f"the step \"{str(step['key'])[:32]}\": {refusal}")
+            resolved_plans.append(resolved)
+        if len(set(resolved_plans)) != len(resolved_plans):
+            return await refuse("refused_shape",
+                                "two steps name the same plan file")
+        cards = await self._board_call("cards") or []
+        kids = goals.goal_children(gid, cards)
+        preparing = set(getattr(self, "_worktree_preparing", None) or {})
+        waiting = {str(k["id"]) for k in kids
+                   if self._route_waiting(k, preparing)}
+        live = {str(k["id"]) for k in kids if not goals.route_replaced(k)}
+        keys = {str(s["key"]) for s in steps}
+        keep_raw = msg.get("keep")
+        keep = {str(v)[:64] for v in keep_raw[:20]
+                if isinstance(v, (str, int))} \
+            if isinstance(keep_raw, list) else set()
+        retire_ids = sorted(waiting - keep)
+        # A kept (or running) step that builds on a step this revision
+        # replaces would read it as met and start early.
+        for k in kids:
+            kid_id = str(k["id"])
+            if kid_id in retire_ids or goals.route_replaced(k):
+                continue
+            hit = sorted(set(board.parse_ids(k.get("blocked_by")))
+                         & set(retire_ids))
+            if hit:
+                return await refuse(
+                    "refused_dependency",
+                    f"the step \"{str(k.get('title'))[:60]}\" waits on "
+                    f"\"{hit[0][:64]}\", which this route would replace; "
+                    "replace both, or keep the step it waits on")
+        for step in steps:
+            for ref in step.get("depends_on") or []:
+                ref = str(ref)
+                if ref in keys:
+                    continue
+                if ref in live and ref not in retire_ids:
+                    continue
+                return await refuse(
+                    "refused_dependency",
+                    f"the step \"{str(step['key'])[:32]}\" depends on "
+                    f"\"{ref[:64]}\", which is neither a step of this "
+                    "route nor a card of this goal that stays")
+        loop_key = self._route_cycle(steps)
+        if loop_key:
+            return await refuse(
+                "refused_cycle",
+                f"the steps wait on each other in a loop through "
+                f"\"{loop_key[:32]}\"")
+        if len(kids) + len(steps) > goals.MAX_GOAL_CARDS:
+            return await refuse(
+                "refused_cap",
+                f"this goal has {len(kids)} cards and the route adds "
+                f"{len(steps)}; one goal may file {goals.MAX_GOAL_CARDS}")
+        stray = sorted(keep - waiting)
+        if stray:
+            return await refuse(
+                "refused_moved",
+                f"\"{stray[0][:64]}\" is not a waiting step of this goal, "
+                "so it cannot be kept")
+        payload = [{"key": str(s["key"]), "title": str(s["title"]),
+                    "summary": str(s.get("summary") or ""),
+                    "plan": resolved_plans[i],
+                    "depends_on": [str(d) for d in s.get("depends_on") or []]}
+                   for i, s in enumerate(steps)]
+        async with self._dispatch_lock:
+            if author_guard is not None and not author_guard():
+                return await refuse(
+                    "refused_not_pilot",
+                    "Dark Army could not tell which session asked")
+            # `_worktree_preparing` is memory only, so the store's WHERE
+            # cannot see it: read again now that nothing can interleave.
+            if set(getattr(self, "_worktree_preparing", None) or {}) \
+                    & set(retire_ids):
+                return await refuse("refused_moved",
+                                    board.BoardStore.ROUTE_MOVED_REFUSAL)
+            result, detail = await self._board_call(
+                "file_route", gid, root, payload, retire_ids, session_id,
+                time.time(), tool=str(goal.get("tool") or ""),
+                max_children=goals.MAX_GOAL_CARDS,
+                note_author="bob") or (None, "the board is not open")
+        if result is None:
+            status = ("refused_moved"
+                      if detail == board.BoardStore.ROUTE_MOVED_REFUSAL
+                      else "refused_cap" if "may file" in detail
+                      else "refused_cycle" if "wait on each other" in detail
+                      else "refused_dependency" if "project" in detail
+                      else "refused_shape")
+            return await refuse(status, detail)
+        filed = result["cards"]
+        for card, resolved in zip(filed, resolved_plans):
+            try:
+                await self._seed_from_plan(card, resolved, links=False)
+                self._log_card_event(
+                    card, "card_plan_attached", session_id=session_id,
+                    plan_path=os.path.basename(resolved))
+            except Exception:
+                logger.info("route step %s was filed but its plan could not "
+                            "be read for area and objective",
+                            str(card.get("id"))[:8], exc_info=True)
+        await self._publish_board()
+        self._log_card_event(goal, "autopilot_route_filed",
+                             session_id=session_id, status="filed",
+                             count=len(filed), removed=len(result["retired"]))
+        logger.info("pilot %s filed a route of %d steps for goal %s "
+                    "(replaced %d)", session_id[:12], len(filed), gid[:8],
+                    len(result["retired"]))
+        return {"ok": True, "detail": "route filed",
+                "filed": len(filed), "replaced": len(result["retired"])}
 
     def _knowledge_reach(self, cwd: str) -> tuple:
         """`(known roots, the enrolled root containing cwd)`. Both blocking
@@ -11270,8 +11819,21 @@ class BoardVerbsMixin:
         now = time.time()
         cards = self._autopilot_cards()
         if not goal_id:
+            # Which goals are standing loops, and which of them have run out
+            # of week: read from each charter (cached by file identity).
+            ledger_info = {}
+            for card in cards:
+                if str(card.get("kind") or "") != goals.KIND_GOAL:
+                    continue
+                charter = goals.read_charter(str(card.get("plan_path") or ""),
+                                             str(card.get("root") or ""))
+                if loops.is_loop(charter):
+                    ledger_info[str(card.get("id") or "")] = {
+                        "lapsed": not goals.check_charter(charter)
+                        and loops.lapsed(card, charter, now)}
             return {"supported": True, "available": True,
-                    "goals": autopilot_view.goal_list(cards, now)}
+                    "goals": autopilot_view.goal_list(
+                        cards, now, loop_info=ledger_info)}
         goal = next((c for c in cards if str(c.get("id") or "") == goal_id
                      and str(c.get("kind") or "") == goals.KIND_GOAL), None)
         if goal is None:
@@ -11302,10 +11864,14 @@ class BoardVerbsMixin:
         except Exception:
             logger.debug("autopilot page: live state unavailable",
                          exc_info=True)
+        charter = goals.parse_charter(charter_text)
+        readings = (loops.readings_for(self._loop_readings_now(),
+                                       loops.number_of(charter), root)
+                    if loops.is_loop(charter) else [])
         detail = autopilot_view.goal_detail(
             goal, kids, events, charter_text, progress_text, now,
             merging_ids=merging, reviewing_ids=reviewing,
-            permission_ids=permission)
+            permission_ids=permission, loop_readings=readings)
         return {"supported": True, "available": True, "reason": "",
                 "detail": detail}
 
@@ -12077,7 +12643,8 @@ class BoardVerbsMixin:
     #: and merged and nothing is left to start.
     GOAL_IDLE_NUDGE = ("AUTOPILOT: every card filed so far is done and "
                        "nothing is left to start. Update progress.md, then "
-                       "file the next cards or finish the goal.")
+                       "file the next cards or finish the goal (finishing "
+                       "writes a dated pilot lesson first).")
 
     async def _pilot_goal_card(self, session_id: str, root: str = "") -> dict:
         """The goal card this session is the pilot of, `{}` when none: a card
@@ -12136,19 +12703,26 @@ class BoardVerbsMixin:
 
     @staticmethod
     def _goal_allows(goal: dict, kid_count: int, pct: Optional[float],
-                     resets_at: Optional[float], now: float) -> bool:
+                     resets_at: Optional[float], now: float, *,
+                     kids: Optional[list] = None) -> bool:
         """Whether the goal's own bounds let one more card start: the goal
         card In progress, its charter readable and fit (fails closed — no
         charter, no deadline or budget to bound the standing START with), the
         deadline not passed, the card cap not reached, and the five-hour
-        window under the charter's share. Blocking (reads the charter)."""
+        window under the charter's share. A standing loop's charter is judged
+        by its week instead of the deadline and the card cap
+        (`loops.stop_reason`, which needs `kids` and holds without them).
+        Blocking (reads the charter)."""
         if not goals.goal_running(goal):
             return False
         charter = goals.read_charter(str(goal.get("plan_path") or ""),
                                      str(goal.get("root") or ""))
         if goals.check_charter(charter):
             return False
-        if goals.stop_reason(charter, kid_count, now):
+        if loops.is_loop(charter):
+            if loops.stop_reason(goal, charter, now, kids=kids):
+                return False
+        elif goals.stop_reason(charter, kid_count, now):
             return False
         share = goals.budget_share(str(charter.get("budget") or ""))
         return not goals.budget_hold(share, pct, resets_at, now)
@@ -12188,9 +12762,27 @@ class BoardVerbsMixin:
         wakes: list = []
         relaunches: list = []
         nudges: list = []
+        transitions: list = []
+        meta: dict = {}
+        held_seen: dict = {}
+        lapse_new: list = []
+        lapse_seen = set(getattr(self, "_loop_lapse_seen", None) or ())
         seen = dict(getattr(self, "_goal_seen", None) or {})
         try:
             running_goals = [c for c in cards if goals.goal_running(c)]
+            # Standing loops (`docs/standing-loops.md`): where two running
+            # loops keep one number in one project, the younger holds.
+            loop_charters = {}
+            for candidate in running_goals:
+                charter = goals.read_charter(
+                    str(candidate.get("plan_path") or ""),
+                    str(candidate.get("root") or ""))
+                if loops.is_loop(charter) and not goals.check_charter(charter):
+                    loop_charters[str(candidate.get("id") or "")] = charter
+            loop_held = loops.duplicate_ids(
+                [(c, loop_charters[str(c.get("id") or "")])
+                 for c in running_goals
+                 if str(c.get("id") or "") in loop_charters])
             pct = resets_at = None
             if running_goals:
                 pct, resets_at = self._goal_window_reading(snapshot)
@@ -12215,40 +12807,61 @@ class BoardVerbsMixin:
                 # pilot hears of it once and never decides it.
                 parked_now = {str(k["id"]) for k in kids
                               if board_queue.decision_pending(k)}
+                routed = goals.has_route(kids)
+                # A routed goal's finished-but-unmergeable steps: the person's
+                # to merge. Kept apart from `_goal_seen` (whose four-element
+                # shape is pinned), in memory only like it.
+                held_now = ({str(k["id"]) for k in kids
+                             if self._goal_merge_left_to_person(k)}
+                            if routed else set())
                 before = seen.get(gid)
                 seen[gid] = (done_now, failed_now, ended_now, parked_now)
-                if before is not None and pilot:
+                held_before = (getattr(self, "_goal_merge_held_seen", None)
+                               or {}).get(gid, set())
+                held_seen[gid] = held_now
+                if before is not None:
                     # `_goal_seen` is in memory only: a three-element entry
                     # from before this element existed reads as nothing
                     # parked, never an IndexError inside the reconcile's try.
                     parked_before = before[3] if len(before) > 3 else set()
                     for kid in kids:
                         kid_id = str(kid["id"])
+                        if goals.route_replaced(kid):
+                            continue
+                        whats = []
                         if kid_id in parked_now - parked_before:
-                            wakes.append((pilot, (
-                                f"AUTOPILOT: the card \"{kid.get('title')}\" "
-                                "is waiting for the person's decision. Note "
-                                "it in progress.md; do not decide it, and do "
-                                "not refile the card.")))
+                            whats.append("decision")
                         elif kid_id in done_now - before[0]:
-                            note = str(kid.get("close_note") or "").strip()
-                            wakes.append((pilot, (
-                                f"AUTOPILOT: the card \"{kid.get('title')}\" "
-                                f"is done{': ' + note if note else '.'} "
-                                "Update progress.md, then file the next cards "
-                                "or finish the goal.")))
+                            whats.append("done")
                         elif kid_id in failed_now - before[1]:
-                            wakes.append((pilot, (
-                                f"AUTOPILOT: the card \"{kid.get('title')}\" "
-                                "could not start: "
-                                f"{kid.get('dispatch_error')}. Decide what to "
-                                "do about it and note it in progress.md.")))
+                            whats.append("start_refused")
                         elif kid_id in ended_now - before[2]:
-                            wakes.append((pilot, (
-                                f"AUTOPILOT: the card \"{kid.get('title')}\" "
-                                "stopped before reaching Done. It waits for "
-                                "the person; note it in progress.md and plan "
-                                "around it.")))
+                            whats.append("stopped")
+                        if kid_id in held_now - held_before:
+                            whats.append("merge_held")
+                        for what in whats:
+                            # Every transition, for every running goal, and
+                            # then the pilot's filter: the Mission Control
+                            # watch reads the list unfiltered.
+                            transitions.append((goal, kid, what))
+                            line = self._goal_wake_line(goal, kid, what,
+                                                        routed)
+                            if line and pilot:
+                                wakes.append((pilot, line))
+                                meta[(pilot, line)] = (
+                                    gid, what, "route" if routed else "cards")
+                loop_charter = loop_charters.get(gid)
+                if loop_charter is not None and loops.lapsed(
+                        goal, loop_charter, now):
+                    # The week ran out: one notice per lapse, keyed by the
+                    # week's end so a renewal that lapses again is a new one.
+                    ended = loops.end_day(goal, loop_charter)
+                    lapse_key = (gid, ended.isoformat() if ended else "")
+                    if lapse_key not in lapse_seen:
+                        lapse_seen.add(lapse_key)
+                        lapse_new.append((goal, len(loops.open_cards(kids))))
+                if gid in loop_held:
+                    continue
                 if not (self.board_dispatch_enabled
                         and self.board_autostart_enabled):
                     continue
@@ -12257,12 +12870,20 @@ class BoardVerbsMixin:
                     # Each goal's own share picks the account it is judged on.
                     pct, resets_at = self._goal_window_reading(
                         snapshot, self._goal_share(goal))
-                if not self._goal_allows(goal, len(kids), pct, resets_at, now):
+                if not self._goal_allows(goal, len(kids), pct, resets_at, now,
+                                         kids=kids):
                     continue
                 # A project whose merges keep stopping starts nothing by
                 # itself: no start, no relaunch, no nudge. The wakes above
                 # still go, so the pilot hears a card stopped.
                 if self._auto_start_hold(goal_root, cards):
+                    continue
+                by_id = {str(c.get("id") or ""): c for c in cards}
+                if routed:
+                    self._decide_route_walk(
+                        goal, kids, cards, by_id, pilot, active, preparing,
+                        attempts, now, starts, relaunches, nudges, meta,
+                        done_now)
                     continue
                 # Any card of the goal In progress (starting, its work folder
                 # still being prepared, working, or stopped short of Done),
@@ -12278,25 +12899,9 @@ class BoardVerbsMixin:
                     for k in kids)
                 if busy:
                     continue
-                by_id = {str(c.get("id") or ""): c for c in cards}
                 ready = [k for k in kids
-                         if str(k.get("column_name") or "") == "backlog"
-                         and str(k.get("root") or "") == goal_root
-                         and str(k.get("plan_path") or "")
-                         # The no-assistant refusal is cured at Start
-                         # (the Default assistant), so it holds nothing.
-                         and (not str(k.get("dispatch_error") or "")
-                              or dispatch.stale_no_tool_error(k))
-                         and not board_queue.decision_pending(k)
-                         and not str(k.get("batch_id") or "")
-                         and now - float(attempts.get(str(k["id"]), 0.0))
-                         > self.GOAL_RETRY_SECONDS
-                         # A card whose prerequisite is not met would only
-                         # queue behind it; its prerequisite goes first.
-                         and not (board.parse_ids(k.get("blocked_by"))
-                                  and self._unmet_dependencies(
-                                      k, by_id, None, active or set(),
-                                      fetch=False))]
+                         if self._goal_start_eligible(
+                             k, goal_root, attempts, now, by_id, active)]
                 if ready:
                     starts.append(str(ready[0]["id"]))
                 elif (self._goal_pilot_absent(goal)
@@ -12314,15 +12919,195 @@ class BoardVerbsMixin:
                     # (a wake lost to a restart or never deliverable): nudge
                     # it once per set of finished cards.
                     nudges.append((pilot, gid, frozenset(done_now)))
+                    meta[("nudge", pilot, gid)] = (gid, "nudge", "cards")
         except Exception:
             logger.warning("autopilot decision failed", exc_info=True)
             self._goal_pilot_relaunches = []
             self._goal_pilot_nudges = []
             return [], []
         self._goal_seen = seen
+        self._goal_merge_held_seen = held_seen
+        self._goal_transitions = transitions
+        self._remember_wake_meta(meta)
         self._goal_pilot_relaunches = relaunches
         self._goal_pilot_nudges = nudges
+        self._loop_lapse_seen = lapse_seen
+        if lapse_new:
+            self._loop_lapse_notices = list(
+                getattr(self, "_loop_lapse_notices", None) or []) + lapse_new
         return starts, wakes
+
+    @staticmethod
+    def _goal_wake_line(goal: dict, kid: dict, what: str,
+                        routed: bool) -> str:
+        """The pilot's words for one transition, `""` for none. A goal with no
+        route hears exactly what it always has, one wake per finished card;
+        a routed goal is woken for judgement only, so its `done` is silent
+        (Dark Army walks on) and its stopped step and held merge say that
+        only the steps that build on them wait."""
+        title = kid.get("title")
+        if what == "decision":
+            return (f"AUTOPILOT: the card \"{title}\" "
+                    "is waiting for the person's decision. Note "
+                    "it in progress.md; do not decide it, and do "
+                    "not refile the card.")
+        if what == "done":
+            if routed:
+                return ""
+            note = str(kid.get("close_note") or "").strip()
+            return (f"AUTOPILOT: the card \"{title}\" "
+                    f"is done{': ' + note if note else '.'} "
+                    "Update progress.md, then file the next cards "
+                    "or finish the goal (finishing writes a dated pilot "
+                    "lesson first).")
+        if what == "start_refused":
+            return (f"AUTOPILOT: the card \"{title}\" "
+                    "could not start: "
+                    f"{kid.get('dispatch_error')}. Decide what to "
+                    "do about it and note it in progress.md.")
+        if what == "stopped":
+            if routed:
+                return goals.ROUTE_STOPPED.format(title=title)
+            return (f"AUTOPILOT: the card \"{title}\" "
+                    "stopped before reaching Done. It waits for "
+                    "the person; note it in progress.md and plan "
+                    "around it.")
+        if what == "merge_held" and routed:
+            return goals.ROUTE_MERGE_HELD.format(title=title)
+        return ""
+
+    def _goal_merge_left_to_person(self, kid: dict) -> bool:
+        """A finished goal card whose merge Dark Army will not press again:
+        its last try left a conflict, failed checks or a block, a STOP spent
+        its one more look, or `GOAL_MERGE_TRIES` presses are used. A merge
+        under way is not that. Reads `_goal_merge_tries`, which the loop
+        replaces and never mutates, so it is safe on the executor."""
+        if not goals.awaiting_merge(kid):
+            return False
+        kid_id = str(kid.get("id") or "")
+        if self._goal_merge_busy(kid_id):
+            return False
+        if str(kid.get("merge_state") or "") in (
+                "conflict", "checks_failed", "blocked"):
+            return True
+        count, _last = (getattr(self, "_goal_merge_tries", None)
+                        or {}).get(kid_id, (0, 0.0))
+        cap = (self.GOAL_STOP_TRIES
+               if str(kid.get("review_verdict") or "") == "stop"
+               else self.GOAL_MERGE_TRIES)
+        return count >= cap
+
+    def _goal_start_eligible(self, kid: dict, goal_root: str, attempts: dict,
+                             now: float, by_id: dict, active,
+                             cooldown: bool = True) -> bool:
+        """Whether a goal's Backlog card may be started now: the filter the
+        goal's `ready` list has always been. `cooldown=False` leaves out the
+        wait since its last attempt (`GOAL_RETRY_SECONDS`), which tells a
+        card cooling off from one that will never start."""
+        return (str(kid.get("column_name") or "") == "backlog"
+                and str(kid.get("root") or "") == goal_root
+                and bool(str(kid.get("plan_path") or ""))
+                # The no-assistant refusal is cured at Start
+                # (the Default assistant), so it holds nothing.
+                and (not str(kid.get("dispatch_error") or "")
+                     or dispatch.stale_no_tool_error(kid))
+                and not board_queue.decision_pending(kid)
+                and not str(kid.get("batch_id") or "")
+                and not goals.route_replaced(kid)
+                and (not cooldown
+                     or now - float(attempts.get(str(kid["id"]), 0.0))
+                     > self.GOAL_RETRY_SECONDS)
+                # A card whose prerequisite is not met would only
+                # queue behind it; its prerequisite goes first.
+                and not (board.parse_ids(kid.get("blocked_by"))
+                         and self._unmet_dependencies(
+                             kid, by_id, None, active or set(),
+                             fetch=False)))
+
+    def _decide_route_walk(self, goal: dict, kids: list, cards: list,
+                           by_id: dict, pilot: str, active, preparing: set,
+                           attempts: dict, now: float, starts: list,
+                           relaunches: list, nudges: list, meta: dict,
+                           done_now: set) -> None:
+        """`_goal_decision`'s walk of a goal whose pilot filed a route
+        (`goals.has_route`), after every gate the old walk shares. Executor
+        only; appends to the lists it is given.
+
+        **Holding** (the whole goal waits, one at a time stays): a step
+        starting or live, queued, its folder being prepared, an assistant
+        working it, or finished with its merge still to come. **Stuck** (it
+        holds only the steps that depend on it, through the dependency
+        filter every start passes): a run that ended or never linked, a
+        parked decision, a merge left to the person. The next step is the
+        first ready one in route order. When nothing holds and nothing can
+        start, the pilot hears once that the route is exhausted."""
+        gid = str(goal.get("id") or "")
+        goal_root = str(goal.get("root") or "")
+        for k in kids:
+            if goals.route_replaced(k):
+                continue
+            parked = board_queue.decision_pending(k)
+            in_progress = str(k.get("column_name") or "") == "in_progress"
+            if (str(k.get("queue_state") or "") == "queued"
+                    or str(k.get("id") or "") in preparing
+                    or (in_progress
+                        and str(k.get("link_state") or "") in (
+                            "dispatching", "live") and not parked)
+                    or (board_queue.run_active(k, active) and not parked)
+                    or (goals.awaiting_merge(k)
+                        and not self._goal_merge_left_to_person(k))):
+                return
+        eligible = [k for k in kids if self._goal_start_eligible(
+            k, goal_root, attempts, now, by_id, active, cooldown=False)]
+        ready = [k for k in eligible
+                 if now - float(attempts.get(str(k["id"]), 0.0))
+                 > self.GOAL_RETRY_SECONDS]
+        # Route order, whatever the board's own order or priority says; a
+        # card that is no step follows the steps, in board order.
+        ready.sort(key=lambda k: (goals.route_place(k)
+                                  if goals.route_place(k) is not None
+                                  else 10 ** 9))
+        if ready:
+            starts.append(str(ready[0]["id"]))
+            return
+        if eligible:
+            # Every startable step is cooling off after a try: the route is
+            # not exhausted, so no pilot is relaunched or nudged yet.
+            return
+        if (self._goal_pilot_absent(goal)
+                and now - float(attempts.get(gid, 0.0))
+                > self._goal_pilot_retry_seconds(gid)):
+            relaunches.append(gid)
+            return
+        if not (pilot and kids):
+            return
+        stuck = []
+        for k in kids:
+            if goals.route_replaced(k):
+                continue
+            col = str(k.get("column_name") or "")
+            if ((col == "in_progress"
+                 and str(k.get("link_state") or "") in ("ended", ""))
+                    or board_queue.decision_pending(k)
+                    or self._goal_merge_left_to_person(k)
+                    or (col == "backlog" and str(k.get("dispatch_error") or "")
+                        and not dispatch.stale_no_tool_error(k))):
+                stuck.append(k)
+        key = (frozenset(done_now), frozenset(str(k["id"]) for k in stuck))
+        if dict(getattr(self, "_goal_nudged", None) or {}).get(gid) == key:
+            return
+        steps = [k for k in kids if goals.route_place(k) is not None]
+        if steps and all(str(k.get("column_name") or "") == "done"
+                         and not goals.awaiting_merge(k) for k in steps):
+            line = goals.ROUTE_END_DONE
+        else:
+            waiting = sum(1 for k in steps
+                          if str(k.get("column_name") or "") == "backlog")
+            titles = (", ".join(f"\"{k.get('title')}\"" for k in stuck[:3])
+                      or "an unmet dependency")
+            line = goals.ROUTE_END_HELD.format(n=waiting, titles=titles)
+        nudges.append((pilot, gid, key, line))
+        meta[("nudge", pilot, gid)] = (gid, "route_end", "route")
 
     #: How many times Dark Army presses Review & merge on one goal card by
     #: itself before leaving it to the person.
@@ -12632,11 +13417,21 @@ class BoardVerbsMixin:
             list(getattr(self, "_goal_candidates", []) or []), [])
         wakes, self._goal_wakes = (
             list(getattr(self, "_goal_wakes", []) or []), [])
+        notices, self._loop_lapse_notices = (
+            list(getattr(self, "_loop_lapse_notices", None) or []), [])
+        for lapsed_goal, open_count in notices:
+            # A running loop's week ran out (`_goal_decision` found it once).
+            self._log_loop_event(lapsed_goal, "loop_lapsed",
+                                 {"count": open_count})
         held: list = []
         for session_id, line in wakes:
             try:
-                if await self._reach_goal_pilot(session_id, line) == "busy":
+                outcome = await self._reach_goal_pilot(session_id, line)
+                if outcome == "busy":
                     held.append((session_id, line))
+                else:
+                    await self._log_pilot_woken(
+                        self._pop_wake_meta((session_id, line)), outcome)
             except Exception:
                 logger.info("could not wake a goal's pilot", exc_info=True)
         if held:
@@ -12645,11 +13440,17 @@ class BoardVerbsMixin:
             self._goal_wakes = list(getattr(self, "_goal_wakes", []) or []) + held
         nudges, self._goal_pilot_nudges = (
             list(getattr(self, "_goal_pilot_nudges", []) or []), [])
-        for session_id, gid, done in nudges:
+        for entry in nudges:
+            # `(pilot, goal, key)`; a routed goal's carries its own words.
+            session_id, gid, done = entry[:3]
             try:
                 outcome = await self._reach_goal_pilot(
-                    session_id, self.GOAL_IDLE_NUDGE)
+                    session_id,
+                    entry[3] if len(entry) > 3 else self.GOAL_IDLE_NUDGE)
                 if outcome in ("delivered", "typed", "swapped"):
+                    await self._log_pilot_woken(
+                        self._pop_wake_meta(("nudge", session_id, gid)),
+                        outcome)
                     # Recorded only once it landed: a pilot mid-turn may
                     # still file cards, and is judged again next pass.
                     nudged = dict(getattr(self, "_goal_nudged", None) or {})
@@ -12692,8 +13493,9 @@ class BoardVerbsMixin:
                     None, self._goal_share, goal)
                 pct, resets_at = self._goal_window_reading(share=share)
                 if not await loop.run_in_executor(
-                        None, self._goal_allows, goal, len(kids), pct,
-                        resets_at, time.time()):
+                        None, functools.partial(
+                            self._goal_allows, goal, len(kids), pct,
+                            resets_at, time.time(), kids=kids)):
                     continue
                 # The same share bounds the account the card launches on:
                 # autopilot moves to an account under it instead of pausing
@@ -12726,6 +13528,45 @@ class BoardVerbsMixin:
             except Exception:
                 logger.warning("autopilot start failed for card %s",
                                card_id[:8], exc_info=True)
+
+    #: Guards `_goal_wake_meta`, which the executor (the decision) adds to and
+    #: the loop (the flush) pops from: a copy-and-replace let a pop be undone.
+    _goal_meta_lock = threading.Lock()
+
+    def _remember_wake_meta(self, new: dict) -> None:
+        with self._goal_meta_lock:
+            store = getattr(self, "_goal_wake_meta", None)
+            if not isinstance(store, dict):
+                store = self._goal_wake_meta = {}
+            store.update(new)
+            while len(store) > 200:
+                # The oldest go, never the wakes still pending.
+                del store[next(iter(store))]
+
+    def _pop_wake_meta(self, key):
+        with self._goal_meta_lock:
+            store = getattr(self, "_goal_wake_meta", None)
+            return store.pop(key, None) if isinstance(store, dict) else None
+
+    async def _log_pilot_woken(self, meta, outcome: str) -> None:
+        """One diary line `autopilot_pilot_woken` on the goal card for a wake
+        or nudge that reached its pilot (`delivered`, `typed`, `swapped`),
+        never for a `busy` one. `meta` is `(goal id, kind, mode)` as the
+        decision left it; absent (a wake set by hand) logs nothing."""
+        if not meta or outcome not in ("delivered", "typed", "swapped"):
+            return
+        gid, kind, mode = meta
+        goal = await self._board_call("get", gid)
+        if goal and getattr(self, "_event_log", None) is not None:
+            # `_log_event` directly: `kind` is a diary detail key here, and
+            # `_log_card_event` already has a positional of that name.
+            self._log_event(
+                "autopilot_pilot_woken",
+                project=str(goal.get("project") or ""),
+                title=str(goal.get("title") or ""),
+                card_id=str(goal.get("id") or ""),
+                session_id="", nickname="",
+                detail={"kind": kind, "mode": mode, "status": outcome})
 
     async def _reach_goal_pilot(self, session_id: str, line: str) -> str:
         """Hand a running goal's pilot one autopilot line. The outcome:
@@ -12930,8 +13771,9 @@ class BoardVerbsMixin:
                 share = await loop.run_in_executor(None, self._goal_share, goal)
                 pct, resets_at = self._goal_window_reading(share=share)
                 if not await loop.run_in_executor(
-                        None, self._goal_allows, goal, len(kids), pct,
-                        resets_at, time.time()):
+                        None, functools.partial(
+                            self._goal_allows, goal, len(kids), pct,
+                            resets_at, time.time(), kids=kids)):
                     continue
                 if str(goal.get("session_id") or ""):
                     # An ended pilot still named on the card: unlinked in
@@ -13232,8 +14074,19 @@ class BoardVerbsMixin:
                 reading = self._goal_window_reading(
                     share=self._goal_share(out))
             pct, resets_at = reading if reading is not None else (None, None)
-            out["goal_line"] = goals.goal_line(out, kids, charter, pct,
-                                               resets_at)
+            if loops.is_loop(charter):
+                # A standing loop's card wears the loop's line: its reading,
+                # its open cards against the cap and the week's end
+                # (`docs/standing-loops.md`).
+                out["goal_line"] = loops.loop_line(
+                    out, kids, charter,
+                    loops.readings_for(self._loop_readings_now(),
+                                       loops.number_of(charter),
+                                       str(out.get("root") or "")),
+                    pct, resets_at)
+            else:
+                out["goal_line"] = goals.goal_line(out, kids, charter, pct,
+                                                   resets_at)
             # Whether autopilot is on, so a surface can draw the card as
             # running while its pilot idles between wakes — idle is the
             # pilot's normal state, not "stopped". Absent where off.
@@ -13598,6 +14451,16 @@ class BoardVerbsMixin:
         self._work_record_task = asyncio.ensure_future(
             self._collect_work_record(*item))
 
+    @staticmethod
+    def _change_risk_label(main_root: str, diff_root: str, files,
+                           complete: bool) -> str:
+        """`change_risk.classify` for one finished run. Blocking; executor."""
+        if not os.path.exists(os.path.join(str(diff_root), ".git")):
+            return ""
+        rules = change_risk.load_rules(main_root)
+        return change_risk.classify([r.get("path") for r in files], rules,
+                                    complete=complete)
+
     async def _collect_work_record(self, card_id: str, session_id: str,
                                    root: str, run_at: float, verdict: str,
                                    report: str, summary: str) -> None:
@@ -13659,6 +14522,9 @@ class BoardVerbsMixin:
         if ledger is None:
             delegations, kept_out, worker_cost = 0, 0, None
             research = 0
+            helper_on_account = helper_fallbacks = 0
+            partner_read = await loop.run_in_executor(
+                None, work_record.read_partner_ledger, None)
         else:
             delegations, kept_out, worker_cost = await loop.run_in_executor(
                 None, work_record.read_shunt_ledger,
@@ -13666,15 +14532,53 @@ class BoardVerbsMixin:
             research = await loop.run_in_executor(
                 None, work_record.research_delegations,
                 paths.SHUNT_LEDGER_DIR / ledger)
+            # Which hand-offs ran on another account, off the same file.
+            helper_on_account, helper_fallbacks = (
+                await loop.run_in_executor(
+                    None, work_record.helper_account_counts,
+                    paths.SHUNT_LEDGER_DIR / ledger))
+            # What the partner did, off the same ledger's `mode: check`
+            # lines, on the executor beside the other two reads.
+            partner_read = await loop.run_in_executor(
+                None, work_record.read_partner_ledger,
+                paths.SHUNT_LEDGER_DIR / ledger)
+        card = await self._board_call("get", card_id)
+        # How much the change can hurt (`change_risk.py`), decided once with
+        # the file list in hand. The map is read from the card's *main*
+        # checkout, never `root` (which may be the card's own worktree), so a
+        # card cannot make itself look safer by editing the map. Published
+        # only where the diff ran in a repository's top (`.git` at `root`),
+        # so its paths line up with the map's; a failure is no word, never
+        # a skipped record.
+        main_root = dispatch.normalise_root(str((card or {}).get("root") or ""))
+        label = ""
+        if files and main_root:
+            try:
+                label = await loop.run_in_executor(
+                    None, self._change_risk_label, main_root, root, files,
+                    available and not reason and total <= len(files))
+            except Exception:
+                logger.warning("change risk for card %s failed", card_id[:8],
+                               exc_info=True)
+                label = ""
+        # Judged by the predicate Start's prompt used: an unplanned card, or
+        # one whose Start carried no `Partner: on`, is not recorded as opted in.
+        opted_in = dispatch.partner_applies(card or {})
         record, detail = await self._board_call(
             "close_run", card_id, float(run_at), session_id, verdict,
             report, summary, files, available, reason, total,
+            change_risk=label,
             shunt_delegations=delegations, shunt_lines_kept_out=kept_out,
-            shunt_worker_cost_usd=worker_cost) or (None, "")
+            shunt_worker_cost_usd=worker_cost,
+            partner={"on": opted_in,
+                     "handoffs": partner_read["handoffs"],
+                     "done": partner_read["done"],
+                     "stuck": partner_read["stuck"],
+                     "turns": partner_read["turns"],
+                     "cost_usd": partner_read["cost_usd"]}) or (None, "")
         if record is None:
             logger.debug("no work record for card %s: %s", card_id[:8], detail)
             return
-        card = await self._board_call("get", card_id)
         logger.info("recorded what card %s changed: %d files, +%d -%d, "
                     "%d delegations",
                     card_id[:8], int(record.get("files_total") or 0),
@@ -13688,7 +14592,33 @@ class BoardVerbsMixin:
             added=int(record.get("lines_added") or 0),
             removed=int(record.get("lines_removed") or 0),
             delegations=int(record.get("shunt_delegations") or 0),
-            research=int(research))
+            research=int(research), risk=label or "none")
+        if partner_read["handoffs"] or opted_in:
+            # Counts, a turn total and a cost *bucket* - never an amount, a
+            # path or a word anybody typed (`docs/analytics.md`).
+            props = {
+                "count": int(partner_read["handoffs"]),
+                "done": int(partner_read["done"]),
+                "stuck": int(partner_read["stuck"]),
+                "budget": int(partner_read["budget"]),
+                "failed": int(partner_read["failed"]),
+                "refused": int(partner_read["refused"]),
+                "cost_bucket": (work_record.partner_cost_bucket(
+                    partner_read["cost_usd"]) if partner_read["handoffs"]
+                    else "none"),
+                "opted_in": opted_in,
+            }
+            if partner_read["turns"] is not None:
+                props["turns"] = int(partner_read["turns"])
+            self._log_card_event(
+                card or {"id": card_id}, "card_partner_handoffs",
+                session_id=session_id, **props)
+        if helper_on_account or helper_fallbacks:
+            # Two counts: no account id, label or folder is sent.
+            self._log_card_event(
+                card or {"id": card_id}, "card_helper_accounts",
+                session_id=session_id, on_account=int(helper_on_account),
+                fallbacks=int(helper_fallbacks))
         taste_count, taste_status = taste_canvas.made_in(files)
         if taste_count:
             self._log_card_event(
@@ -15188,17 +16118,17 @@ class BoardVerbsMixin:
         progress with its terminal still open in the folder."""
         return bool(self._session_id_inside(path))
 
-    def _session_id_inside(self, path: str) -> str:
-        """The first live session working in `path` or below it, or `""`.
-        `_session_inside`'s walk, naming the session so a Done card under
-        Fix can jump to the helper's terminal. Blocking; executor."""
+    def _rows_inside(self, path: str) -> list:
+        """Every live snapshot row working in `path` or below it, in snapshot
+        order. `_session_inside`'s walk. Blocking; executor."""
         snapshot = getattr(self, "_agents_snapshot_cache", None) or {}
         if not path or not isinstance(snapshot, dict):
-            return ""
+            return []
         live = self._board_live_ids(snapshot)
         # `cached_realpath`: inside a board snapshot every card asks about the
         # same live sessions, so each folder resolves once per snapshot.
         base = dispatch.cached_realpath(str(path)).rstrip(os.sep)
+        found: list = []
         for group in snapshot.values():
             if not isinstance(group, list):
                 continue
@@ -15210,8 +16140,43 @@ class BoardVerbsMixin:
                     continue
                 where = dispatch.cached_realpath(cwd)
                 if where == base or where.startswith(base + os.sep):
-                    return str(row.get("session_id") or "") or "?"
-        return ""
+                    found.append(row)
+        return found
+
+    def _session_id_inside(self, path: str) -> str:
+        """The first live session working in `path` or below it, or `""`.
+        Names the session so a caller can point at its terminal.
+        Blocking; executor."""
+        rows = self._rows_inside(path)
+        if not rows:
+            return ""
+        return str(rows[0].get("session_id") or "") or "?"
+
+    def _merge_fixer(self, card_id: str, path: str) -> tuple:
+        """`(at_work, session_id)`: whether Dark Army's own Fix helper for
+        this card is at work, and its session when known (else `""`). A
+        `fix` receipt in its bind window, a row stamped `card-merge-fix` for
+        the card, or the bound helper's recorded session. A review receipt or
+        any other session never counts. **Executor.**"""
+        cid = str(card_id or "")
+        entry = (getattr(self, "_merge_helpers", None) or {}).get(cid) or {}
+        rows = self._rows_inside(path) if path else []
+        stamped = ""
+        for row in rows:
+            if row.get("origin_by") == "card-merge-fix" \
+                    and str(row.get("origin_card") or "") == cid:
+                stamped = str(row.get("session_id") or "")
+                break
+        if entry.get("kind") == "fix" and self._helper_receipt_holds(entry):
+            return True, stamped
+        if stamped:
+            return True, stamped
+        if entry.get("kind") == "fix" and entry.get("bound"):
+            sid = str(entry.get("session_id") or "")
+            if sid and any(str(r.get("session_id") or "") == sid
+                           for r in rows):
+                return True, sid
+        return False, ""
 
     @staticmethod
     def _worktree_shared(card: dict, cards) -> tuple:
@@ -15559,7 +16524,7 @@ class BoardVerbsMixin:
                 return "the card is running"
         if cid in (getattr(self, "_worktree_preparing", None) or {}):
             return "the card is being prepared"
-        if not merging and self._merge_hold(cid):
+        if not merging and (self._merge_hold(cid) or self._consult_holds(cid)):
             return "wait"
         if cid in (getattr(self, "_spawn_shell_pids", None) or {}) \
                 or cid in (getattr(self, "_spawn_pty_pids", None) or {}):
@@ -15603,7 +16568,7 @@ class BoardVerbsMixin:
             return True
         if not deleting and str(current.get("column_name") or "") != "done":
             return True
-        if not merging and self._merge_hold(cid):
+        if not merging and (self._merge_hold(cid) or self._consult_holds(cid)):
             self._defer_worktree_release(current, deleting)
             return False
         if str(current.get("link_state") or "") in ("live", "dispatching"):
@@ -15721,6 +16686,18 @@ class BoardVerbsMixin:
         return self._helper_receipt_holds(
             (getattr(self, "_merge_helpers", None) or {}).get(cid))
 
+    def _consult_holds(self, card_id: str) -> bool:
+        """Whether a helper Dark Army started for the card (a review, a
+        Review & merge, a question) is still on record: its session works in
+        the card's folder, so the folder's release waits. `_session_inside`
+        alone is not enough right after a restart — the consult is taken
+        back from disk at once, but its session is not in the agents
+        snapshot until its next hook arrives, and a release in that gap
+        removed a folder from under a running review. `_bind_consults`
+        drops the entry when the helper never appears or has left (after
+        `_RESTORED_CONSULT_GRACE`), and the release goes ahead then."""
+        return str(card_id or "") in (getattr(self, "_consults", None) or {})
+
     @staticmethod
     def _helper_receipt_holds(entry) -> bool:
         """Whether a helper's spawn receipt still speaks for the folder: for
@@ -15750,8 +16727,17 @@ class BoardVerbsMixin:
                 path = paths.get(str(cid)) or ""
                 if not self._helper_receipt_holds(entry) or not path:
                     continue
-                if self._session_inside(path):
-                    fresh[cid] = {**entry, "bound": True}
+                rows = self._rows_inside(path)
+                if rows:
+                    want = "card-review" if entry.get("kind") == "review" \
+                        else "card-merge-fix"
+                    pick = next((r for r in rows
+                                 if r.get("origin_by") == want
+                                 and str(r.get("origin_card") or "") == str(cid)),
+                                rows[0])
+                    fresh[cid] = {**entry, "bound": True,
+                                  "session_id": str(pick.get("session_id")
+                                                    or "")}
                     changed = True
             if changed:
                 self._merge_helpers = fresh
@@ -16226,6 +17212,8 @@ class BoardVerbsMixin:
                     str(card_id or ""), "merge", str(expected_tip or ""))
                 if closed is not None:
                     return closed
+            if detail == merges.SESSION_INSIDE_REFUSAL:
+                await self._track_merge_held(card_id, "merge")
             return False, detail
         task = asyncio.ensure_future(self._merge_card_task(
             str(card_id or ""), root, token, str(expected_tip or "")))
@@ -16863,7 +17851,14 @@ class BoardVerbsMixin:
         await self._board_call("record_merge", cid, "merged", line)
         done = await self._board_call("get", cid)
         if done is not None:
-            self._log_card_event(done, "card_merged", trunk=trunk)
+            # A goal's child says which walk it was under, so wakes per merged
+            # step can be split by it; absent for an ordinary card.
+            merged_extra = ({"mode": ("goal_route"
+                                      if goals.route_place(done) is not None
+                                      else "goal_cards")}
+                            if str(done.get("goal_id") or "") else {})
+            self._log_card_event(done, "card_merged", trunk=trunk,
+                                 **merged_extra)
             await self._note_merge_outcome(done, "merged")
         logger.info("card %s: merged %s into %s", cid[:8], branch, trunk)
         # The merge may be what a queued card waits on: start it now.
@@ -16938,9 +17933,29 @@ class BoardVerbsMixin:
         refusal, card, _root, _branch, _path = await self._helper_gate(
             card_id, fix=True)
         if refusal:
+            if refusal == merges.SESSION_INSIDE_REFUSAL:
+                await self._track_merge_held(card_id, "fix", card)
             return False, refusal
         async with self._dispatch_lock:
             return await self._spawn_merge_fix_locked(str(card_id))
+
+    async def _track_merge_held(self, card_id: str, verb: str,
+                                card=None) -> None:
+        """Count a MERGE or Fix press finally refused because a session is
+        open in the folder of a card in a Fix state (`card_merge_held`: the
+        verb and the stop, never a session, path or title). A failure here
+        never breaks the press."""
+        try:
+            if card is None and self._board is not None:
+                card = await self._board_call("get", str(card_id or ""))
+            card = card or {}
+            state = merges.fix_state(card.get("merge_state"),
+                                     card.get("merge_note"))
+            if state in merges.FIXABLE_STATES:
+                self.analytics().track("card_merge_held", {
+                    "verb": verb, "state": state})
+        except Exception:
+            logger.debug("card_merge_held not counted", exc_info=True)
 
     async def _spawn_merge_fix_locked(self, card_id: str) -> tuple:
         # Everything is read afresh under the lock: the first look was a
@@ -17750,8 +18765,9 @@ class BoardVerbsMixin:
                                stored)
         # A SHIP stopped for a missing field says so, never "ship it" alone.
         gaps = {"missing": ", ".join(missing)} if missing else {}
+        risk = await self._stored_change_risk(card_id)
         self._log_card_event(card, "card_review_verdict", verdict=verdict,
-                             door=door, **gaps)
+                             door=door, risk=risk, **gaps)
         self._record_review_merge_seconds(root, (entry or {}).get("started"))
         if verdict != "ship" or not tip:
             return
@@ -18072,8 +19088,15 @@ class BoardVerbsMixin:
                                stored)
         card = await self._board_call("get", card_id)
         if card is not None:
+            risk = await self._stored_change_risk(card_id)
             self._log_card_event(card, "card_review_verdict", verdict=verdict,
-                                 door=door)
+                                 door=door, risk=risk)
+
+    async def _stored_change_risk(self, card_id: str) -> str:
+        """The card's stored change-risk word for the diary, `none` without
+        one. Loop; the store read goes through `_board_call`."""
+        run = await self._board_call("run_for", card_id)
+        return change_risk.normalise((run or {}).get("change_risk")) or "none"
 
     async def _plan_rubric_for(self, card: dict, roots=None) -> dict:
         """The card's plan's rubric header (`board_workflow.read_plan_rubric`),
@@ -18210,10 +19233,12 @@ class BoardVerbsMixin:
         fixable = merges.fix_state(state, note)
         if fixable in merges.FIXABLE_STATES:
             path = str(card.get("worktree_path") or "")
-            at_work = self._merge_hold(cid) or bool(
-                path and self._session_inside(path))
+            at_work = self._merge_fixer(cid, path)[0]
             if at_work:
                 note += merges.HELPER_AT_WORK_SUFFIX
+            elif self._merge_hold(cid) or bool(
+                    path and self._session_inside(path)):
+                note += merges.SESSION_OPEN_SUFFIX
             elif fixable == merges.SNAPSHOT_UNSAVED:
                 note += merges.PRESS_FIX_UNSAVED_SUFFIX
             elif fixable == merges.SNAPSHOT_FOLDER_DIRTY:
@@ -18313,11 +19338,11 @@ class BoardVerbsMixin:
         # and offers neither Fix again nor a merge over the helper's head.
         if stored in merges.FIXABLE_STATES:
             path = str(out.get("worktree_path") or "")
-            if self._merge_hold(cid) or bool(path and self._session_inside(path)):
+            at_work, fixer = self._merge_fixer(cid, path)
+            if at_work:
                 out["merge_fix_running"] = True
-                # The helper's terminal, so the card's line can jump to
-                # it; absent until its session is seen in the folder.
-                fixer = self._session_id_inside(path) if path else ""
+                # The Fix helper's own terminal, so the card's line can jump
+                # to it; absent until its session is known.
                 if fixer and fixer != "?":
                     out["merge_fix_session_id"] = fixer
                 out["merge_offered"] = False
@@ -19914,6 +20939,34 @@ class BoardVerbsMixin:
         self.launch_account_choice = launch_accounts.normalise_choice(
             choice, self.launch_accounts)
 
+    def set_helper_account_choice(self, choice) -> None:
+        """"Helpers use": `main` or a registered account's id
+        (`launch_accounts.normalise_helper_choice`). Swapped whole."""
+        self.helper_account_choice = launch_accounts.normalise_helper_choice(
+            choice, self.launch_accounts)
+
+    def set_helper_tally(self, tally) -> None:
+        """Today's hand-offs per account, `{id: {handoffs, fallbacks}}`, for
+        the Accounts page. Swapped whole; AppKit thread."""
+        self._helper_tally = dict(tally) if isinstance(tally, dict) else {}
+
+    def helper_account_decision(self, now=None) -> dict:
+        """What `helper-account.json` should say right now
+        (`launch_accounts.choose_helper`, over the same readiness and
+        thresholds a launch uses). In-memory state only, so it is safe on the
+        loop and on the menu bar's limits worker. Ids and an enum, no
+        folder."""
+        readings = self.launch_account_readings()
+        choice = launch_accounts.normalise_helper_choice(
+            self.helper_account_choice, self.launch_accounts)
+        account, reason = launch_accounts.choose_helper(
+            self._launch_accounts_ready(readings), readings,
+            enabled=bool(self.launch_accounts_enabled), choice=choice,
+            ceiling=float(self.launch_account_five_hour_percent),
+            seven_day_ceiling=float(self.launch_account_seven_day_percent),
+            now=now)
+        return launch_accounts.helper_decision(account, reason, choice, now)
+
     def _launch_accounts_ready(self, readings: dict) -> list:
         """The registered accounts with `ready` set: the folder set up
         (`status == "current"`, read by the menu bar) and a session from it
@@ -19975,7 +21028,8 @@ class BoardVerbsMixin:
             five=self.launch_account_five_hour_percent,
             seven=self.launch_account_seven_day_percent,
             handoff_enabled=self.account_handoff_enabled,
-            sessions_by_account=sessions, handing_off_by_account=handing)
+            sessions_by_account=sessions, handing_off_by_account=handing,
+            helpers_by_account=dict(self._helper_tally))
 
     async def _account_wrap(self, tool: str, argv: list, *, ceiling=None,
                             unknown_holds: bool = False) -> tuple:
@@ -20438,7 +21492,8 @@ class BoardVerbsMixin:
     #: never `messages`, never attachments, never the outcome ring: the 409
     #: body is sealed and a prompt is already up to `MAX_PROMPT_CHARS`.
     STATED_FIELDS = ("revision", "title", "summary", "prompt", "workflow",
-                     "column_name", "tool", "model", "effort", "priority", "area")
+                     "column_name", "tool", "model", "effort", "priority", "area",
+                     "with_partner")
 
     async def card_stated_fields(self, card_id) -> dict:
         """The Mac's own copy of the fields a save may name. `{}` if gone.

@@ -3711,6 +3711,17 @@ class _AccountDaemon:
     def set_launch_accounts(self, rows):
         self.calls.append(("accounts", rows))
 
+    def set_helper_account_choice(self, v):
+        self.calls.append(("helper", v))
+
+    def set_helper_tally(self, tally):
+        self.calls.append(("tally", dict(tally)))
+
+    def helper_account_decision(self, now=None):
+        import time
+        return {"version": 1, "choice": "ab12", "account": "ab12",
+                "reason": "ready", "decided_at": time.time()}
+
     async def open_account_login(self, acc_id):
         self.calls.append(("login", acc_id))
         return True, "opened"
@@ -3771,6 +3782,88 @@ def test_an_unknown_choice_is_refused_with_no_write(monkeypatch):
     _dispatch(instance, "set_launch_account_choice", "main")
     assert saved == [{"launch_account_choice": "main"}]
     assert daemon.calls == [("choice", "main")]
+
+
+def test_helpers_use_is_a_desk_only_panel_action():
+    from dark_army_menubar.app import BobCompanionApp
+    from dark_army_daemon import daemon as D
+    assert "set_helper_account_choice" in BobCompanionApp.PANEL_ACTIONS
+    assert not any("helper_account" in v for v in D.PHONE_PREFERENCES)
+
+
+def test_a_helper_choice_is_validated_saved_fed_and_the_file_written(
+        monkeypatch, tmp_path):
+    import stat
+    from dark_army_menubar import app as A
+    from dark_army_daemon import paths
+    saved = []
+    monkeypatch.setattr(A, "save_preferences", lambda updates: saved.append(updates))
+    _inline_worker(monkeypatch)
+    daemon = _AccountDaemon()
+    instance = _action_app(_daemon=daemon)
+    instance._settings = {"launch_accounts_enabled": True,
+                          "launch_accounts": [{"id": "ab12", "label": "Work",
+                                               "config_dir": "/x"}]}
+    _dispatch(instance, "set_helper_account_choice", "deadbeef")
+    _dispatch(instance, "set_helper_account_choice", "auto")
+    assert saved == [] and daemon.calls == []
+    assert instance._account_error and not paths.HELPER_ACCOUNT_PATH.exists()
+    _dispatch(instance, "set_helper_account_choice", "ab12")
+    assert saved == [{"helper_account_choice": "ab12"}]
+    assert daemon.calls == [("helper", "ab12")]
+    assert paths.HELPER_ACCOUNT_PATH.exists()
+    assert stat.S_IMODE(paths.HELPER_ACCOUNT_PATH.stat().st_mode) == 0o600
+    # Main, or the switch off, removes it.
+    _dispatch(instance, "set_helper_account_choice", "main")
+    assert not paths.HELPER_ACCOUNT_PATH.exists()
+    instance._settings["helper_account_choice"] = "ab12"
+    _dispatch(instance, "set_helper_account_choice", "ab12")
+    assert paths.HELPER_ACCOUNT_PATH.exists()
+    _dispatch(instance, "set_launch_accounts_enabled", False)
+    assert not paths.HELPER_ACCOUNT_PATH.exists()
+
+
+def test_removing_the_helper_account_resets_the_choice_to_main(monkeypatch):
+    from dark_army_menubar import app as A
+    saved = []
+    monkeypatch.setattr(A, "save_preferences", lambda updates: saved.append(updates))
+    monkeypatch.setattr(A.BobCompanionApp, "_save_launch_accounts",
+                        lambda self, accounts: None)
+    _inline_worker(monkeypatch)
+    daemon = _AccountDaemon()
+    instance = _action_app(_daemon=daemon)
+    instance._settings = {"launch_accounts": [{"id": "ab12", "label": "W"}],
+                          "helper_account_choice": "ab12"}
+    instance._account_busy = frozenset()
+    instance._account_statuses = {}
+    instance._account_setup_finished({"op": "remove", "id": "ab12", "ok": True})
+    assert instance._settings["helper_account_choice"] == "main"
+    assert {"helper_account_choice": "main"} in saved
+    assert ("helper", "main") in daemon.calls
+
+
+def test_the_context_rows_carry_the_helper_line_and_a_moved_tally_pushes(
+        monkeypatch):
+    from dark_army_menubar import app as A
+    _inline_worker(monkeypatch)
+    pushed = []
+    daemon = _AccountDaemon()
+    instance = _action_app(_daemon=daemon)
+    instance._settings = {"launch_accounts": [{"id": "ab12", "label": "Work",
+                                               "config_dir": "/x"}]}
+    instance._account_statuses = {}
+    instance._account_readings = {}
+    instance._account_helpers = {}
+    instance._push_panel_context = lambda respawn=True: pushed.append(respawn)
+    instance._apply_account_facts({}, {}, {"ab12": {"handoffs": 1, "fallbacks": 0}})
+    assert pushed == [False]
+    assert ("tally", {"ab12": {"handoffs": 1, "fallbacks": 0}}) in daemon.calls
+    (row,) = instance._launch_account_rows()
+    assert row["helper_line"] == "Helpers today: 1 hand-off"
+    instance._apply_account_facts({}, {}, {"ab12": {"handoffs": 1, "fallbacks": 0}})
+    assert pushed == [False]
+    assert A._helper_line_for_main({"main": {"handoffs": 2, "fallbacks": 2}}) == (
+        "Helpers today: 2 hand-offs, 2 of them a fallback")
 
 
 def test_add_runs_the_setup_on_the_worker_then_saves_and_signs_in(

@@ -4,7 +4,7 @@ The long-form contract behind *the source badge and the Filter beside the board'
 search* (`docs/context-board.md`, under `board.py`; `docs/context-panel.md`, the
 board paragraph). Plan: `plans/2026-12-13-analytics-review-and-card-sources.md`.
 
-## The three sources
+## The four sources
 
 A card's `source` is composed **once, by the daemon**, in
 `card_source.source_of` and published on every card
@@ -15,10 +15,15 @@ A card's `source` is composed **once, by the daemon**, in
 | `owner` | `author` is `''` or `'user'`: every API write, a Promote included | none (most cards are yours, so no badge means yours) | "Added by you" |
 | `workflow` | `author` is a session id: every channel `dark_army_add_card` (a review follow-up, an autopilot pilot's card, a planning run's, a card Mission Control filed on the person's word) | FOLLOW-UP | "Added by a Dark Army workflow" |
 | `analytics` | `filed_by = 'analytics'`: a card the daily analytics review filed | ANALYTICS | "Added by the daily analytics review" |
+| `papercut` | `filed_by = 'papercut'`: a card an agent filed through the papercut verb (its report of friction in Dark Army's own skills, briefs, hooks or tools) | PAPERCUT | "Added by an agent's papercut report" |
 
-A papercut card (`filed_by = 'papercut'`, an agent's report of friction in
-its tools) reads as `workflow`: it has its own `finding_key` shape but no
-source of its own, so the clients draw the FOLLOW-UP badge.
+A papercut card has its own `finding_key` shape and its own source, so it
+wears PAPERCUT, never FOLLOW-UP. Skew: a phone built before `papercut` draws
+no badge and no "Added by" line for it (both fall to `""`; nothing crashes),
+and its "Dark Army workflow" choice no longer keeps papercut cards, because
+they are no longer `workflow`. That is accepted, not patched: `keeps` never
+treats `papercut` as a subset of `workflow`. A newer phone on an older Mac
+offers Papercut, which matches no card there.
 
 `filed_by` wins over a session `author`. A card an agent filed because the
 person asked it to in chat reads as `workflow`: the daemon cannot tell
@@ -57,7 +62,8 @@ A `FILTER` button beside the board's search on the Mac (`BoardView.searchBar`)
 and on the phone (`BoardView.searchField`), with a chip per active choice and a
 × on each. The search box behaves as before, and `× CLEAR` clears the text only.
 
-Facets, each a menu section: **Added by** (only where `card_source_supported`),
+Facets, each a menu section: **Added by** (only where `card_source_supported`; Added by you, Dark Army
+workflow, Analytics review, Agent papercut),
 **Kind** (build, scout, goal; `""` and `ship` are build), **Area** (the eight),
 **Assistant** (`board.tools`) and **Needs you** (a decision, a manual check, a
 review, a refused start or a start Mission Control asked for). The rule is
@@ -79,4 +85,6 @@ compares them, runs `keeps` under `swiftc` against a stated table, checks the
 phone project's membership and pins the wiring; `test_card_source.py` pins the
 derivation and the create-only ring; the XCTests are `BoardFacetsTests` on both.
 Analytics: `board_filter_changed` / `phone_board_filter_changed` (facet, value,
-on, active; closed lists only) and `card_verb_pressed`'s `card_source`.
+on, active; closed lists only; `papercut` is on `panel_analytics.FILTER_VALUES` and
+`CARD_SOURCES` and on the phone's byte-equal `FILTER_VALUES`) and
+`card_verb_pressed`'s `card_source`.

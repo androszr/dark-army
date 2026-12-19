@@ -42,6 +42,9 @@ keep every Rule and every Avoid line.`
 On a re-dispatch the packet adds `gaps:` — the concrete unresolved findings
 and nothing else from the reviewers' prose.
 
+If the opening prompt carries a line starting `Partner: on`, add `partner: on`
+to the packet; otherwise `partner: off`.
+
 
 ### Phase 6.5: the run budget and the question
 
@@ -116,6 +119,10 @@ table: `MET` / `NOT MET` / `CANNOT TELL` and a sentence. Surface that row to
 the user verbatim. It never changes `VERIFY VERDICT`: a `NOT MET` beside an
 all-PASS table is still `PASS`, a sentence for the person to weigh, and only
 the person accepts the outcome.
+
+**The `Tests first` line is reported, never gated.** Surface the verifier's
+`Tests first:` line verbatim beside the Success criterion row and carry it
+into the handoff's **Verified:** line, which the card's work record keeps.
 
 Independent `{{P}}-verifier` is required even when every criterion is a
 directly executable command. The coordinator never verifies its own work.
@@ -286,8 +293,14 @@ file — never `-A`: other sessions edit the same checkout at once. In a batch,
 one commit per card, after that card's close. A run left open commits
 nothing. Never push, merge or tag; the person merges the branch.
 
-Run `SCRATCH="$SCRATCH" bash .claude/skills/buildidea/close-out.sh` to free the
-baseline worktree; the terminal stays open.
+**The very last act is the close-out**, after the completion report below
+is printed: `SCRATCH="$SCRATCH" bash .claude/skills/buildidea/close-out.sh --done`.
+It frees the baseline worktree and, when Dark Army's board shows this
+session's card in Done (Phase 7b's close went through), closes this terminal
+— the work is on the card, so the tab has nothing left to read. After a close
+say nothing; when it prints a `close-out:` line instead (a refused or missing
+close, a run left open), end the turn on that line, verbatim. Never retry a
+refusal and never `/clear`.
 
 **End the handoff message with the standard completion report.** This is on
 disk here, and not only in a hook, because Codex has no hooks and this is the
@@ -370,7 +383,7 @@ file — call it when available and report its actual success or refusal; a
 check that is written down is checked as far as this run can take it, and no
 longer holds the card back. Never claim Done from a
 report, silence or session exit. Dark Army
-takes no manual checks (`docs/agent-checks.md`): write the check file, close
+takes no manual checks: write the check file, close
 the card, list the exact unchecked steps and `Why not automated:` in
 `## Work done`, and do not claim a manual flag was written. When close is absent or refused, name
 the missing tool or returned reason on `**Card:**`. Tool lists last for the
@@ -426,4 +439,6 @@ the batch is finished; refused right after the start, wait a few seconds and
 retry once. The batch shares one branch and one worktree, and each card
 commits on it; never commit anywhere else, and never push, install or
 release. End with one summary
-naming every card and the column it actually landed in.
+naming every card and the column it actually landed in, then, as the very
+last act, run `SCRATCH="$SCRATCH" bash .claude/skills/buildidea/close-out.sh --done`:
+it closes the terminal only when every card of the batch is in Done.

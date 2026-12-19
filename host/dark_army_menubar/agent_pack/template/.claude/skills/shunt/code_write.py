@@ -332,6 +332,96 @@ def _state_home(env):
     return new
 
 
+HELPER_DECISION_MAX_AGE = 120
+
+
+def _json_object(path):
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _account_for_folder(folder, accounts, home):
+    """Which account a config folder is: a registered id when its realpath
+    matches a stored `config_dir`, `main` when unset or the realpath of
+    `~/.claude`, else `other`. Only `realpath`; nothing in it is opened."""
+    if not folder:
+        return "main"
+    real = os.path.realpath(folder)
+    if real == os.path.realpath(os.path.join(home, ".claude")):
+        return "main"
+    for entry in accounts if isinstance(accounts, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        ident, where = entry.get("id"), entry.get("config_dir")
+        if (isinstance(ident, str) and ident and isinstance(where, str)
+                and where and os.path.realpath(where) == real):
+            return ident
+    return "other"
+
+
+def helper_account(env, provider):
+    """`(folder, ledger_fields)` for this helper job. A folder is returned
+    only when Settings' "Helpers use" names a registered account that Dark
+    Army's fresh decision says is ready; the caller then sets
+    `CLAUDE_CONFIG_DIR` on the worker alone. Off, Main, a missing
+    preferences file and every provider but claude return `("", {})`: no env
+    key and no ledger key. Never raises, never opens a credential."""
+    if provider != "claude":
+        return "", {}
+    try:
+        state = _state_home(env)
+        prefs = _json_object(os.path.join(state, "preferences.json"))
+        if prefs is None or prefs.get("launch_accounts_enabled") is not True:
+            return "", {}
+        choice = prefs.get("helper_account_choice")
+        if not isinstance(choice, str) or choice in ("", "main", "auto"):
+            return "", {}
+        home = env.get("HOME") or os.path.expanduser("~")
+        accounts = prefs.get("launch_accounts")
+        inherited = _account_for_folder(env.get("CLAUDE_CONFIG_DIR") or "",
+                                        accounts, home)
+        decision = _json_object(os.path.join(state, "helper-account.json"))
+        now = time.time()
+        stamp = decision.get("decided_at") if decision else None
+        if (decision is None or decision.get("choice") != choice
+                or isinstance(stamp, bool)
+                or not isinstance(stamp, (int, float))
+                or now - stamp > HELPER_DECISION_MAX_AGE
+                or stamp - now > 60):
+            return "", {"account": inherited, "account_fallback": "no_decision"}
+        if decision.get("account") != choice:
+            reason = decision.get("reason")
+            if reason not in ("not_ready", "near_limit"):
+                reason = "not_ready"
+            return "", {"account": inherited, "account_fallback": reason}
+        folder = ""
+        for entry in accounts if isinstance(accounts, list) else []:
+            if isinstance(entry, dict) and entry.get("id") == choice:
+                folder = entry.get("config_dir")
+                break
+        failed = {"account": inherited, "account_fallback": "folder_missing"}
+        if not isinstance(folder, str) or not os.path.isabs(folder):
+            return "", failed
+        if not os.path.isdir(folder):
+            return "", failed
+        real = os.path.realpath(folder)
+        home_real = os.path.realpath(home)
+        state_real = os.path.realpath(state)
+        if (real == os.path.realpath(os.path.join(home, ".claude"))
+                or real == home_real
+                or home_real.startswith(real.rstrip("/") + "/")
+                or real == state_real
+                or real.startswith(state_real.rstrip("/") + "/")):
+            return "", failed
+        return real, {"account": choice}
+    except (OSError, ValueError, TypeError):
+        return "", {}
+
+
 def ledger_dir(env):
     return os.path.join(_state_home(env), "shunt")
 
@@ -424,6 +514,10 @@ def _run_helper(args, spec, reference):
     if not executable:
         print("code_write: no %s executable on PATH" % provider, file=sys.stderr)
         return 2
+    folder, fields = helper_account(env, provider)
+    wenv = worker_env(env)
+    if folder:
+        wenv["CLAUDE_CONFIG_DIR"] = folder
     started = time.monotonic()
     ok = False
     cost = None
@@ -431,7 +525,7 @@ def _run_helper(args, spec, reference):
     proc = None
     try:
         proc = run_helper(worker_argv(provider, executable, model, prompt, effort),
-                          worker_env(env))
+                          wenv)
     except subprocess.TimeoutExpired:
         print("code_write: the %s helper gave no answer in %ds" % (
             provider, TIMEOUT_SECONDS), file=sys.stderr)
@@ -456,8 +550,9 @@ def _run_helper(args, spec, reference):
             print("code_write: the %s helper wrote nothing (exit %s)%s" % (
                 provider, returncode, (": " + err[-2000:]) if err else ""),
                 file=sys.stderr)
-    append_ledger(env, ledger_record(
-        provider, model, "code-write", [args.out], lines, cost, seconds, ok, sid))
+    append_ledger(env, dict(ledger_record(
+        provider, model, "code-write", [args.out], lines, cost, seconds, ok, sid),
+        **fields))
     if not ok:
         return 1
     print("wrote %s (%d lines)" % (args.out, lines))

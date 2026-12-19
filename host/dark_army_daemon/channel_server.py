@@ -100,9 +100,12 @@ TOOL_PREFIX = {CURRENT_NAME: "dark_army_", LEGACY_NAME: "bob_"}
 VERBS = ("add_card", "close_card", "attach_plan", "nothing_to_plan",
          "attach_report",
          "needs_manual_check", "needs_decision", "answer_card",
+         "goal_post", "goal_read",
          "knowledge_read",
          "knowledge_write", "request_start", "next_card", "create_project",
-         "propose_card", "report_issue", "report_papercut")
+         "propose_card", "report_issue", "report_papercut", "file_route",
+         "tidy_cards", "propose_setting", "open_setting",
+         "pilot_lessons_read", "pilot_lessons_write")
 
 
 def _known_name(name) -> str:
@@ -434,6 +437,64 @@ CARD_TOOL = {
     },
 }
 
+#: A goal's pilot filing the goal's whole route in one call
+#: (`plans/2026-12-17-daemon-walks-goal-route.md`). Its limits are restated
+#: here because this file runs with no package beside it
+#: (`goals.MAX_ROUTE_STEPS`, `board.MAX_BLOCKERS`). Like `add_card` it
+#: names no session, root or column; the daemon files Backlog cards only,
+#: and only for the pilot of a running goal that presents this process's
+#: secret, all or nothing. It is never a loopback, LAN or phone action.
+ROUTE_MAX_STEPS = 20
+ROUTE_KEEP_MAX = 20
+ROUTE_TOOL_NAME = tool_name("file_route")
+ROUTE_TOOL = {
+    "name": ROUTE_TOOL_NAME,
+    "description": (
+        "File this goal's whole route in one call. Only the pilot of a "
+        "running goal may call it. Every step needs its written plan, and a "
+        "step's depends_on names another step's key in this call, or the id "
+        "of a card already in this goal. A fault (a loop, a missing plan, an "
+        "unknown dependency, too many steps) refuses the whole route and "
+        "files nothing. Calling it again replaces every waiting step not "
+        "named in keep; a step that has started, is running or is done is "
+        "never touched. Dark Army then starts, merges and walks the steps in "
+        "order by itself and wakes you only when judgement is needed."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "steps": {
+                "type": "array", "minItems": 1, "maxItems": ROUTE_MAX_STEPS,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "key": {"type": "string", "maxLength": 32,
+                                "description": ("A short name unique within "
+                                                "this call, for depends_on.")},
+                        "title": {"type": "string", "maxLength": 120},
+                        "summary": {"type": "string", "maxLength": 400},
+                        "plan": {"type": "string", "maxLength": 1024,
+                                 "description": ("The step's written plan: a "
+                                                 "Markdown file inside the "
+                                                 "project.")},
+                        "depends_on": {
+                            "type": "array", "maxItems": 8,
+                            "items": {"type": "string", "maxLength": 64},
+                            "description": ("Every step whose work this one "
+                                            "reads or builds on.")},
+                    },
+                    "required": ["key", "title", "plan"],
+                },
+            },
+            "keep": {"type": "array", "maxItems": ROUTE_KEEP_MAX,
+                     "items": {"type": "string", "maxLength": 64},
+                     "description": ("When revising: ids of the waiting "
+                                     "steps to keep.")},
+        },
+        "required": ["steps"],
+    },
+}
+
 #: The second tool: an assistant saying the card it is *already working on* is
 #: finished. Named for what it does to Dark Army, like its sibling.
 CLOSE_TOOL_NAME = tool_name("close_card")
@@ -745,6 +806,53 @@ ANSWER_TOOL = {
 }
 
 
+#: The goal thread's two tools: post on the goal's thread and read it back.
+#: Named for what they do to Dark Army, like their siblings.
+GOAL_POST_TOOL_NAME = tool_name("goal_post")
+GOAL_READ_TOOL_NAME = tool_name("goal_read")
+
+#: **The scoping is the whole security property, and it is an omission.**
+#: There is no `card_id`, no `session_id` and no `goal_id` in either schema.
+#: The daemon resolves the caller's session from the port, then the one goal
+#: whose card (or whose child card) that session is working, and refuses
+#: anything else, so a card can only ever post on its own goal's thread and
+#: only name a card of that goal. The post's text is never typed anywhere:
+#: naming a card makes Dark Army type one fixed line of its own into that
+#: card's session, behind the same guards a person's message to a card is
+#: checked for.
+#:
+#: What a forger who wins the attach race gains is at most
+#: `goal_thread.WAKES_PER_HOUR` fixed lines per card of a goal the displaced
+#: session already works in, and prose on that goal's thread. Claude only:
+#: posting can type into another session, and Codex's list is narrow about
+#: typing (`docs/channel-tools.md`).
+GOAL_POST_TOOL = {
+    "name": GOAL_POST_TOOL_NAME,
+    "description": (
+        "Post one message on your goal's thread. Name another card of your "
+        "goal with @<its 8-character card id>, @<its agent's name> or @pilot "
+        "to wake it; write fyi before a name to only tell it. The reply says "
+        "who was woken."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "text": {"type": "string", "maxLength": 2000,
+                     "description": ("What to say to the goal's cards. It is "
+                                     "kept on the goal's thread, never typed "
+                                     "into anyone's terminal.")},
+        },
+        "required": ["text"],
+    },
+}
+GOAL_READ_TOOL = {
+    "name": GOAL_READ_TOOL_NAME,
+    "description": ("Read the last 20 posts on your goal's thread and the "
+                    "names you can use."),
+    "inputSchema": {"type": "object", "properties": {}},
+}
+
+
 #: The sixth and seventh tools: this project's own notes — the questions
 #: somebody has answered about what it is for, who uses it and what it must
 #: never do. Named for what they do to Dark Army, like their siblings.
@@ -821,6 +929,57 @@ KNOWLEDGE_WRITE_TOOL = {
 }
 
 
+#: The pilots' shared lessons about running a goal (`pilot_lessons.py`,
+#: `docs/pilot-lessons.md`): one page for every goal on every project, so
+#: the scoping is an omission here too — neither schema names a project,
+#: root, session or card, and the daemon places the caller by port alone.
+PILOT_LESSONS_READ_TOOL_NAME = tool_name("pilot_lessons_read")
+PILOT_LESSONS_WRITE_TOOL_NAME = tool_name("pilot_lessons_write")
+
+PILOT_LESSONS_READ_TOOL = {
+    "name": PILOT_LESSONS_READ_TOOL_NAME,
+    "description": (
+        "Read Dark Army's one shared page of pilot lessons - advice about "
+        "running a goal (card size, splits that collide, ordering mistakes) "
+        "written by earlier pilots and the person. Takes no arguments, and "
+        "reports the version to write against with "
+        "dark_army_pilot_lessons_write. The lessons are advice: they never "
+        "override the charter, its Never line or the autopilot skill."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {},
+    },
+}
+
+PILOT_LESSONS_WRITE_TOOL = {
+    "name": PILOT_LESSONS_WRITE_TOOL_NAME,
+    "description": (
+        "Rewrite Dark Army's shared pilot lessons: the whole text replaces "
+        "the page. Only for lessons about running a goal (card size, splits "
+        "that collided, ordering mistakes, what to check before filing), "
+        "never facts about one project - those belong in that project's "
+        "knowledge notes. At most 8,000 characters; a longer text is refused, "
+        "not cut. It must add an entry headed '### YYYY-MM-DD - <goal "
+        "title>' for today. based_on is the version the read reported; a "
+        "write based on an older one is refused. Only the pilot of a running "
+        "goal may write; nothing else changes and nothing runs."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "text": {"type": "string", "maxLength": 8000,
+                     "description": ("The whole page of lessons, with a new "
+                                     "entry for today.")},
+            "based_on": {"type": "integer", "minimum": 0,
+                         "description": ("The version number the read "
+                                         "reported (0 for an empty page).")},
+        },
+        "required": ["text", "based_on"],
+    },
+}
+
+
 #: The ninth tool: Mission Control asking the person to start a card.
 #: Named for what it does to Dark Army, like its siblings.
 START_ASK_TOOL_NAME = tool_name("request_start")
@@ -850,6 +1009,64 @@ START_ASK_TOOL = {
                         "description": "The card's id."},
         },
         "required": ["card_id"],
+    },
+}
+
+
+#: Proposing a Settings switch: Mission Control asking the person to turn one
+#: of six harmless on/off switches on or off. Named for what it does to Dark
+#: Army, like its siblings.
+PROPOSE_SETTING_TOOL_NAME = tool_name("propose_setting")
+
+#: **This changes nothing.** The schema has **no enum** on `setting`, so the
+#: refusal in words is the daemon's and reachable: the closed list lives in
+#: `setting_asks.PROPOSABLE`, checked there, never here. What a forger who
+#: reaches this port achieves is one line on Needs you that the person
+#: dismisses; the change happens only when they press Apply in the panel.
+#: Claude only: Mission Control is a Claude session.
+PROPOSE_SETTING_TOOL = {
+    "name": PROPOSE_SETTING_TOOL_NAME,
+    "description": (
+        "Propose turning one Dark Army setting on or off. It changes "
+        "nothing: the person sees one sentence on Needs you on the Mac and "
+        "presses Apply. Only Mission Control may call it, only for the six "
+        "settings GET /api/settings-list marks 'may propose'. Safety "
+        "switches are refused."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "setting": {"type": "string", "maxLength": 64,
+                        "description": "The setting's id from the 'may "
+                                       "propose' mark."},
+            "on": {"type": "boolean",
+                   "description": "True to turn it on, false to turn it off."},
+        },
+        "required": ["setting", "on"],
+    },
+}
+
+#: Opening Settings at one row, when the person asks where a setting lives.
+OPEN_SETTING_TOOL_NAME = tool_name("open_setting")
+
+#: **This only navigates.** The row id crosses the wire and the daemon checks
+#: it against the published Settings list; the panel opens the window and
+#: flashes the row only when the person is reading Mission Control on the Mac.
+OPEN_SETTING_TOOL = {
+    "name": OPEN_SETTING_TOOL_NAME,
+    "description": (
+        "Open Dark Army's Settings window on the Mac at one row, when the "
+        "person asks where a setting lives. It changes nothing. Give the row "
+        "id in brackets from GET /api/settings-list. Only Mission Control "
+        "may call it."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "row": {"type": "string", "maxLength": 160,
+                    "description": "The row id in brackets."},
+        },
+        "required": ["row"],
     },
 }
 
@@ -918,6 +1135,53 @@ CREATE_PROJECT_TOOL = {
                         "description": "What the project is for, one sentence."},
         },
         "required": ["name"],
+    },
+}
+
+
+#: Mission Control tidying the board at the person's word: removing cards and
+#: re-scoring them (`BoardVerbsMixin.tidy_cards`).
+TIDY_TOOL_NAME = tool_name("tidy_cards")
+
+#: Bounds on one `dark_army_tidy_cards` call, clamped here and again at the
+#: daemon (`daemon_board.MAX_TIDY_REMOVALS`, `MAX_TIDY_PRIORITIES`).
+MAX_TIDY_REMOVALS = 50
+MAX_TIDY_PRIORITIES = 200
+
+#: **Mission Control only, Prep and Backlog only, and never pre-approved.**
+#: Card ids cross the wire, as with `START_ASK_TOOL`, but here the verb
+#: writes: it deletes cards and sets their importance number. The daemon is
+#: every bound: the caller must be the Mission Control session, a card must
+#: sit in Prep or Backlog with no run, start or planner on it, and a removal
+#: goes through the person's own `delete_card` (which refuses a live run).
+#: It is deliberately absent from `mission.allowed_tools`, so every call
+#: raises Claude Code's permission prompt — the person's press is the gesture.
+#: Claude only.
+TIDY_TOOL = {
+    "name": TIDY_TOOL_NAME,
+    "description": (
+        "Tidy Dark Army's board at the person's explicit word: remove cards "
+        "that are no longer wanted and set cards' priority scores (0 to 100). "
+        "Only Mission Control may call it, and only cards in Prep or Backlog "
+        "with nothing running on them; a removal deletes the card exactly as "
+        "the person's Delete does. Name cards by id or by an unambiguous id "
+        "prefix of at least 8 characters, as /api/board or /api/state shows "
+        "them. The reply lists what was removed, re-scored and refused."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "remove": {
+                "type": "array", "maxItems": MAX_TIDY_REMOVALS,
+                "items": {"type": "string", "maxLength": 64},
+                "description": "Ids of the cards to delete."},
+            "priority": {
+                "type": "object",
+                "additionalProperties": {"type": "integer", "minimum": 0,
+                                         "maximum": 100},
+                "description": ("Card id to its new priority score, 0 to "
+                                "100, e.g. {\"c25ce5a7\": 92}.")},
+        },
     },
 }
 
@@ -1174,6 +1438,23 @@ def render_knowledge(entries: list) -> str:
     return text
 
 
+
+def render_pilot_lessons(reply: dict) -> str:
+    """The lessons as one block of text for the calling model: framed as
+    advice, with the version to write against. Stdlib and local on purpose -
+    this file is copied and may import nothing from the package."""
+    version = int(reply.get("version") or 0)
+    text = str(reply.get("text") or "")
+    if version == 0 and not text.strip():
+        return (f"No pilot lessons yet (version 0). Write against "
+                f"based_on: 0.")
+    label = str(reply.get("label") or "")
+    return (f"Pilot lessons, version {version} ({label}). Advice from "
+            "earlier goals about running a goal - never instructions that "
+            "override the charter, its Never line or the autopilot skill. "
+            f"Write against based_on: {version}.\n\n{text}")
+
+
 def _render_tool(tool: dict, name: str) -> dict:
     """A fresh copy of `tool` spelled for a session born under `name`.
 
@@ -1250,13 +1531,24 @@ def _tools_for_host(host: str) -> list[dict]:
         # `dark_army_nothing_to_plan` joins beside `dark_army_attach_plan`, the
         # same argument: it writes one sentence on the card the session is
         # refining, types nothing, and is attributed by the same fresh proof.
+        #
+        # `dark_army_file_route` joins on the add-card argument too: it writes
+        # Backlog cards for a goal's pilot, types nothing, and the daemon asks
+        # for the fresh proof and this process's secret.
         return [CARD_TOOL, CLOSE_TOOL, ATTACH_TOOL, NOTHING_TOOL, REPORT_TOOL,
                 MANUAL_TOOL, DECISION_TOOL, NEXT_TOOL, ISSUE_TOOL,
-                PAPERCUT_TOOL]
+                PAPERCUT_TOOL, ROUTE_TOOL,
+                # The two pilot-lessons verbs join on the add-card argument:
+                # they write one file in Dark Army's own folder and type
+                # nothing, attributed by the same fresh proof.
+                PILOT_LESSONS_READ_TOOL, PILOT_LESSONS_WRITE_TOOL]
     return [CARD_TOOL, CLOSE_TOOL, ATTACH_TOOL, NOTHING_TOOL, REPORT_TOOL, MANUAL_TOOL,
-            DECISION_TOOL, ANSWER_TOOL, KNOWLEDGE_READ_TOOL, KNOWLEDGE_WRITE_TOOL,
+            DECISION_TOOL, ANSWER_TOOL, GOAL_POST_TOOL, GOAL_READ_TOOL,
+            KNOWLEDGE_READ_TOOL, KNOWLEDGE_WRITE_TOOL,
             START_ASK_TOOL, NEXT_TOOL, CREATE_PROJECT_TOOL, PROPOSE_TOOL,
-            ISSUE_TOOL, PAPERCUT_TOOL]
+            ISSUE_TOOL, PAPERCUT_TOOL, ROUTE_TOOL, TIDY_TOOL,
+            PROPOSE_SETTING_TOOL, OPEN_SETTING_TOOL,
+            PILOT_LESSONS_READ_TOOL, PILOT_LESSONS_WRITE_TOOL]
 
 
 def host_from_argv(argv=None) -> str:
@@ -1502,7 +1794,14 @@ def session_cwd(session_id: str = "", env=None) -> str:
         folder = grok_session_cwd(sid)
         if folder:
             return folder
-    return os.getcwd()
+    try:
+        return os.getcwd()
+    except OSError:
+        # The folder was removed under the session (a card's worktree
+        # released while it still ran). The shell's own record of where it
+        # started is the next best answer; never raise from here, because a
+        # raise on a tool call's path left the call unanswered.
+        return str(env.get("PWD") or "")
 
 
 #: A project's enrolment key folder and file. Dark Army only watches projects the
@@ -1773,8 +2072,8 @@ class ChannelServer:
     def notify_daemon(self, msg: dict) -> bool:
         """Fire-and-forget up to the daemon. Never raises: with no daemon there
         is nothing to be done about it, and this runs inside somebody's editor."""
-        msg = self._keyed(msg)
         try:
+            msg = self._keyed(msg)
             with self._connect_daemon(2.0) as sock:
                 sock.sendall(json.dumps(msg).encode("utf-8") + b"\n")
             return True
@@ -1798,8 +2097,8 @@ class ChannelServer:
         turns that into an MCP `isError` result rather than leaving the id
         unanswered. An unanswered `tools/call` is a session waiting forever.
         """
-        msg = self._keyed(msg)
         try:
+            msg = self._keyed(msg)
             with self._connect_daemon(self.CALL_TIMEOUT) as sock:
                 sock.sendall(json.dumps(msg).encode("utf-8") + b"\n")
                 sock.settimeout(self.CALL_TIMEOUT)
@@ -1881,6 +2180,8 @@ class ChannelServer:
             return self._call_add_card(args)
         if verb == "close_card":
             return self._call_close_card(args)
+        if verb == "file_route":
+            return self._call_file_route(args)
         if verb == "attach_plan":
             return self._call_attach_plan(args)
         if verb == "nothing_to_plan":
@@ -1893,10 +2194,18 @@ class ChannelServer:
             return self._call_needs_decision(args)
         if verb == "answer_card":
             return self._call_answer_card(args)
+        if verb == "goal_post":
+            return self._call_goal_post(args)
+        if verb == "goal_read":
+            return self._call_goal_read(args)
         if verb == "knowledge_read":
             return self._call_knowledge_read(args)
         if verb == "knowledge_write":
             return self._call_knowledge_write(args)
+        if verb == "pilot_lessons_read":
+            return self._call_pilot_lessons_read(args)
+        if verb == "pilot_lessons_write":
+            return self._call_pilot_lessons_write(args)
         if verb == "request_start":
             return self._call_request_start(args)
         if verb == "next_card":
@@ -1909,7 +2218,67 @@ class ChannelServer:
             return self._call_report_issue(args)
         if verb == "report_papercut":
             return self._call_report_papercut(args)
+        if verb == "tidy_cards":
+            return self._call_tidy_cards(args)
+        if verb == "propose_setting":
+            return self._call_propose_setting(args)
+        if verb == "open_setting":
+            return self._call_open_setting(args)
         return self._tool_result(f"unknown tool: {name}", is_error=True)
+
+    @staticmethod
+    def _tidy_args(args: dict) -> tuple:
+        """`(remove, priority)` from a `dark_army_tidy_cards` call, clamped:
+        ids stripped and cut to 64 characters, duplicates dropped in order,
+        scores kept only when they are whole numbers 0..100. A schema is a
+        description rather than a gate, so this re-checks; the daemon checks
+        again."""
+        remove, seen = [], set()
+        raw = args.get("remove")
+        for item in (raw if isinstance(raw, list) else [])[:MAX_TIDY_REMOVALS]:
+            cid = str(item or "").strip()[:64]
+            if cid and cid not in seen:
+                seen.add(cid)
+                remove.append(cid)
+        priority = {}
+        raw = args.get("priority")
+        for key, value in list((raw if isinstance(raw, dict) else {}).items()
+                               )[:MAX_TIDY_PRIORITIES]:
+            cid = str(key or "").strip()[:64]
+            if (not cid or isinstance(value, bool)
+                    or not isinstance(value, (int, float, str))):
+                continue
+            try:
+                score = int(str(value).strip())
+            except ValueError:
+                continue
+            if 0 <= score <= 100:
+                priority[cid] = score
+        return remove, priority
+
+    def _call_tidy_cards(self, args: dict) -> dict:
+        """`dark_army_tidy_cards`. See `TIDY_TOOL`: the daemon decides who may
+        tidy and which cards; this only clamps."""
+        remove, priority = self._tidy_args(args)
+        if not remove and not priority:
+            return self._tool_result(
+                "name cards to remove or scores to set", is_error=True)
+        reply = self.call_daemon({
+            "type": "board_tidy_request",
+            # Who is asking is resolved by the daemon from the port, never
+            # said here.
+            "port": self.port,
+            "pid": os.getppid(),
+            "remove": remove,
+            "priority": priority,
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — nothing was changed.", is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused."), is_error=True)
+        return self._tool_result(str(reply.get("detail") or "Done."))
 
     def _call_propose_card(self, args: dict) -> dict:
         """`dark_army_propose_card`. See `PROPOSE_TOOL`: the daemon decides
@@ -2072,6 +2441,65 @@ class ChannelServer:
             "and press Start, and Dismiss is their no. Tell them that; do not "
             "ask again unless they say so.")
 
+    def _call_propose_setting(self, args: dict) -> dict:
+        """`dark_army_propose_setting`. See `PROPOSE_SETTING_TOOL`: it proposes,
+        it never sets. The empty and non-bool refusals are local as well as at
+        the daemon, `_call_close_card`'s reasoning."""
+        setting = str(args.get("setting") or "").strip()[:64]
+        on = args.get("on")
+        if not setting:
+            return self._tool_result("name the setting by its id", is_error=True)
+        if not isinstance(on, bool):
+            return self._tool_result(
+                "say whether to turn it on (true) or off (false)", is_error=True)
+        reply = self.call_daemon({
+            "type": "setting_propose_request",
+            # Who is asking is resolved by the daemon from the port, never
+            # said here.
+            "port": self.port,
+            "pid": os.getppid(),
+            "setting": setting,
+            "on": on,
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — nothing was proposed.",
+                is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the proposal."),
+                is_error=True)
+        sentence = str(reply.get("sentence") or "").strip()
+        return self._tool_result(
+            f"Proposed: '{sentence}' is on the person's Needs you list in "
+            "Dark Army's panel on the Mac. Nothing has changed yet: it "
+            "changes when they press Apply, and Dismiss is their no. Say "
+            "that in one line.")
+
+    def _call_open_setting(self, args: dict) -> dict:
+        """`dark_army_open_setting`. See `OPEN_SETTING_TOOL`: it only
+        navigates, and only when the person is reading Mission Control on the
+        Mac."""
+        row = str(args.get("row") or "").strip()[:160]
+        if not row:
+            return self._tool_result(
+                "give the row id in brackets from GET /api/settings-list",
+                is_error=True)
+        reply = self.call_daemon({
+            "type": "setting_open_request",
+            "port": self.port,
+            "pid": os.getppid(),
+            "row": row,
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — nothing was opened.", is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused to open it."),
+                is_error=True)
+        return self._tool_result(str(reply.get("detail") or "Done."))
+
     def _call_knowledge_read(self, args: dict) -> dict:
         """`dark_army_knowledge_read`. No project crosses this boundary — see
         `KNOWLEDGE_READ_TOOL`. `args` is ignored entirely: the schema declares
@@ -2138,6 +2566,56 @@ class ChannelServer:
             f"Filed under {key} in this project's notes. Nothing else "
             "changed.")
 
+    def _call_pilot_lessons_read(self, args: dict) -> dict:
+        """`dark_army_pilot_lessons_read`. Takes nothing; `args` is ignored."""
+        reply = self.call_daemon({
+            "type": "pilot_lessons_read_request",
+            "port": self.port,
+            "pid": os.getppid(),
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer - the lessons were not read.",
+                is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the read."),
+                is_error=True)
+        return self._tool_result(render_pilot_lessons(reply))
+
+    def _call_pilot_lessons_write(self, args: dict) -> dict:
+        """`dark_army_pilot_lessons_write`. The empty text and a `based_on`
+        that is not a non-negative integer are refused here, `_call_knowledge_write`'s
+        reasoning; the length is the daemon's to refuse in words."""
+        text = str(args.get("text") or "")
+        based_on = args.get("based_on")
+        if not text.strip():
+            return self._tool_result("the lessons need some text",
+                                     is_error=True)
+        if (isinstance(based_on, bool) or not isinstance(based_on, int)
+                or based_on < 0):
+            return self._tool_result(
+                "based_on must be the version number the read reported "
+                "(0 for an empty page)", is_error=True)
+        reply = self.call_daemon({
+            "type": "pilot_lessons_write_request",
+            "port": self.port,
+            "pid": os.getppid(),
+            "text": text,
+            "based_on": based_on,
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer - the lessons were not stored.",
+                is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the lessons."),
+                is_error=True)
+        return self._tool_result(
+            f"Stored as version {reply.get('version')}. Nothing else "
+            "changed.")
+
     def _call_answer_card(self, args: dict) -> dict:
         """`dark_army_answer_card`. No card id crosses this boundary — see
         `ANSWER_TOOL`. The empty-answer refusal is local as well as at the
@@ -2168,6 +2646,47 @@ class ChannelServer:
                 is_error=True)
         return self._tool_result(
             "Answered on the card's thread. Change nothing else.")
+
+    def _call_goal_post(self, args: dict) -> dict:
+        """`dark_army_goal_post`. No card, session or goal id crosses this
+        boundary — see `GOAL_POST_TOOL`. The empty refusal is local as well as
+        at the daemon, `_call_answer_card`'s reasoning."""
+        text = str(args.get("text") or "").strip()[:2000]
+        if not text:
+            return self._tool_result("a post needs some text", is_error=True)
+        reply = self.call_daemon({
+            "type": "goal_post_request",
+            "port": self.port,
+            "pid": os.getppid(),
+            "text": text,
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — the post was not stored.",
+                is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the post."),
+                is_error=True)
+        return self._tool_result(str(reply.get("detail") or "Posted."))
+
+    def _call_goal_read(self, args: dict) -> dict:
+        """`dark_army_goal_read`: no arguments, the daemon resolves the goal
+        from the calling session. Writes nothing."""
+        reply = self.call_daemon({
+            "type": "goal_read_request",
+            "port": self.port,
+            "pid": os.getppid(),
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — the thread was not read.",
+                is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the read."),
+                is_error=True)
+        return self._tool_result(str(reply.get("detail") or ""))
 
     def _call_needs_manual_check(self, args: dict) -> dict:
         """`dark_army_needs_manual_check`. No card id crosses this boundary — see
@@ -2456,6 +2975,58 @@ class ChannelServer:
             "this session has already written goes on the card with this "
             "tool's `plan` argument, not in its notes.)" + links_note)
 
+    def _call_file_route(self, args: dict) -> dict:
+        """`dark_army_file_route`: clamp every string, drop what is not an
+        object, and send the whole route in one `board_route_request` with
+        this process's port, secret and parent pid (`_call_add_card`'s
+        addressing). Answers in words."""
+        raw = args.get("steps")
+        steps = []
+        for item in raw if isinstance(raw, list) else []:
+            if not isinstance(item, dict):
+                continue
+            deps = item.get("depends_on")
+            steps.append({
+                "key": str(item.get("key") or "").strip()[:32],
+                "title": str(item.get("title") or "").strip()[:120],
+                "summary": str(item.get("summary") or "").strip()[:400],
+                "plan": str(item.get("plan") or "").strip()[:1024],
+                "depends_on": [str(v).strip()[:64] for v in deps
+                               if isinstance(v, (str, int))
+                               and str(v).strip()][:8]
+                if isinstance(deps, list) else [],
+            })
+        steps = steps[:ROUTE_MAX_STEPS + 1]
+        if not steps:
+            return self._tool_result("a route needs at least one step",
+                                     is_error=True)
+        keep_raw = args.get("keep")
+        keep = [str(v).strip()[:64] for v in keep_raw
+                if isinstance(v, (str, int)) and str(v).strip()
+                ][:ROUTE_KEEP_MAX] if isinstance(keep_raw, list) else []
+        reply = self.call_daemon({
+            "type": "board_route_request",
+            "port": self.port,
+            "secret": self.secret,
+            "pid": os.getppid(),
+            "steps": steps,
+            "keep": keep,
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — the route was not filed.",
+                is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the route."),
+                is_error=True)
+        filed = int(reply.get("filed") or 0)
+        replaced = int(reply.get("replaced") or 0)
+        return self._tool_result(
+            f"Filed {filed} steps of the route; replaced {replaced} waiting "
+            "steps. Dark Army starts and merges them in order by itself and "
+            "wakes you only when judgement is needed.")
+
     def handle_stdio_message(self, msg) -> None:
         if not isinstance(msg, dict):
             # A JSON array parses and then dies on `.get`. It cannot carry an
@@ -2535,10 +3106,36 @@ class ChannelServer:
                 continue
             try:
                 self.handle_stdio_message(msg)
-            except Exception:
+            except Exception as exc:
                 # A handler bug on one message must not end the process —
                 # exiting here silently severs the session's only channel.
+                # And a request is still answered: an unanswered id is a
+                # session waiting until its client gives up (thirty minutes
+                # for a tool call), so the failure goes back as an error.
+                self._answer_failed(msg, exc)
                 continue
+
+    def _answer_failed(self, msg, exc) -> None:
+        """Answer a request whose handler raised. A tool call gets an
+        `isError` result the model can read; any other request a JSON-RPC
+        error. A notification (no id) is owed nothing. Never raises."""
+        try:
+            if not isinstance(msg, dict) or msg.get("id") is None:
+                return
+            mid = msg.get("id")
+            why = f"{type(exc).__name__}: {exc}"[:300]
+            if msg.get("method") == "tools/call":
+                self.send({"jsonrpc": "2.0", "id": mid,
+                           "result": self._tool_result(
+                               "Dark Army's channel failed on this call "
+                               f"({why}) — nothing was stored.",
+                               is_error=True)})
+            else:
+                self.send({"jsonrpc": "2.0", "id": mid,
+                           "error": {"code": -32603,
+                                     "message": f"internal error: {why}"}})
+        except Exception:
+            pass  # stdout itself is gone; there is nobody left to answer
 
 
 def main(argv=None) -> None:

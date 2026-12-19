@@ -1,0 +1,127 @@
+"""Every GitHub workflow is checked here, on this Mac, before it is pushed.
+
+A workflow mistake used to be found only on GitHub, after the push: a job
+that names a job that does not exist, an `if:` that reads an output nobody
+declares, an anchor that does not resolve. Those fail on the runner, minutes
+in, and for the TestFlight workflow that means no phone build. This suite
+parses every file under `.github/workflows/` the way GitHub does (YAML with
+anchors and aliases) and checks the references between jobs, so the host
+suite — which every change runs before it is committed — catches them first.
+
+It also pins the TestFlight upload's two-machine fallback (18 Dec 2026):
+GitHub's hosted Macs run short one label at a time, and a job no machine
+picks up is dropped after 15 minutes. See `testflight.yml`, `upload`.
+
+No YAML library is installed in `host/.venv`; macOS ships Ruby with Psych,
+so Ruby parses and hands back JSON. Without Ruby the parse tests skip.
+"""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+WORKFLOWS = sorted((REPO_ROOT / ".github" / "workflows").glob("*.yml"))
+RUBY = shutil.which("ruby")
+
+_LOAD = ("require 'yaml'; require 'json'; "
+         "print JSON.generate(YAML.safe_load(File.read(ARGV[0]), "
+         "aliases: true, permitted_classes: []))")
+
+
+def _load(path: Path) -> dict:
+    if RUBY is None:
+        pytest.skip("no ruby to parse YAML with")
+    done = subprocess.run([RUBY, "-e", _LOAD, str(path)],
+                          capture_output=True, text=True)
+    assert done.returncode == 0, f"{path.name} does not parse: {done.stderr}"
+    data = json.loads(done.stdout)
+    # YAML 1.1 reads a bare `on:` key as the boolean true.
+    if "on" not in data and "true" in data:
+        data["on"] = data.pop("true")
+    return data
+
+
+def _needs(job: dict) -> list[str]:
+    needs = job.get("needs") or []
+    return [needs] if isinstance(needs, str) else list(needs)
+
+
+def _strings(node) -> list[str]:
+    if isinstance(node, str):
+        return [node]
+    if isinstance(node, dict):
+        return [s for v in node.values() for s in _strings(v)]
+    if isinstance(node, list):
+        return [s for v in node for s in _strings(v)]
+    return []
+
+
+@pytest.mark.parametrize("path", WORKFLOWS, ids=lambda p: p.name)
+def test_the_workflow_parses_and_its_jobs_hang_together(path):
+    data = _load(path)
+    assert "on" in data, f"{path.name}: no trigger"
+    jobs = data.get("jobs") or {}
+    assert jobs, f"{path.name}: no jobs"
+    for name, job in jobs.items():
+        assert re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", name), name
+        assert "runs-on" in job or "uses" in job, f"{path.name}:{name} has no runs-on"
+        needs = _needs(job)
+        for need in needs:
+            assert need in jobs, f"{path.name}:{name} needs unknown job {need!r}"
+        text = "\n".join(_strings({k: v for k, v in job.items() if k != "steps"})
+                         + _strings(job.get("steps") or []))
+        for ref, output in re.findall(r"needs\.([A-Za-z0-9_-]+)\.outputs\.([A-Za-z0-9_]+)", text):
+            assert ref in needs, f"{path.name}:{name} reads needs.{ref} without needing it"
+            declared = (jobs[ref].get("outputs") or {})
+            assert output in declared, \
+                f"{path.name}:{name} reads {ref}.outputs.{output}, which {ref} does not declare"
+        for ref in re.findall(r"needs\.([A-Za-z0-9_-]+)\.result", text):
+            assert ref in needs, f"{path.name}:{name} reads needs.{ref} without needing it"
+        step_ids = {s.get("id") for s in job.get("steps") or [] if isinstance(s, dict)}
+        for ref in re.findall(r"steps\.([A-Za-z0-9_-]+)\.outputs", text):
+            assert ref in step_ids, f"{path.name}:{name} reads steps.{ref}, which is no step id"
+
+
+def _testflight() -> dict:
+    return _load(REPO_ROOT / ".github" / "workflows" / "testflight.yml")["jobs"]
+
+
+def test_the_upload_tries_two_machine_kinds():
+    jobs = _testflight()
+    first, fallback = jobs["upload"], jobs["upload_fallback"]
+    assert first["runs-on"] == "xcode-27"
+    assert fallback["runs-on"] == "macos-26"
+    # One set of steps: the fallback is the same job on another machine.
+    assert fallback["steps"] == first["steps"]
+    assert first["steps"][0]["id"] == "started"
+    assert "started=true" in first["steps"][0]["run"]
+    assert any(s.get("id") == "shipped" and "shipped=true" in s.get("run", "")
+               for s in first["steps"])
+    assert first["environment"] == fallback["environment"] == "testflight"
+
+
+def test_the_fallback_runs_only_when_no_machine_took_the_first():
+    jobs = _testflight()
+    gate = jobs["upload_fallback"]["if"]
+    assert "always()" in gate
+    assert "needs.upload.outputs.started != 'true'" in gate
+    assert "needs.phone.result == 'success'" in gate
+    assert "github.repository == 'androszr/dark-army'" in gate
+
+
+def test_a_real_failure_still_turns_the_run_red():
+    # `upload` may swallow its own failure only because `shipped` checks a
+    # build actually went up.
+    jobs = _testflight()
+    assert jobs["upload"].get("continue-on-error") is True
+    verdict = jobs["shipped"]
+    assert set(_needs(verdict)) == {"phone", "upload", "upload_fallback"}
+    assert "always()" in verdict["if"]
+    run = verdict["steps"][-1]["run"]
+    assert "exit 1" in run and "exit 0" in run

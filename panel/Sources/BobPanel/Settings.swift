@@ -217,6 +217,10 @@ extension DaemonClient {
         /// switch off and no list — never an account that is not there.
         var launchAccountsEnabled = false
         var launchAccountChoice = "auto"
+        /// "Helpers use": `main` or an account id, which account the agents'
+        /// shunt helper runs on. Desk-only; defaults to Main against an older
+        /// menu bar.
+        var helperAccountChoice = "main"
         /// The two limits Automatic moves on at and a hand-off triggers on,
         /// and the hand-off switch (`docs/launch-accounts.md`, *Two
         /// thresholds*). Defaults against an older menu bar that sends none.
@@ -316,6 +320,9 @@ extension DaemonClient {
             if let v = raw["launch_account_choice"] as? String, !v.isEmpty {
                 launchAccountChoice = v
             }
+            if let v = raw["helper_account_choice"] as? String, !v.isEmpty {
+                helperAccountChoice = v
+            }
             if let v = raw["launch_account_five_hour_percent"] as? Int {
                 launchAccountFiveHourPercent = v
             }
@@ -350,6 +357,8 @@ extension DaemonClient {
         var ready = false
         var fiveHourPct: Double?
         var sevenDayPct: Double?
+        /// "Helpers today: 3 hand-offs", drawn verbatim; empty reads no row.
+        var helperLine = ""
 
         static let main = LaunchAccount(
             id: "main", label: "Main", configDir: "~/.claude",
@@ -381,12 +390,14 @@ extension DaemonClient {
             ready = row["ready"] as? Bool ?? false
             fiveHourPct = Self.percent(row["five_hour_pct"])
             sevenDayPct = Self.percent(row["seven_day_pct"])
+            helperLine = row["helper_line"] as? String ?? ""
         }
 
         func withReading(_ raw: [String: Any]) -> LaunchAccount {
             var copy = self
             copy.fiveHourPct = Self.percent(raw["five_hour_pct"])
             copy.sevenDayPct = Self.percent(raw["seven_day_pct"])
+            copy.helperLine = raw["helper_line"] as? String ?? ""
             return copy
         }
 

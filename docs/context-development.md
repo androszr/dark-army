@@ -89,6 +89,17 @@ swiftc -parse` over `ios/`, ~4s). Locally **only for an `ios/` change** (`gate.s
 `-skipPackagePluginValidation` and a `-derivedDataPath` under `$SCRATCH/build`;
 `docs/machine-load.md`, *The phone's simulator tests*.
 
+**A workflow is checked before it is pushed, and the upload never waits on one
+machine kind.** `test_ci_workflows_parse.py` parses every
+`.github/workflows/*.yml` with anchors (Ruby's Psych; skipped without Ruby)
+and refuses a `needs:` naming no job, a `needs.X.outputs.Y` that `X` does not
+declare or does not need, and a `steps.ID` that is no step. TestFlight's
+`upload` asks for `xcode-27`; `upload_fallback` runs the same `*upload_steps`
+on `macos-26` only when no machine picked `upload` up (its first step writes
+`started=true`); `shipped` turns the run red unless one of them uploaded,
+which is why `upload` carries `continue-on-error`. GitHub drops a job no
+machine takes after 15 minutes, and its Macs run short one label at a time.
+
 **The phone does not clip prose** — no `.lineLimit(` on a line that wraps, and
 a `.navigationTitle` is always a literal (`test_phone_text_in_full.py`,
 `docs/phone-contract.md`).
@@ -197,6 +208,8 @@ What the helper did is counted, never estimated: `tools/ship_efficiency.py
 shunt --ledgers <dir>` reads the per-session ledgers, and `## Delegation` in
 `docs/ship-efficiency.md` says what was and was not measured. Scout and
 scouting also hand research to the helper (`research.py`; `## Delegation`).
+On Claude the helper may run on another registered account (`docs/launch-accounts.md`,
+*Helpers on another account*).
 
 Skills may fill read-only facts in at load: `docs/ship-efficiency.md`, *Load-time context*.
 
@@ -219,6 +232,7 @@ says what counts as risky here. The skill is
 `~/.claude/skills/review/SKILL.md` are byte copies written by
 `tools/sync_review_skill.py` (`--check`), pinned by
 `host/tests/test_review_skill.py`. From a card folder it reads the main
-checkout's code map and never refreshes it (`docs/card-worktrees.md`, *Review
-and merge*). Not `/code-review`, the deep sweep
+checkout's code map through `gate.sh gitnexus` and never refreshes it
+(`docs/card-worktrees.md`, *What a card run borrows from the main checkout*;
+*Review and merge*). Not `/code-review`, the deep sweep
 that applies fixes.
