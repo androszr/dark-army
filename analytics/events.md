@@ -95,6 +95,8 @@ anonymous `distinct_id`.
 | `composer_opened` | the New card composer opens | — | How many cards start as a typed idea? | live |
 | `terminals_toggled` | the Terminals view opens or closes | `open` | Do people work in Dark Army's own terminals? | live |
 | `autopilot_fix_pressed` | Fix with an agent pressed on the Autopilot page's Trouble section | `ok` | Do people hand a goal's trouble to an agent, and does it start? | live |
+| `hard_rules_opened` | the Hard rules window is opened | `via` (`settings`, `goal_card`, `card_window`, `maintenance`, `start_when_planned`, `composer`), `prose_only` | Do people look at the list before arming unattended work? | live |
+| `hard_rules_counted` | a root's hard-rule counts change from its last measurement (and once per root after a daemon start) | `prose_only`, `enforced`, `judgment`, `total`, `own_checkout` | Does the number of only-asked-for rules fall once people have seen it? | live |
 | `settings_opened` | the Settings window opens | — | How often are settings changed? | live |
 | `permission_answer_pressed` | Allow or Deny pressed on a panel prompt | `allow` | How many prompts are answered at the desk? | live |
 | `panel_screen_viewed` | a panel view or rail pair leaves the front (moved off, or the window went away); dwells under 1 s are not sent | `screen`, `previous`, `rail`, `via`, `ended`, `duration_seconds`, `arrow_moves` | Which views and rail tabs are used, reached how, and for how long? | live |

@@ -44,6 +44,7 @@ extension SettingsMenuModel {
                     title: "Checks",
                     kind: .custom(.manualChecks(root: project.root))))
                 nested.append(readinessRow(enrollment, root: project.root))
+                nested.append(hardRulesRow(enrollment, root: project.root))
                 if agentModels.available {
                     nested.append(submenu(
                         "Agent models",
@@ -114,6 +115,21 @@ extension SettingsMenuModel {
             id: "submenu:readiness:\(root)",
             tooltip: "A warning, never a gate: you can still press Start.",
             rows: rows)
+    }
+
+    /// The project's hard rules, in the daemon's one line
+    /// (`readiness.rules.line`), pressing which opens the list. "Not measured
+    /// yet" where the table has no `rules` for the root.
+    static func hardRulesRow(_ enrollment: Enrollment, root: String) -> SettingsRow {
+        let line = enrollment.readiness?.summary(for: root)?.rules?.line ?? ""
+        return SettingsRow(
+            id: "custom:hardRules:\(root)",
+            title: line.isEmpty ? "Hard rules · not measured yet"
+                                : "Hard rules · \(line)",
+            kind: .custom(.hardRules(root: root)),
+            tooltip: "Which of the project's never and always rules are "
+                + "enforced and which are only asked for. A warning, never "
+                + "a gate.")
     }
 
     /// The project's quiet switch: sound and banners, or quiet — no chime,
