@@ -228,7 +228,8 @@ after a confirmed press per project.
   rendered project has seven roles (a profile's same-named brief overlays
   the generic one, as web's security reviewer does), and both shipped
   profiles route them from their Reviewers rows. A profile is any folder
-  holding a `profile.json`: `web` / `ios` / `both`, any other vendored
+  holding a `profile.json`: `web` / `ios` / `both`, any other vendored (`mac`,
+  "Mac app": a Swift package built and tested with `swift build` / `swift test`)
   folder, or one of the person's own under `~/.dark-army/profiles/<id>/`
   (`paths.USER_PROFILES_PATH`, read-only to Dark Army). A shipped name
   always wins; a symlinked folder, or a link inside one, is never read.

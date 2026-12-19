@@ -752,18 +752,36 @@ struct SettingsLineView: View {
                         }
                     }
                 } else {
-                    HStack(spacing: 6) {
-                        ForEach(run) { entry in
-                            SettingsBorderedButton(title: entry.row.title,
-                                                   checked: entry.row.checked,
-                                                   disabled: entry.row.disabled) {
-                                if case .custom(let custom) = entry.row.kind {
-                                    actions.handleCustom(custom)
-                                }
+                    // Side by side, each title on one line, where the row
+                    // has room; otherwise stacked one a line at the
+                    // button's width — never squeezed until a title (the
+                    // agent pack's "Web — overwrite files?") breaks one
+                    // letter a line.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) {
+                            ForEach(run) { entry in
+                                choiceButton(entry).fixedSize()
                             }
                         }
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(run) { entry in
+                                choiceButton(entry, fullWidth: true)
+                            }
+                        }
+                        .frame(maxWidth: SettingsBorderedButton.maxWidth)
                     }
                 }
+            }
+        }
+    }
+
+    private func choiceButton(_ entry: SettingsEntry, fullWidth: Bool = false) -> some View {
+        SettingsBorderedButton(title: entry.row.title,
+                               checked: entry.row.checked,
+                               disabled: entry.row.disabled,
+                               fullWidth: fullWidth) {
+            if case .custom(let custom) = entry.row.kind {
+                actions.handleCustom(custom)
             }
         }
     }

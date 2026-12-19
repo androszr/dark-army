@@ -1,0 +1,6 @@
+# Offered on top of the pack's base gitignore.txt for the Mac profile.
+.build/
+.swiftpm/
+xcuserdata/
+*.xcuserstate
+*.dSYM

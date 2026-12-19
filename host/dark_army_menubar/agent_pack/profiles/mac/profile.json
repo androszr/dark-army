@@ -1,0 +1,31 @@
+{
+  "name": "mac",
+  "label": "Mac app",
+  "summary": "Native macOS app (SwiftUI/AppKit, menu-bar or windowed) built as a Swift package with swift build and swift test, installed locally.",
+  "src_dir": "app/",
+  "gates": [
+    ["app_build_gate", "swift build --package-path app"],
+    ["app_test_gate", "swift test --package-path app"]
+  ],
+  "reviewers": [
+    ["{{P}}-integration-reviewer", "Package\\.(swift|resolved)$|\\.entitlements$|Info[A-Za-z-]*\\.plist$|^scripts/|build|install|LaunchAgent|\\.github/workflows/|Codable|UserDefaults|SwiftData|CoreData|Migration|Schema"],
+    ["{{P}}-security-reviewer", "Keychain|Auth|Token|Secret|Credential|URLSession|WebSocket|NWListener|Process\\(|NSTask|onOpenURL|OpenURL|\\.entitlements$|Info[A-Za-z-]*\\.plist$"]
+  ],
+  "areas": ["backbone", "gate", "universal"],
+  "primary_reviewer": "{{P}}-integration-reviewer",
+  "after_steps": [
+    ["build", "Build", "run the app_build_gate command from docs/context.md and report its result"],
+    ["test", "Test", "run the app_test_gate command from docs/context.md and report its result"],
+    ["commit", "Commit", "make one commit of the working tree in the repository's whole-sentence style"],
+    ["push", "Push to the remote", "git push to the upstream branch"]
+  ],
+  "settings_allow": [
+    "Bash(swift build:*)",
+    "Bash(swift test:*)",
+    "Bash(plutil:*)",
+    "Bash(codesign -d:*)"
+  ],
+  "one_time_steps": [
+    "Set src_dir and the two app gates in docs/context.md to the folder holding Package.swift if it is not app/."
+  ]
+}
