@@ -201,7 +201,7 @@ or an idea's key (`docs/scouting.md`).
 
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
-| `scouting_page_added` | a link is accepted on the Scouting page | `ok`, `started`, `surface` (`desk` / `phone`) | Is the Scouting page used, and do starts get refused? | live |
+| `scouting_page_added` | a link is accepted on the Scouting page | `ok`, `started`, `surface` (`desk` / `phone`), `source` (`page` / `github` / `youtube`) | Is the Scouting page used, and do starts get refused? | live |
 | `scouting_plans_created` | Create plans is confirmed | `ideas`, `refine_ok`, `surface` | How many scouted ideas become planned work? | live |
 | `scouting_ideas_deleted` | Delete is confirmed | `ideas`, `surface` | How many scouted ideas are unwanted? | live |
 

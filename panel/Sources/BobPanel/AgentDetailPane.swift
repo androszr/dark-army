@@ -279,7 +279,14 @@ struct AgentDetailPane: View {
 
     @ViewBuilder private var runRails: some View {
         let board = client.boardFeed.board
-        if let card = boardCard ?? originCard {
+        if let card = boardCard, card.isGoal {
+            // A goal card's own map: its route, now, done and ahead
+            // (`GoalMissionBand`), never the five-stage journey.
+            GoalMissionBand(client: client, card: card)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+            Rectangle().fill(Theme.hair).frame(height: 1)
+        } else if let card = boardCard ?? originCard {
             CardJourneyRail(client: client, card: card)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 6)

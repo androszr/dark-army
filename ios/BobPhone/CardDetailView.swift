@@ -1188,8 +1188,15 @@ struct PhoneCardDetailView: View {
         // (`CardJourney.runRails`: Prep, Review & merge, Deploy). Timed off
         // the on-open read's timeline where this Mac sends one; its open
         // line is the TIMELINE section's, so the rail draws none here.
-        JourneyRail(steps: CardJourney.steps(card: card, report: cardFull?.timeline),
-                    caption: nil)
+        if card.kind == "goal" {
+            // A goal card draws its mission map instead of the five-stage
+            // journey: the route, now, ahead, done and its outcomes.
+            GoalMissionTile(client: client, goalId: card.id)
+                .padding(.vertical, 4)
+        } else {
+            JourneyRail(steps: CardJourney.steps(card: card, report: cardFull?.timeline),
+                        caption: nil)
+        }
         ForEach(CardJourney.runRails(
             card: card,
             planner: Specialists.parse(card.agentTrail).contains("bc-planner"),
