@@ -1414,8 +1414,14 @@ struct BoardCardView: View {
     /// progress reads it.
     @ViewBuilder
     private var toolControl: some View {
-        let chipOnly = ProviderChoice.wordChipOnly(tools: chrome.tools,
-                                                   selected: card.tool)
+        // Local is a tile of its own beside Claude (a Claude card on a
+        // `local:<tag>` model), so the row reads the pair, not the tool.
+        let offered = ProviderChoice.offered(tools: chrome.tools,
+                                             localModels: chrome.localModels,
+                                             model: card.model)
+        let shown = ProviderChoice.shown(tool: card.tool, model: card.model)
+        let chipOnly = ProviderChoice.wordChipOnly(tools: offered,
+                                                   selected: shown)
         if canRetool {
             if chipOnly {
                 // A row that cannot show the truth hands back to the word
@@ -1428,11 +1434,11 @@ struct BoardCardView: View {
                           + "card names one it no longer offers — choose again "
                           + "in the card's detail window.")
             } else {
-                ProviderSwitch(tools: chrome.tools, installed: chrome.installed,
-                               selected: card.tool,
+                ProviderSwitch(tools: offered, installed: chrome.installed,
+                               selected: shown,
                                interactive: true,
                                showsNobody: false,
-                               pick: setTool,
+                               pick: pickAssistant,
                                // The panel's key monitor stands aside while
                                // the row holds the keyboard. Reported with
                                // this card's identity: another tile's
@@ -2242,13 +2248,30 @@ struct BoardCardView: View {
         }
     }
 
-    private func setTool(_ tool: String) {
+    /// A press on the row: `ProviderChoice.write` turns the tile into the
+    /// card's (tool, model) pair — Local is Claude on a local model.
+    private func pickAssistant(_ picked: String) {
+        guard let write = ProviderChoice.write(picked: picked, tool: card.tool,
+                                               model: card.model,
+                                               localModels: chrome.localModels)
+        else { return }
+        if write.tool != card.tool {
+            setTool(write.tool, model: write.model)
+        } else {
+            setTool(nil, model: write.model)
+        }
+    }
+
+    private func setTool(_ tool: String?, model: String = "") {
         state.disarm()
         Task { @MainActor in
-            // Only `tool` — the store clears a now-wrong model itself, so no
-            // route can miss the clear and the panel keeps no bookkeeping of
-            // its own about which model belongs to which assistant.
-            let result = await client.boardUpdate(card.id, fields: ["tool": tool])
+            // `tool` alone for an ordinary pick — the store clears a
+            // now-wrong model itself. A pick of Local, or Claude from Local,
+            // names the model too, in the same write.
+            var fields: [String: String] = [:]
+            if let tool { fields["tool"] = tool }
+            if tool == nil || !model.isEmpty { fields["model"] = model }
+            let result = await client.boardUpdate(card.id, fields: fields)
             state.refusals[card.id] = result.ok ? "" : result.detail
             await client.refresh()
         }

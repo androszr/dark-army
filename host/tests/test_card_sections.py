@@ -340,16 +340,16 @@ def test_the_mac_lead_assistant_row_is_the_tiles_and_writes_at_once():
     lead = _block(identity, 'field("Assistant", "Who takes it when it starts.") {')
     assert "editor.draft.tool" not in lead
     assert "if canRetool(live) {" in lead
-    assert "pick: { setTool(live, $0) }" in lead
+    assert "pick: { pickAssistant(live, $0) }" in lead
     assert "ProviderSwitch.recordMark(selected: live.tool)" in lead
     assert "interactive: false" in lead
     assert "if canRetool(live) || !live.tool.isEmpty {" in identity
     fields = _block(panel, "private var fields: some View {")
     draft = _block(fields, 'field("Assistant", "Who takes it when it starts.") {')
-    assert "pick: { editor.draft.tool = $0 }" in draft
+    assert "editor.draft.tool = write.tool" in draft
     retool = _block(panel, "private func canRetool(_ live: BoardCard) -> Bool {")
     assert "live.sessionId.isEmpty && !live.isDispatching" in retool
-    set_tool = _block(panel, "private func setTool(_ live: BoardCard, _ tool: String) {")
+    set_tool = _block(panel, 'private func setTool(_ live: BoardCard, _ tool: String, model: String = "") {')
     assert "state.disarm()" in set_tool
     # Save sends `draft.tool` at `draft.revision`; this write moved both.
     assert "editor.draft.tool = tool" in set_tool
@@ -366,7 +366,7 @@ def test_the_mac_lead_assistant_pick_is_guarded_and_adopts_the_replys_revision()
     daemon's guard on the next Save. The wire is `outcomeWrite`, the one
     seam that parses `revision`; `post()` / `boardUpdate` do not."""
     panel = _code(_read(PANEL_VIEW))
-    set_tool = _block(panel, "private func setTool(_ live: BoardCard, _ tool: String) {")
+    set_tool = _block(panel, 'private func setTool(_ live: BoardCard, _ tool: String, model: String = "") {')
     assert 'client.outcomeWrite(' in set_tool
     assert 'action: "board_update", cardId: live.id' in set_tool
     assert '"expected_revision": String(editor.draft.revision)' in set_tool

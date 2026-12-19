@@ -572,7 +572,7 @@ struct AgentDetailHeader: View {
                     }
                     .buttonStyle(.plain)
                     .clickable()
-                    .accessibilityLabel("Show this session's card on the board")
+                    .accessibilityLabel("Open this session's card")
                 }
                 if agent.canJump && !agent.ownTerminal {
                     Button(action: onJump) {
@@ -1179,7 +1179,7 @@ struct CardBriefBand: View {
                     }
                     .buttonStyle(.plain)
                     .clickable()
-                    .accessibilityLabel("Show this session's card on the board")
+                    .accessibilityLabel("Open this session's card")
                 }
             }
             .font(Theme.mono(10))

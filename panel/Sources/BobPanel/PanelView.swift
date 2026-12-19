@@ -2723,13 +2723,24 @@ struct PanelView: View {
         board.soloProjectFilter(name)
     }
 
-    /// The detail header's `card ⌗` chip's path: resolve the session, then the card.
+    /// The `card ⌗` chip's path (the row's and the detail header's): resolve
+    /// the session, then open that card in the card window — the same verb
+    /// as a click on a board card (`BoardState.openEditor`). It used to run
+    /// `showCard(card:)`, the board reveal, which closed the detail and
+    /// narrowed the board to the one card instead of opening it. The detail
+    /// stays put: the card window is its own window.
     private func showCard(session: String) {
         guard let card = client.snapshot.board.card(forSession: session) else {
             Trace.log("show card — none for \(session.prefix(8))")
             return
         }
-        showCard(card: card)
+        let current = client.snapshot.board.cards.filter { $0.id == card.id && $0.root == card.root }
+        guard current.count == 1, let live = current.first else {
+            Trace.log("show card — gone \(card.id.prefix(8))")
+            return
+        }
+        board.openEditor(live, client: client)
+        Trace.log("open card \(live.id)")
     }
 
     /// Start every startable card in one project, and keep the daemon's own

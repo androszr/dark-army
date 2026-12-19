@@ -2324,6 +2324,8 @@ struct BoardChrome: Equatable {
     var autostartEnabled = false
     var tools: [String] = []
     var installed: [String: Bool] = [:]
+    /// The local choices (`local:<tag>`), so the row can offer the Local tile.
+    var localModels: [String] = []
 
     init(_ board: Board) {
         dispatchEnabled = board.dispatchEnabled
@@ -2332,6 +2334,7 @@ struct BoardChrome: Equatable {
         autostartEnabled = board.autostartEnabled
         tools = board.tools
         installed = board.installed
+        localModels = board.localModels
     }
 }
 
