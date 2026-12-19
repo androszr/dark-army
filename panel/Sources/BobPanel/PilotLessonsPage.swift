@@ -32,7 +32,12 @@ struct PilotLessonsPage: View {
                 versionList
             }
         }
-        .onAppear { actions.loadPilotLessons() }
+        .onAppear {
+            if PilotLessonsRules.rereadOnAppear(
+                loaded: state.pilotLessons, draft: state.pilotLessonsDraft) {
+                actions.loadPilotLessons()
+            }
+        }
     }
 
     private var editor: some View {

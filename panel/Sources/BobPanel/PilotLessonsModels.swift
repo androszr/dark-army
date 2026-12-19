@@ -112,6 +112,15 @@ enum PilotLessonsRules {
 
     static let dirtyRestoreNote = "Save or undo your edit first"
 
+    /// Whether the page re-reads when it appears. Not while an edit is
+    /// unsaved: the re-read would replace the draft with the daemon's text,
+    /// and keeping the draft over a newer report would base the next Save on
+    /// a version the person never read, slipping past the stale check.
+    static func rereadOnAppear(loaded: PilotLessonsReport?, draft: String) -> Bool {
+        guard let loaded else { return true }
+        return draft == loaded.text
+    }
+
     private static func grouped(_ n: Int) -> String {
         let digits = String(n)
         var out = ""

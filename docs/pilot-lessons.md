@@ -58,7 +58,9 @@ and `pilot_lessons_save` / `pilot_lessons_restore` through `/api/action`
 (`api_server.PILOT_LESSONS_ACTIONS`), on neither `LAN_ACTIONS` nor
 `REMOTE_ACTIONS` nor `SESSION_ACTIONS`, and the read not on `SESSION_READS`. A
 session token hears `DESK_TOKEN_REFUSAL`. Nothing rides SSE; the panel reads
-when its page appears and after each press.
+when its page appears (not while an edit is unsaved, so the draft and the
+version it is based on survive a trip to another section) and after each
+press.
 
 ## Why this is a deliberate cross-project channel
 
