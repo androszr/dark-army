@@ -628,7 +628,11 @@ and **carries what is there into the main checkout**
 byte-identical twin is left alone, and then the side copies are deleted so
 a non-forced remove no longer refuses an untracked check. A twin that
 **differs** is never overwritten — the folder is kept, with the same note —
-as it is when git cannot say. **DELETE (`board_worktree_remove`) resolves the
+as it is when git cannot say. A run therefore reads and edits its plan at the main checkout's
+`plan_path` and never copies it into the folder's `plans/`
+(`references/implement.md`, Phase 6); `host/tests/test_docs_current.py`
+resolves `plans/` citations against the main checkout from a linked worktree,
+so the card folder and the `gate.sh classify` baseline replay agree. **DELETE (`board_worktree_remove`) resolves the
 clash instead** (`resolve=True`): main's copy stays when it is newer, a newer
 side copy is saved beside it as `<stem>.from-<folder><ext>`, and the folder
 goes. A review, Review & merge or Fix helper that

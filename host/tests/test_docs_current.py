@@ -21,8 +21,57 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 # checked only on a machine that keeps its plans. CI never counts as one, even
 # when a branch force-adds a single plan and so creates the folder (run
 # 35828881336, 23 Sep 2026: one committed plan made every other citation fail).
-PLANS = REPO_ROOT / "plans"
-PLANS_KEPT = PLANS.is_dir() and not os.environ.get("CI")
+# From a linked worktree (a card's folder) plans resolve against the main
+# checkout, never the folder's own `plans/`, so a plan copied in changes nothing.
+
+
+def _main_checkout(root: Path) -> Path:
+    """The main checkout `root` is a linked worktree of, else `root`.
+
+    A filesystem read, never a `git` spawn: a spawn would move this file into
+    the slow tier. Any oddity (submodule, bare common dir, unreadable file)
+    falls back to `root`; this helper never raises.
+    """
+    try:
+        dotgit = root / ".git"
+        if not dotgit.is_file():
+            return root
+        line = next(
+            (ln for ln in dotgit.read_text(encoding="utf-8").splitlines()
+             if ln.startswith("gitdir:")),
+            None,
+        )
+        if line is None:
+            return root
+        gitdir = Path(line[len("gitdir:"):].strip())
+        if not gitdir.is_absolute():
+            gitdir = root / gitdir
+        common = Path((gitdir / "commondir").read_text(encoding="utf-8").strip())
+        if not common.is_absolute():
+            common = gitdir / common
+        common = common.resolve()
+        return common.parent if common.name == ".git" else root
+    except (OSError, ValueError):
+        return root
+
+
+def _missing_citations(root: Path, names, ci: bool) -> list[str]:
+    plans = _main_checkout(root) / "plans"
+    plans_kept = plans.is_dir() and not ci
+    missing = []
+    for name in names:
+        path = root / name
+        if not path.exists():
+            pytest.skip(f"{name} is not present in this checkout")
+        for cited in PATH_RE.findall(path.read_text(encoding="utf-8")):
+            if cited.startswith("plans/"):
+                if plans_kept and not (plans.parent / cited).exists():
+                    missing.append(f"{name} cites {cited}, which does not exist")
+                continue
+            if not (root / cited).exists():
+                missing.append(f"{name} cites {cited}, which does not exist")
+    return missing
+
 
 DOCS = (
     "README.md",
@@ -150,14 +199,83 @@ def _read(name: str) -> str:
 
 def test_every_cited_repo_path_exists():
     """A rename must not leave these documents pointing at a missing file."""
-    missing = []
-    for name in DOCS:
-        for cited in PATH_RE.findall(_read(name)):
-            if cited.startswith("plans/") and not PLANS_KEPT:
-                continue
-            if not (REPO_ROOT / cited).exists():
-                missing.append(f"{name} cites {cited}, which does not exist")
+    missing = _missing_citations(REPO_ROOT, DOCS, bool(os.environ.get("CI")))
     assert not missing, "\n".join(missing)
+
+
+def _write(path: Path, text: str = "x") -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def _linked(tmp_path: Path, gitdir_line: str) -> tuple[Path, Path]:
+    """The files git writes for a linked worktree, with no git spawned."""
+    main = tmp_path / "main"
+    _write(main / ".git" / "worktrees" / "card-x" / "commondir", "../..\n")
+    wt = tmp_path / "wt"
+    _write(wt / ".git", gitdir_line.replace("MAIN", str(main)) + "\n")
+    return main, wt
+
+
+def test_main_checkout_of_a_plain_folder_is_itself(tmp_path):
+    assert _main_checkout(tmp_path) == tmp_path
+
+
+def test_main_checkout_of_the_main_tree_is_itself(tmp_path):
+    (tmp_path / ".git").mkdir()
+    assert _main_checkout(tmp_path) == tmp_path
+
+
+def test_main_checkout_of_a_linked_worktree_is_the_main_tree(tmp_path):
+    main, wt = _linked(tmp_path, "gitdir: MAIN/.git/worktrees/card-x")
+    assert _main_checkout(wt) == main.resolve()
+
+
+def test_main_checkout_reads_a_relative_gitdir(tmp_path):
+    main, wt = _linked(tmp_path, "gitdir: ../main/.git/worktrees/card-x")
+    assert _main_checkout(wt) == main.resolve()
+
+
+def test_main_checkout_falls_back_for_a_submodule_style_file(tmp_path):
+    (tmp_path / "sub-git").mkdir()
+    _write(tmp_path / "wt" / ".git", f"gitdir: {tmp_path / 'sub-git'}\n")
+    assert _main_checkout(tmp_path / "wt") == tmp_path / "wt"
+    _write(tmp_path / "junk" / ".git", "\x00\xff not a gitdir")
+    assert _main_checkout(tmp_path / "junk") == tmp_path / "junk"
+
+
+def _cite(tmp_path: Path, *plans: str) -> tuple[Path, Path]:
+    main, wt = _linked(tmp_path, "gitdir: MAIN/.git/worktrees/card-x")
+    _write(wt / "doc.md", " ".join(f"`{p}`" for p in plans))
+    return main, wt
+
+
+def test_a_partial_plans_folder_in_a_worktree_is_not_missing(tmp_path):
+    main, wt = _cite(tmp_path, "plans/a.md", "plans/b.md")
+    _write(main / "plans" / "a.md")
+    _write(main / "plans" / "b.md")
+    _write(wt / "plans" / "a.md")
+    assert _missing_citations(wt, ("doc.md",), ci=False) == []
+
+
+def test_a_plan_missing_everywhere_is_still_reported(tmp_path):
+    main, wt = _cite(tmp_path, "plans/zzz.md")
+    _write(main / "plans" / "a.md")
+    out = _missing_citations(wt, ("doc.md",), ci=False)
+    assert len(out) == 1 and "plans/zzz.md" in out[0]
+
+
+def test_ci_still_skips_plan_citations(tmp_path):
+    main, wt = _cite(tmp_path, "plans/zzz.md")
+    _write(main / "plans" / "a.md")
+    assert _missing_citations(wt, ("doc.md",), ci=True) == []
+
+
+def test_a_main_checkout_without_plans_skips_plan_citations(tmp_path):
+    main, wt = _cite(tmp_path, "plans/zzz.md")
+    _write(wt / "plans" / "a.md")
+    assert _missing_citations(wt, ("doc.md",), ci=False) == []
 
 
 def _flat(text: str) -> str:
