@@ -29,11 +29,12 @@ def _cpu(monkeypatch):
         virtual_memory=lambda: types.SimpleNamespace(percent=61.0)))
     monkeypatch.setattr(mv, "_last_times", None)
     monkeypatch.setattr(mv, "read_ping", lambda run=None: 12.0)
+    monkeypatch.setattr(mv, "read_gpu", lambda run=None: None)
     return clock
 
 
 def _sample(ts, cpu=40):
-    return {"ts": int(ts), "cpu_pct": cpu, "ram_pct": 50, "ping_ms": 10,
+    return {"ts": int(ts), "cpu_pct": cpu, "gpu_pct": 20, "ram_pct": 50, "ping_ms": 10,
             "online": True, "percent": 35, "source": "battery"}
 
 

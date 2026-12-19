@@ -10377,7 +10377,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             burn_meter=self.__dict__.get("_burn_meter"))
 
     def vitals_snapshot(self) -> dict:
-        """The `vitals` section of `/api/state`: `cpu_pct`, `ram_pct`,
+        """The `vitals` section of `/api/state`: `cpu_pct`, `gpu_pct`, `ram_pct`,
         `ping_ms`, `online`. On the loop; a copy of the executor's memo,
         `{"available": False}` before the first read."""
         section = dict(self.__dict__.get("_vitals")
