@@ -3072,7 +3072,12 @@ struct PanelView: View {
             // The rail's choice, read here where the page is built, so the
             // pinned call site in the body keeps its spelling.
             scope: boardMirror.projectFilter,
-            projectNames: snapshot.board.projectNames)
+            projectNames: snapshot.board.projectNames,
+            // The rail's own All and Show only, so the board and every other
+            // page keep the project picked here.
+            onScope: { name in
+                if name.isEmpty { board.clearProjectFilter() } else { board.soloProjectFilter(name) }
+            })
     }
 
     /// The bar's **dashboard** segment: open it over everything, or close

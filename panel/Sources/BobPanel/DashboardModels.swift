@@ -506,6 +506,22 @@ enum DashboardRules {
         rows.filter { inScope($0.agent.project, selected: selected) }
     }
 
+    /// The resources rows under the rail's choice, order kept: every row
+    /// under All; under a choice only the chosen projects' own sessions.
+    /// Dark Army itself and Mission Control are nobody's project, so a choice
+    /// drops them — the working tile's rule. `projects` maps a session to its
+    /// agent's project; a session it lacks has ended and belongs to none.
+    static func scopedOwners(_ owners: [VitalsOwner], selected: Set<String>,
+                             projects: [String: String],
+                             missions: Set<String>) -> [VitalsOwner] {
+        guard !selected.isEmpty else { return owners }
+        return owners.filter { owner in
+            guard !owner.isDarkArmy, !missions.contains(owner.sessionId),
+                  let project = projects[owner.sessionId] else { return false }
+            return selected.contains(project)
+        }
+    }
+
     /// The board's cards under the rail's choice, order kept.
     static func scoped(_ cards: [BoardCard], selected: Set<String>) -> [BoardCard] {
         cards.filter { inScope($0.project, selected: selected) }

@@ -27,7 +27,9 @@ menu bar (`panel_process.py`), not respawned per click.
 draws one page over the wide pane *and* the rail — `LivePulse`, machine
 charts (`GET /api/vitals-history` every 15 s while shown), tiles, Decide
 now over the live fleet, limits, pipeline, jumps. **It follows the project
-rail**: Decide now, the fleet, the tiles and the pipeline keep the
+rail**, and its headline carries a picker (All, or one project) that
+writes the rail it covers: Decide now, the fleet, the tiles, the pipeline
+and the resources rows (`DashboardRules.scopedOwners`) keep the
 rail's choice (`DashboardRules.inScope`), "N more waiting in other
 projects" opens Inbox, the prompt reads `~/dashboard/<scope>`; machine,
 limits, spend, Mission Control and the pulse stay fleet-wide ("all
