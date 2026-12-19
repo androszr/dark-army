@@ -159,6 +159,30 @@ see a dependency you leave out, and would start that step too early.
   finish are the one exception), nor a step for work outside the charter's
   goal or against its **Never** line.
 
+## Flying a loop
+
+A charter with a `Keeps:` line is a **loop**, not a goal: it has no
+Done-when outcomes and no deadline, and you never finish it for "done when".
+Dark Army reads the number once a day, runs the loop a week at a time (the
+person's **Keep going for a week** press renews it; you cannot) and refuses
+your card with its reason when the loop may not file one. Each time you wake:
+
+1. Read `python3 .claude/skills/autopilot/goal_board.py`: it prints the loop's
+   own line first: the number and its limit, whether it is over or in line,
+   the open cards against the cap, and the week's end.
+2. **Paused** (the line says `LOOP PAUSED`) **or in line** → note it in
+   `progress.md` under `## Notes` and stop. Do not file, and do not try to
+   renew the loop.
+3. **Over the bound** → find what to fix. For `silent_events`, read
+   `analytics/events.md` and run `python3 .claude/skills/analytics/analytics_pull.py summary`, then
+   pick one event and file at most one small card for it with its plan (see *Filing a route* for how to write and preflight it; a loop never files a route, and Dark Army refuses `dark_army_file_route` on one). Dark Army refuses a card
+   past the loop's cap and says why; when it does, note the reason and stop.
+4. Never file a card for work outside the loop's **Goal** or against its
+   **Never** line.
+
+**Never close a loop card.** A loop has no end of its own: the person
+finishes it, and the goal card stays In progress when its week runs out.
+
 ## Finishing
 
 Finish as soon as the last card has finished — you need not wait for its

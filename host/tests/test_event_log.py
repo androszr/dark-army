@@ -49,11 +49,28 @@ def test_every_kind_has_a_sentence_case_here():
         "card_partner_switched", "card_partner_handoffs",
         "merge_trip", "merge_trip_resumed", "board_tidy",
         "goal_thread_post", "goal_thread_wake",
+        "loop_renewed", "loop_lapsed", "loop_reading", "loop_card_refused",
     }
     assert covered == set(KINDS)
     for kind in KINDS:
         assert sentence(kind, nickname="Vex", title="t", project="bob",
                         tool="Bash", outcome="allow") != ""
+
+
+def test_the_loop_sentences_say_what_happened_and_hold_no_path():
+    assert sentence("loop_renewed", title="Loop: events") == \
+        "You kept Loop: events going for a week"
+    assert sentence("loop_lapsed", title="Loop: events", count=2) == \
+        "Loop: events paused: its week ran out with 2 open cards"
+    assert sentence("loop_lapsed", title="L", count=1).endswith("1 open card")
+    assert sentence("loop_reading", title="L", count=4) == \
+        "L took today's reading: 4"
+    for reason in ("lapsed", "cap", "week_cap", "no_reading", "in_line",
+                   "duplicate", "other"):
+        text = sentence("loop_card_refused", title="L", reason=reason,
+                        path="/Users/someone/proj")
+        assert text.startswith("L was refused a card: ")
+        assert "/" not in text and "someone" not in text
 
 
 def test_the_route_sentences_name_the_goal_and_a_count_only():
