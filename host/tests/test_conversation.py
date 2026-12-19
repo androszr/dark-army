@@ -1296,3 +1296,57 @@ def test_an_ask_with_no_question_adds_no_turn():
     acc = conversation._Accum()
     conversation.fold_claude(_ask_line([{"header": "x"}, "junk"]), acc)
     assert [t.kind for t in acc.turns] == ["agent", "tool"]
+
+
+def _send_file_line(tool_input: dict) -> dict:
+    return {
+        "type": "assistant",
+        "timestamp": "2026-12-19T21:46:00Z",
+        "message": {"model": "claude-opus-5-5", "content": [
+            {"type": "tool_use", "id": "toolu_f", "name": "SendUserFile",
+             "input": tool_input},
+        ]},
+    }
+
+
+def test_a_sent_file_becomes_an_agent_turn_carrying_the_files():
+    """Screenshots handed to the person folded into the steps line the chat
+    never draws, so Dark Army's chat showed nothing of them (19 Dec 2026)."""
+    acc = conversation._Accum()
+    conversation.fold_claude(_send_file_line({
+        "files": ["/tmp/a/home.png", "/tmp/a/list.png"],
+        "caption": "Two screens", "status": "normal"}), acc)
+    assert [t.kind for t in acc.turns] == ["agent", "tool"]
+    sent = acc.turns[0].to_dict()
+    assert sent["text"] == "Two screens"
+    assert sent["files"] == ["/tmp/a/home.png", "/tmp/a/list.png"]
+    # The tool turn stays, so its result still pairs with its call.
+    assert acc.turns[1].call_id == "toolu_f"
+    assert acc.turns[1].files == []
+
+
+def test_a_sent_file_without_a_caption_reads_as_its_names():
+    acc = conversation._Accum()
+    conversation.fold_claude(_send_file_line({"files": ["/x/report.md"]}), acc)
+    assert acc.turns[0].text == "📎 report.md"
+
+
+def test_a_sent_file_call_with_no_files_draws_nothing_new():
+    acc = conversation._Accum()
+    conversation.fold_claude(_send_file_line({"files": [], "caption": "x"}), acc)
+    assert [t.kind for t in acc.turns] == ["tool"]
+
+
+def test_a_sent_file_list_is_bounded():
+    acc = conversation._Accum()
+    many = [f"/p/{i}.png" for i in range(conversation.SENT_FILES_MAX + 5)]
+    conversation.fold_claude(_send_file_line({"files": many}), acc)
+    assert len(acc.turns[0].files) == conversation.SENT_FILES_MAX
+
+
+def test_the_mac_chat_draws_sent_files_and_the_phone_tolerates_them():
+    pane = (ROOT / "panel/Sources/BobPanel/MissionChatPane.swift").read_text()
+    assert 't["files"]' in pane
+    assert "CommSentFiles(files: bubble.files)" in pane
+    rules = (ROOT / "panel/Sources/BobPanel/CommChat.swift").read_text()
+    assert "files: turn.files" in rules

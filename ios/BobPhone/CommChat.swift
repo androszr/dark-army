@@ -35,15 +35,19 @@ enum CommChat {
         var text: String
         var tool: String = ""
         var brief: String = ""
+        /// Files the agent handed the person (`conversation.sent_files`):
+        /// drawn under its words on the Mac, ignored where nothing can.
+        var files: [String] = []
 
         init(seq: Int, kind: String, ts: Double, text: String,
-             tool: String = "", brief: String = "") {
+             tool: String = "", brief: String = "", files: [String] = []) {
             self.seq = seq
             self.kind = kind
             self.ts = ts
             self.text = text
             self.tool = tool
             self.brief = brief
+            self.files = files
         }
     }
 
@@ -70,6 +74,8 @@ enum CommChat {
         var tools: [String] = []
         /// For `.steps`: each call's one-line brief, in order.
         var briefs: [String] = []
+        /// For `.agent`: the files it handed the person, in order.
+        var files: [String] = []
     }
 
     /// The journal as bubbles, oldest first: empty turns dropped, results
@@ -87,7 +93,7 @@ enum CommChat {
             case "agent":
                 guard !words.isEmpty else { continue }
                 out.append(Bubble(id: turn.seq, role: .agent, text: words,
-                                  ts: turn.ts, lastSeq: turn.seq))
+                                  ts: turn.ts, lastSeq: turn.seq, files: turn.files))
             case "tool":
                 let name = turn.tool.isEmpty ? "tool" : turn.tool
                 let brief = turn.brief.trimmingCharacters(in: .whitespacesAndNewlines)

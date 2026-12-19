@@ -252,7 +252,8 @@ struct CommChatPage {
                           ts: (t["ts"] as? NSNumber)?.doubleValue ?? 0,
                           text: t["text"] as? String ?? "",
                           tool: t["tool"] as? String ?? "",
-                          brief: t["brief"] as? String ?? "")
+                          brief: t["brief"] as? String ?? "",
+                          files: (t["files"] as? [Any] ?? []).compactMap { $0 as? String })
         }
     }
 }
@@ -927,6 +928,9 @@ struct MissionChatPane: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("\(name): \(bubble.text)")
+                if !bubble.files.isEmpty {
+                    CommSentFiles(files: bubble.files)
+                }
                 if let run = runEnd, let markdown = run.markdown {
                     CommCopyRow(endId: run.id, ts: bubble.ts, markdown: markdown, hover: hover)
                 }

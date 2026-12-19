@@ -298,7 +298,9 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # on picker (`docs/local-model.md`): 326 to 329.
     # 2026-12-19 the Local tile's own model picker under the assistant row
     # (`BoardCardSheet.localModelField`, `docs/local-model.md`): 329 to 330.
-    assert 80 <= count <= 330, (
+    # 2026-12-19 a file an agent sends the person, drawn in the chat: the
+    # picture and the file row each open it (`CommSentFiles.swift`): 330 to 332.
+    assert 80 <= count <= 332, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

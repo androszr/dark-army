@@ -149,6 +149,31 @@ def question_text(payload) -> str:
     return "\n\n".join(blocks)
 
 
+#: The tools that hand the person a file: a screenshot, a report, a build.
+FILE_TOOLS = ("SendUserFile",)
+#: Files one sent-file turn carries; a longer list is cut, not refused.
+SENT_FILES_MAX = 12
+
+
+def sent_files(payload) -> tuple[str, list[str]]:
+    """A `SendUserFile` call, as the words the chat draws and the files it
+    carries. The chat folds every tool call into a steps line it does not
+    draw, so four screenshots sent to the person showed as nothing at all in
+    Dark Army's chat (19 Dec 2026). The words are the caption, or the
+    files' names when there is none; the files are the paths as given, which
+    the Mac draws as pictures and every other client may ignore."""
+    data = payload if isinstance(payload, dict) else {}
+    raw = data.get("files")
+    items = raw if isinstance(raw, list) else [raw]
+    files = [str(f).strip() for f in items if isinstance(f, str) and f.strip()]
+    files = files[:SENT_FILES_MAX]
+    caption = str(data.get("caption") or "").strip()
+    if not caption and files:
+        names = ", ".join(os.path.basename(f) or f for f in files)
+        caption = f"📎 {names}"
+    return caption, files
+
+
 def result_summary(text: str) -> str:
     for line in str(text or "").splitlines():
         collapsed = _collapse(line)
@@ -251,9 +276,12 @@ class Turn:
     call_id: str = ""
     result_bytes: int = 0
     truncated: bool = False
+    #: Files the agent handed the person (`sent_files`); empty otherwise.
+    files: list = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {
+            "files": list(self.files),
             "seq": self.seq,
             "kind": self.kind,
             "ts": self.ts,
@@ -412,6 +440,10 @@ def fold_claude(obj: dict, acc: _Accum, *, sidechain: bool = False) -> None:
             asked = question_text(tin)
             if asked:
                 _push(acc, "agent", ts, text=asked)
+        elif str(item.get("name") or "") in FILE_TOOLS:
+            words, files = sent_files(tin)
+            if files:
+                _push(acc, "agent", ts, text=words, files=files)
         _push(
             acc, "tool", ts,
             tool=str(item.get("name") or ""),
