@@ -656,8 +656,11 @@ def test_grok_precedence_survives_codex_environment_and_never_clears(script, hom
 def test_codex_snapshot_parser_recursion_failure_never_permits_close(script, home):
     # The exact row forbids Close. An unrelated deep value crashes json.load
     # before it reaches that row; a failed parser must never grant permission.
+    # A million deep: Python 3.15's json parses 100,000 levels without a
+    # RecursionError, so 10,000 stopped crashing the parser on a newer python3.
+    depth = 1_000_000
     state = json.dumps({"agents": _codex_rows(can_close=False)})[:-1].encode()
-    state += b', "unrelated": ' + b'[' * 10000 + b'0' + b']' * 10000 + b'}'
+    state += b', "unrelated": ' + b'[' * depth + b'0' + b']' * depth + b'}'
     stub = _Stub({"close_terminal": b'{"ok": true}'}, raw_state=state)
     try:
         result = _run(script, home, stub.port, {"CODEX_THREAD_ID": CODEX_ID}, args=CLOSE)
