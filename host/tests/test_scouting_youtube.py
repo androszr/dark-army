@@ -358,3 +358,34 @@ def test_main_refuses_a_non_empty_folder(tmp_path, capsys):
     (tmp_path / "x").write_text("x")
     assert yt.main(["https://youtu.be/" + VID, "--out", str(tmp_path)]) == 1
     assert "empty folder" in capsys.readouterr().out
+
+
+def test_a_run_logs_and_proves_its_coverage(tmp_path):
+    tools = FakeTools(frames=4)  # pictures at 0, 30, 60, 90 s of a 95 s video
+    out, m = _run(tmp_path, tools)
+    cov = m["coverage"]
+    assert cov["frames"] == {"cut": 4, "kept": 4, "first_s": 0.0, "last_s": 90.0,
+                             "max_gap_s": 30.0, "share": 0.947}
+    # The fake voice says one line at 0:02-0:04 of 95 s: heard, but not whole.
+    assert cov["voice"]["source"] == "mw" and cov["voice"]["share"] == 0.042
+    assert cov["verdict"] == "partial" and cov["short_of_full"] == ["voice reaches 4%"]
+    log = (out / "run.log").read_text()
+    for step in ("tools: yt-dlp", "yt-dlp: exit 0", "downloaded: " + VID + ".mp4",
+                 "voice: mw gave 1 lines", "frames: ffmpeg cut 4 pictures",
+                 "COVERAGE PARTIAL"):
+        assert step in log
+    assert "secret" not in log
+
+
+def test_coverage_is_full_when_words_and_pictures_reach_the_end():
+    segs = [yt.Segment(1, 50, "a b"), yt.Segment(50, 98, "c")]
+    frames = [yt.Frame("f_0001.jpg", 0.0), yt.Frame("f_0002.jpg", 92.0)]
+    cov = yt.coverage(100.0, segs, frames, 2, "mw")
+    assert cov["verdict"] == "full" and cov["voice"]["words"] == 3
+    assert yt.coverage_line(cov).startswith("COVERAGE FULL: video 01:40")
+
+
+def test_a_failed_run_still_leaves_its_log(tmp_path):
+    with pytest.raises(yt.ReadError):
+        _run(tmp_path, FakeTools(video_ok=False, captions=False))
+    assert "FAILED" in (tmp_path / "out" / "run.log").read_text()
