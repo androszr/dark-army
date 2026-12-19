@@ -3541,8 +3541,10 @@ enum BoardEpics {
     }
 
     /// Cut one row's cards, in the order given, into sections: every epic
-    /// first, in the order of its best-placed member, its members by
-    /// `(rank, index)` with unranked last; then **one** loose section holding
+    /// first, in the order of its best-placed member, its members in the
+    /// order given (the board's order: priority first, so a row reads by
+    /// priority inside every epic; the epic's own rank orders its starts,
+    /// not its drawing); then **one** loose section holding
     /// every card with no epic (or an epic the board does not know), in the
     /// order given. A row with no epic card at all is that one loose section
     /// and is drawn flat; with epics, the loose section gets its own
@@ -3555,13 +3557,8 @@ enum BoardEpics {
             if known.contains(card.epic) && !card.epic.isEmpty {
                 if done.contains(card.epic) { continue }
                 done.insert(card.epic)
-                let mine = cards.enumerated().filter { $0.element.epic == card.epic }
-                let ordered = mine.sorted { a, b in
-                    let ra = a.element.rank == 0 ? Int.max : a.element.rank
-                    let rb = b.element.rank == 0 ? Int.max : b.element.rank
-                    return ra != rb ? ra < rb : a.offset < b.offset
-                }
-                out.append(.epic(id: card.epic, members: ordered.map { $0.element.id }))
+                let ordered = cards.filter { $0.epic == card.epic }
+                out.append(.epic(id: card.epic, members: ordered.map(\.id)))
             } else {
                 loose.append(card.id)
             }
