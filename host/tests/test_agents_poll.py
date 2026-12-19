@@ -910,7 +910,7 @@ def test_cli_slug_never_replaces_a_transcript_title(tmp_path, monkeypatch):
     transcript.write_text(json.dumps(
         {"type": "ai-title", "aiTitle": "Readable title", "sessionId": "s1"}
     ) + "\n")
-    monkeypatch.setattr(ss, "resolve_transcript", lambda sid: str(transcript))
+    monkeypatch.setattr(ss, "resolve_transcript", lambda sid, *a, **k: str(transcript))
 
     d = BobDaemon()
     stub = {"session_id": "s1", "project": "shop-front", "state": "idle",
@@ -923,7 +923,7 @@ def test_cli_name_is_used_when_there_is_no_transcript(monkeypatch):
     """Background agents have descriptive CLI names and may not resolve to a
     transcript — that is the case the fallback exists for."""
     from dark_army_daemon import session_stats as ss
-    monkeypatch.setattr(ss, "resolve_transcript", lambda sid: None)
+    monkeypatch.setattr(ss, "resolve_transcript", lambda sid, *a, **k: None)
 
     d = BobDaemon()
     stub = {"session_id": "bg", "project": "demo-app", "state": "blocked",
@@ -1034,7 +1034,7 @@ def _stub(sid="s1", **kw):
 
 def _name(daemon, stub, transcript=None, monkeypatch=None):
     from dark_army_daemon import session_stats as ss
-    monkeypatch.setattr(ss, "resolve_transcript", lambda sid: transcript)
+    monkeypatch.setattr(ss, "resolve_transcript", lambda sid, *a, **k: transcript)
     return daemon._enrich_agent_stubs([stub])["sleeping"][0]["name"]
 
 
@@ -1121,7 +1121,7 @@ def test_a_title_appearing_later_replaces_the_placeholder(tmp_path, monkeypatch)
     d = BobDaemon()
     path = tmp_path / "s1.jsonl"
     path.write_text("")
-    monkeypatch.setattr(ss, "resolve_transcript", lambda sid: str(path))
+    monkeypatch.setattr(ss, "resolve_transcript", lambda sid, *a, **k: str(path))
     stub = _stub("s1", project="myproj", cli_name="myproj-11")
 
     assert d._enrich_agent_stubs([dict(stub)])["sleeping"][0]["name"] == UNNAMED_SESSION

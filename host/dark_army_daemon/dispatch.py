@@ -148,7 +148,7 @@ import shutil
 import time
 from typing import Iterable, Optional
 
-from . import board_queue, goals, merges, taste_canvas
+from . import board_queue, goals, local_models, merges, taste_canvas
 from . import (agents_poll, channel_server, grok_leader, origin, ptyhost,
                terminal_app)
 
@@ -269,10 +269,15 @@ _ARGV = {
 }
 
 #: The models a card may name, per tool. Curated, shipped in code, and
-#: **allowed to go stale**: there is no runtime discovery here and no free text
-#: — a card's model is one of a handful of fixed strings Dark Army itself ships, so a
-#: flag-shaped or subcommand-shaped model is structurally impossible and needs
-#: none of `prompt_refusal`'s treatment. `""` is always legal and means
+#: **allowed to go stale**: a card's model is one of a handful of fixed strings
+#: Dark Army itself ships, so a flag-shaped or subcommand-shaped model is
+#: structurally impossible and needs none of `prompt_refusal`'s treatment.
+#: **One runtime exception, on `claude` alone:** a *local choice*
+#: (`local:<ollama tag>`, `docs/local-model.md`) is read live from Ollama. It is
+#: accepted only when its tag has `local_models.LOCAL_TAG_RE`'s strict shape
+#: **and**, at `guard()` time, is a member of the tag list Ollama itself
+#: reported on this Mac — so the allowlist is still a list nobody can type
+#: into. Property 5 holds as it does for `--model`: one allowlisted string. `""` is always legal and means
 #: *Default* — launch with no model flag at all, exactly as before this list
 #: existed — and it is deliberately never listed here.
 #:
@@ -343,9 +348,64 @@ EFFORTS = {
 EFFORT_EXCLUSIONS = {("codex", "gpt-5.5"): ("max",)}
 
 
+#: The local model (`docs/local-model.md`). A card's `model` of
+#: `local:<tag>` on a `claude` card means "Claude Code pointed at Ollama".
+LOCAL_PREFIX = "local:"
+LOCAL_TAG_RE = local_models.LOCAL_TAG_RE
+LOCAL_MODEL_UNAVAILABLE_REFUSAL = (
+    "the local model {tag} is not available on this Mac right now \u2014 is "
+    "Ollama running?")
+
+
+def local_tag(model) -> str:
+    """The Ollama tag of a well-formed local choice, else `""`. Pure: the
+    shape only; membership in Ollama's own list is `guard`'s."""
+    text = str(model or "")
+    if not text.startswith(LOCAL_PREFIX):
+        return ""
+    tag = text[len(LOCAL_PREFIX):]
+    return tag if LOCAL_TAG_RE.fullmatch(tag) else ""
+
+
+def is_local_choice(model) -> bool:
+    return bool(local_tag(model))
+
+
+def local_argv(argv, tag: str) -> list:
+    """`argv` led by `/usr/bin/env` and the variables that point Claude Code
+    at Ollama (`local_models.env_pairs`) — `account_argv`'s precedent, for the
+    same reason: the broker's allow-list, the launch script's `ALLOWED_ENV`
+    and the login shell each drop or override an inherited variable, and a
+    lead *inside* the shell wrapper beats all three. `env` execs the program,
+    so the pid the spawners report is still the agent's own. Added **last**,
+    after `with_session_name`, so the inserts that follow `argv[0]` never meet
+    it. The tag is allowlisted by the caller; the prompt stays one element and
+    stays last."""
+    out = [str(a) for a in argv]
+    if not local_tag(f"{LOCAL_PREFIX}{tag}"):
+        return out
+    return ["/usr/bin/env", *local_models.env_pairs(tag), *out]
+
+
+def goal_step_model(goal: dict, tool: str, model: str = "") -> str:
+    """The model a goal's step card is filed with: the request's own when it
+    names one, else the goal's `step_model` when that is a well-formed local
+    choice and the step runs on `claude`, else `""`. Pure; copied daemon-side
+    the way `tool` is, never a field the pilot sends."""
+    if model:
+        return str(model)
+    choice = str((goal or {}).get("step_model") or "")
+    if str(tool or "") == "claude" and is_local_choice(choice):
+        return choice
+    return ""
+
+
 def efforts_for(tool: str, model: str = "") -> tuple:
     """The effort levels offered for `tool` on `model` (`""` = the tool's own
-    default model). `()` for a tool with no catalogue."""
+    default model). `()` for a tool with no catalogue, and for a local choice
+    (Ollama has no effort levels)."""
+    if tool == "claude" and is_local_choice(model):
+        return ()
     levels = EFFORTS.get(tool, ())
     gone = EFFORT_EXCLUSIONS.get((tool, str(model or "")), ())
     return tuple(level for level in levels if level not in gone)
@@ -427,6 +487,10 @@ def argv_for(tool: str, executable: str, prompt: str, model: str = "",
     build = _ARGV.get(tool)
     if build is None:
         return [executable, str(prompt)]
+    if tool == "claude" and is_local_choice(model):
+        # The tag is what Claude Code is told; `local:` is Dark Army's word.
+        # No effort flag: `efforts_for` has none to offer.
+        return [executable, "--model", local_tag(model), str(prompt)]
     return build(executable, str(prompt), str(model or ""), str(effort or ""))
 
 
@@ -627,8 +691,13 @@ def is_transient(detail: str) -> bool:
 
 
 def guard(card: dict, *, roots: Iterable[str], in_flight: Iterable[dict],
-          now: float, last_attempt: Optional[float] = None) -> tuple:
+          now: float, last_attempt: Optional[float] = None,
+          local_tags: Iterable[str] = ()) -> tuple:
     """Whether this card may be dispatched right now. `(ok, detail)`.
+
+    `local_tags` is the tag list Ollama itself reported on this Mac, last
+    read; a local choice is accepted only on `claude` and only when its tag is
+    in it (the default, empty, refuses every local choice).
 
     Pure, and given the card as the store just returned it — the point of the
     check is that it is made against the database at the moment of dispatch
@@ -675,7 +744,17 @@ def guard(card: dict, *, roots: Iterable[str], in_flight: Iterable[dict],
     # Default and is always legal, including on an older row with no `model`
     # key at all.
     model = str(card.get("model") or "")
-    if model and model not in MODELS.get(tool, ()):
+    if model.startswith(LOCAL_PREFIX):
+        # A runtime-discovered choice: the strict shape, on claude, and a tag
+        # Ollama reported (`docs/local-model.md`). Not transient: it will not
+        # pass on its own, and queueing it would wait for nothing.
+        tag = local_tag(model)
+        if tool != "claude" or not tag:
+            return False, (
+                f"this card names a model Dark Army does not offer for {tool}")
+        if tag not in set(local_tags or ()):
+            return False, LOCAL_MODEL_UNAVAILABLE_REFUSAL.format(tag=tag)
+    elif model and model not in MODELS.get(tool, ()):
         return False, f"this card names a model Dark Army does not offer for {tool}"
     effort = str(card.get("effort") or "")
     if effort and effort not in efforts_for(tool, model):

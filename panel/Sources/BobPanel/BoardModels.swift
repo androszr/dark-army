@@ -1051,6 +1051,14 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// another Claude account (`docs/launch-accounts.md`) — the daemon's
     /// words, drawn verbatim; `""` on a Main run and from an older daemon.
     var accountLine = ""
+    /// "Ran on this Mac · qwen3.6:27b · …" on a card that ran on the local
+    /// model (`docs/local-model.md`) — the daemon's words, drawn verbatim;
+    /// `""` on every other card and from an older daemon.
+    var localLine = ""
+    /// The model this goal's step cards run on: `""` (Claude) or a local
+    /// choice. Meaningful on a goal card only; `""` elsewhere and from an
+    /// older daemon.
+    var stepModel = ""
     /// `docs`, `ordinary` or `sensitive` on a finished card whose run the
     /// daemon labelled (`change_risk.py`); `""` everywhere else and from an
     /// older daemon. Spelled by `ChangeRiskLabel`, never classified here.
@@ -1292,6 +1300,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case readiness
         case goalId = "goal_id"
         case accountLine = "account_line"
+        case localLine = "local_line"
+        case stepModel = "step_model"
         case changeRisk = "change_risk"
     }
 
@@ -1467,6 +1477,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         readiness = c.maybe(.readiness)
         goalId = c.value(.goalId, "")
         accountLine = c.value(.accountLine, "")
+        localLine = c.value(.localLine, "")
+        stepModel = c.value(.stepModel, "")
         changeRisk = c.value(.changeRisk, "")
     }
 
@@ -1862,6 +1874,12 @@ struct Board: Decodable, Equatable {
     /// where `""` is the assistant's own default model. Empty from an older
     /// daemon, which is the gate every effort chooser keys off.
     var efforts: [String: [String: [String]]] = [:]
+    /// The local choices (`local:<tag>`) already inside `models["claude"]`,
+    /// named apart so the pickers can tell them from the shipped ones, and
+    /// the one caveat sentence drawn under a picker holding one
+    /// (`docs/local-model.md`). Both empty from an older daemon.
+    var localModels: [String] = []
+    var localNote = ""
 
     /// The effort levels on offer for one assistant on one model: the model's
     /// own entry, else the assistant's `""` entry, else nothing — in which
@@ -1881,8 +1899,14 @@ struct Board: Decodable, Equatable {
 
     /// Presentation only; selection and dispatch keep the daemon's raw id.
     static func modelLabel(_ model: String) -> String {
-        model == "gpt-6-astra" ? "Astra 6" : model
+        if model.hasPrefix("local:"), model.count > 6 {
+            return "Local \u{00B7} " + model.dropFirst(6)
+        }
+        return model == "gpt-6-astra" ? "Astra 6" : model
     }
+
+    /// Whether a model id names a local choice the daemon listed.
+    func isLocal(_ model: String) -> Bool { localModels.contains(model) }
 
     /// Every open project (an enrolled folder with a live session) as name + folder, which is the same list the
     /// dispatch guard checks a card's root against. Offered rather than typed:
@@ -2145,6 +2169,8 @@ struct Board: Decodable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case cards, counts, available, tools, installed, models, efforts, projects
+        case localModels = "local_models"
+        case localNote = "local_note"
         case defaultTool = "default_tool"
         case cardSourceSupported = "card_source_supported"
         case openCounts = "open_counts"
@@ -2204,6 +2230,8 @@ struct Board: Decodable, Equatable {
         cardSourceSupported = c.value(.cardSourceSupported, false)
         models = c.value(.models, [:])
         efforts = c.value(.efforts, [:])
+        localModels = c.value(.localModels, [])
+        localNote = c.value(.localNote, "")
         projects = c.value(.projects, [])
         addableProjects = c.value(.addableProjects, [])
         mergeTrips = c.value(.mergeTrips, [])
@@ -2296,6 +2324,8 @@ struct BoardChrome: Equatable {
     var autostartEnabled = false
     var tools: [String] = []
     var installed: [String: Bool] = [:]
+    /// The local choices (`local:<tag>`), so the row can offer the Local tile.
+    var localModels: [String] = []
 
     init(_ board: Board) {
         dispatchEnabled = board.dispatchEnabled
@@ -2304,6 +2334,7 @@ struct BoardChrome: Equatable {
         autostartEnabled = board.autostartEnabled
         tools = board.tools
         installed = board.installed
+        localModels = board.localModels
     }
 }
 

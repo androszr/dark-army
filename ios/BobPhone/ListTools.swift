@@ -45,7 +45,7 @@ struct ListSearchLine: View {
         }
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .padding(.horizontal, 12)
-        .fieldWell(focused: focused, onTap: { focused = true })
+        .fieldWell(focused: focused, glass: true, onTap: { focused = true })
         .padding(.horizontal, 12)
     }
 }

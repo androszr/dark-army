@@ -278,9 +278,13 @@ precedence over `limit_resume`, is `docs/session-state-contract.md`,
 *Account handoff*.
 
 - **Which sessions.** Claude, in a terminal Dark Army hosts, of four kinds: a
-  card run (bound by `session_id`), Mission Control's main terminal, one of
-  its tabs, and an ad-hoc terminal. Planning runs, consults, review and
-  merge helpers, review runs and goal pilots are out of scope.
+  card run (bound by `session_id`, a goal's pilot included), Mission
+  Control's main terminal, one of its tabs, and an ad-hoc terminal. A
+  pilot's successor opens on `goals.pilot_prompt` (`/autopilot <charter>`)
+  above the hand-off prompt, so the skill loads before the brief; left out,
+  a pilot stopped on its limit stalled the whole goal until the window
+  reset. Planning runs, consults, review and merge helpers and review runs
+  are out of scope.
 - **Where to.** `account_handoff.target`: the pinned account, then Main, then
   ready accounts in the person's order, never the source, each at least
   `HEADROOM_PERCENT` (10) under both limits. An unknown reading holds, except

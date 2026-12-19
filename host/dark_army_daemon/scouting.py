@@ -18,7 +18,7 @@ import re
 import stat
 import time
 from typing import Optional
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from . import board
 from . import board_outcomes
@@ -49,6 +49,13 @@ _GITHUB_RESERVED = frozenset((
     "search", "security", "settings", "sitemap", "sponsors", "topics",
     "trending", "users"))
 _REPO_PART_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\Z")
+
+#: YouTube's hosts and the path forms that name one video (Magpie's rule).
+_YOUTUBE_HOSTS = frozenset((
+    "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com",
+    "www.youtube-nocookie.com"))
+_YOUTUBE_PREFIXES = ("shorts", "live", "embed", "v")
+_YOUTUBE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}\Z")
 
 STATES = ("deleted", "planned")
 KEY_RE = re.compile(
@@ -124,14 +131,68 @@ def github_repo(url) -> str:
     return owner + "/" + repo
 
 
+def youtube_video(url) -> str:
+    """The 11-character id when the link is one YouTube video
+    (`watch?v=`, `youtu.be/`, `shorts/`, `live/`, `embed/`, `v/`), else `""`.
+    A video is scouted by its frames and its voice, not its web page
+    (`docs/scouting.md`)."""
+    if not isinstance(url, str) or url_refusal(url):
+        return ""
+    try:
+        parts = urlsplit(url)
+        host = (parts.hostname or "").lower()
+    except ValueError:
+        return ""
+    segs = [s for s in parts.path.split("/") if s]
+    cand = ""
+    if host == "youtu.be":
+        cand = segs[0] if segs else ""
+    elif host in _YOUTUBE_HOSTS:
+        if segs == ["watch"]:
+            values = parse_qs(parts.query).get("v") or []
+            cand = values[0] if values else ""
+        elif len(segs) >= 2 and segs[0] in _YOUTUBE_PREFIXES:
+            cand = segs[1]
+    return cand if _YOUTUBE_ID_RE.match(cand or "") else ""
+
+
+def source_kind(url) -> str:
+    """`github`, `youtube` or `page`: how a scouting run reads the link (the
+    `source` property of `scouting_page_added`)."""
+    if github_repo(url):
+        return "github"
+    if youtube_video(url):
+        return "youtube"
+    return "page"
+
+
 def page_card_fields(url: str, today: str) -> dict:
     """The fields of the scout card that reads one page. The title carries the
-    host only — or, for a GitHub repository, `github.com/owner/repo`; the
-    whole link lives in the notes and the report."""
+    host only — or, for a GitHub repository, `github.com/owner/repo`, or for
+    a YouTube video, `youtube.com/<id>`; the whole link lives in the notes and
+    the report."""
     repo = github_repo(url)
-    host = ("github.com/" + repo) if repo else (_host(url) or "a page")
-    title = ("Scouting: " + host)[:board.MAX_TITLE_CHARS]
+    video = "" if repo else youtube_video(url)
     if repo:
+        host = "github.com/" + repo
+    elif video:
+        host = "youtube.com/" + video
+    else:
+        host = _host(url) or "a page"
+    title = ("Scouting: " + host)[:board.MAX_TITLE_CHARS]
+    if video:
+        prompt = (
+            PAGE_PREFIX + url + "\n"
+            "Follow " + SKILL_PATH + " for this page. It is the YouTube "
+            "video " + video + ": watch it, not its web page (the "
+            "reference's Phase 1V: youtube_read.py downloads it, transcribes "
+            "its voice on this Mac and cuts its key frames; read the "
+            "transcript and every frame), write scout/" + today
+            + "-scouting-<slug>/findings.json and report.md, check both, "
+            "attach the report and close the card.")
+        summary = ("Watch the YouTube video " + video + " (its frames and "
+                   "its voice) and rank what Dark Army could borrow from it")
+    elif repo:
         prompt = (
             PAGE_PREFIX + url + "\n"
             "Follow " + SKILL_PATH + " for this page. It is the source "

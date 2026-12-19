@@ -59,8 +59,8 @@ unselect the row (`deselect()`): a second click on the selected row
 (`RailLayout.selectionAfterTap`), Escape (`TriageIntent.deselect`), and the
 detail header's `‹ Board` button. `showCard(card:)` closes the detail so the
 reveal has a board to land on; a banner tap keeps the selection and opens
-the detail. The `card ⌗` chip calls `showCard` when a session has a card, so the board
-is what you see (Grok and Codex included). There is no reverse jump from an
+the detail. The `card ⌗` chip opens the session's card in the card window (`board.openEditor`, as a board click does) and leaves the detail up
+(Grok and Codex included). There is no reverse jump from an
 editor any more: the extension and `reveal_panel` are gone.
 **`showCard(card:)` sets `revealedForCard` after
 `deselect()`**: on a hidden panel the reveal runs *before* the open's aim,
@@ -360,7 +360,7 @@ watchdog's route and releases `PanelLock` by hand, and sheet-detaching is legal
 `.normal`-level, closing mirrors `hide()` and `windowDidChangeOcclusionState`
 writes the same `visible`/`boardOpen` gate stdin does, both idempotent through
 `didSet`, the covered edge after a grace; `Placement.swift` keeps **a frame per screen** and clamps on every
-show; `SettingsMenuModel.rows` is the settings window's only inventory,
+show; the Hard rules window (`HardRulesWindow.swift`, opened by Settings rows and `requestHardRules`) is one more auxiliary window, `docs/goal-readiness.md`; `SettingsMenuModel.rows` is the settings window's only inventory,
 placed into nine sidebar sections by `SettingsSections` (Pilot lessons before **Advanced**; diagnostics under
 **Advanced**; Restart, Quit and the kill switch in the sidebar footer) and a
 preference **key is never renamed**; the keyboard is one `NSEvent` monitor
@@ -471,7 +471,7 @@ row a goal card and the cards its pilot filed (`goal_id`) come first, one
 tray per goal headed `Autopilot · <goal>` with the goal's stage bar, folding
 per goal and row (`auto:<goal>:<row>` in `board_epic_folds`), no START, menu
 or drop; the person's own cards follow under `Your cards`, or under their
-epics where the row has any. The column, verbs and drops are unchanged. Prep has **Refine** (dispatches a planning session); the plan that session attaches moves the card to Backlog, and every newly written card lands there. **A card outlines one verb, chosen by its column** (`CardActionWeight`): Refine in Prep, Start in Backlog, Done in In progress (Answer while a decision waits), Review & merge in Done where offered; every other verb is dim words, Start in a new tab included, and an absent primary promotes nothing — with one kind-aware exception: a scout in Prep outlines Start, because it has no plan to refine. Verbs, the confirmation rule, headings and the card window: `docs/panel-window-contract.md`, *Card verbs and one confirmation rule*.
+epics where the row has any. The column, verbs and drops are unchanged. Prep has **Refine** (dispatches a planning session); the plan that session attaches moves the card to Backlog, and every newly written card lands there. **A card outlines one verb, chosen by its column** (`CardActionWeight`): Answer while a decision waits outside Done, else Refine in Prep, Start in Backlog, Done in In progress, Review & merge in Done where offered; every other verb is dim words, Start in a new tab included, and an absent primary promotes nothing — with one kind-aware exception: a scout in Prep outlines Start, because it has no plan to refine. Verbs, the confirmation rule, headings and the card window: `docs/panel-window-contract.md`, *Card verbs and one confirmation rule*.
 
 **The board draws one line per card** (`BoardRowDensity`; the
 phone's is `PhoneCardLine`, with no choice), in all four rows: importance, title, the summary's start, marks
@@ -774,7 +774,10 @@ that session at a time and the pty's width keeps one owner. **Or a chat**
 (5 Dec 2026, `MissionChatPane.swift`; `CommChat.swift` byte-equal with the
 phone's, `test_comm_chat.py`): Settings ▸ Hosted terminal ▸ *Terminals
 as a chat*, `comm_chat`, on by default, panel-only (the `cyber_cursor`
-shape), for Mission Control and every agent's Terminal tab. The terminal
+shape), for Mission Control and every agent's Terminal tab. The window's
+chrome is Liquid Glass (`Glass.swift`), switched back to the opaque look by
+`classic_look` (off by default, panel-only, the same shape; Settings ▸
+General ▸ *Classic look*; `panel-window-contract.md`, *Classic look*). The terminal
 runs underneath; the chat reads the journal (`GET /api/conversation`) about
 every second while `running`, a send waits or **within 30 s of a send or the
 tab's focus** (`CommChat.followPause`'s `sinceActive`, held in `CommPace`),
@@ -877,6 +880,36 @@ it shows the composer's placeholder reads "Dark Army is not answering" —
 a sentence only (nothing queues): a send still goes out at once and is
 refused in words if the Mac does not take it. Event `comm_link_lost_shown {surface}`
 (`panel_analytics.PANEL_EVENTS`, `analytics/events.md`).
+
+### Where the chat stands, at a glance (19 Dec 2026)
+
+One phase, the same words on the Mac and the phone (`CommChat.phase`, in the
+byte-equal `CommChat.swift`): **WORKING**, **NEEDS YOU** (a permission or a
+question waits, outranking work), **YOUR TURN**, **ENDED**, and **STARTING**
+before a new session has its id. Colours: working `CommChatLook.cyber`, needs
+you `Theme.needsYou`, your turn `CommChatLook.turn` (#7cb4ff, apart from the
+green in hue and lightness), ended `Theme.faint` with a hollow dot.
+
+- **The pill.** On the Mac, `CommPhaseBar` tops every chat pane (Comm and an
+  agent's Terminal tab): dot, word and a detail — the step count while
+  working, "permission" or "question" while waiting, "finished HH:mm" on
+  your turn. Under it 2 px: a painted sweep while working (static under
+  Reduce Motion or a hidden panel), solid alarm colour while waiting, the
+  hairline otherwise. On the phone the header's dot and word became
+  `CommPhonePhasePill`, the line under it `CommPhoneSweep`, and the pager's
+  tab dots take the phase colour.
+- **The working line names the step** (`CommChat.liveStep`): the newest tool
+  call since the person's last words ("Read · CommChat.swift", cut at 64),
+  then "step N · 1m 42s" counted from the person's message. On the Mac
+  `CommWorkingRow` keeps its verb only before the first call and paints the
+  clock alone; the phone draws `ChatWorkingLine` while the row runs.
+- **A receipt ends each exchange** (`CommChat.receipts`): "✓ Finished 14:32 ·
+  3m 05s · 12 steps" under the exchange's last reply, in the turn blue; the
+  newest exchange has none while the agent runs. The Mac caches receipts and
+  the live step in `CommChatFeed` beside the bubbles.
+- **The composer says what typing does** (`CommChat.phaseHint`): "Working —
+  a message now waits in line", "Answer above, or type to …", "Your turn —
+  message …".
 
 ### The composer keeps up with the terminal (13 Dec 2026)
 

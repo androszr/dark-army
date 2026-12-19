@@ -1,5 +1,5 @@
-"""The host Mac's vitals — how busy its processors are, how full its memory
-is, and how quickly the internet answers.
+"""The host Mac's vitals — how busy its processors and its graphics
+processor are, how full its memory is, and how quickly the internet answers.
 
 Published as the omittable `vitals` section of `ApiServer.state()`, beside
 `power`, for the Mac panel's dashboard and the phone's Fleet tab
@@ -10,7 +10,7 @@ Read on the snapshot executor, never on the loop
 
 **Quantised, so it is news only when it moves.** The phone's delta answer
 digests each section; a reading that changed its last digit every pass would
-re-send the section every pass. CPU is rounded to 5%, memory to a whole
+re-send the section every pass. CPU and GPU are rounded to 5%, memory to a whole
 percent, the round trip to 5 ms under 100 ms and 10 ms above. No clock rides
 the result.
 
@@ -22,6 +22,12 @@ and the snapshot executor runs each read on whichever worker is free, so it
 answered 0% on a busy Mac (6 Dec 2026). The first reading after start is
 `None` (drawn as nothing), never a false 0% — unless the daemon was only
 restarted, when the previous sample comes back from `dashboard_memory`.
+
+**GPU** is the graphics processor's "Device Utilization %" from the
+`IOAccelerator` registry entry's `PerformanceStatistics`, read by
+`/usr/sbin/ioreg` (fixed argv, no root): the figure Activity Monitor's GPU
+History draws. Several accelerators (a Mac with two GPUs) read as the
+busiest. A Mac whose driver publishes no such figure reads `gpu_pct: None`.
 
 **The round trip** is one ICMP echo by `/sbin/ping` (setuid on macOS, no
 root needed) to `PING_HOST`, with a one-second wait: the whole of the
@@ -63,6 +69,15 @@ PING_ARGV = ("/sbin/ping", "-c", "1", "-W", "1000", "-q", PING_HOST)
 
 #: How long the whole `ping` may take before it is given up.
 PING_TIMEOUT_SECONDS = 2.5
+
+#: The one command run for the GPU reading, by absolute path, fixed argv:
+#: the accelerator entries one level deep, their properties only.
+IOREG_ARGV = ("/usr/sbin/ioreg", "-r", "-d", "1", "-c", "IOAccelerator")
+
+#: How long `ioreg` may take before it is given up.
+IOREG_TIMEOUT_SECONDS = 2.0
+
+_GPU_RE = re.compile(r'"Device Utilization %"\s*=\s*(\d+)')
 
 _RTT_RE = re.compile(r"=\s*([\d.]+)/([\d.]+)/([\d.]+)")
 
@@ -121,6 +136,28 @@ def parse_ping(text: str) -> float | None:
         return float(match.group(2))
     except ValueError:
         return None
+
+
+def parse_gpu(text: str) -> float | None:
+    """The busiest accelerator's "Device Utilization %" in `ioreg`'s
+    output, or None when no accelerator publishes one."""
+    if not isinstance(text, str):
+        return None
+    values = [int(m) for m in _GPU_RE.findall(text)]
+    return float(max(values)) if values else None
+
+
+def read_gpu(run=None) -> float | None:
+    """The graphics processor's busy share in percent, or None."""
+    runner = run if run is not None else subprocess.run
+    try:
+        done = runner(list(IOREG_ARGV), capture_output=True, text=True,
+                      timeout=IOREG_TIMEOUT_SECONDS)
+    except Exception:
+        return None
+    if getattr(done, "returncode", 1) != 0:
+        return None
+    return parse_gpu(getattr(done, "stdout", "") or "")
 
 
 def read_ping(run=None) -> float | None:
@@ -201,13 +238,15 @@ def read_ram() -> float | None:
         return None
 
 
-def compose(cpu, ram, ping, *, first: bool = False) -> dict:
-    """The `vitals` section from three raw readings. `first` marks the
-    reading straight after start, whose CPU figure measures nothing."""
+def compose(cpu, ram, ping, *, first: bool = False, gpu=None) -> dict:
+    """The `vitals` section from the raw readings. `first` marks the
+    reading straight after start, whose CPU figure measures nothing. GPU
+    is the driver's own running figure, so it is good from the first."""
     ping_ms = quantise_ping(ping)
     return {
         "available": True,
         "cpu_pct": None if first else quantise_cpu(cpu),
+        "gpu_pct": quantise_cpu(gpu),
         "ram_pct": quantise_ram(ram),
         "ping_ms": ping_ms,
         "online": ping_ms is not None,
@@ -215,9 +254,11 @@ def compose(cpu, ram, ping, *, first: bool = False) -> dict:
 
 
 def read(*, first: bool = False, run=None) -> dict:
-    """Take all three readings. Executor only: spawns `ping` and may wait
-    up to `PING_TIMEOUT_SECONDS`."""
-    return compose(read_cpu(), read_ram(), read_ping(run), first=first)
+    """Take every reading. Executor only: spawns `ioreg` and `ping` and may
+    wait up to `IOREG_TIMEOUT_SECONDS` + `PING_TIMEOUT_SECONDS`."""
+    gpu = read_gpu(run)
+    return compose(read_cpu(), read_ram(), read_ping(run), first=first,
+                   gpu=gpu)
 
 
 #: How far back the in-memory history reaches, in seconds.
@@ -230,7 +271,7 @@ HISTORY_MAX_SAMPLES = int(HISTORY_SECONDS / VITALS_INTERVAL) + 16
 
 def history_sample(reading: dict, power: dict | None, ts: float) -> dict:
     """One history row from a `compose` reading and the `power` section:
-    `ts` (wall clock, whole seconds), the three vitals, `online`, and the
+    `ts` (wall clock, whole seconds), the four vitals, `online`, and the
     battery's `percent` / `source` (`power`'s own names: `ac`, `battery`)
     when the Mac has one, else `None` / `""`."""
     power = power if isinstance(power, dict) else {}
@@ -239,6 +280,7 @@ def history_sample(reading: dict, power: dict | None, ts: float) -> dict:
     return {
         "ts": int(ts),
         "cpu_pct": reading.get("cpu_pct"),
+        "gpu_pct": reading.get("gpu_pct"),
         "ram_pct": reading.get("ram_pct"),
         "ping_ms": reading.get("ping_ms"),
         "online": bool(reading.get("online")),
@@ -251,7 +293,7 @@ def reading_of(sample: dict) -> dict:
     """A history row as the `vitals` section, for the moment between a
     restart and the first new reading."""
     return {"available": True,
-            **{k: sample.get(k) for k in ("cpu_pct", "ram_pct", "ping_ms")},
+            **{k: sample.get(k) for k in ("cpu_pct", "gpu_pct", "ram_pct", "ping_ms")},
             "online": bool(sample.get("online"))}
 
 
@@ -298,7 +340,7 @@ class VitalsHistory:
             self.append({
                 "ts": ts,
                 **{k: figure(row.get(k))
-                   for k in ("cpu_pct", "ram_pct", "ping_ms")},
+                   for k in ("cpu_pct", "gpu_pct", "ram_pct", "ping_ms")},
                 "online": bool(row.get("online")),
                 "percent": figure(row.get("percent")),
                 "source": str(row.get("source") or ""),

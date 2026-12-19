@@ -151,6 +151,7 @@ final class RelaySheetController: NSObject, NSWindowDelegate {
         let root = RelaySheetView(client: client) { [weak self] in
             self?.close()
         }
+        .signalLook(client)
         let hosting = NSHostingController(rootView: root)
         if let window {
             window.contentViewController = hosting

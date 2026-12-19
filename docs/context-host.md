@@ -209,6 +209,10 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     `load_or_create_token` uses `os.open(..., O_CREAT|O_EXCL, 0o600)`, never
     write-then-chmod.
 
+    `GET /api/hard-rules?root=` (desk token, loopback only, cache only, on no
+    sealed door) serves a project's hard rules and what keeps each:
+    `docs/goal-readiness.md`, *Hard rules: enforced or only asked for*.
+
     The map section: `docs/fleet-map-contract.md`.
 
     **The loopback door has a desk token and a session token.** The desk
@@ -869,3 +873,11 @@ phone's own usage notes through the `analytics` kind (`phone_analytics.py`,
 sent without a key in `~/.dark-army/analytics.json`, and Settings can switch
 it off. The contract is `docs/analytics.md` (the daily review in it); the
 catalogue is `analytics/events.md`.
+
+- **The local model** (`local_models.py`, `local_usage.py`, `daemon_local.py`,
+  `docs/local-model.md`): a local session is Claude Code pointed at Ollama
+  (`dispatch.local_argv`, an argv lead beside `account_argv`). The status line
+  (`_handle_statusline`) is the one seam that recognises it: cost `0.0`, the
+  four limit fields cleared, `metrics["local_model"]` set and published as the
+  row's `local_model`. `api_server.py` publishes the `local_model` section and
+  carries it on the sealed doors; `local_model_speed_test` is loopback-only.

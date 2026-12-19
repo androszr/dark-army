@@ -122,11 +122,14 @@ struct AutopilotCardRow: Decodable, Equatable, Identifiable {
     /// daemon, which sends none of these).
     var routeState = ""
     var routeWords = ""
+    /// A routed goal's step number, `0` for a card that is no step (and
+    /// from an older daemon).
+    var step = 0
 
     var id: String { cardId.isEmpty ? "n\(number)" : cardId }
 
     enum CodingKeys: String, CodingKey {
-        case number, title, chip, attention, verdict, door, risk, recap, note
+        case number, title, chip, attention, verdict, door, risk, recap, note, step
         case routeState = "route_state"
         case routeWords = "route_words"
         case cardId = "card_id"
@@ -156,6 +159,7 @@ struct AutopilotCardRow: Decodable, Equatable, Identifiable {
         note = c.value(.note, "")
         routeState = c.value(.routeState, "")
         routeWords = c.value(.routeWords, "")
+        step = c.value(.step, 0)
     }
 
     /// Cost and working time as one line, either part absent.
@@ -470,4 +474,112 @@ enum AutopilotProgress {
     static func words(done: Int, total: Int) -> String {
         total > 0 ? "\(done) of \(total) cards" : "no cards yet"
     }
+}
+
+/// A goal card's mission map (19 Dec 2026): the goal's route read off the
+/// Autopilot page's cards — what is done, what runs now, what is next, what
+/// waits further ahead and what is held. The goal card's own Summary (the
+/// Mac's detail pane and card window, the phone's agent and card screens)
+/// draws it in place of the five-stage journey, which says nothing about a
+/// goal. Pure: every word is still the daemon's; this only sorts.
+enum GoalMap {
+    enum Mark: Equatable {
+        case done, now, next, ahead, held
+    }
+
+    struct Stop: Identifiable, Equatable {
+        var id: String
+        var number: Int
+        var title: String
+        var mark: Mark
+        /// The daemon's words for the step (`route_words`), else its chip's.
+        var words: String
+        var recap: String
+        var figures: String
+        var cardId: String
+    }
+
+    /// Where one card stands. A routed step by its `route_state`; a card
+    /// that is no step (an unrouted goal) by its chip. `nil` for a
+    /// replaced card, which the map leaves out.
+    static func mark(_ row: AutopilotCardRow) -> Mark? {
+        switch row.routeState {
+        case "done": return .done
+        case "running": return .now
+        case "next": return .next
+        case "waiting": return .ahead
+        case "held": return .held
+        case "replaced": return nil
+        default: break
+        }
+        switch row.chip {
+        case "replaced": return nil
+        case "merged", "done": return .done
+        case "building", "reviewing", "merging", "finished": return .now
+        case "stopped", "conflict", "checks_failed", "blocked", "decision",
+             "stalled", "refused":
+            return .held
+        default: return .ahead
+        }
+    }
+
+    /// Every stop in the page's order (route order on a routed goal),
+    /// replaced cards left out. An unrouted goal's first waiting card is
+    /// called next when nothing runs.
+    static func stops(_ cards: [AutopilotCardRow]) -> [Stop] {
+        var out: [Stop] = []
+        for row in cards {
+            guard let mark = mark(row) else { continue }
+            out.append(Stop(id: row.id,
+                            number: row.step > 0 ? row.step : row.number,
+                            title: row.title.isEmpty ? "A step" : row.title,
+                            mark: mark,
+                            words: row.routeWords.isEmpty ? row.chipWords : row.routeWords,
+                            recap: row.recap,
+                            figures: row.figures,
+                            cardId: row.cardId))
+        }
+        if !out.contains(where: { $0.mark == .next || $0.mark == .now }),
+           let first = out.firstIndex(where: { $0.mark == .ahead }) {
+            out[first].mark = .next
+        }
+        return out
+    }
+
+    static func done(_ stops: [Stop]) -> [Stop] { stops.filter { $0.mark == .done } }
+    static func now(_ stops: [Stop]) -> [Stop] { stops.filter { $0.mark == .now } }
+    static func held(_ stops: [Stop]) -> [Stop] { stops.filter { $0.mark == .held } }
+    /// Next first, then the rest still to come, in route order.
+    static func ahead(_ stops: [Stop]) -> [Stop] {
+        stops.filter { $0.mark == .next } + stops.filter { $0.mark == .ahead }
+    }
+
+    /// The stop the map centres on: the running one, else a held one,
+    /// else the next, else the last done.
+    static func focus(_ stops: [Stop]) -> Stop? {
+        stops.first { $0.mark == .now } ?? stops.first { $0.mark == .held }
+            ?? stops.first { $0.mark == .next } ?? stops.last
+    }
+
+    /// "Step 4 of 9" — the focus's place on the route; empty with no stops.
+    static func place(_ stops: [Stop]) -> String {
+        guard let focus = focus(stops),
+              let index = stops.firstIndex(of: focus) else { return "" }
+        return "Step \(index + 1) of \(stops.count)"
+    }
+
+    /// The last `limit` of a list, and how many were left out before them.
+    static func tail(_ stops: [Stop], limit: Int) -> (shown: [Stop], hidden: Int) {
+        guard stops.count > limit else { return (stops, 0) }
+        return (Array(stops.suffix(limit)), stops.count - limit)
+    }
+
+    /// The first `limit` of a list, and how many were left out after them.
+    static func head(_ stops: [Stop], limit: Int) -> (shown: [Stop], hidden: Int) {
+        guard stops.count > limit else { return (stops, 0) }
+        return (Array(stops.prefix(limit)), stops.count - limit)
+    }
+
+    /// How long the map waits between reads while it is on screen.
+    static let pollSeconds: UInt64 = 20
 }

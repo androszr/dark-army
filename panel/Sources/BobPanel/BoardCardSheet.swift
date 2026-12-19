@@ -244,13 +244,14 @@ struct BoardCardSheet: View {
             // At 900pt and wider a saved card keeps its properties in a
             // 260pt sidebar beside the sections (UI audit B1).
             if !isComposer, windowWidth >= CardWindowMetrics.sidebarFrom, let live {
-                Divider()
+                GlassReader { on in if !on { Divider() } }
                 propertiesSidebar(live)
                     .frame(width: CardWindowMetrics.sidebarWidth)
             }
             }
-            Divider()
+            GlassReader { on in if !on { Divider() } }
             footer
+                .floatingGlassBar()
         }
         .background(GeometryReader { geo in
             Color.clear
@@ -438,16 +439,9 @@ struct BoardCardSheet: View {
     private func nextActionVerb(_ live: BoardCard) -> some View {
         switch nextAction {
         case .refine:
-            Button("Refine") {
-                state.disarm()
-                PanelUsage.shared.cardVerb(.refine, via: .cardWindow, column: live.column, source: live.source)
-                state.refineCard(live, client: client)
-            }
-            .buttonStyle(AlarmOutline(variant: .primary))
-            .disabled(state.refining.contains(live.id))
-            .clickable(!state.refining.contains(live.id))
+            refineButton(live, primary: true)
         case .start:
-            startButton(live, ownTerminal: false)
+            startButton(live, ownTerminal: false, primary: true)
         case .markChecked:
             Button("Mark checked") { clearManual(live.id) }
                 .buttonStyle(AlarmOutline(variant: .primary))
@@ -587,11 +581,35 @@ struct BoardCardSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityElement(children: .combine)
             }
+            // The hard rules' line and the press that opens the list, the
+            // same count the Settings row and the tile show.
+            if let rules = readiness.rules, rules.hasLine {
+                hardRulesLine(rules) {
+                    requestHardRules(root: readiness.root, via: "card_window")
+                }
+            }
         }
         .font(Theme.Text.meta.prose())
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20)
         .padding(.vertical, 6)
+    }
+
+    /// The daemon's hard-rules line with **See the rules** beside it: amber
+    /// when a checkable rule is only asked for (the words say so, so colour is
+    /// never alone). A warning, never a gate.
+    private func hardRulesLine(_ rules: HardRulesSummary,
+                               open: @escaping () -> Void) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(rules.line)
+                .foregroundStyle(rules.proseOnly > 0 ? Theme.amber : Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("See the rules") { open() }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.phosphor)
+                .clickable()
+        }
+        .font(Theme.Text.micro.prose())
     }
 
     /// The window's banners, under the header: an armed irreversible verb's
@@ -759,14 +777,16 @@ struct BoardCardSheet: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(Theme.card)
+        .glassInsetPane(fallback: Theme.card)
     }
 
     private func property(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(label)
-                .font(Theme.Text.micro.prose(.medium))
-                .foregroundStyle(Theme.subtle)
+            GlassReader { on in
+                Text(label)
+                    .font(Theme.Text.micro.prose(.medium))
+                    .foregroundStyle(on ? Theme.muted : Theme.subtle)
+            }
             Text(value)
                 .font(Theme.Text.meta.prose())
                 .foregroundStyle(Theme.text)
@@ -1230,15 +1250,20 @@ struct BoardCardSheet: View {
                 if canRetool(live) || !live.tool.isEmpty {
                     field("Assistant", "Who takes it when it starts.") {
                         if canRetool(live) {
-                            if ProviderChoice.wordChipOnly(tools: board.tools,
-                                                           selected: live.tool) {
+                            let offered = ProviderChoice.offered(
+                                tools: board.tools, localModels: board.localModels,
+                                model: live.model)
+                            let shown = ProviderChoice.shown(tool: live.tool,
+                                                             model: live.model)
+                            if ProviderChoice.wordChipOnly(tools: offered,
+                                                           selected: shown) {
                                 toolRecordChip(live)
                             } else {
-                                ProviderSwitch(tools: board.tools, installed: board.installed,
-                                               selected: live.tool,
+                                ProviderSwitch(tools: offered, installed: board.installed,
+                                               selected: shown,
                                                interactive: true,
                                                showsNobody: true,
-                                               pick: { setTool(live, $0) })
+                                               pick: { pickAssistant(live, $0) })
                             }
                         } else if let mark = ProviderSwitch.recordMark(selected: live.tool) {
                             // A record of what ran, not a setting — the
@@ -1252,6 +1277,15 @@ struct BoardCardSheet: View {
                         }
                     }
                     .padding(.top, 4)
+                    // Local chosen: which model Ollama runs, written at
+                    // once like the row above it.
+                    if canRetool(live),
+                       ProviderChoice.shown(tool: live.tool, model: live.model)
+                        == ProviderChoice.local {
+                        localModelField(selection: Binding(
+                            get: { live.model },
+                            set: { setTool(live, "claude", model: $0) }))
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1295,17 +1329,36 @@ struct BoardCardSheet: View {
     /// moved card is refused the same way a Save is — `cardChangedAt`
     /// arms **Save anyway**, the draft is left alone — and only a landed
     /// pick clears that arm.
-    private func setTool(_ live: BoardCard, _ tool: String) {
-        if tool == live.tool { return }
+    /// A press on the row, turned into the card's (tool, model) pair by
+    /// `ProviderChoice.write`: Local is Claude on a local model.
+    private func pickAssistant(_ live: BoardCard, _ picked: String) {
+        guard let write = ProviderChoice.write(picked: picked, tool: live.tool,
+                                               model: live.model,
+                                               localModels: board.localModels)
+        else { return }
+        setTool(live, write.tool, model: write.model)
+    }
+
+    private func setTool(_ live: BoardCard, _ tool: String, model: String = "") {
+        let retooled = tool != live.tool
+        if !retooled && model == live.model { return }
+        // `tool` alone for an ordinary pick — the store clears the model on
+        // a retool. A local choice, or Claude from Local, names the model.
+        if ProviderChoice.isLocalModel(model) {
+            PanelAnalytics.track("local_model_chosen", ["surface": "card"])
+        }
+        var sent: [String: String] = [:]
+        if retooled { sent["tool"] = tool }
+        if !retooled || !model.isEmpty { sent["model"] = model }
         state.disarm()
         Task { @MainActor in
             var result = await client.outcomeWrite(
                 action: "board_update", cardId: live.id,
-                fields: ["tool": tool,
-                         "expected_revision": String(editor.draft.revision)])
+                fields: sent.merging(
+                    ["expected_revision": String(editor.draft.revision)]) { a, _ in a })
             // A different field changed on the Mac: merge and resend once.
             if let second = await state.mergedResend(
-                cardId: live.id, sent: ["tool": tool], first: result, client: client) {
+                cardId: live.id, sent: sent, first: result, client: client) {
                 result = second
             }
             await client.refresh()
@@ -1320,11 +1373,11 @@ struct BoardCardSheet: View {
             }
             guard result.ok else { return }
             editor.draft.tool = tool
-            editor.draft.model = ""
+            editor.draft.model = model
             editor.draft.effort = ""
             if !editor.seeded.isEmpty {
                 editor.seeded["tool"] = tool
-                editor.seeded["model"] = ""
+                editor.seeded["model"] = model
                 editor.seeded["effort"] = ""
             }
             if let revision = result.cardRevision {
@@ -1438,7 +1491,14 @@ struct BoardCardSheet: View {
             // merge, Deploy), the opened tile's drawing, timed off the
             // timeline this window already read; its open line is drawn
             // in the TIMELINE section, so the rail reads nothing itself.
-            CardJourneyRail(client: client, card: live, held: timeline, fetches: false)
+            if live.isGoal {
+                // A goal card draws its mission map instead: the route,
+                // what runs now, what was done and what is ahead.
+                GoalMissionBand(client: client, card: live)
+            } else {
+                CardJourneyRail(client: client, card: live, held: timeline, fetches: false)
+                    .glassPlate()
+            }
             // The card face's cost-and-time line, under the status here:
             // `RunFigures.line`, absent where the card has never run.
             // The SCOUT tag is the header's chip.
@@ -1471,6 +1531,13 @@ struct BoardCardSheet: View {
             // Which Claude account ran it, verbatim; absent on a Main run.
             if !live.accountLine.isEmpty {
                 Text(live.accountLine)
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.faint)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            // The local model's own line, verbatim; absent on every other card.
+            if !live.localLine.isEmpty {
+                Text(live.localLine)
                     .font(Theme.mono(11))
                     .foregroundStyle(Theme.faint)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1549,7 +1616,9 @@ struct BoardCardSheet: View {
             canFix: CardMerge.fixOffered(mergeState: live.mergeState,
                                          daemonOffers: live.mergeOffered,
                                          fixRunning: live.mergeFixRunning),
-            canAnswer: live.decisionDue)
+            // Delete leads a no-work card (`CardActionWeight`: Delete > Answer),
+            // so Answer stays in DECISION as `.quiet`, never a second outline.
+            canAnswer: live.decisionDue && !live.noWorkDue)
     }
 
     /// The one call into the rule; every guard below reads this.
@@ -1601,13 +1670,29 @@ struct BoardCardSheet: View {
     /// card starts at once; an unplanned one arms, and the pair under the
     /// header confirms with the skip flag. The arm slot is `BoardState`'s so
     /// the tile and this window share one.
-    private func startButton(_ live: BoardCard, ownTerminal: Bool) -> some View {
+    /// `.primary` only where Start is the window's next action (`headerVerb`);
+    /// under OTHER ACTIONS it draws `.quiet`, so one outline stays on the screen.
+    private func startButton(_ live: BoardCard, ownTerminal: Bool, primary: Bool = false) -> some View {
         let starting = state.starting.contains(live.id) || live.isQueued
             || live.isPreparingFolder
         return Button("Start") { pressStart(live, ownTerminal: ownTerminal) }
-            .buttonStyle(AlarmOutline(variant: .primary))
+            .buttonStyle(AlarmOutline(variant: primary ? .primary : .quiet))
             .disabled(starting)
             .clickable(!starting)
+    }
+
+    /// Refine, `.primary` only where it is the window's next action
+    /// (`headerVerb`); under OTHER ACTIONS, where a waiting decision leads
+    /// with Answer, it draws `.quiet`.
+    private func refineButton(_ live: BoardCard, primary: Bool = false) -> some View {
+        Button("Refine") {
+            state.disarm()
+            PanelUsage.shared.cardVerb(.refine, via: .cardWindow, column: live.column, source: live.source)
+            state.refineCard(live, client: client)
+        }
+        .buttonStyle(AlarmOutline(variant: primary ? .primary : .quiet))
+        .disabled(state.refining.contains(live.id))
+        .clickable(!state.refining.contains(live.id))
     }
 
     private func pressStart(_ live: BoardCard, ownTerminal: Bool) {
@@ -1706,8 +1791,8 @@ struct BoardCardSheet: View {
                 // Never a menu: where the row cannot tell the truth — nothing
                 // offered, or a card naming an assistant no longer offered —
                 // an inert word chip says so and answers no press.
-                if ProviderChoice.wordChipOnly(tools: board.tools,
-                                               selected: editor.draft.tool) {
+                if ProviderChoice.wordChipOnly(tools: composerOffered,
+                                               selected: composerShown) {
                     Text(editor.draft.tool.isEmpty ? ProviderChoice.nobody
                                                   : editor.draft.tool)
                         .font(Theme.mono(10))
@@ -1720,12 +1805,35 @@ struct BoardCardSheet: View {
                             selected: editor.draft.tool,
                             name: ProviderMark.displayName))
                 } else {
-                    ProviderSwitch(tools: board.tools, installed: board.installed,
-                                   selected: editor.draft.tool,
+                    ProviderSwitch(tools: composerOffered, installed: board.installed,
+                                   selected: composerShown,
                                    interactive: true,
                                    showsNobody: true,
-                                   pick: { editor.draft.tool = $0 })
+                                   pick: { picked in
+                                       if let write = ProviderChoice.write(
+                                           picked: picked, tool: editor.draft.tool,
+                                           model: editor.draft.model,
+                                           localModels: board.localModels) {
+                                           editor.draft.tool = write.tool
+                                           editor.draft.model = write.model
+                                           if ProviderChoice.isLocalModel(write.model) {
+                                               PanelAnalytics.track("local_model_chosen",
+                                                                    ["surface": "card"])
+                                           }
+                                       }
+                                   })
                 }
+            }
+            if composerShown == ProviderChoice.local {
+                localModelField(selection: Binding(
+                    get: { editor.draft.model },
+                    set: { picked in
+                        if picked != editor.draft.model {
+                            PanelAnalytics.track("local_model_chosen",
+                                                 ["surface": "card"])
+                        }
+                        editor.draft.model = picked
+                    }))
             }
             field("Kind", "Build writes code; Scout investigates and writes a report.") {
                 kindControl
@@ -1745,7 +1853,12 @@ struct BoardCardSheet: View {
         // behind on a draft. The store does the same on its own, which is
         // why this is a mirror rather than the rule.
         .onChange(of: editor.draft.tool) {
-            editor.draft.model = ""
+            // A Local pick names Claude and a local model together; a model
+            // the new assistant does offer is the pick's own, never stale.
+            if !Board.modelOptions(models: board.models, tool: editor.draft.tool)
+                .contains(editor.draft.model) {
+                editor.draft.model = ""
+            }
             editor.draft.effort = ""
         }
         // And the effort's own mirror of the store's clear: a model whose
@@ -2024,6 +2137,52 @@ struct BoardCardSheet: View {
         }
     }
 
+    /// The draft's row: the daemon's tools with Local beside Claude, and the
+    /// tile the draft's (tool, model) pair shows as chosen.
+    private var composerOffered: [String] {
+        ProviderChoice.offered(tools: board.tools, localModels: board.localModels,
+                               model: editor.draft.model)
+    }
+
+    private var composerShown: String {
+        ProviderChoice.shown(tool: editor.draft.tool, model: editor.draft.model)
+    }
+
+    /// The draft's model choices with the local ones left to Local's own row.
+    private var shownModelOptions: [String] {
+        ProviderChoice.models(shown: composerShown,
+                              options: Board.modelOptions(models: board.models,
+                                                          tool: editor.draft.tool))
+    }
+
+    /// Which local model runs a card on Local — the models Ollama listed on
+    /// this Mac, with no Default (a local card always names one) — and the
+    /// daemon's caveat under it.
+    @ViewBuilder
+    private func localModelField(selection: Binding<String>) -> some View {
+        let listed = board.localModels
+        let choices = listed.contains(selection.wrappedValue)
+            || selection.wrappedValue.isEmpty
+            ? listed : [selection.wrappedValue] + listed
+        field("Local model", "Which model Ollama runs on this Mac.") {
+            Picker("", selection: selection) {
+                ForEach(choices, id: \.self) { model in
+                    Text(Board.modelLabel(model)).tag(model)
+                }
+            }
+            .clickable()
+            .labelsHidden()
+            .font(.system(size: 12))
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        if !board.localNote.isEmpty {
+            Text(board.localNote)
+                .font(Theme.Text.micro.prose())
+                .foregroundStyle(Theme.subtle)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     /// A **full-width row of its own**, directly under the assistant it
     /// belongs to, rather than a third column beside it. A pinned model
     /// id is long (`claude-sonnet-5[1m]`), and a third of the sheet's
@@ -2036,8 +2195,10 @@ struct BoardCardSheet: View {
     /// is "Default" is a promise with nothing behind it.
     @ViewBuilder
     private var modelField: some View {
-        if !Board.modelOptions(models: board.models,
-                               tool: editor.draft.tool).isEmpty {
+        // Under Local the model is chosen right under the assistant row
+        // (`localModelField`); here the list holds every other model.
+        if composerShown != ProviderChoice.local,
+           !shownModelOptions.isEmpty {
             field("Model",
                   "Which model the assistant runs on. An alias like "
                   + "\"opus\" always means the newest of that family; a "
@@ -2045,9 +2206,7 @@ struct BoardCardSheet: View {
                   + "assistant decide.") {
                 Picker("", selection: $editor.draft.model) {
                     Text("Default").tag("")
-                    ForEach(Board.modelOptions(models: board.models,
-                                               tool: editor.draft.tool),
-                            id: \.self) { model in
+                    ForEach(shownModelOptions, id: \.self) { model in
                         Text(Board.modelLabel(model)).tag(model)
                     }
                 }
@@ -2055,6 +2214,25 @@ struct BoardCardSheet: View {
                 .labelsHidden()
                 .font(.system(size: 12))
                 .frame(maxWidth: .infinity, alignment: .leading)
+                // Counted anonymously when a person picks a local choice;
+                // opening a card that already names one (the draft equals
+                // what the window was opened with) counts nothing.
+                .onChange(of: editor.draft.model) { _, picked in
+                    let opened = live.map { state.openedDraft(for: $0).model } ?? ""
+                    if board.isLocal(picked), picked != opened {
+                        PanelAnalytics.track("local_model_chosen",
+                                             ["surface": "card"])
+                    }
+                }
+            }
+            // The one honest warning, in the daemon's words, under a picker
+            // holding a local choice: free and private, but much weaker and
+            // slower. Amber-free on purpose — a caveat, not an error.
+            if board.isLocal(editor.draft.model), !board.localNote.isEmpty {
+                Text(board.localNote)
+                    .font(Theme.Text.micro.prose())
+                    .foregroundStyle(Theme.subtle)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -2706,8 +2884,9 @@ struct BoardCardSheet: View {
     /// it is renders as one line saying so plus the path, never a blank pane:
     /// the daemon's plan gate treats that card as unplanned again, and this
     /// line is where a person learns why.
-    /// The verbs that are not the one next action, behind MORE: Start where
-    /// Refine leads (a Prep card), and "start the work by itself the moment
+    /// The verbs that are not the one next action, behind MORE: Refine and
+    /// Start where Answer leads (a parked card waiting on a decision), Start
+    /// where Refine leads (a Prep card), and "start the work by itself the moment
     /// the plan lands" — the same immediate, unguarded toggle the card face
     /// draws (`BoardCardView.startWhenPlannedTick`) and the same two gates
     /// read off `live`: it appears exactly where a Refine could still
@@ -2715,6 +2894,9 @@ struct BoardCardSheet: View {
     /// rather than present and refused.
     @ViewBuilder
     private var otherVerbsSection: some View {
+        if let live, canRefine(live), !live.noWorkDue, nextAction != .refine {
+            refineButton(live)
+        }
         if let live, reach.canStart, nextAction != .start {
             startButton(live, ownTerminal: false)
         }
@@ -2736,6 +2918,11 @@ struct BoardCardSheet: View {
                      + "this card's plan is attached.")
                     .font(Theme.Text.micro.prose())
                     .foregroundStyle(Theme.subtle)
+                if let rules = feed.rules(for: live.root) {
+                    hardRulesLine(rules) {
+                        requestHardRules(root: live.root, via: "start_when_planned")
+                    }
+                }
             }
         }
         if let live, canPartner(live) {
@@ -2752,6 +2939,37 @@ struct BoardCardSheet: View {
                      : "A partner runs on Claude cards only.")
                     .font(Theme.Text.micro.prose())
                     .foregroundStyle(Theme.subtle)
+            }
+        }
+        // A goal's steps may run on the local model: every step card its
+        // pilot files takes this choice (`docs/local-model.md`). Drawn on a
+        // goal card only, and only where the daemon lists a local choice (or
+        // one is already set, so it can be cleared).
+        if let live, live.kind == "goal",
+           !board.localModels.isEmpty || !live.stepModel.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Text("Steps run on")
+                        .font(Theme.Text.meta.prose())
+                    Picker("", selection: Binding(
+                        get: { live.stepModel },
+                        set: { setStepModel(live, to: $0) })) {
+                        Text("Claude").tag("")
+                        ForEach(Array(Set(board.localModels + (live.stepModel.isEmpty
+                                                              ? [] : [live.stepModel]))).sorted(),
+                                id: \.self) { model in
+                            Text(Board.modelLabel(model)).tag(model)
+                        }
+                    }
+                    .labelsHidden()
+                    .clickable()
+                }
+                if !live.stepModel.isEmpty, !board.localNote.isEmpty {
+                    Text(board.localNote)
+                        .font(Theme.Text.micro.prose())
+                        .foregroundStyle(Theme.subtle)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
     }
@@ -3242,6 +3460,18 @@ struct BoardCardSheet: View {
                 selected ? Theme.phosphor : Theme.hair, lineWidth: 1))
             .accessibilityAddTraits(selected ? .isSelected : [])
             .clickable()
+    }
+
+    private func setStepModel(_ live: BoardCard, to model: String) {
+        state.refusals[live.id] = ""
+        if board.isLocal(model) {
+            PanelAnalytics.track("local_model_chosen", ["surface": "goal_steps"])
+        }
+        Task { @MainActor in
+            let result = await client.boardStepModel(live.id, model: model)
+            if !result.ok { state.refusals[live.id] = result.detail }
+            await client.refresh()
+        }
     }
 
     private func setWithPartner(_ live: BoardCard, on: Bool) {
@@ -4746,14 +4976,20 @@ struct BoardCardSheet: View {
                         .toggleStyle(.checkbox)
                         .font(Theme.Text.meta.prose())
                         .clickable()
+                    if let rules = feed.rules(for: editor.draft.root) {
+                        hardRulesLine(rules) {
+                            requestHardRules(root: editor.draft.root, via: "composer")
+                        }
+                    }
                     Button("Add & Refine") { saveAndRefine() }
-                        .buttonStyle(AlarmOutline(color: Theme.phosphor))
+                        .buttonStyle(GlassOutlineButtonStyle(outline: AlarmOutline(color: Theme.phosphor)))
                         .disabled(saveHeld)
                         .clickable(!saveHeld)
                 }
             }
             Button(isComposer ? "Add to Prep" : "Save") { save() }
-                .buttonStyle(AlarmOutline(color: Theme.phosphor))
+                .buttonStyle(GlassOutlineButtonStyle(prominent: true,
+                                                     outline: AlarmOutline(color: Theme.phosphor)))
                 .keyboardShortcut(.defaultAction)
                 .disabled(saveHeld)
                 // One condition, two consumers: the gate and the hand cannot

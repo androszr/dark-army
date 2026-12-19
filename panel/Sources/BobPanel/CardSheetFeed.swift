@@ -29,12 +29,17 @@ final class CardSheetFeed: ObservableObject {
     @Published private(set) var hasCollaboration = false
     /// The open card's own sessions (bound, author, live refinement) by id.
     @Published private(set) var rows: [String: FleetRow] = [:]
+    /// The readiness table's `rules` lines for the Start when planned tick
+    /// and the card window (`HardRulesModels.swift`): the daemon's words,
+    /// drawn verbatim.
+    @Published private(set) var readiness = ReadinessTable()
     private var bag: Set<AnyCancellable> = []
 
     init(client: DaemonClient, state: BoardState) {
         dictation = Self.dictation(of: client.context.settings)
         hasCollaboration = client.snapshot.collaboration != nil
         rows = Self.rows(client.snapshot, editing: state.editing)
+        readiness = client.snapshot.enrollment.readiness ?? ReadinessTable()
         // Each sink reads the publisher's output: `@Published` fires on
         // willSet, so the property still holds the old value in here.
         client.$context
@@ -49,12 +54,25 @@ final class CardSheetFeed: ObservableObject {
             .dropFirst()
             .sink { [weak self] in self?.hasCollaboration = $0 }
             .store(in: &bag)
+        client.$snapshot
+            .map { $0.enrollment.readiness ?? ReadinessTable() }
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] in self?.readiness = $0 }
+            .store(in: &bag)
         Publishers.CombineLatest(client.$snapshot, state.$editing)
             .map { Self.rows($0, editing: $1) }
             .removeDuplicates()
             .dropFirst()
             .sink { [weak self] in self?.rows = $0 }
             .store(in: &bag)
+    }
+
+    /// One root's hard-rules counts, or `nil` where it has no summary.
+    func rules(for root: String) -> HardRulesSummary? {
+        guard let rules = readiness.summary(for: root)?.rules, rules.hasLine
+        else { return nil }
+        return rules
     }
 
     func row(session: String) -> (Agent, String)? {

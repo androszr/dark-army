@@ -362,12 +362,23 @@ struct CommFollowsBottom: ViewModifier {
 /// The chat's sign of life while the session works (5 Dec 2026): a verb
 /// that changes every few seconds and the seconds since the work began.
 /// The glyph-rain box that once sat to its left was dropped (7 Dec 2026).
+///
+/// Since 19 Dec 2026 it names the step under way when there is one
+/// (`CommChat.liveStep`): "Read · CommChat.swift", then "step 7 · 1m 42s"
+/// counted from the person's message. The verb stays for the moment before
+/// the first tool call.
 struct CommWorkingRow: View {
     let name: String
+    var step: CommChat.LiveStep = CommChat.LiveStep(line: "", count: 0, since: 0)
     /// Gate the redraw on panel visibility: `TimelineView` does not stop
     /// because the window is ordered out (`client.visible`).
     var ticking: Bool = true
     @State private var since = Date()
+
+    /// When the turn began: the person's message, else when the row appeared.
+    private var start: Date {
+        step.since > 0 ? Date(timeIntervalSince1970: step.since) : since
+    }
 
     static let verbs = ["working", "thinking", "decrypting", "tracing", "compiling", "reading the board"]
 
@@ -382,13 +393,46 @@ struct CommWorkingRow: View {
     static let wordsHeight: CGFloat = 16
 
     var body: some View {
-        TimelineView(AnimationTimelineSchedule(minimumInterval: 1.0 / 12, paused: !ticking)) { context in
-            Self.words(context.date.timeIntervalSince(since))
+        Group {
+            if step.line.isEmpty {
+                TimelineView(AnimationTimelineSchedule(minimumInterval: 1.0 / 12, paused: !ticking)) { context in
+                    Self.words(context.date.timeIntervalSince(start))
+                }
+            } else {
+                // The line is laid out once per step; only the clock paints.
+                HStack(spacing: 10) {
+                    CommCaret(size: 11)
+                    Text(step.line)
+                        .font(Theme.mono(11))
+                        .foregroundStyle(CommChatLook.cyber.opacity(0.9))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    TimelineView(AnimationTimelineSchedule(minimumInterval: 1.0 / 4, paused: !ticking)) { context in
+                        Self.stepStrip(count: step.count, t: context.date.timeIntervalSince(start))
+                    }
+                }
+            }
         }
         .padding(.top, 4)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(name) is working")
+        .accessibilityLabel(step.line.isEmpty ? "\(name) is working"
+                            : "\(name) is working: \(step.line), \(CommChat.stepCount(step.count))")
         .onAppear { since = Date() }
+    }
+
+    /// "step 7 · 1m 42s", painted, in a fixed frame wide enough for
+    /// "step 999 · 59m 59s".
+    static let stepStripWidth: CGFloat = 130
+
+    static func stepStrip(count: Int, t: Double) -> some View {
+        Canvas { ctx, size in
+            ctx.draw(Text("step \(count) · \(clock(t))")
+                        .font(Theme.mono(10).monospacedDigit())
+                        .foregroundColor(Theme.faint),
+                     at: CGPoint(x: 0, y: size.height / 2), anchor: .leading)
+        }
+        .frame(width: stepStripWidth, height: 14)
+        .accessibilityHidden(true)
     }
 
     /// The verb, its counting dots and the clock, painted. The verb's room is
@@ -433,6 +477,106 @@ struct CommWorkingRow: View {
     static func clock(_ t: Double) -> String {
         let s = Int(t)
         return s < 60 ? "\(s)s" : "\(s / 60)m \(String(format: "%02d", s % 60))s"
+    }
+}
+
+// MARK: where the chat stands
+
+/// The chat's state at a glance (19 Dec 2026), on top of every chat pane:
+/// a pill with a dot and the phase's word (`CommChat.phaseWord`), its
+/// detail beside it, and under it a thin line that sweeps while the agent
+/// works and holds the alarm colour while it waits on a person.
+struct CommPhaseBar: View {
+    let phase: CommChat.Phase
+    let detail: String
+    var ticking: Bool = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static func tint(_ phase: CommChat.Phase) -> Color {
+        switch phase {
+        case .working, .starting: return CommChatLook.cyber
+        case .needsYou: return Theme.needsYou
+        case .yourTurn: return CommChatLook.turn
+        case .ended: return Theme.faint
+        }
+    }
+
+    var body: some View {
+        let tint = Self.tint(phase)
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                HStack(spacing: 7) {
+                    Circle()
+                        .fill(phase == .ended ? Color.clear : tint)
+                        .overlay(Circle().stroke(tint, lineWidth: 1.5))
+                        .frame(width: 7, height: 7)
+                    Text(CommChat.phaseWord(phase))
+                        .font(Theme.mono(10, weight: .bold))
+                        .foregroundStyle(tint)
+                    if !detail.isEmpty {
+                        Text(detail)
+                            .font(Theme.mono(10))
+                            .foregroundStyle(Theme.dim)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .modifier(PhasePillLook(tint: tint, needsYou: phase == .needsYou))
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 6)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(detail.isEmpty ? CommChat.phaseWord(phase).capitalized
+                                : "\(CommChat.phaseWord(phase).capitalized), \(detail)")
+            sweep(tint)
+        }
+    }
+
+    /// Two points: a moving glow while working (still under Reduce Motion
+    /// or a hidden panel), solid while waiting, nothing otherwise. Painted,
+    /// never laid out per frame.
+    @ViewBuilder
+    private func sweep(_ tint: Color) -> some View {
+        switch phase {
+        case .working where !reduceMotion:
+            TimelineView(AnimationTimelineSchedule(minimumInterval: 1.0 / 30, paused: !ticking)) { context in
+                Canvas { ctx, size in
+                    let span: CGFloat = 220
+                    let t = context.date.timeIntervalSinceReferenceDate
+                    let x = CGFloat(t.truncatingRemainder(dividingBy: 1.6) / 1.6) * (size.width + span) - span
+                    ctx.fill(Path(CGRect(x: x, y: 0, width: span, height: size.height)),
+                             with: .linearGradient(Gradient(colors: [tint.opacity(0), tint, tint.opacity(0)]),
+                                                   startPoint: CGPoint(x: x, y: 0),
+                                                   endPoint: CGPoint(x: x + span, y: 0)))
+                }
+            }
+            .frame(height: 2)
+        case .working:
+            Rectangle().fill(tint.opacity(0.6)).frame(height: 2)
+        case .needsYou:
+            Rectangle().fill(tint).frame(height: 2)
+        default:
+            Rectangle().fill(Theme.hair).frame(height: 1)
+        }
+    }
+}
+
+/// The receipt under a finished exchange's last reply (`CommChat.receipts`):
+/// "✓ Finished 14:32 · 3m 05s · 12 steps", quiet, so scrolling back every
+/// turn has a visible end.
+struct CommReceiptRow: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(Theme.mono(10))
+            .foregroundStyle(CommChatLook.turn.opacity(0.85))
+            .padding(.top, 2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel(text.replacingOccurrences(of: "✓ ", with: ""))
     }
 }
 
@@ -502,5 +646,25 @@ struct CommHelperRow: View {
         }
         .padding(.leading, CGFloat(min(helper.depth, 3)) * 16)
         .onAppear { since = Date() }
+    }
+}
+
+/// The phase pill: a glass capsule where glass is on (tinted only while the
+/// agent needs the person), the tinted outline it always was where it is off.
+private struct PhasePillLook: ViewModifier {
+    let tint: Color
+    let needsYou: Bool
+
+    func body(content: Content) -> some View {
+        GlassReader { on in
+            if on {
+                content.glassOnly(in: Capsule(style: .continuous),
+                                  tint: needsYou ? .needsYou : .none)
+            } else {
+                content
+                    .background(Capsule().fill(tint.opacity(0.10)))
+                    .overlay(Capsule().stroke(tint.opacity(0.7), lineWidth: 1))
+            }
+        }
     }
 }
