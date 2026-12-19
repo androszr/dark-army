@@ -102,6 +102,11 @@ DIARY_EVENTS = {
     "merge_trip": "merge_trip_raised",
     "merge_trip_resumed": "merge_trip_resumed",
     "board_tidy": "board_cards_tidied",
+    # Standing loops (`docs/standing-loops.md`).
+    "loop_renewed": "loop_renewed",
+    "loop_lapsed": "loop_lapsed",
+    "loop_reading": "loop_reading_taken",
+    "loop_card_refused": "loop_card_refused",
 }
 
 #: The only diary detail keys that may become properties, each still
@@ -186,6 +191,12 @@ def event_from_diary(kind: str, fields: dict) -> Optional[tuple]:
         from . import analytics_review
         props["reason"] = (props.get("reason")
                            if props.get("reason") in analytics_review.REASONS
+                           else "other")
+    elif kind == "loop_card_refused":
+        # A closed set (`loops.REFUSAL_REASONS`); a sentence is never sent.
+        from . import loops
+        props["reason"] = (props.get("reason")
+                           if props.get("reason") in loops.REFUSAL_REASONS
                            else "other")
     elif kind != "card_dispatch_failed":
         # `reason` is a refusal's or a hand-off's alone; another kind's

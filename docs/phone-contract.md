@@ -329,9 +329,9 @@ so it can be cleared (`BoardProjects.names(open:)`, `Board.openProjectNames`;
 `test_phone_board_project_filter.py`, `ProjectSwitchTests`).
 
 **The phone's strip carries the Mac rail's tile marks** (1 Dec 2026), on
-Fleet and Board alike (`ProjectChipFacts`, `FleetView.swift`): a
-**red count** of sessions waiting on a person and a **phosphor dot** while one
-works, both from `Snapshot.projectChipFacts` with Mission Control's rows
+Fleet and Board alike (`ProjectChipFacts`, `FleetView.swift`): the
+**`!` state mark beside the count** of sessions waiting on a person and the
+**`▸` mark** while one works (`StateMarkView`), both from `Snapshot.projectChipFacts` with Mission Control's rows
 dropped (`CommRules.isMissionRow`), so a project reads the same on every tab
 whatever that tab counts. The chip already shown, tapped again, **opens the
 project's screen** (1 Dec 2026, below); ALL is its own pinned chip, so the way
@@ -643,8 +643,15 @@ do**, in this rank: **Answer** (a permission ask or a question), **Look at**
 (a card whose assistant has gone, or a hand-check somebody asked for),
 **Stopped** (an agent waiting on somebody). The finer wire name
 (`PhoneInboxWireKind`: `permission`, `question`, `ended_work`,
-`manual_check`, `waiting`, `start_asked`, `review_picks`, `merge_trip`) is what
-`inbox_ack` is keyed on and ranks inside a kind. `merge_trip` is a **Look at**:
+`manual_check`, `waiting`, `start_asked`, `review_picks`, `merge_trip`,
+`decision`) is what `inbox_ack` is keyed on and ranks inside a kind. `decision`
+is an **Answer**, appended last (raw value 9, the Mac's — 8 is the Mac's
+`setting_proposed`, which the phone never lists — so every earlier raw value and
+stored id is unchanged and both reducers name an entry alike): a card with `decision_due`, the question under it,
+fingerprinted on the question so a new one unhides. It outranks everything
+else the card is live under (`decision` → `needs_you` → `manual_check_due` →
+`start_ask_id`, the same order in `Inbox.items`, `PhoneInbox.cardItems` and
+`inbox_ack.card_kind_and_fp`) and opens the card, never the agent. `merge_trip` is a **Look at**:
 one entry per `board.merge_trips` row, the Mac's `line` under it, fingerprinted
 on the root and the trip's whole second; it has no sheet — a press pushes that
 project's screen on the Dashboard tab (`PhoneInboxRoute.open`,
@@ -661,7 +668,8 @@ still carries — there is no phone-side dwell. A permission whose session
 has no agent row is still one read-only item; a later matching row upgrades
 that same key. A card is never merged with the session that worked it.
 A card entry opens its live session's agent sheet, else the card
-(`PhoneInboxRoute.sheet`; the Mac's `PanelView.open` alike).
+(`PhoneInboxRoute.sheet`; the Mac's `PanelView.open` alike) — except a
+`decision` entry, which always opens the card: the answer box is there.
 
 The tab badge and the top bar both read `Snapshot.needsYouCount`, which is
 the length of that list: every entry blocks somebody. "nobody needs you"
@@ -1030,7 +1038,9 @@ now** (the first six `decisionItems`, each opened through `PhoneInboxRoute`),
 the live fleet (Mission Control left out, `FleetView.rows`), Mission Control's
 own sessions, the limits, the pipeline and a jump grid onto every tab, the
 Needs you list, New card, Catch up and every lit Menu section. It follows the
-shared project choice (`DashboardRules.inScope`) and says "N more waiting in
+shared project choice (`DashboardRules.inScope`), carrying Fleet's chip strip
+under its prompt and narrowing the resources rows too
+(`DashboardRules.scopedOwners`), and says "N more waiting in
 other projects" rather than hide a waiting person. The **full Needs you list**
 is pushed on the Dashboard's own stack ("needs you ›", the needs-you tile);
 a buzz or `bobphone://needs` lands on the Dashboard, Decide now at its top.
@@ -2298,6 +2308,14 @@ entry on both ends (`live_activity.carded_sessions`), so neither end
 starts a card the other would end
 (`test_a_notification_card_admits_a_row_the_phone_lists`,
 `test_a_card_bound_to_a_stopped_session_takes_its_entry_the_phones_one_entry_rule`).
+A card entry carries no face and is skipped — with one exception: a card
+parked on a decision whose `session_id` is a live row (running, waiting or
+sleeping) and which holds no prompt or question is itself a subject, kind
+`question` ("has a question", no new word on the wire), ranked
+`live_activity.SUBJECT_RANK` — prompt, question, a review run's picks,
+decision, then an agent that merely stopped — the phone's sorted order
+(`NeedsYouActivityRule.decisionSubject`). A decision card with no live
+session draws no face; the buzz covers it.
 Both ends read the acks: the phone removes acknowledged items, and the Mac
 composer hands `_inbox_acks`' rows to `subject` / `fleet_face`
 (`live_activity.shown_sessions`' rule), so a dismissed agent loses the face
@@ -2785,6 +2803,15 @@ on an In progress card it is the card screen's outlined verb
 (`weighted(.answer)`, `CardActionWeight`'s `answerOffered`; `CardSections`'
 `.answer` draws nothing in the bar), and "Done & close" draws dim. Answering starts nothing;
 the bot paired on the phone link is refused the verb.
+
+(13 Dec 2026, `plans/2026-12-13-waiting-decision-needs-you.md`.) The parked
+card is also a **Needs you entry** on both clients (`decision`, an Answer
+beside the question, detail the question, press opens the card), the phone
+gets **one buzz per question** (route `needs`, fixed title "A decision is
+waiting on you", never the question; `docs/transport-contract.md`, *A route
+buzz opens a page*) and the card is a Live Activity subject while its agent
+is live. Answering takes the entry off both lists, ends its Lock Screen card
+and settles whatever else the card was still live under.
 
 ## The phone counts its own use, and the Mac decides
 

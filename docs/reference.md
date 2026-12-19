@@ -275,10 +275,10 @@ Any of the three can be the assistant a card starts. Codex's rules in full are
 ## Settings
 
 Every setting is in the settings window (⌘, or the button at the top of the
-window): a sidebar of eight sections, each a page of cards where every row
+window): a sidebar of nine sections, each a page of cards where every row
 shows its explanation under its name, and a search box at the top of the
 sidebar that looks across every section — each result carries a trail such as
-*Board › Pipeline*, and pressing it opens that section on the row. ⌘1 to ⌘8
+*Board › Pipeline*, and pressing it opens that section on the row. ⌘1 to ⌘9
 switch sections.
 
 | Section | What is in it |
@@ -290,5 +290,6 @@ switch sections.
 | **Projects** | Enrolled folders as a list, *Enrol a folder…*, and for the chosen one its agent pack, *Knowledge*, *Checks*, its own model table and un-enrol. |
 | **Devices** | *Phone access* with *Away access*, *Relay address…* and *Socket link* under it, *Pair a device…*, and per phone its away window, *Answer from the lock screen* and Un-pair, and for the bot its Read and Write access (Off / 1 hour / 6 hours / 24 hours / No timer). |
 | **Security** | Refused knocks on the phone doors and the *Access log…*. |
+| **Pilot lessons** | The one page of lessons goal pilots keep about running a goal, with its character count, *Save* and the last 30 versions each with *Restore* ([docs/pilot-lessons.md](pilot-lessons.md)). |
 | **Advanced** | *Reinstall hooks*, *Open log*, the launch line, the build line, *Rebuild* when the app was installed from a checkout, and the **Design system** workshop. |
 | The sidebar's foot | *Restart*, *Quit* and *Kill switch — stop everything*: every Dark Army process on this Mac, at once, with no clean shutdown ([docs/kill-switch.md](kill-switch.md)). On every section. |

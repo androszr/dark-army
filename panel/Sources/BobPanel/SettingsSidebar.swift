@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The settings window's left column: the search field, the eight sections,
+/// The settings window's left column: the search field, the nine sections,
 /// and the foot pinned under them on every section — Restart and Quit side by
 /// side, the kill switch under them, all three drawn from the tree's own rows
 /// (`SettingsSections.footer`), so the kill switch's armed title comes from

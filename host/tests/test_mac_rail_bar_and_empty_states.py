@@ -37,13 +37,18 @@ def _between(text: str, start: str, end: str) -> str:
 # --- Q4: the project rail -----------------------------------------------------
 
 
-def test_the_rail_badge_is_dark_ink_on_the_one_alarm_colour():
+def test_the_rail_badge_is_the_shared_mark_on_a_bar_notch():
+    # Superseded Q4's red disc (6 Dec 2026): the rail draws the shared state
+    # mark, so the red is `StateMarkView`'s alone and no disc is drawn.
     rail = _code(_read("ProjectRail.swift"))
     tile = _between(rail, "private func projectTile(", "private var missionTile")
-    assert ".foregroundStyle(Theme.onNeedsYou)" in tile
-    assert ".background(Circle().fill(Theme.needsYou))" in tile
+    assert "waitingBadge(" in tile
+    badge = _between(rail, "private func waitingBadge(", "private var busyMark")
+    assert ".foregroundStyle(Theme.text)" in badge
+    assert ".background(Capsule().fill(Theme.bar))" in badge
     assert "Color.white" not in tile
     assert "Theme.alarm" not in tile
+    assert "Theme.needsYou" not in rail
 
 
 def test_no_rail_caption_is_below_the_micro_role():

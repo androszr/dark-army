@@ -232,6 +232,7 @@ says what counts as risky here. The skill is
 `~/.claude/skills/review/SKILL.md` are byte copies written by
 `tools/sync_review_skill.py` (`--check`), pinned by
 `host/tests/test_review_skill.py`. From a card folder it reads the main
-checkout's code map and never refreshes it (`docs/card-worktrees.md`, *Review
-and merge*). Not `/code-review`, the deep sweep
+checkout's code map through `gate.sh gitnexus` and never refreshes it
+(`docs/card-worktrees.md`, *What a card run borrows from the main checkout*;
+*Review and merge*). Not `/code-review`, the deep sweep
 that applies fixes.

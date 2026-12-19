@@ -47,6 +47,13 @@ enum PhoneInboxWireKind: Int, Hashable {
     /// stopping — the Mac's `InboxWireKind.mergeTrip`, last for the same
     /// reason; its kind is LOOK AT.
     case mergeTrip
+    /// A card parked on a one-way question — the Mac's
+    /// `InboxWireKind.decision`, last for the same reason; its kind is
+    /// ANSWER and the entry opens the card, where the answer box is. Raw
+    /// value 9, the Mac's: 8 is the Mac's `settingProposed`, a Settings
+    /// switch the phone never lists, so the number is skipped here and both
+    /// reducers name every entry with the same id.
+    case decision = 9
 
     var name: String {
         switch self {
@@ -58,12 +65,14 @@ enum PhoneInboxWireKind: Int, Hashable {
         case .startAsked: return "start_asked"
         case .reviewPicks: return "review_picks"
         case .mergeTrip: return "merge_trip"
+        case .decision: return "decision"
         }
     }
 
     var kind: PhoneInboxKind {
         switch self {
         case .permission, .question, .startAsked, .reviewPicks: return .answer
+        case .decision: return .answer
         case .endedWork, .manualCheck, .mergeTrip: return .look
         case .waiting: return .stopped
         }
@@ -163,6 +172,8 @@ enum InboxFingerprint {
             return value(kind: name, material: card?.manualSteps ?? "")
         case .startAsked:
             return value(kind: name, material: card?.startAskId ?? "")
+        case .decision:
+            return value(kind: name, material: card?.decisionQuestion ?? "")
         case .reviewPicks, .mergeTrip:
             return value(kind: name, material: material)
         case .permission, .endedWork:
@@ -543,7 +554,12 @@ enum PhoneInbox {
             seen.insert(card.id)
             let wire: PhoneInboxWireKind
             let detail: String
-            if card.needsYou {
+            if card.decisionDue {
+                // The decision outranks everything else the card is live
+                // under — the Mac's `Inbox.items`, rung for rung.
+                wire = .decision
+                detail = card.decisionQuestion
+            } else if card.needsYou {
                 wire = .endedWork
                 // What the ended session reported, where its row carries a
                 // report; the card's summary else — the Mac's rule.
