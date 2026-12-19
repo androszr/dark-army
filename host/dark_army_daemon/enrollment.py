@@ -578,6 +578,113 @@ def _first_commit(root: Path) -> str:
     return "first commit made"
 
 
+#: The message of the commit that holds the agent pack's new files.
+PACK_COMMIT_MESSAGE = "Add Dark Army's agent pack files"
+
+#: Files git writes while an operation is under way in the main checkout: a
+#: commit then would land in the middle of the person's merge or rebase.
+_BUSY_GIT_PATHS = ("MERGE_HEAD", "rebase-merge", "rebase-apply",
+                   "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG")
+
+
+def uncommitted_additions(root: str, rel: str):
+    """The lines added to tracked `rel` since the last commit, staged or not,
+    when adding is all that changed; None when a line was removed or changed,
+    or git cannot say. `[]` for no change (an untracked file included)."""
+    got = _run_git(Path(root), [
+        "--literal-pathspecs", "diff", "--no-color", "--no-ext-diff",
+        "--no-textconv", "-U0", "HEAD", "--", rel])
+    if got is None or got[0] != 0:
+        return None
+    added = []
+    for line in got[1].splitlines():
+        if line.startswith(("+++", "---", "diff ", "index ", "@@",
+                            "new file", "old mode", "new mode")):
+            continue
+        if line.startswith("+"):
+            added.append(line[1:])
+        elif line.startswith(("-", "Binary", "deleted file", "similarity",
+                              "rename ")):
+            return None
+    return added
+
+
+def commit_new_files(root: str, candidates, also=(),
+                     message: str = PACK_COMMIT_MESSAGE) -> str:
+    """Commit the files Dark Army's agent pack just added. A note, "" when
+    there was nothing to commit.
+
+    A card's folder is made from the trunk, so pack files left untracked in
+    the main checkout made every merge of a card that also wrote one stop
+    (git will not overwrite an untracked file) — and the Fix only ever commits
+    tracked edits (19 Dec 2026, magpie). So the pack's own new files are
+    committed where they land: those of `candidates` (project-relative paths
+    the pack rendered) that are untracked and not ignored, plus each of
+    `also` with a change (the `.gitignore`, when the caller found every
+    uncommitted line in it is the pack's). By literal path and `--only`, so
+    nothing the person staged rides along; never `add -A`, never a link, never a name
+    `_SECRET_GLOBS` matches. Only at the top of the work tree, on a branch,
+    with no merge or rebase under way and a configured identity (never
+    invented); signing and hooks off, as for the first commit. Never raises.
+    """
+    import fnmatch
+    here = Path(str(root))
+    top = _run_git(here, ["rev-parse", "--show-toplevel"])
+    if top is None or top[0] != 0:
+        return ""
+    if os.path.realpath(top[1].strip()) != os.path.realpath(str(here)):
+        return ""
+    wanted = {str(c) for c in candidates or () if c}
+    listed = _run_git(here, ["ls-files", "-o", "--exclude-standard", "-z"])
+    if listed is None or listed[0] != 0:
+        return ""
+    paths = sorted(n for n in listed[1].split("\0") if n and n in wanted)
+    for rel in also or ():
+        if not rel or rel in paths:
+            continue
+        changed = _run_git(here, ["--literal-pathspecs", "status",
+                                  "--porcelain", "-z", "--", rel])
+        if changed is not None and changed[0] == 0 and changed[1].strip("\0"):
+            paths.append(rel)
+    paths = [p for p in paths
+             if not os.path.islink(os.path.join(str(here), p))
+             and not any(fnmatch.fnmatchcase(os.path.basename(p), g)
+                         for g in _SECRET_GLOBS)]
+    if not paths:
+        return ""
+    branch = _run_git(here, ["symbolic-ref", "-q", "HEAD"])
+    if branch is None or branch[0] != 0:
+        return "pack files not committed (the project is not on a branch)"
+    for name in _BUSY_GIT_PATHS:
+        where = _run_git(here, ["rev-parse", "--git-path", name])
+        if where is None or where[0] != 0:
+            return ""
+        spot = where[1].strip()
+        if not os.path.isabs(spot):
+            spot = os.path.join(str(here), spot)
+        if os.path.lexists(spot):
+            return ("pack files not committed (a merge or rebase is under "
+                    "way in the project)")
+    for field in ("user.name", "user.email"):
+        got = _run_git(here, ["config", field])
+        if got is None or got[0] != 0 or not got[1].strip():
+            return ("pack files not committed (git has no name and email "
+                    "set)")
+    added = _run_git_writing(here, ["--literal-pathspecs", "add", "--"] + paths)
+    if added is None or added[0] != 0:
+        return "pack files not committed: " + _why(added, "git add failed")
+    made = _run_git_writing(here, [
+        "--literal-pathspecs", "-c", "commit.gpgsign=false", "commit", "-q",
+        "--no-verify", "--only", "-m", message, "--"] + paths)
+    if made is None or made[0] != 0:
+        # Staged by the add above and by nobody else (each was untracked or
+        # unchanged): unstage them, so the person's next commit is theirs.
+        _run_git_writing(here, ["--literal-pathspecs", "reset", "-q", "--"]
+                         + paths)
+        return "pack files not committed: " + _why(made, "git commit failed")
+    return f"committed {len(paths)} pack file(s)"
+
+
 def enroll(root: str) -> tuple:
     """Put a key inside `root` and record it. `(ok, message)`.
 

@@ -42,6 +42,23 @@ after a confirmed press per project.
   `test_agent_pack_adapted.py`. The shipped entitlements guard also finds its
   Debug twin under either `{{APP}}-Debug.entitlements` or
   `{{APP}}.entitlements`.
+- **The pack's new files are committed where they land** (19 Dec 2026, after
+  magpie's goal stopped: the pack was written after the project's first
+  commit and left untracked, so step 1, which also wrote `docs/context.md`,
+  could not merge — git will not overwrite an untracked file, and the merge
+  Fix commits tracked edits only). After every install and every launch
+  resync, `pack_install._commit_new_pack_files` calls
+  `enrollment.commit_new_files`: the rendered paths that are untracked and
+  not ignored, plus `.gitignore` when every uncommitted line in it is one the
+  pack offers, its header or a blank (`enrollment.uncommitted_additions`),
+  go in one commit, `Add Dark Army's agent pack files`, by literal path and
+  `--only`, so nothing the person staged or edited rides along. Never `add
+  -A`, a link or a `_SECRET_GLOBS` name; only where the project folder holds
+  `.git` and is the top of its work tree, on a branch, with no merge, rebase,
+  cherry-pick, revert or bisect under way and a configured git identity;
+  hooks and signing off, as for the first commit. Edits to already-tracked
+  pack files stay uncommitted and travel by *The pack copies*
+  (`docs/card-worktrees.md`). Pinned by `test_agent_pack_commit.py`.
 - A profile's `after_steps` (`[id, label, how]`; absent means commit and push)
   ride the ledger row for the Review section (`docs/review-runs.md`).
 - The ledger is `~/.dark-army/agent-pack.json` (`paths.AGENT_PACK_PATH`,
