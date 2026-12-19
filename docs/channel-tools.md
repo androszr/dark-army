@@ -304,7 +304,10 @@ they did not have:
   the `purpose` knowledge note, and the pack through the optional
   observer `on_pack_request` → the menu-bar app's `_install_agent_pack`
   with `respawn=False` (opens no window, raises no alert), which re-checks
-  profile and enrolment. Starts no session, files no card. On
+  profile and enrolment. The new root is put on the board's project list
+  through `set_board_project_shown` (the strip's + on the person's behalf),
+  so it shows on the rail before any session runs there. Starts no
+  session, files no card. On
   `CHANNEL_MESSAGE_TYPES`, `_route_channel` and the reply-on-refusal
   tuple as `project_create_request`. Pinned by
   `host/tests/test_create_project.py`.

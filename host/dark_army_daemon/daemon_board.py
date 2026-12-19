@@ -5261,6 +5261,13 @@ class BoardVerbsMixin:
         if not root:
             return "", detail
         parts = [f"Created {root}", detail]
+        # The person asked for this project, so it goes on the board's list
+        # at once — the strip's + on their behalf. Without it a new project
+        # with no session running yet sat under + only, missing from the rail.
+        shown, why = await self.set_board_project_shown(root, True)
+        if not shown:
+            parts.append(f"not added to the board's project list ({why}) "
+                         "— add it with + on the rail")
         purpose = str(purpose or "").strip()
         if purpose:
             written = await self._board_call(
