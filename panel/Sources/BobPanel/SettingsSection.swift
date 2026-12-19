@@ -215,6 +215,7 @@ struct BrandBar: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            GlassGroup(spacing: 10) {
             HStack(spacing: 10) {
                 if let onBackToDashboard {
                     // One fixed place for the way back from anything the
@@ -270,6 +271,8 @@ struct BrandBar: View {
                 if showsRebuild {
                     RebuildButton(client: client)
                 }
+                GlassCluster {
+                HStack(spacing: 10) {
                 if let onRail {
                     // The fleet rail's toggle, ⌥⌘0's twin: the rail's own
                     // glyph, lit while the rail is drawn.
@@ -321,6 +324,9 @@ struct BrandBar: View {
                 SettingsButton(client: client)
                     .frame(width: SettingsButton.hit, height: SettingsButton.hit)
                     .fixedSize()
+                }
+                }
+            }
             }
             .padding(.leading, leadingInset)
             .padding(.trailing, 14)
@@ -329,9 +335,15 @@ struct BrandBar: View {
             // A hairline, never a coloured bar: a full-width green line read
             // as a second gauge beside the usage figures (12 Dec 2026). Who
             // needs you is told by the tally in words, in the alarm colour.
-            Rectangle()
-                .fill(Theme.hair)
-                .frame(height: 1)
+            GlassReader { glass in
+                if glass {
+                    Color.clear.frame(height: 1)
+                } else {
+                    Rectangle()
+                        .fill(Theme.hair)
+                        .frame(height: 1)
+                }
+            }
         }
         .frame(height: PanelMetrics.brandBar)
     }
@@ -351,14 +363,18 @@ struct BrandBar: View {
         .font(Theme.mono(11))
         .lineLimit(1)
         let spoken = parts.map(\.text).joined(separator: ", ")
+        // Glass on: the tally is a capsule, tinted only when someone waits.
+        let capsule = GlassCluster(tint: needsYou ? .needsYou : .none, horizontal: 10, vertical: 4) {
+            words.fixedSize()
+        }
         if let onStatus {
-            Button(action: onStatus) { words.contentShape(Rectangle()) }
+            Button(action: onStatus) { capsule.contentShape(Rectangle()) }
                 .buttonStyle(.plain)
                 .clickable()
                 .accessibilityLabel(spoken)
                 .accessibilityHint("Opens Inbox")
         } else {
-            words.accessibilityElement(children: .combine)
+            capsule.accessibilityElement(children: .combine)
                 .accessibilityLabel(spoken)
         }
     }
@@ -394,9 +410,7 @@ struct BrandBar: View {
                 }
             }
         }
-        .overlay(RoundedRectangle(cornerRadius: 5)
-            .stroke(Theme.control, lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: 5))
+        .modifier(BrandBarSwitchLook())
         .fixedSize()
     }
 
@@ -408,7 +422,7 @@ struct BrandBar: View {
                          action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                Text(label)
+                Text(label).lineLimit(1).fixedSize()
                 if count > 0 {
                     Text("\(count)")
                         .font(Theme.mono(9))
@@ -430,6 +444,25 @@ struct BrandBar: View {
         .accessibilityLabel(label11y)
         .accessibilityValue(lit ? "shown" : "hidden")
         .accessibilityAddTraits(lit ? .isSelected : [])
+    }
+}
+
+/// The top bar's view switch: one glass capsule where glass is on, the outlined
+/// 5pt box it always was where it is off.
+private struct BrandBarSwitchLook: ViewModifier {
+    func body(content: Content) -> some View {
+        GlassReader { on in
+            if on {
+                content
+                    .clipShape(Capsule(style: .continuous))
+                    .glassOnly(in: Capsule(style: .continuous), interactive: true)
+            } else {
+                content
+                    .overlay(RoundedRectangle(cornerRadius: 5)
+                        .stroke(Theme.control, lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: 5))
+            }
+        }
     }
 }
 

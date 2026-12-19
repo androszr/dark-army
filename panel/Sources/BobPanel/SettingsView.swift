@@ -22,7 +22,11 @@ struct SettingsWindowRoot: View {
             SettingsSidebar(state: state, actions: actions, footer: footer,
                             security: client.snapshot.security)
                 .frame(width: SettingsWindowMetrics.sidebarWidth)
-            Rectangle().fill(Theme.line).frame(width: SettingsWindowMetrics.dividerWidth)
+            GlassReader { glass in
+                if !glass {
+                    Rectangle().fill(Theme.line).frame(width: SettingsWindowMetrics.dividerWidth)
+                }
+            }
             Group {
                 if state.isSearching {
                     SettingsResultsView(

@@ -1004,6 +1004,8 @@ def _overlay_profile(profile: dict, mapping: dict[str, bytes]) -> None:
     mapping.update(_read_tree(root / "skills", ".claude/skills/"))
     mapping.update(_read_tree(root / "workflows", ".github/workflows/"))
     mapping.update(_read_tree(root / "scripts", "scripts/"))
+    # The design kit: seed-once (`pack_install.SEED_ONCE_PREFIXES`).
+    mapping.update(_read_tree(root / "design", "design/"))
     mapping.update(_read_tree(root / "leads", LEADS_DIR))
     for preflight in sorted(root.glob("PREFLIGHT-*.md")):
         if preflight.is_symlink() or not preflight.is_file():

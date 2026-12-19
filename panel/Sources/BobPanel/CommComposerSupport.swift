@@ -518,12 +518,12 @@ struct CommPhaseBar: View {
                             .font(Theme.mono(10))
                             .foregroundStyle(Theme.dim)
                             .lineLimit(1)
+                            .truncationMode(.tail)
                     }
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
-                .background(Capsule().fill(tint.opacity(0.10)))
-                .overlay(Capsule().stroke(tint.opacity(0.7), lineWidth: 1))
+                .modifier(PhasePillLook(tint: tint, needsYou: phase == .needsYou))
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 18)
@@ -646,5 +646,25 @@ struct CommHelperRow: View {
         }
         .padding(.leading, CGFloat(min(helper.depth, 3)) * 16)
         .onAppear { since = Date() }
+    }
+}
+
+/// The phase pill: a glass capsule where glass is on (tinted only while the
+/// agent needs the person), the tinted outline it always was where it is off.
+private struct PhasePillLook: ViewModifier {
+    let tint: Color
+    let needsYou: Bool
+
+    func body(content: Content) -> some View {
+        GlassReader { on in
+            if on {
+                content.glassOnly(in: Capsule(style: .continuous),
+                                  tint: needsYou ? .needsYou : .none)
+            } else {
+                content
+                    .background(Capsule().fill(tint.opacity(0.10)))
+                    .overlay(Capsule().stroke(tint.opacity(0.7), lineWidth: 1))
+            }
+        }
     }
 }

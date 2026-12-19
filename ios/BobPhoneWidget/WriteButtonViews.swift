@@ -53,9 +53,38 @@ struct NeedsYouButtonRow: View {
         .buttonStyle(.plain)
     }
 
+    @Environment(\.widgetRenderingMode) private var renderingMode
+
+    @ViewBuilder
     private func label(_ button: NeedsYouButtons.Button) -> some View {
+        if #available(iOS 26, *), renderingMode == .fullColor {
+            glassLabel(button)
+        } else {
+            plainLabel(button)
+        }
+    }
+
+    /// iOS 26: Allow is accent-tinted glass, the others plain glass; accent or
+    /// plain text on the dark glass, never dark ink on a pale tint.
+    @available(iOS 26, *)
+    private func glassLabel(_ button: NeedsYouButtons.Button) -> some View {
+        let allow = button == .allow
+        return Text(compact && button == .acknowledge ? "Dismiss" : button.title)
+            .minimumScaleFactor(0.8)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(allow ? WidgetTheme.accent : Color.white)
+            .frame(maxWidth: .infinity, minHeight: Self.minHeight)
+            .glassEffect(allow ? .regular.tint(WidgetTheme.accent.opacity(0.22)) : .regular,
+                         in: Capsule(style: .continuous))
+            .contentShape(Capsule())
+            .accessibilityLabel(button.title)
+    }
+
+    /// Older systems, and a widget drawn accented or clear: the outline
+    /// buttons it always was, Allow marked accentable.
+    private func plainLabel(_ button: NeedsYouButtons.Button) -> some View {
         let edge = button == .deny ? WidgetTheme.danger : WidgetTheme.accent
-        let filled = button == .allow
+        let filled = button == .allow && renderingMode == .fullColor
         return Text(compact && button == .acknowledge ? "Dismiss" : button.title)
             .font(.system(size: 15, weight: .semibold))
             .foregroundStyle(filled ? WidgetTheme.accentInk : edge)
@@ -66,6 +95,7 @@ struct NeedsYouButtonRow: View {
             .overlay(
                 RoundedRectangle(cornerRadius: 8)
                     .strokeBorder(edge, lineWidth: 1))
+            .widgetAccentable(button == .allow)
             .contentShape(Rectangle())
             .accessibilityLabel(button.title)
     }

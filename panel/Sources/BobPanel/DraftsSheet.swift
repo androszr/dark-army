@@ -82,7 +82,7 @@ struct DraftsSheet: View {
         }
         .padding(16)
         .frame(width: 460)
-        .background(Theme.bg)
+        .sheetBackground(Theme.bg)
         .preferredColorScheme(.dark)
         .cursorAffordances(true)
         // Any change under the arm disarms it. The store's own recount is the

@@ -229,6 +229,7 @@ enum SettingsMenuModel {
         "set_board_close_terminal",
         "set_board_compact",
         "set_board_epics",
+        "set_classic_look",
         "set_cyber_cursor",
         "set_comm_chat",
         "set_analytics_enabled",
@@ -525,6 +526,13 @@ enum SettingsMenuModel {
                      value: .int(step.percent),
                      selected: PanelScale.resolved(s.panelScale) == step.percent)
             }))
+
+        // The Classic look switch (19 Dec 2026): the opaque look from before
+        // Liquid Glass. A panel-only look, the cyber cursor's shape; the key
+        // is never renamed and it is not one of the proposable settings.
+        out.append(toggle(
+            "Classic look", action: "set_classic_look", isOn: s.classicLook,
+            tooltip: "The opaque look from before Liquid Glass. Older macOS always uses it."))
 
         // The cyber cursor's one switch (31 Oct 2026). The key is never
         // renamed; the action rides the stdin/stdout channel, no daemon table.

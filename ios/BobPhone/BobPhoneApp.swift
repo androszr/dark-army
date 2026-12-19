@@ -56,6 +56,8 @@ struct BobPhoneApp: App {
     /// shared instance (`PhoneRouter.shared`'s pattern), so observed.
     @ObservedObject private var place = PhonePlaceStore.shared
     @Environment(\.scenePhase) private var scenePhase
+    /// The Classic look switch (Menu): on, no glass anywhere.
+    @AppStorage("look.classic") private var classicLook = false
 
     init() {
         // The pull-to-refresh indicator is a `UIRefreshControl`, and it
@@ -85,6 +87,7 @@ struct BobPhoneApp: App {
             // A view designed against these tokens does not survive being
             // handed a light palette — the panel's `.darkAqua` lesson.
             .environment(\.decryptFeedback, decryptFeedback)
+            .environment(\.signalGlassAllowed, !classicLook)
             .preferredColorScheme(.dark)
             .background(Theme.bg)
             // A widget tap or any `bobphone://<tab>` link parks the tab in
@@ -665,8 +668,7 @@ struct ContentView: View {
         }
         .environmentObject(projectChoice)
         .tint(Theme.phosphor)
-        .toolbarBackground(Theme.bar, for: .tabBar)
-        .toolbarBackground(.visible, for: .tabBar)
+        .signalTabBarBackground()
     }
 
     /// The saved place, taken once: the tab and the Menu section at once,

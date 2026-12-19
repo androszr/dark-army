@@ -111,7 +111,9 @@ _COLUMN = _set(COLUMNS)
 # integer range ``(low, high)`` the value is clamped into, or ``IDENTIFIER``.
 PANEL_EVENTS: dict = {
     # The nine events the panel sent before the allow-list.
-    "panel_opened": {},
+    # `ui_look`: glass on this launch, or the opaque Classic look (an older
+    # macOS, Reduce Transparency or the Classic look switch).
+    "panel_opened": {"ui_look": _set(("glass", "classic"))},
     "board_viewed": {},
     "composer_opened": {},
     "settings_opened": {},

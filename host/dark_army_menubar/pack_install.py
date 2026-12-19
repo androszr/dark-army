@@ -38,6 +38,7 @@ PACK_DESTINATIONS = (
     ".grok/config.toml",
     ".github/workflows/",
     "scripts/",
+    "design/",
     "docs/context.md",
     "CLAUDE.md",
     "AGENTS.md",
@@ -78,6 +79,16 @@ SEED_ONCE_KEYS = frozenset({
     ".agents/skills/knowledge/agents/openai.yaml",
 })
 
+#: Whole folders written only when absent, file by file: the design kit
+#: (`docs/agent-pack.md`, *The design kit*). A project that has its own look
+#: deletes or edits these and the pack never puts them back over its work.
+SEED_ONCE_PREFIXES = ("design/",)
+
+
+def is_seed_once(key: str) -> bool:
+    return key in SEED_ONCE_KEYS or key.startswith(SEED_ONCE_PREFIXES)
+
+
 SELF_MARKER = Path("host") / "build.sh"
 SYNC_BUDGET_SECONDS = 20.0
 _FILE_MODE = 0o644
@@ -112,8 +123,10 @@ def is_carried_pack_path(key: str) -> bool:
     A pack path, except the files the project fills in itself
     (`pack_render.PROJECT_FILLED_KEYS`): agents edit those as ordinary
     project docs, and a carried copy is skip-worktree, so an agent's edit
-    to it would never be committed and would refuse the card's merge."""
-    return is_pack_path(key) and key not in pack_render.PROJECT_FILLED_KEYS
+    to it would never be committed and would refuse the card's merge. The
+    design kit is the same: the project's once seeded."""
+    return (is_pack_path(key) and key not in pack_render.PROJECT_FILLED_KEYS
+            and not key.startswith(SEED_ONCE_PREFIXES))
 
 
 def pack_pathspecs() -> tuple:
@@ -679,7 +692,7 @@ def _write_render(
                     logger.info("agent pack kept the project's own %s", key)
                     continue
             digests[key] = fresh
-        if key in SEED_ONCE_KEYS:
+        if is_seed_once(key):
             # First branch, above the splice and settings forks: seeding is a
             # decision about whether to write at all, and it must not be
             # reachable past a fork that has already merged something.

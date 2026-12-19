@@ -611,6 +611,7 @@ def test_display_names() -> None:
 EXPECTED_PREFERENCE_KEYS = {
     "helpers_local_model",
     "cyber_cursor",
+    "classic_look",
     "comm_chat",
     "board_compact",
     "session_timeout",

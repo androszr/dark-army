@@ -52,7 +52,8 @@ struct SettingProposalBar: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.accent, lineWidth: 1))
+        .glassSurface(radius: Glass.barRadius, classicRadius: 6, tint: .accent,
+                      classicStroke: Theme.accent)
     }
 
     private func apply(_ proposal: SettingProposal,

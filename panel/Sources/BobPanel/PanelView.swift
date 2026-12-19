@@ -764,9 +764,13 @@ struct PanelView: View {
                 ProjectRail(client: client, board: board,
                             missionShown: terminalsOpen && terminalsMission,
                             onMission: { pressMission() })
-                Rectangle()
-                    .fill(Theme.rule)
-                    .frame(width: 1)
+                GlassReader { glass in
+                    if !glass {
+                        Rectangle()
+                            .fill(Theme.rule)
+                            .frame(width: 1)
+                    }
+                }
                 // The wide pane is the board, or the selected agent drawn
                 // large over it (`RailLayout.leftPane`); the rail keeps the
                 // compact table either way. The board is **mounted
@@ -796,6 +800,9 @@ struct PanelView: View {
                         }
                             .frame(width: railWidth)
                             .frame(maxHeight: .infinity, alignment: .top)
+                            // Glass on: an inset glass inspector whose rows stay
+                            // opaque content; off: the rail as it was.
+                            .glassInsetPane()
                             .environment(\.fleetRailWidth, railWidth)
                     }
                 }
@@ -2548,6 +2555,9 @@ struct PanelView: View {
             // The first-run checklist, above whatever the tab shows — so the
             // default Inbox opening carries it and nothing below is hidden
             // or unmounted by it.
+            // Everything below the chrome is content and stays opaque Signal,
+            // so the rows keep their dark ground on the glass inspector.
+            VStack(spacing: 0) {
             checklistBand
 
             if tab == .agents { enrolmentBanner }
@@ -2568,8 +2578,11 @@ struct PanelView: View {
             } else {
                 processSplit
             }
+            }
+            .frame(maxHeight: .infinity)
+            .background(Theme.bg)
         }
-        .background(Theme.bg)
+        .backgroundUnlessGlass(Theme.bg)
         // A sheet on the panel window, `DraftsSheet`'s pattern. The rail
         // is deliberately **not** `.disabled` while it is up: `isEnabled`
         // propagates into the sheet and would grey out its own Cancel.
@@ -3030,6 +3043,7 @@ struct PanelView: View {
                 } label: {
                     HStack(spacing: 4) {
                         Text(item.rawValue.uppercased())
+                            .lineLimit(1).fixedSize()
                             .font(Theme.mono(10, weight: tab == item ? .semibold : .regular))
                             .tracking(0.8)
                             .foregroundStyle(tab == item ? Theme.phosphor : Theme.faint)
@@ -3051,7 +3065,7 @@ struct PanelView: View {
                 .reportsKeyboardFocus()
             }
         }
-        .overlay(Rectangle().strokeBorder(Theme.control, lineWidth: 1))
+        .modifier(RailTabSwitchLook())
         .padding(.horizontal, 12)
         .padding(.top, 8)
         .padding(.bottom, 8)
@@ -3439,6 +3453,22 @@ struct PanelView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
             Divider()
+        }
+    }
+}
+
+/// The fleet rail's Inbox / Agents / Map switch: one glass capsule where glass
+/// is on, the outlined box it always was where it is off.
+private struct RailTabSwitchLook: ViewModifier {
+    func body(content: Content) -> some View {
+        GlassReader { on in
+            if on {
+                content
+                    .clipShape(Capsule(style: .continuous))
+                    .glassOnly(in: Capsule(style: .continuous), interactive: true)
+            } else {
+                content.overlay(Rectangle().strokeBorder(Theme.control, lineWidth: 1))
+            }
         }
     }
 }

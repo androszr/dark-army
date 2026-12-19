@@ -231,7 +231,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // this process's, and the windows join neither `publishSeen()` nor
         // `client.visible`.
         TalkController.shared.attach(client: client)
-        PanelAnalytics.track("panel_opened")
+        let glassOn = Glass.isOn(
+            allowed: !client.context.settings.classicLook,
+            reduceTransparency: NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency)
+        PanelAnalytics.track("panel_opened", ["ui_look": glassOn ? "glass" : "classic"])
 
         // Before anything is on screen: end any panel that is already up, and
         // arrange to end ourselves if we are ever left without an owner. See
@@ -241,6 +244,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         let content = PanelView(client: client, keys: keys, focus: focus,
                                 board: boardState)
+            .signalLook(client)
         // A plain hosting view: first-mouse was for the non-activating panel.
         // A normal window spends the first click on activation, which is the
         // platform convention.

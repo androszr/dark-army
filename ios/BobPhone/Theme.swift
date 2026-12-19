@@ -375,6 +375,11 @@ struct AlarmOutline: ButtonStyle {
         let quiet: Bool
         @Environment(\.isEnabled) private var isEnabled
         @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+        @Environment(\.signalVerbOnGlassBar) private var onGlassBar
+
+        /// The one verb the card outlines (or the filled Allow) is tinted;
+        /// every other verb on the glass bar is plain glass.
+        private var prominent: Bool { filled || (color == Theme.accent && !quiet) }
 
         private var ink: Color { filled ? Theme.accentInk : color }
 
@@ -391,6 +396,34 @@ struct AlarmOutline: ButtonStyle {
         }
 
         var body: some View {
+            if onGlassBar {
+                GlassReader { glass in
+                    if glass { glassFace } else { face }
+                }
+            } else {
+                face
+            }
+        }
+
+        /// Liquid Glass: text on the dark glass is `accent` or `text`, never
+        /// dark ink on a pale tint.
+        private var glassFace: some View {
+            configuration.label
+                .font(Theme.prose(size, weight: .semibold))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .minimumScaleFactor(0.8)
+                .foregroundStyle(prominent ? Theme.accent : Theme.text)
+                .padding(.horizontal, AlarmOutline.hPad)
+                .padding(.vertical, AlarmOutline.vPad)
+                .frame(maxWidth: .infinity, minHeight: AlarmOutline.minHeight)
+                .contentShape(Capsule())
+                .glassCapsule(tint: prominent ? .accent : .none,
+                              fallback: Theme.raised, fallbackStroke: nil)
+                .opacity(configuration.isPressed ? 0.75 : (isEnabled ? 1 : 0.55))
+        }
+
+        private var face: some View {
             configuration.label
                 .font(Theme.prose(size, weight: .semibold))
                 // Letter-spacing at an accessibility size is width spent on
@@ -449,19 +482,45 @@ struct FieldWell: ViewModifier {
     static let stroke: CGFloat = 1
 
     func body(content: Content) -> some View {
-        content
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .hidesKeyboard(when: focused)
-            .padding(.horizontal, FieldWell.hPad)
-            .padding(.vertical, multiline ? FieldWell.vPadTall : FieldWell.vPad)
-            .background(Theme.well)
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(
-                    focused ? Theme.phosphor : Theme.control,
-                    lineWidth: FieldWell.stroke)
-            )
-            .contentShape(Rectangle())
-            .onTapGesture { onTap?() }
+        GlassReader { glass in
+            let padded = content
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .hidesKeyboard(when: focused)
+                .padding(.horizontal, FieldWell.hPad)
+                .padding(.vertical, multiline ? FieldWell.vPadTall : FieldWell.vPad)
+            if glass {
+                // Liquid Glass: a one-line field is a capsule, a multi-line
+                // one a rounded bar; the focused edge keeps its phosphor.
+                if multiline {
+                    padded
+                        .glassBar(fallback: Theme.well, fallbackStroke: nil)
+                        .overlay(focusEdge(RoundedRectangle(cornerRadius: Glass.barRadius, style: .continuous)))
+                        .contentShape(Rectangle())
+                        .onTapGesture { onTap?() }
+                } else {
+                    padded
+                        .glassCapsule(interactive: false, fallback: Theme.well, fallbackStroke: nil)
+                        .overlay(focusEdge(Capsule(style: .continuous)))
+                        .contentShape(Rectangle())
+                        .onTapGesture { onTap?() }
+                }
+            } else {
+                padded
+                    .background(Theme.well)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(
+                            focused ? Theme.phosphor : Theme.control,
+                            lineWidth: FieldWell.stroke)
+                    )
+                    .contentShape(Rectangle())
+                    .onTapGesture { onTap?() }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func focusEdge<S: InsettableShape>(_ shape: S) -> some View {
+        if focused { shape.strokeBorder(Theme.phosphor, lineWidth: FieldWell.stroke) }
     }
 }
 
@@ -555,5 +614,21 @@ extension Color {
     /// token lines read `SignalTokens.x.increasedContrast(…)` on both clients.
     func increasedContrast(_ increased: Color) -> Color {
         Theme.increasedContrast(self, increased)
+    }
+}
+
+
+/// True under the card screen's floating action bar and Needs you's verdict
+/// pair while they are on glass: `AlarmOutline` then draws a verb as glass —
+/// the one primary verb accent-tinted, the rest plain. Anywhere else a verb is
+/// content and stays the opaque outline.
+private struct SignalVerbOnGlassBarKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var signalVerbOnGlassBar: Bool {
+        get { self[SignalVerbOnGlassBarKey.self] }
+        set { self[SignalVerbOnGlassBarKey.self] = newValue }
     }
 }

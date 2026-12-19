@@ -565,6 +565,8 @@ struct BoardView: View {
         let chrome = BoardSearchBar.chrome(queryEmpty: state.query.isEmpty)
         return VStack(spacing: 0) {
         HStack(spacing: 8) {
+            GlassCluster(horizontal: 12, vertical: 5) {
+            HStack(spacing: 8) {
             Text(">")
                 .font(Theme.mono(12, weight: .medium))
                 .foregroundStyle(Theme.phosphor)
@@ -574,6 +576,8 @@ struct BoardView: View {
                 .foregroundStyle(Theme.phosphorBright)
                 .focused($searchFieldFocused)
                 .frame(maxWidth: BoardSearchBar.fieldMaxWidth, alignment: .leading)
+            }
+            }
             if let title = pinnedCardTitle {
                 // Non-interactive: it says *why* the board looks narrow. The
                 // clear affordance is the × beside it, unchanged.
@@ -606,7 +610,7 @@ struct BoardView: View {
         .padding(.vertical, 8)
         filterChips
         }
-        .background(Theme.bar)
+        .backgroundUnlessGlass(Theme.bar)
         .onChange(of: searchFieldFocused) { _, focused in
             state.searchFocused = focused
         }
@@ -661,13 +665,11 @@ struct BoardView: View {
                  ? "FILTER" : "FILTER \(state.facets.activeCount)")
                 .font(Theme.mono(10, weight: .medium))
                 .foregroundStyle(Theme.phosphor)
+                .lineLimit(1)
+                .fixedSize()
                 .padding(.horizontal, AlarmOutline.hPad)
                 .padding(.vertical, AlarmOutline.vPad / 2)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 3)
-                        .stroke(Theme.phosphor.opacity(0.5),
-                                lineWidth: AlarmOutline.stroke)
-                }
+                .modifier(FilterChipLook())
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
@@ -737,7 +739,7 @@ struct BoardView: View {
             } label: {
                 Text("+ New card")
             }
-            .buttonStyle(AlarmOutline())
+            .buttonStyle(GlassOutlineButtonStyle())
             .clickable()
             // Absent rather than inert at zero, the house rule: a button that
             // can do nothing is a row the ⋯ menu's sweep took four out for.
@@ -747,16 +749,18 @@ struct BoardView: View {
                 } label: {
                     Text("Drafts (\(state.drafts.count))")
                 }
-                .buttonStyle(AlarmOutline())
+                .buttonStyle(GlassOutlineButtonStyle())
                 .clickable()
             }
             Spacer()
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .background(Theme.bar)
+        .backgroundUnlessGlass(Theme.bar)
         .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.hair).frame(height: 1)
+            GlassReader { on in
+                if !on { Rectangle().fill(Theme.hair).frame(height: 1) }
+            }
         }
         // A sheet on the panel window, not a second `NSWindow`. `CardWindow` became a window so a half-typed card
         // could be *minimised and left*; a drafts list is pick-one-and-dismiss
@@ -788,7 +792,7 @@ struct BoardView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(24)
         .background(Theme.well)
-        .overlay { ScanlineOverlay() }
+        .scanlinesUnlessGlass()
     }
 
     private var doneCount: Int { board.doneCount }
@@ -882,7 +886,7 @@ struct BoardView: View {
             scrollView.reflectScrolledClipView(clip)
         }
         .background(Theme.well)
-        .overlay { ScanlineOverlay() }
+        .scanlinesUnlessGlass()
         .overlay { VignetteOverlay() }
     }
 
@@ -2423,5 +2427,22 @@ struct BoardRowRedraw<Content: View>: View {
     var body: some View {
         refresh()
         return content()
+    }
+}
+
+/// The board's FILTER chip: a glass capsule where glass is on, the 3pt
+/// outline it always was where it is off.
+private struct FilterChipLook: ViewModifier {
+    func body(content: Content) -> some View {
+        GlassReader { on in
+            if on {
+                content.glassOnly(in: Capsule(style: .continuous), interactive: true)
+            } else {
+                content.overlay {
+                    RoundedRectangle(cornerRadius: 3)
+                        .stroke(Theme.phosphor.opacity(0.5), lineWidth: AlarmOutline.stroke)
+                }
+            }
+        }
     }
 }

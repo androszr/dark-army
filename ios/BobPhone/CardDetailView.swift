@@ -2643,28 +2643,39 @@ struct PhoneCardDetailView: View {
     @ViewBuilder
     private var actionBar: some View {
         if barShown {
-            VStack(alignment: .leading, spacing: 8) {
-                armedElsewhere
-                if nextAction == .start, let readiness = card.readiness {
-                    readinessList(readiness)
-                }
-                HStack(spacing: 12) {
-                    barVerb
-                        .frame(maxWidth: .infinity)
-                    if nextAction == .start && canSpawnHere && arm.start == nil {
-                        startMenu
+            GlassReader { glass in
+                let bar = VStack(alignment: .leading, spacing: 8) {
+                    armedElsewhere
+                    if nextAction == .start, let readiness = card.readiness {
+                        readinessList(readiness)
                     }
-                    if !doneMenuVerbs.isEmpty {
-                        doneMenu
+                    GlassGroup(spacing: 12) {
+                        HStack(spacing: 12) {
+                            barVerb
+                                .frame(maxWidth: .infinity)
+                            if nextAction == .start && canSpawnHere && arm.start == nil {
+                                startMenu
+                            }
+                            if !doneMenuVerbs.isEmpty {
+                                doneMenu
+                            }
+                        }
                     }
                 }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, minHeight: SignalTokens.Size.phoneControl)
-            .background(Theme.bg)
-            .overlay(alignment: .top) {
-                Rectangle().fill(Theme.hair).frame(height: 1)
+                .environment(\.signalVerbOnGlassBar, glass)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, minHeight: SignalTokens.Size.phoneControl)
+                if glass {
+                    // Floating: no bar behind it, the one verb on tinted glass.
+                    bar
+                } else {
+                    bar
+                        .background(Theme.bg)
+                        .overlay(alignment: .top) {
+                            Rectangle().fill(Theme.hair).frame(height: 1)
+                        }
+                }
             }
         }
     }
@@ -4714,3 +4725,4 @@ struct PhoneReviewMergeRunning: View {
                             ?? CardMerge.reviewMergeRunningLabel(place: card.reviewMergePlace))
     }
 }
+

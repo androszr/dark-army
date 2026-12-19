@@ -128,6 +128,9 @@ extension DaemonClient {
         /// default and when the key is absent (an older menu bar never sends
         /// it); the key is never renamed.
         var cyberCursor = true
+        /// The opaque look from before Liquid Glass. Off by default and when
+        /// the key is absent; the key is never renamed.
+        var classicLook = false
         /// *Share anonymous usage analytics* (`docs/analytics.md`).
         var analyticsEnabled = true
         /// The daily analytics review (`analytics_review_enabled`): on unless
@@ -276,6 +279,7 @@ extension DaemonClient {
             if let v = raw["helpers_local_model"] as? String { helpersLocalModel = v }
             if let v = raw["panel_scale"] as? Int { panelScale = v }
             if let v = raw["cyber_cursor"] as? Bool { cyberCursor = v }
+            if let v = raw["classic_look"] as? Bool { classicLook = v }
             if let v = raw["analytics_enabled"] as? Bool { analyticsEnabled = v }
             if let v = raw["analytics_review_enabled"] as? Bool { analyticsReviewEnabled = v }
             if let v = raw["comm_chat"] as? Bool { commChat = v }
