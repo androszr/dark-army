@@ -3,11 +3,12 @@ name: review
 description: "Review a change — working tree, a recent commit, a branch or a PR — with the GitNexus code graph; with no argument it asks which. Grades every finding BLOCK / FIX / WARN / NOTE, opens with VERDICT: SHIP or STOP, explains risks in plain language and offers findings as Backlog cards. Use for /review, \"review my changes\", \"is this safe to commit/merge\", \"what could this break\", or a commit/PR risk question. For a line-by-line sweep with inline fixes, use /code-review."
 ---
 
-<!-- This file is the canonical /review skill. `.agents/skills/review/SKILL.md`
-     (Codex and Grok) is a byte copy of it produced by `tools/sync_skills.py`.
-     Edit `.claude/skills/review/SKILL.md`, then run the sync. A hand edit to
-     the copy is overwritten on the next run and fails `tools/check_pack.py`
-     meanwhile. -->
+<!-- This file is the /review skill Dark Army's agent pack installs in this
+     project. `.agents/skills/review/SKILL.md` (Codex and Grok) is a byte copy
+     of it, made by Dark Army's pack renderer each time Dark Army installs or
+     resyncs the pack. Both copies belong to the pack: a hand edit to either
+     is overwritten on the next resync, so change the text in Dark Army's
+     pack template instead. -->
 
 # /review
 
