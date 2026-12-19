@@ -238,7 +238,9 @@ def _script(root, rel, mode):
 
 def test_measure_a_fresh_repo_has_no_remote_and_hides_the_address(d, project):
     summary = d._measure_readiness(str(project))
-    assert _item(summary, "remote")["state"] == readiness.MISSING
+    # A remote is optional: none still passes, and says so.
+    assert _item(summary, "remote")["state"] == readiness.PASS
+    assert _item(summary, "remote")["detail"] == readiness.NO_REMOTE_DETAIL
     assert _item(summary, "start")["state"] == readiness.PASS
     assert _item(summary, "knowledge")["state"] == readiness.MISSING
     _git(project, "remote", "add", "origin",

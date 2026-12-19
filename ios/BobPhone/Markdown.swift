@@ -487,6 +487,9 @@ struct MarkdownText: View, Equatable {
     var mono: Bool = false
     /// Called when a code block's copy is pressed (never part of equality).
     var onCopyCode: (() -> Void)? = nil
+    /// Called when an agent banner's monitor is opened, with what the chat
+    /// knew of its helper (never part of equality).
+    var onOpenBanner: ((AgentBanner.Live) -> Void)? = nil
 
     private func face(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         mono ? Theme.mono(size, weight: weight)
@@ -497,8 +500,14 @@ struct MarkdownText: View, Equatable {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            ForEach(blocks) { block in
-                view(for: block)
+            ForEach(MarkdownPiece.group(blocks)) { piece in
+                switch piece {
+                case .block(let block):
+                    view(for: block)
+                case .wall(_, let banners):
+                    AgentBannerWall(banners: banners, base: base, mono: mono,
+                                    onCopy: onCopyCode, onOpen: onOpenBanner)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -771,5 +780,331 @@ struct MarkdownCodeBlock: View {
             try? await Task.sleep(nanoseconds: UInt64(Self.copiedHold * 1_000_000_000))
             copied = false
         }
+    }
+}
+
+// MARK: - Agent banners: the control room
+
+/// An agent banner: the ASCII CRT a skill pastes, verbatim, before it starts
+/// a helper (`.claude/skills/*/banners/*.txt`). In a chat it is drawn as a
+/// small monitor in its role's colour, and banners that arrive together share
+/// one row: three reviewers starting at once take one line of monitors, not
+/// three screens of drawings. The source is never touched: opening a monitor
+/// shows `text` exactly as written, and its copy gives back those bytes.
+///
+/// A code block is a banner when it holds the window buttons `[_][=][X]` and a
+/// line opening `.---`, the screen's top edge. Anything else stays an ordinary
+/// code block.
+struct AgentBanner: Equatable {
+    /// `BUG AUDITOR`, from the header line before ` -- `.
+    var role = ""
+    /// `Hex` or `bc-bug-auditor`: what the header names after ` -- `.
+    var agent = ""
+    /// `6.7`, from the header's `Phase 6.7`.
+    var phase = ""
+    /// `dark army // adversarial`, the title bar.
+    var window = ""
+    /// `YOUR TESTS ARE GREEN. SO WHAT.`, the `>` line without its caret.
+    var tagline = ""
+    /// `Bug scan (magpie)`, the caption under the stand.
+    var work = ""
+    /// The banner as written.
+    var text = ""
+
+    /// What the chat knows about the helper a banner announced.
+    enum Live: Equatable {
+        /// A helper of this banner's kind is running under the session.
+        case running
+        /// The session's helpers are known and none is this one.
+        case done
+        /// Nobody said: the screen is drawn lit and still.
+        case unknown
+    }
+
+    static let buttons = "[_][=][X]"
+
+    static func parse(_ text: String) -> AgentBanner? {
+        guard text.contains(buttons) else { return nil }
+        let lines = text.components(separatedBy: "\n")
+        guard lines.contains(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix(".---") })
+        else { return nil }
+        var banner = AgentBanner(text: text)
+        if let header = lines.first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }),
+           !header.trimmingCharacters(in: .whitespaces).hasPrefix(".") {
+            let parts = header.components(separatedBy: "|")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+            if let first = parts.first {
+                let names = first.components(separatedBy: " -- ")
+                banner.role = names[0].trimmingCharacters(in: .whitespaces)
+                if names.count > 1 { banner.agent = names[1].trimmingCharacters(in: .whitespaces) }
+            }
+            if let phase = parts.first(where: { $0.hasPrefix("Phase ") }) {
+                banner.phase = String(phase.dropFirst("Phase ".count))
+            }
+        }
+        for line in lines {
+            let inside = inner(line)
+            if banner.window.isEmpty, line.contains(buttons),
+               let open = inside.firstIndex(of: "["),
+               let close = inside[open...].firstIndex(of: "]"),
+               inside[inside.index(after: open)..<close] != "_" {
+                banner.window = String(inside[inside.index(after: open)..<close])
+            } else if banner.tagline.isEmpty, inside.hasPrefix("> ") {
+                var said = String(inside.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+                if said.hasSuffix("_") { said.removeLast() }
+                banner.tagline = said
+            } else {
+                let plain = line.trimmingCharacters(in: .whitespaces)
+                if banner.work.isEmpty, plain.hasPrefix("Agent ") {
+                    let said = plain.dropFirst("Agent ".count).components(separatedBy: " - ")
+                    if banner.agent.isEmpty { banner.agent = said[0] }
+                    banner.work = said.count > 1 ? said.dropFirst().joined(separator: " - ")
+                                                 : ""
+                }
+            }
+        }
+        return banner
+    }
+
+    /// A screen line without its bezel: `|  > SO WHAT._   |` → `> SO WHAT._`.
+    private static func inner(_ line: String) -> String {
+        var s = line.trimmingCharacters(in: .whitespaces)
+        if s.hasPrefix("|") { s.removeFirst() }
+        if s.hasSuffix("|") { s.removeLast() }
+        return s.trimmingCharacters(in: .whitespaces)
+    }
+
+    /// The name on the monitor's foot: the header's agent, else the role.
+    var name: String {
+        if !agent.isEmpty { return agent }
+        return role.isEmpty ? "agent" : role.capitalized
+    }
+
+    /// Whether a helper of this banner's kind is among `helpers`, the session's
+    /// running helper types (`subagent_type`). The header names the type
+    /// itself in Dark Army's own banners (`bc-bug-auditor`) and a cast name in
+    /// a project's (`Hex`), where the role (`BUG AUDITOR`) names it instead.
+    /// Exact matches only: `reviewer` must not light the security reviewer.
+    func live(_ helpers: [String]?) -> Live {
+        guard let helpers else { return .unknown }
+        let slug = role.lowercased().split(separator: " ").joined(separator: "-")
+        let agent = agent.lowercased()
+        let names: Set<String> = Set([agent, slug, "bc-" + slug].filter { !$0.isEmpty && $0 != "bc-" })
+        return helpers.contains { names.contains($0.lowercased()) } ? .running : .done
+    }
+
+    /// The role's colour, as red, green and blue: auditor amber, reviewer cyan,
+    /// security violet, integration blue, verifier lime, everyone else green.
+    var tint: (Double, Double, Double) {
+        let role = role.uppercased() + " " + window.uppercased()
+        if role.contains("SECURITY") || role.contains("DOORS") { return (0.71, 0.61, 0.94) }
+        if role.contains("AUDIT") || role.contains("ADVERSARIAL") { return (0.94, 0.71, 0.35) }
+        if role.contains("INTEGRATION") { return (0.48, 0.64, 0.97) }
+        if role.contains("REVIEW") { return (0.42, 0.78, 0.88) }
+        if role.contains("VERIF") || role.contains("ACCEPTANCE") { return (0.76, 0.91, 0.55) }
+        return (0.44, 0.89, 0.63)
+    }
+}
+
+/// What a document is drawn as: its blocks, with each run of adjacent agent
+/// banners gathered into one row of monitors.
+enum MarkdownPiece: Identifiable {
+    case block(Markdown.Block)
+    case wall(id: Int, [AgentBanner])
+
+    var id: Int {
+        switch self {
+        case .block(let block): return block.id
+        case .wall(let id, _): return id
+        }
+    }
+
+    static func group(_ blocks: [Markdown.Block]) -> [MarkdownPiece] {
+        var pieces: [MarkdownPiece] = []
+        var run: [AgentBanner] = []
+        var runId = 0
+        func close() {
+            if !run.isEmpty { pieces.append(.wall(id: runId, run)) }
+            run = []
+        }
+        for block in blocks {
+            if case .code = block.kind, let banner = AgentBanner.parse(block.text) {
+                if run.isEmpty { runId = block.id }
+                run.append(banner)
+            } else {
+                close()
+                pieces.append(.block(block))
+            }
+        }
+        close()
+        return pieces
+    }
+}
+
+private struct AgentBannerHelpersKey: EnvironmentKey {
+    static let defaultValue: [String]? = nil
+}
+
+extension EnvironmentValues {
+    /// The running helper types (`subagent_type`) of the session whose words
+    /// are drawn, or nil where the view does not know: a banner then draws
+    /// lit and still. A chat sets it on its newest messages only, so an old
+    /// banner never lights up for a new helper of the same kind.
+    var agentBannerHelpers: [String]? {
+        get { self[AgentBannerHelpersKey.self] }
+        set { self[AgentBannerHelpersKey.self] = newValue }
+    }
+}
+
+/// One row of monitors. Tiles reflow by width; every state draws the same
+/// size, so a helper finishing never moves the conversation.
+struct AgentBannerWall: View {
+    let banners: [AgentBanner]
+    let base: CGFloat
+    let mono: Bool
+    var onCopy: (() -> Void)?
+    var onOpen: ((AgentBanner.Live) -> Void)?
+    @Environment(\.agentBannerHelpers) private var helpers
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 172, maximum: 240), spacing: 10,
+                                     alignment: .top)],
+                  alignment: .leading, spacing: 10) {
+            ForEach(Array(banners.enumerated()), id: \.offset) { index, banner in
+                AgentBannerMonitor(banner: banner, live: banner.live(helpers), order: index,
+                                   base: base, mono: mono, onCopy: onCopy, onOpen: onOpen)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// One small monitor. While its helper runs, a light sweeps the bar and the
+/// caret blinks, under a `TimelineView` that pauses the moment it stops or
+/// Reduce Motion is on; a monitor that arrives running slides in once, after
+/// the ones beside it. Finished, the screen dims to `done` and holds still.
+struct AgentBannerMonitor: View {
+    let banner: AgentBanner
+    let live: AgentBanner.Live
+    let order: Int
+    let base: CGFloat
+    let mono: Bool
+    var onCopy: (() -> Void)?
+    var onOpen: ((AgentBanner.Live) -> Void)?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var landed = false
+    @State private var open = false
+
+    static let screenHeight: CGFloat = 84
+    static let sweep = 1.6
+
+    private var tint: Color {
+        let (r, g, b) = banner.tint
+        return Color(red: r, green: g, blue: b)
+    }
+    private var running: Bool { live == .running }
+    private var rising: Bool { running && !reduceMotion && !landed }
+    private var stateWord: String {
+        switch live {
+        case .running: return "running"
+        case .done: return "done"
+        case .unknown: return banner.phase.isEmpty ? "" : banner.phase
+        }
+    }
+
+    var body: some View {
+        Button { open = true; onOpen?(live) } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                screen
+                HStack(spacing: 5) {
+                    Text(banner.name)
+                        .font(Theme.mono(10.5, weight: .semibold))
+                        .foregroundStyle(tint)
+                    if !stateWord.isEmpty {
+                        Text("· \(stateWord)")
+                            .font(Theme.mono(10))
+                            .foregroundStyle(Theme.subtle)
+                    }
+                }
+                .lineLimit(1)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        #if canImport(AppKit)
+        .clickable()
+        #endif
+        .accessibilityLabel("\(banner.name), \(banner.role.lowercased()), \(live == .unknown ? "started" : stateWord)")
+        .accessibilityHint("Shows the full banner")
+        .opacity(rising ? 0 : 1)
+        .offset(y: rising ? 12 : 0)
+        .onAppear {
+            guard !landed else { return }
+            if running && !reduceMotion {
+                withAnimation(.easeOut(duration: 0.35).delay(0.12 * Double(order))) { landed = true }
+            } else {
+                landed = true
+            }
+        }
+        .popover(isPresented: $open) {
+            MarkdownCodeBlock(text: banner.text, lang: banner.window, base: base, mono: mono,
+                              onCopy: onCopy)
+                .padding(10)
+                .presentationCompactAdaptation(.popover)
+        }
+    }
+
+    private var screen: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !running || reduceMotion)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            let caretOn = !running || reduceMotion || t.truncatingRemainder(dividingBy: 1.1) < 0.55
+            VStack(alignment: .leading, spacing: 4) {
+                (Text("> " + banner.tagline)
+                    + Text(caretOn && live != .done ? "_" : " "))
+                    .font(Theme.mono(10.5, weight: .bold))
+                    .foregroundStyle(tint)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !banner.work.isEmpty {
+                    Text(banner.work)
+                        .font(Theme.mono(9.5))
+                        .foregroundStyle(tint.opacity(0.7))
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                bar(t)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, minHeight: Self.screenHeight, maxHeight: Self.screenHeight,
+                   alignment: .topLeading)
+            .background(RoundedRectangle(cornerRadius: 7).fill(Color.black.opacity(0.55)))
+            .overlay(RoundedRectangle(cornerRadius: 7)
+                .stroke(live == .done ? Theme.line : tint.opacity(0.85), lineWidth: 1.5))
+            .shadow(color: running ? tint.opacity(0.25) : .clear, radius: 6)
+            .saturation(live == .done ? 0.35 : 1)
+            .opacity(live == .done ? 0.6 : 1)
+        }
+    }
+
+    private func bar(_ t: TimeInterval) -> some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(tint.opacity(0.16))
+                if running {
+                    let phase = reduceMotion ? 0.5
+                        : t.truncatingRemainder(dividingBy: Self.sweep) / Self.sweep
+                    let width = geo.size.width * 0.4
+                    Capsule()
+                        .fill(LinearGradient(colors: [.clear, tint, .clear],
+                                             startPoint: .leading, endPoint: .trailing))
+                        .frame(width: width)
+                        .offset(x: -width + (geo.size.width + width) * phase)
+                } else if live == .unknown {
+                    Capsule().fill(tint.opacity(0.55))
+                }
+            }
+            .clipShape(Capsule())
+        }
+        .frame(height: 4)
     }
 }

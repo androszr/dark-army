@@ -291,7 +291,9 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # and the card window's, composer's and tick's See the rules
     # (`HardRulesWindow.swift`, `plans/2026-12-18-show-which-rules-are-
     # enforced.md`): 322 to 325.
-    assert 80 <= count <= 325, (
+    # 2026-12-19 the chat's control room: an agent banner's monitor opens
+    # the full banner (`Markdown.swift`'s `AgentBannerMonitor`): 325 to 326.
+    assert 80 <= count <= 326, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

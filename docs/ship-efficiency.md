@@ -302,6 +302,12 @@ and the verifier's suites remain two runs by design. These are counts of what
 the instructions ask for; whether an agent obeys them is what the runtime
 evaluation below would have measured.
 
+`inventory --check` also prints the instruction lint's `warning:` lines
+(all-caps `MUST`, `NEVER`, `IMPORTANT` and effort phrases, from
+`tools/skill_lint.py`; see `docs/agents.md`, *The lint every skill and brief
+passes*). They are information, not a gate: they are never problems and do not
+change the exit code.
+
 ## Observed usage
 
 **The compact root's paired comparison is not measured.** A full-versus-lean

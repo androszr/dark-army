@@ -18,7 +18,8 @@ extension SettingsMenuModel {
                                     agentModels: DaemonClient.AgentModels = DaemonClient.AgentModels(),
                                     deployRemotes: [String: DeployRemoteSetting] = [:],
                                     quietRoots: Set<String> = [],
-                                    agentIssueRoots: Set<String> = []
+                                    agentIssueRoots: Set<String> = [],
+                                    githubNotes: [String: String] = [:]
     ) -> [SettingsRow] {
         var rows: [SettingsRow] = []
         if !enrollment.available {
@@ -45,6 +46,17 @@ extension SettingsMenuModel {
                     kind: .custom(.manualChecks(root: project.root))))
                 nested.append(readinessRow(enrollment, root: project.root))
                 nested.append(hardRulesRow(enrollment, root: project.root))
+                nested.append(SettingsRow(
+                    id: "custom:githubRemote:\(project.root)",
+                    title: "Make a private GitHub repository",
+                    kind: .custom(.githubRemote(root: project.root)),
+                    tooltip: "With this Mac's signed-in GitHub tool (gh): a "
+                        + "private repository named after the folder becomes "
+                        + "its origin. Nothing is pushed. A remote is optional."))
+                if let note = githubNotes[project.root], !note.isEmpty {
+                    nested.append(info("    \(note)",
+                                       id: "info:githubRemote:\(project.root)"))
+                }
                 if agentModels.available {
                     nested.append(submenu(
                         "Agent models",
