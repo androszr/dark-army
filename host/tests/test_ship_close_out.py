@@ -40,6 +40,7 @@ LEFT_OPEN_LINE = ("close-out: terminal left open; close it in Dark Army when "
 MARKER = "# close-out-contract: leaves-open"
 # The second marker: an installed copy that knows `--plan`.
 PLAN_MARKER = "# close-out-mode: plan"
+DONE_MARKER = "# close-out-mode: done"
 CLOSE = ("--close",)
 
 
@@ -333,7 +334,8 @@ def _installed(home, text, mode=0o755, folder=".dark-army",
 
 
 def _marked(body):
-    return "#!/bin/bash\n" + MARKER + "\n" + PLAN_MARKER + "\n" + body
+    return ("#!/bin/bash\n" + MARKER + "\n" + PLAN_MARKER + "\n"
+            + DONE_MARKER + "\n" + body)
 
 
 # A Mac still on the old install has only the old folder and the old name:

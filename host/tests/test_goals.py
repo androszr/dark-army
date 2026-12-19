@@ -1741,3 +1741,24 @@ async def test_a_merged_goal_card_closes_the_cards_it_supersedes(
     daemon._superseded_at = 0.0
     await daemon._close_superseded()
     assert [w[0] for w in writes] == ["old"]
+
+
+# --- a standing loop's charter beside an ordinary goal's ----------------
+
+
+def test_an_ordinary_charter_checks_the_same_and_a_loop_charter_is_fit():
+    plain = goals.parse_charter(CHARTER.format(deadline=_deadline(10)))
+    assert goals.check_charter(plain) == []
+    assert goals.check_charter({k: v for k, v in plain.items()
+                                if k != "deadline"}) == ["no Deadline line"]
+    loop = goals.parse_charter(
+        "- **Goal:** keep it\n- **Keeps:** silent_events at most 3\n"
+        f"- **Renews:** {_deadline(5)}\n- **Open cards:** 2\n"
+        "- **Budget:** half\n")
+    assert loop["keeps"] == "silent_events at most 3"
+    assert loop["open cards"] == "2"
+    assert goals.check_charter(loop) == []
+    # A loop is judged by the loop's own keys: no Done when, no Deadline.
+    assert "done when" not in loop and "deadline" not in loop
+    assert goals.check_charter(dict(loop, renews="")) == ["no Renews line"]
+    assert goals.stop_reason(loop, 400, NOW) == ""

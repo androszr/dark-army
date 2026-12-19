@@ -47,6 +47,7 @@ from typing import Iterable, Optional
 
 from . import (attachments, board_outcomes, card_source, merges,
                scout_report, work_record, worktrees)
+from . import change_risk as _risk_rules
 from .board_epic_store import EpicStoreMixin
 from .board_journal_store import JournalStoreMixin
 from .board_line_notes_store import LineNotesStoreMixin
@@ -163,13 +164,29 @@ logger = logging.getLogger("dark-army.board")
 #: left on a card's changed lines, held for its next run. Additive: no `cards`
 #: column, nothing in `_WRITABLE`, rows dropped with their card and after
 #: thirty days; a v41 build never reads it.
+#: v43 adds `cards.with_partner` (`''` / `'1'`, ring 1, a thing a person
+#: states: the *Run with a partner* switch, Claude cards only, never renamed
+#: or dropped) and six `card_runs` columns - `partner_on`, `partner_handoffs`,
+#: `partner_done`, `partner_stuck`, `partner_turns`, `partner_cost_usd` - what
+#: the partner did, folded off the shunt ledger's `mode: check` lines. Each
+#: has a DEFAULT, so a v42 build's INSERT and `close_run` UPDATE still land
+#: and it never reads them (`docs/agents.md`, *Running a card with a partner*).
 #: `no_work_note` is added to `cards` through the ADD COLUMN list without a
 #: version of its own (the number gates no migration; the v36 note says why):
 #: the reason a refinement concluded that a Prep card needs no work
 #: (`flag_no_work`, `dark_army_nothing_to_plan`), `''` on every other card.
 #: Written by `flag_no_work` alone, cleared when the card is Refined again or
 #: leaves Prep; a v42 build INSERTs without it and never reads it.
-SCHEMA_VERSION = 42
+#: `card_messages.delivery` is added the same way (no version of its own):
+#: the words a goal-thread post carries about who it woke and who it only
+#: told. `''` on every other message; an older build INSERTs without it.
+#: `route_step` is added the same way, with no version of its own: a goal
+#: card's place in its pilot's filed route (`file_route`), `''` for a card
+#: that is no route step, a positive integer as text, or `'replaced'` once a
+#: later revision of the route replaced it before it started. Written by
+#: `file_route` alone; a v42 build INSERTs without it, never reads it and
+#: walks a routed goal the old way.
+SCHEMA_VERSION = 43
 
 #: Ceiling for board.db-wal, applied per connection in `connect()`. SQLite
 #: reuses a WAL file from its start after a checkpoint but never shrinks
@@ -324,8 +341,8 @@ def live_run_clear_refusal(n: int) -> str:
 #: `board_reset`'s clear-never-set precedent.
 QUEUE_STATES = ("", "queued")
 
-#: How many cards one project may hold in its queue. Refused at the store like
-#: `MAX_CARDS`, so every route inherits it. Past eight queued cards a person is
+#: How many cards one project may hold in its queue. Refused at the store, so
+#: every route inherits it. Past eight queued cards a person is
 #: batching, and Backlog is the surface for a batch — the queue is a live
 #: pipeline, not a second backlog. It also bounds the per-pass interference
 #: work the drain does (at most eight plan reads per project, all mtime-cached)
@@ -339,20 +356,10 @@ MAX_QUEUED_PER_PROJECT = 8
 #: better served by two sittings than by one interview that never ends.
 MAX_BATCH_CARDS = 8
 
-#: Refused at the store rather than at a surface, so every route inherits the
-#: bound — including the channel tool, which is reachable by anything on the
-#: machine that can open a socket (see `daemon._handle_channel_message`).
-#: 500 cards is far past the point a board is useful.
-#:
-#: **It is not, as this comment used to claim, well short of the point the SSE
-#: frame is a problem** — measured: every card's full prompt rides `/api/state`
-#: and therefore every frame, so 20 cards of 8,000 characters is 165 KB and the
-#: 500 allowed here is 4.1 MB, against an `api_server` docstring tuned around a
-#: ~19 KB snapshot. The bound is still the right bound; the reasoning was wrong
-#: and is corrected rather than deleted. The fix, when it is done, is to
-#: truncate the prompt in the snapshot: `GET /api/board` already serves the full
-#: text, so the editor loses nothing.
-MAX_CARDS = 500
+#: The board holds as many cards as a person files: there is no card-count
+#: bound. A person filing a card — or asking for a scout — must never be
+#: refused because the board is long; the SSE frame is kept small by
+#: `_trim_card_for_snapshot`'s prompt clamp, not by counting cards.
 #: A prompt is handed to an agent as one argv element. 8000 characters is longer
 #: than anybody types and shorter than anything that could be mistaken for a file.
 MAX_PROMPT_CHARS = 8000
@@ -360,7 +367,7 @@ MAX_TITLE_CHARS = 200
 #: The stage track's two bounds. A card's `workflow` (what it says it expects)
 #: and its `agent_trail` (what actually ran) are both newline-separated lists of
 #: names, and both ride the SSE frame, so both are bounded here rather than at a
-#: surface — the same rule `MAX_CARDS` and `MAX_PROMPT_CHARS` live under.
+#: surface — the same rule `MAX_PROMPT_CHARS` lives under.
 #:
 #: 12 is well past any real pipeline (`/buildidea` runs five). The per-entry clamp
 #: matters more than the count: a stage name is free text arriving from three
@@ -408,14 +415,18 @@ MAX_CARD_ID_CHARS = 64
 #: agent (refused over the limit) and Dark Army's record of an answer (clamped).
 MAX_THREAD_MESSAGES = 200
 MAX_MESSAGE_CHARS = 4000
-MESSAGE_KINDS = ("question", "answer", "note")
+#: `"post"` is a goal-thread post (`daemon_goal_thread.py`): a card's, the
+#: pilot's or the person's words on the goal card's own thread.
+MESSAGE_KINDS = ("question", "answer", "note", "post")
 #: How a message reached (or came from) the card. `"terminal"` means *typed
 #: onto the session's own input line* — `board_message`, the keystroke route,
 #: as distinct from `"session"`'s channel push and `"consultant"`'s helper.
 #: A write-time validator only: `messages` validates nothing on read, so an
 #: older daemon reads a `terminal` row through `SELECT *` unharmed and an
 #: older panel falls through to its plain branch. No `CHECK` constraint.
-MESSAGE_VIAS = ("", "session", "consultant", "terminal")
+#: `"goal_thread"` marks a row on a goal card's thread written by the goal
+#: thread (`daemon_goal_thread.py`), a post or a held wake's note.
+MESSAGE_VIAS = ("", "session", "consultant", "terminal", "goal_thread")
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -584,6 +595,12 @@ CREATE TABLE IF NOT EXISTS cards (
     -- spellings can be pinned against each other by a grep, `model`'s own
     -- comment.
     start_when_planned TEXT NOT NULL DEFAULT '',
+    -- The "Run with a partner" switch, at v43: `'1'` lets the implementer hand
+    -- fix-and-check loops to the cheap helper. A thing a person states (ring
+    -- 1, `_WRITABLE`), `start_when_planned`'s side of the line; Claude cards
+    -- only, and the sealed doors refuse it. Deliberately single-spaced so the
+    -- CREATE and ALTER spellings can be pinned against each other by a grep.
+    with_partner TEXT NOT NULL DEFAULT '',
     -- How important this piece of work is, 0..100, at v18. A thing a person
     -- states (ring 1, `_WRITABLE`), on `model`'s and `tool`'s side of the
     -- line: Dark Army suggests one once per card and a person may retype or empty
@@ -673,6 +690,13 @@ CREATE TABLE IF NOT EXISTS cards (
     -- `_WRITABLE`, never an API field. Deliberately single-spaced so the
     -- CREATE and ALTER spellings can be pinned against each other by a grep.
     no_work_note TEXT NOT NULL DEFAULT '',
+    -- A goal's route step (no version of its own): '' for a card that is no
+    -- step, a place as text, or 'replaced'. `file_route` writes it alone.
+    route_step TEXT NOT NULL DEFAULT '',
+    -- A standing loop's renewal (no version of its own): the ISO local date
+    -- (YYYY-MM-DD) the person's last Keep going for a week press extended
+    -- the loop to, '' on every other card. `renew_loop` writes it alone.
+    loop_renewed_until TEXT NOT NULL DEFAULT '',
     -- Retired at v22 as unused '' text. Kept so an older build's INSERT
     -- and SELECT still work. This build never reads or writes them.
     initiative_id   TEXT NOT NULL DEFAULT '',
@@ -769,7 +793,11 @@ CREATE TABLE IF NOT EXISTS card_messages (
     kind TEXT NOT NULL DEFAULT 'question',
     via TEXT NOT NULL DEFAULT '',
     text TEXT NOT NULL,
-    created_at REAL NOT NULL
+    created_at REAL NOT NULL,
+    -- A goal-thread post's delivery words ("Woke X · Told Y"), no version of
+    -- its own: `_ADDED_COLUMNS["card_messages"]` gives an older file the same
+    -- column, and an older build INSERTs without it.
+    delivery TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS messages_by_card ON card_messages(card_id, created_at);
 
@@ -797,6 +825,8 @@ CREATE INDEX IF NOT EXISTS messages_by_card ON card_messages(card_id, created_at
 -- The three `shunt_*` columns are what the shunt skill's helper did during
 -- the run (v24), folded off the session's delegation ledger by `close_run`.
 -- The cost is NULL — never 0 — where any delegation reported no figure.
+-- The six `partner_*` columns (v43) are what the partner did on a run, folded
+-- off the same ledger's check lines, with the same NULL rule.
 -- No comment sits inside the column list on purpose: SQLite's `DROP
 -- COLUMN` rewrites this text, and Ubuntu 24.04's 3.45 chokes on an
 -- apostrophe in a `--` line it has just cut around ("incomplete input";
@@ -820,7 +850,14 @@ CREATE TABLE IF NOT EXISTS card_runs (
     recorded_at REAL DEFAULT NULL,
     shunt_delegations INTEGER NOT NULL DEFAULT 0,
     shunt_lines_kept_out INTEGER NOT NULL DEFAULT 0,
-    shunt_worker_cost_usd REAL DEFAULT NULL
+    shunt_worker_cost_usd REAL DEFAULT NULL,
+    partner_on INTEGER NOT NULL DEFAULT 0,
+    partner_handoffs INTEGER NOT NULL DEFAULT 0,
+    partner_done INTEGER NOT NULL DEFAULT 0,
+    partner_stuck INTEGER NOT NULL DEFAULT 0,
+    partner_turns INTEGER DEFAULT NULL,
+    partner_cost_usd REAL DEFAULT NULL,
+    change_risk TEXT NOT NULL DEFAULT ''
 );
 """
 
@@ -958,6 +995,9 @@ KIND_SCOUT = "scout"
 KIND_GOAL = "goal"
 KINDS = ("", "scout", "goal")
 KIND_REFUSAL = "kind must be build, scout or goal"
+#: The partner switch asked for on a card that does not run on Claude.
+PARTNER_TOOL_REFUSAL = "a partner runs on Claude cards only"
+
 KIND_LOCKED_REFUSAL = ("a card's kind is chosen in Prep — move it back to "
                        "change it")
 SCOUT_PLAN_REFUSAL = "a scout takes a report, not a plan"
@@ -1056,6 +1096,13 @@ SINGLE_WRITER = {
     # The refinement's no-work reason: `flag_no_work` writes it, and the
     # store itself clears it when the card is Refined again or leaves Prep.
     "no_work_note": "flag_no_work",
+    # A goal's route step: `file_route` alone numbers a step and marks a
+    # replaced one, in one transaction with the cards it files.
+    "route_step": "file_route",
+    # A standing loop's renewal: the person's Keep going for a week press is
+    # the one writer (`renew_loop`), so no agent can renew a loop
+    # (`docs/standing-loops.md`).
+    "loop_renewed_until": "renew_loop",
     # Epics (v36): `set_card_epic` for a person's placement,
     # `apply_epic_regroup` for the helper's, whose every UPDATE carries
     # `epic_pinned=''` in its own WHERE.
@@ -1084,7 +1131,7 @@ REVISED_COLUMNS = frozenset({
     "title", "summary", "prompt", "workflow", "column_name", "tool",
     "model", "effort", "project", "root", "blocked_by",
     "attachments", "plan_path", "closed_by", "close_note", "manual_steps",
-    "evidence_path", "start_when_planned",
+    "evidence_path", "start_when_planned", "with_partner",
     # The importance number, at v18. In here because it is drawn on the card
     # face: a change to it must move the card's change number, or a phone
     # holding a stale copy would never re-fetch it. The
@@ -1100,6 +1147,9 @@ REVISED_COLUMNS = frozenset({
     "decision_question", "decision_answer",
     # The no-work reason: drawn on the card, so a stale phone re-fetches.
     "no_work_note",
+    # A loop's renewal date: drawn on the card's line, so a stale phone
+    # re-fetches.
+    "loop_renewed_until",
 })
 
 #: What a save guarded by a stale `expected_revision` is refused with. The
@@ -1169,9 +1219,9 @@ REVIEW_HALF_ECHO_REFUSAL = "that review is missing its close identity"
 #: the same fold once in Swift (`BoardCard.priorityValue`).
 #:
 #: **The index does not change.** `cards_by_column ON cards(column_name,
-#: position)` no longer fully serves this clause, and that is fine: `MAX_CARDS`
-#: is 500, so the residual sort is over at most a few hundred rows already
-#: materialised by `SELECT *`. An expression index would be a second thing to
+#: position)` no longer fully serves this clause, and that is fine: a board is
+#: hundreds of rows, so the residual sort is over rows already materialised
+#: by `SELECT *`. An expression index would be a second thing to
 #: keep in step with this constant for no measurable gain.
 #:
 #: Deliberately **not** applied to the other `ORDER BY`s in this file:
@@ -1266,6 +1316,10 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         # to `'1'` / `''` at both `create` and `_update_locked`, so the
         # API layer's `str()` coercion cannot store garbage.
         "start_when_planned",
+        # The partner switch, at v43: a person's statement like the tick above
+        # it, normalised to `'1'` / `''` and refused on a card that is not a
+        # Claude card (`PARTNER_TOOL_REFUSAL`).
+        "with_partner",
         # The importance number, at v18 — `model`'s own line of argument: a
         # thing a person states about their own card. Deliberately **not**
         # in `SINGLE_WRITER`: a person edits it, and Dark Army's one suggestion
@@ -1441,6 +1495,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         # start_when_planned TEXT NOT NULL DEFAULT '' — `_add_missing_columns`
         # is PRAGMA-driven and only ever sees this list.
         ("start_when_planned", "TEXT NOT NULL DEFAULT ''"),
+        # The partner switch, at v43. Spelled identically to the CREATE path
+        # above, both reading with_partner TEXT NOT NULL DEFAULT ''.
+        ("with_partner", "TEXT NOT NULL DEFAULT ''"),
         # The importance number, at v18. Same DEFAULT rule and `model`'s
         # precedent for the type: a schema-17 build opening this file goes
         # on INSERTing without naming it, and its surfaces simply draw no
@@ -1528,7 +1585,19 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         # The refinement's no-work reason (no version of its own). Same spelling as `_SCHEMA`
         # above: a schema-42 build INSERTs without it and never reads it.
         ("no_work_note", "TEXT NOT NULL DEFAULT ''"),
+        # A goal's route step (no version of its own). Same spelling as
+        # `_SCHEMA` above.
+        ("route_step", "TEXT NOT NULL DEFAULT ''"),
+        # A standing loop's renewal (no version of its own). Same spelling as
+        # `_SCHEMA` above: an older build INSERTs without it, never reads it.
+        ("loop_renewed_until", "TEXT NOT NULL DEFAULT ''"),
     ),
+        # `card_messages` gains `delivery` (no version of its own, the
+        # `no_work_note` precedent): what a goal-thread post did, in the
+        # daemon's words. An older build INSERTs without it and reads past it.
+        "card_messages": (
+            ("delivery", "TEXT NOT NULL DEFAULT ''"),
+        ),
         # `card_runs` gains columns the same way (v24), keyed on its own
         # table: `_add_missing_columns` is PRAGMA-driven per table, so an
         # older file's `card_runs` (created by `CREATE TABLE IF NOT EXISTS`
@@ -1540,6 +1609,19 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             ("shunt_delegations", "INTEGER NOT NULL DEFAULT 0"),
             ("shunt_lines_kept_out", "INTEGER NOT NULL DEFAULT 0"),
             ("shunt_worker_cost_usd", "REAL DEFAULT NULL"),
+            # v43: what the partner did, apart from the helper's figures above.
+            ("partner_on", "INTEGER NOT NULL DEFAULT 0"),
+            ("partner_handoffs", "INTEGER NOT NULL DEFAULT 0"),
+            ("partner_done", "INTEGER NOT NULL DEFAULT 0"),
+            ("partner_stuck", "INTEGER NOT NULL DEFAULT 0"),
+            ("partner_turns", "INTEGER DEFAULT NULL"),
+            ("partner_cost_usd", "REAL DEFAULT NULL"),
+            # How much the run's change can hurt (`change_risk.py`): `docs`,
+            # `ordinary`, `sensitive` or `''` (no word). `no_work_note`'s
+            # precedent: a column with a DEFAULT through this list gates no
+            # migration, so no SCHEMA_VERSION bump; an older build reads past
+            # it (`SELECT *` into a dict) and its UPDATE names none of it.
+            ("change_risk", "TEXT NOT NULL DEFAULT ''"),
         )}
 
     def __init__(self, path: Path = BOARD_PATH):
@@ -2012,7 +2094,8 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         return moved
 
     def add_message(self, card_id: str, author: str, text: str,
-                    kind: str = "question", via: str = "") -> tuple:
+                    kind: str = "question", via: str = "",
+                    delivery: str = "") -> tuple:
         """Append one message to a card's thread. `(row_or_None, detail)`.
 
         Refused at the store so every route inherits the bounds. A `question`
@@ -2056,13 +2139,15 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 "via": via,
                 "text": text,
                 "created_at": now,
+                "delivery": _clamp(str(delivery or ""), 600),
             }
             self._conn.execute(
                 "INSERT INTO card_messages "
-                "(id, card_id, author, kind, via, text, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "(id, card_id, author, kind, via, text, created_at, delivery) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (made["id"], made["card_id"], made["author"], made["kind"],
-                 made["via"], made["text"], made["created_at"]))
+                 made["via"], made["text"], made["created_at"],
+                 made["delivery"]))
             self._conn.commit()
         return made, "added"
 
@@ -2122,7 +2207,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                   files_available: bool, files_reason: str = "",
                   files_total: Optional[int] = None, *,
                   shunt_delegations: int = 0, shunt_lines_kept_out: int = 0,
-                  shunt_worker_cost_usd: Optional[float] = None) -> tuple:
+                  shunt_worker_cost_usd: Optional[float] = None,
+                  partner: Optional[dict] = None,
+                  change_risk: str = "") -> tuple:
         """Write down what Dark Army saw this run do. `(record_or_None, detail)`.
 
         `report` and `summary` are **clamped**, `close_note`'s rule: Dark Army is
@@ -2147,6 +2234,14 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         folded off the session's delegation ledger; the defaults are "no
         delegation, no cost known", which is what a caller that never read
         a ledger means. The cost is stored as NULL, never 0, when unknown.
+
+        `partner` is `{on, handoffs, done, stuck, turns, cost_usd}`: whether
+        the card was opted in and what `work_record.read_partner_ledger`
+        folded off the ledger's `mode: check` lines. Absent means no partner;
+        `turns` and `cost_usd` stay NULL where unknown, never 0.
+
+        `change_risk` is the word `change_risk.classify` decided; anything
+        outside `change_risk.LABELS` is stored as `''` (no word).
         """
         cid = str(card_id or "")
         if not cid:
@@ -2178,6 +2273,25 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         if isinstance(shunt_worker_cost_usd, (int, float)) \
                 and not isinstance(shunt_worker_cost_usd, bool):
             cost = float(shunt_worker_cost_usd)
+        pdata = partner if isinstance(partner, dict) else {}
+        risk = _risk_rules.normalise(change_risk)
+
+        def _count(key):
+            try:
+                return max(int(pdata.get(key) or 0), 0)
+            except (TypeError, ValueError):
+                return 0
+
+        p_turns = pdata.get("turns")
+        if isinstance(p_turns, bool) or not isinstance(p_turns, int):
+            p_turns = None
+        p_cost = pdata.get("cost_usd")
+        if isinstance(p_cost, bool) or not isinstance(p_cost, (int, float)):
+            p_cost = None
+        else:
+            p_cost = float(p_cost)
+        pvals = (1 if pdata.get("on") else 0, _count("handoffs"),
+                 _count("done"), _count("stuck"), p_turns, p_cost)
         now = time.time()
         with self._lock:
             cur = self._conn.execute(
@@ -2186,14 +2300,16 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 " files_reason = ?, files_changed = ?, files_total = ?,"
                 " lines_added = ?, lines_removed = ?, recorded_at = ?,"
                 " shunt_delegations = ?, shunt_lines_kept_out = ?,"
-                " shunt_worker_cost_usd = ?"
+                " shunt_worker_cost_usd = ?, partner_on = ?,"
+                " partner_handoffs = ?, partner_done = ?, partner_stuck = ?,"
+                " partner_turns = ?, partner_cost_usd = ?, change_risk = ?"
                 " WHERE card_id = ? AND run_at = ?",
                 (str(session_id or ""), str(verdict or ""),
                  work_record.clamp_report(report),
                  work_record.clamp_summary(summary), payload,
                  1 if available else 0, str(files_reason or ""),
                  len(rows), total, added, removed, now,
-                 delegations, kept_out, cost, cid, when))
+                 delegations, kept_out, cost) + pvals + (risk, cid, when))
             changed = cur.rowcount
             if not changed:
                 existing = self._conn.execute(
@@ -2208,15 +2324,17 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                     "  report, summary, files, files_available, files_reason,"
                     "  files_changed, files_total, lines_added, lines_removed,"
                     "  recorded_at, shunt_delegations, shunt_lines_kept_out,"
-                    "  shunt_worker_cost_usd)"
+                    "  shunt_worker_cost_usd, partner_on, partner_handoffs,"
+                    "  partner_done, partner_stuck, partner_turns,"
+                    "  partner_cost_usd, change_risk)"
                     " VALUES (?, ?, ?, '', '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,"
-                    "  ?, ?, ?)",
+                    "  ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (cid, when, str(session_id or ""), str(verdict or ""),
                      work_record.clamp_report(report),
                      work_record.clamp_summary(summary), payload,
                      1 if available else 0, str(files_reason or ""),
                      len(rows), total, added, removed, now,
-                     delegations, kept_out, cost))
+                     delegations, kept_out, cost) + pvals + (risk,))
             self._conn.commit()
         return self.run_for(cid), "recorded"
 
@@ -2251,6 +2369,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 out["files_reason"] = work_record.GIT_FAILED_REASON
         out["files"] = files
         out["files_available"] = bool(out.get("files_available"))
+        out["change_risk"] = _risk_rules.normalise(out.get("change_risk"))
         # The v24 trio, normalised for a row an older build wrote: absent or
         # NULL counts read as zero, and the cost stays `None` where it is
         # NULL — "unknown" is a value here, never rounded to 0.
@@ -2260,6 +2379,19 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         out["shunt_worker_cost_usd"] = (
             float(usd) if isinstance(usd, (int, float))
             and not isinstance(usd, bool) else None)
+        # The v43 partner figures, the same way: absent or NULL counts read as
+        # zero, and turns and cost stay `None` where NULL.
+        out["partner_on"] = int(out.get("partner_on") or 0)
+        for key in ("partner_handoffs", "partner_done", "partner_stuck"):
+            out[key] = int(out.get(key) or 0)
+        turns = out.get("partner_turns")
+        out["partner_turns"] = (
+            int(turns) if isinstance(turns, int)
+            and not isinstance(turns, bool) else None)
+        spend = out.get("partner_cost_usd")
+        out["partner_cost_usd"] = (
+            float(spend) if isinstance(spend, (int, float))
+            and not isinstance(spend, bool) else None)
         return out
 
     def run_headlines(self) -> dict:
@@ -2276,7 +2408,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 " files_total, lines_added, lines_removed, files_available,"
                 " length(report) AS report_chars,"
                 " shunt_delegations, shunt_lines_kept_out,"
-                " shunt_worker_cost_usd"
+                " shunt_worker_cost_usd, change_risk"
                 " FROM card_runs WHERE recorded_at IS NOT NULL").fetchall()
         out = {}
         for row in rows:
@@ -2297,6 +2429,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 "shunt_lines_kept_out": int(row["shunt_lines_kept_out"] or 0),
                 "shunt_worker_cost_usd": (
                     float(usd) if isinstance(usd, (int, float)) else None),
+                # Decided once by `change_risk.classify` when the run ended;
+                # `_decorate_card_for_snapshot` publishes it on Done cards.
+                "change_risk": _risk_rules.normalise(row["change_risk"]),
             }
         return out
 
@@ -2610,6 +2745,10 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             keys = row.keys()
             kept = [str(row[k] or "") for k in _DONE_VIEW_BOOKKEEPING
                     if k in keys]
+            # The run's label lands in `card_runs`, after `revision` last
+            # moved, so a held copy needs it in the digest to refetch.
+            if "change_risk" in keys:
+                kept.append(str(row["change_risk"] or ""))
             for part in (str(row["id"]),
                          str(int(row["revision"] or 0)),
                          "1" if wants_review else "0", *kept):
@@ -2630,9 +2769,11 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         with self._lock:
             count, clear_token = self._done_scope_locked()
             rows = self._conn.execute(
-                "SELECT id, revision, closed_by, reviewed_at, "
-                + ", ".join(_DONE_VIEW_BOOKKEEPING) + " FROM cards"
-                " WHERE column_name = 'done' ORDER BY id").fetchall()
+                "SELECT c.id, c.revision, c.closed_by, c.reviewed_at, "
+                + ", ".join("c." + k for k in _DONE_VIEW_BOOKKEEPING)
+                + ", COALESCE(r.change_risk, '') AS change_risk"
+                " FROM cards c LEFT JOIN card_runs r ON r.card_id = c.id"
+                " WHERE c.column_name = 'done' ORDER BY c.id").fetchall()
             return count, clear_token, self._done_view_token(rows)
 
     def total(self) -> int:
@@ -2658,6 +2799,29 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 existing = self._card_by_create_token_locked(token)
                 if existing is not None:
                     return existing, ALREADY_CREATED
+        card, refusal = self._build_card(fields, token)
+        if card is None:
+            return None, refusal
+        with self._lock:
+            try:
+                with self._conn:
+                    self._conn.execute(
+                        "INSERT INTO cards (%s) VALUES (%s)" % (
+                            ", ".join(card), ", ".join("?" * len(card))),
+                        tuple(card.values()))
+                    self._outcome_seed(card)
+                    self._lifecycle_seed(card)
+            except sqlite3.IntegrityError:
+                existing = self._card_by_create_token_locked(token)
+                if existing is None:
+                    raise
+                return existing, ALREADY_CREATED
+        return card, "created"
+
+    def _build_card(self, fields: dict, token: str = "") -> tuple:
+        """`create`'s validation and the card dict it would INSERT:
+        `(card_or_None, refusal)`. Writes nothing; `file_route` builds each
+        step of a route the same way and inserts them in one transaction."""
         refusal = board_outcomes.objective_refusal(fields)
         if refusal:
             return None, refusal
@@ -2706,8 +2870,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         effort = str(fields.get("effort") or "")
         if effort and effort not in efforts_for(tool, model):
             return None, f"this card names an effort Dark Army does not offer for {tool}"
-        if self.total() >= MAX_CARDS:
-            return None, f"the board is full ({MAX_CARDS} cards)"
+        partner = normalise_flag(fields.get("with_partner"))
+        if partner and tool != "claude":
+            return None, PARTNER_TOOL_REFUSAL
         attached = "\n".join(attachments.split_field(fields.get("attachments")))
         reason = attachments.field_refusal(attached)
         if reason:
@@ -2754,6 +2919,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             "model": model,
             "effort": effort,
             "start_when_planned": normalise_flag(fields.get("start_when_planned")),
+            "with_partner": partner,
             "priority": priority,
             "area": area,
             "kind": kind,
@@ -2787,21 +2953,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             card["id"], fields.get("blocked_by"), card["root"])
         if refusal:
             return None, refusal
-        with self._lock:
-            try:
-                with self._conn:
-                    self._conn.execute(
-                        "INSERT INTO cards (%s) VALUES (%s)" % (
-                            ", ".join(card), ", ".join("?" * len(card))),
-                        tuple(card.values()))
-                    self._outcome_seed(card)
-                    self._lifecycle_seed(card)
-            except sqlite3.IntegrityError:
-                existing = self._card_by_create_token_locked(token)
-                if existing is None:
-                    raise
-                return existing, ALREADY_CREATED
-        return card, "created"
+        return card, ""
 
     def update(self, card_id: str, fields: dict, *, bump: bool = True) -> tuple:
         """Change some of a card's fields. `(card_or_None, detail)`.
@@ -2914,6 +3066,8 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 # `true` arriving as `"True"`, a bare `"1"`, an empty
                 # string, `None`) has to land on one of them.
                 value = normalise_flag(value)
+            elif key == "with_partner":
+                value = normalise_flag(value)
             elif key == "area":
                 value, refusal = areas.normalise(value)
                 if refusal:
@@ -2954,8 +3108,8 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             updates[key] = value
         if updates.get("queue_state") == "queued" \
                 and str(current.get("queue_state") or "") != "queued":
-            # The bound is refused here rather than at the caller, like
-            # `MAX_CARDS`, so every route inherits it — and only on a card
+            # The bound is refused here rather than at the caller, so every
+            # route inherits it — and only on a card
             # *joining* the queue, so a re-stamp of a card already in it can
             # never be refused by the count it is itself part of.
             project = str(updates.get("project", current.get("project")) or "")
@@ -2974,6 +3128,16 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         # manufacture one. Without it a grok model would survive onto a claude
         # card and `guard()` would refuse the next Start in words the presser
         # did not cause.
+        if "with_partner" in updates or "tool" in updates:
+            # The partner runs on Claude only: asked for on any other tool it
+            # is refused in words, and a retool away from Claude clears a
+            # stored `'1'` (a stale claim removed, never one manufactured).
+            new_tool = str(updates.get("tool", current.get("tool")) or "")
+            if new_tool != "claude":
+                if updates.get("with_partner"):
+                    return None, PARTNER_TOOL_REFUSAL
+                if str(current.get("with_partner") or ""):
+                    updates["with_partner"] = ""
         if "model" in updates or "tool" in updates:
             new_tool = str(updates.get("tool", current.get("tool")) or "")
             named = str(updates.get("model") or "")
@@ -3676,23 +3840,150 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             return None, "a plan needs a path"
         now = time.time()
         with self._lock:
-            cur = self._conn.execute(
-                "UPDATE cards SET plan_path = ?, column_name = 'backlog',"
-                " refine_state = '', refine_session_id = ?, updated_at = ?,"
-                " batch_id = '', batch_rank = '',"
-                " revision = revision + 1"
-                " WHERE id = ? AND column_name = 'prep' AND plan_path = ''",
-                (text, str(session_id or current.get("refine_session_id") or ""),
-                 now, str(card_id)))
-            changed = cur.rowcount
-            if changed:
-                # The exit of Prep as a moment on the card's timeline, in a
-                # SAVEPOINT so a ledger failure can never refuse the attach.
-                self._lifecycle_try(self._plan_attached_locked, current, now)
+            changed = self._attach_plan_locked(current, text, session_id, now)
             self._conn.commit()
         if not changed:
             return None, "that card moved — nothing was attached"
         return self.get(card_id), "attached"
+
+    def _attach_plan_locked(self, current: dict, text: str, session_id: str,
+                            now: float) -> int:
+        """`attach_plan`'s one statement, lock held, nothing committed: the
+        rows it changed (0 when the card moved). `file_route` runs it inside
+        its own transaction, so `plan_path` still has one statement."""
+        cur = self._conn.execute(
+            "UPDATE cards SET plan_path = ?, column_name = 'backlog',"
+            " refine_state = '', refine_session_id = ?, updated_at = ?,"
+            " batch_id = '', batch_rank = '',"
+            " revision = revision + 1"
+            " WHERE id = ? AND column_name = 'prep' AND plan_path = ''",
+            (text, str(session_id or current.get("refine_session_id") or ""),
+             now, str(current["id"])))
+        changed = cur.rowcount
+        if changed:
+            # The exit of Prep as a moment on the card's timeline, in a
+            # SAVEPOINT so a ledger failure can never refuse the attach.
+            self._lifecycle_try(self._plan_attached_locked, current, now)
+        return changed
+
+    #: What a route refused because a step it would replace moved on.
+    ROUTE_MOVED_REFUSAL = ("a step of this goal started while the route was "
+                           "being filed — read the board and file it again")
+
+    def file_route(self, goal_id: str, root: str, steps: list,
+                   retire_ids, author: str, now: float, *,
+                   tool: str = "", max_children: int = 0,
+                   note_author: str = "user") -> tuple:
+        """A goal's pilot files its whole route. `(result_or_None, words)`;
+        `result` is `{"cards": [...], "retired": [ids]}`.
+
+        **One transaction**: every step is created in Backlog with its plan
+        attached, its `blocked_by` and its `route_step`, and every waiting step
+        named in `retire_ids` is closed; any refusal rolls all of it back, so
+        a route is never half-filed. A `steps` item is
+        `{"key", "title", "summary", "plan", "depends_on"}`, where a
+        `depends_on` entry is another step's key or the id of an existing card.
+
+        A retire is guarded by **category** in its own UPDATE's `WHERE` — a
+        Backlog step of this goal, numbered, with no session, no link, not
+        queued, never dispatched and not being refined — so a step that
+        started since the pilot read the board makes the whole call refuse
+        (`ROUTE_MOVED_REFUSAL`) rather than retire it. The replaced step goes
+        to Done with a note by `note_author` (the daemon's own voice, as
+        `_close_superseded_for` writes it), `revision` untouched.
+        """
+        gid = str(goal_id or "")
+        steps = list(steps or [])
+        retire = [str(i) for i in (retire_ids or ())]
+        if not gid or not steps:
+            return None, "a route needs a goal and at least one step"
+        with self._lock:
+            goal = self.get(gid)
+            if goal is None:
+                return None, "no such goal"
+            kids = [c for c in self.cards() if str(c.get("goal_id") or "") == gid]
+            if max_children and len(kids) + len(steps) > max_children:
+                return None, (f"this goal has {len(kids)} cards and the route "
+                              f"adds {len(steps)}; one goal may file "
+                              f"{max_children}")
+            places = [int(c["route_step"]) for c in kids
+                      if str(c.get("route_step") or "").isdigit()]
+            place = max(places or [0])
+            built = []
+            for step in steps:
+                place += 1
+                card, refusal = self._build_card({
+                    "title": step.get("title"), "summary": step.get("summary"),
+                    "prompt": step.get("summary"), "root": root,
+                    "column_name": "prep", "goal_id": gid, "tool": tool,
+                    "author": author}, "")
+                if card is None:
+                    return None, refusal
+                card["route_step"] = str(place)
+                built.append((step, card))
+            by_key = {str(step.get("key") or ""): card["id"]
+                      for step, card in built}
+            retired = []
+            try:
+                self._conn.execute("BEGIN IMMEDIATE")
+                for old_id in retire:
+                    before = self.get(old_id)
+                    cur = self._conn.execute(
+                        "UPDATE cards SET column_name = 'done', done_at = ?,"
+                        " route_step = 'replaced', updated_at = ?"
+                        " WHERE id = ? AND goal_id = ?"
+                        " AND column_name = 'backlog' AND session_id = ''"
+                        " AND link_state = '' AND queue_state <> 'queued'"
+                        " AND dispatched_at IS NULL AND refine_state = ''"
+                        " AND route_step NOT IN ('', 'replaced')",
+                        (now, now, old_id, gid))
+                    if not cur.rowcount or before is None:
+                        self._conn.rollback()
+                        return None, self.ROUTE_MOVED_REFUSAL
+                    after = self.get(old_id)
+                    self._outcome_transition(before, after)
+                    self._lifecycle_transition(before, after)
+                    self._conn.execute(
+                        "INSERT INTO card_messages "
+                        "(id, card_id, author, kind, via, text, created_at) "
+                        "VALUES (?, ?, ?, 'note', '', ?, ?)",
+                        (uuid.uuid4().hex, old_id, str(note_author), _clamp(
+                            "Replaced by a revision of the goal's route under "
+                            f"\"{goal.get('title')}\". Move it back if it is "
+                            "still wanted.", MAX_MESSAGE_CHARS), now))
+                    retired.append(old_id)
+                for step, card in built:
+                    self._conn.execute(
+                        "INSERT INTO cards (%s) VALUES (%s)" % (
+                            ", ".join(card), ", ".join("?" * len(card))),
+                        tuple(card.values()))
+                    self._outcome_seed(card)
+                    self._lifecycle_seed(card)
+                    current = self.get(card["id"])
+                    if not self._attach_plan_locked(
+                            current, str(step.get("plan") or ""), author, now):
+                        self._conn.rollback()
+                        return None, "a step could not take its plan"
+                for step, card in built:
+                    refs = []
+                    for ref in step.get("depends_on") or ():
+                        ref = str(ref)
+                        refs.append(by_key.get(ref, ref))
+                    joined, refusal = self._blocked_by_refusal(
+                        card["id"], refs, card["root"])
+                    if refusal:
+                        self._conn.rollback()
+                        return None, refusal
+                    if joined:
+                        self._conn.execute(
+                            "UPDATE cards SET blocked_by = ? WHERE id = ?",
+                            (joined, card["id"]))
+                self._conn.commit()
+            except Exception:
+                self._conn.rollback()
+                raise
+            filed = [self.get(card["id"]) for _step, card in built]
+        return {"cards": filed, "retired": retired}, "filed"
 
     def attach_report(self, card_id: str, path: str, session_id: str, *,
                       verdict: str = "", recommendation: str = "") -> tuple:
@@ -3753,6 +4044,46 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         if not changed:
             return None, "that card moved — nothing was attached"
         return self.get(card_id), "attached"
+
+    def renew_loop(self, card_id: str, until_day: str) -> tuple:
+        """Extend a standing loop to the end of `until_day` (an ISO local
+        date). `(card_or_None, detail)`.
+
+        The one writer of `loop_renewed_until` (`SINGLE_WRITER`). The guard
+        rides in the UPDATE's own WHERE, `approve_plan`'s shape: the card is
+        a goal and is not Done *at the moment of the write*, and the date
+        never shortens (`loop_renewed_until < ?`), so a second press the
+        same day, or a press on a loop already renewed further, changes
+        nothing and bumps nothing.
+        """
+        day = str(until_day or "").strip()
+        try:
+            time.strptime(day, "%Y-%m-%d")
+        except ValueError:
+            return None, "a renewal needs a date like 2026-12-19"
+        if self.get(card_id) is None:
+            return None, "no such card"
+        now = time.time()
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE cards SET loop_renewed_until = ?,"
+                " updated_at = ?, revision = revision + 1"
+                " WHERE id = ? AND kind = 'goal' AND column_name <> 'done'"
+                " AND loop_renewed_until < ?",
+                (day, now, str(card_id), day))
+            self._conn.commit()
+            changed = cur.rowcount
+        if changed:
+            return self.get(card_id), "renewed"
+        # Nothing written: either the loop already runs to this day or
+        # beyond (never shortened, same-day press idempotent), or the card
+        # is no longer a live goal.
+        current = self.get(card_id)
+        if (current is not None
+                and str(current.get("kind") or "") == "goal"
+                and str(current.get("column_name") or "") != "done"):
+            return current, "already renewed"
+        return None, "that card moved or was deleted — nothing was renewed"
 
     def approve_plan(self, card_id: str, plan_path: str, digest: str,
                      approved_at: float) -> tuple:

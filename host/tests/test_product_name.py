@@ -450,6 +450,7 @@ ALLOWED_EXACT = {
     ("host/dark_army_daemon/daemon_board.py", "bob"),     # card_messages author
     ("host/dark_army_daemon/daemon_steering.py", "bob"),  # card_messages author
     ("host/dark_army_daemon/daemon_issues.py", "bob"),    # card_messages author
+    ("host/dark_army_daemon/daemon_goal_thread.py", "bob"),  # card_messages author
 }
 #: Fragments that are themselves wire markers wherever they appear.
 _WIRE_FRAGMENTS = ('source="bob"',)
@@ -653,6 +654,7 @@ EXPECTED_PREFERENCE_KEYS = {
     "launch_account_five_hour_percent",
     "launch_account_seven_day_percent",
     "account_handoff_enabled",
+    "helper_account_choice",
     "default_tool",
     "analytics_enabled",
     "analytics_review_enabled",

@@ -272,6 +272,9 @@ _ALLOWED = (
     "KEY_DIR_NAMES",
     # The shunt wrappers' fallback for a Mac whose state folder has not moved.
     "old = os.path.join(home, \".bob-companion\")",
+    # The check-loop wrapper's barred folders: the helper may never edit a
+    # file under either state folder, old name included.
+    "\".dark-army\", \".bob-companion\")",
 )
 
 

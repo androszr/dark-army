@@ -32,8 +32,8 @@ enum FleetProjects {
 }
 
 /// What every chip on the shared strip says about its project, ported from
-/// the Mac's project rail (1 Dec 2026): a **red count** of sessions waiting
-/// on a person and a **phosphor dot** while a session works — on Fleet,
+/// the Mac's project rail (1 Dec 2026): the **`!` mark beside the count** of
+/// sessions waiting on a person and the **`▸` mark** while a session works — on Fleet,
 /// Board and Worktrees alike, so the strip reads the same on every tab —
 /// and the rail's second press, which on the phone opens the project's own
 /// screen (`ProjectScreen`); ALL is its own pinned chip.
@@ -320,8 +320,8 @@ struct FleetView: View {
     }
 
     /// The shared strip (`PhoneProjectStrip`, below), fed Fleet's own facts:
-    /// live rows per project, and every tab's live marks — the red waiting
-    /// count and the working dot (`ProjectChipFacts`).
+    /// live rows per project, and every tab's live marks — the waiting
+    /// count with its `!` mark and the `▸` working mark (`ProjectChipFacts`).
     private func projectStrip(_ fold: Fold) -> some View {
         PhoneProjectStrip(names: projects, active: activeProject,
                           total: fold.allLiveCount, counts: fold.liveCounts,
@@ -494,7 +494,7 @@ struct PhoneProjectStrip: View {
     /// The `ALL` chip's number: every item before the filter.
     let total: Int
     let counts: [String: Int]
-    /// The red waiting count and the working dot per chip (the Mac rail's
+    /// The waiting count with its `!` mark and the `▸` working mark per chip (the Mac rail's
     /// tile marks), the same on every tab.
     var live = ProjectChipFacts.Live()
     /// What a count counts, for the spoken label ("3 agents", "1 open card").
@@ -573,20 +573,20 @@ struct PhoneProjectStrip: View {
                     .font(Theme.mono(10).monospacedDigit())
                     .foregroundStyle(Theme.faint)
                 if working {
-                    // At work: the Mac rail's phosphor dot.
-                    Circle().fill(Theme.phosphor).frame(width: 6, height: 6)
-                        .accessibilityHidden(true)
+                    // At work: the shared `▸` mark, as on the Mac rail.
+                    StateMarkView(mark: .working)
                 }
                 if waiting > 0 {
-                    // Never colour alone: the count is a number, and the
-                    // row's own `wait` word and the bar's "n need you" say it too.
-                    Text("\(waiting)")
-                        .font(Theme.mono(10, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(Theme.onNeedsYou)
-                        .padding(.horizontal, 5)
-                        .frame(minWidth: 16, minHeight: 16)
-                        .background(Capsule().fill(Theme.needsYou))
-                        .accessibilityHidden(true)
+                    // Never colour alone: `!` is a shape and the count a
+                    // number, and the row's own `wait` word and the bar's
+                    // "n need you" say it too.
+                    HStack(spacing: 2) {
+                        StateMarkView(mark: .waiting)
+                        Text("\(waiting)")
+                            .font(Theme.mono(10, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(Theme.text)
+                    }
+                    .accessibilityHidden(true)
                 }
             }
             .padding(.horizontal, 10)

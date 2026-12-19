@@ -48,7 +48,9 @@ FOLDERS = {
 #: button is a glyph alone, so its hover says "Feature flags"
 #: (`plans/2026-12-06-feature-flags.md`). 38 since 16 Dec 2026: the card
 #: window's Waits on row's Open link says on hover why it is dimmed ("Save or
-#: discard your changes first") (`DependencyEditor`).
+#: discard your changes first") (`DependencyEditor`). 39 since 17 Dec 2026:
+#: the session row's Delete card & close terminal button says on hover what
+#: it deletes and closes (`RowBars`).
 HELP_SITES = {
     "AgentDetailPane.swift": 1,
     "BoardCardView.swift": 3,
@@ -61,7 +63,7 @@ HELP_SITES = {
     "ProcessTable.swift": 4,
     "ProjectRail.swift": 4,
     "ProviderSwitch.swift": 2,
-    "RowBars.swift": 3,
+    "RowBars.swift": 4,
     "SettingsRows.swift": 4,
     "SettingsSection.swift": 6,
     "SettingsSidebar.swift": 1,
@@ -74,7 +76,8 @@ HELP_SITES = {
 #: panel — 8, plus the card window's refining caret (3 Oct 2026), plus
 #: `LoadingLine`'s caret beside every loading sentence (Q9, 6 Dec 2026). Comm's
 #: chat drew Mission Control thinking under the replies (MissionChatPane,
-#: 5 Dec 2026); the cyber composer took it out the same day.
+#: 5 Dec 2026); the cyber composer took it out the same day. +1 the session
+#: row's Delete card & close terminal `.closing` caret (RowBars, 17 Dec 2026).
 #:
 #: phone — 4 non-action waits (BoardView `.clearingDone`, BrandBar
 #: `.connecting`, CatchUpView `.readingHistory` — the same call speaks
@@ -96,7 +99,7 @@ HELP_SITES = {
 #: cyber composer (5 Dec 2026); +1 the Flags screen's 'Checking with the Mac'
 #: (FlagsView, 8 Dec 2026); +1 the Scouting ideas list's pull
 #: (ScoutingScreen, 16 Dec 2026).
-CHATTER_CALL_SITES = {"panel": 9, "phone": 46}
+CHATTER_CALL_SITES = {"panel": 10, "phone": 46}
 
 #: How many `.lineLimit(` caps each phone file may carry
 #: (`test_phone_text_in_full.py`, which pairs each with its reason). A file

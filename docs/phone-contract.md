@@ -67,7 +67,7 @@ A Done card that remembers its branch draws **review and merge**
 (`docs/card-worktrees.md`, *Review and merge*): a **CHANGES** fold row under
 MORE (`CardSections.Section.changes`, in the Done and ended orders behind MORE)
 that reads the sealed `card_changes` page **when the row opens** — commits,
-files with `+n −m` counts, a file's changes on a tap (the listing's index and
+files with `+n −m` counts (the list arrives tests-first, each row decodes `is_test`; the phone draws no heading yet), a file's changes on a tap (the listing's index and
 the tip it was read at) — held for the screen's life and read by nothing else:
 never the poll, `backgroundRefresh` or the widget. **MERGE** and **Fix** are
 armed and then confirmed (`Arm.Slot.merge`, `.mergeFix`) and go through
@@ -329,9 +329,9 @@ so it can be cleared (`BoardProjects.names(open:)`, `Board.openProjectNames`;
 `test_phone_board_project_filter.py`, `ProjectSwitchTests`).
 
 **The phone's strip carries the Mac rail's tile marks** (1 Dec 2026), on
-Fleet and Board alike (`ProjectChipFacts`, `FleetView.swift`): a
-**red count** of sessions waiting on a person and a **phosphor dot** while one
-works, both from `Snapshot.projectChipFacts` with Mission Control's rows
+Fleet and Board alike (`ProjectChipFacts`, `FleetView.swift`): the
+**`!` state mark beside the count** of sessions waiting on a person and the
+**`▸` mark** while one works (`StateMarkView`), both from `Snapshot.projectChipFacts` with Mission Control's rows
 dropped (`CommRules.isMissionRow`), so a project reads the same on every tab
 whatever that tab counts. The chip already shown, tapped again, **opens the
 project's screen** (1 Dec 2026, below); ALL is its own pinned chip, so the way
@@ -391,7 +391,8 @@ Every row draws its cards as lines (14 Nov 2026, `PhoneCardLine` in
 measure): the importance number, the title **in full** — it wraps, the
 line grows — and the first of the card's marks with a count of the rest
 (DELETING; on a Done card its merge word, `CardMerge.statusWord` — MERGED,
-CONFLICT, FIXING…; then DECISION, MANUAL CHECK, REVIEW,
+CONFLICT, FIXING…; then DECISION, MANUAL CHECK, REVIEW, then on a Done
+card DOCS / ORDINARY / SENSITIVE (`change_risk`, a label only),
 NEEDS YOU, REFUSED, ATTENTION, NOTICE, STARTING, REFINING,
 WORKING, AUTOPILOT, QUEUED, WAITS). AUTOPILOT is a running goal
 (`goal_on`) whose pilot is neither working nor waiting, or a goal's Done
@@ -642,8 +643,15 @@ do**, in this rank: **Answer** (a permission ask or a question), **Look at**
 (a card whose assistant has gone, or a hand-check somebody asked for),
 **Stopped** (an agent waiting on somebody). The finer wire name
 (`PhoneInboxWireKind`: `permission`, `question`, `ended_work`,
-`manual_check`, `waiting`, `start_asked`, `review_picks`, `merge_trip`) is what
-`inbox_ack` is keyed on and ranks inside a kind. `merge_trip` is a **Look at**:
+`manual_check`, `waiting`, `start_asked`, `review_picks`, `merge_trip`,
+`decision`) is what `inbox_ack` is keyed on and ranks inside a kind. `decision`
+is an **Answer**, appended last (raw value 9, the Mac's — 8 is the Mac's
+`setting_proposed`, which the phone never lists — so every earlier raw value and
+stored id is unchanged and both reducers name an entry alike): a card with `decision_due`, the question under it,
+fingerprinted on the question so a new one unhides. It outranks everything
+else the card is live under (`decision` → `needs_you` → `manual_check_due` →
+`start_ask_id`, the same order in `Inbox.items`, `PhoneInbox.cardItems` and
+`inbox_ack.card_kind_and_fp`) and opens the card, never the agent. `merge_trip` is a **Look at**:
 one entry per `board.merge_trips` row, the Mac's `line` under it, fingerprinted
 on the root and the trip's whole second; it has no sheet — a press pushes that
 project's screen on the Dashboard tab (`PhoneInboxRoute.open`,
@@ -660,7 +668,8 @@ still carries — there is no phone-side dwell. A permission whose session
 has no agent row is still one read-only item; a later matching row upgrades
 that same key. A card is never merged with the session that worked it.
 A card entry opens its live session's agent sheet, else the card
-(`PhoneInboxRoute.sheet`; the Mac's `PanelView.open` alike).
+(`PhoneInboxRoute.sheet`; the Mac's `PanelView.open` alike) — except a
+`decision` entry, which always opens the card: the answer box is there.
 
 The tab badge and the top bar both read `Snapshot.needsYouCount`, which is
 the length of that list: every entry blocks somebody. "nobody needs you"
@@ -990,6 +999,31 @@ carry it. The label is the only account fact that reaches the phone, never a
 folder, an email or a sign-in. Tests: `DecodeToleranceTests`,
 `test_phone_card_account_line.py`, `test_launch_accounts.py`.
 
+## The card screen says how much the change can hurt
+
+A finished card's run is labelled **docs**, **ordinary** or **sensitive** by the
+daemon (`change_risk.py`, contract: `docs/card-worktrees.md`, *How much a
+finished card's change can hurt*). The card screen draws it as `BoardCard.changeRisk`,
+decoded with the tolerant `c.value(.changeRisk, "")`, through `ChangeRiskLabel.text`
+(byte-equal with the Mac's, in `RunHealth.swift`): the word first, amber on
+sensitive, wrapping, directly under the run-health line in `statusSection`. The
+board line carries `ChangeRiskLabel.word` directly after REVIEW. The phone
+never classifies a path. Absent or an unknown value draws nothing, so the line
+needs no `*_supported` marker; it is read-only and `CardActionWeight` never
+names it. Tests: `DecodeToleranceTests`, `BoardSearchTests`,
+`test_change_risk.py`.
+
+## The card screen says a card runs with a partner
+
+The card screen draws one read-only line, "Runs with a partner", beside the
+model line when the Mac's `with_partner` switch is on, decoded as
+`BoardCard.withPartner` (`c.value(.withPartner, "") == "1"`, absent is off). It
+has no control and no write path: the sealed doors refuse a `board_update` or
+`board_create` carrying `with_partner` (`ApiServer.PARTNER_MAC_ONLY`). The
+record's `partner_words` is drawn verbatim under `shuntWords`, only where
+`partner_handoffs` is above zero. Tests: `test_phone_work_record.py`,
+`test_api_server.py -k partner`.
+
 ## The Menu tab gathers Usage, Scouting and Manual checks
 
 Its grid also lights Accounts (*The Menu tab's Accounts page*).
@@ -1004,7 +1038,9 @@ now** (the first six `decisionItems`, each opened through `PhoneInboxRoute`),
 the live fleet (Mission Control left out, `FleetView.rows`), Mission Control's
 own sessions, the limits, the pipeline and a jump grid onto every tab, the
 Needs you list, New card, Catch up and every lit Menu section. It follows the
-shared project choice (`DashboardRules.inScope`) and says "N more waiting in
+shared project choice (`DashboardRules.inScope`), carrying Fleet's chip strip
+under its prompt and narrowing the resources rows too
+(`DashboardRules.scopedOwners`), and says "N more waiting in
 other projects" rather than hide a waiting person. The **full Needs you list**
 is pushed on the Dashboard's own stack ("needs you ›", the needs-you tile);
 a buzz or `bobphone://needs` lands on the Dashboard, Decide now at its top.
@@ -2272,6 +2308,14 @@ entry on both ends (`live_activity.carded_sessions`), so neither end
 starts a card the other would end
 (`test_a_notification_card_admits_a_row_the_phone_lists`,
 `test_a_card_bound_to_a_stopped_session_takes_its_entry_the_phones_one_entry_rule`).
+A card entry carries no face and is skipped — with one exception: a card
+parked on a decision whose `session_id` is a live row (running, waiting or
+sleeping) and which holds no prompt or question is itself a subject, kind
+`question` ("has a question", no new word on the wire), ranked
+`live_activity.SUBJECT_RANK` — prompt, question, a review run's picks,
+decision, then an agent that merely stopped — the phone's sorted order
+(`NeedsYouActivityRule.decisionSubject`). A decision card with no live
+session draws no face; the buzz covers it.
 Both ends read the acks: the phone removes acknowledged items, and the Mac
 composer hands `_inbox_acks`' rows to `subject` / `fleet_face`
 (`live_activity.shown_sessions`' rule), so a dismissed agent loses the face
@@ -2760,6 +2804,15 @@ on an In progress card it is the card screen's outlined verb
 `.answer` draws nothing in the bar), and "Done & close" draws dim. Answering starts nothing;
 the bot paired on the phone link is refused the verb.
 
+(13 Dec 2026, `plans/2026-12-13-waiting-decision-needs-you.md`.) The parked
+card is also a **Needs you entry** on both clients (`decision`, an Answer
+beside the question, detail the question, press opens the card), the phone
+gets **one buzz per question** (route `needs`, fixed title "A decision is
+waiting on you", never the question; `docs/transport-contract.md`, *A route
+buzz opens a page*) and the card is a Live Activity subject while its agent
+is live. Answering takes the entry off both lists, ends its Lock Screen card
+and settles whatever else the card was still live under.
+
 ## The phone counts its own use, and the Mac decides
 
 (13 Dec 2026, `plans/2026-12-13-phone-app-usage-analytics.md`.) The phone
@@ -2847,7 +2900,8 @@ whole contract and the Mac's half are in `docs/card-sources.md`.)
   `&& keepsFacets($0)` to `keepSearch`; the project rule still runs first. An
   id search (`#4c78…`) bypasses the Filter. A board emptied by the Filter alone
   says `BoardFacets.noMatchLine`, after the two pinned lines.
-- The source badge (FOLLOW-UP, ANALYTICS) is drawn on the closed line beside
+- The source badge (FOLLOW-UP, ANALYTICS, PAPERCUT; a phone built before
+  `papercut` draws none for it) is drawn on the closed line beside
   the area and the project, never as a mark, and read out in `spoken`; the
   card sheet states `BoardFacets.addedLine(card.source)`. An older Mac sends no
   `source` and nothing is drawn.

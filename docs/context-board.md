@@ -39,7 +39,9 @@ phone's board — and always on the conservative fallback
   `refine_state`, through `_close_session_terminal`'s identity re-check; a
   refusal is logged, not blocking), and `delete(no_work_ok=True)` is the one
   exemption from `LIVE_RUN_DELETE_REFUSAL`, for a Prep card with a note and
-  no build link.
+  no build link. The planning session's own pane swaps its wrap-up bar for
+  **Delete card & close terminal** (`NoWorkWrapUpSlot`, `RowBars.swift`):
+  the same armed board Delete, so one press removes both.
 - **Start** (armed, then confirmed) or a card **dropped into In progress** →
   `dispatch_card` → `dispatch.spawner(launcher)` → a new terminal in Dark Army's
   own pty or a Terminal.app window; an *unplanned* card is refused by
@@ -148,7 +150,7 @@ place** (`board_queue.holds` releases kind `goal`). Every card the pilot
 files with its plan carries `goal_id` (v35, written by `create` alone from the filing
 session's own bound goal in the same root, `_pilot_goal_id`, and only when
 the request carries the channel's own inbound `secret`; never `_WRITABLE`,
-never an API field) and starts with `goals.child_preamble` above the implement handoff.
+never an API field) and starts with `goals.child_preamble` above the implement handoff. A goal's pilot reads, cites and writes one shared page of lessons about running a goal (`pilot-lessons.json`; `docs/pilot-lessons.md`).
 The reconcile's `_decide_goal_starts` (executor, after the queue's
 decision) names at most **one card per running goal** — goal card In
 progress, `board_dispatch` and `board_autostart` on, the charter fit
@@ -164,9 +166,17 @@ after `_flush_queue_dispatches`) calls `dispatch_card` and nothing else,
 gate runs, a lasting refusal lands as `dispatch_error`, and a goal card the
 slot gate queued is taken back out of the plain queue (whose drain knows no
 goal bounds) to be retried after `GOAL_RETRY_SECONDS`. It also wakes the
-pilot (`push_channel_event`, `kind` fleet) when a goal card reaches Done,
-gains a `dispatch_error` or its run ends short of Done; the first pass
-after a restart only remembers. Pause is
+pilot (`push_channel_event`, `kind` fleet) when a goal card reaches Done
+(not on a goal with a route), gains a `dispatch_error`, its run ends short of
+Done, it parks a decision or, on a routed goal, its merge is left to the
+person; the first pass after a restart only remembers. A pilot may file the
+goal's whole route at once (`dark_army_file_route`, `docs/channel-tools.md`);
+on a routed goal only a starting or running step holds the goal, a stopped,
+parked or person-held step holds only the steps that depend on it, and the
+pilot is woken once more when the route is exhausted. **A standing loop** (a goal whose charter
+has a `Keeps:` line, `loops.py`, `daemon_loops.py`) runs a week at a time
+under the same gates, judged by its week and its open-card cap in place of
+the deadline and the 40-card cap: `docs/standing-loops.md`. Pause is
 dragging the goal card out of In progress; START resumes. **The pilot is not
 the goal** (12 Dec 2026): Close terminal on a running goal's pilot unlinks it
 in place (`_keep_goal_running_for_closed_pilot`, `reset_card` with no
@@ -275,7 +285,7 @@ Pinned by `host/tests/test_goals.py`. **A one-way choice
 parks, never decides**: the child preamble decides two-way choices and lists
 them, but a stored shape, public contract or deletion goes through
 `dark_army_needs_decision`; the goal holds while a child waits and the pilot
-is woken once (`docs/channel-tools.md`). A goal card waiting to start carries `readiness` (`readiness.py`), a warning that never gates: `docs/goal-readiness.md`.
+is woken once (`docs/channel-tools.md`). A goal card waiting to start carries `readiness` (`readiness.py`), a warning that never gates: `docs/goal-readiness.md`. A goal's cards talk on the goal card's thread (`dark_army_goal_post`, `docs/channel-tools.md`); naming a card wakes it, `docs/session-state-contract.md`.
 
 **Several Prep cards may be refined by one press** (25 Sep 2026):
 `board_refine_batch` (on both phone tuples behind `refine_batch_supported`;
@@ -594,6 +604,7 @@ real columns and to what the prompt builders send.
   | `evidence_path` | `declare_done` alone (v39) | a surface that could set it could attach proof nobody ran |
   | `manual_steps` | `flag_manual` alone (set) / `clear_manual` alone (empty) | a surface that could set it could hang a chore on a card nobody flagged |
   | `decision_question`, `decision_session_id` / `decision_answer` | `flag_decision` alone (a session, on its own card) / `answer_decision` alone (a person, with the question echoed) | a surface that could set the question could park a card nobody asked about, and one that could set the answer could decide for the person |
+  | `route_step` | `file_route` alone (a goal's route step: a place, or `replaced`) | a surface that could set it could number a card into a goal's route, or close a waiting step as replaced |
   | `no_work_note` | `flag_no_work` alone (a refinement, on its own Prep card); the store clears it on a Refine or a column write | a surface that could set it could put a card on Needs you with Delete as its primary, and make its delete skip the live-run refusal |
   | `manual_check_path` | `flag_manual` alone (v26) | a surface that could set it could point a card's check at a file nobody wrote |
   | `project` (following a folder rename) | `relabel_root` alone | a rename is Dark Army observing, not a person's edit: one statement over every card of the root, never an `update()` per card |
@@ -628,8 +639,11 @@ real columns and to what the prompt builders send.
   `_cards_sync_page` or SSE; marker `card_timeline_supported`,
   `CardTimeline` the third byte-pinned card rule (`test_card_timeline.py`).
 
-  **Bounds are refused at the store**: `MAX_CARDS` (500),
-  `MAX_PROMPT_CHARS` (8000), `MAX_SUMMARY_CHARS` (400).
+  **Bounds are refused at the store**: `MAX_CARDS` (500), `MAX_PROMPT_CHARS`
+  (8000), `MAX_SUMMARY_CHARS` (400) were the three; `MAX_CARDS` is retired
+  (18 Dec 2026) and the number of cards is not bounded — filing a card or a
+  scout is never refused because the board is long. The prompt and summary
+  bounds stand.
   `_trim_card_for_snapshot` clamps the prompt to
   `BOARD_SNAPSHOT_PROMPT_CHARS` (400) and flags it `prompt_truncated`, the
   full text fetched from `GET /api/board?card=<id>`; the card editor
@@ -751,6 +765,9 @@ real columns and to what the prompt builders send.
   baseline is taken shortly after the terminal opens**, so the record says
   *what changed in this project since work started* — never *what this
   assistant changed* — and the caption says so.
+
+  **How much a finished card's change can hurt** (`change_risk`, Done only,
+  absent with no map): `docs/card-worktrees.md`.
 
   **Cost and time on the card.** Every card that has had a run carries
   `run_figures` on the snapshot — `cost_usd`, `cost_coverage`
@@ -1078,6 +1095,13 @@ real columns and to what the prompt builders send.
   the CLI's own flag before any `--`, and Default is no flag at all. The
   store refuses an off-list level and clears it on a retool or a model
   change that no longer offers it; `guard()` refuses it in words.
+
+  **A card may run with a partner** (v43, `with_partner`, ring 1, `''` / `'1'`,
+  Claude cards only, cleared on a retool away from Claude, refused by the
+  sealed doors): a person's statement that the implementer may hand
+  fix-and-check loops to the cheap helper. `start_prompt` adds a `Partner: on`
+  line on the plan branch; the card's run record gains the `partner_*` figures
+  and `partner_words`. See `docs/agents.md`, *Running a card with a partner*.
 
   **A Default card runs on the model chosen for its assistant**: two
   preference keys, `agent_models` (`{provider: {slot: model}}`) and

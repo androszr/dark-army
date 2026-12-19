@@ -41,13 +41,20 @@ def render(cards: list[dict], goal_id: str) -> str:
         return f"No card with id {goal_id!r} on the live board."
     project = goal.get("project", "")
     lines = [f"# {goal.get('title', '')} ({goal.get('column_name', '')}) — {project}", ""]
+    # The goal card's own line: for a standing loop it carries the number, its
+    # limit, the open cards against the cap and the week's end.
+    if goal.get("goal_line"):
+        lines += [str(goal["goal_line"]), ""]
 
     mine = [c for c in cards if c.get("goal_id") == goal_id]
     lines.append("## This goal's cards")
     if not mine:
         lines.append("(none)")
     for c in mine:
-        lines.append(f"- [{c.get('column_name', '')}] {c.get('title', '')}  id={c.get('id', '')}")
+        step = str(c.get("route_step") or "")
+        mark = (f"step {step} " if step.isdigit()
+                else "replaced " if step == "replaced" else "")
+        lines.append(f"- {mark}[{c.get('column_name', '')}] {c.get('title', '')}  id={c.get('id', '')}")
         for key in ("dependency_line", "dispatch_error", "close_note"):
             if c.get(key):
                 lines.append(f"    {key}: {c[key]}")

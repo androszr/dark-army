@@ -82,16 +82,16 @@ final class SettingsSectionsTests: XCTestCase {
         return SettingsSearch.hits(pages: pages, footer: footer, query: query)
     }
 
-    // MARK: - The eight sections
+    // MARK: - The nine sections
 
-    func testTheEightSectionsInOrder() {
+    func testTheNineSectionsInOrder() {
         XCTAssertEqual(SettingsSectionID.allCases.map(\.title),
-                       ["General", "Sessions", "Board", "Models", "Projects", "Devices", "Security", "Advanced"])
-        XCTAssertEqual(SettingsSectionID.allCases.map(\.keyDigit), Array(1...8))
+                       ["General", "Sessions", "Board", "Models", "Projects", "Devices", "Security", "Pilot lessons", "Advanced"])
+        XCTAssertEqual(SettingsSectionID.allCases.map(\.keyDigit), Array(1...9))
         for section in SettingsSectionID.allCases {
             XCTAssertFalse(section.subtitle.isEmpty, "\(section) has no lede")
         }
-        // Always eight pages, in that order, whatever the tree carries.
+        // Always nine pages, in that order, whatever the tree carries.
         XCTAssertEqual(SettingsSections.pages([]).map(\.id), SettingsSectionID.allCases)
     }
 
@@ -149,6 +149,16 @@ final class SettingsSectionsTests: XCTestCase {
                         "toggle:set_stuck_turn_enabled",
                         "toggle:set_tool_suggestions_enabled",
                         "toggle:set_stuck_nudge_enabled"])
+    }
+
+    func testPilotLessonsHoldsItsGroupAndAdvancedKeepsItsOwn() {
+        let (pages, _) = layout(rows())
+        let lessons = pages.first { $0.id == .pilotLessons }!
+        XCTAssertEqual(lessons.groups.map(\.id), ["submenu:pilot-lessons"])
+        XCTAssertEqual(SettingsSections.placement(groupId: "submenu:pilot-lessons"),
+                       .page(.pilotLessons))
+        XCTAssertEqual(SettingsSectionID.pilotLessons.keyDigit, 8)
+        XCTAssertEqual(SettingsSectionID.advanced.keyDigit, 9)
     }
 
     func testTheFootIsTheKillSwitchRestartAndQuit() {

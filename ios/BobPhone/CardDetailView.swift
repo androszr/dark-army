@@ -462,6 +462,13 @@ struct PhoneCardDetailView: View {
                 .font(Theme.Text.meta.mono())
                 .foregroundStyle(Theme.dim)
         }
+        // The Mac's partner switch, a statement and no control: the sealed
+        // door refuses a write that carries it.
+        if card.withPartner {
+            Text("Runs with a partner")
+                .font(Theme.Text.meta.mono())
+                .foregroundStyle(Theme.dim)
+        }
         // Who added it, in words (`BoardFacets.addedLine`); nothing from a
         // Mac older than the column.
         if !BoardFacets.addedLine(card.source).isEmpty {
@@ -1163,6 +1170,17 @@ struct PhoneCardDetailView: View {
                 .foregroundStyle(health.attention ? Theme.amber : Theme.faint)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel(RunHealthLine.spoken(health))
+        }
+        // How much the change can hurt — `ChangeRiskLabel.text`, byte-equal
+        // with the Mac's, the word first and amber on sensitive. Absent where
+        // the Mac sends none (an older Mac, a project with no map); no
+        // `*_supported` gate, a read-only field whose absence draws nothing.
+        if let risk = ChangeRiskLabel.text(card.changeRisk) {
+            Text(risk)
+                .font(Theme.Text.meta.mono())
+                .foregroundStyle(ChangeRiskLabel.warns(card.changeRisk) ? Theme.amber : Theme.faint)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(ChangeRiskLabel.spoken(card.changeRisk) ?? risk)
         }
         // The agent sheet's journey rail, and under it each other run the
         // card is going through as its own rail, labelled by kind

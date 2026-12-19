@@ -1459,6 +1459,15 @@ struct BoardCardSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel(RunHealthLine.spoken(health))
             }
+            // How much the change can hurt — the same `ChangeRiskLabel.text`
+            // as the tile, word first, amber on sensitive; absent when none.
+            if let risk = ChangeRiskLabel.text(live.changeRisk) {
+                Text(risk)
+                    .font(Theme.mono(11))
+                    .foregroundStyle(ChangeRiskLabel.warns(live.changeRisk) ? Theme.amber : Theme.faint)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(ChangeRiskLabel.spoken(live.changeRisk) ?? risk)
+            }
             // Which Claude account ran it, verbatim; absent on a Main run.
             if !live.accountLine.isEmpty {
                 Text(live.accountLine)
@@ -2729,6 +2738,33 @@ struct BoardCardSheet: View {
                     .foregroundStyle(Theme.subtle)
             }
         }
+        if let live, canPartner(live) {
+            VStack(alignment: .leading, spacing: 6) {
+                Toggle("Run with a partner", isOn: Binding(
+                    get: { live.withPartner },
+                    set: { setWithPartner(live, on: $0) }))
+                    .toggleStyle(.checkbox)
+                    .font(Theme.Text.meta.prose())
+                    .disabled(live.tool != "claude")
+                    .clickable(live.tool == "claude")
+                Text(live.tool == "claude"
+                     ? "The lead may hand fix-and-check loops to your cheap helper, within a budget."
+                     : "A partner runs on Claude cards only.")
+                    .font(Theme.Text.micro.prose())
+                    .foregroundStyle(Theme.subtle)
+            }
+        }
+    }
+
+    /// The partner switch shows on a build card that has not started: kind
+    /// `""`, in Prep or Backlog, with no session yet.
+    private func canPartner(_ live: BoardCard) -> Bool {
+        board.partnerSupported
+            && live.kind.isEmpty
+            && (live.column == BoardColumn.prep.rawValue
+                || live.column == BoardColumn.backlog.rawValue)
+            && live.sessionId.isEmpty
+            && !live.isDispatching
     }
 
     /// Done, on the card screen. `doneClears` arms (the press also types
@@ -2972,6 +3008,12 @@ struct BoardCardSheet: View {
         changeFile = index
         changeDiff = nil
         changeLines = []
+        if let report = changes, index >= 0, index < report.files.count {
+            PanelAnalytics.track("card_change_opened", [
+                "is_test": report.files[index].isTest,
+                "position": min(index, 200),
+                "tests": min(report.files.filter { $0.isTest }.count, 200)])
+        }
         Task {
             let fetched = await client.cardChangeDiff(live.id, file: index, tip: tip)
             guard changeFile == index else { return }
@@ -3045,9 +3087,7 @@ struct BoardCardSheet: View {
                     .font(.system(size: 10))
                     .foregroundStyle(Theme.subtle)
             }
-            ForEach(Array(report.files.enumerated()), id: \.offset) { pair in
-                changeFileRow(pair.offset, pair.element)
-            }
+            changeGroups(report)
             if report.filesTruncated {
                 Text("· \(report.filesTotal) files changed, not all listed")
                     .font(.system(size: 10))
@@ -3060,6 +3100,33 @@ struct BoardCardSheet: View {
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        }
+    }
+
+    /// Tests first under their own heading, everything else under a second;
+    /// no tests says so once. Every row keeps its listing index.
+    @ViewBuilder
+    private func changeGroups(_ report: CardChangesReport) -> some View {
+        let groups = CardChangeGroups.split(report.files)
+        if !groups.tests.isEmpty {
+            Text(CardChangeGroups.testsTitle(groups.tests.count))
+                .font(Theme.mono(10))
+                .foregroundStyle(Theme.muted)
+            ForEach(groups.tests, id: \.index) { row in
+                changeFileRow(row.index, row.file)
+            }
+            if !groups.rest.isEmpty {
+                Text(CardChangeGroups.restTitle(groups.rest.count))
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.muted)
+            }
+        } else if !report.files.isEmpty {
+            Text(CardChangeGroups.noTestsLine)
+                .font(Theme.mono(10))
+                .foregroundStyle(Theme.muted)
+        }
+        ForEach(groups.rest, id: \.index) { row in
+            changeFileRow(row.index, row.file)
         }
     }
 
@@ -3175,6 +3242,15 @@ struct BoardCardSheet: View {
                 selected ? Theme.phosphor : Theme.hair, lineWidth: 1))
             .accessibilityAddTraits(selected ? .isSelected : [])
             .clickable()
+    }
+
+    private func setWithPartner(_ live: BoardCard, on: Bool) {
+        state.refusals[live.id] = ""
+        Task { @MainActor in
+            let result = await client.boardWithPartner(live.id, on: on)
+            if !result.ok { state.refusals[live.id] = result.detail }
+            await client.refresh()
+        }
     }
 
     private func setStartWhenPlanned(_ live: BoardCard, on: Bool) {
@@ -3730,6 +3806,14 @@ struct BoardCardSheet: View {
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            // What the partner did, apart from the helper's line: the
+            // daemon's sentence, drawn only where a hand-off ran.
+            if record.partnerHandoffs > 0 && !record.partnerWords.isEmpty {
+                Text(record.partnerWords)
+                    .font(Theme.Text.body.prose())
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if !record.files.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
                     workRecordLabel("Files changed")
@@ -3969,7 +4053,13 @@ struct BoardCardSheet: View {
     /// person's own words, drawn plain.
     @ViewBuilder
     private func threadRow(_ msg: CardMessage) -> some View {
-        if msg.kind == "question" || msg.kind == "answer" {
+        // A goal's thread (`daemon_goal_thread.py`): a post draws its writer's
+        // face and the daemon's own words about who it woke. A held wake's
+        // note (`kind == "note"`) takes the muted branch below, and an older
+        // panel draws every one of these as that plain muted text.
+        if msg.via == "goal_thread", msg.kind != "note" {
+            goalPostRow(msg)
+        } else if msg.kind == "question" || msg.kind == "answer" {
             let asked = msg.kind == "question"
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -4022,6 +4112,51 @@ struct BoardCardSheet: View {
             Text(msg.text)
                 .font(Theme.Text.meta.prose())
                 .foregroundStyle(Theme.muted)
+        }
+    }
+
+    /// One post on a goal card's thread: the writer's face and name, "posted",
+    /// the time, the words, and the daemon's `delivery` line verbatim under
+    /// them (who it woke, who it only told).
+    @ViewBuilder
+    private func goalPostRow(_ msg: CardMessage) -> some View {
+        let isPerson = msg.author == "user"
+        let name = isPerson ? "You"
+            : (msg.authorName.isEmpty ? msg.author : msg.authorName)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 6) {
+                if !isPerson {
+                    AvatarView(character: Cast.character(forNickname: name),
+                               state: .sleep, size: 20)
+                }
+                Text(name)
+                    .font(Theme.Text.meta.prose(.semibold))
+                    .foregroundStyle(isPerson ? Theme.text : Theme.phosphor)
+                Text("posted")
+                    .font(Theme.Text.meta.prose())
+                    .foregroundStyle(Theme.muted)
+                Spacer(minLength: 8)
+                if msg.createdAt > 0 {
+                    Text(Date(timeIntervalSince1970: msg.createdAt),
+                         format: .dateTime.month(.abbreviated).day().hour().minute())
+                        .font(Theme.Text.micro.prose())
+                        .foregroundStyle(Theme.subtle)
+                }
+            }
+            messageBody(msg.text)
+            if !msg.delivery.isEmpty {
+                Text(msg.delivery)
+                    .font(Theme.Text.micro.prose())
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.card))
+        .overlay(alignment: .leading) {
+            Rectangle().fill(isPerson ? Theme.subtle : Theme.phosphor)
+                .frame(width: 2)
         }
     }
 

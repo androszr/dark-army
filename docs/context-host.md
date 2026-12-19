@@ -23,7 +23,7 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
   stay gone until a different process returns; tty proof stays private.
   A human may close a proven stopped native root via `can_close`; fresh
   journal/holder/turn checks and bridge 0.1.12+ apply (`docs/codex-contract.md`).
-  Codex board MCP exposes add/attach/close only. Private planning-terminal close
+  Codex board MCP exposes the thirteen verbs that write a board row or the lessons file and type nothing (`docs/channel-tools.md`). Private planning-terminal close
   requires a ten-minute receipt from session-attributed attachment.
   Opt-in stopped-native reply uses exact ownership and bridge 0.1.21+;
   shared-server TUI replies instead use the local server's explicit direct-input
@@ -136,7 +136,7 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
   heartbeats (`CHANNEL_CLAIM_SECONDS`, 45s — over the channel's 30s
   heartbeat, under the 95s staleness window).
 
-  **Fifteen tools, the only inbound verbs here**, each scoped so that winning
+  **Twenty-four tools, the only inbound verbs here** (two are the pilots' shared lessons, `docs/pilot-lessons.md`), each scoped so that winning
   the attach race gains an attacker nothing they did not have. In full, and
   the dual-name window, in `docs/channel-tools.md`; what must hold:
   `tools_for_host` is the one capability boundary and `call_tool` re-checks
@@ -194,7 +194,8 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
   `collaboration.py` projects final provider state: explicit parents, observed
   calls (never delivery), distinct present/ended/ambiguous/unknown identities,
   exact card links and partial coverage. Navigation rechecks identities;
-  no Send or timer. Published addresses alone survive in existing
+  no Send or timer. Card-to-card messages are the goal thread's
+  (`docs/session-state-contract.md`); Collaboration stays observation only. Published addresses alone survive in existing
   30-minute tombstones; silence stays unknown. The additive section carries its
   own clock; `_build_mesh` is its legacy adapter. Rules: `docs/card-crew.md`.
 
@@ -302,7 +303,10 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     agent** verb `autopilot_fix` (`goal` id only; loopback route
     `_autopilot_fix_request`, 200 `started` / 409 words / 400 bad id) runs
     `open_autopilot_fix` (`docs/context-board.md`); on `LAN_ACTIONS`,
-    `REMOTE_ACTIONS` and `BOT_NEVER_ACTIONS`.
+    `REMOTE_ACTIONS` and `BOT_NEVER_ACTIONS`. A standing loop's page adds a
+    `loop` block (numbers and words, no path) and its renewal verb
+    `board_loop_renew` (loopback only, the desk token alone, on no phone
+    tuple; `daemon_loops.LoopsMixin.renew_loop`): `docs/standing-loops.md`.
 
     **The plan list and body** (`plan_index.py`, pure; loopback
     `GET /api/plans` / `GET /api/plan`; sealed `plans` / `plan`) are
@@ -389,6 +393,9 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     `docs/phone-contract.md`, *The waiting agent is a Live Activity*, and
     `docs/transport-contract.md`, *The buzz has a live-card leg*; picks:
     `docs/review-runs.md`.
+  - **Mission Control's Settings verbs** (`dark_army_propose_setting`,
+    `dark_army_open_setting`) live in `daemon_setting_asks.py`; the rules are
+    `setting_asks.py` and the contract is `docs/channel-tools.md`.
   - **Mission Control** (`mission.py`; verbs in `daemon_board.py`) — the
     standing chief-of-staff session on Dark Army's own pty in **Dark Army's
     own checkout**, agent `mission-control` with
@@ -673,6 +680,8 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     ring is Main's account alone; another Claude account's window is its own
     reading, chip and budget signal (`docs/launch-accounts.md`), and the first
     such account gets a second ring (*Two Claude accounts, two rings*).
+    Agents' shunt helpers may run on another account (`docs/launch-accounts.md`,
+    *Helpers on another account*).
   - **`notifier.py`** — the last mile of the alert path:
     `UNUserNotificationCenter`. **It lives here, not in the panel**:
     banners stay here; the panel's own bundle identity (nested
@@ -808,7 +817,7 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   beside `stats`. `sessions.json` carries them with the rest of the state;
   an older build reads past them. Read by `run_health.compose`
   (`docs/context-board.md`).
-- **The daemon acts on a session in exactly five places**, each decided on the
+- **The daemon acts on a session in exactly six places**, each decided on the
   executor and performed on the loop: `autocompact.py` types `/compact` on the input
   line (never the channel, Codex excluded, one attempt per episode),
   `alerts.py` decides a banner `notifier.py` delivers
@@ -821,9 +830,13 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   burst that **follows the installed CLI's widgets** — a CLI bump re-reads the
   dialog before any of the tuples are trusted, and `account_handoff.py`
   (with `daemon_handoff.py`) hands a running session to another Claude
-  account (*Account handoff*), and the stuck-turn nudge (*Stuck turns*).
+  account (*Account handoff*), the stuck-turn nudge (*Stuck turns*) and the
+  goal-thread wake (`daemon_goal_thread.py`: one fixed line, never a post's
+  text, into a running goal's own card session that Dark Army started, only
+  when it has stopped; `docs/session-state-contract.md`, *A goal's thread
+  wakes a card by name*).
   Withholding a card (`_parked_reason`, `_finished_quietly`, `_mission_reply`,
-  `_handoff_reply`) is not a sixth: none of them types, delivers or evicts.
+  `_handoff_reply`) is not a seventh: none of them types, delivers or evicts.
   `limit_resume.py` shares auto-compact's place and its rules — the same
   split, the same steering lane, the same kill-line: it types `continue` at
   a Claude session whose usage-limit card is still up once the reset the
@@ -831,10 +844,10 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   `MAX_ATTEMPTS` times, and the row carries `limit_resume_at` until it does
   (`set_limit_resume`, on by default; `test_limit_resume.py`).
   An autopilot wake (`_type_goal_wake`, `docs/context-board.md`, *Goals
-  and autopilot*) is not a fourth either: it is the goal card's own START at
+  and autopilot*) is not a seventh either: it is the goal card's own START at
   work, typed only into the pilot Dark Army started for a running goal, only
   when that pilot has stopped, in its steering lane — one `AUTOPILOT:` line.
-  The daily analytics review line (`_type_analytics_review`) is not a sixth
+  The daily analytics review line (`_type_analytics_review`) is not a seventh
   either: one fixed sentence into an idle, already-open Mission Control,
   once a day, behind its own switch (`docs/analytics.md`, *The daily review*).
 

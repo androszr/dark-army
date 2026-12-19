@@ -1,20 +1,27 @@
 #!/bin/bash
 # close-out-contract: leaves-open
 # close-out-mode: plan
+# close-out-mode: done
 # The end of a /buildidea run. It frees the run's baseline worktree and, run bare,
 # prints one line saying the terminal was left open: an implementation or
 # scout run never closes, clears or wraps up its terminal unasked, for Claude,
-# Codex or Grok alike. Two flags close, each with one close request and its
+# Codex or Grok alike. Three flags close, each with one close request and its
 # identity checks; a refusal is reported, never retried and never turned into
 # `/clear`:
 #   --plan   the last act of a *planning* run. Its whole output is the plan
 #            on the card, so the tab closes by itself — but only when Dark
 #            Army's own board lists this session as a card's plan writer
 #            (`refine_session_id`); anything else is left open.
+#   --done   the last act of an *implement* run whose card closed to Done.
+#            The work is on the card (its note, evidence and commit), so the
+#            tab closes by itself — but only when Dark Army's own board links
+#            this session to at least one card and every card it links is in
+#            Done; anything else is left open.
 #   --close  the person asked the agent to close the tab, in words.
-# The two lines above are contract markers: a project's copy hands off only
-# to an installed copy carrying both, so an older helper that still closes
-# unasked, or does not know `--plan`, is never handed the job.
+# The three lines above are contract markers: a project's copy hands off only
+# to an installed copy carrying all three, so an older helper that still
+# closes unasked, or does not know `--plan` or `--done`, is never handed the
+# job.
 #
 # Why a script rather than a line in SKILL.md: Claude's session id is not in
 # the environment. Claude Code exports CLAUDE_CODE_BRIDGE_SESSION_ID, which is
@@ -33,13 +40,16 @@
 set -u
 
 # Arguments first: none is the default (close nothing), exactly `--close` is
-# the person's request, exactly `--plan` is a planning run's own close, and
-# anything else closes nothing.
+# the person's request, exactly `--plan` is a planning run's own close,
+# exactly `--done` is a finished implement run's own close, and anything else
+# closes nothing.
 mode=default
 if [ "$#" -eq 1 ] && [ "$1" = "--close" ]; then
   mode=close
 elif [ "$#" -eq 1 ] && [ "$1" = "--plan" ]; then
   mode=plan
+elif [ "$#" -eq 1 ] && [ "$1" = "--done" ]; then
+  mode=done
 elif [ "$#" -gt 0 ]; then
   echo "close-out: unknown option $*; terminal left open."
   exit 0
@@ -80,14 +90,15 @@ fi
 # still on the old install, ~/.bob-companion/bob-companion-close-out).
 # Hand off to it, arguments and all, only when it carries both contract
 # markers: an installed copy from before these rules would close the tab
-# unasked, or refuse `--plan` as an unknown option. The
+# unasked, or refuse `--plan` or `--done` as an unknown option. The
 # guard stops the installed copy — byte-identical to this file — handing off
 # to itself for ever. Without a current copy the body below runs.
 installed="$HOME/.dark-army/dark-army-close-out"
 [ -x "$installed" ] || installed="$HOME/.bob-companion/bob-companion-close-out"
 if [ -z "${BOB_CLOSE_OUT_SHIM:-}" ] && [ -x "$installed" ] \
     && grep -q '^# close-out-contract: leaves-open$' "$installed" 2>/dev/null \
-    && grep -q '^# close-out-mode: plan$' "$installed" 2>/dev/null; then
+    && grep -q '^# close-out-mode: plan$' "$installed" 2>/dev/null \
+    && grep -q '^# close-out-mode: done$' "$installed" 2>/dev/null; then
   BOB_CLOSE_OUT_SHIM=1 exec bash "$installed" "$@"
 fi
 
@@ -240,6 +251,29 @@ print("yes" if any(isinstance(c, dict) and c.get("refine_session_id") == sid
 ' 2>/dev/null)
   if [ "$planning" != "yes" ]; then
     echo "close-out: terminal left open; this session is not a card's planning run."
+    exit 0
+  fi
+fi
+
+# A finished implement run closes itself only when Dark Army's board says its
+# work is done: at least one card names this session as its run
+# (`session_id`) and every such card is in Done. Decided off the daemon's own
+# snapshot, so a run whose close was refused, or a batch with a card still
+# open, is left open for the person.
+if [ "$mode" = "done" ]; then
+  finished=$(printf '%s' "$state" | SID="$sid" python3 -c '
+import json, os, sys
+try:
+    state = json.load(sys.stdin)
+    cards = ((state.get("board") or {}).get("cards") or []) if isinstance(state, dict) else []
+except (ValueError, TypeError, AttributeError):
+    cards = []
+sid = os.environ["SID"]
+mine = [c for c in cards if isinstance(c, dict) and c.get("session_id") == sid]
+print("yes" if mine and all(c.get("column_name") == "done" for c in mine) else "no")
+' 2>/dev/null)
+  if [ "$finished" != "yes" ]; then
+    echo "close-out: terminal left open; this session's card is not in Done."
     exit 0
   fi
 fi

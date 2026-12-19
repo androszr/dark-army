@@ -1,6 +1,6 @@
 ---
 name: shunt
-description: Keep big files, boilerplate and research out of the expensive model. Send a question plus large files to a cheap helper and get the answer alone; have it write a new boilerplate file, or work a written research brief into a scout folder. A read over the threshold is refused by a hook and pointed here.
+description: Keep big files, boilerplate and research out of the expensive model. Send a question plus large files to a cheap helper and get the answer alone; have it write a new boilerplate file, work a written research brief into a scout folder, or run the plan's fix-and-check loop. A read over the threshold is refused by a hook and pointed here.
 ---
 
 # shunt — delegate big reads, boilerplate writes and research to a cheap helper
@@ -78,9 +78,44 @@ refused in words (their command lines cannot take the shell away): do the
 reading yourself. A refusal, an exit of 1 or a stop at the budget leaves
 whatever is in the folder to read; finish the open questions yourself.
 
+## When to hand off a check loop
+
+Only when the opening prompt carried `Partner: on` (the card's *Run with a
+partner* switch), only on a **Claude** session, and only for a long
+fix-and-check loop on the plan's own named checks: if it would take two or
+three turns, do it yourself. The switch is a statement, not a guarantee: this
+wrapper cannot see the card, and it works without Dark Army running.
+
+    python3 .claude/skills/shunt/check_loop.py --plan PLAN.md --check 'CMD' [--check 'CMD' ...] [--brief TEXT] [--budget-usd N] [--max-turns N]
+
+Each `--check` is, byte for byte, the first backticked span of a line in the
+plan's `## Acceptance criteria`. It takes minutes: pass `timeout: 600000` or
+run it in the background. The helper is fenced by the assistant's own flags,
+not by its prompt: Bash only as `bash <a script the wrapper wrote>`, one
+exact rule per check; Edit and Write only on the files the plan's `## Files
+to change` and `## New files` tables list (never under `.git/`, `.github/`, a
+`.claude/` or other tool folder at any depth, `plans/` or a key folder); it
+searches and reads only inside the project, by the Read rule; no web, no MCP,
+no settings; a cap on money
+(`--budget-usd`, default 1, at most 5), turns (`--max-turns`, default 60, at
+most 200, counted by the wrapper) and time (540 s). The wrapper runs every
+check itself afterwards: `outcome: done` means they all exit 0 there.
+
+The outcome is one of `done`, `stuck` (the helper's last message began
+`stuck: <question>`; take the work over, never re-send it), `budget` (a cap
+was hit) or `failed`. It prints the helper's short report, `turns:`, `cost:`,
+`diff:` (the absolute path of every edit as a unified diff) and `changed:`.
+**Read the diff with `sed -n` before keeping any of it.** To drop it, run
+`check_loop.py --undo <id>`: it puts each pre-image back, but only for a file
+still holding the helper's bytes, and names any you have changed since. Never
+hand off judgement, a design question or anything security-relevant. Codex and
+Grok sessions are refused in words. The helper's own `done` is evidence for
+you, never for a verifier, which runs its own gates.
+
 ## When never
 
-- **An edit.** Read the exact section yourself with `sed -n '120,160p' <file>`
+- **An edit** is never delegated, except by `check_loop.py` inside the
+  files the plan lists, fenced by tool flags. Read the exact section yourself with `sed -n '120,160p' <file>`
   or `Read` with `limit` — the guard allows `sed -n`, `grep`, `rg`, `awk`,
   `wc`, a `head`/`tail` with a count at or under the threshold (`tail -n +2`
   and `head -n -5` are whole-file reads; `head -c N` and `tail -c N` are
@@ -115,6 +150,13 @@ Default - which the wrappers pass to the worker as that assistant's effort
 flag. `BOB_SHUNT_WORKER_EFFORT` overrides it for one call, and in Dark Army's
 own checkout (never installed into) it is the only way to choose one.
 
+On Claude, Dark Army's Settings may name another registered account under
+**Helpers use**: the wrappers then run the helper signed in as that account
+(`CLAUDE_CONFIG_DIR` on the helper alone) while Dark Army's fresh decision
+says it is ready and has room, and never wait: otherwise the helper runs
+where it always has, where the agent runs. Codex and Grok helpers never move.
+With the switch off or Helpers use on Main nothing changes at all.
+
 ## Reviewers are exempt
 
 A verifier, bug auditor, integration reviewer or security reviewer is never
@@ -148,8 +190,13 @@ Each delegation appends one line to Dark Army's ledger for the session
 model, which mode, the file paths, how many lines stayed out of the main
 model, what the helper cost where the assistant reports it (Claude only —
 Codex and Grok report nothing, and nothing is invented), and whether it
-worked. A `research` record also carries `turns` and `stop` (the helper's
+worked. A `check` record also carries its `outcome` (`done`, `stuck`,
+`budget`, `failed` or `refused`), and a `research` record also carries `turns` and `stop` (the helper's
 turn count and stop reason) and `lines_kept_out` 0 by design: the lead reads
 the findings. No file content, question or spec is ever written, and no research
-brief either. The card's
+brief either. While Helpers use names another account a Claude record also
+carries `account` (an account id, `main` or `other`) and, when the job fell
+back, `account_fallback` (`not_ready`, `near_limit`, `no_decision` or
+`folder_missing`); neither key is written otherwise, and counting ignores
+them. The card's
 *What changed* record and `tools/ship_efficiency.py shunt` read the ledger.

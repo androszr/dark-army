@@ -100,6 +100,11 @@ struct Snapshot: Decodable {
     /// (docs/maintenance-runs.md). Absent from an older daemon, which decodes
     /// `available == false` and leaves the Maintenance group's switches alone.
     var maintenance = MaintenanceSection()
+    /// Mission Control's Settings proposals and open request
+    /// (`setting_asks`, loopback-only on the daemon; the phone gets nothing).
+    /// Absent from an older daemon, which decodes `available == false` and
+    /// leaves Needs you and Settings with nothing to add.
+    var settingAsks = SettingAsksSection()
     /// The fleet activity map's calls and stations (loopback-only on the
     /// daemon). Absent from an older daemon, which decodes
     /// `available == false` and leaves the map with nothing to draw.
@@ -148,6 +153,7 @@ struct Snapshot: Decodable {
         case flags
         case accounts
         case maintenance
+        case settingAsks
     }
 
     enum CodingKeys: String, CodingKey {
@@ -157,6 +163,7 @@ struct Snapshot: Decodable {
         case power, vitals
         case fleetActivity = "fleet_activity"
         case spend, flags, accounts, maintenance
+        case settingAsks = "setting_asks"
         case fleetFigures = "fleet_figures"
         case reconcilerAvailable = "reconciler_available"
         case reconcilerError = "reconciler_error"
@@ -245,6 +252,10 @@ struct Snapshot: Decodable {
             maintenance = try c.decode(MaintenanceSection.self,
                                        forKey: .maintenance)
         } else { carried.insert(.maintenance) }
+        if c.contains(.settingAsks) {
+            settingAsks = try c.decode(SettingAsksSection.self,
+                                       forKey: .settingAsks)
+        } else { carried.insert(.settingAsks) }
     }
 
     init() {}

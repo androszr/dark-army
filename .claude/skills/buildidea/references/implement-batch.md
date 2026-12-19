@@ -32,4 +32,6 @@ the batch is finished; refused right after the start, wait a few seconds and
 retry once. The batch shares one branch and one worktree, and each card
 commits on it; never commit anywhere else, and never push, install or
 release. End with one summary
-naming every card and the column it actually landed in.
+naming every card and the column it actually landed in, then, as the very
+last act, run `SCRATCH="$SCRATCH" bash .claude/skills/buildidea/close-out.sh --done`:
+it closes the terminal only when every card of the batch is in Done.

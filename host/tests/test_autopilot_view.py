@@ -341,3 +341,255 @@ def test_fix_prompt_is_bounded_scrubbed_and_never_starts_with_a_dash():
     assert text.count("\n- ") <= av.FIX_PROMPT_LINES
     assert not text.startswith("-")
     assert dispatch.prompt_refusal("claude", text) is None
+
+
+# ── a routed goal's page (`plans/2026-12-17-daemon-walks-goal-route.md`) ──
+
+
+def step(n, place, column="backlog", **over):
+    card = {"id": f"s{n}", "goal_id": "g1", "title": f"Step {n}",
+            "column_name": column, "created_at": NOW - 4000 - n,
+            "route_step": str(place), "plan_path": f"/p/{n}.md"}
+    card.update(over)
+    return card
+
+
+def _by_id(page):
+    return {row["card_id"]: row for row in page["cards"]}
+
+
+def test_a_routed_goal_lists_the_route_in_order_with_states_and_words():
+    kids = [
+        step(5, 5, blocked_by="s4"),
+        step(4, 4, "in_progress", link_state="ended"),
+        step(3, 3, blocked_by="s2\ns1"),
+        step(2, 2, "done", worktree_branch="card/s2", merge_state="merged"),
+        step(1, 1, "done", worktree_branch="card/s1", merge_state="merged"),
+        step(6, 6),
+        kid(7, id="plain", route_step="", created_at=NOW),
+        step(8, "replaced", "done", route_step="replaced"),
+    ]
+    page = detail(kids)
+    assert [r["card_id"] for r in page["cards"]] == [
+        "s1", "s2", "s3", "s4", "s5", "s6", "plain", "s8"]
+    rows = _by_id(page)
+    assert (rows["s1"]["route_state"], rows["s1"]["route_words"]) == (
+        "done", "Step 1 · done")
+    assert rows["s3"]["route_state"] == "next"
+    assert rows["s3"]["route_words"] == "Step 3 · next"
+    assert rows["s4"]["route_state"] == "held"
+    assert rows["s4"]["route_words"] == "Step 4 · stopped short"
+    assert rows["s5"]["route_state"] == "held"
+    assert rows["s5"]["route_words"] == "Step 5 · held by step 4 (stopped short)"
+    assert rows["s6"]["route_state"] == "waiting"
+    assert rows["s6"]["route_words"] == "Step 6 · waiting"
+    assert rows["plain"]["route_state"] == "" and rows["plain"]["step"] == 0
+    assert rows["s8"]["route_state"] == "replaced"
+    assert rows["s8"]["route_words"] == "Replaced by a later route"
+    assert rows["s8"]["chip"] == "replaced"
+    assert rows["s3"]["step"] == 3
+
+
+def test_a_waiting_step_names_the_step_it_builds_on():
+    kids = [step(1, 1), step(2, 2, blocked_by="s1")]
+    rows = _by_id(detail(kids))
+    assert rows["s1"]["route_words"] == "Step 1 · next"
+    assert rows["s2"]["route_state"] == "waiting"
+    assert rows["s2"]["route_words"] == "Step 2 · after step 1"
+
+
+def test_a_transitive_hold_names_the_stuck_step():
+    kids = [step(1, 1, "in_progress", link_state="ended"),
+            step(2, 2, blocked_by="s1"), step(3, 3, blocked_by="s2")]
+    rows = _by_id(detail(kids))
+    assert rows["s3"]["route_words"] == "Step 3 · held by step 1 (stopped short)"
+
+
+def test_the_header_route_words_and_counts_leave_replaced_steps_out():
+    kids = [step(1, 1, "done", worktree_branch="card/s1", merge_state="merged"),
+            step(2, 2, "in_progress", link_state="live"),
+            step(3, 3, blocked_by="s2"),
+            step(4, 4, "in_progress", link_state="ended"),
+            step(9, "replaced", "done", route_step="replaced")]
+    header = detail(kids)["header"]
+    assert header["route_words"] == "Route: 1 of 4 done · 1 running · 1 held"
+    assert header["total"] == 4 and header["done"] == 1
+
+
+def test_the_header_names_the_next_step():
+    kids = [step(1, 1, "done", worktree_branch="card/s1", merge_state="merged"),
+            step(2, 2, blocked_by="s1")]
+    header = detail(kids)["header"]
+    assert header["route_words"] == 'Route: 1 of 2 done · next: "Step 2"'
+
+
+def test_a_goal_without_a_route_is_unchanged():
+    kids = [kid(1), kid(2, column_name="backlog", merge_state="",
+                        worktree_branch="")]
+    page = detail(kids)
+    assert page["header"]["route_words"] == ""
+    for row in page["cards"]:
+        assert "route_state" not in row and "step" not in row
+        assert "route_words" not in row
+
+
+def test_the_goal_list_leaves_replaced_steps_out_of_its_counts():
+    cards = [goal(), step(1, 1, "done", worktree_branch="card/s1",
+                          merge_state="merged"),
+             step(2, "replaced", "done", route_step="replaced")]
+    (row,) = av.goal_list(cards, NOW)
+    assert row["total"] == 1 and row["done"] == 1
+
+
+def test_the_two_autopilot_models_files_are_byte_equal():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    panel = root / "panel/Sources/BobPanel/AutopilotModels.swift"
+    phone = root / "ios/BobPhone/AutopilotModels.swift"
+    assert panel.read_bytes() == phone.read_bytes()
+
+
+def test_a_step_whose_start_was_refused_holds_its_dependents():
+    kids = [step(1, 1, dispatch_error="the project is not enrolled"),
+            step(2, 2, blocked_by="s1"), step(3, 3)]
+    page = detail(kids)
+    rows = _by_id(page)
+    assert rows["s1"]["route_state"] == "held"
+    assert rows["s1"]["route_words"] == "Step 1 · could not start"
+    assert rows["s2"]["route_words"] == "Step 2 · held by step 1 (could not start)"
+    assert rows["s3"]["route_state"] == "next"
+    assert page["header"]["route_words"].endswith("2 held")
+
+
+def test_the_no_assistant_refusal_is_not_a_stuck_step():
+    from dark_army_daemon import dispatch
+    kids = [step(1, 1, dispatch_error=dispatch.NO_TOOL_REFUSAL)]
+    assert _by_id(detail(kids))["s1"]["route_state"] == "next"
+
+
+def test_a_finished_step_awaiting_its_merge_reads_finished_not_waiting():
+    # A goal that is off shows a finished, unmerged step as `finished`; the
+    # daemon holds the route on it, so it is never "waiting".
+    kids = [step(1, 1, "done", worktree_branch="card/s1"),
+            step(2, 2, blocked_by="s1")]
+    rows = _by_id(detail(kids, goal={"column_name": "backlog"}))
+    assert rows["s1"]["chip"] == "finished"
+    assert (rows["s1"]["route_state"], rows["s1"]["route_words"]) == (
+        "running", "Step 1 · finished")
+    assert rows["s2"]["route_words"] == "Step 2 · after step 1"
+
+
+# --- a standing loop's page (`docs/standing-loops.md`) --------------------
+
+LOOP_NOW = time.mktime((2026, 12, 17, 12, 0, 0, 0, 0, -1))
+LOOP_CHARTER = """# Loop: events
+
+- **Goal:** Keep the analytics list honest.
+- **Keeps:** silent_events at most 3
+- **Renews:** 2026-12-22
+- **Open cards:** 2
+- **Budget:** half
+"""
+
+
+def _reading(n, value, day=None):
+    from datetime import datetime, timedelta
+    when = datetime.fromtimestamp(LOOP_NOW) - timedelta(days=n)
+    return {"day": when.date().isoformat(), "value": value, "at": LOOP_NOW - n}
+
+
+def loop_detail(kids=(), readings=(), now=LOOP_NOW, **goal_over):
+    base = {"created_at": LOOP_NOW - 86400, "loop_renewed_until": ""}
+    base.update(goal_over)
+    return av.goal_detail(goal(**base), list(kids), (), LOOP_CHARTER, "", now,
+                          loop_readings=list(readings))
+
+
+def test_a_loops_detail_carries_its_readings_newest_first_marked_in_or_over():
+    page = loop_detail(readings=[_reading(2, 1), _reading(1, 6),
+                                 _reading(0, 3)])
+    block = page["loop"]
+    assert [r["value"] for r in block["readings"]] == [3, 6, 1]
+    assert [r["in_line"] for r in block["readings"]] == [True, False, True]
+    assert block["bound"] == 3 and block["cap"] == 2 and block["open"] == 0
+    assert block["in_line"] is True
+    assert "(in line)" in block["latest_words"]
+    assert block["renews_words"] == "Week ends 22 Dec"
+    assert block["lapsed"] is False and block["renew_offered"] is True
+    assert page["header"]["deadline_words"] == "Week ends 22 Dec"
+    assert page["header"]["days_words"] == "5 days left"
+
+
+def test_a_loops_readings_are_capped_at_fourteen():
+    page = loop_detail(readings=[_reading(n, n) for n in range(30)])
+    assert len(page["loop"]["readings"]) == 14
+    assert page["loop"]["readings"][0]["value"] == 0
+
+
+def test_a_loop_counts_its_open_cards_against_its_cap():
+    kids = [kid(1, column_name="backlog", merge_state=""),
+            kid(2, column_name="in_progress", merge_state=""),
+            kid(3)]
+    block = loop_detail(kids=kids, readings=[_reading(0, 5)])["loop"]
+    assert (block["open"], block["cap"]) == (2, 2)
+    assert "(over)" in block["latest_words"]
+
+
+def test_a_loop_with_no_fresh_reading_says_so_and_claims_nothing():
+    empty = loop_detail()["loop"]
+    assert empty["latest_words"] == "No reading yet" and empty["in_line"] is False
+    stale = loop_detail(readings=[_reading(9, 1)])["loop"]
+    assert "too old to act on" in stale["latest_words"]
+    assert stale["in_line"] is False
+
+
+def test_the_loop_block_holds_no_path_root_or_token():
+    page = loop_detail(readings=[_reading(0, 5)],
+                       root="/Users/someone/proj", plan_path="/x/c.md")
+    text = json.dumps(page["loop"])
+    assert "/" not in text.replace("n/a", "")
+    assert "someone" not in text and "token" not in text.lower()
+
+
+def test_a_lapsed_loop_reads_lapsed_and_needs_you_to_renew():
+    page = loop_detail(created_at=LOOP_NOW - 30 * 86400)
+    assert page["header"]["state"] == "lapsed"
+    assert page["header"]["state_words"] == "Paused — renew to resume"
+    assert page["loop"]["lapsed"] is True
+    assert page["header"]["days_words"] == "Paused"
+    assert page["loop"]["renews_words"].startswith("Week ended ")
+    first = page["needs_you"][0]
+    assert first["kind"] == "renew" and first["card_id"] == "g1"
+    assert "Keep going for a week" in first["words"]
+
+
+def test_a_week_that_ends_today_needs_you_and_a_mid_week_loop_does_not():
+    today = loop_detail(created_at=LOOP_NOW - 30 * 86400,
+                        loop_renewed_until="2026-12-17")
+    ends = [n for n in today["needs_you"] if n["kind"] == "renew"]
+    assert today["header"]["state"] == "running"
+    assert ends and ends[0]["words"] == "This loop's week ends today"
+    mid = loop_detail()
+    assert not [n for n in mid["needs_you"] if n["kind"] == "renew"]
+
+
+def test_a_finished_loop_offers_no_renewal():
+    page = loop_detail(column_name="done", created_at=LOOP_NOW - 30 * 86400)
+    assert page["loop"]["renew_offered"] is False
+    assert not [n for n in page["needs_you"] if n["kind"] == "renew"]
+
+
+def test_an_ordinary_goals_loop_block_is_empty():
+    page = detail([kid(1)])
+    assert page["loop"] == {}
+    assert page["header"]["deadline_words"].startswith("Deadline ")
+
+
+def test_the_list_marks_a_loop_and_its_lapse():
+    cards = [goal(id="g1", created_at=100.0),
+             goal(id="g2", created_at=200.0, title="Loop")]
+    rows = av.goal_list(cards, NOW, loop_info={"g2": {"lapsed": True}})
+    by_id = {r["id"]: r for r in rows}
+    assert by_id["g1"]["loop"] is False and by_id["g1"]["state"] == "running"
+    assert by_id["g2"]["loop"] is True and by_id["g2"]["state"] == "lapsed"
+    assert by_id["g2"]["state_words"] == "Paused — renew to resume"

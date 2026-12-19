@@ -110,6 +110,16 @@ RECORD_KEYS = (
     # `None` otherwise, never a made-up zero. Both clients draw the one
     # sentence `shunt_words` composes and count nothing themselves.
     "shunt_delegations", "shunt_lines_kept_out", "shunt_worker_cost_usd",
+    # The lead-and-partner switch and what the partner did, folded off the
+    # same ledger's `mode: check` lines (`read_partner_ledger`): whether the
+    # card was opted in, how many check-loop hand-offs ran (a refused call
+    # started no helper and is not one), how many ended done and stuck, their
+    # turns and their cost - each `None` where a line did not report it,
+    # never a made-up zero. The partner's spend is not in the card's
+    # `run_figures`, so it is kept apart here. Both clients draw the one
+    # sentence `partner_words` composes.
+    "partner_on", "partner_handoffs", "partner_done", "partner_stuck",
+    "partner_turns", "partner_cost_usd",
 )
 
 #: The ledger the shunt wrappers append to: one JSON object per line under
@@ -433,6 +443,9 @@ def read_shunt_ledger(path) -> tuple:
             continue
         if ident in seen:
             continue
+        if record.get("outcome") == "refused":
+            # A refused call started no helper: it is no delegation.
+            continue
         seen.add(ident)
         kept = 0 if record.get("ok") is False else record.get("lines_kept_out")
         if isinstance(kept, bool) or not isinstance(kept, int):
@@ -449,6 +462,88 @@ def read_shunt_ledger(path) -> tuple:
     if not seen:
         return 0, 0, None
     return len(seen), lines_out, (round(cost, 4) if cost_known else None)
+
+
+def _shunt_records(path):
+    """Each distinct, non-refused JSON-object record of one ledger file,
+    under `read_shunt_ledger`'s rules (bounded read, dedupe by
+    `delegation_id`, a malformed line skipped). Never raises."""
+    try:
+        with open(path, "rb") as fh:
+            raw = fh.read(MAX_SHUNT_LEDGER_BYTES)
+    except (OSError, TypeError, ValueError):
+        return []
+    seen: set = set()
+    out = []
+    for line in raw.decode("utf-8", "replace").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(record, dict):
+            continue
+        ident = record.get("delegation_id")
+        if not isinstance(ident, str) or not ident.strip() or ident in seen:
+            continue
+        if record.get("outcome") == "refused":
+            continue
+        seen.add(ident)
+        out.append(record)
+    return out
+
+
+def helper_account_counts(path) -> tuple:
+    """`(on_account, fallbacks)` for one session's ledger: hand-offs whose
+    `account` is neither absent nor `main`, and hand-offs that carry an
+    `account_fallback`. `(0, 0)` where there is no ledger. Executor only."""
+    on_account = fallbacks = 0
+    for record in _shunt_records(path):
+        account = record.get("account")
+        if isinstance(account, str) and account and account != "main":
+            on_account += 1
+        if record.get("account_fallback"):
+            fallbacks += 1
+    return on_account, fallbacks
+
+
+def helper_tally_since(folder, since, *, max_files: int = 200) -> dict:
+    """`{account_id: {"handoffs": n, "fallbacks": m}}` over the newest
+    ledgers in `folder` modified at or after `since`, counting the records
+    that carry an `account` and whose `at` is at or after `since`. A missing
+    folder reads `{}`. At most `max_files` files, each bounded by
+    `MAX_SHUNT_LEDGER_BYTES`. Worker thread only."""
+    try:
+        names = [n for n in os.listdir(folder) if n.endswith(".jsonl")]
+    except (OSError, TypeError, ValueError):
+        return {}
+    dated = []
+    for name in names:
+        full = os.path.join(folder, name)
+        try:
+            mtime = os.stat(full).st_mtime
+        except OSError:
+            continue
+        if mtime >= since:
+            dated.append((mtime, full))
+    dated.sort(reverse=True)
+    tally: dict = {}
+    for _mtime, full in dated[:max(int(max_files), 0)]:
+        for record in _shunt_records(full):
+            account = record.get("account")
+            if not isinstance(account, str) or not account:
+                continue
+            at = record.get("at")
+            if isinstance(at, bool) or not isinstance(at, (int, float)) \
+                    or at < since:
+                continue
+            row = tally.setdefault(account, {"handoffs": 0, "fallbacks": 0})
+            row["handoffs"] += 1
+            if record.get("account_fallback"):
+                row["fallbacks"] += 1
+    return tally
 
 
 def research_delegations(path) -> int:
@@ -482,6 +577,129 @@ def research_delegations(path) -> int:
         if record.get("mode") == "research":
             found.add(ident)
     return len(found)
+
+
+def read_partner_ledger(path) -> dict:
+    """What the partner did on one session's ledger: `mode == "check"` lines
+    only, read under `research_delegations`' rules (bounded read, a line that
+    is not a JSON object or has no `delegation_id` skipped, a duplicate id
+    once, a missing file all zeros).
+
+    `{handoffs, done, stuck, budget, failed, refused, turns, cost_usd}`:
+    `handoffs` excludes `refused`; `turns` is `None` when any counted line
+    lacks a whole number and `cost_usd` `None` when any lacks a number -
+    never a made-up zero. Stdlib only; runs on the executor."""
+    out = {"handoffs": 0, "done": 0, "stuck": 0, "budget": 0, "failed": 0,
+           "refused": 0, "turns": None, "cost_usd": None}
+    try:
+        with open(path, "rb") as fh:
+            raw = fh.read(MAX_SHUNT_LEDGER_BYTES)
+    except (OSError, TypeError, ValueError):
+        return out
+    seen: set = set()
+    turns = 0
+    cost = 0.0
+    turns_known = True
+    cost_known = True
+    for line in raw.decode("utf-8", "replace").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(record, dict):
+            continue
+        ident = record.get("delegation_id")
+        if not isinstance(ident, str) or not ident.strip() or ident in seen:
+            continue
+        seen.add(ident)
+        if record.get("mode") != "check":
+            continue
+        outcome = record.get("outcome")
+        if outcome == "refused":
+            out["refused"] += 1
+            continue
+        out["handoffs"] += 1
+        if outcome in ("done", "stuck", "budget"):
+            out[outcome] += 1
+        else:
+            out["failed"] += 1
+        n = record.get("turns")
+        if isinstance(n, bool) or not isinstance(n, int):
+            turns_known = False
+        else:
+            turns += max(n, 0)
+        usd = record.get("worker_cost_usd")
+        if isinstance(usd, bool) or not isinstance(usd, (int, float)):
+            cost_known = False
+        else:
+            cost += float(usd)
+    if out["handoffs"]:
+        out["turns"] = turns if turns_known else None
+        out["cost_usd"] = round(cost, 4) if cost_known else None
+    return out
+
+
+def partner_cost_bucket(usd) -> str:
+    """The partner's cost as an analytics enum, never an amount: `none`,
+    `unknown`, `under_0_10`, `under_0_50`, `under_1` or `1_or_more`."""
+    if isinstance(usd, bool) or not isinstance(usd, (int, float)):
+        return "unknown"
+    value = float(usd)
+    if value <= 0:
+        return "none"
+    if value < 0.10:
+        return "under_0_10"
+    if value < 0.50:
+        return "under_0_50"
+    if value < 1:
+        return "under_1"
+    return "1_or_more"
+
+
+def partner_words(record) -> str:
+    """The one sentence both clients draw for the partner's work, or `""`
+    where it took no hand-off.
+
+    "The partner took 3 check loops: 2 done, 1 stuck; 84 turns; partner cost
+    $0.41". A zero category is left out; one that neither finished nor got
+    stuck (out of budget, failed) is "not finished"; the cost reads "partner
+    cost unknown" or "under $0.01" like `shunt_words`. Composed once, here."""
+    record = record if isinstance(record, dict) else {}
+
+    def whole(key):
+        try:
+            return max(int(record.get(key) or 0), 0)
+        except (TypeError, ValueError):
+            return 0
+
+    count = whole("partner_handoffs")
+    if count <= 0:
+        return ""
+    done = whole("partner_done")
+    stuck = whole("partner_stuck")
+    other = max(count - done - stuck, 0)
+    noun = "check loop" if count == 1 else "check loops"
+    head = f"The partner took {count} {noun}"
+    kinds = [f"{n} {text}" for n, text in ((done, "done"), (stuck, "stuck"),
+                                           (other, "not finished")) if n]
+    if kinds:
+        head += ": " + ", ".join(kinds)
+    turns = record.get("partner_turns")
+    if isinstance(turns, bool) or not isinstance(turns, int):
+        turn_words = "turns unknown"
+    else:
+        turn_words = f"{turns} turn" + ("" if turns == 1 else "s")
+    usd = record.get("partner_cost_usd")
+    if isinstance(usd, bool) or not isinstance(usd, (int, float)):
+        cost = "partner cost unknown"
+    elif 0 < float(usd) < 0.005:
+        cost = "partner cost under $0.01"
+    else:
+        cost = f"partner cost ${float(usd):.2f}"
+    return f"{head}; {turn_words}; {cost}"
 
 
 def shunt_words(record) -> str:

@@ -64,7 +64,7 @@ Three bounds. `STALE_SECONDS` (15 min) is the ceiling on being wrong — over th
 
 ## A turn that ends on a work report is waiting on nobody
 
-The two standing hints (`hooks.NOTIFY_SCRIPT`) give a Claude turn two ways to say who it is waiting on: `<!-- bob-tldr -->` / `<!-- bob-actions -->` mark a turn waiting on somebody (for the phone buzz, only a current `bob-actions` offer makes the turn a question — a `bob-tldr` alone reads as a finished turn, `alerts.offered_reply`), and a `## Work done` report marks a turn waiting on nobody. `session_stats.finished_quietly(transcript_path)` reads the closing assistant message — the last `assistant` record carrying a text block, a trailing tool-only record being the same turn still running — off a bounded tail (`CLOSING_TAIL_BYTES`, the `O_NONBLOCK` regular-file open `background_watch` uses) and answers True for a report with neither marker — or for the `/buildidea` close-out helper's line, `close-out: terminal left open` (`CLOSE_OUT_LEFT_OPEN`), which a plan or scout run ends its last message on whenever its terminal stays open (only `--plan` from a card's planning run, or a person's `--close`, closes one): a second quiet rung, the markers still vetoing it. `_handle_message`'s `add` path asks `_finished_quietly` once per Stop / Notification **after** the four parking rungs and **not as one of them**: a parked turn is still working, this one is done. A quiet finish raises no card, chimes nothing, drops an earlier card for the same session (the report supersedes it) and `_update_session_state(quiet=True)` writes `idle` whichever hook it was — a Notification's `confused` would otherwise bank the finished row under Needs you an idle-prompt later. The row sleeps instead of asking. Left exactly as they were: a report *with* a summary, a plain answer, no report at all, and every `StopFailure` (never a parked hook, never a quiet one). Claude only — the report hint is never printed to Grok and Codex runs no hook handler — and any doubt (no transcript path, unreadable, half-written) is False. Pinned by `test_quiet_finish.py`. Grok's finished demote already keys on the `close-out:` prefix. Codex gets the left-open line alone, narrowly: `parse_rollout` sets the private `CodexRecord.left_open` from the last assistant message (`session_stats.quiet_close_out`, reset by a real prompt), and `_reconciled_categories` files such a root — no question, not working, no helpers — under `sleeping`, its row's `state` `idle`; a Codex `## Work done` alone still asks, since Needs you is the only flag an unchecked Codex build gets. Pinned by `test_codex_rollouts.py`.
+The two standing hints (`hooks.NOTIFY_SCRIPT`) give a Claude turn two ways to say who it is waiting on: `<!-- bob-tldr -->` / `<!-- bob-actions -->` mark a turn waiting on somebody (for the phone buzz, only a current `bob-actions` offer makes the turn a question — a `bob-tldr` alone reads as a finished turn, `alerts.offered_reply`), and a `## Work done` report marks a turn waiting on nobody. `session_stats.finished_quietly(transcript_path)` reads the closing assistant message — the last `assistant` record carrying a text block, a trailing tool-only record being the same turn still running — off a bounded tail (`CLOSING_TAIL_BYTES`, the `O_NONBLOCK` regular-file open `background_watch` uses) and answers True for a report with neither marker — or for the `/buildidea` close-out helper's line, `close-out: terminal left open` (`CLOSE_OUT_LEFT_OPEN`), which a plan or scout run ends its last message on whenever its terminal stays open (only `--plan` from a card's planning run, `--done` from a run whose cards are all in Done, or a person's `--close`, closes one): a second quiet rung, the markers still vetoing it. `_handle_message`'s `add` path asks `_finished_quietly` once per Stop / Notification **after** the four parking rungs and **not as one of them**: a parked turn is still working, this one is done. A quiet finish raises no card, chimes nothing, drops an earlier card for the same session (the report supersedes it) and `_update_session_state(quiet=True)` writes `idle` whichever hook it was — a Notification's `confused` would otherwise bank the finished row under Needs you an idle-prompt later. The row sleeps instead of asking. Left exactly as they were: a report *with* a summary, a plain answer, no report at all, and every `StopFailure` (never a parked hook, never a quiet one). Claude only — the report hint is never printed to Grok and Codex runs no hook handler — and any doubt (no transcript path, unreadable, half-written) is False. Pinned by `test_quiet_finish.py`. Grok's finished demote already keys on the `close-out:` prefix. Codex gets the left-open line alone, narrowly: `parse_rollout` sets the private `CodexRecord.left_open` from the last assistant message (`session_stats.quiet_close_out`, reset by a real prompt), and `_reconciled_categories` files such a root — no question, not working, no helpers — under `sleeping`, its row's `state` `idle`; a Codex `## Work done` alone still asks, since Needs you is the only flag an unchecked Codex build gets. Pinned by `test_codex_rollouts.py`.
 
 **A report can ask for a rebuild with one more line.** A fourth standing
 instruction (`NEXT_STEP_HINT`) asks an agent whose finished work changed Dark
@@ -115,7 +115,7 @@ Agents fill each Claude session's scratch folder under `/private/tmp/claude-<uid
 
 **The guard is ownership plus disuse, re-checked at the moment of deletion.** (1) The target resolves strictly inside one of the shapes, is no symlink and is this user's (`/private/tmp` is world-writable); it is emptied through an `O_NOFOLLOW` handle, children by `dir_fd`, never by name again. (2) No live session owns it — its uuid is not a live id and it is not the scratchpad a live session's transcript names — asked of the loop before each deletion (`live_ids()`, `run_coroutine_threadsafe(...).result(timeout=5)`), never taken from an earlier snapshot; a timeout or an exception keeps the folder. Live is `_session_states` ∪ `_agent_records`, the records the buckets come from. (3) No process of this user has a cwd or an open file inside it, from one `psutil` scan per pass taken only when there is a candidate; a failed scan deletes nothing. (4) It has been quiet long enough: `SETTLE_SECONDS` (5 min) after a real end, `IDLE_SECONDS` for an orphan, by an `lstat` walk that stops at the first newer entry (`_next_look` keeps a young tree from being re-walked every pass). (5) On the end path, the session's recorded pid is no longer its harness (`_still_our_process`, which errs toward alive; no pid reads as gone).
 
-**This is not a sixth place the daemon acts on a session.** It types nothing, delivers nothing and evicts nothing, never adds, removes or re-buckets a row, and runs only after `_forget_session` has already let the session go, on files Claude Code made for that session; the orphan sweep reads nothing of session state beyond the set of live ids.
+**This is not a seventh place the daemon acts on a session.** It types nothing, delivers nothing and evicts nothing, never adds, removes or re-buckets a row, and runs only after `_forget_session` has already let the session go, on files Claude Code made for that session; the orphan sweep reads nothing of session state beyond the set of live ids.
 
 **Where it runs.** `_scratch_sweeper` wakes every `SCRATCH_SWEEP_SECONDS` (300 s) and awaits one `run_pass` on its own one-worker executor (`thread_name_prefix="scratch"`, made on first use) — never the loop and never the default executor, where a multi-gigabyte delete would stall snapshot and transcript reads. `_shutdown` sets the sweeper's stop flag first (checked between folders and between a folder's children; nothing joins the worker, so a delete under way, which can be a whole scratchpad tree, ends with the process), cancels `_scratch_task` with the other `_BACKGROUND_TASKS` and shuts the executor down without waiting. **Nothing is persisted**: a restart loses the queue, and the 12-hour sweep is the backstop. **Under pytest it is inert**: `default_roots()` answers None when `pytest` is loaded, as `paths._home()` moves, so a test-built daemon never touches the real folders; the tests pass explicit `Roots` under `tmp_path`.
 
@@ -160,7 +160,8 @@ nothing from the menu bar, spawns nothing, reads no file); the daemon half is
   when `trigger` fires (or a manual request is pending), `target` finds an
   account and `launch_guard` passes. `_flush_account_handoffs` runs right
   before `_flush_limit_resumes`.
-- **The steps.** `armed → asked → launching → bound → done | gave_up`. A
+- **The steps.** `armed → asked → launching → bound → done | gave_up`, with
+  `paused` between a person's typing and the next `armed` (below). A
   threshold trigger waits for a turn boundary, then types one ask (kill-line
   first, through the steering lane, kind `account_handoff`, journalled
   `ask`). A reply carrying `MARKER` and at least five of the nine headings is
@@ -178,8 +179,16 @@ nothing from the menu bar, spawns nothing, reads no file); the daemon half is
   account with room it never opens.
 - **The person outranks it.** Nothing advances while a permission prompt, a
   question or a reply the person has not read is up; a second
-  `UserPromptSubmit` after the ask (`_prompt_submits`, in memory) ends the
-  episode as `person_typed`. A prompt Claude Code submits by itself (a
+  `UserPromptSubmit` after the ask, or a prompt before the bind
+  (`_prompt_submits`, in memory), is "not now": the episode **pauses** (the
+  new pane, if any, is closed), still `owns` the session and holds the one
+  slot, waits until the session has had no prompt, permission, question or
+  unread reply for `QUIET_SECONDS` (a limit card counts as quiet), then
+  re-arms and tries again, `MAX_TRIES` in all and always within
+  `GIVE_UP_SECONDS`. The third interruption ends it as `person_typed`; one
+  after the bind is not retried. Every give-up the policy decides (waiting,
+  ask not queued) is logged as `session_handoff_failed` with `tries` and
+  `step`, and `session_handed_off` carries `tries`. A prompt Claude Code submits by itself (a
   helper's hand-back, a task notification) is not a person: the hook handler
   marks it `machine_prompt` and it is not counted. When a usage limit ends
   the wait before any ask, the count starts at that moment. One episode per
@@ -188,7 +197,7 @@ nothing from the menu bar, spawns nothing, reads no file); the daemon half is
 - **The quiet reply rung.** The ask's own `Stop` would raise a Needs-you card
   and a push; `_handoff_reply(sid)` — beside `_mission_reply` — withholds it
   while an episode is `asked`. Like `_mission_reply` it raises nothing, types
-  nothing and delivers nothing, so it is not a sixth place.
+  nothing and delivers nothing, so it is not a seventh place.
 - **Why a fourth place** (since then the stuck-turn nudge made five). It types (the ask) and opens and closes terminals,
   which only the first three did, so it is named. It starts no card, moves no
   column and never finishes one.
@@ -235,3 +244,63 @@ read-only layers.
   pushes anything.
 - **Evictions** go through `_forget_session` (`_economy_forget` clears the
   counter, policy, trail offset and used-tool set).
+
+## A goal's thread wakes a card by name
+
+The sixth place the daemon acts on a session (`daemon_goal_thread.py`; the pure
+rules are `goal_thread.py`). A goal card's own `card_messages` is one
+append-only thread its cards post on; naming a card in a post makes Dark Army
+type **one fixed line** into that card's session.
+
+- **Who may post.** `dark_army_goal_post` / `dark_army_goal_read` (Claude
+  only, `docs/channel-tools.md`) carry no card, session or goal id. The caller
+  is resolved fresh from the port (`_board_request_session_fresh`), then to
+  the **one** goal whose card (or whose child card, `goal_id`) the session
+  works: none is refused (`GOAL_POST_NO_GOAL_REFUSAL`), several are refused.
+  The pilot posts as the goal card; a card posts as its own card.
+- **How a name resolves.** `@<id8>` (the eight characters a card's branch and
+  folder carry), `@<nickname>` (case-blind, spaces removed) and `@pilot` (the
+  goal card). A name written after the standalone word `fyi` is told-only, as
+  is a name in both halves. A name two members answer to resolves to nobody
+  (ambiguous), the caller naming itself is ignored and `@all` matches nobody.
+  The reply names who was woken, who is waiting to be, who was only told and
+  which names matched nobody.
+- **The line.** `goal_thread.wake_line(poster_name, poster_id8, goal_title)`:
+  who posted, and a request to read the goal thread. **It takes no post
+  text** (a test pins the signature and the typed bytes); one line, control
+  characters stripped, never a leading `/`.
+- **The guards**, decided in `_goal_thread_decide` and re-run at the lane's
+  turn in `_goal_thread_wake_now` (the one typing site, kind
+  `goal_thread_wake`: memory-only, never replayed, no journal): the target is
+  a card of the caller's goal, `link_state == "live"` on the session Dark Army
+  started, its goal running (`goals.goal_running`), not Codex, stopped
+  (`_reconciled_categories()` `waiting` / `sleeping`, the reading
+  `_type_goal_wake` uses), no permission prompt and no question up (both
+  readings, as `_message_card_now`), the pid re-resolved, the Enter held back
+  by `still_clear`. The pilot is woken through the same body, never through
+  `_reach_goal_pilot`: a card's post must never close the pilot's tab.
+- **The cap.** At most `WAKES_PER_HOUR` (3) wakes per target card per rolling
+  hour. Past it the post is stored as told-only for that card and the pilot is
+  told "<name> hit its wake limit".
+- **A busy card.** A card mid-turn (or behind a dialog) has its wake **held**,
+  one entry per target (a second post joins it). Each reconcile pass
+  (`_flush_goal_thread_wakes`, after `_flush_goal_starts`) types it once the
+  card has stopped and writes a note, "Woke X for Y's post". After
+  `HELD_WAKE_SECONDS` (30 minutes) it gives up with a note; if the goal is no
+  longer running or the card is no longer live on that session, it is dropped
+  with a note.
+- **A goal that is not running** (paused, finished, waiting on a decision)
+  stores the post as told-only and wakes nobody. A hard refusal is only a
+  caller that works no card of exactly one goal.
+- **The person's copy.** A person's `message_card` to any card of a goal also
+  writes a `user` post on the goal's thread (`_goal_thread_copy_person`),
+  marked as theirs and fyi for the pilot. It wakes nobody and never raises.
+- **Rows and measures.** A post is `kind "post"`, `via "goal_thread"` with the
+  daemon's own `delivery` words (`card_messages.delivery`, added without a
+  version of its own); a held wake's outcome is `kind "note"`, author `bob`.
+  The diary lines `goal_thread_post` and `goal_thread_wake` carry counts and
+  enums only, never a word anybody wrote (`analytics/events.md`).
+- **Memory-only.** The wake times and the held wakes are lost on a restart;
+  the posts stay on the thread, and the cap resets.
+- **A limit.** A goal runs one card at a time (`_decide_goal_starts`), so
+  today the cards woken are the pilot and a card a person started beside it.

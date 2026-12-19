@@ -123,3 +123,15 @@ SKIPPED: <any check not run, and why>
 Be explicit about what was skipped. A report that silently omits the header
 check reads as "headers are fine" when nobody looked. No `bob-tldr`, no
 `bob-actions`: an audit is not waiting on anybody.
+
+## When a check fails
+
+| What you see | What to do |
+|---|---|
+| `pnpm audit` reports a high or critical advisory | Record it as a `BLOCK` with the package and advisory, then finish Phase 1. |
+| `pnpm audit` cannot reach the registry | Mark the dependency check SKIPPED with the error on the `SKIPPED:` line. Never report it clean. |
+| `docs/context.md` names no auth gate symbol or no vendor hosts | Checks 6 and 8 cannot run. Mark each SKIPPED with that reason. |
+| No URL was given, or the header request gets no response | Mark the header check SKIPPED with the reason. A missing header on a real response is a finding, not a skip. |
+| `pnpm build` fails during the client-bundle leak check | The script prints `clean` regardless, so that means nothing. Mark the leak check SKIPPED and paste the build error; run it with its output shown. |
+| There is no `.env.local` | The value loop checks nothing. Say so on the `SKIPPED:` line; the `postgresql://` search still counts. |
+| The reviewer cannot be spawned | Run the role yourself from `.claude/agents/{{P}}-security-reviewer.md` with the same Phase 1 results. |

@@ -82,6 +82,17 @@ def test_no_copy_hard_codes_the_port_and_each_reads_the_variable():
         assert "${BOB_COMPANION_API_PORT:-19874}" in text, path
 
 
+def test_autopilot_copies_carry_the_pilot_lessons_rule():
+    for path in AUTO.values():
+        flat = _flat(path)
+        for needle in ("dark_army_pilot_lessons_read",
+                       "dark_army_pilot_lessons_write", "Lessons applied:",
+                       "knowledge notes", "8,000 characters"):
+            assert needle in flat, f"{path}: {needle}"
+        assert flat.index("dark_army_pilot_lessons_write") < flat.index(
+            "Call `dark_army_close_card`")
+
+
 def test_the_never_rules_survive():
     for path in AUTO.values():
         flat = _flat(path)
@@ -171,3 +182,69 @@ def test_the_goal_can_name_a_look_and_the_pilot_makes_the_canvas_first():
         assert "/taste" in text
         assert ".claude/skills/taste/SKILL.md" in text
         assert "depends_on" in text
+
+
+def test_both_autopilot_copies_file_the_route_in_one_call():
+    for path in AUTO.values():
+        flat = _flat(path)
+        assert "dark_army_file_route" in flat, path
+        assert "Never file more than one route call in one wake" in flat, path
+        assert "every step must name in `depends_on` each step whose work it " \
+            "reads or builds on" in flat, path
+        assert "no longer wakes you for each finished step" in flat, path
+
+
+def test_goal_board_prints_the_step_place_of_a_route_step():
+    gb = _goal_board("checkout")
+    cards = [
+        {"id": "g", "title": "Goal: X", "project": "p", "column_name": "in_progress", "kind": "goal"},
+        {"id": "c2", "title": "Second", "project": "p", "column_name": "backlog",
+         "goal_id": "g", "route_step": "2"},
+        {"id": "c3", "title": "Dropped", "project": "p", "column_name": "done",
+         "goal_id": "g", "route_step": "replaced"},
+        {"id": "c4", "title": "Plain", "project": "p", "column_name": "backlog",
+         "goal_id": "g"},
+    ]
+    out = gb.render(cards, "g")
+    assert "- step 2 [backlog] Second" in out
+    assert "- replaced [done] Dropped" in out
+    assert "- [backlog] Plain" in out
+
+
+# --- standing loops (`docs/standing-loops.md`) ------------------------------
+
+
+def test_both_goal_copies_offer_a_loop_with_the_catalogue_number_only():
+    for path in GOAL.values():
+        flat = _flat(path)
+        assert "## A loop instead of a goal" in _text(path), path
+        assert "**Keeps:** silent_events at most" in flat, path
+        assert "analytics/events.md" in flat, path
+        assert "Keep going for a week" in flat, path
+        assert "unrenewed, it pauses by itself" in flat, path
+        assert "2 (Recommended)" in flat, path
+
+
+def test_both_autopilot_copies_fly_a_loop_and_never_close_it():
+    for path in AUTO.values():
+        flat = _flat(path)
+        assert "## Flying a loop" in _text(path), path
+        assert "A charter with a `Keeps:` line is a **loop**" in flat, path
+        assert "Never close a loop card" in flat, path
+        assert "you cannot" in flat and "Keep going for a week" in flat, path
+        assert "LOOP PAUSED" in flat, path
+
+
+def test_goal_board_prints_the_goal_line_under_the_heading():
+    gb = _goal_board("checkout")
+    cards = [
+        {"id": "g", "title": "Loop: X", "project": "p", "kind": "goal",
+         "column_name": "in_progress",
+         "goal_line": "LOOP · silent events 5, keep ≤ 3 · over · 1 of 2 open"},
+    ]
+    out = gb.render(cards, "g")
+    head, rest = out.split("## This goal's cards")
+    assert "LOOP · silent events 5, keep ≤ 3 · over · 1 of 2 open" in head
+    # A goal with no line prints exactly what it printed before.
+    plain = gb.render([dict(cards[0], goal_line="")], "g")
+    assert plain.startswith("# Loop: X (in_progress) — p\n\n## This goal's cards")

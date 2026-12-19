@@ -1176,12 +1176,14 @@ async def test_a_stream_without_the_slim_query_carries_every_section(server):
 def test_the_omittable_sections_are_state_s_own_sections():
     """The list is auditable in one place, and it is exactly `state()`'s
     top level minus the clock and the two scalars."""
-    assert len(api_mod._OMITTABLE_SECTIONS) == 22
+    assert len(api_mod._OMITTABLE_SECTIONS) == 23
     assert "flags" in api_mod._OMITTABLE_SECTIONS
     assert "accounts" in api_mod._OMITTABLE_SECTIONS
     assert "maintenance" in api_mod._OMITTABLE_SECTIONS
     assert "fleet_activity" in api_mod._OMITTABLE_SECTIONS
     assert "spend" in api_mod._OMITTABLE_SECTIONS
+    assert "setting_asks" in api_mod._OMITTABLE_SECTIONS
+    assert "setting_asks" in api_mod._LOOPBACK_ONLY_SECTIONS
     assert "review" in api_mod._OMITTABLE_SECTIONS
     assert "inbox" in api_mod._OMITTABLE_SECTIONS
     assert "security" in api_mod._OMITTABLE_SECTIONS
@@ -4608,3 +4610,51 @@ async def test_skill_costs_report_and_history_by_skill(server, tmp_path):
     assert status == 200
     assert history["by_skill"][0]["skill"] == "alpha"
     daemon._history.close()
+
+
+# --- the partner switch ---------------------------------------------------------
+
+def test_the_partner_switch_is_a_board_field():
+    assert "with_partner" in ApiServer._BOARD_FIELDS
+    assert "with_partner" in __import__("dark_army_daemon.board", fromlist=["x"]).REVISED_COLUMNS
+    assert ApiServer.PARTNER_MAC_ONLY == "the partner switch is set on the Mac"
+
+
+@pytest.mark.asyncio
+async def test_the_loopback_board_update_writes_the_partner_switch(board_server):
+    srv, _, store = board_server
+    card, _ = store.create({"title": "x", "project": "bob", "tool": "claude"})
+    status, body = await board_fetch(
+        "/api/action",
+        json.dumps({"action": "board_update", "card_id": card["id"],
+                    "with_partner": "1"}).encode(),
+        {"X-Bob-Token": srv.token})
+    assert status == 200, body
+    assert store.get(card["id"])["with_partner"] == "1"
+    # A card that is not a Claude card is refused in the store's words.
+    other, _ = store.create({"title": "y", "project": "bob", "tool": "codex"})
+    status, body = await board_fetch(
+        "/api/action",
+        json.dumps({"action": "board_update", "card_id": other["id"],
+                    "with_partner": "1"}).encode(),
+        {"X-Bob-Token": srv.token})
+    assert status != 200
+    assert store.get(other["id"])["with_partner"] == ""
+
+
+@pytest.mark.asyncio
+async def test_both_record_reads_carry_partner_words(board_server):
+    srv, daemon, store = board_server
+    card, _ = store.create({"title": "x", "project": "bob", "root": "/r", "tool": "claude"})
+    store.open_run(card["id"], 100.0, "/r", "abc")
+    store.close_run(card["id"], 100.0, "s1", "closed", "r", "", [], True,
+                    partner={"on": True, "handoffs": 2, "done": 1, "stuck": 1,
+                             "turns": 12, "cost_usd": 0.3})
+    status, _ctype, body = await srv._work_record_report_for(f"card={card['id']}")
+    record = json.loads(body)["record"]
+    assert record["partner_words"] == (
+        "The partner took 2 check loops: 1 done, 1 stuck; 12 turns; partner cost $0.30")
+    import types
+    daemon._identities = types.SimpleNamespace(peek=lambda author: "")
+    full = srv._card_collect(card["id"], with_plan=False)["cards"][0]["work_record_full"]
+    assert full["partner_words"] == record["partner_words"]

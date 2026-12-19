@@ -1,17 +1,23 @@
 # The channel's inbound verbs
 
-The fifteen tools `channel_server.tools_for_host` advertises, in full. Lifted out
+The twenty-four tools `channel_server.tools_for_host` advertises, in full. Lifted out
 of `CLAUDE.md` for the reason the other contract documents were (6 Sep 2026):
 that file is the current contract and is held under 30,000 UTF-8 bytes
 (`host/tests/test_claude_md_size.py` pins the ceiling), and this is the
 per-verb argument behind three lines of it. Nothing here is new; every
 paragraph was `CLAUDE.md`'s and is reproduced unchanged.
 
+**Every request is answered.** A handler that raises still answers its id —
+an `isError` result for `tools/call`, a JSON-RPC error otherwise
+(`_answer_failed`) — because Claude Code waits thirty minutes on an
+unanswered tool call. `session_cwd` never raises: a session whose card folder
+was released under it falls back to the shell's `PWD`.
+
 `tools_for_host` is the single capability boundary and `call_tool` re-checks
 it, because omitting a tool from `tools/list` is not a guard. Claude gets all
-sixteen; `HOST_CODEX` gets `dark_army_add_card` + `dark_army_close_card` +
+twenty-four; `HOST_CODEX` gets `dark_army_add_card` + `dark_army_close_card` +
 `dark_army_attach_plan` + `dark_army_nothing_to_plan` + `dark_army_attach_report` + `dark_army_needs_manual_check`
-+ `dark_army_needs_decision` + `dark_army_next_card` + `dark_army_report_issue` + `dark_army_report_papercut` — the ten that write a board row and type nothing, all
++ `dark_army_needs_decision` + `dark_army_next_card` + `dark_army_report_issue` + `dark_army_report_papercut` + `dark_army_file_route` + `dark_army_pilot_lessons_read` + `dark_army_pilot_lessons_write` — the thirteen that write a board row or Dark Army's own lessons file and type nothing, all
 attributed by `_board_request_session_fresh`; `channel_install`
 registers Grok for none of them, so a Grok session reaches none.
 
@@ -209,13 +215,37 @@ they did not have:
   Prep cleanup card. **Goals**: `goals.CHILD_PREAMBLE` decides two-way choices
   and lists them under `## Decisions made without you` but parks one-way
   ones through this tool; the goal holds while a child waits and the pilot is
-  woken once (`_goal_decision`).
+  woken once (`_goal_decision`); on a goal with a route, only the steps
+  that depend on it wait.
 - `dark_army_answer_card` — one message onto the thread of the card Dark Army just
   asked about. Same no-`card_id` shape; changes nothing else.
   **In a batch it answers the card the session is on** (29 Sep 2026): the open
   cards are narrowed by the same positional rule the `dark_army_close_card`
   bullet states, so a member the session moved past is not counted; the consult
   rung before it and the one-Done-card rung after it are unchanged.
+- `dark_army_goal_post` / `dark_army_goal_read` — **a goal's thread**, in full in
+  `docs/session-state-contract.md`, *A goal's thread wakes a card by name*.
+  Claude only, and not Codex's: posting can type into another session, and
+  Codex's list is narrow about typing. **The scoping is an omission**: neither
+  schema has a `card_id`, `session_id` or `goal_id`; the daemon resolves the
+  caller from the port (`_board_request_session_fresh`), then to the one goal
+  whose card the session works (`_goal_for_session`), and refuses a caller
+  that works no card of exactly one goal. A post is clamped to 2000
+  characters and written on the goal card's thread; `@<id8>`, `@<nickname>`
+  and `@pilot` name a card of that goal only, and a name written after `fyi`
+  only informs. Naming a card types **Dark Army's own fixed line, never the
+  post's text**, through the target's steering lane, behind the guards a
+  person's message to a card meets. What a forger who wins the attach race
+  gains is at most `WAKES_PER_HOUR` (3) fixed lines per card of a goal the
+  displaced session already works in, and prose on that goal's thread; no
+  card moves, nothing starts and no other goal is reachable. The read takes
+  no arguments and writes nothing. Both types are on `CHANNEL_MESSAGE_TYPES`,
+  on `_route_channel` **and** in `_handle_message`'s reply-on-refusal tuple.
+- `dark_army_pilot_lessons_read` / `dark_army_pilot_lessons_write` — **the pilots'
+  shared lessons about running a goal**, one capped, versioned page for every
+  goal; reads open to a placed session, writes the bound pilot's alone; in
+  full, with the three lists a new answered type must join, in
+  `docs/pilot-lessons.md`.
 - `dark_army_knowledge_read` / `dark_army_knowledge_write` — **the project's own
   question-and-answer notes**, in full in `docs/knowledge-notes.md`; what
   must hold: `knowledge_store.py` is schema 20's one table, keyed on the
@@ -246,6 +276,21 @@ they did not have:
   Dismiss (`inbox_ack`, kind `start_asked`) drops it. A forger who reaches
   the port gains an entry somebody dismisses. Pinned by
   `host/tests/test_start_ask.py` and `test_phone_inbox.py`.
+
+- `dark_army_tidy_cards` — **Mission Control removes and re-scores cards at
+  the person's word.** Claude only; takes `remove` (card ids, at most 50)
+  and `priority` (card id → whole number 0..100, at most 200), each id
+  whole or an unambiguous prefix of at least eight characters.
+  `BoardVerbsMixin.tidy_cards` refuses every caller but the Mission Control
+  session (`_board_request_session_fresh` against `mission_snapshot()`)
+  and every card outside Prep and Backlog or with a session, a start, a
+  live planner or a queue place on it. A removal is the person's own
+  `delete_card` (its locks, its live-run refusal, its worktree and
+  attachment clean-up); a score is the ordinary `update_card` of
+  `priority`. Nothing starts, changes column or reaches Done. The tool is
+  absent from `mission.allowed_tools`, so every call raises the permission
+  prompt: the person's press is the gesture. The diary kind `board_tidy`
+  carries counts only. Pinned by `host/tests/test_tidy_cards.py`.
 
 - `dark_army_create_project` — **Mission Control makes a new project**
   (5 Dec 2026, `plans/2026-12-05-autopilot-goals.md`, card 1). Claude
@@ -282,6 +327,37 @@ they did not have:
   `CHANNEL_MESSAGE_TYPES`, `_route_channel` and the reply-on-refusal tuple
   as `board_propose_request`. Pinned by `host/tests/test_analytics_review.py`.
 
+- `dark_army_propose_setting` — **Mission Control proposes one Settings
+  switch** (`plans/2026-12-17-settings-by-asking-mission-control.md`). Claude
+  only. The schema is `{setting: string ≤ 64, on: boolean}`, both required,
+  with **no enum** on `setting`, so the refusal in words is the daemon's and
+  reachable. `SettingAsksMixin.propose_setting` refuses, in this order: any
+  caller but Mission Control (`not_mission`), a setting not among the six on
+  `setting_asks.PROPOSABLE` (`outside_list`, naming the kill switch and the
+  other safety switches as the person's own), a non-bool `on` (`bad_value`),
+  a row the published list already shows at that value (`already_set`). It
+  writes **no preference**: one proposal per switch is held in memory for an
+  hour (a newer one replaces it), published as `setting_asks` on the loopback
+  door only, and shown on Needs you as `g:<setting>` kind `setting_proposed`.
+  The person's press on Apply, in the panel's Settings strip, sends the row's
+  own toggle by the menu-bar app (`SettingsActions.sendToggle`), and the
+  panel then posts `setting_proposal_apply` (desk token) so the daemon drops
+  the proposal. It is pre-approved (`mission.PROPOSE_SETTING_RULE`). On
+  `CHANNEL_MESSAGE_TYPES`, `_route_channel` and the reply-on-refusal tuple as
+  `setting_propose_request`. Pinned by `host/tests/test_setting_asks.py`.
+
+- `dark_army_open_setting` — **Mission Control opens Settings at one row**
+  when the person asks where a setting lives. Claude only; `{row: string ≤
+  160}`, the row id from `GET /api/settings-list`. `open_setting_row` refuses
+  a stranger, no list yet and an unknown row; when Mission Control's session
+  is not in `_panel_focused_sessions()` it answers ok with `opened: false` and
+  says where the row is, in words, and opens nothing; otherwise, at most once
+  per two seconds, it steps `setting_asks.open.serial`, which the panel's
+  `SettingsOpenWatcher` turns into the window (its first frame after launch
+  records and never acts; a stamp older than 30 s never acts). It only
+  navigates. Pre-approved (`mission.OPEN_SETTING_RULE`). On the same three
+  places as `setting_open_request`.
+
 - `dark_army_report_issue` — **an agent reports a defect the app already
   had** (`docs/agent-issues.md`). Claude and Codex (it writes one Prep card
   and types nothing). The schema is nine strings and booleans — `title`,
@@ -296,6 +372,40 @@ they did not have:
   port gains a Prep card, as with `dark_army_add_card`; the GitHub leg also
   needs the project's switch, a private repository and this process's own
   `secret`. Pinned by `host/tests/test_issue_verbs.py`.
+
+- `dark_army_file_route` — **a goal's pilot files the goal's whole route in
+  one call** (17 Dec 2026 build of `plans/2026-12-17-daemon-walks-goal-route.md`).
+  Claude and Codex (it writes Backlog cards and types nothing). The schema is
+  `steps` (1 to `goals.MAX_ROUTE_STEPS` = 20, each `key` ≤ 32, `title` ≤ 120,
+  `summary` ≤ 400, `plan` ≤ 1024 and required, `depends_on` ≤ 8 strings ≤ 64)
+  and `keep` (≤ 20 card ids), and **no `session_id`, `root`, `column` or
+  `goal`**. A `depends_on` entry is another step's `key` in the call or the
+  id of a card of this goal that stays. Who may call it: the pilot of a
+  goal In progress, resolved fresh by pid (`_board_request_session_fresh`),
+  **with this process's inbound `secret`**, in the goal's own project
+  (`_pilot_goal_card`); without the secret it is refused outright, since a
+  route has no unplanned form. **All or nothing**: the handler checks the
+  shape, every plan file (`_plan_path_refusal`), every reference, a loop
+  among the steps (`_route_cycle`), `goals.MAX_GOAL_CARDS` (replaced steps
+  count) and `keep`, all before the write; then `BoardStore.file_route` is
+  one `BEGIN IMMEDIATE` transaction made under `_dispatch_lock` — each step
+  created in Prep, its plan attached through `_attach_plan_locked`
+  (Backlog), `blocked_by` through `_blocked_by_refusal`, `route_step`
+  numbered after the goal's highest place — and any refusal rolls every
+  insert and every retire back. **A revision** (a second call) closes every
+  *waiting route step* not in `keep` (Backlog, numbered, no session, no
+  link, not queued, never dispatched, not being refined or prepared) to Done
+  with `route_step = 'replaced'` and a note by `bob`, `revision` untouched;
+  the guard rides in the UPDATE's own `WHERE`, so a step that started since
+  the pilot read the board refuses the whole route
+  (`BoardStore.ROUTE_MOVED_REFUSAL`). A started, running or Done step and a
+  card filed by `dark_army_add_card` are never touched. It starts nothing:
+  the goal's START stays the standing gesture and Dark Army walks the route
+  (`docs/context-board.md`, *Goals and autopilot*). `route_step` is
+  `file_route`'s alone (`board.SINGLE_WRITER`). On `CHANNEL_MESSAGE_TYPES`,
+  `_route_channel` and the reply-on-refusal tuple as `board_route_request`;
+  **never** on `LAN_ACTIONS`, `REMOTE_ACTIONS`, the loopback route table or
+  a phone tuple. Pinned by `host/tests/test_goal_route.py`.
 
 - `dark_army_report_papercut` — **an agent reports friction in a skill,
   brief, hook or tool it was given** (`docs/agent-issues.md`, *Papercuts*).
@@ -332,11 +442,13 @@ remove never leaves only the passive `bob` registration); the adds then put `dar
   script with no flag, and that registration *is* the `bob` one, so
   `name_from_argv` reads an absent or unknown `--name=` as `bob`.
 
-The same fifteen verbs, spelled for a session born before the rename:
+The same twenty-four verbs, spelled for a session born before the rename:
 
-- legacy `bob_add_card`, `bob_close_card`, `bob_attach_plan`, `bob_attach_report`;
-- legacy `bob_needs_manual_check`, `bob_needs_decision`, `bob_answer_card`, `bob_knowledge_read`, `bob_knowledge_write`;
-- legacy `bob_request_start`, `bob_next_card`, `bob_create_project`, `bob_propose_card`, `bob_report_issue`, `bob_report_papercut`.
+- legacy `bob_add_card`, `bob_close_card`, `bob_attach_plan`, `bob_nothing_to_plan`, `bob_attach_report`;
+- legacy `bob_needs_manual_check`, `bob_needs_decision`, `bob_answer_card`, `bob_knowledge_read`, `bob_knowledge_write`, `bob_goal_post`, `bob_goal_read`;
+- legacy `bob_request_start`, `bob_next_card`, `bob_create_project`, `bob_propose_card`, `bob_report_issue`, `bob_report_papercut`, `bob_file_route`, `bob_tidy_cards`;
+- legacy `bob_pilot_lessons_read`, `bob_pilot_lessons_write`,
+  `bob_propose_setting`, `bob_open_setting`.
 
 User scope means the harness spawns **both** copies in every session, and
 exactly one may speak (`channel_server.is_active`): the copy whose name the

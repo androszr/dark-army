@@ -172,6 +172,11 @@ def _isolate_sessions(tmp_path, monkeypatch):
                         tmp_path / "account-readings.json")
     monkeypatch.setattr(paths, "CHANNEL_ACCOUNTS_MARKER",
                         tmp_path / "channel-install-accounts.json")
+    # The shunt helper's account decision and the ledgers its tally reads
+    # (launch_accounts.save_helper_decision): never the machine's own.
+    monkeypatch.setattr(paths, "HELPER_ACCOUNT_PATH",
+                        tmp_path / "helper-account.json")
+    monkeypatch.setattr(paths, "SHUNT_LEDGER_DIR", tmp_path / "shunt")
     # Learned command facts, their hook-script hint file and the per-project
     # tool usage (repo_facts.py, tool_usage.py): a daemon built in a test
     # must never write the machine's own.
@@ -179,6 +184,10 @@ def _isolate_sessions(tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "REPO_FACTS_HINT_PATH",
                         tmp_path / "repo-facts-hint.json")
     monkeypatch.setattr(paths, "TOOL_USAGE_PATH", tmp_path / "tool-usage.json")
+    # A standing loop's daily readings (loops.py): the analytics review's
+    # pass records them, and no test may write the machine's own.
+    monkeypatch.setattr(paths, "LOOP_READINGS_PATH",
+                        tmp_path / "loop-readings.json")
 
 
 @pytest.fixture(autouse=True)

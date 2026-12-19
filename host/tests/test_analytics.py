@@ -216,3 +216,64 @@ def test_a_phone_chat_press_is_counted_without_its_words():
         ("comm_message_sent", {"surface": "phone", "target": "mission", "chars_bucket": "lt_50"}, "phone_home"),
         ("comm_stop_pressed", {"surface": "phone"}, "phone_away"),
     ]
+
+
+def test_the_partner_diary_kinds_map_and_keep_only_enums_and_numbers():
+    event, props = analytics.event_from_diary("card_partner_switched", {
+        "detail": {"state": "on", "tool": "claude", "title": "secret"}})
+    assert event == "card_partner_switched"
+    assert props == {"state": "on", "tool": "claude"}
+    event, props = analytics.event_from_diary("card_partner_handoffs", {
+        "detail": {"count": 3, "done": 2, "stuck": 1, "budget": 0, "failed": 0,
+                   "refused": 0, "turns": 84, "cost_bucket": "under_0_50",
+                   "opted_in": True, "report": "words", "cost_usd": 0.41}})
+    assert event == "card_partner_handoffs_recorded"
+    assert props == {"count": 3, "done": 2, "stuck": 1, "budget": 0, "failed": 0,
+                     "refused": 0, "turns": 84, "cost_bucket": "under_0_50",
+                     "opted_in": True}
+
+
+def test_a_partner_cost_amount_is_never_a_property_key():
+    assert "cost_usd" not in analytics.DIARY_DETAIL_KEYS
+    _event, props = analytics.event_from_diary("card_partner_handoffs", {
+        "detail": {"count": 1, "cost_bucket": "a spaced sentence of words"}})
+    assert "cost_bucket" not in props
+
+
+def test_handoff_tries_and_step_are_sent():
+    event, props = analytics.event_from_diary("session_handoff_failed", {
+        "detail": {"reason": "person_typed", "tries": 2, "step": "spawn",
+                   "title": "x y"}})
+    assert event == "session_handoff_failed"
+    assert props["tries"] == 2 and props["step"] == "spawn"
+    assert props["reason"] == "person_typed" and "title" not in props
+    _event, props = analytics.event_from_diary("session_handed_off", {
+        "detail": {"kind": "card", "mode": "five_hour", "tries": 3,
+                   "duration_seconds": 12.7}})
+    assert props["tries"] == 3 and props["duration_seconds"] == 12
+
+
+def test_the_loop_kinds_map_and_an_unknown_refusal_reason_sends_other():
+    from dark_army_daemon import loops
+    assert analytics.DIARY_EVENTS["loop_renewed"] == "loop_renewed"
+    assert analytics.DIARY_EVENTS["loop_lapsed"] == "loop_lapsed"
+    assert analytics.DIARY_EVENTS["loop_reading"] == "loop_reading_taken"
+    assert analytics.DIARY_EVENTS["loop_card_refused"] == "loop_card_refused"
+    for reason in loops.REFUSAL_REASONS:
+        event, props = analytics.event_from_diary(
+            "loop_card_refused", {"detail": {"reason": reason}})
+        assert event == "loop_card_refused" and props == {"reason": reason}
+    event, props = analytics.event_from_diary(
+        "loop_card_refused", {"detail": {"reason": "Back in line — x is 2"}})
+    assert props == {"reason": "other"}
+    event, props = analytics.event_from_diary(
+        "loop_reading", {"detail": {"kind": "silent_events", "count": 4,
+                                    "reason": "words", "path": "/p"}})
+    assert event == "loop_reading_taken"
+    assert props == {"kind": "silent_events", "count": 4}
+    event, props = analytics.event_from_diary(
+        "loop_renewed", {"detail": {"status": "lapsed"}})
+    assert (event, props) == ("loop_renewed", {"status": "lapsed"})
+    event, props = analytics.event_from_diary(
+        "loop_lapsed", {"detail": {"count": 2}})
+    assert (event, props) == ("loop_lapsed", {"count": 2})
