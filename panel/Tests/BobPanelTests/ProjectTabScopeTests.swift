@@ -93,6 +93,23 @@ final class ProjectTabScopeTests: XCTestCase {
         XCTAssertEqual(rows.map(\.id), ["l1", "f1", "a1"])
     }
 
+    func testTheAutopilotBandComesFirstAndFolds() throws {
+        let pilot = [try row("p1", project: "p", category: .sleeping)]
+        let live = [try row("l1", project: "p", category: .running)]
+        let finished = [try row("f1", project: "p", category: .finished)]
+        let open = tabTableRows(pilot: pilot, live: live, finished: finished,
+                                abandoned: [], liveOpen: true,
+                                finishedOpen: true, abandonedOpen: true)
+        XCTAssertEqual(open.map(\.id), ["p1", "l1", "f1"])
+        let folded = tabTableRows(pilot: pilot, live: live, finished: finished,
+                                  abandoned: [], pilotOpen: false,
+                                  liveOpen: true, finishedOpen: true,
+                                  abandonedOpen: true)
+        XCTAssertEqual(folded.map(\.id), ["l1", "f1"])
+        XCTAssertEqual(PanelSection.pilot.title, "Autopilot")
+        XCTAssertFalse(PanelSection.pilot.startsCollapsed)
+    }
+
     func testAClosedFooterIsOutOfTheList() throws {
         let live = [try row("l1", project: "p", category: .running)]
         let finished = [try row("f1", project: "p", category: .finished)]

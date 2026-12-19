@@ -1382,8 +1382,16 @@ def finished_quietly(transcript_path: str) -> bool:
     kept only to be read. Anything else — a report or the line *with* a
     summary, a plain answer, neither — is left exactly as it was.
     """
-    text = closing_words(transcript_path)
-    if not text:
+    return quiet_report(closing_words(transcript_path))
+
+
+def quiet_report(text) -> bool:
+    """`finished_quietly`'s rule over one message's text: a `## Work done`
+    report or the close-out "left open" line, and neither marker. The Stop
+    hook handler (`hooks.NOTIFY_SCRIPT`, `protocol._on_stop`) applies the
+    same rule to the turn's last message and sends only the verdict; a
+    parity test pins the copies."""
+    if not isinstance(text, str) or not text:
         return False
     if not (_WORK_REPORT_RE.search(text) or _ends_on_left_open(text)):
         return False

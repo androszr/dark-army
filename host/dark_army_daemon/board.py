@@ -2673,6 +2673,17 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 out[name] = int(row["n"])
         return out
 
+    def open_card_roots(self) -> list:
+        """The distinct folders of every card not yet in Done, oldest card
+        first. Read-only; the board's open-projects list (`_board_projects`)
+        is its one reader, on the executor."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT root FROM cards WHERE column_name != 'done' "
+                "AND root IS NOT NULL AND root != '' "
+                "GROUP BY root ORDER BY MIN(created_at)").fetchall()
+        return [str(r["root"]) for r in rows]
+
     def counts_in(self, projects) -> dict:
         """`counts`, restricted to cards filed against one of `projects` —
         the board's open projects, published as the snapshot's

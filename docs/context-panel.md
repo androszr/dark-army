@@ -360,7 +360,7 @@ watchdog's route and releases `PanelLock` by hand, and sheet-detaching is legal
 `.normal`-level, closing mirrors `hide()` and `windowDidChangeOcclusionState`
 writes the same `visible`/`boardOpen` gate stdin does, both idempotent through
 `didSet`, the covered edge after a grace; `Placement.swift` keeps **a frame per screen** and clamps on every
-show; `SettingsMenuModel.rows` is the settings window's only inventory,
+show; the Hard rules window (`HardRulesWindow.swift`, opened by Settings rows and `requestHardRules`) is one more auxiliary window, `docs/goal-readiness.md`; `SettingsMenuModel.rows` is the settings window's only inventory,
 placed into nine sidebar sections by `SettingsSections` (Pilot lessons before **Advanced**; diagnostics under
 **Advanced**; Restart, Quit and the kill switch in the sidebar footer) and a
 preference **key is never renamed**; the keyboard is one `NSEvent` monitor
@@ -698,6 +698,20 @@ hanging indents fold into the item; a single newline is not a line break.
 `Markdown.tableRows` drops table alignment rows and renders a `MarkdownTableLayout` of inline
 cells; code spans are tinted. The phone copy from `enum Markdown {` down is
 byte-pinned by `test_phone_theme_drift.py`: edit both copies together. Memoised.
+
+**An agent banner is a monitor, and a burst of them is one row** (the
+control room, `AgentBanner` / `MarkdownPiece` / `AgentBannerWall` in the same
+pinned region). A code block holding `[_][=][X]` and a `.---` edge is read
+off its ASCII (role, agent, phase, title, tagline, caption) and drawn as a
+small monitor in its role's tint; adjacent banners share one reflowing row.
+The source is never edited: opening a monitor shows the verbatim text with
+its copy. `\.agentBannerHelpers` carries the session's running helper types:
+nil draws lit and still, a list matches exactly (`agent`, role slug or
+`bc-` + slug) to `running` (sweeping bar, caret, slide-in once, under a
+`TimelineView` paused otherwise) or `done` (dimmed). Every state is the same
+size, so `measuredOnce` stays honest. The Mac chat sets the list on bubbles
+after the person's last message only, `[]` before; the phone sets none yet.
+Opening counts `comm_banner_opened`.
 
 **A card can name its area** (`Areas.swift`, byte-equal on Mac and phone).
 `AreaGrid` offers eight reflowing tiles with the usual lead's portrait and

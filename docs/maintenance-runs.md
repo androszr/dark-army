@@ -201,6 +201,9 @@ to a stamp. Any other session is untouched.
   [{id, title, enabled, line}]}`. `line` is prose with absolute clock times
   only (no "in 3 hours", no "ago"); **no handle, path or run id** rides it.
   Both clients draw `line` verbatim.
+- The Maintenance group in Settings shows Dark Army's own checkout's
+  hard-rules line above the switch, with *See the rules*
+  (`docs/goal-readiness.md`); it warns and never gates the chores.
 - Markers in `_pipeline_writable()`: `maintenance_supported`,
   `maintenance_writable`; an older Mac sends neither, which decodes false and
   hides the phone's tile.

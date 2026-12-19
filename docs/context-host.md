@@ -209,6 +209,10 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     `load_or_create_token` uses `os.open(..., O_CREAT|O_EXCL, 0o600)`, never
     write-then-chmod.
 
+    `GET /api/hard-rules?root=` (desk token, loopback only, cache only, on no
+    sealed door) serves a project's hard rules and what keeps each:
+    `docs/goal-readiness.md`, *Hard rules: enforced or only asked for*.
+
     The map section: `docs/fleet-map-contract.md`.
 
     **The loopback door has a desk token and a session token.** The desk

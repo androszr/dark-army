@@ -300,9 +300,15 @@ where no link could be made, the argv rewrite below.
 
 ## The setup script
 
-`<root>/.dark-army/worktree-setup.sh`, optional, the person's own file (Dark
-Army never creates one; `.dark-army/` is 0700). A Start — a phone's
-included — can reach it, so it runs only when **all** of these hold, checked
+`<root>/.dark-army/worktree-setup.sh` (`.dark-army/` is 0700). **Every
+enrolled project gets Dark Army's default** (`project_scripts.py`), written
+only where no file is there — at enrolment and at every launch for every
+enrolled project except Dark Army's own checkout: it installs a card
+folder's packages from the lockfile (`npm ci`, `pnpm`/`yarn` frozen) when
+they are missing. An edited default is the person's own and is never
+overwritten; a deleted one comes back at the next launch; a default equal to
+an older shipped text is brought up to date. A Start — a phone's included —
+can reach it, so it runs only when **all** of these hold, checked
 before any folder is made (`_setup_script_refusal`; the copy list's own gate
 is `_copy_list_refusal`, see *The copy-on-write copies*):
 
@@ -319,7 +325,13 @@ is `_copy_list_refusal`, see *The copy-on-write copies*):
   assistant being started** — Claude Code's `hasTrustDialogAccepted`, or
   Codex's `trust_level = "trusted"` (`trust_marks.root_trusted`, the same
   reading the trust copies make); any other assistant has no record Dark
-  Army can read, so it never qualifies;
+  Army can read, so it never qualifies. **One exception:** a script
+  byte-identical to one of Dark Army's own default texts
+  (`project_scripts.managed`) in a project that is itself enrolled
+  (`_managed_script_in_enrolled`) passes this rung — enrolment is the
+  person's decision, and the default runs nothing a card's agent does not
+  (lockfile installs, the declared gates). Every other rule below still
+  applies, and an edited script needs the trust answer again;
 - the folder `<root>/.dark-army` is a real directory — `lstat`, so a link is
   refused (a repository can commit `.dark-army` as a link to a tracked
   folder) — owned by the person Dark Army runs as (`os.getuid()`), with
@@ -879,8 +891,9 @@ landed merge the folder is already clean and the release removes it. The Fix
 helper's folder is released the same way before it is spawned, since the helper
 merges the main line into the branch there.
 
-**The checks.** `<root>/.dark-army/merge-check.sh`, optional, the person's own
-file, runs in the folder at the merge commit under **exactly the setup
+**The checks.** `<root>/.dark-army/merge-check.sh` — Dark Army's default
+(`project_scripts.py`, written like the setup script's) or the person's own
+— runs in the folder at the merge commit under **exactly the setup
 script's rules** (*The setup script*: APFS, a trusted project, a real private
 `.dark-army`, a regular untracked file the person owns that nobody else can
 write) through the same `_exec_setup_script`, with
@@ -888,7 +901,12 @@ write) through the same `_exec_setup_script`, with
 `<root>/.worktrees/card-<id8>.merge.log`. A refused script is a refused merge in
 words (`blocked`), never a silent skip; a non-zero exit or the time limit is
 `checks_failed` with the exit code and the log's path; **no script merges, and
-the card says no checks ran** (`MERGED_UNCHECKED_NOTE`). The folder must still
+the card says no checks ran** (`MERGED_UNCHECKED_NOTE`). The default runs
+every gate the project's `docs/context.md` Identity table declares (a key
+ending `_gate` with a filled backticked command, first 200 lines, in order),
+skips a gate naming an `.xcodeproj`, `.xcworkspace`, `.py` or `.sh` that is
+not there yet, skips everything while the table's `src_dir` is not there
+yet, and exits 0 saying "nothing was checked" when no gate is declared. The folder must still
 be clean afterwards.
 
 **Moving the trunk** (`_merge_checkout_gate`), after the card is judged once

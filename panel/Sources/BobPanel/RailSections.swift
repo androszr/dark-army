@@ -58,6 +58,9 @@ enum PanelSection: Hashable {
     case project(String)
     case category(Category)
     case active
+    /// A running goal's pilot, above Active: it sleeps until Dark Army wakes
+    /// it, and is neither ordinary work nor a finished run.
+    case pilot
 
     /// The empty project — a session in no workspace we can name. Last, and
     /// under a word that does not pretend to be a project name.
@@ -68,12 +71,13 @@ enum PanelSection: Hashable {
         case .project(let name): return name.isEmpty ? "Other" : name
         case .category(let category): return category.title
         case .active: return "Active"
+        case .pilot: return "Autopilot"
         }
     }
 
     var startsCollapsed: Bool {
         switch self {
-        case .project, .active: return false
+        case .project, .active, .pilot: return false
         case .category(let category): return category.startsCollapsed
         }
     }
@@ -101,17 +105,20 @@ struct SectionRow: Identifiable {
     var id: String { agent.id }
 }
 
-/// One project tab's table: the live rows (already `byStart`-sorted by the
+/// One project tab's table: a running goal's pilot rows when Autopilot is
+/// open, the live rows (already `byStart`-sorted by the
 /// caller) when Active is open, then Recently finished when it is open, then
 /// Abandoned — ended runs before stuck jobs, so a stuck job is not mistaken
 /// for a run that just ended. A closed section's rows are excluded here,
 /// which is what keeps them out of the keyboard walk and the selection
 /// prune as well as off the screen: one list, no second computation.
-func tabTableRows(live: [SectionRow], finished: [SectionRow],
-                  abandoned: [SectionRow],
+func tabTableRows(pilot: [SectionRow] = [], live: [SectionRow],
+                  finished: [SectionRow], abandoned: [SectionRow],
+                  pilotOpen: Bool = true,
                   liveOpen: Bool, finishedOpen: Bool, abandonedOpen: Bool)
     -> [SectionRow] {
-    (liveOpen ? live : [])
+    (pilotOpen ? pilot : [])
+        + (liveOpen ? live : [])
         + (finishedOpen ? finished : [])
         + (abandonedOpen ? abandoned : [])
 }

@@ -13,8 +13,8 @@ In this order (the first is keyed `start`, not `git`: `test_merge_card` greps th
 | Key | Label | Passes when | Source |
 |---|---|---|---|
 | `start` | Clean starting point | a git checkout with a commit, no merge, rebase, cherry-pick, revert or bisect in progress, at most `DIRTY_ENOUGH_PATHS` (10) tracked files with unsaved changes (untracked files do not count) | `git rev-list`, `rev-parse --git-path`, `status` |
-| `remote` | A remote | `origin` exists | `git remote get-url origin` |
-| `setup` | Worktree setup script | `.dark-army/worktree-setup.sh` passes the file and git gate; `n/a` where no card worktree is ever made | `_setup_script_file_check`, `_setup_script_git_refusal` |
+| `remote` | A remote | always, because a remote is **optional**: `origin is set`, or `NO_REMOTE_DETAIL` when there is none (work stays on this Mac; merges land on local main) | `git remote get-url origin` |
+| `setup` | Worktree setup script | `.dark-army/worktree-setup.sh` passes the file and git gate; `n/a` where no card worktree is ever made. Every enrolled project is given Dark Army's default (`project_scripts.py`, `docs/card-worktrees.md`) | `_setup_script_file_check`, `_setup_script_git_refusal` |
 | `tests` | Test command | declared by a `docs/context.md` Identity row whose key holds `test` with a filled backticked value, or a merge check is present; and the newest merge outcome in the root is not `checks_failed` | `readiness.parse_test_gate`, `last_check_outcome` over the root's cards |
 | `merge_check` | Merge check | `.dark-army/merge-check.sh` passes the same gate (trust is asked at MERGE, not here: it needs an assistant) | the same two checks |
 | `knowledge` | Knowledge notes | at least one note for the root | `BoardStore.knowledge_count` |
@@ -25,6 +25,22 @@ a client draws: the `line` (`READY 5 of 7 · missing: merge check, knowledge
 notes`), each item's `detail` and its one-line `fix` (at most 140 characters).
 Both clients draw them verbatim and re-derive nothing; a client draws an item
 by its `label`, never by a switch on `key`.
+
+## A remote is optional, and one click away
+
+A project with no `origin` passes the remote item. When the person wants
+one, **Settings ▸ Projects ▸ the project ▸ Make a private GitHub
+repository**, the **Also make a private GitHub repository** box in the
+Enrol chooser (remembered), or Mission Control's `dark_army_create_project`
+with `github: true` runs `github_remote.create_private` on the executor:
+the Mac's signed-in `gh` makes a **private** repository named after the
+folder under the person's own account and adds it as `origin`
+(`gh repo create <name> --private --source <root> --remote origin`).
+**Nothing is pushed.** It refuses a folder that is not enrolled, one that
+already has an `origin`, and a Mac without a signed-in `gh`; its words carry
+no address. The API action is `github_remote_project` (loopback, behind
+`_authorised`), and `enroll_project` takes `github: true`; a success marks
+the root's readiness stale.
 
 ## The warn rule, and why it never gates
 
@@ -80,3 +96,70 @@ address can carry a credential, so only the bool "origin exists" leaves
   Projects, then the project, then Readiness. A root with no entry reads
   "Not measured yet".
 - An older daemon sends none of these; every client decodes with defaults.
+
+## Hard rules: enforced or only asked for
+
+A project's instruction files say "never" and "always"; this section is the
+contract for telling the person which of those sentences anything enforces.
+It **reports and adds no enforcement**, warns and never gates: nothing in
+`dispatch.py` reads it (a test greps for `hard_rules`), Start, autopilot,
+schedules and Start when planned all run whatever the count says.
+
+- **Sources** (`hard_rules.py`, pure, stdlib only; the daemon hands it
+  texts): the root's `CLAUDE.md`, `AGENTS.md` and `.claude/agents/*.md`
+  (at most 40 files, 256 KB each), plus `LAUNCH_PROMPT_RULES`, the hard rules
+  Dark Army's own start prompts state (source label *Dark Army's start
+  prompts*; a test keeps each one's words in `dispatch.py`). "Never merge
+  into trunk" is not listed: the merge-fix run itself runs `git merge`.
+- **Extraction**: fenced code is skipped, wrapped lines of a paragraph or
+  bullet are joined, sentences split on `. ` before a capital, and a
+  sentence is a rule when it holds `never`, `always`, `must`, `must not`,
+  `do not` or `don't` (400 rules at most; text clamped to 240 characters;
+  exact duplicates dropped, first source wins). A line carrying
+  `<!-- judgment -->` marks its sentences as left to judgement on purpose.
+- **Subjects**, conservative: when unsure a phrase is an action the rule is
+  left to judgement, never counted as a gap. A subject is a backticked
+  command (first word `git`, `rm`, `curl`, `pytest`, ...); a backticked
+  *file path* only with an access verb (delete, remove, write, edit, read,
+  kill, overwrite, cat ...) in the sentence, or a test file; and plain-word
+  git verbs (`commit`, `push`, `tag`, `stash`, `reset --hard`, `checkout`,
+  `restore`, `force-push`, delete a branch) when the sentence says `git`, or
+  with a "never" word names two or more of them ("Never commit, push, tag").
+  Never subjects: markdown and skill pointers, slash commands, `$VAR` paths,
+  bare directories (`tests/`), anything under 3 characters. A rule with no
+  "never" or "must not" whose subjects nothing covers is a thing to do, not
+  to stop, and reads as judgement.
+- **Classification**, no model asked. Each subject is covered by the first
+  of deny, ask, hook, ci; the rule is **enforced only when every subject is
+  covered** (its kind is the strongest of them). One uncovered subject makes
+  it `prose`, and `how` says "Partly: ...; nothing stops ...".
+
+  | `kind` | When a subject is covered by |
+  |---|---|
+  | `judgment` | the marker, no subject, or a thing to do nothing covers |
+  | `deny` | a `permissions.deny` row (`deny_covers`) |
+  | `ask` | an `ask` row, when no settings file is `bypassPermissions` |
+  | `hook` | a command subject, on word boundaries, in a `PreToolUse` or `Stop` hook's command or the in-root script it names; Dark Army's own notify hook never counts |
+  | `ci` | for a rule with no negator only (a prohibition is never enforced by a workflow that runs the command): the subject on word boundaries in a `run:` command of `.github/workflows/*.yml` (never `paths:` filters, triggers or step names), or a present test file whose runner a `run:` runs |
+  | `prose` | a prohibition with a subject, not fully covered: **only asked for** |
+
+  Settings read: `<root>/.claude/settings.json`, `settings.local.json` and
+  `~/.claude/settings.json` (the one file read outside a root). False comfort
+  is the worst failure, so matching is literal and conservative.
+- **Measured** in `_measure_readiness`'s executor pass, so the cadence, the
+  cache and `readiness.same` are the score's own. The summary rides the
+  readiness summary as its **`rules` key**, not an eighth item: `score`,
+  `total`, `warn` and `line` are unchanged. The list is cached beside it
+  (`_hard_rules_by_root`, replaced never mutated) and served by
+  `GET /api/hard-rules?root=` (desk token only, loopback only, never on
+  `SESSION_READS` or a sealed door, never a scan: a dict lookup). An
+  unmeasured root marks itself stale and answers `available: false`.
+- **Where it shows**: Settings, Projects, a project, *Hard rules · N rules
+  are only asked for · ...* (a press opens the window); the goal card's
+  tile and card window under the readiness line; the card window's and the
+  composer's Start when planned tick; Settings, Board, Maintenance for Dark
+  Army's own checkout. Every sentence is the daemon's `line`; the panel
+  counts nothing and chooses amber from `prose_only` only. The window is
+  `HardRulesWindow.swift`, an auxiliary window of the panel.
+- **Measured anonymously**: `hard_rules_opened` (panel; `via`, `prose_only`)
+  and `hard_rules_counted` (daemon; counts and `own_checkout`), never a word.

@@ -712,6 +712,43 @@ def _write_render(
 
 
 
+def _gitignore_change_is_the_packs(folder: str, lines: list[str]) -> bool:
+    """Whether every uncommitted line in `.gitignore` is one the pack offers,
+    its header or a blank — so committing it takes nothing of the person's."""
+    added = enrollment.uncommitted_additions(folder, GITIGNORE_KEY)
+    if not added:
+        return False
+    ours = {pack_gitignore.canonical(line) for line in lines} - {""}
+    for line in added:
+        text = line.strip()
+        if not text or text == pack_gitignore.HEADER:
+            continue
+        if pack_gitignore.canonical(text) not in ours:
+            return False
+    return True
+
+
+def _commit_new_pack_files(folder: str, mapping: dict,
+                           lines: list[str]) -> str:
+    """Commit what the pack added (`enrollment.commit_new_files`): the
+    rendered paths now untracked, and `.gitignore` when the pack's lines are
+    its only uncommitted change. A note, "" for nothing. Never raises: a
+    failed commit leaves the pack written, as before."""
+    # Only the top of a work tree is committed into: no `.git` here means no
+    # git is run at all (a plain folder, or one inside a bigger repository).
+    if not os.path.lexists(os.path.join(folder, ".git")):
+        return ""
+    try:
+        also = ((GITIGNORE_KEY,)
+                if _gitignore_change_is_the_packs(folder, lines) else ())
+        return enrollment.commit_new_files(
+            folder, [key for key in mapping if _admissible(key)], also=also)
+    except Exception:
+        logger.exception("agent pack: could not commit the new files in %s",
+                         folder)
+        return ""
+
+
 def detect_app(folder: str) -> str:
     """The Xcode project's name under ``ios/``, or "" when there is none.
 
@@ -800,6 +837,9 @@ def install_pack(
                 lines = pack_render.gitignore_lines(
                     profile, source, user_profiles_dir())
                 offered, ignore_note = _offer_gitignore(folder, lines, offered)
+                commit_note = _commit_new_pack_files(folder, mapping, lines)
+                ignore_note = "; ".join(
+                    n for n in (ignore_note, commit_note) if n)
         except Exception as exc:
             logger.exception("agent pack install into %s failed", folder)
             pack_ledger.update(folder, last_result="install failed")
@@ -1023,6 +1063,13 @@ def _resync_one(root: str, raw: dict, source: Path, models=None,
             lines = pack_render.gitignore_lines(
                 profile, source, user_profiles_dir())
             offered, ignore_note = _offer_gitignore(folder, lines, offered)
+            # Also the pack files an earlier build left uncommitted: the
+            # launch resync is what heals a project installed before this.
+            commit_note = _commit_new_pack_files(folder, mapping, lines)
+            if commit_note:
+                logger.info("agent pack: %s: %s", Path(folder).name,
+                            commit_note)
+            ignore_note = "; ".join(n for n in (ignore_note, commit_note) if n)
         if pack_ledger.entry(root) is None:
             return
         pack_ledger.update(

@@ -647,6 +647,76 @@ def _route_rows(kids: list, rows: list, chips: dict) -> str:
     return " · ".join(parts)
 
 
+#: The tone a board card's AUTO mark is drawn in, by its step's reading:
+#: `warn` (amber — stuck, somebody has to look), `quiet` (dim — finished or
+#: replaced), `""` (the accent — running, next or waiting its turn).
+_WARN_STATES = ("held",)
+_QUIET_STATES = ("done", "replaced")
+_WARN_CHIPS = _STUCK_CHIPS
+_QUIET_CHIPS = ("merged", "done", "replaced")
+
+
+def step_readings(kids: Iterable[Mapping], goal_on: bool,
+                  merging_ids: Iterable[str] = ()) -> dict:
+    """Where each of one goal's cards stands, for the AUTO mark the board
+    card wears: `{card id: (status words, tone)}`. The Autopilot page's own
+    reading (`card_chip`, `_route_rows`), so the board and the page never
+    disagree; a route step reads `Step 4 of 15 · running`, a card that is no
+    step its chip's words. While autopilot is off a step that would start
+    next or waits its turn says so. Pure."""
+    kids = [k for k in kids or () if isinstance(k, Mapping)]
+    if not kids:
+        return {}
+    merging_ids = set(merging_ids or ())
+    routed = goals.has_route(kids)
+    if routed:
+        # Route order, as the page draws it: the first startable step in
+        # this order is the one `_route_rows` calls next.
+        kids = sorted(kids, key=lambda c: (
+            2 if goals.route_replaced(c)
+            else 0 if goals.route_place(c) is not None else 1,
+            goals.route_place(c) or 0))
+    chips = {str(k.get("id") or ""): card_chip(
+        k, goal_on=goal_on, merging=str(k.get("id") or "") in merging_ids)
+        for k in kids}
+    rows = [{"card_id": str(k.get("id") or "")} for k in kids]
+    if routed:
+        _route_rows(kids, rows, chips)
+    total = sum(1 for k in kids if goals.route_place(k) is not None)
+    out = {}
+    for kid, row in zip(kids, rows):
+        kid_id = row["card_id"]
+        state = str(row.get("route_state") or "")
+        words = str(row.get("route_words") or "")
+        n = row.get("step") or 0
+        if words and n:
+            head = f"Step {n}"
+            if words.startswith(head):
+                words = f"Step {n} of {total}" + words[len(head):]
+            # A tile read in passing: plainer words than the page's list.
+            if state == "next":
+                words = f"Step {n} of {total} · up next"
+            elif state == "waiting" and " · after " in words:
+                words = words.replace(" · after ", " · waits for ", 1)
+            elif state == "waiting":
+                # Nothing it builds on is open: only the one-at-a-time
+                # route order holds it behind the step that is up next.
+                words = f"Step {n} of {total} · ready, waits its turn"
+            if not goal_on and state in ("next", "waiting"):
+                words += " · autopilot off"
+            tone = ("warn" if state in _WARN_STATES
+                    else "quiet" if state in _QUIET_STATES else "")
+        elif words:
+            tone = "quiet" if state in _QUIET_STATES else ""
+        else:
+            chip = chips.get(kid_id, "")
+            words = CHIP_WORDS.get(chip, "")
+            tone = ("warn" if chip in _WARN_CHIPS
+                    else "quiet" if chip in _QUIET_CHIPS else "")
+        out[kid_id] = (words, tone)
+    return out
+
+
 def _needs_you(goal, kids, rows, chips, permission_ids, state) -> list:
     out = []
     by_id = {r["card_id"]: r for r in rows}
