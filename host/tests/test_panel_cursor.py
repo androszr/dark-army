@@ -276,7 +276,10 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # 2026-12-17 the session row's Delete card & close terminal button, on a
     # planning terminal that found nothing to plan (`RowBars.swift`): 314 to
     # 315.
-    assert 80 <= count <= 315, (
+    # 2026-12-19 the Autopilot page's Keep going for a week button on a
+    # standing loop (`AutopilotPane.swift`, `docs/standing-loops.md`),
+    # gated on the press in flight: 315 to 316.
+    assert 80 <= count <= 316, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

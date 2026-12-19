@@ -184,6 +184,10 @@ def _isolate_sessions(tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "REPO_FACTS_HINT_PATH",
                         tmp_path / "repo-facts-hint.json")
     monkeypatch.setattr(paths, "TOOL_USAGE_PATH", tmp_path / "tool-usage.json")
+    # A standing loop's daily readings (loops.py): the analytics review's
+    # pass records them, and no test may write the machine's own.
+    monkeypatch.setattr(paths, "LOOP_READINGS_PATH",
+                        tmp_path / "loop-readings.json")
 
 
 @pytest.fixture(autouse=True)

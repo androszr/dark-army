@@ -522,6 +522,9 @@ def test_the_diarys_kind_tuple_is_unchanged_by_the_auto_start():
         "merge_trip", "merge_trip_resumed",
         # Mission Control tidying the board: counts only.
         "board_tidy",
+        # A standing loop (`docs/standing-loops.md`): renewed, lapsed, a
+        # day's reading stored and a card refused; counts and fixed words.
+        "loop_renewed", "loop_lapsed", "loop_reading", "loop_card_refused",
     )
 
 

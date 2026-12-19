@@ -4137,6 +4137,13 @@ class ApiServer:
                      # LAN_ACTIONS, REMOTE_ACTIONS nor _LAN_BOARD, because it
                      # publishes outside the Mac (a phone press is a follow-up).
                      "board_open_issue",
+                     # A person's Keep going for a week on a standing loop
+                     # (`docs/standing-loops.md`). **Loopback only**, the
+                     # desk token alone: on neither LAN_ACTIONS,
+                     # REMOTE_ACTIONS nor _LAN_BOARD, so no agent and no
+                     # paired bot can renew a loop (the phone is a follow-up,
+                     # which will also add it to `BOT_NEVER_ACTIONS`).
+                     "board_loop_renew",
                      # A person's Passed / Failed on a manual check file.
                      # Keyed on the file, never a card: handled before the
                      # card_id check. On both phone tuples — see
@@ -7261,6 +7268,16 @@ class ApiServer:
             ok, detail = await self._daemon.open_issue(card_id, by="person")
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
+        if action == "board_loop_renew":
+            # A person's renewal of a standing loop's week. The desk token
+            # alone reaches here (`_authorised`), and the verb re-checks the
+            # card and its charter at the moment it writes.
+            card, detail = await self._daemon.renew_loop(card_id)
+            body = json.dumps({
+                "ok": card is not None, "detail": detail,
+                "card_id": (card or {}).get("id", ""),
+            }).encode()
+            return (200 if card is not None else 409), "application/json", body
         if action == "board_promote":
             card, detail = await self._daemon.promote_card(card_id)
             body = json.dumps({
