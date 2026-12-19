@@ -36,6 +36,7 @@ enum InboxLayout {
     static func verb(for wire: InboxWireKind) -> String {
         switch wire {
         case .permission, .question, .startAsked: return "Answer"
+        case .decision: return "Answer"
         case .endedWork, .reviewPicks: return "Review"
         case .mergeTrip: return "Open"
         case .settingProposed: return "Answer"

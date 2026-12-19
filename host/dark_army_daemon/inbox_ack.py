@@ -34,12 +34,15 @@ logger = logging.getLogger("dark-army")
 # `merge_trip` is a project whose automatic starts are paused (key `p:<root>`,
 # `docs/card-worktrees.md`); its fingerprint is `merge_trip_material`, so a
 # dismissed entry returns only with a new trip.
+# `decision` is a card waiting on the person's one-way answer
+# (`dark_army_needs_decision`); its material is the question, so a new
+# question unhides, and answering forgets the row (`forget_kind`).
 # `setting_proposed` is Mission Control proposing a Settings switch (key
 # `g:<setting id>`, `daemon_setting_asks.py`); its fingerprint is the proposal's
 # own id, so a newer proposal is a new subject, and Dismiss is the person's No.
 ACK_KINDS = frozenset({"question", "waiting", "ended_work", "manual_check",
                        "start_asked", "review_picks", "merge_trip",
-                       "setting_proposed"})
+                       "setting_proposed", "decision"})
 NEVER_KINDS = frozenset({"permission"})
 # Above `BobDaemon.BOARD_MANUAL_CHECK_LIMIT` with room for sessions: a
 # dismissed manual check stays a live subject until its steps are cleared,
@@ -160,6 +163,11 @@ def card_kind_and_fp(card: dict) -> Optional[tuple[str, str]]:
     plan are not inbox subjects."""
     if not isinstance(card, dict):
         return None
+    # A parked decision outranks everything else the card is live under: it
+    # is the specific thing the person must do, and the card holds one entry.
+    if card.get("decision_due"):
+        return "decision", fingerprint(
+            "decision", str(card.get("decision_question") or ""))
     if card.get("needs_you"):
         return "ended_work", fingerprint("ended_work", "")
     if card.get("manual_check_due"):
@@ -223,6 +231,19 @@ class InboxAckStore:
         with self._lock:
             current = self._acks.get(key)
             if current is None or current[0] != "waiting":
+                return
+            del self._acks[key]
+            self._save_locked()
+
+    def forget_kind(self, key: str, kind: str) -> None:
+        """Drop the key's hide only when it is a ``kind`` one
+        (`forget_waiting`'s shape): an answered decision's hide must not
+        take a different subject's hide on the same card with it."""
+        if not key:
+            return
+        with self._lock:
+            current = self._acks.get(key)
+            if current is None or current[0] != kind:
                 return
             del self._acks[key]
             self._save_locked()

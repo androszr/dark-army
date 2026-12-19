@@ -452,6 +452,13 @@ struct PanelView: View {
             }
             show(row)
         case .card(let id):
+            // A parked decision opens the card, never the agent: the answer
+            // box is on the card (`BoardCardSheet.decisionSection`).
+            if item.wire == .decision,
+               let card = client.snapshot.board.cards.first(where: { $0.id == id }) {
+                showCard(card: card)
+                return
+            }
             // A card whose assistant is still in the fleet opens that agent's
             // row and its detail tabs, the card one press away; the card
             // itself only once the agent is gone (3 Oct 2026).

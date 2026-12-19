@@ -73,6 +73,11 @@ enum InboxWireKind: Int, Hashable {
     /// stored id — is unchanged; its kind is ANSWER, and the entry routes to
     /// Settings, where Apply lives — the inbox routes and does not answer.
     case settingProposed
+    /// A card parked on a one-way question (`decision_due`,
+    /// `dark_army_needs_decision`). Last so every earlier raw value — and so
+    /// every `InboxItem.id` — is unchanged; its kind is ANSWER, the person
+    /// decides. The answer box is on the card, so the entry opens the card.
+    case decision
 
     var name: String {
         switch self {
@@ -85,6 +90,7 @@ enum InboxWireKind: Int, Hashable {
         case .reviewPicks: return "review_picks"
         case .mergeTrip: return "merge_trip"
         case .settingProposed: return "setting_proposed"
+        case .decision: return "decision"
         }
     }
 
@@ -92,6 +98,7 @@ enum InboxWireKind: Int, Hashable {
         switch self {
         case .permission, .question, .startAsked, .reviewPicks: return .answer
         case .settingProposed: return .answer
+        case .decision: return .answer
         case .endedWork, .manualCheck, .mergeTrip: return .look
         case .waiting: return .stopped
         }
@@ -145,6 +152,8 @@ enum InboxFingerprint {
             return value(kind: name, material: card?.manualSteps ?? "")
         case .startAsked:
             return value(kind: name, material: card?.startAskId ?? "")
+        case .decision:
+            return value(kind: name, material: card?.decisionQuestion ?? "")
         case .reviewPicks, .mergeTrip:
             return value(kind: name, material: material)
         case .settingProposed:
@@ -318,7 +327,25 @@ enum Inbox {
             // needs a person happened. A card the daemon dated with none
             // falls back to when it was written — never to `now`, which
             // would restart the clock on every frame.
-            if card.needsYou {
+            if card.decisionDue {
+                // A parked one-way question outranks everything else the
+                // card is live under: it is the specific thing the person
+                // must do, and the card holds one entry. Dated from the bound
+                // row's quiet moment where the fleet has it, else undated —
+                // never the card's `createdAt`.
+                let bound = card.sessionId.isEmpty ? nil
+                    : rows.first(where: { $0.agent.sessionId == card.sessionId })?.agent
+                        ?? fleet.row(session: card.sessionId)?.0
+                var since: Double = 0
+                if let bound = bound, now > 0, bound.idleSeconds > 0 {
+                    since = now - bound.idleSeconds
+                }
+                out.append(InboxItem(wire: .decision, project: card.project,
+                                     title: name, detail: card.decisionQuestion,
+                                     target: target, cardId: card.id,
+                                     sessionId: card.sessionId,
+                                     since: since))
+            } else if card.needsYou {
                 // What the ended session reported, where its row carries a
                 // report (`fleet`, every bucket); the card's summary else.
                 let ended = card.sessionId.isEmpty ? nil
