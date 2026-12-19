@@ -2911,3 +2911,30 @@ whole contract and the Mac's half are in `docs/card-sources.md`.)
 - Each choice is counted as `phone_board_filter_changed` (facet, value, on,
   active: closed lists only), forwarded by the Mac like the phone's other events.
 - The choice is view state, never sent; the phone writes nothing for it.
+
+## The local model (`docs/local-model.md`)
+
+The phone chooses and watches the local model; it computes nothing about it.
+Every sentence below is the Mac's, drawn verbatim, and every part is **absent
+where the Mac sends nothing** (an older Mac decodes `local_model.state == ""`,
+`local_models == []`, `local_line == ""`, an agent's `local_model == ""`).
+
+- **A card's model picker** (`CardDetailView`) and **the composer's**
+  (`ComposerView`) list the Mac's `models["claude"]`, which now includes
+  `local:<tag>` entries, labelled `Local · <tag>` by `Board.modelLabel`
+  (byte-equal with the panel). A local choice draws `board.localNote` under the
+  picker in plain words. A card's `local:` model sent to an older Mac is refused
+  by its store in words.
+- **+ Terminal** (`NewTerminalSheet`) draws a **Run on** row for Claude only,
+  and only when `local_model.terminal_supported` is true (an older Mac would
+  ignore `model` on `spawn_terminal` and start on Claude); the press sends
+  `model` (the Ollama tag, `PhoneAdhocTerminal.model`) only when a local choice
+  is picked. The arm key includes the choice.
+- **The dashboard's local-model box** (`DashboardView`) draws the section's
+  `headline`, `context_warning`, the two blocks' `words`, the last speed test's
+  words and the savings note. No Test speed button: the Mac measures it.
+- **A LOCAL chip** (`LocalMark`, byte-equal with the panel's) on a fleet row
+  whose agent carries `local_model`, in the dashboard and in `PhoneProcessRow`.
+- **A card that ran locally** states `local_line` beside `account_line`.
+- A goal-wide "Steps run on" choice is the Mac's alone; the phone sets one
+  step's model through its existing card picker.

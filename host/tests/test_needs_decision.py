@@ -202,7 +202,7 @@ def test_a_v37_file_gains_the_columns_and_an_old_insert_still_lands(tmp_path):
                 got["decision_session_id"]) == ("", "", "")
         version = store._conn.execute(
             "SELECT value FROM schema_meta WHERE key = 'version'").fetchone()
-        assert int(version[0]) == board_mod.SCHEMA_VERSION == 43
+        assert int(version[0]) == board_mod.SCHEMA_VERSION == 44
         # What a v37 build writes: a row naming none of the new columns.
         store._conn.execute(
             "INSERT INTO cards (id, title, project, root, column_name, "

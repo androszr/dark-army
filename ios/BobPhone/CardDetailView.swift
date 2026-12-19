@@ -1217,6 +1217,15 @@ struct PhoneCardDetailView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel(card.accountLine)
         }
+        // The local model's own line, the Mac's words verbatim; absent on
+        // every card that did not run there (`local_line`).
+        if !card.localLine.isEmpty {
+            Text(card.localLine)
+                .font(Theme.Text.meta.mono())
+                .foregroundStyle(Theme.faint)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(card.localLine)
+        }
         // An agent-filed bug report's place on GitHub: the Mac's sentence
         // verbatim and a link once it is open. No press here — opening is
         // the Mac's alone (`docs/agent-issues.md`).
@@ -2382,6 +2391,15 @@ struct PhoneCardDetailView: View {
             .accessibilityValue(pressed == .model
                                 ? "\(shownModelLabel), \(spokenMark)"
                                 : shownModelLabel)
+            // The Mac's one honest warning under a local choice: free and
+            // private, but much weaker than Claude and slower
+            // (`docs/local-model.md`). Plain words, no error styling.
+            if board.isLocal(card.model), !board.localNote.isEmpty {
+                Text(board.localNote)
+                    .font(Theme.Text.micro.prose())
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

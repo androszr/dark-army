@@ -46,6 +46,24 @@ enum AdhocSpawn {
     static func canStart(root: String, tool: String) -> Bool {
         !root.isEmpty && !tool.isEmpty
     }
+
+    /// The "Run on" choices: the daemon's local choices (`local:<tag>`), for
+    /// Claude only and only where the daemon says it takes a model on
+    /// `spawn_terminal` — an older daemon would ignore the field and start on
+    /// Claude's servers, so the row is **absent, never inert** there.
+    static func localChoices(tool: String, models: [String],
+                             terminalSupported: Bool) -> [String] {
+        tool == "claude" && terminalSupported ? models : []
+    }
+
+    /// What the press sends as `model`: the Ollama tag of the picked local
+    /// choice, `""` otherwise (Claude's own servers). Byte-equal with the
+    /// phone's `AdhocSpawn.model`.
+    static func model(tool: String, picked: String, models: [String]) -> String {
+        guard tool == "claude", models.contains(picked),
+              picked.hasPrefix("local:") else { return "" }
+        return String(picked.dropFirst(6))
+    }
 }
 
 /// The press that opens the sheet. `BacklogView`'s START PROJECT styling,
@@ -88,6 +106,11 @@ struct AdhocTerminalSheet: View {
     let installed: [String: Bool]
     @Binding var root: String
     @Binding var tool: String
+    /// The local choices the "Run on" row offers (empty hides the row), the
+    /// caveat sentence under it, and the pick (`""` is Claude's servers).
+    var localChoices: [String] = []
+    var localNote = ""
+    @Binding var localModel: String
     /// The daemon's own words on a refusal, drawn verbatim — the board draws
     /// `dispatch_error` the same way, and a sentence Dark Army composed always
     /// beats one this view invents.
@@ -144,6 +167,36 @@ struct AdhocTerminalSheet: View {
                                    pick: { tool = $0 })
                 }
                 Spacer(minLength: 0)
+            }
+
+            if !localChoices.isEmpty {
+                HStack(spacing: 8) {
+                    Text("Run on")
+                        .font(Theme.mono(11))
+                        .foregroundStyle(Theme.dim)
+                    // A Menu, not a Picker: the sheet's one Picker is the
+                    // project's (`test_the_adhoc_sheet_keeps_only_the_project_picker`).
+                    Menu {
+                        Button("Claude's servers") { localModel = "" }
+                        ForEach(localChoices, id: \.self) { choice in
+                            Button(Board.modelLabel(choice)) { localModel = choice }
+                        }
+                    } label: {
+                        Text(localModel.isEmpty ? "Claude's servers"
+                                                : Board.modelLabel(localModel))
+                            .font(Theme.mono(11))
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .clickable()
+                    .accessibilityLabel("Run on")
+                }
+                if !localModel.isEmpty, !localNote.isEmpty {
+                    Text(localNote)
+                        .font(Theme.mono(10))
+                        .foregroundStyle(Theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             if !refusal.isEmpty {

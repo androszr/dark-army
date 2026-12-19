@@ -125,6 +125,8 @@ from .daemon_issues import IssueVerbsMixin
 from .daemon_recovery import RecoveryMixin
 from .daemon_flags import FlagsMixin
 from .daemon_handoff import HandoffMixin
+from .daemon_local import LocalModelMixin
+from . import local_models
 from .daemon_steering import SteeringMixin
 from .daemon_maintenance import MaintenanceVerbsMixin
 from .daemon_review import ReviewVerbsMixin
@@ -1912,7 +1914,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 AnalyticsReviewMixin, RepoEconomyMixin, RecoveryMixin,
                 SteeringMixin, FlagsMixin, HandoffMixin, ScoutingVerbsMixin,
                 MergeTripMixin, GoalThreadMixin, LoopsMixin,
-                SettingAsksMixin, PilotLessonsMixin):
+                SettingAsksMixin, PilotLessonsMixin, LocalModelMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -7899,6 +7901,19 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         terminal stayed open, which is precisely what eviction exists to catch."""
         data = flatten_statusline(msg.get("data") or {})
         sid = data.get("session_id") or msg.get("session_id") or ""
+        if local_models.is_local_model_id(data.get("model_id")):
+            # A session on the local model (`docs/local-model.md`): the one
+            # seam that recognises it. It costs nothing — Claude Code would
+            # price an unknown model by its own guess, and `run_figures`,
+            # `fleet_figures` and the history samples all read this field —
+            # and it spends none of any Claude window, so the limit fields
+            # are cleared and `limits.claude_payloads` can never let this
+            # row furnish Main's bars.
+            data["cost_usd"] = 0.0
+            for key in ("five_hour_pct", "five_hour_resets_at",
+                        "seven_day_pct", "seven_day_resets_at"):
+                data[key] = None
+            data["local_model"] = str(data.get("model_id") or "")
         if sid:
             data["received_at"] = time.time()
             self._session_metrics[sid] = data
@@ -11022,6 +11037,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             for key, value in codex_metrics.items():
                 metrics.setdefault(key, value)
             entry["metrics"] = metrics
+            # A session on the local model wears a LOCAL mark on both clients
+            # (`docs/local-model.md`); the key is absent on every other row.
+            if metrics.get("local_model"):
+                entry["local_model"] = str(metrics["local_model"])
             # The project, resolved from the enrolled roots rather than left
             # as the `basename(cwd)` the stub arrived with. Here rather than in
             # `_collect_agent_stubs` because this is the one place every kind of
@@ -11229,6 +11248,12 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             self._observe_account_readings(out)
         except Exception:
             logger.warning("could not record account readings", exc_info=True)
+        # The local model's ledger: every live local row, and the ones that
+        # just ended (`daemon_local.py`).
+        try:
+            self._observe_local_usage(out)
+        except Exception:
+            logger.warning("could not record local usage", exc_info=True)
 
         # Which of those signals has earned an interrupt. Kept separate from the
         # engine above because the two answer different questions at different
@@ -11322,6 +11347,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         self._vitals_refresh()
         # Today's spend at API prices, memoised (`spend_snapshot`).
         self._spend_refresh()
+        # Ollama's reading, memoised (`local_model_snapshot`).
+        self._local_refresh()
         return out
 
     def _decide_battery_buzz(self) -> None:
@@ -11541,28 +11568,38 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # config and tool reach against, so a namer starts where there is
         # nothing to read, never the state dir (access key, device list). It
         # outlives the process: spawn and wait both happen inside the `with`.
+        # On the local model when Settings says so and Ollama is serving it
+        # (`_helper_launch`); otherwise the argv is byte-identical to before.
+        argv, timeout, local_tag = self._helper_launch(
+            "title", session_title.argv(claude_bin, request, words),
+            session_title.TIMEOUT_SECONDS)
+        began = time.monotonic()
         with tempfile.TemporaryDirectory(prefix="dark-army-titles-") as scratch:
             try:
                 proc = await asyncio.create_subprocess_exec(
-                    *session_title.argv(claude_bin, request, words),
+                    *argv,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.DEVNULL,
                     cwd=scratch,
                     env=subprocess_env.clean_env(),
                 )
                 out, _ = await asyncio.wait_for(
-                    proc.communicate(), timeout=session_title.TIMEOUT_SECONDS)
+                    proc.communicate(), timeout=timeout)
             except (asyncio.TimeoutError, OSError, ValueError):
                 if proc is not None and proc.returncode is None:
                     try:
                         proc.kill()
                     except ProcessLookupError:
                         pass
+                self._record_local_helper(
+                    "title", False, time.monotonic() - began, local_tag)
                 self._titles_shop.note_failed(sid)
                 logger.debug("session title for %s did not finish", sid[:12],
                              exc_info=True)
                 return
         title = self._titles_shop.note(sid, out.decode("utf-8", "replace"))
+        self._record_local_helper(
+            "title", bool(title), time.monotonic() - began, local_tag)
         if title:
             logger.info("Named session %s: %s", sid[:12], title)
             # The name changed without the transcript changing, so nothing else
@@ -11721,6 +11758,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 sid = entry.get("session_id") or ""
                 if (not sid or (entry.get("provider") or "claude") != "claude"
                         or entry.get("kind") == "background"
+                        or entry.get("local_model")
                         or self._session_provider(sid) not in (None, "", "claude")):
                     continue
                 live.add(sid)

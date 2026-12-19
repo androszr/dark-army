@@ -200,6 +200,10 @@ class HandoffMixin:
                 sid = entry.get("session_id") or ""
                 if (not sid or (entry.get("provider") or "claude") != "claude"
                         or entry.get("kind") == "background"
+                        # A session on the local model uses none of any
+                        # account's window and its argv leads with `env`
+                        # (`docs/local-model.md`): never handed off.
+                        or entry.get("local_model")
                         or self._session_provider(sid) not in (None, "", "claude")):
                     continue
                 live.add(sid)

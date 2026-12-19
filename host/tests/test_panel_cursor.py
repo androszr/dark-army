@@ -293,7 +293,10 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # enforced.md`): 322 to 325.
     # 2026-12-19 the chat's control room: an agent banner's monitor opens
     # the full banner (`Markdown.swift`'s `AgentBannerMonitor`): 325 to 326.
-    assert 80 <= count <= 326, (
+    # 2026-12-19 the local model: Test speed on the dashboard's local-model
+    # box, the new-terminal sheet's Run on menu and the goal card's Steps run
+    # on picker (`docs/local-model.md`): 326 to 329.
+    assert 80 <= count <= 329, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

@@ -30,6 +30,24 @@ enum PhoneAdhocTerminal {
         !root.isEmpty && !tool.isEmpty
     }
 
+    /// The "Run on" choices: the Mac's local choices (`local:<tag>`), for
+    /// Claude only and only where the Mac says it takes a model on
+    /// `spawn_terminal` — an older Mac would ignore the field and start on
+    /// Claude's servers, so the row is **absent, never inert** there.
+    /// Byte-equal with the panel's `AdhocSpawn.localChoices`.
+    static func localChoices(tool: String, models: [String],
+                             terminalSupported: Bool) -> [String] {
+        tool == "claude" && terminalSupported ? models : []
+    }
+
+    /// What the press sends as `model`: the Ollama tag of the picked local
+    /// choice, `""` otherwise. Byte-equal with the panel's `AdhocSpawn.model`.
+    static func model(tool: String, picked: String, models: [String]) -> String {
+        guard tool == "claude", models.contains(picked),
+              picked.hasPrefix("local:") else { return "" }
+        return String(picked.dropFirst(6))
+    }
+
     /// The default folder: the shared project choice when it names an
     /// enrolled project, else the first enrolled one, else nothing.
     static func defaultRoot(active: String, enrolled: [EnrolledProject]) -> String {
