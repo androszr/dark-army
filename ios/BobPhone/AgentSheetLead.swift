@@ -79,6 +79,43 @@ enum AgentSheetLead {
             .filter { !$0.isEmpty }
             .joined(separator: "\n\n")
     }
+
+    /// One labelled fact on the Details page.
+    struct DetailFact: Equatable, Hashable {
+        var label: String
+        var value: String
+    }
+
+    /// The facts worth a row: values trimmed, the empty ones dropped, order
+    /// kept. A bare `—` stays: it says "none", which is a fact.
+    static func facts(_ pairs: [(String, String)]) -> [DetailFact] {
+        pairs.compactMap { pair in
+            let value = pair.1.trimmingCharacters(in: .whitespacesAndNewlines)
+            return value.isEmpty ? nil : DetailFact(label: pair.0, value: value)
+        }
+    }
+
+    /// The helpers row's value: the summary when no names are known, else
+    /// the count and the qualified names.
+    static func helpersValue(count: Int, names: [String], summary: String) -> String {
+        names.isEmpty ? summary : "\(count) · " + names.joined(separator: ", ")
+    }
+
+    /// The Details page's sections, top to bottom.
+    enum DetailsSection: String, CaseIterable {
+        case status, latest, run, place, origin, collaboration
+
+        var title: String {
+            switch self {
+            case .status: return ""
+            case .latest: return "LATEST MESSAGE"
+            case .run: return "RUN"
+            case .place: return "WHERE"
+            case .origin: return "ORIGIN"
+            case .collaboration: return "COLLABORATION"
+            }
+        }
+    }
 }
 
 /// How the conversation's turns become rows. A tool result never draws a

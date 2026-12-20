@@ -47,6 +47,7 @@ from . import board
 from . import board_queue
 from . import board_workflow
 from . import card_epics
+from . import chief as chief_mod
 from . import card_line_notes
 from . import card_run_steps
 from . import card_source
@@ -109,44 +110,56 @@ _RUNNING_FROM_FRAME = object()
 
 #: `open_mission` while the pty broker link is down. The terminal map says
 #: nothing mid-reconnect (`PtyHost.connected`), so spawning would risk a
-#: second Mission Control beside one the broker still holds. Transient in
+#: second Lead Agents beside one the broker still holds. Transient in
 #: its words, never in `dispatch._TRANSIENT_REFUSALS` — no queue holds it.
 MISSION_HOST_RECONNECTING_REFUSAL = (
     "Dark Army is reconnecting to its terminals — try again in a moment")
-#: `open_mission` with no checkout to run in: Mission Control reads plans
+#: `open_mission` with no checkout to run in: Lead Agents reads plans
 #: and the docs off Dark Army's own source tree, and an installed
 #: release with no `repo-root` stamp has none.
-MISSION_NO_CHECKOUT_REFUSAL = "Mission Control needs Dark Army's own checkout"
+MISSION_NO_CHECKOUT_REFUSAL = "Lead Agents needs Dark Army's own checkout"
 #: `open_mission` when that checkout is not enrolled — the ad-hoc rule.
 MISSION_NOT_ENROLLED_REFUSAL = (
     "Dark Army's own checkout is not enrolled — enrol it under Projects")
 #: `end_mission` with nothing to end.
-MISSION_NOT_RUNNING_REFUSAL = "Mission Control is not running"
+MISSION_NOT_RUNNING_REFUSAL = "Lead Agents is not running"
 #: `end_mission` when the terminal at the recorded handle no longer wears
-#: Mission Control's pty name, or its bound session was not started as
-#: Mission Control: the record is stale and the close would aim at somebody
+#: Lead Agents' pty name, or its bound session was not started as
+#: Lead Agents: the record is stale and the close would aim at somebody
 #: else's terminal.
 MISSION_IDENTITY_REFUSAL = (
-    "that terminal is no longer Mission Control's — nothing was closed")
+    "that terminal is no longer Lead Agents' — nothing was closed")
 #: `end_mission` when the broker did not confirm the close — an RPC timeout
 #: or a lost link. The record is kept: the process may well be alive, and a
 #: record blanked here would let the next open start a second one.
 MISSION_CLOSE_FAILED_REFUSAL = (
-    "Dark Army could not confirm the close — Mission Control may still be "
+    "Dark Army could not confirm the close — Lead Agents may still be "
     "running; try again")
 #: The `open_mission` reply detail while a live one is already there.
 MISSION_ALREADY_RUNNING = mission.ALREADY_RUNNING
-#: At most this many extra Mission Control tabs live at once.
+#: At most this many extra Lead Agents tabs live at once.
 MAX_MISSION_TABS = 4
 #: `open_mission_tab` with every extra place taken.
 MISSION_TABS_FULL_REFUSAL = (
-    f"Mission Control already has {MAX_MISSION_TABS} extra tabs — close one first")
+    f"Lead Agents already has {MAX_MISSION_TABS} extra tabs — close one first")
 #: `open_mission_tab` asked for the local model with the switch off.
 MISSION_LOCAL_OFF_REFUSAL = (
-    "Mission Control may not run on the local model \u2014 turn it on in "
-    "Settings \u25b8 Board \u25b8 Pipeline")
+    "Comm's + opens Claude conversations only \u2014 use Support Agents on "
+    "the rail for Lead Agents on the local model")
+#: Support Agents pressed while Ollama lists no model it can run.
+SUPPORT_NO_LOCAL_REFUSAL = (
+    "Support Agents runs on the local model, and Ollama on this Mac lists "
+    "none right now \u2014 start Ollama and pull a model first")
+#: The name a Support Agents tab carries on the record and on Comm's strip.
+SUPPORT_TAB_NAME = "Support Agents"
+#: Support Agents' own tab budget, apart from Lead Agents'
+#: `MAX_MISSION_TABS`: a support tab never takes a Lead Agents place.
+MAX_SUPPORT_TABS = 2
+#: `open_mission_tab(support=True, another=True)` with both places taken.
+SUPPORT_TABS_FULL_REFUSAL = (
+    f"Support Agents already has {MAX_SUPPORT_TABS} tabs \u2014 close one first")
 #: `close_mission_tab` naming a tab the record does not hold.
-MISSION_TAB_UNKNOWN_REFUSAL = "that Mission Control tab is already closed"
+MISSION_TAB_UNKNOWN_REFUSAL = "that Lead Agents tab is already closed"
 
 
 
@@ -180,7 +193,7 @@ def _find_own_checkout() -> str:
 
     **Never a card's side folder**: an app run from one finds it by the
     ancestor walk, and Done later removes the folder and takes back its key —
-    Mission Control opened there lost the board mid-run. `main_checkout`
+    Lead Agents opened there lost the board mid-run. `main_checkout`
     answers the main checkout, as `enroll_self` and the build stamp do."""
     try:
         from dark_army_menubar import dev_build
@@ -342,7 +355,7 @@ def _bring_crew_output_home(output: bytes, path: str, root: str, *,
 
 
 def _mission_folder_is_stale(root: str) -> bool:
-    """True when a live Mission Control terminal runs in a folder that is not
+    """True when a live Lead Agents terminal runs in a folder that is not
     Dark Army's own checkout as `_find_own_checkout` reads it now. **Executor
     only.** An unreadable checkout answers False — keep what runs, as an
     unreadable brief does — so only a known mismatch replaces the session."""
@@ -464,10 +477,10 @@ def _plan_state(path: str) -> tuple:
     return True, _plan_digest(path)
 
 
-#: How long Mission Control's ask to start a card stays on Needs you. An
+#: How long Lead Agents' ask to start a card stays on Needs you. An
 #: hour: long enough to be seen from the phone, short enough that a stale
 #: ask does not sit there for a day. Held in memory only — a daemon restart
-#: drops every ask, and Mission Control asks again.
+#: drops every ask, and Lead Agents asks again.
 START_ASK_TTL_SECONDS = 3600.0
 
 # How long the pending-merge look waits before asking git again whether the
@@ -476,7 +489,7 @@ START_ASK_TTL_SECONDS = 3600.0
 MERGE_PENDING_RECHECK_SECONDS = 60.0
 #: At most this many asks at once; a ninth is refused, not queued.
 MAX_START_ASKS = 8
-START_ASK_BY = "Mission Control"
+START_ASK_BY = "Lead Agents"
 
 # --- Batch refinement: several Prep cards, one planning session ------------
 # The words a batch press is refused in, and the note an unplanned member is
@@ -1340,6 +1353,9 @@ class BoardVerbsMixin:
             # sends no key — which decodes false, so the phone's History
             # tile stays dim with a sentence rather than lit and 404ing.
             "history_week_supported": True,
+            # The sealed `history_insights` read, on the same argument: an older
+            # daemon sends no key and the phone draws no insights section.
+            "history_insights_supported": True,
             # And on the same argument once more: this daemon admits the
             # three objective text fields on a sealed `board_create`, and an
             # older one answers 403 for the *whole* create — so the phone
@@ -1495,7 +1511,7 @@ class BoardVerbsMixin:
             # sends no key, which decodes false, so the phone keeps the
             # face-only card and the two ends agree on when it is up.
             "live_activity_fleet": True,
-            # The four-section briefing Mission Control reads, and that a
+            # The four-section briefing Lead Agents reads, and that a
             # paired phone may fetch through its sealed door. An older Mac
             # sends no key — which decodes false — so the phone draws
             # nothing rather than 404ing the kind.
@@ -1703,7 +1719,7 @@ class BoardVerbsMixin:
         # Review and merge (`docs/card-worktrees.md`): the four keys, where
         # non-empty, composed here and drawn verbatim by both clients.
         self._decorate_merge(out)
-        # Mission Control asked for this card to be started. Published only
+        # Lead Agents asked for this card to be started. Published only
         # while the ask is fresh and the card could still take a Start —
         # a card already started, starting or finished shows no ask, so the
         # Needs you entry goes the moment somebody presses START.
@@ -5107,7 +5123,7 @@ class BoardVerbsMixin:
             self._start_ask_map().pop(str(card_id or ""), None)
         return ok, detail
 
-    # -- Mission Control's ask to start a card ---------------------------
+    # -- Lead Agents' ask to start a card ---------------------------
 
     def _start_ask_map(self) -> dict:
         """`card_id → {id, asked_at, by}`. Loop thread writes; the snapshot
@@ -5146,7 +5162,7 @@ class BoardVerbsMixin:
         return dropped is not None
 
     async def ask_start(self, session_id: str, card_id: str) -> tuple:
-        """Mission Control asks for a card to be started. `(card, detail)`.
+        """Lead Agents asks for a card to be started. `(card, detail)`.
 
         **This starts nothing.** It puts the card on Needs you, on the Mac and
         the phone, as "start asked"; the entry opens the card, and only the
@@ -5156,12 +5172,12 @@ class BoardVerbsMixin:
         launcher is untouched: this verb adds a way to be *asked*, not a way
         to start.
 
-        Only the Mission Control session may ask. Any other session is
+        Only the Lead Agents session may ask. Any other session is
         refused, so an agent working a card cannot put asks for other work
         in front of the person.
         """
         if not self._is_mission_session(session_id):
-            return None, "only Mission Control can ask Dark Army to start a card"
+            return None, "only Lead Agents can ask Dark Army to start a card"
         if not self.board_dispatch_enabled:
             return None, "Dark Army is not allowed to start sessions (see the ⋯ menu)"
         card_id = str(card_id or "").strip()
@@ -5194,7 +5210,7 @@ class BoardVerbsMixin:
 
         The hook socket authenticates nothing, so the caller is resolved from
         the port (`_board_request_session_fresh`), never taken from the
-        message, and must be Mission Control. The card id does cross this
+        message, and must be Lead Agents. The card id does cross this
         boundary — unlike the close and attach verbs — and that is safe for
         the reason `ask_start` gives: the worst a forger achieves is an entry
         on Needs you that the person dismisses. Nothing starts without their
@@ -5209,7 +5225,7 @@ class BoardVerbsMixin:
         card, detail = await self.ask_start(session_id, str(msg.get("card_id") or ""))
         if card is None:
             return {"ok": False, "detail": detail}
-        logger.info("Mission Control asked to start board card %s",
+        logger.info("Lead Agents asked to start board card %s",
                     str(card.get("id") or "")[:8])
         return {"ok": True, "detail": detail, "card_id": card.get("id"),
                 "column": card.get("column_name"), "title": card.get("title"),
@@ -5255,7 +5271,7 @@ class BoardVerbsMixin:
         return ""
 
     def _is_mission_session(self, session_id: str) -> bool:
-        """True when `session_id` is Mission Control: its main terminal or
+        """True when `session_id` is Lead Agents: its main terminal or
         one of its live extra tabs (`open_mission_tab`). A tab is a second
         Comm conversation with the same brief, so the person's word there is
         as good as in the main one; refusing it left a tab unable to tidy,
@@ -5269,11 +5285,11 @@ class BoardVerbsMixin:
                    for tab in (snap.get("tabs") or []))
 
     async def tidy_cards(self, session_id: str, remove, priority) -> tuple:
-        """Mission Control removes and re-scores cards at the person's word.
+        """Lead Agents removes and re-scores cards at the person's word.
         `(result_or_None, detail)`; `result` holds `removed`, `rescored` and
         `refused`, each a list of `(id, title[, note])`.
 
-        Only the Mission Control session may call it, and only on cards in
+        Only the Lead Agents session may call it, and only on cards in
         Prep or Backlog with no run, start, planner or queue place
         (`_tidy_refusal`), judged on the card as it is when the call lands.
         A removal is the person's own `delete_card` — the same locks, the
@@ -5284,7 +5300,7 @@ class BoardVerbsMixin:
         (`mission.allowed_tools`), so each call is a person's press.
         """
         if not self._is_mission_session(session_id):
-            return None, "only Mission Control can tidy the board"
+            return None, "only Lead Agents can tidy the board"
         if self._board is None:
             return None, "the board is not open"
         remove = [str(r or "") for r in (remove if isinstance(remove, list) else [])
@@ -5340,7 +5356,7 @@ class BoardVerbsMixin:
             "removed": len(result["removed"]),
             "count": len(result["rescored"]),
             "refused": len(result["refused"])})
-        logger.info("Mission Control tidied the board: %d removed, %d re-scored, "
+        logger.info("Lead Agents tidied the board: %d removed, %d re-scored, "
                     "%d refused", len(result["removed"]),
                     len(result["rescored"]), len(result["refused"]))
         return result, "tidied"
@@ -5348,7 +5364,7 @@ class BoardVerbsMixin:
     @staticmethod
     def tidy_reply(result: dict) -> str:
         """The tool's answer for a `tidy_cards` result: one line per card,
-        short ids and titles, so Mission Control can relay it. Pure."""
+        short ids and titles, so Lead Agents can relay it. Pure."""
         lines = [f"Removed {len(result['removed'])}, re-scored "
                  f"{len(result['rescored'])}, refused {len(result['refused'])}."]
         for cid, title in result["removed"]:
@@ -5362,7 +5378,7 @@ class BoardVerbsMixin:
     async def _handle_board_tidy_request(self, msg: dict) -> dict:
         """`dark_army_tidy_cards`, through Dark Army's channel. The caller is
         resolved from the port, never taken from the message, and must be
-        Mission Control (`tidy_cards`)."""
+        Lead Agents (`tidy_cards`)."""
         port = int(msg.get("port") or 0)
         session_id = (await self._board_request_session_fresh(port) or "") if port else ""
         if not session_id:
@@ -5387,18 +5403,18 @@ class BoardVerbsMixin:
     async def create_project(self, session_id: str, name: str,
                              profile: str = "", purpose: str = "",
                              github: bool = False) -> tuple:
-        """Mission Control makes a new project. `(root, detail)`; root is
+        """Lead Agents makes a new project. `(root, detail)`; root is
         ``""`` on a refusal and `detail` is then the reason.
 
         A folder directly inside `projects_folder()`, enrolled (which starts
         git and makes the first commit), a one-sentence purpose in its
         knowledge notes, and the agent pack asked of the menu-bar app. Only
-        Mission Control may call it: an agent working a card in some project
+        Lead Agents may call it: an agent working a card in some project
         must not be able to make folders elsewhere on the Mac. It starts no
         session and files no card.
         """
         if not self._is_mission_session(session_id):
-            return "", "only Mission Control can create a project"
+            return "", "only Lead Agents can create a project"
         slug, refusal = new_project.check_name(name)
         if refusal:
             return "", refusal
@@ -5459,13 +5475,13 @@ class BoardVerbsMixin:
             else:
                 parts.append("the agent pack could not be installed from here "
                              "— install it from Settings ▸ Projects")
-        logger.info("Mission Control created project %s", os.path.basename(root))
+        logger.info("Lead Agents created project %s", os.path.basename(root))
         return root, " — ".join(p for p in parts if p)
 
     async def _handle_project_create_request(self, msg: dict) -> dict:
         """`dark_army_create_project`, through Dark Army's channel. The caller
         is resolved from the port, never taken from the message, and must be
-        Mission Control (`create_project`)."""
+        Lead Agents (`create_project`)."""
         port = int(msg.get("port") or 0)
         session_id = (await self._board_request_session_fresh(port) or "") if port else ""
         if not session_id:
@@ -8479,7 +8495,7 @@ class BoardVerbsMixin:
             return False, "That goal has no trouble to fix"
         return await self.open_adhoc_terminal(root, "claude", prompt=prompt)
 
-    # ── Mission Control ─────────────────────────────────────────────────
+    # ── Lead Agents ─────────────────────────────────────────────────
 
     def _mission_terminal(self):
         """The terminal at the record's handle, or None. Loop-only, like
@@ -8490,7 +8506,7 @@ class BoardVerbsMixin:
         return self._pty.get(handle)
 
     def _mission_handle_if_named(self, session_id: str) -> Optional[str]:
-        """The recorded Mission Control handle when its last-bound session id
+        """The recorded Lead Agents handle when its last-bound session id
         is `session_id` and the terminal at that handle is alive and not
         named for a *different* session — else None. Resolves only; the
         docstring of `_pty_handle_for` says why it never binds."""
@@ -8556,14 +8572,14 @@ class BoardVerbsMixin:
         is fixed in the child's environment by `open_mission` and nowhere
         else, so a session stamped `card-start` (or any kind but `mission`)
         is refused whatever the pty is called. An **absent** stamp is
-        accepted, because no stamp anywhere is Mission Control's ordinary
+        accepted, because no stamp anywhere is Lead Agents' ordinary
         resting state, not a stranger: quiet past 300s evicts the row, the
         roster re-binds the same id at the next enrich, `_prune_finished`
         drops the tombstone 30 minutes on, and a daemon restart while
         evicted hands the terminal back already bound with neither state
         nor tombstone (`_finished` is not persisted). Refusing it left End
         answering `MISSION_IDENTITY_REFUSAL` while the tab said ready and
-        let a lost `mission.json` spawn a second Mission Control. An
+        let a lost `mission.json` spawn a second Lead Agents. An
         unbound terminal (the seconds before its first hook) passes on the
         name alone, which is what adoption after a restart needs."""
         if term is None or term.exited:
@@ -8592,7 +8608,7 @@ class BoardVerbsMixin:
         return None
 
     async def open_mission(self) -> tuple:
-        """Start Mission Control, or find it alive. `(ok, detail)` — `detail`
+        """Start Lead Agents, or find it alive. `(ok, detail)` — `detail`
         is the terminal's handle on a fresh spawn (loopback reply-only, and
         only to the panel; never on any snapshot), `MISSION_ALREADY_RUNNING`
         when one is already alive, the refusal in words otherwise.
@@ -8624,8 +8640,8 @@ class BoardVerbsMixin:
             if term is not None and not term.exited:
                 # Alive — but on which brief? The brief rides `--agents`
                 # at spawn and nothing re-reads it, so a terminal spawned
-                # on an older brief keeps answering from it (a Mission
-                # Control spawned "read-only" stayed read-only across the
+                # on an older brief keeps answering from it (a Lead
+                # Agents spawned "read-only" stayed read-only across the
                 # brief that made it act) until it is spawned again. The
                 # record's digest is compared with the file's; a match, or
                 # a brief that cannot be read right now, keeps what runs.
@@ -8646,11 +8662,11 @@ class BoardVerbsMixin:
                 why = "an older brief" if stale_brief else "another folder"
                 closed = await self._pty.close(term.handle)
                 if not closed:
-                    logger.warning("Mission Control is on %s but its close "
+                    logger.warning("Lead Agents is on %s but its close "
                                    "was unconfirmed (%s); kept", why,
                                    term.handle)
                     return True, MISSION_ALREADY_RUNNING
-                logger.info("closed Mission Control running on %s (%s); "
+                logger.info("closed Lead Agents running on %s (%s); "
                             "spawning again", why, term.handle)
             adopted = self._adopt_named_mission_terminal()
             if adopted is not None and await loop.run_in_executor(
@@ -8658,11 +8674,11 @@ class BoardVerbsMixin:
                 # Adopted by name after a lost record — but in the wrong
                 # folder, the same case as above: replace, never adopt.
                 if not await self._pty.close(adopted.handle):
-                    logger.warning("Mission Control is in another folder "
+                    logger.warning("Lead Agents is in another folder "
                                    "but its close was unconfirmed (%s); "
                                    "kept", adopted.handle)
                     return True, MISSION_ALREADY_RUNNING
-                logger.info("closed Mission Control running in another "
+                logger.info("closed Lead Agents running in another "
                             "folder (%s); spawning again", adopted.handle)
                 adopted = None
             if adopted is not None:
@@ -8680,7 +8696,7 @@ class BoardVerbsMixin:
                         None, self._current_brief_digest),
                 }
                 await loop.run_in_executor(None, self._save_mission)
-                logger.info("adopted a live Mission Control terminal (%s)",
+                logger.info("adopted a live Lead Agents terminal (%s)",
                             adopted.handle)
                 return True, MISSION_ALREADY_RUNNING
 
@@ -8713,15 +8729,17 @@ class BoardVerbsMixin:
                 "handle": handle,
                 "at": now,
             }
-            logger.info("opened Mission Control in %s", canonical)
+            logger.info("opened Lead Agents in %s", canonical)
             return True, handle
 
     async def _spawn_mission_terminal(self, *, least_used: bool = False,
                                       account: Optional[dict] = None,
                                       reason: str = "",
                                       prompt: Optional[str] = None,
-                                      local: str = "") -> tuple:
-        """Spawn one Mission Control terminal: `(ok, detail, spawned)` where
+                                      local: str = "",
+                                      chief: bool = False,
+                                      router: str = "") -> tuple:
+        """Spawn one Lead Agents terminal: `(ok, detail, spawned)` where
         `spawned` is `(handle, root, label, brief_digest)` on success. The
         checks `open_mission` always made — own checkout, enrolled, brief,
         `adhoc_guard`, the executable — in one place, so an extra tab
@@ -8736,12 +8754,18 @@ class BoardVerbsMixin:
         (`account_handoff.py`): an explicit account is wrapped through
         `_wrap_on_account` (folder re-check, trust copy, Remote Control), and
         `prompt` replaces `mission.OPENING_PROMPT` — the hand-off's constant
-        head and brief. No surface can set them.
+        head and brief, or a Support Agents tab's
+        `mission.SUPPORT_OPENING_PROMPT`. No surface can set them.
 
         `local` (an extra tab's, already allowlisted and re-checked by
         `open_mission_tab`) is an Ollama tag: `--model <tag>` follows the
         executable, `dispatch.local_argv` leads last, and both account
-        branches are skipped (`docs/local-model.md`)."""
+        branches are skipped (`docs/local-model.md`).
+
+        `chief` spawns the **Chief Agent** (`chief.py`): the same checks and
+        the same `PTY_NAME`, so adoption and the close guard are Lead
+        Agents' own, but the Chief Agent's brief, agent, display name, opening prompt
+        and wider grant (`chief.allowed_tools`)."""
         loop = asyncio.get_running_loop()
         root = await loop.run_in_executor(None, _find_own_checkout)
         if not root:
@@ -8758,7 +8782,8 @@ class BoardVerbsMixin:
             None, enrollment.enrolled_label, canonical)
 
         brief, refusal = await loop.run_in_executor(
-            None, mission.read_brief, canonical)
+            None, chief_mod.read_brief if chief else mission.read_brief,
+            canonical)
         if refusal:
             return False, refusal, None
 
@@ -8776,17 +8801,38 @@ class BoardVerbsMixin:
         if not executable:
             return False, dispatch.NOT_INSTALLED_REFUSAL.format(tool="claude"), None
         session_id = str(uuid.uuid4())
-        argv = dispatch.mission_argv(
-            executable,
-            card_prepare.agents_json(
-                mission.AGENT_NAME, mission.AGENT_DESCRIPTION, brief),
-            mission.allowed_tools(canonical, sorted(roots)), mission.AGENT_NAME,
-            prompt if prompt is not None else mission.OPENING_PROMPT,
-            display_name=mission.NAME, session_id=session_id)
-        if local:
+        if chief:
+            argv = dispatch.mission_argv(
+                executable,
+                card_prepare.agents_json(
+                    chief_mod.AGENT_NAME, chief_mod.AGENT_DESCRIPTION, brief),
+                chief_mod.allowed_tools(canonical, sorted(roots)),
+                chief_mod.AGENT_NAME,
+                prompt if prompt is not None else chief_mod.OPENING_PROMPT,
+                display_name=chief_mod.DISPLAY_NAME, session_id=session_id)
+        else:
+            argv = dispatch.mission_argv(
+                executable,
+                card_prepare.agents_json(
+                    mission.AGENT_NAME, mission.AGENT_DESCRIPTION, brief),
+                mission.allowed_tools(canonical, sorted(roots)), mission.AGENT_NAME,
+                prompt if prompt is not None else mission.OPENING_PROMPT,
+                display_name=mission.NAME, session_id=session_id)
+        if router:
+            # A model router name (already re-checked by `open_mission_tab`):
+            # `_account_wrap`'s router branch — no account, `--settings` when
+            # the private client-key file exists.
+            argv = dispatch.lean_flags(
+                [argv[0], "--model", router, *argv[1:]])
+            argv, _label = await self._account_wrap(
+                "claude", argv, router=router)
+            argv = dispatch.lean_env(argv)
+        elif local:
+            # Trimmed (`dispatch.LEAN_FLAGS`): the full first request does
+            # not fit a local model's window or its reading speed.
             logger.info("launch on the local model: %s", local)
-            argv = [argv[0], "--model", local, *argv[1:]]
-            argv = dispatch.local_argv(argv, local)
+            argv = dispatch.lean_flags([argv[0], "--model", local, *argv[1:]])
+            argv = dispatch.lean_env(dispatch.local_argv(argv, local))
         elif account is not None:
             argv, _account = await self._wrap_on_account(
                 argv, account, reason or "hand-off")
@@ -8812,7 +8858,7 @@ class BoardVerbsMixin:
         return True, "", (handle, canonical, label,
                           mission.brief_digest(brief), session_id)
 
-    # --- extra Mission Control tabs ---------------------------------
+    # --- extra Lead Agents tabs ---------------------------------
 
     def _mission_extras(self) -> list:
         """The record's extra tabs, each `{id, handle, root, opened_at}` —
@@ -8827,8 +8873,11 @@ class BoardVerbsMixin:
         self._mission = {**dict(self._mission or {}),
                          "extras": [dict(e) for e in extras]}
 
-    async def open_mission_tab(self, local_model: str = "") -> tuple:
-        """Open one more Mission Control terminal beside the main one — the
+    async def open_mission_tab(self, local_model: str = "",
+                               support: bool = False,
+                               another: bool = False,
+                               chief: bool = False) -> tuple:
+        """Open one more Lead Agents terminal beside the main one — the
         Comm tab's **+**. `(ok, detail)`; `detail` is the new tab's id (a
         label minted here, never the terminal handle). Every check a fresh
         `open_mission` makes applies (`_spawn_mission_terminal`), under
@@ -8838,14 +8887,62 @@ class BoardVerbsMixin:
         `local_model` is a bare Ollama tag (the + choice's Local). Honoured
         only while the Settings switch is on, its shape and its membership in
         Ollama's own list re-checked here under the lock; a refusal opens
-        nothing and never falls back to Claude (`docs/local-model.md`)."""
-        local_model = str(local_model or "")
+        nothing and never falls back to Claude (`docs/local-model.md`).
+
+        `support` is the rail's **Support Agents** tile: a press while a
+        support tab lives returns its id and spawns nothing, unless `another`
+        (the + on Support Agents' own strip) asks for a second. Support
+        tabs have their own budget, `MAX_SUPPORT_TABS`, and never count
+        against Lead Agents' `MAX_MISSION_TABS`; the
+        model is the daemon's own pick (`_mission_local_offer`'s, from
+        Ollama's list), never a caller's, and the press itself is the local
+        choice, so the + switch does not gate it. No model listed refuses
+        (`SUPPORT_NO_LOCAL_REFUSAL`), never Claude.
+
+        `chief` is the rail's **Chief Agent** tile (`chief.py`): on
+        Claude, at most one — a press while he lives returns his tab's id and
+        spawns nothing — and on no other tab's budget."""
+        if chief:
+            support = another = False
+        local_model = "" if (support or chief) else str(local_model or "")
         if not self.board_dispatch_enabled:
             return False, "Dark Army is not allowed to start sessions (see the ⋯ menu)"
         async with self._dispatch_lock:
             loop = asyncio.get_running_loop()
             tag = ""
-            if local_model:
+            router = ""
+            if chief:
+                for entry in self._mission_extras():
+                    if not entry.get("chief"):
+                        continue
+                    term = self._pty.get(str(entry.get("handle") or ""))
+                    if term is not None and not term.exited:
+                        return True, str(entry["id"])
+            if support:
+                if not another:
+                    for entry in self._mission_extras():
+                        if not entry.get("support"):
+                            continue
+                        term = self._pty.get(str(entry.get("handle") or ""))
+                        if term is not None and not term.exited:
+                            return True, str(entry["id"])
+                router = dispatch.router_name(str(
+                    self.__dict__.get("_mission_local_choice") or ""))
+                if router:
+                    # Settings picked a model router name: the router must be
+                    # answering and list it now; never a fallback to Ollama.
+                    if router not in self._router_choices_if_answering():
+                        self._router_launch_refused("terminal")
+                        return False, dispatch.ROUTER_MODEL_UNAVAILABLE_REFUSAL.format(
+                            name=router)
+                else:
+                    tag = dispatch.local_tag(
+                        dispatch.LOCAL_PREFIX
+                        + str(self._mission_local_offer().get("model") or ""))
+                    if not tag or tag not in self._local_tags():
+                        self._local_launch_refused("mission", tag)
+                        return False, SUPPORT_NO_LOCAL_REFUSAL
+            elif local_model:
                 if not self.__dict__.get("_mission_local_enabled", False):
                     return False, MISSION_LOCAL_OFF_REFUSAL
                 tag = dispatch.local_tag(f"{dispatch.LOCAL_PREFIX}{local_model}")
@@ -8858,11 +8955,28 @@ class BoardVerbsMixin:
             live = [e for e in self._mission_extras()
                     if (t := self._pty.get(str(e.get("handle") or ""))) is not None
                     and not t.exited]
-            if len(live) >= MAX_MISSION_TABS:
+            live_support = [e for e in live if e.get("support")]
+            live_chief = [e for e in live if e.get("chief")]
+            if chief:
+                pass
+            elif support:
+                if len(live_support) >= MAX_SUPPORT_TABS:
+                    return False, SUPPORT_TABS_FULL_REFUSAL
+            elif len(live) - len(live_support) - len(live_chief) >= MAX_MISSION_TABS:
                 return False, MISSION_TABS_FULL_REFUSAL
-            if tag:
+            if chief:
                 ok, detail, spawned = await self._spawn_mission_terminal(
-                    least_used=True, local=tag)
+                    least_used=True, chief=True)
+            elif router:
+                ok, detail, spawned = await self._spawn_mission_terminal(
+                    least_used=True, router=router,
+                    prompt=mission.SUPPORT_OPENING_PROMPT if support else None)
+                if ok:
+                    self._router_launch_started("terminal", router)
+            elif tag:
+                ok, detail, spawned = await self._spawn_mission_terminal(
+                    least_used=True, local=tag,
+                    prompt=mission.SUPPORT_OPENING_PROMPT if support else None)
             else:
                 ok, detail, spawned = await self._spawn_mission_terminal(
                     least_used=True)
@@ -8871,25 +8985,35 @@ class BoardVerbsMixin:
             handle, canonical, label, _digest, pinned = spawned
             tab_id = secrets.token_hex(4)
             now = time.time()
-            self._set_mission_extras(live + [{
-                "id": tab_id, "handle": handle, "root": canonical,
-                "opened_at": now, "session_id": pinned,
-                "local_model": tag}])
+            entry = {"id": tab_id, "handle": handle, "root": canonical,
+                     "opened_at": now, "session_id": pinned,
+                     "local_model": tag}
+            if router:
+                entry["router_model"] = router
+            if chief:
+                entry["chief"] = True
+                entry["name"] = chief_mod.TAB_NAME
+            if support:
+                entry["support"] = True
+                entry["name"] = (SUPPORT_TAB_NAME if not live_support
+                                 else f"{SUPPORT_TAB_NAME} {len(live_support) + 1}")
+            self._set_mission_extras(live + [entry])
             await loop.run_in_executor(None, self._save_mission)
             self._adhoc_launches[secrets.token_hex(4)] = {
                 "project": label, "root": canonical, "handle": handle,
                 "at": now}
-            logger.info("opened a Mission Control tab in %s", canonical)
+            logger.info("opened a Lead Agents tab in %s", canonical)
             try:
-                self._log_event("mission_tab_opened",
-                                detail={"kind": "local" if tag else "claude"})
+                self._log_event("mission_tab_opened", detail={
+                    "kind": ("chief" if chief else "support" if support
+                             else "local" if tag else "claude")})
             except Exception:
-                logger.debug("could not log a Mission Control tab",
+                logger.debug("could not log a Lead Agents tab",
                              exc_info=True)
             return True, tab_id
 
     async def close_mission_tab(self, tab_id: str) -> tuple:
-        """Close one extra Mission Control tab by its id. `(ok, detail)`.
+        """Close one extra Lead Agents tab by its id. `(ok, detail)`.
         `end_mission`'s guards: the terminal at the recorded handle must
         still pass `_is_mission_terminal` at the moment it fires, and the
         record drops the tab only on a confirmed close. A tab whose terminal
@@ -8907,13 +9031,13 @@ class BoardVerbsMixin:
                 if not self._is_mission_terminal(term):
                     return False, MISSION_IDENTITY_REFUSAL
                 if not await self._pty.close(handle):
-                    logger.warning("Mission Control tab close unconfirmed "
+                    logger.warning("Lead Agents tab close unconfirmed "
                                    "(%s); kept", handle)
                     return False, MISSION_CLOSE_FAILED_REFUSAL
             self._set_mission_extras(
                 [e for e in extras if e.get("id") != tab_id])
             await loop.run_in_executor(None, self._save_mission)
-            logger.info("closed a Mission Control tab (%s)", handle)
+            logger.info("closed a Lead Agents tab (%s)", handle)
             return True, "closed"
 
     async def rename_mission_tab(self, tab_id: str, name) -> tuple:
@@ -8981,11 +9105,18 @@ class BoardVerbsMixin:
                         # The Ollama tag it runs on, `""` for Claude: from
                         # the record at spawn, so the mark is there before
                         # the first status line.
-                        "local_model": str(entry.get("local_model") or "")})
+                        "local_model": str(entry.get("local_model") or ""),
+                        # The rail's Support Agents tab (`open_mission_tab(
+                        # support=True)`); false from an older record.
+                        "support": bool(entry.get("support")),
+                        # The rail's Chief Agent tab
+                        # (`open_mission_tab(chief=True)`); false from an
+                        # older record.
+                        "chief": bool(entry.get("chief"))})
         return out
 
     async def end_mission(self) -> tuple:
-        """Close Mission Control's terminal. `(ok, detail)`.
+        """Close Lead Agents' terminal. `(ok, detail)`.
 
         The one thing that ends it: leaving the tab, closing the cover,
         closing the app and restarting Dark Army all leave it running. The
@@ -9021,7 +9152,7 @@ class BoardVerbsMixin:
                 return False, MISSION_IDENTITY_REFUSAL
             closed = await self._pty.close(handle)
             if not closed:
-                logger.warning("Mission Control close unconfirmed (%s); "
+                logger.warning("Lead Agents close unconfirmed (%s); "
                                "record kept", handle)
                 return False, MISSION_CLOSE_FAILED_REFUSAL
             record["handle"] = ""
@@ -9030,18 +9161,18 @@ class BoardVerbsMixin:
             record["ended_at"] = time.time()
             self._mission = record
             await loop.run_in_executor(None, self._save_mission)
-            logger.info("ended Mission Control (%s)", handle)
+            logger.info("ended Lead Agents (%s)", handle)
             return True, "ended"
 
     def mission_snapshot(self) -> dict:
-        """The `mission` section of `/api/state`: whether Mission Control is
+        """The `mission` section of `/api/state`: whether Lead Agents is
         running, which session it is and where it lives. **Never a handle,
         key, digest, claim or token** — the handle is loopback reply-only.
 
         `alive` is `connected` and a terminal at the record's handle that
         has not exited; `session_id` is the terminal's own name when it has
-        one, else the record's last-bound id (a quiet, evicted Mission
-        Control keeps its id on the wire until the roster re-binds it).
+        one, else the record's last-bound id (a quiet, evicted Lead
+        Agents keeps its id on the wire until the roster re-binds it).
         When the terminal wears an id the record does not know — a `/clear`
         successor — the record is updated in memory and its write is
         **scheduled** on the executor, never awaited inside `state()`.
@@ -9092,21 +9223,24 @@ class BoardVerbsMixin:
             "local_offer": self._mission_local_offer(),
             # A person's name for the main tab, `""` for `main`.
             "main_name": mission.clean_tab_name(record.get("main_name")),
+            # Questions waiting on the person, oldest first: the Chief
+            # Agent's Actions tab (`docs/chief-agent.md`). No session id.
+            "chief_asks": self.chief_asks_snapshot(),
         }
 
     def _mission_successor(self, term, listed_only: bool = False) -> str:
-        """The live session running inside Mission Control's terminal when
+        """The live session running inside Lead Agents' terminal when
         the terminal wears no name, else `""`.
 
-        The case this answers: a quiet Mission Control is evicted, which
+        The case this answers: a quiet Lead Agents is evicted, which
         unbinds its terminal's name, and then a `/clear` starts a fresh id
         in the same process. Nothing re-binds that id, so the record kept
         the evicted one, and every check keyed on it — `ask_start`'s
-        "only Mission Control", Bearings' skip, the Comm tab — answered for
+        "only Lead Agents", Bearings' skip, the Comm tab — answered for
         a session that no longer exists. Resolved, never bound (the
         `_mission_handle_if_named` rule): a candidate must carry the
         `mission` origin stamp *and* run in this terminal by pid, so a card
-        session or a helper Mission Control spawned (no such stamp) never
+        session or a helper Lead Agents spawned (no such stamp) never
         passes. The newest by last event wins. Loop-only.
 
         `listed_only` walks the agents snapshot instead — what Comm can
@@ -13201,7 +13335,7 @@ class BoardVerbsMixin:
                             whats.append("merge_held")
                         for what in whats:
                             # Every transition, for every running goal, and
-                            # then the pilot's filter: the Mission Control
+                            # then the pilot's filter: the Lead Agents
                             # watch reads the list unfiltered.
                             transitions.append((goal, kid, what))
                             line = self._goal_wake_line(goal, kid, what,
@@ -18302,11 +18436,17 @@ class BoardVerbsMixin:
                 await self._merge_abandon(cid, path, branch, "blocked", refusal)
                 return
             log_path = merges.merge_log_path(root, cid)
-            refusal, failure, log = await loop.run_in_executor(
-                None, functools.partial(
-                    self._exec_setup_script, root, path, cid, branch,
-                    rel=merges.MERGE_CHECK_SCRIPT, log_path=log_path,
-                    timeout=merges.MERGE_CHECK_TIMEOUT_SECONDS))
+            watch = asyncio.ensure_future(
+                self._merge_check_watch(cid, log_path, time.time()))
+            try:
+                refusal, failure, log = await loop.run_in_executor(
+                    None, functools.partial(
+                        self._exec_setup_script, root, path, cid, branch,
+                        rel=merges.MERGE_CHECK_SCRIPT, log_path=log_path,
+                        timeout=merges.MERGE_CHECK_TIMEOUT_SECONDS))
+            finally:
+                watch.cancel()
+                self._merge_check_note_set(cid, "")
             if refusal:
                 await self._merge_abandon(cid, path, branch, "blocked", refusal)
                 return
@@ -19903,6 +20043,68 @@ class BoardVerbsMixin:
             return "waiting"
         return ""
 
+    def _merge_check_note_set(self, card_id: str, note: str) -> None:
+        """Set (or, with `""`, drop) the card's running-check line. Replace,
+        never mutate: `_merge_line` reads the map on the executor."""
+        current = dict(getattr(self, "_merge_check_notes", None) or {})
+        if note:
+            current[card_id] = note
+        else:
+            current.pop(card_id, None)
+        self._merge_check_notes = current
+
+    @staticmethod
+    def _merge_check_read(log_path: str, since: float, pos: int) -> tuple:
+        """`(chunk, new_pos, restarted)`: the log's bytes past `pos`, at most
+        `merges.CHECK_WATCH_READ_BYTES`. Nothing while the file is the last
+        run's (older than `since`); `restarted` when it shrank (truncated
+        afresh). Blocking; executor. Never through a link."""
+        try:
+            fd = os.open(log_path, os.O_RDONLY | os.O_NOFOLLOW)
+        except OSError:
+            return b"", pos, False
+        try:
+            info = os.fstat(fd)
+            if info.st_mtime < since:
+                return b"", pos, False
+            restarted = info.st_size < pos
+            if restarted:
+                pos = 0
+            os.lseek(fd, pos, os.SEEK_SET)
+            chunk = os.read(fd, merges.CHECK_WATCH_READ_BYTES)
+            return chunk, pos + len(chunk), restarted
+        except OSError:
+            return b"", pos, False
+        finally:
+            os.close(fd)
+
+    async def _merge_check_watch(self, card_id: str, log_path: str,
+                                 since: float) -> None:
+        """While a merge's checks run, read their log every
+        `merges.CHECK_WATCH_SECONDS` and publish the board when a new check
+        starts, so the card says which one ("check 3 of 8, iOS tests")
+        rather than only "Merging". The script sends no event; this look is
+        the only way to see it. Cancelled by `_merge_run` when the checks
+        end; never raises."""
+        loop = asyncio.get_running_loop()
+        progress = merges.CheckProgress()
+        pos = 0
+        while True:
+            await asyncio.sleep(merges.CHECK_WATCH_SECONDS)
+            try:
+                chunk, pos, restarted = await loop.run_in_executor(
+                    None, self._merge_check_read, log_path, since, pos)
+                if restarted:
+                    progress = merges.CheckProgress()
+                if chunk and progress.feed(chunk):
+                    self._merge_check_note_set(card_id, progress.note())
+                    await self._publish_board()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.debug("could not read the merge checks' log %s",
+                             log_path, exc_info=True)
+
     def _merge_line(self, card: dict) -> str:
         """The sentence a card draws about its merge, or `""`. **Executor.**
         Composed here and drawn verbatim by both clients: the running words
@@ -19911,7 +20113,8 @@ class BoardVerbsMixin:
         folder."""
         cid = str(card.get("id") or "")
         if cid in (getattr(self, "_merging", None) or {}):
-            return merges.MERGING_NOTE
+            return ((getattr(self, "_merge_check_notes", None) or {}).get(cid)
+                    or merges.MERGING_NOTE)
         batch = getattr(self, "_merge_batch", None) or {}
         queue = list(batch.get("queue") or [])
         if cid in queue:
@@ -21859,7 +22062,7 @@ class BoardVerbsMixin:
             return False
 
     def _mission_tab_account(self) -> tuple:
-        """`(account, reason)` for a new Mission Control tab: the account
+        """`(account, reason)` for a new Lead Agents tab: the account
         that has spent less of its usage (`launch_accounts.least_used`),
         Main on a tie, with no reading, or with the switch off. Loop-safe:
         in-memory state only."""

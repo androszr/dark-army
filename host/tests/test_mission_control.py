@@ -1,5 +1,5 @@
 # host/tests/test_mission_control.py
-"""Mission Control: the one standing chief-of-staff session — it answers and acts.
+"""Lead Agents: the one standing lead session — it answers and acts.
 
 `open_adhoc_terminal`'s sibling, strictly narrower — one executable, one
 folder (Dark Army's own checkout), one fixed brief, at most one alive — and
@@ -117,7 +117,7 @@ def test_mission_argv_is_fixed_and_the_prompt_is_last():
     argv = dispatch.mission_argv("/x/claude", '{"a": 1}', rules,
                                  mission.AGENT_NAME, mission.OPENING_PROMPT,
                                  display_name=mission.NAME)
-    assert argv == ["/x/claude", "--name", "Mission Control",
+    assert argv == ["/x/claude", "--name", "Lead Agents",
                     "--agents", '{"a": 1}',
                     "--allowed-tools", *rules,
                     "--agent", "mission-control", mission.OPENING_PROMPT]
@@ -183,7 +183,7 @@ def test_the_grant_is_scoped_to_the_checkout_the_scratch_file_and_loopback():
 
 
 def test_enrolled_projects_are_readable_but_never_home_or_root():
-    """Mission Control reads every enrolled project, each by its own
+    """Lead Agents reads every enrolled project, each by its own
     absolute rule; the home folder, `/`, a relative path and the checkout's
     own duplicate never become a rule."""
     home = str(Path.home())
@@ -248,7 +248,7 @@ async def test_open_spawns_once_in_the_checkout_with_the_mission_stamp(
     assert len(opened) == 1
     assert opened[0]["root"] == dispatch.normalise_root(str(checkout))
     assert opened[0]["name"] == mission.PTY_NAME
-    assert opened[0]["name"] != "Mission Control", \
+    assert opened[0]["name"] != "Lead Agents", \
         "the pty name is never the label a card title could wear"
     assert opened[0]["stamp"] == origin.stamp("mission")
     assert opened[0]["argv"][0] == "/usr/local/bin/claude"
@@ -326,7 +326,7 @@ async def test_a_dead_terminal_is_respawned_on_the_next_open(
 async def test_a_terminal_spawned_on_an_older_brief_is_replaced_on_the_next_open(
         daemon, checkout, monkeypatch):
     """The brief rides `--agents` at spawn and nothing re-reads it, so the
-    Mission Control spawned on the read-only brief kept saying "I cannot
+    Lead Agents spawned on the read-only brief kept saying "I cannot
     add a card" after the brief that made it act landed on disk. The
     record keeps the brief's digest; a mismatch closes the old terminal and
     spawns the new brief. A record with no digest is stale by definition."""
@@ -392,7 +392,7 @@ def _side_folder(checkout: Path) -> Path:
 def test_a_side_folder_reads_as_the_main_checkout(daemon, checkout,
                                                   monkeypatch):
     """An app run from a card's side folder finds that folder by the ancestor
-    walk; Mission Control must still open in the main checkout."""
+    walk; Lead Agents must still open in the main checkout."""
     side = _side_folder(checkout)
     monkeypatch.setattr(dev_build, "find_repo_root", lambda: side)
     assert daemon_board._find_own_checkout() == str(checkout)
@@ -402,7 +402,7 @@ def test_a_side_folder_reads_as_the_main_checkout(daemon, checkout,
 @pytest.mark.asyncio
 async def test_a_terminal_in_another_folder_is_replaced_not_kept_or_adopted(
         daemon, checkout, monkeypatch, tmp_path):
-    """Mission Control opened while the checkout read as a card's side folder
+    """Lead Agents opened while the checkout read as a card's side folder
     stayed there across the fix, and Done took that folder's key back: every
     board call was refused as not enrolled. The next open replaces it — on
     the alive rung and on the adopt-by-name rung alike."""
@@ -440,7 +440,7 @@ async def test_a_terminal_in_another_folder_is_replaced_not_kept_or_adopted(
 
 
 def test_the_brief_carries_no_waiting_marker():
-    """Mission Control answers nobody: a `bob-tldr` or `bob-actions` marker
+    """Lead Agents answers nobody: a `bob-tldr` or `bob-actions` marker
     in its brief would teach it to end turns under Needs you."""
     text = (REPO / "docs" / "mission-control-brief.md").read_text()
     assert "bob-tldr" not in text and "bob-actions" not in text
@@ -579,7 +579,7 @@ async def test_a_card_start_during_the_bind_window_queues_and_the_entry_releases
     _stub_spawn(monkeypatch, opened)
     monkeypatch.setattr(d, "_known_project_roots", lambda: {str(checkout)})
     # The terminal the stubbed spawn "opened": in the map under the handle
-    # `owns` answers, unnamed, and not yet wearing Mission Control's name
+    # `owns` answers, unnamed, and not yet wearing Lead Agents' name
     # (the adoption rung would otherwise find it before the spawn).
     term = _fake_terminal(d, "h-mission")
     term.name = "starting"
@@ -690,7 +690,7 @@ async def test_an_unconfirmed_close_keeps_the_record_and_says_so(
         d._mission_attempt = 0.0
         ok, detail = await d.open_mission()
         assert ok and detail == mission.ALREADY_RUNNING
-        assert len(opened) == 1, "no second Mission Control"
+        assert len(opened) == 1, "no second Lead Agents"
     finally:
         monkeypatch.undo()
         await _close_all(d)
@@ -713,13 +713,13 @@ async def test_end_mission_refuses_a_terminal_not_wearing_the_name(daemon):
 async def test_a_card_terminal_titled_mission_control_is_neither_adopted_nor_ended(
         daemon, monkeypatch):
     """A card's terminal is named `card["title"][:40]`, so a card titled
-    "Mission Control" wears the label. `mission.PTY_NAME` is longer than any
+    "Lead Agents" wears the label. `mission.PTY_NAME` is longer than any
     such slice, and the End guard and the adopt rung look for that."""
     assert len(mission.PTY_NAME) > 40
-    assert "Mission Control"[:40] != mission.PTY_NAME
+    assert "Lead Agents"[:40] != mission.PTY_NAME
     d, _store = daemon
     card_term = _fake_terminal(d, "h-card")
-    card_term.name = "Mission Control"[:40]
+    card_term.name = "Lead Agents"[:40]
     card_term.session_id = "s-card"
     d._pty._by_session["s-card"] = "h-card"
     d._session_states["s-card"] = {
@@ -768,7 +768,7 @@ async def test_a_bound_session_must_carry_the_mission_stamp(daemon):
     assert d._finished["s-x"]["stub"]["origin"] == origin.stamp("mission")
     assert d._adopt_named_mission_terminal() is term
     # Bound to a session nobody has a stamp for (the tombstone pruned):
-    # still Mission Control — unknown is not foreign.
+    # still Lead Agents — unknown is not foreign.
     d._finished.pop("s-x")
     assert d._adopt_named_mission_terminal() is term
     # A known foreign stamp on the tombstone alone is still refused.
@@ -781,7 +781,7 @@ async def test_a_bound_session_must_carry_the_mission_stamp(daemon):
 @pytest.mark.asyncio
 async def test_end_closes_after_eviction_pruned_the_tombstone(daemon, checkout,
                                                               monkeypatch):
-    """Mission Control's resting state: quiet past 300s evicts the row, the
+    """Lead Agents' resting state: quiet past 300s evicts the row, the
     roster re-binds the same id at the next enrich, and 30 minutes later
     `_prune_finished` drops the tombstone, so no origin stamp survives
     anywhere. End still closes; open is still idempotent."""
@@ -818,7 +818,7 @@ async def test_restart_while_evicted_still_ends_and_adopts(daemon, monkeypatch):
     terminal back already bound to its session id, `sessions.json` never
     held the evicted row and `_finished` is not persisted. End closes on
     the record; with the record lost, the adopt rung adopts rather than
-    letting the next open spawn a second Mission Control."""
+    letting the next open spawn a second Lead Agents."""
     d, _store = daemon
     term = _fake_terminal(d, "h-m")
     term.session_id = "s-mission"
@@ -895,7 +895,7 @@ def test_snapshot_with_no_record_is_available_and_not_alive(daemon):
     assert snap["alive"] is False
     assert snap["exited"] is False
     assert snap["session_id"] == ""
-    assert snap["name"] == "Mission Control"
+    assert snap["name"] == "Lead Agents"
     assert not any(k in snap for k in FORBIDDEN)
 
 
@@ -997,7 +997,7 @@ def _stop(sid, hook="Stop", stamp=""):
 
 @pytest.mark.asyncio
 async def test_a_stop_on_a_mission_session_raises_no_card_and_sleeps(daemon):
-    """Every Mission Control reply used to raise the stock card: Needs you,
+    """Every Lead Agents reply used to raise the stock card: Needs you,
     the strip's attention figure, the chime, the push, the Live Activity —
     and the card exempted the row from staleness eviction."""
     from dark_army_daemon import alerts as alerting
@@ -1098,8 +1098,8 @@ def test_read_brief_refuses_missing_empty_and_oversize(tmp_path):
     assert "empty" in mission.read_brief(tmp_path)[1]
     brief.write_bytes(b"x" * (mission.MAX_BRIEF_BYTES + 1))
     assert "too long" in mission.read_brief(tmp_path)[1]
-    brief.write_text("You are Mission Control.")
-    assert mission.read_brief(tmp_path) == ("You are Mission Control.", "")
+    brief.write_text("You are Lead Agents.")
+    assert mission.read_brief(tmp_path) == ("You are Lead Agents.", "")
 
 
 # --- the doors ---------------------------------------------------------------
@@ -1121,8 +1121,8 @@ def test_both_verbs_are_chosen_on_both_phone_tuples_once():
 @pytest.mark.asyncio
 async def test_lan_run_reaches_the_daemon_and_answers_409_in_its_words():
     class _Daemon:
-        open_mission = AsyncMock(return_value=(False, "Mission Control needs Dark Army's own checkout"))
-        end_mission = AsyncMock(return_value=(False, "Mission Control is not running"))
+        open_mission = AsyncMock(return_value=(False, "Lead Agents needs Dark Army's own checkout"))
+        end_mission = AsyncMock(return_value=(False, "Lead Agents is not running"))
     server = ApiServer(_Daemon())
     status, _ctype, body = await server._lan_run("mission_open", {"root": "/evil"})
     assert status == 409
@@ -1190,14 +1190,14 @@ def test_the_menu_bar_app_knows_nothing_about_this():
         text = path.read_text()
         # The hook handler is a script `hooks.py` only writes to disk and
         # Claude Code runs in its own process: its brief hand-off on a
-        # Mission Control /clear (`test_notify_script.py`) is no menu-bar
+        # Lead Agents /clear (`test_notify_script.py`) is no menu-bar
         # work, so its source is the one text left out of the search.
         if path.name == "hooks.py":
             assert NOTIFY_SCRIPT.count("MISSION_AGENT") >= 2
             start = text.index("NOTIFY_SCRIPT = ")
             end = text.index("\n''')", start)
             text = text[:start] + text[end:]
-        # The two Settings keys of Mission Control's local conversations
+        # The two Settings keys of Lead Agents' local conversations
         # (`docs/local-model.md`) are the app's whole share: a stored switch
         # and a stored choice, handed to the daemon like the helpers' model.
         text = re.sub(r"\bmission_local_(?:enabled|model)\b", "", text)
@@ -1274,7 +1274,7 @@ def test_no_platform_branch_in_the_new_module():
         assert "sys.platform" not in src, name
 
 
-# --- always called Mission Control ------------------------------------------
+# --- always called Lead Agents ------------------------------------------
 
 
 def test_the_argv_carries_no_name_flag_when_none_is_given():
@@ -1294,7 +1294,7 @@ async def test_open_names_the_session_mission_control(daemon, checkout,
     ok, _detail = await d.open_mission()
     assert ok
     argv = opened[0]["argv"]
-    assert argv[argv.index("--name") + 1] == "Mission Control"
+    assert argv[argv.index("--name") + 1] == "Lead Agents"
 
 
 def test_the_argv_pins_a_session_id_only_when_given():
@@ -1355,15 +1355,15 @@ def _row_named(d, sid):
 def test_a_mission_row_with_nothing_asked_reads_ready():
     """Neither the CLI's `--name` (the statusline's session name) nor an
     empty chat names it: before anybody asks anything — at spawn and after
-    a `/clear` — it reads `Mission Control - Ready`. A session without the
+    a `/clear` — it reads `Lead Agents - Ready`. A session without the
     stamp keeps its own name."""
     d = BobDaemon()
     d._session_states["s-m"] = {"state": "idle", "last_event": 1e12, "pid": 1,
                                 "origin": origin.stamp("mission")}
     d._session_states["s-x"] = {"state": "idle", "last_event": 1e12, "pid": 2}
-    d._session_metrics["s-m"] = {"session_name": "Mission Control"}
+    d._session_metrics["s-m"] = {"session_name": "Lead Agents"}
     d._session_metrics["s-x"] = {"session_name": "Phone helper tab strip UI"}
-    assert _row_named(d, "s-m")["name"] == "Mission Control - Ready"
+    assert _row_named(d, "s-m")["name"] == "Lead Agents - Ready"
     assert _row_named(d, "s-x")["name"] == "Phone helper tab strip UI"
 
 
@@ -1376,22 +1376,22 @@ def _mc_transcript(tmp_path, *prompts):
 
 
 def test_row_name_rules():
-    assert mission.row_name("") == "Mission Control - Ready"
-    assert mission.row_name("   ") == "Mission Control - Ready"
+    assert mission.row_name("") == "Lead Agents - Ready"
+    assert mission.row_name("   ") == "Lead Agents - Ready"
     assert mission.row_name("what is everyone working on right now please",
-                            "") == "[MC]: what is everyone working on"
+                            "") == "[Lead]: what is everyone working on"
     assert mission.row_name("anything", "Fleet status overview") \
-        == "[MC]: Fleet status overview"
+        == "[Lead]: Fleet status overview"
     # A generated title that ignored the limit is clipped, not trusted.
     assert mission.row_name("x", "One two three four five six seven") \
-        == "[MC]: One two three four five"
+        == "[Lead]: One two three four five"
 
 
 def test_the_opening_prompt_alone_reads_ready(tmp_path):
     d = BobDaemon(sessions_path=tmp_path / "sessions.json")
     t = _mc_transcript(tmp_path, mission.OPENING_PROMPT)
     assert d._mission_row_name("s-m", {"_category": "running"}, t) \
-        == "Mission Control - Ready"
+        == "Lead Agents - Ready"
     assert d._title_queue == []
 
 
@@ -1400,14 +1400,14 @@ def test_the_first_question_names_it_in_five_words(tmp_path):
     t = _mc_transcript(tmp_path, mission.OPENING_PROMPT,
                        "find the card about the phone widget timeline")
     name = d._mission_row_name("s-m", {"_category": "running"}, t)
-    assert name == "[MC]: find the card about the"
+    assert name == "[Lead]: find the card about the"
     # Queued once for a title, asked for in five words.
     assert d._title_queue == [("s-m", "find the card about the phone "
                                       "widget timeline")]
     assert "s-m" in d._short_title_sids
     d._titles_shop.note("s-m", "Phone widget card lookup")
     assert d._mission_row_name("s-m", {"_category": "running"}, t) \
-        == "[MC]: Phone widget card lookup"
+        == "[Lead]: Phone widget card lookup"
 
 
 def test_a_five_word_title_is_asked_for():
@@ -1448,7 +1448,7 @@ def test_the_successor_must_carry_the_stamp_and_run_in_the_terminal(
     _cleared_mission(d, monkeypatch)
     d._session_states.pop("s-new")
     # A card session inside the same process tree, and a mission-stamped
-    # session in some other terminal: neither is Mission Control.
+    # session in some other terminal: neither is Lead Agents.
     d._session_states["s-card"] = {
         "pid": 778, "origin": origin.stamp("card-start", "c1"),
         "last_event_monotonic": 99.0}
@@ -1466,7 +1466,7 @@ async def test_a_cleared_mission_control_may_still_ask_for_a_start(
     _card, detail = await d.ask_start("s-new", "nope")
     assert detail == "no card has that id", "past the identity check"
     _card, detail = await d.ask_start("s-card", "nope")
-    assert detail == "only Mission Control can ask Dark Army to start a card"
+    assert detail == "only Lead Agents can ask Dark Army to start a card"
 
 
 def test_a_name_the_broker_kept_for_a_forgotten_id_is_repointed(
@@ -1483,7 +1483,7 @@ def test_a_name_the_broker_kept_for_a_forgotten_id_is_repointed(
 
 
 def _cleared_extra_tab(d, monkeypatch):
-    """A second Mission Control tab whose terminal still wears an id Dark
+    """A second Lead Agents tab whose terminal still wears an id Dark
     Army no longer watches, with the stamped successor running in it."""
     _fake_terminal(d, "h-m")
     tab = _fake_terminal(d, "h-2")
@@ -1572,9 +1572,9 @@ def test_a_live_bound_session_is_never_repointed(daemon, monkeypatch):
 
 
 def test_direct_work_ends_on_the_next_step_choice():
-    """After a "do it here" change Mission Control offers the four next
-    steps on one `AskUserQuestion` (it lands on Needs you and buzzes the
-    phone), and a pick is the person's word for commit, push or install —
+    """After a "do it here" change Lead Agents offers the four next
+    steps in a **Question for the Chief Agent:** block — only the Chief Agent asks the
+    person — and a pick is the person's word for commit, push or install —
     never a force."""
     text = (REPO / "docs" / "mission-control-brief.md").read_text()
     at = text.index("**After direct work, offer what comes next.**")
@@ -1588,14 +1588,16 @@ def test_direct_work_ends_on_the_next_step_choice():
     commit = text[text.index("**Direct work is committed when it is done.**"):at]
     assert "stage only the files this work changed" in commit
     assert "never `-A`" in commit and "Never push it" in commit
-    assert "AskUserQuestion" in block and "header `Next`" in block
+    # Only the Chief Agent asks the person: the choice goes to him.
+    assert "Question for the Chief Agent:" in block and "headed `Next`" in block
+    assert "never\n  `AskUserQuestion`" in block
     assert "./build.sh --allow-untagged --install" in block
     assert "never the pty broker" in block
     assert "never `-A`" in block and "--force" in block
     assert "picked it from the after-work choice below" in text
     # One pick does not end the choice: what is left is asked again, and a
     # step the choice offers is never handed back as a manual step.
-    assert "ask `Next` again with the options not yet done" in block
+    assert "ask the Chief Agent `Next` again with the options not yet done" in block
     assert "back to the person as a manual step" in block
     # Both commit choices end on the rebuild and restart when one is due.
     for option, nxt in (("Push this", "Commit & push everything"),
@@ -1609,7 +1611,7 @@ def test_a_row_keeps_its_hook_folder_when_the_roster_folder_is_gone(tmp_path):
     """A checkout moved under a live session: `claude agents` keeps naming
     the launch folder, which no longer exists, while the hooks name the new
     one. The row follows the hooks, so the enrolment sweep keeps it (and
-    Mission Control's main tab stays watched). A roster folder that still
+    Lead Agents' main tab stays watched). A roster folder that still
     exists wins as before."""
     from dark_army_daemon.daemon import _row_cwd
     new = tmp_path / "moved" / "dark-army"

@@ -118,7 +118,7 @@ enum PanelPlacement {
         writeBody(body)
     }
 
-    /// The names a person gave the Comm tab's Mission Control terminals
+    /// The names a person gave the Comm tab's Lead Agents terminals
     /// (`MissionTabNames`), keyed by tab id with `main` for the main one, or
     /// nil when none were ever saved. A wrong shape decodes as absent, and a
     /// non-string value is dropped.

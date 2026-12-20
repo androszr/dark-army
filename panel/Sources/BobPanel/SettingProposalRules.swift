@@ -1,6 +1,6 @@
 import Foundation
 
-/// Mission Control's Settings proposals: the panel's own rule for which
+/// Lead Agents' Settings proposals: the panel's own rule for which
 /// switches Apply may flip. **The Swift twin of `setting_asks.PROPOSABLE`**,
 /// pinned byte for byte (id, action, in order) by `test_setting_asks.py`; never
 /// derived from the wire. A proposal that names a row or an action off this

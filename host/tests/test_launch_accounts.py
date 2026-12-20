@@ -716,7 +716,7 @@ async def test_refine_records_the_account(daemon, folder, tmp_path, monkeypatch)
 
 @pytest.mark.asyncio
 async def test_mission_control_stays_on_main(daemon, folder, tmp_path, monkeypatch):
-    """Mission Control is Dark Army's own desk session: whatever "New
+    """Lead Agents is Dark Army's own desk session: whatever "New
     sessions use" says — here a pinned, ready account — it opens on Main."""
     from pathlib import Path
     from dark_army_daemon import enrollment, paths
@@ -745,7 +745,7 @@ async def test_mission_control_stays_on_main(daemon, folder, tmp_path, monkeypat
 
 def test_the_background_helpers_stay_on_main():
     """The small `claude -p` helpers bill Main by decision: none of them
-    asks for the account. (Mission Control's main terminal is pinned by
+    asks for the account. (Lead Agents' main terminal is pinned by
     `test_mission_control_stays_on_main`; its extra tabs choose the least
     used account, below.)"""
     import inspect
@@ -755,7 +755,7 @@ def test_the_background_helpers_stay_on_main():
         assert "account_argv" not in body, fn
 
 
-# --- a new Mission Control tab: the least used account ------------------------
+# --- a new Lead Agents tab: the least used account ------------------------
 
 
 def _mission_checkout(d, monkeypatch, tmp_path):

@@ -58,7 +58,6 @@ import json
 import logging
 import os
 import shutil
-import stat
 import subprocess
 from pathlib import Path
 
@@ -305,8 +304,13 @@ def _write_script(text: str) -> bool:
     """
     try:
         STATE_DIR.mkdir(parents=True, exist_ok=True)
-        CHANNEL_SCRIPT.write_text(text, encoding="utf-8")
-        CHANNEL_SCRIPT.chmod(CHANNEL_SCRIPT.stat().st_mode | stat.S_IXUSR)
+        # Written beside and renamed over: a running channel reloads itself
+        # when this file is replaced (`channel_server.RESUME_ENV`), and must
+        # never read it half-written.
+        tmp = CHANNEL_SCRIPT.with_name(CHANNEL_SCRIPT.name + ".tmp")
+        tmp.write_text(text, encoding="utf-8")
+        tmp.chmod(0o744)
+        os.replace(tmp, CHANNEL_SCRIPT)
     except OSError:
         logger.exception("Could not write the channel script")
         return False

@@ -367,4 +367,49 @@ final class HistoryWeekFailurePlaceTests: XCTestCase {
         XCTAssertEqual(HistoryWeekFailure.place(hasPicture: false, asked: false,
                                                 askFailed: false, loading: false), .none)
     }
+
+    // MARK: - History's insights
+
+    func testAnEmptyInsightsBodyIsAnUnavailableEmptyReport() throws {
+        let decoded = try JSONDecoder().decode(Insights.Report.self, from: Data("{}".utf8))
+        XCTAssertFalse(decoded.available)
+        XCTAssertTrue(decoded.figures.isEmpty)
+        XCTAssertTrue(decoded.findings.isEmpty)
+        XCTAssertTrue(decoded.chart.days.isEmpty)
+    }
+
+    func testAProjectedInsightsAnswerDecodesWithoutCardsAndKeepsTheOneButton() throws {
+        let decoded = try JSONDecoder().decode(Insights.Report.self, from: Data(#"""
+        {"available": true, "range": "7d", "range_days": 7,
+         "headline": "Agents finish a card in 16 min. Then it waits 10.4 h for you.",
+         "headline_kind": "wait", "sub": "All projects · last 7 days · 40 cards finished their run",
+         "figures": [{"key": "work", "tone": "green", "label": "Agent work per card",
+                      "value_text": "16 min", "spoken": "Agent work per card: 16 min."}],
+         "chart": {"max_hours": 20, "ticks": [0, 10, 20],
+                   "end_labels": {"review_text": "10.4 h", "work_text": "16 min"},
+                   "days": [{"day": "2026-12-20", "label": "Dec 20", "finished": 5,
+                             "review_hours": 10.4, "work_hours": 0.27}],
+                   "markers": [{"day": "2026-12-18", "label": "0.7.0"}]},
+         "findings": [{"kind": "unmerged", "tone": "amber", "title": "6 finished cards are not merged",
+                       "detail": "d", "count": 6, "verb": "open_board", "verb_label": "Open the board"},
+                      {"kind": "model_share", "tone": "blue", "title": "Opus wrote 72%",
+                       "detail": "d", "count": 72, "verb": "", "verb_label": ""}],
+         "breakdown": {"lead": "x", "efficiency_pct": 2,
+                       "segments": [{"key": "queue", "label": "Queued", "minutes": 25, "text": "25 min"}]},
+         "tokens": {"lead": "", "days": []}, "footnote": "f"}
+        """#.utf8))
+        XCTAssertTrue(decoded.available)
+        XCTAssertEqual(decoded.range, "7d")
+        XCTAssertEqual(decoded.figures.first?.valueText, "16 min")
+        XCTAssertEqual(decoded.chart.reviewText, "10.4 h")
+        XCTAssertEqual(decoded.chart.days.first?.reviewHours, 10.4)
+        XCTAssertEqual(decoded.findings.map(\.verb), ["open_board", ""])
+        XCTAssertTrue(decoded.findings.allSatisfy { $0.cards.isEmpty })
+        XCTAssertEqual(decoded.breakdown.segments.first?.minutes, 25)
+    }
+
+    func testTheInsightsLineBreaksAtADayWithNoValue() {
+        let runs = Insights.Layout.points(days: [1, nil, 2], width: 100, height: 50, maxHours: 2)
+        XCTAssertEqual(runs.count, 2)
+    }
 }

@@ -135,7 +135,7 @@ def window(seconds: float) -> dict:
         "groups": groups[:25],
         "host_spawns_seen": dict(Counter(seen_children.values()).most_common(10)),
         "mission_control_sessions": sum(
-            1 for c in commands if "--name Mission Control" in c
+            1 for c in commands if "--name Lead Agents" in c
             and "/claude" in c.split(" --")[0]),
         "sessions_labelled": len(labels),
         "app_ledger": app_ledger_line(t0),
@@ -248,7 +248,7 @@ def findings(windows: list[dict]) -> list[tuple[float, str]]:
                     "prefer `swift build` of the touched target over a full `swift test`."))
     mc = windows[-1].get("mission_control_sessions", 0)
     if mc > 1:
-        out.append((5 * mc, f"**{mc} Mission Control chats are alive.** Only one "
+        out.append((5 * mc, f"**{mc} Lead Agents chats are alive.** Only one "
                     "is needed; each idle Claude Code process still ticks "
                     "(status line, file watching) and holds ~1–2 GB. Close the "
                     "older ones from the Fleet tab."))

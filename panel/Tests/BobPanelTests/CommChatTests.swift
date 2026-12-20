@@ -78,7 +78,7 @@ final class CommChatTests: XCTestCase {
         let feed = CommChatFeed()
         let first = CommChat.Echo(id: "a", text: "one", sentAt: Date().timeIntervalSince1970)
         feed.addEcho(first, session: "s")
-        feed.settleEcho("a", session: "s", refusal: "Mission Control is off")
+        feed.settleEcho("a", session: "s", refusal: "Lead Agents is off")
         XCTAssertEqual(feed.pending("s").map(\.id), ["a"])
         feed.addEcho(CommChat.Echo(id: "b", text: "two", sentAt: Date().timeIntervalSince1970),
                      session: "s")

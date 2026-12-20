@@ -3202,7 +3202,7 @@ def test_a_codex_batch_head_alone_records_its_trail(tmp_path):
 
 
 def test_a_helpers_tool_call_keeps_a_waiting_parent_waiting(tmp_path):
-    """Mission Control asked a question while its background helper worked:
+    """Lead Agents asked a question while its background helper worked:
     every tool the helper touched flipped the parent from `waiting` to
     `working`, `can_type` went false, and the Comm card drew the answers as
     plain captions with "answer it in the terminal" (10 Dec 2026). A tool

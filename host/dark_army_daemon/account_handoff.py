@@ -14,7 +14,7 @@ the loop. The long-form contract is `docs/session-state-contract.md`,
 Every episode is one per session: a finished or abandoned one is remembered
 by sid until `forget`. A person typing to the agent mid-move is "not now": the
 episode pauses, waits until the session has been quiet for `QUIET_SECONDS`
-and tries again, `MAX_TRIES` in all within `GIVE_UP_SECONDS`. A lineage (a card, Mission Control or one
+and tries again, `MAX_TRIES` in all within `GIVE_UP_SECONDS`. A lineage (a card, Lead Agents or one
 of its tabs) is not moved again for `LINEAGE_COOLDOWN_SECONDS`.
 """
 from __future__ import annotations
@@ -157,7 +157,7 @@ def launch_guard(*, dispatch_enabled: bool, hosted: bool, provider: str,
                  kind: str, in_flight_handoffs: int,
                  lineage_last: Optional[float], now: float) -> tuple:
     """`(ok, reason)` — whether a hand-off may start now. Reasons are
-    `FAIL_REASONS` words. Claude only; a card run, Mission Control (main or a
+    `FAIL_REASONS` words. Claude only; a card run, Lead Agents (main or a
     tab) or an ad-hoc terminal; only a Dark-Army-hosted pty."""
     if not dispatch_enabled:
         return False, "dispatch_off"
@@ -181,7 +181,7 @@ LOCAL_REFUSALS = {
     "limit": "This session has not stopped on its usage limit.",
     "prompt": "The agent is waiting on you. Answer it first.",
     "question": "The agent is waiting on you. Answer it first.",
-    "kind": "Mission Control and a goal's pilot stay on Claude.",
+    "kind": "Lead Agents and a goal's pilot stay on Claude.",
     "hosted": "The session is not in a Dark Army terminal.",
     "dispatch": "Dark Army may not start sessions.",
     "tag": ("Neither the local model nor the model router has a model to "

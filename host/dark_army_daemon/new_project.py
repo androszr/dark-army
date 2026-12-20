@@ -1,7 +1,7 @@
 # host/dark_army_daemon/new_project.py
 """A new project, made from one sentence in Comm.
 
-Mission Control's `dark_army_create_project` lands here through
+Lead Agents' `dark_army_create_project` lands here through
 `BoardVerbsMixin.create_project`: a folder beside the person's other projects,
 then `enrollment.enroll` (which also starts git and makes the first commit),
 then the agent pack — installed by the menu-bar app, which owns the pack

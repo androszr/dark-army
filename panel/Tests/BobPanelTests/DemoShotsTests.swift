@@ -358,7 +358,7 @@ final class DemoShotsTests: XCTestCase {
         boardWindow.settle(0.8)
         try boardWindow.write(to: out.appendingPathComponent("window-board.png"))
         // Same tabs on the wide window, so Comm has room for the board
-        // beside Mission Control. The rail stays 520pt, pinned to the right.
+        // beside Lead Agents. The rail stays 520pt, pinned to the right.
         boardWindow.click(atTopLeft: NSPoint(x: 1464, y: 216))
         boardWindow.settle(0.6)
         try boardWindow.write(to: out.appendingPathComponent("window-comm-wide.png"))

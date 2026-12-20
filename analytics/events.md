@@ -97,6 +97,7 @@ anonymous `distinct_id`.
 | `card_window_opened` | a card's window opens | `column` | Which columns do people read cards in? | live |
 | `composer_opened` | the New card composer opens | — | How many cards start as a typed idea? | live |
 | `terminals_toggled` | the Terminals view opens or closes | `open` | Do people work in Dark Army's own terminals? | live |
+| `machine_processes_expanded` | a row on the dashboard's *what is using this Mac* box is opened to its processes | `kind` (`session`, `dark_army`, `app`), `sort` (`cpu`, `ram`, `gpu`) | Do people dig into what is loading the Mac, and is it Dark Army or other apps they look at? | live |
 | `autopilot_fix_pressed` | Fix with an agent pressed on the Autopilot page's Trouble section | `ok` | Do people hand a goal's trouble to an agent, and does it start? | live |
 | `hard_rules_opened` | the Hard rules window is opened | `via` (`settings`, `goal_card`, `card_window`, `maintenance`, `start_when_planned`, `composer`), `prose_only` | Do people look at the list before arming unattended work? | live |
 | `hard_rules_counted` | a root's hard-rule counts change from its last measurement (and once per root after a daemon start) | `prose_only`, `enforced`, `judgment`, `total`, `own_checkout` | Does the number of only-asked-for rules fall once people have seen it? | live |
@@ -107,6 +108,9 @@ anonymous `distinct_id`.
 | `panel_window_hidden` | the panel window is put away | `how`, `duration_seconds` | How long is the panel kept open, and how is it closed? | live |
 | `card_window_closed` | a card's window closes or swaps to another card | `column`, `duration_seconds`, `verbs` | How long are cards read, and are verbs pressed from the window? | live |
 | `card_verb_pressed` | a card verb is sent (never an arm) | `verb`, `via`, `column`, `card_source` | Which card verbs are used, and from the tile, the card window, a menu, a drag or a row? | live |
+| `history_viewed` | the History page's insights answer first lands on a visit | `range`, `findings`, `headline` (`thin`, `wait`, `rework`, `steady`) | Is History opened now that it says what to do, and what does it lead with? | live |
+| `history_range_changed` | a range chip (7, 30 or 90 days) is pressed on History | `range` | Which ranges do people read? | live |
+| `history_finding_pressed` | a What to do next button is pressed on History | `kind`, `verb` | Which findings earn a press, and which are candidates to drop? | live |
 | `card_merge_held` | a MERGE or Fix press on a stopped card is finally refused because a session is open in its folder | `verb` (`merge` or `fix`), `state` | How often does an open session, not Dark Army's Fix assistant, hold a stopped merge back, and on which stop? | live |
 | `session_verb_pressed` | an agent verb is sent | `verb`, `via` | Which agent verbs are used, by key, button or palette? | live |
 | `finished_row_dismissed` | a finished agent's row is cleared off Fleet by a person (`dismiss_finished_session`) | `provider`, `end_reason`, `via`, `minutes_since_finish` | Do people clear finished agents by hand, which kinds, and how soon after they finish? | live |
@@ -119,16 +123,17 @@ anonymous `distinct_id`.
 | `panel_retry_pressed` | Retry is pressed under a refusal on a card | `kind`, `refusal` | Do people retry a refusal, and which kinds? | live |
 | `card_save_merged` | a guarded Save met a concurrent change and the panel tried to merge it | `outcome` | Do automatic merges of a stale Save work? | live |
 | `panel_connection_restored` | the daemon answers again after a gap while the panel was on screen | `duration_seconds`, `failed` | How long is the daemon out of reach of the panel? | live |
-| `comm_message_sent` | a message goes out from a Mission Control or agent chat (the phone's is counted at the sealed door) | `surface`, `target`, `chars_bucket` | How are chats used, where and how long are messages? | live |
+| `comm_message_sent` | a message goes out from a Lead Agents or agent chat (the phone's is counted at the sealed door) | `surface`, `target`, `chars_bucket` | How are chats used, where and how long are messages? | live |
 | `comm_stop_pressed` | the chat's Stop (composer square, Esc) sends the Escape key | `surface` | How often are running turns stopped from the chat? | live |
 | `comm_completion_used` | a `/` or `@` completion is inserted into the chat composer | `kind` | Are skills, commands and files reached from the chat's completion? | live |
 | `comm_copy_pressed` | a reply, its markdown or a code block is copied from the chat (the Mac; the phone is not counted) | `surface`, `what` | Is the chat read to be copied from, and what is taken: prose, source or code? | live |
 | `comm_banner_opened` | an agent banner's monitor in the chat is opened to show the full banner (the Mac; the phone is not counted) | `surface`, `state` | Are the control-room monitors opened, and while the helper is running or after? | live |
 | `markdown_block_shown` | the Mac draws a chart, compare or checklist fence for the first time in this panel run, per document text (the phone is not counted) | `kind`, `drawn` | Do agents write the native blocks once told, which kinds, and how often does one fall back to code? | live |
 | `comm_link_lost_shown` | a chat's connection strip appears after two failed reads of the conversation | `surface` | How often does the chat lose the Mac? | live |
-| `talk_used` | a hold of the talk shortcut ends: sent to Mission Control, nothing heard, or refused | `outcome`, `opened` | Do people talk to Mission Control from other apps, and how often does it have to be started first? | live |
+| `talk_used` | a hold of the talk shortcut ends: sent to Lead Agents, nothing heard, or refused | `outcome`, `opened` | Do people talk to Lead Agents from other apps, and how often does it have to be started first? | live |
 | `card_change_opened` | a file row in a Done card's CHANGES list is opened (not collapsed) | `is_test`, `position`, `tests` | Once tests come first on a Done card, do people open a test file, and is it the first file they open? | live |
 | `board_filter_changed` | a facet value is toggled in the board's Filter beside the search, or the filters are cleared | `facet`, `value`, `on`, `active` | Is the board filter used, and on which facet: who added a card, its kind, area, assistant or needs-you? | live |
+| `usage_dial_opened` | a usage dial's details open in the right column, after a short hover or on a pinning click | `provider` (`claude`, `codex`, `grok`, `other`), `pinned`, `worst` (`calm`, `tight`, `critical`, `unknown`) | Are the usage details read, for which provider, and more often when a window is nearly full? | live |
 
 ### Phone
 
@@ -148,21 +153,23 @@ anonymous `distinct_id`.
 | `phone_request_failed` | the Mac turned a phone request down or it came back empty (throttled); `reason: conflict` still means the Mac answered 409, `refusal` is the split | `kind`, `door`, `reason`, `refusal` | Which phone requests fail, and why? | live |
 | `phone_save_merged` | a guarded Save met a concurrent change and the phone tried to merge it | `outcome` | Do automatic merges of a stale Save work? | live |
 | `phone_board_filter_changed` | a facet value is toggled in the Board tab's Filter beside its search, or the filters are cleared | `facet`, `value`, `on`, `active` | Is the phone's board filter used, and on which facet? | live |
+| `phone_history_range_changed` | a range chip (7, 30 or 90 days) is pressed on the phone's History | `range` | Which ranges are read on the phone? | live |
+| `phone_history_finding_pressed` | Open the board is pressed under What to do next on the phone's History | `kind` | Does the phone's one to-do button get used? | live |
 | `phone_voice_asked` | a Siri phrase ends on the phone: "What needs me in Dark Army" answered, or "Ask Dark Army" sent, replied to or refused | `kind`, `outcome`, `duration_seconds` | Do people use Dark Army by voice, which phrase, and does an Ask get its reply spoken within the wait or end only as "sent"? | live |
 
 ### Review (mapped from the diary)
 
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
-| `analytics_review_ran` | the daily analytics review is sent to Mission Control, closes or is missed | `status`, `count`, `projects`, `reason` | Does the daily review run, and why does it not? | mapped |
-| `analytics_card_proposed` | Mission Control calls `dark_army_propose_card` during the review | `status`, `kind` | Are the suggested cards filed or turned down, and of which kind? Do they get taken forward? | mapped |
-| `board_cards_tidied` | Mission Control calls `dark_army_tidy_cards` at the person's word (diary `board_tidy`) | `removed`, `count`, `refused` | Is the board tidied from Mission Control, and how much does each tidy remove, re-score or have refused? | mapped |
+| `analytics_review_ran` | the daily analytics review is sent to Lead Agents, closes or is missed | `status`, `count`, `projects`, `reason` | Does the daily review run, and why does it not? | mapped |
+| `analytics_card_proposed` | Lead Agents calls `dark_army_propose_card` during the review | `status`, `kind` | Are the suggested cards filed or turned down, and of which kind? Do they get taken forward? | mapped |
+| `board_cards_tidied` | Lead Agents calls `dark_army_tidy_cards` at the person's word (diary `board_tidy`) | `removed`, `count`, `refused` | Is the board tidied from Lead Agents, and how much does each tidy remove, re-score or have refused? | mapped |
 
 ### Agents (mapped from the diary)
 
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
-| `papercut_reported` | an agent calls `dark_army_report_papercut` and the daemon answers (filed, folded into an open card, over a limit or turned down) | `status`, `kind` | Do agents report papercuts unprompted, about which kind of thing, and how often does a report fold or hit a limit? | mapped |
+| `papercut_reported` | an agent calls `dark_army_report_papercut` and the daemon answers (filed, folded into an open card, over a limit or turned down) | `status`, `kind`, `mirror` | Do agents report papercuts unprompted, about which kind of thing, how often does a report fold or hit a limit, and how often does a report about the pack reach Dark Army's own board? | mapped |
 
 ### Failures
 
@@ -258,8 +265,17 @@ An enum, a count and a duration only; never a link, a question or an answer
 | `router_launch_refused` | a start or a new terminal through the model router is refused (diary `router_launch_refused`) | `reason` (`off` / `down` / `missing`), `kind` (`card` / `terminal`) | Is the router usually down when somebody wants it? | mapped |
 | `local_split_changed` | the person changes split traffic's mode (diary `local_split_changed`) | `mode` (`off` / `background` / `helpers`) | Do people send some of a Claude session's work to the local model, and how much? No model name or address. | mapped |
 | `local_speed_tested` | Test speed finishes (diary `local_speed_tested`) | `status` (`ok` / `failed`), `tok_s`, `ttft_ms` | How fast is the local model on the machines that use it? | mapped |
-| `mission_tab_opened` | Comm's + opens a Mission Control conversation on either client (diary `mission_tab_opened`) | `kind` (`claude` / `local`) | Do people with the switch on open Mission Control conversations on the local model? | mapped |
+| `mission_tab_opened` | Comm's + opens a Lead Agents conversation on either client, the rail's Support Agents tile opens its local one, or the Chief Agent's tile or tab opens him (diary `mission_tab_opened`) | `kind` (`claude` / `local` / `support` / `chief`) | Do people open Lead Agents conversations on the local model, from the + or from Support Agents? | mapped |
+| `chief_card_started` | the Chief Agent starts a card with `dark_army_start_card` (diary `chief_card_started`) | — | How much work does the person run through the Chief Agent rather than pressing Start? | mapped |
+| `chief_card_reviewed` | the Chief Agent presses Review & merge on a finished card with `dark_army_review_merge` (diary `chief_card_reviewed`) | — | How many finished cards does the person get merged through the Chief Agent rather than pressing Review & merge? | mapped |
+| `chief_card_done` | Lead Agents, working on a hand-off from the Chief Agent, moves a named card to Done with `dark_army_done_card` (diary `chief_card_done`) | `manual_check` (bool: a check by hand was left on the card) | How many cards does the person close through the Chief Agent rather than pressing Done, and how often is a hand check still left? | mapped |
+| `chief_delegated` | the Chief Agent hands a message to Lead Agents or Support Agents (diary `chief_delegated`) | `kind` (`mission` / `support`) | Which delegate does the Chief Agent lean on? | mapped |
+| `handoff_action_used` | Lead Agents, working on a hand-off from the Chief Agent, does one of the person's presses with `dark_army_handoff_action` (daemon) | `action` (`start` / `start_new_tab` / `refine` / `edit` / `priority` / `remove` / `attach_plan` / `attach_report` / `review_only` / `message` / `answer` / `close` / `request_start` / `deploy` / `rebuild` / `enroll` / `unenroll` / `setting`), `outcome` (`done` / `refused`) | Which presses does the person hand to the Chief Agent, and how often do the guards refuse them? | live |
+| `chief_briefing_sent` | Dark Army pushes one briefing into the Chief Agent's session (diary `chief_briefing_sent`) | `state` (`urgent` / `digest`), `count` (lines) | How chatty are briefings, and how often is the person needed? | mapped |
+| `chief_opened` | the Mac rail's Chief Agent tile opens him, or the right panel's Chief Agent banner, or the Chief tab's **Answer in his conversation** under his own question, is pressed (panel) | `surface` (`rail` / `banner` / `chief_tab`) | Do people open the Chief Agent from the rail, his banner or his question on the Chief tab? | mapped |
+| `chief_status_pressed` | the Chief Agent's **Status & next** button is pressed (the Mac's panel; the phone's press is counted at the sealed door by its fixed line) | `surface` (`mac` / `phone`) | Is the one-press check-in with the Chief Agent used, and from which device? | live |
+| `chief_ask_answered` | a question waiting on the person in the Chief Agent's Actions tab is answered by an option, by typing in chat, or dismissed (panel) | `via` (`option` / `chat` / `dismiss`) | Do people answer queued questions with one press, or do they type? | live |
 | `local_model_chosen` | a person picks the local model on a card, a new terminal, the helpers setting, a goal's steps or Comm's + | `surface` (`card` / `terminal` / `helpers` / `goal_steps` / `mission`), `backend` (`ollama` / `router`) | Where do people reach for the local model or a model router? | live |
-| `setting_proposal_made` | Mission Control's `dark_army_propose_setting` is answered | `setting` (the six ids or `outside`), `status` (`proposed` / `replaced` / `refused`), `reason` | Does Mission Control propose Settings changes, for which switches, and how often is the list too narrow? | live |
-| `setting_proposal_closed` | a Settings proposal leaves Needs you | `setting`, `outcome` (`applied` / `dismissed` / `matched` / `expired`), `duration_seconds` | Do people take Mission Control's proposals instead of hunting through Settings? | live |
-| `settings_row_opened` | Mission Control's `dark_army_open_setting` is answered | `outcome` (`opened` / `not_showing` / `unknown_row` / `no_list` / `not_mission`), `section` | Does asking where a setting lives end in an opened row? | live |
+| `setting_proposal_made` | Lead Agents' `dark_army_propose_setting` is answered | `setting` (the six ids or `outside`), `status` (`proposed` / `replaced` / `refused`), `reason` | Does Lead Agents propose Settings changes, for which switches, and how often is the list too narrow? | live |
+| `setting_proposal_closed` | a Settings proposal leaves Needs you | `setting`, `outcome` (`applied` / `dismissed` / `matched` / `expired`), `duration_seconds` | Do people take Lead Agents' proposals instead of hunting through Settings? | live |
+| `settings_row_opened` | Lead Agents' `dark_army_open_setting` is answered | `outcome` (`opened` / `not_showing` / `unknown_row` / `no_list` / `not_mission`), `section` | Does asking where a setting lives end in an opened row? | live |

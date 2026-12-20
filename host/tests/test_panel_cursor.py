@@ -215,7 +215,7 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # the inline `[Cancel] [Verb]` confirmation pair and the 5-second Undo on
     # the board tile (B2), the `Start ▾` menu (F6), the heading's `+` and
     # `⋯` (B6), the card window's `⋯` and the empty-state action took a tree
-    # at 183 to 192: 200. The audit's repair drew Mission Control's End and
+    # at 183 to 192: 200. The audit's repair drew Lead Agents' End and
     # extra-tab Close as inline pairs (two confirming verbs, each owed its
     # hand), taking a tree at 200 to 202: 210. 2026-12-06 the live dashboard
     # (`plans/2026-12-06-dashboard-live-control.md`): Decide now's "N more
@@ -278,7 +278,7 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # 315.
     # 2026-12-19 the dashboard's project picker, which stands in for the rail
     # the dashboard covers (`DashboardView.swift`): 315 to 316.
-    # 2026-12-19 Mission Control's Settings proposal strip: Apply and
+    # 2026-12-19 Lead Agents' Settings proposal strip: Apply and
     # Dismiss (`SettingProposalBar.swift`,
     # `plans/2026-12-17-settings-by-asking-mission-control.md`): 316 to 318.
     # 2026-12-19 the Autopilot page's Keep going for a week button on a
@@ -306,9 +306,12 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # (`DeployGroupView.swift`): 333 to 334.
     # 2026-12-20 Comm's + choice: Claude and Local under the strip
     # (`MissionTerminalColumn.addChoice`, `docs/local-model.md`): 334 to 336.
+    # 2026-12-20 the Chief Agent: his banner, his own question's Answer in his
+    # conversation on the Chief tab (`ChiefBanner`, `ChiefOwnQuestion`) and
+    # the Chief tab's answer rows that landed the same day: 336 to 340.
     # 2026-12-20 the native blocks' text / block switch
-    # (`MarkdownBlockSwitch`, `docs/agent-pack.md`): 336 to 337.
-    assert 80 <= count <= 337, (
+    # (`MarkdownBlockSwitch`, `docs/agent-pack.md`): 340 to 341.
+    assert 80 <= count <= 341, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

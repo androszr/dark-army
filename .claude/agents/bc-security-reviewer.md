@@ -142,7 +142,7 @@ reviewer reads by itself, never through a summary.
 Ask it of every hunk, and answer it in the report even when the answer is no.
 
 - A surface may **clear** a dead link and never **set** one.
-- Only Mission Control may call `dark_army_request_start` (starts nothing) and
+- Only Lead Agents may call `dark_army_request_start` (starts nothing) and
   `dark_army_create_project` (a name, never a path); `goal_id` is written by
   `create` alone (`docs/channel-tools.md`; `docs/context-board.md`, *Goals and
   autopilot*). A wider caller or writer is `BLOCK`.

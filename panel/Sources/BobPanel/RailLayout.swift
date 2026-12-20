@@ -40,7 +40,7 @@ enum RailLayout {
     /// shows the board alone. The Terminals view (`terminals`) covers the
     /// board on every tab that is not itself a wide page — Inbox and
     /// Agents — so those rails stay usable beside it; Comm lives inside it,
-    /// as the Mission Control group.
+    /// as the Lead Agents group.
     static func leftPane(tab: PanelView.Tab, selected: String?,
                          terminals: Bool = false) -> LeftPane {
         if tab == .history { return .history }
@@ -57,10 +57,6 @@ enum RailLayout {
         /// Give up the text box the caret is in (reply, terminal input,
         /// filter) — or clear a filter that still holds text.
         case endEditing
-        /// Close the run written out under the ledger.
-        case closeHistoryRun
-        /// Close the day the ledger is describing.
-        case closeHistoryDay
         /// Leave History and bring the board back.
         case leaveHistory
         /// Close the report the Reports tab has open; the list comes back.
@@ -82,16 +78,13 @@ enum RailLayout {
     }
 
     /// A focused text box is given up first — a picture under a caret must
-    /// never close from beneath it — then an open History run, then a
-    /// chosen History day, then History itself, then the detail, then the
-    /// drill, then the panel. An open report closes before the Reports tab
+    /// never close from beneath it — then History itself (it holds no day or
+    /// run to close first), then the detail, then the drill, then the panel. An open report closes before the Reports tab
     /// is left, the same two steps. The History and Reports flags default
     /// off so a caller that does not know about them still compiles; the two
     /// tabs' flags are never both true (`syncKeyFlags` ands each on `tab`).
     static func escapeRung(editing: Bool, filterActive: Bool,
                            detailOpen: Bool, drilledIn: Bool,
-                           historyRun: Bool = false,
-                           historyDay: Bool = false,
                            historyOpen: Bool = false,
                            reportOpen: Bool = false,
                            reportsOpen: Bool = false,
@@ -99,8 +92,6 @@ enum RailLayout {
                            scoutingOpen: Bool = false,
                            terminalsOpen: Bool = false) -> EscapeRung {
         if editing || filterActive { return .endEditing }
-        if historyRun { return .closeHistoryRun }
-        if historyDay { return .closeHistoryDay }
         if historyOpen { return .leaveHistory }
         if reportOpen { return .closeReport }
         if reportsOpen { return .leaveReports }

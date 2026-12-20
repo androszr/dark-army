@@ -143,6 +143,19 @@ case "rows_run_keeps_an_expanded_call_open":
     precondition(ConversationFold.runIsOpen(tools, id: 2, openRuns: [], expanded: [2]))
     precondition(ConversationFold.runIsOpen(tools, id: 2, openRuns: [], expanded: [4]))
     precondition(!ConversationFold.runIsOpen(tools, id: 2, openRuns: [9], expanded: [7]))
+case "details_facts_drop_empty":
+    let facts = AgentSheetLead.facts([("a", " "), ("b", "x"), ("c", "—")])
+    precondition(facts.map(\.label) == ["b", "c"], "\(facts)")
+    precondition(facts.map(\.value) == ["x", "—"], "\(facts)")
+case "details_helpers_value":
+    precondition(AgentSheetLead.helpersValue(count: 2, names: [], summary: "2 helpers") == "2 helpers")
+    precondition(AgentSheetLead.helpersValue(count: 2, names: ["Explore", "bc-verifier"],
+                                             summary: "2 helpers") == "2 · Explore, bc-verifier")
+case "details_section_order":
+    precondition(AgentSheetLead.DetailsSection.allCases.map(\.rawValue)
+                 == ["status", "latest", "run", "place", "origin", "collaboration"])
+    precondition(AgentSheetLead.DetailsSection.status.title.isEmpty)
+    precondition(AgentSheetLead.DetailsSection.collaboration.title == "COLLABORATION")
 default:
     fatalError("unknown case \(CommandLine.arguments[1])")
 }
@@ -165,6 +178,9 @@ CASES = [
     "status_line_spoken",
     "status_line_live_bucket",
     "rows_run_keeps_an_expanded_call_open",
+    "details_facts_drop_empty",
+    "details_helpers_value",
+    "details_section_order",
 ]
 
 
@@ -189,33 +205,32 @@ def test_the_rule_table_runs(rules_binary, case):
 # --- the source holds the views to the rules ---------------------------------
 
 
-def test_the_conversation_folds_its_rows_and_scrolls_by_them():
-    conv = CONVERSATION.read_text()
-    assert conv.count("ConversationFold.rows(") == 1
-    assert "ForEach(drawn)" not in conv
-    messages = conv.split("var body: some View", 1)[1].split(
-        "private var earlierControl", 1)[0]
-    assert "turns.last" not in messages, "a scroll anchor may name a result with no row"
-    assert "ForEach(rows)" in messages
-    assert "ConversationRunRow(" in messages
-    assert "ConversationFold.summary(tools)" in conv
-    assert ".accessibilityLabel(ConversationFold.spoken(tools))" in conv
+def test_the_helper_conversation_folds_its_rows_and_scrolls_by_them():
+    # The agent chat draws words alone (`CommChatView`); the folded rows
+    # remain `HelperConversationPane`'s.
+    comm = (PHONE / "CommView.swift").read_text()
+    pane = comm[comm.index("struct HelperConversationPane"):]
+    assert pane.count("ConversationFold.rows(") == 1
+    assert "ForEach(drawn)" not in pane
+    assert "ForEach(shown)" in pane and "rowView(item)" in pane
+    assert "ConversationRunRow(" in pane
+    assert "ConversationFold.summary(tools)" in CONVERSATION.read_text()
+    assert ".accessibilityLabel(ConversationFold.spoken(tools))" in CONVERSATION.read_text()
 
 
-def test_the_question_rides_the_conversation_as_ask():
+def test_the_question_rides_the_chat_as_ask():
     conv = CONVERSATION.read_text()
-    # Both inits take the ask as a defaulted argument, beside the property.
-    assert conv.count('ask: String = "",') == 2, "both inits take the ask"
-    assert 'var ask: String = ""\n' in conv
-    assert "self.ask = ask" in conv and "ask: ask," in conv
-    body = conv.split("var body: some View", 1)[1].split(
-        "@ViewBuilder private func rowView", 1)[0]
-    answer = body.split(".id(Self.answerAnchor)", 1)[0].rsplit("ForEach(rows)", 1)[1]
-    assert answer.index("Text(ask)") < answer.index("AnswerBox(")
+    screen = conv.split("struct ConversationScreen: View", 1)[1].split(
+        "struct ConversationClose", 1)[0]
+    assert "ask" not in re.findall(r"\b(?:var|let) (\w+)", screen)
+    chat = (PHONE / "CommChatView.swift").read_text()
+    ask = chat.split("private var ask: String {", 1)[1].split("}", 1)[0]
+    assert "AgentSheetLead.questionText(" in ask
+    block = chat.split("private var askBlock: some View", 1)[1]
+    assert block.index("Text(ask)") < block.index("AnswerBox(")
     detail = _code(_block(DETAIL.read_text(), "var body: some View"))
-    assert "ask: AgentSheetLead.questionText(" in detail
-    assert "header:" not in detail
-    assert detail.index("ask: AgentSheetLead.questionText(") < detail.index("typing: keyboardUp")
+    assert "ask:" not in detail and "header:" not in detail
+    assert "typing: keyboardUp" in detail
 
 
 def test_the_sheet_frame_tells_its_content_the_detent_and_hosts_the_caption():
@@ -293,8 +308,8 @@ def test_the_sheet_reads_the_live_bucket_not_the_seed():
 
 
 def test_a_run_holding_an_expanded_call_stays_open():
-    conv = CONVERSATION.read_text()
-    row = conv.split("case .run(let tools):", 1)[1].split("}", 1)[0]
-    assert "ConversationFold.runIsOpen(tools, id: row.id" in row
-    close = _code(_block(conv, "private func toggleRun("))
-    assert "expanded.remove(tool.seq)" in close
+    comm = (PHONE / "CommView.swift").read_text()
+    pane = comm[comm.index("struct HelperConversationPane"):]
+    row = pane.split("case .run(let tools):", 1)[1].split("onToggleTool", 1)[0]
+    assert "ConversationFold.runIsOpen(tools, id: item.id" in row
+    assert "expanded.remove(tool.seq)" in row

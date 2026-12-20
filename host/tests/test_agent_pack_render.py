@@ -904,3 +904,15 @@ def test_the_loop_helper_renders_mirrors_and_is_allowed(profile):
         assert key not in pack_render.executable_keys(mapping), key
     rows = pack_render.settings_allow_rows(mapping[pack_render.SETTINGS_KEY])
     assert "Bash(python3 .claude/skills/buildidea/loop.py:*)" in rows
+
+
+def test_shipped_manifest_lists_the_real_pack_by_name(tmp_path):
+    m = pack_render.shipped_manifest()
+    assert {"buildidea", "shunt"} <= m["skills"]
+    assert {"close-out.sh", "gate.sh", "manual_check.py"} <= m["scripts"]
+    assert "planner" in m["roles"]
+    assert not [s for s in m["scripts"]
+                if s.endswith((".pyc", ".md")) or ".test." in s]
+    empty = pack_render.shipped_manifest(tmp_path)
+    assert empty == {"skills": frozenset(), "scripts": frozenset(),
+                     "roles": frozenset()}

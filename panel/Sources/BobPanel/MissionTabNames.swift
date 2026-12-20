@@ -1,6 +1,6 @@
 import Foundation
 
-/// Renaming the Comm tab's Mission Control terminals on the Mac: right click
+/// Renaming the Comm tab's Lead Agents terminals on the Mac: right click
 /// a tab, Rename. The name is kept by Dark Army (`mission_tab_rename`,
 /// loopback only) and rides `mission.tabs[].name` / `mission.main_name`, so
 /// the phone draws it too through the byte-pinned `MissionTabRules.label`.

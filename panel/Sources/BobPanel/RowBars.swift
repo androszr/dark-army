@@ -698,8 +698,8 @@ struct DeleteBar: View {
 /// words as well as colour), and the verb. Armed, the inline pair (UI audit
 /// B2) stays on the question's line at the trailing edge — the verb, then
 /// Cancel — so nothing jumps across the pane, and Cancel sits on the spot
-/// that armed it, so a double click cannot stop or delete. Mission
-/// Control's End and its extra-tab Close (`CommRail.swift`) confirm through
+/// that armed it, so a double click cannot stop or delete. Lead
+/// Agents' End and its extra-tab Close (`CommRail.swift`) confirm through
 /// it too, drawn only while armed.
 struct ArmedVerbStrip<Control: View>: View {
     let prompt: String

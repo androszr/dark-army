@@ -144,3 +144,29 @@ def test_the_day_cards_are_folded_from_the_shared_money_only():
     assert "tokenCost" in model
     shared = _read(PHONE / "LedgerWeek.swift")
     assert "HistoryWeekCard" not in shared
+
+
+def test_the_insights_section_rides_the_weeks_own_load_and_pull():
+    """History's insights (`plans/2026-12-20-history-insights.md`): the section
+    is hosted by `HistoryWeekView`, behind the Mac's marker; its one `load()`
+    fetches both reads; the section adds no pull of its own, no bare `Button(`
+    and its only button is the one that opens the Board tab."""
+    view = _code(_read(VIEW))
+    assert "HistoryInsightsSection(" in view
+    assert "client.snapshot.board.historyInsightsSupported" in view
+    load = view.split("private func load() async {", 1)[1].split("\n    }\n", 1)[0]
+    assert "client.historyWeek()" in load and "loadInsights()" in load
+    assert view.count(".refreshable") == 1
+    assert "client.historyInsights(range:" in view
+    section = _code(_read(PHONE / "HistoryInsightsSection.swift"))
+    assert ".refreshable" not in section
+    assert not re.search(r"(?<![A-Za-z])Button\(", section)
+    assert section.count('finding.verb == "open_board"') == 1
+    assert 'URL(string: "bobphone://board")' in _read(PHONE / "HistoryInsightsSection.swift")
+    assert "historyInsightsSupported = false" in _read(MODELS)
+    assert 'case historyInsightsSupported = "history_insights_supported"' in _read(MODELS)
+    client = _read(CLIENT)
+    assert 'kind: "history_insights"' in client
+    # Never on the poll, the background refresh or the widget.
+    for path in WIDGET.glob("*.swift"):
+        assert "historyInsights" not in path.read_text(), path.name

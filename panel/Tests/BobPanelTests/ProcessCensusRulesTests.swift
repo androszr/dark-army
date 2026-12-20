@@ -1,0 +1,88 @@
+import XCTest
+@testable import BobPanel
+
+/// The dashboard's processes box (`DashboardProcesses.swift`): the tolerant
+/// decode of `GET /api/processes` and the sort, side and heat rules.
+final class ProcessCensusRulesTests: XCTestCase {
+    private func group(_ kind: String, _ key: String, cpu: Double?, ram: Int,
+                       gpu: Double? = nil) -> ProcessCensus.Group {
+        ProcessCensus.Group(kind: kind, key: key, name: key, cpu: cpu, ramMb: ram, gpu: gpu)
+    }
+
+    func testDecodesAndDropsARaggedRowOnly() throws {
+        let json = """
+        {"available": true, "cores": 18, "gpu_available": true,
+         "mem_total_mb": 36864, "mem_used_mb": 30000, "processes": 900,
+         "machine_cpu_pct": 57.7,
+         "dark_army": {"cpu": 46.0, "ram_mb": 330, "gpu": 1.4},
+         "outside": {"cpu": 992.5, "ram_mb": 25715},
+         "groups": [
+           {"kind": "app", "key": "llama-server", "name": "llama-server",
+            "cpu": 362.7, "ram_mb": 18438, "gpu": 6.7, "count": 2,
+            "processes": [{"pid": 4, "name": "llama-server", "cpu": 360, "ram_mb": 18000},
+                          {"pid": "bad"}]},
+           {"kind": 7},
+           {"kind": "session", "key": "abc", "ram_mb": 900}
+         ]}
+        """
+        let c = try JSONDecoder().decode(ProcessCensus.self, from: Data(json.utf8))
+        XCTAssertTrue(c.available)
+        XCTAssertEqual(c.cores, 18)
+        XCTAssertNil(c.outside.gpu)
+        XCTAssertEqual(c.groups.count, 2)
+        XCTAssertEqual(c.groups[0].processes.count, 1)
+        XCTAssertNil(c.groups[1].cpu)
+        XCTAssertTrue(c.groups[1].isInside)
+    }
+
+    func testAnEmptyBodyDecodesAsUnavailable() throws {
+        let c = try JSONDecoder().decode(ProcessCensus.self, from: Data("{}".utf8))
+        XCTAssertFalse(c.available)
+        XCTAssertTrue(c.groups.isEmpty)
+    }
+
+    func testRowsSortByTheChosenFigureAndFilterBySide() {
+        let groups = [
+            group("app", "chrome", cpu: 50, ram: 4000),
+            group("session", "s1", cpu: 200, ram: 900),
+            group("app", "llama", cpu: 10, ram: 18000, gpu: 30),
+            group("dark_army", "", cpu: 5, ram: 300),
+        ]
+        XCTAssertEqual(ProcessCensusRules.rows(groups, metric: .cpu, side: .all).map(\.key),
+                       ["s1", "chrome", "llama", ""])
+        XCTAssertEqual(ProcessCensusRules.rows(groups, metric: .ram, side: .all).first?.key,
+                       "llama")
+        XCTAssertEqual(ProcessCensusRules.rows(groups, metric: .cpu, side: .darkArmy).map(\.key),
+                       ["s1", ""])
+        XCTAssertEqual(ProcessCensusRules.rows(groups, metric: .gpu, side: .outside).map(\.key),
+                       ["llama", "chrome"])
+    }
+
+    func testHeatAndWords() {
+        XCTAssertEqual(ProcessCensusRules.heat(cpu: 50), .calm)
+        XCTAssertEqual(ProcessCensusRules.heat(cpu: 120), .warm)
+        XCTAssertEqual(ProcessCensusRules.heat(cpu: 360), .hot)
+        XCTAssertEqual(ProcessCensusRules.heat(ramMb: 18000), .hot)
+        XCTAssertEqual(ProcessCensusRules.heat(gpu: nil), .calm)
+        XCTAssertEqual(ProcessCensusRules.cpuText(nil), "—")
+        XCTAssertEqual(ProcessCensusRules.cpuText(0.01), "0%")
+        XCTAssertEqual(ProcessCensusRules.cpuText(3.25), "3.2%")
+        XCTAssertEqual(ProcessCensusRules.cpuText(362.7), "363%")
+        XCTAssertEqual(ProcessCensusRules.ramText(18438), "18.0 GB")
+        XCTAssertEqual(ProcessCensusRules.coresText(362.7), "3.6 cores")
+        XCTAssertEqual(ProcessCensusRules.fraction(5, of: 0), 0)
+        XCTAssertEqual(ProcessCensusRules.fraction(50, of: 10), 1)
+    }
+
+    func testVerdictNamesTheHeaviest() {
+        var c = ProcessCensus()
+        c.available = true
+        c.groups = [group("app", "llama-server", cpu: 362, ram: 18438),
+                    group("session", "s1", cpu: 20, ram: 400)]
+        XCTAssertEqual(ProcessCensusRules.verdict(c),
+                       "llama-server is using 3.6 cores of the processor · "
+                       + "llama-server holds 18.0 GB of memory")
+        c.groups = [group("app", "Finder", cpu: 1, ram: 100)]
+        XCTAssertEqual(ProcessCensusRules.verdict(c), "nothing is straining this Mac right now")
+    }
+}

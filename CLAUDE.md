@@ -33,7 +33,9 @@ dual-name window until *End the channel dual-name window*;
 repository's name; the `~/.bob-companion` link, permanent on a migrated Mac
 and why every key walk-up skips the home folder
 (`docs/first-run-checklist.md`, *The `~/.bob-companion` link*); and internal
-symbols (`BobDaemon`, `BobCompanionApp`, …), which reach no person.
+symbols (`BobDaemon`, `BobCompanionApp`, …), which reach no person. The
+Chief Agent's persona name stands capitalised only in the closed list of
+files `CHIEF_PERSONA_FILES` names (`docs/chief-agent.md`).
 `host/tests/test_product_name.py` holds the list. The shell-style prompt
 line on the panel, the phone and the widget names the host `darkarmy` (one
 word: a hostname holds no space), and the surface-string test catches a
@@ -122,7 +124,7 @@ are the territory, kept current there.
 |---|---|---|
 | The board: two write paths, `start_when_planned`, the parallel limit and the queue, claims, Done, `board.py`'s writer rings, `dispatch.py`'s six properties, `workspace.py` | `docs/context-board.md` | `docs/card-crew.md`, `docs/delivery-leads.md`, `docs/lifecycle-timing.md`, `docs/card-dependencies.md`, `docs/card-worktrees.md`, `docs/terminal-launchers.md`, `docs/epics.md`, `docs/launch-accounts.md`, `docs/card-sources.md`, `docs/standing-loops.md`, `docs/local-model.md` |
 | The Mac panel: workspace pane and rail, the process table, detail tabs and the hosted terminal, the inbox, the window, the board's drawing, the card window, drafts, markdown, areas, chatter, the API layer's three rules | `docs/context-panel.md` | `docs/panel-window-contract.md`, `docs/phone-contract.md`, `docs/agent-chatter.md`, `docs/fleet-map-contract.md` |
-| The Python half: Codex observation, the hook handler, the daemon and its modules, the loopback API and the two sealed doors, enrolment, `paths.py`, titles, the menu-bar app, the session state model | `docs/context-host.md` | `docs/session-state-contract.md`, `docs/transport-contract.md`, `docs/codex-contract.md`, `docs/channel-tools.md`, `docs/knowledge-notes.md`, `docs/pty-broker-contract.md`, `docs/menubar-strip-contract.md`, `docs/kill-switch.md`, `docs/analytics.md`, `docs/agent-pack.md`, `docs/first-run-checklist.md`, `docs/review-runs.md`, `docs/maintenance-runs.md`, `docs/action-journal.md`, `docs/steering-queue.md`, `docs/backups.md`, `docs/scouting.md` |
+| The Python half: Codex observation, the hook handler, the daemon and its modules, the loopback API and the two sealed doors, enrolment, `paths.py`, titles, the menu-bar app, the session state model | `docs/context-host.md` | `docs/session-state-contract.md`, `docs/transport-contract.md`, `docs/codex-contract.md`, `docs/channel-tools.md`, `docs/knowledge-notes.md`, `docs/pty-broker-contract.md`, `docs/menubar-strip-contract.md`, `docs/kill-switch.md`, `docs/analytics.md`, `docs/agent-pack.md`, `docs/first-run-checklist.md`, `docs/review-runs.md`, `docs/maintenance-runs.md`, `docs/chief-agent.md`, `docs/action-journal.md`, `docs/steering-queue.md`, `docs/backups.md`, `docs/scouting.md` |
 | Building, testing, the asset pipelines, `/review` | `docs/context-development.md` | `docs/agents.md`, `docs/ship-efficiency.md`, `docs/codex-ship.md`, `docs/machine-load.md` |
 
 ## Universal invariants
@@ -169,11 +171,13 @@ stated in full, with its reasons, in the subject document named.
   (`docs/context-host.md`, *dark_army_daemon*).
 - **Only a deliberate human gesture puts work in front of the launcher**, and
   every start verb re-runs `dispatch.guard` under `_dispatch_lock`; a card is
-  never moved to Done by the daemon (`docs/context-board.md`, *dispatch.py*).
+  never moved to Done by the daemon on its own (`docs/context-board.md`,
+  *dispatch.py*) — only by a person's Done press, a session's own close, or
+  that press lent to Lead Agents on a Chief Agent hand-off (below).
   An account hand-off continues a session a person started, under its switch,
   and re-runs its guard under `_dispatch_lock`. The one exception:
-  the daily analytics review types one line into an already-open, idle Mission
-  Control once a local day, behind its own Settings switch and analytics consent, and
+  the daily analytics review types one line into an already-open, idle Lead
+  Agents once a local day, behind its own Settings switch and analytics consent, and
   only Prep cards can come of it (`docs/analytics.md`, *The daily review*).
   A goal card's START is a standing gesture for the cards its pilot files,
   bounded by its charter's deadline (a loop's: the week its last
@@ -187,7 +191,13 @@ stated in full, with its reasons, in the subject document named.
   and autopilot*). A maintenance schedule the person switched on is a
   standing gesture for its chores, bounded by the Light share, once a day per
   chore, one Prep card a day per chore and Dark Army's own checkout
-  (`docs/maintenance-runs.md`).
+  (`docs/maintenance-runs.md`). The Chief Agent is the person's standing
+  delegate while they keep him open: his start, Review & merge and
+  delegate verbs are the person's own presses, guards and all; only Lead
+  Agents shares one (Review & merge), plus, on his live hand-off,
+  `dark_army_done_card` and `dark_army_handoff_action`. None pushes, merges
+  by hand, answers a permission prompt or kills the pty broker
+  (`docs/chief-agent.md`).
 - **Who may write what is the design of `board.py`**: three rings, the
   single-writer verbs guarded in their own `WHERE`, `revision` stepping on a
   person's change only, forward-compatible reads and writes
@@ -216,7 +226,7 @@ stated in full, with its reasons, in the subject document named.
   together**: `BoardRowFold` (folds persisted as `board_row_flips`),
   `BoardEpics`, `DetailTab` / `TerminalWhereabouts`, `CardSections`, `CardTimeline`, `PrepareClock`,
   `ProviderChoice`, `Markdown`, `MarkdownBlocks`, `Areas`, `Specialists`, `AgentChatter`,
-  `LedgerWeek`, `LimitPressure`, `RefusalRecovery`, `CastQuotes`, `WorkReport`, `AgentStateMark`, `BoardCardDelta`, `Inbox.oneEntryPerSubject`, `FlagRules`, `GoalThreadRule`; each pair's pinning test is in `docs/context-panel.md`.
+  `LedgerWeek`, `LimitPressure`, `Insights`, `RefusalRecovery`, `CastQuotes`, `WorkReport`, `AgentStateMark`, `BoardCardDelta`, `Inbox.oneEntryPerSubject`, `FlagRules`, `GoalThreadRule`; each pair's pinning test is in `docs/context-panel.md`.
 - **A card outlines one verb, chosen by its column** (`CardActionWeight`,
   the board tile's rule, byte-equal on the phone's card screen):
   Answer while a decision waits outside Done, else Refine in Prep, Start in Backlog, Done in In progress, Review & merge in
@@ -224,11 +234,12 @@ stated in full, with its reasons, in the subject document named.
   nothing — with one kind-aware exception: a scout in Prep outlines Start,
   because it has no plan to refine (`docs/context-panel.md`,
   `test_card_action_weight.py`, `test_phone_parity_verbs.py`).
-- **The daemon acts on a session in exactly six places** — `autocompact`
+- **The daemon acts on a session in exactly seven places** — `autocompact`
   (and `limit_resume`, by its rules), `alerts`, the question burst, the
-  account hand-off (`account_handoff`), the stuck-turn nudge and the
+  account hand-off (`account_handoff`), the stuck-turn nudge, the
   goal-thread wake (`daemon_goal_thread.py`, one fixed line into a running
-  goal's own card session)
+  goal's own card session) and the Chief Agent's briefing
+  (`daemon_chief.py`, Dark Army's own lines into his own session)
   — each decided on the executor and performed on the loop, and every
   eviction routes through `_forget_session`
   (`docs/session-state-contract.md`).
@@ -239,7 +250,7 @@ stated in full, with its reasons, in the subject document named.
   `-A` on its own card branch, by path on `main` — and still never pushes,
   merges, tags, installs or releases (`docs/card-worktrees.md`); a Fix on
   unsaved edits on main also commits those edits on main, once, at the
-  person's press. Never kill
+  person's press; a hand-off's Deploy is the person's quoted word. Never kill
   the pty broker (`docs/pty-broker-contract.md`).
 
 ## What to read

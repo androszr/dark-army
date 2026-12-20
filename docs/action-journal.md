@@ -124,6 +124,6 @@ card and never stamps the version down. It ignores the three tables.
 
 ## Deliberately not journalled
 
-Refine, batch Start, `start_project`, ad-hoc terminals, Mission Control,
+Refine, batch Start, `start_project`, ad-hoc terminals, Lead Agents,
 consults, typed replies, `/clear`, `/low-priority` and card messages. Each is one
 more `ACTIONS` entry and one `SCENARIOS` coroutine.

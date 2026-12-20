@@ -160,7 +160,7 @@ def test_the_joined_offline_sentence_is_gone():
 
 
 def test_the_photo_picker_is_still_the_composer_s_alone():
-    # The card composer, and the Comm dock's photos for Mission Control.
+    # The card composer, and the Comm dock's photos for Lead Agents.
     named = sorted(p.name for p in _swift_files() if "PhotosPicker" in p.read_text())
     assert named == sorted([COMPOSER.name, "CommView.swift"]), named
 

@@ -1,4 +1,4 @@
-"""Hold to talk to Mission Control from any app: the host-side pins.
+"""Hold to talk to Lead Agents from any app: the host-side pins.
 
 The Swift side (`TalkRules`, `TalkShortcut`, `TalkController`) is tested in
 `panel/Tests/BobPanelTests`; this file holds what only the host can see — the

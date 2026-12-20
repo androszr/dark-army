@@ -5,7 +5,7 @@ import Foundation
 // runs them under `swiftc` with stubs (`host/tests/test_phone_voice_ask.py`).
 // Documented in `docs/phone-contract.md`, *Siri asks Dark Army*.
 //
-// Nothing here can start Mission Control: the flow has no closure that posts
+// Nothing here can start Lead Agents: the flow has no closure that posts
 // anything but the one line it is asked to send.
 
 enum VoiceAskRules {
@@ -92,13 +92,13 @@ enum VoiceAskRules {
         switch outcome {
         case .replied:
             let words = spoken(reply ?? "")
-            return words.isEmpty ? askLine(for: .sent) : "Mission Control says: " + words
-        case .sent: return "Sent to Mission Control. The reply will be in Comm."
-        case .off: return "Mission Control is off. Nothing was sent."
-        case .starting: return "Mission Control is still starting. Nothing was sent."
+            return words.isEmpty ? askLine(for: .sent) : "Lead Agents says: " + words
+        case .sent: return "Sent to Lead Agents. The reply will be in Comm."
+        case .off: return "Lead Agents is off. Nothing was sent."
+        case .starting: return "Lead Agents is still starting. Nothing was sent."
         case .unreachable: return "I could not reach your Mac. Nothing was sent."
-        case .notSent: return "Mission Control did not take that. Nothing was sent."
-        case .unconfirmed: return "I could not confirm Mission Control got it. Check Comm."
+        case .notSent: return "Lead Agents did not take that. Nothing was sent."
+        case .unconfirmed: return "I could not confirm Lead Agents got it. Check Comm."
         case .empty: return "I did not get a question. Nothing was sent."
         case .locked: return "Unlock your phone, then ask again. Nothing was sent."
         case .unpaired: return "Open Dark Army and pair with your Mac first."
@@ -195,7 +195,7 @@ enum VoiceAskRules {
 /// The whole Ask decision behind injected closures: no network, no clock of
 /// its own, no way to post anything but the line it was given.
 enum VoiceAskFlow {
-    /// What the check-in learned about Mission Control.
+    /// What the check-in learned about Lead Agents.
     struct Mission: Equatable {
         var available = false
         var alive = false

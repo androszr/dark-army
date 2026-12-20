@@ -1,6 +1,6 @@
 import Foundation
 
-/// Mission Control drawn as a chat (5 Dec 2026): the rules both clients
+/// Lead Agents drawn as a chat (5 Dec 2026): the rules both clients
 /// share. The words come from the session's journal — the conversation Dark
 /// Army already serves — never from the terminal's screen, and a message
 /// goes out on `terminal_input`'s text route. Foundation only, and copied
@@ -14,7 +14,7 @@ enum CommChat {
     static let preferenceKey = "comm_chat"
     static let preferenceAction = "set_comm_chat"
     static let preferenceTitle = "Terminals as a chat"
-    static let preferenceTooltip = "Mission Control and every agent's Terminal tab draw the "
+    static let preferenceTooltip = "Lead Agents and every agent's Terminal tab draw the "
         + "conversation as a chat whose replies arrive whole, answered from the chat. "
         + "Off is the raw terminal. The phone always shows the chat."
 
@@ -55,7 +55,7 @@ enum CommChat {
     enum Role: Equatable {
         /// The person, drawn on the right.
         case person
-        /// Mission Control's own words, drawn on the left.
+        /// Lead Agents' own words, drawn on the left.
         case agent
         /// A run of tool calls folded into one quiet line.
         case steps
@@ -248,7 +248,7 @@ enum CommChat {
         return animates(last, baseline: baseline) ? last.id : nil
     }
 
-    /// Whether a bubble fades in: only Mission Control's own words, and
+    /// Whether a bubble fades in: only Lead Agents' own words, and
     /// only ones that arrived while the chat was open — the history a
     /// person opens onto is simply there. `baseline` is the highest `seq`
     /// held when the chat first drew, -1 for none yet.
@@ -459,7 +459,7 @@ enum CommChat {
     /// even when nothing runs: a reply is about to land.
     static let burstWindow = 30.0
 
-    /// Seconds between two reads of the page: quick while Mission Control
+    /// Seconds between two reads of the page: quick while Lead Agents
     /// works, a sent message waits, or `sinceActive` seconds ago a message
     /// went out or the tab took focus; slow otherwise.
     static func followPause(running: Bool, waiting: Int, sinceActive: Double = .infinity) -> Double {
@@ -654,13 +654,21 @@ enum CommChat {
         return out
     }
 
-    static let title = "Mission Control"
-    static let placeholder = "Message Mission Control"
-    static let emptyTitle = "Ask Mission Control anything"
+    /// Whether the newest exchange is still under way, so its receipt
+    /// waits: the agent's own turn running, or any helper it started still
+    /// at work (20 Dec 2026). A turn that ended on "the verifier is still
+    /// running" is not finished while that verifier runs.
+    static func exchangeOpen(running: Bool, helpers: Int) -> Bool {
+        running || helpers > 0
+    }
+
+    static let title = "Lead Agents"
+    static let placeholder = "Message Lead Agents"
+    static let emptyTitle = "Ask Lead Agents anything"
     static let emptyHint = "What everyone is working on, where a card is, what needs you — "
         + "or tell it what to do."
-    static let thinkingSpoken = "Mission Control is thinking"
-    static let askLead = "Mission Control is waiting on you"
+    static let thinkingSpoken = "Lead Agents is thinking"
+    static let askLead = "Lead Agents is waiting on you"
 
     /// A short age for a bubble's foot: "now", "4m", "2h", "3d".
     static func age(_ ts: Double, now: Double) -> String {

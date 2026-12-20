@@ -393,29 +393,29 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
             return ""
 
 
-    # Mission Control's brief rides `--agents` once, at spawn, and nothing
+    # Lead Agents' brief rides `--agents` once, at spawn, and nothing
     # re-reads it: a terminal opened before the brief changed keeps answering
     # from the old one across /clear and /compact (5 Dec 2026 - a brief that
-    # gained the after-work Next question never reached a Mission Control
+    # gained the after-work Next question never reached a Lead Agents
     # started five days earlier). So when the standing session restarts its
     # context - any SessionStart but the first - the brief as it stands on
     # disk is printed into it. Matched by the CLI's own `agent_type` (the
     # `--agent` name, `mission.AGENT_NAME`), found by walking up from the
-    # hook's cwd (Mission Control may have cd'd into host/), never into or
+    # hook's cwd (Lead Agents may have cd'd into host/), never into or
     # past the home folder, and capped at `mission.MAX_BRIEF_BYTES`.
     MISSION_AGENT = "mission-control"
     MISSION_BRIEF_RELPATH = os.path.join("docs", "mission-control-brief.md")
     MISSION_BRIEF_MAX_BYTES = 32768
     MISSION_BRIEF_LEAD = (
-        "Dark Army's Mission Control brief, as it stands on disk now. Where "
+        "Dark Army's Lead Agents brief, as it stands on disk now. Where "
         "it differs from the brief this terminal was started with, this one "
         "wins - the older brief predates an edit that never reached you:"
     )
 
 
     def _mission_brief(hook):
-        """The current brief, led by MISSION_BRIEF_LEAD, for a Mission
-        Control session restarting its context; '' otherwise. Never raises."""
+        """The current brief, led by MISSION_BRIEF_LEAD, for a Lead
+        Agents session restarting its context; '' otherwise. Never raises."""
         try:
             if str(_get(hook, "agent_type", "agentType") or "") != MISSION_AGENT:
                 return ""

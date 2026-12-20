@@ -60,7 +60,7 @@ def test_one_sheet_and_one_full_screen_terminal():
     # bar's usage sheet (5 Dec 2026), which every tab root presents.
     assert sheets == ["BobPhoneApp.swift", "BobPhoneApp.swift"]
     # One cover, the terminal: the agent sheet's, opened with the Terminal
-    # button. The Comm tab has none since 1 Dec 2026: Mission Control's
+    # button. The Comm tab has none since 1 Dec 2026: Lead Agents'
     # terminal is the tab's main view.
     assert sorted(covers) == ["AgentDetailView.swift"]
     # Profile links to the knowledge notes, to the phone doors' access log
@@ -145,10 +145,13 @@ def test_question_and_actions_precede_full_detail():
     question = _code(_block(src, "private var questionLead: some View"))
     assert "agent.questionList" in question
     rest = _code(_block(src, "private var rest: some View"))
-    for needle in ["header", "originLead", "Text(quote)", "facts", 'Text("cmd',
-                   "elsewhereTerminal", "body(for: agent)"]:
+    needles = ["statusSummary", "body(for: agent)", "runFacts", "placeFacts",
+               "elsewhereTerminal", "originLead", "Text(quote)", "CollaborationView("]
+    for needle in needles:
         assert needle in rest
-    assert rest.index("header") < rest.index("originLead") < rest.index("facts")
+    positions = [rest.index(n) for n in needles]
+    assert positions == sorted(positions)
+    assert '"command"' in _code(_block(src, "private var placeFacts"))
 
 
 def test_notification_retains_generation_guards_and_dismissal_policy():

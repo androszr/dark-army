@@ -1,4 +1,4 @@
-"""Mission Control's terminals as pages on the phone: rules under swiftc, source pinned.
+"""Lead Agents' terminals as pages on the phone: rules under swiftc, source pinned.
 
 `ios/BobPhone/MissionPages.swift` holds the Foundation-only rules for the Comm
 tab's pager — which pages there are and in what order, where the showing one
@@ -48,13 +48,13 @@ case "position_unknown_is_nil":
     precondition(M.position(of: "zz", extra: three) == nil)
 case "spoken_with_position":
     precondition(M.spoken(label: "main", position: M.position(of: "", extra: three))
-                 == "Mission Control terminal main, 1 of 3")
+                 == "Lead Agents terminal main, 1 of 3")
     precondition(M.spoken(label: "#2", position: M.position(of: "a", extra: three))
-                 == "Mission Control terminal #2, 2 of 3")
+                 == "Lead Agents terminal #2, 2 of 3")
 case "spoken_single_page_drops_position":
     precondition(M.spoken(label: "main", position: M.position(of: "", extra: []))
-                 == "Mission Control terminal main")
-    precondition(M.spoken(label: "main", position: nil) == "Mission Control terminal main")
+                 == "Lead Agents terminal main")
+    precondition(M.spoken(label: "main", position: nil) == "Lead Agents terminal main")
 case "neighbour_forward_from_main":
     precondition(M.neighbour(of: "", extra: three, forward: true) == "a")
     precondition(M.neighbour(of: "a", extra: three, forward: true) == "b")
@@ -205,7 +205,9 @@ def test_the_pager_pages_by_tab_id():
     assert "terminalTabStrip" not in code
     assert code.count(".tabViewStyle(.page(indexDisplayMode: .never))") == 1
     assert code.count("TabView(selection: $terminalTab)") == 1
-    assert "ForEach(MissionPages.ids(extra: extraIds), id: \\.self)" in code
+    # Comm pages main and its extras; the Chief Agent tab his one page.
+    assert "ForEach(pageIds, id: \\.self)" in code
+    assert "guard chief else { return MissionPages.ids(extra: extraIds) }" in code
     assert "missionPage(id).tag(id)" in code
     assert code.count("selected: selected && id == terminalTab") == 1
     assert "CommChatView(client: client, session: pageSession(id)" in code
@@ -306,8 +308,8 @@ def test_the_follow_guard_keeps_a_neighbour_quiet():
 
 def test_the_contract_says_pages():
     text = CONTRACT.read_text()
-    assert text.count("Mission Control's terminals are pages") == 1
-    assert "long-press a Mission Control tab on the Comm tab" not in text
+    assert text.count("Lead Agents' terminals are pages") == 1
+    assert "long-press a Lead Agents tab on the Comm tab" not in text
 
 
 def test_the_upload_state_belongs_to_its_page():

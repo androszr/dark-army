@@ -424,6 +424,40 @@ def router_argv(argv, name: str, settings_path: str = "") -> list:
     return ["/usr/bin/env", *router_models.env_pairs(name), *out]
 
 
+#: Support Agents' trimmed launch on a local or router model. Claude Code's
+#: full first request — every tool schema, the skill listing, MCP servers and
+#: their instructions, CLAUDE.md and adaptive thinking — measured ~70k tokens
+#: on 2026-12-20, past qwen3.8:27b's 64k window, and this Mac reads a prompt
+#: at ~280 tok/s: no first word after five minutes. Trimmed, the same
+#: first answer was 7k tokens in 23 s. Chat reaches the terminal as typed
+#: input, never through MCP, so `--strict-mcp-config` costs Comm nothing.
+LEAN_TOOLS = "Read,Grep,Glob,Bash"
+LEAN_FLAGS = ("--tools", LEAN_TOOLS, "--disable-slash-commands",
+              "--strict-mcp-config")
+LEAN_ENV = ("CLAUDE_CODE_DISABLE_CLAUDE_MDS=1",
+            "CLAUDE_CODE_DISABLE_THINKING=1",
+            "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1")
+
+
+def lean_flags(argv) -> list:
+    """`argv` with `LEAN_FLAGS` straight after the executable. `--tools` is
+    variadic, so the next element must be an option (`--disable-slash-
+    commands` is); the prompt stays one element and stays last. Pure."""
+    out = [str(a) for a in argv]
+    if not out:
+        return out
+    return [out[0], *LEAN_FLAGS, *out[1:]]
+
+
+def lean_env(argv) -> list:
+    """`argv` (already led by `/usr/bin/env` and a local or router lead) with
+    `LEAN_ENV` added to that lead; any other argv comes back unchanged."""
+    out = [str(a) for a in argv]
+    if not out or os.path.basename(out[0]) != "env":
+        return out
+    return [out[0], *LEAN_ENV, *out[1:]]
+
+
 def split_argv(argv, mode: str, model: str) -> list:
     """`argv` led by the split-traffic environment (`split_proxy.env_pairs`)
     for a Claude start that is not already a local or router launch: the
@@ -1019,7 +1053,7 @@ def remote_control_argv(argv) -> list:
 def mission_argv(executable: str, agents_json: str, allowed_tools,
                  agent_name: str, prompt: str, display_name: str = "",
                  session_id: str = "", disallowed_tools=()) -> list:
-    """The argv of Mission Control, the one standing chief-of-staff session:
+    """The argv of Lead Agents, the one standing lead session:
     `[executable, "--agents", <json>, "--allowed-tools", <rule>, <rule>, …,
     "--agent", <name>, <prompt>]` — the prompt last, as the fifth bound
     requires.
@@ -1059,7 +1093,7 @@ def mission_argv(executable: str, agents_json: str, allowed_tools,
     `display_name` (`mission.NAME`) rides first as `--name <name>`: the
     CLI's own display name for the session (the prompt box, `/resume`, the
     terminal title and the Remote Control session on the phone's Claude
-    app), so Mission Control is never titled after whatever it was last
+    app), so Lead Agents is never titled after whatever it was last
     asked. `--name` takes exactly one value, so it cannot swallow the
     prompt. Empty leaves the flag off.
     """
@@ -1070,7 +1104,7 @@ def mission_argv(executable: str, agents_json: str, allowed_tools,
     # rides after the allow rules as its own variadic list, one rule per
     # element and before `--agent`, which ends it exactly as it ends the
     # allow list. A deny outranks every allow, the project's own included.
-    # Empty adds nothing: Mission Control's argv is byte for byte unchanged.
+    # Empty adds nothing: Lead Agents' argv is byte for byte unchanged.
     deny = [str(r) for r in (disallowed_tools or ())]
     denied = ["--disallowed-tools", *deny] if deny else []
     # `session_id` (a UUID Dark Army minted) rides as `--session-id`, so the

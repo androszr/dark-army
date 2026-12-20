@@ -85,7 +85,7 @@ def _real_enrolment(monkeypatch, *roots):
 # --- the tool surface ---------------------------------------------------------
 
 
-def test_claude_lists_exactly_twenty_five_tools_in_order():
+def test_claude_lists_exactly_twenty_seven_tools_in_order():
     """Exhaustive on purpose: every name here is something an agent can do to
     Dark Army, and a twenty-sixth arriving unnoticed is what this assertion
     prevents."""
@@ -102,7 +102,14 @@ def test_claude_lists_exactly_twenty_five_tools_in_order():
         "dark_army_tidy_cards",
         "dark_army_propose_setting", "dark_army_open_setting",
         "dark_army_pilot_lessons_read", "dark_army_pilot_lessons_write",
-        "dark_army_report_step"]
+        "dark_army_report_step",
+        # The Chief Agent's own three (`daemon_chief.py`).
+        "dark_army_start_card", "dark_army_delegate",
+        "dark_army_review_merge",
+        # Lead Agents' Done press on a Chief Agent hand-off.
+        "dark_army_done_card",
+        # Every other press on a Chief Agent hand-off.
+        "dark_army_handoff_action"]
 
 
 def test_codex_lists_the_board_verbs_and_the_lessons_pair():

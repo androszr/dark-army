@@ -494,7 +494,7 @@ def test_watching_starts_on_appear_and_stops_on_disappear():
 
 
 def test_the_comm_tab_never_takes_the_terminal():
-    """Comm draws Mission Control as a chat (5 Dec 2026): the phone mounts no
+    """Comm draws Lead Agents as a chat (5 Dec 2026): the phone mounts no
     emulator there and never takes the one terminal watch, so an agent's
     terminal cover and the Mac's own width are left alone."""
     comm = _code(_read(PHONE / "CommView.swift"))

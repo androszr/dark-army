@@ -55,7 +55,7 @@ enum CommFocusRules {
     }
 }
 
-/// The last gesture that asked for a chat: opening Mission Control from the
+/// The last gesture that asked for a chat: opening Lead Agents from the
 /// rail, switching its tabs, flipping a chat on. Held, never observed.
 @MainActor
 enum CommFocusGesture {
