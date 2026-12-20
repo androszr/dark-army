@@ -384,7 +384,11 @@ def test_the_two_new_diary_events_are_mapped():
 def test_the_sheet_draws_a_goal_post_from_its_delivery_words():
     root = Path(__file__).resolve().parent.parent.parent
     source = (root / "panel/Sources/BobPanel/BoardCardSheet.swift").read_text()
-    assert '"goal_thread"' in source and "msg.delivery" in source
+    # The rule that names a post moved to `GoalThreadRule` (the phone draws
+    # the same posts); the sheet still draws the `delivery` words verbatim.
+    rule = (root / "panel/Sources/BobPanel/GoalThreadRule.swift").read_text()
+    assert '"goal_thread"' in rule and "GoalThreadRule.isPost(" in source
+    assert "msg.delivery" in source
 
 
 @pytest.mark.asyncio
