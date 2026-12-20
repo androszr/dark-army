@@ -377,3 +377,20 @@ async def test_no_session_can_attach_a_plan_to_the_mirror_card(world, tmp_path):
     fresh = [c for c in store.cards() if c["id"] == theirs["id"]][0]
     assert fresh["column_name"] == "prep" and not fresh.get("plan_path")
     assert fresh["author"] != "s1"
+
+
+@pytest.mark.asyncio
+async def test_the_mirror_counts_what_was_removed_from_the_card_title(world):
+    """The session's card title is redacted against the reporting root before
+    either card is written; the mirror's count includes that removal too."""
+    d, store, roots = world
+    token = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+    bound, _ = store.create({"title": "Fix it with %s" % token,
+                             "root": roots["proj"], "project": "proj"})
+    store.bind_session(bound["id"], "s1")
+    await _file(d)
+    [mine] = _at(store, roots["proj"])
+    [theirs] = _at(store, roots["own"])
+    assert token not in mine["prompt"] and token not in theirs["prompt"]
+    assert "1 thing was removed" in mine["prompt"]
+    assert "1 thing was removed" in theirs["prompt"]
