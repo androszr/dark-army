@@ -33,6 +33,15 @@ NO_PROJECT_REFUSAL = ("Dark Army could not tell which project this session is "
                       "in, so the papercut was not filed. Carry on with your "
                       "work.")
 
+#: Restates `pack_render.OWN_PREFIX` (this module imports nothing); pinned
+#: equal in `test_papercut_mirror.py`.
+OWN_BRIEF_PREFIX = "bc"
+MIRROR_STATES = ("none", "filed", "folded", "capped", "failed")
+MIRROR_NOTE = ("Copied here because Dark Army ships this; the reporting "
+               "project has its own card.")
+MIRROR_FILED_WORDS = "; also filed on Dark Army's own board"
+MIRROR_FOLDED_WORDS = "; also added to the card on Dark Army's own board"
+
 _SUBJECT = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 _REQUIRED = ("tried", "expected", "happened")
 _NOTE_CHARS = 300
@@ -81,6 +90,29 @@ def subject_key(kind: str, subject: str) -> str:
     return "papercut:%s:%s" % (kind, subject)
 
 
+def mirror_key(kind: str, subject: str, manifest: dict, prefix: str) -> str:
+    """The key of the copy on Dark Army's own board, or `''` when the subject
+    is not something the pack ships. A brief normalises to `bc-<role>`; a
+    helper script is a `tool` whichever way it was reported."""
+    kind = str(kind or "")
+    subject = str(subject or "").lower()
+    manifest = manifest or {}
+    if kind == "brief":
+        role = subject
+        for lead in ((prefix + "-") if prefix else "", OWN_BRIEF_PREFIX + "-"):
+            if lead and subject.startswith(lead):
+                role = subject[len(lead):]
+                break
+        if role and role in manifest.get("roles", ()):
+            return subject_key("brief", OWN_BRIEF_PREFIX + "-" + role)
+        return ""
+    if kind == "skill" and subject in manifest.get("skills", ()):
+        return subject_key("skill", subject)
+    if kind in ("skill", "tool") and subject in manifest.get("scripts", ()):
+        return subject_key("tool", subject)
+    return ""
+
+
 def compose_title(fields: dict) -> str:
     what = first_sentence(fields.get("happened"), MAX_TITLE_CHARS)
     title = TITLE_PREFIX + str(fields.get("subject") or "") + " — " + what
@@ -88,7 +120,7 @@ def compose_title(fields: dict) -> str:
 
 
 def compose_notes(fields: dict, reported_from: str, card_title: str,
-                  removed: int) -> str:
+                  removed: int, *, mirrored: bool = False) -> str:
     parts = ["Papercut (%s: %s)" % (fields["subject_kind"], fields["subject"]),
              "## What I tried\n" + fields["tried"],
              "## What I expected\n" + fields["expected"],
@@ -100,6 +132,8 @@ def compose_notes(fields: dict, reported_from: str, card_title: str,
     parts.append("Reported from %s, card %s; %d thing%s removed before "
                  "filing." % (reported_from, card_title or "none", removed,
                               " was" if removed == 1 else "s were"))
+    if mirrored:
+        parts.append(MIRROR_NOTE)
     return "\n\n".join(parts)[:MAX_PROMPT_CHARS]
 
 
