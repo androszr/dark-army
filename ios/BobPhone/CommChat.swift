@@ -654,6 +654,14 @@ enum CommChat {
         return out
     }
 
+    /// Whether the newest exchange is still under way, so its receipt
+    /// waits: the agent's own turn running, or any helper it started still
+    /// at work (20 Dec 2026). A turn that ended on "the verifier is still
+    /// running" is not finished while that verifier runs.
+    static func exchangeOpen(running: Bool, helpers: Int) -> Bool {
+        running || helpers > 0
+    }
+
     static let title = "Mission Control"
     static let placeholder = "Message Mission Control"
     static let emptyTitle = "Ask Mission Control anything"

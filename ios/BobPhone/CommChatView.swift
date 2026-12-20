@@ -75,8 +75,12 @@ struct CommChatView: View {
 
     private var bubbles: [CommChat.Bubble] { CommChat.chatBubbles(chatTurns) }
     /// Each finished exchange's receipt, by its last reply's `seq`
-    /// (`CommChat.receipts`); the newest waits while the agent runs.
-    private var receipts: [Int: String] { CommChat.receipts(chatTurns, running: running) }
+    /// (`CommChat.receipts`); the newest waits while the agent or any
+    /// helper it started still runs (`CommChat.exchangeOpen`).
+    private var receipts: [Int: String] {
+        CommChat.receipts(chatTurns, running: CommChat.exchangeOpen(running: running,
+                                                                   helpers: helpers.count))
+    }
 
     private var waiting: Int { echoes.filter { $0.refusal.isEmpty }.count }
 
