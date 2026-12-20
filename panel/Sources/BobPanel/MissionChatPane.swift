@@ -739,6 +739,8 @@ struct MissionChatPane: View {
                         // The newest exchange's receipt waits for the turn to end.
                         let lastAskId = lastAsk >= 0 ? bubbles[lastAsk].id : -1
                         let receipts = feed.receipts(session)
+                        // A helper still at work keeps the exchange open.
+                        let open = CommChat.exchangeOpen(running: running, helpers: helpers.count)
                         ForEach(Array(bubbles[start...].enumerated()), id: \.element.id) { offset, bubble in
                             if CommChat.startsDay(bubbles, at: start + offset) {
                                 CommDayDivider(label: CommChat.dayLabel(bubble.ts, now: now))
@@ -760,7 +762,7 @@ struct MissionChatPane: View {
                             }
                             .id(bubble.id)
                             if bubble.role == .agent, let receipt = receipts[bubble.id],
-                               !(running && bubble.id > lastAskId) {
+                               !(open && bubble.id > lastAskId) {
                                 CommReceiptRow(text: receipt)
                                     .padding(.leading, CommChatLook.clockGutter + 6)
                             }
