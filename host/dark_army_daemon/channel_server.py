@@ -105,7 +105,7 @@ VERBS = ("add_card", "close_card", "attach_plan", "nothing_to_plan",
          "knowledge_write", "request_start", "next_card", "create_project",
          "propose_card", "report_issue", "report_papercut", "file_route",
          "tidy_cards", "propose_setting", "open_setting",
-         "pilot_lessons_read", "pilot_lessons_write")
+         "pilot_lessons_read", "pilot_lessons_write", "report_step")
 
 
 def _known_name(name) -> str:
@@ -668,6 +668,69 @@ CLOSE_TOOL = {
                                          "DD>-<slug>/evidence.md. Optional.")},
         },
         "required": ["note"],
+    },
+}
+
+
+REPORT_STEP_TOOL_NAME = tool_name("report_step")
+
+#: The closed vocabulary of `card_run_steps.py`, inlined: this file is copied
+#: to `~/.dark-army/` and imports nothing from the package.
+#: `test_card_run_steps.py` pins every tuple equal to its source.
+RUN_STEPS = ("preflight", "verify", "audit", "integration", "security",
+             "repair", "handoff")
+RUN_VERDICTS = ("pass", "warn", "block", "skipped")
+RUN_SKIP_REASONS = ("fast_lane", "not_triggered", "budget_spent", "other")
+RUN_REPAIR_CAUSES = ("verify", "audit", "integration", "security")
+RUN_MAX_ROUND = 9
+RUN_MAX_FIGURE = 999
+
+#: A build run saying a check finished, and its verdict. `CLOSE_TOOL`'s scope
+#: argument: **the schema has no property that names a card** and none that
+#: names a session. The daemon resolves the card from the calling session (the
+#: one open card it is bound to, or for `preflight` the one Prep card it is
+#: refining) and fails closed otherwise. Every property is an enum or a small
+#: integer, so no sentence of the run's can reach a card; what a forger who
+#: reaches the port achieves is one more mark on the card that session already
+#: runs. A refusal never stops a run.
+REPORT_STEP_TOOL = {
+    "name": REPORT_STEP_TOOL_NAME,
+    "description": (
+        "Report that a step of this build run finished, so the Dark Army card "
+        "this session is working on shows which way the run went. One call "
+        "per verdict as it returns: preflight, verify, audit, integration or "
+        "security with pass, warn, block or skipped (a skipped check names "
+        "its reason); repair, with the round and the cause, for each repair "
+        "round; handoff at the end, with the repair and gate-attempt counts "
+        "copied from the run's own record. Only the listed words are "
+        "accepted. If this is refused or fails, carry on: a missing report "
+        "never stops a run, so never retry it."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "step": {"type": "string", "enum": list(RUN_STEPS),
+                     "description": "Which step finished."},
+            "verdict": {"type": "string", "enum": list(RUN_VERDICTS),
+                        "description": ("pass, warn or block, or skipped. "
+                                        "Not used by repair.")},
+            "round": {"type": "integer", "minimum": 1,
+                      "maximum": RUN_MAX_ROUND,
+                      "description": ("The repair round (required for "
+                                      "repair); optionally the cycle of a "
+                                      "verify or an audit.")},
+            "cause": {"type": "string", "enum": list(RUN_REPAIR_CAUSES),
+                      "description": "What the repair answers. Repair only."},
+            "reason": {"type": "string", "enum": list(RUN_SKIP_REASONS),
+                       "description": "Why a check was skipped."},
+            "repairs": {"type": "integer", "minimum": 0,
+                        "maximum": RUN_MAX_FIGURE,
+                        "description": "Handoff only: TALLY's repairs."},
+            "gate_attempts": {"type": "integer", "minimum": 0,
+                              "maximum": RUN_MAX_FIGURE,
+                              "description": "Handoff only: TALLY's gate_attempts."},
+        },
+        "required": ["step"],
     },
 }
 
@@ -1545,14 +1608,20 @@ def _tools_for_host(host: str) -> list[dict]:
                 # The two pilot-lessons verbs join on the add-card argument:
                 # they write one file in Dark Army's own folder and type
                 # nothing, attributed by the same fresh proof.
-                PILOT_LESSONS_READ_TOOL, PILOT_LESSONS_WRITE_TOOL]
+                PILOT_LESSONS_READ_TOOL, PILOT_LESSONS_WRITE_TOOL,
+                # `dark_army_report_step` joins on the close verb's argument:
+                # it writes one board row (a closed word on the card the
+                # session is already bound to) and types nothing, attributed
+                # by the same fresh proof.
+                REPORT_STEP_TOOL]
     return [CARD_TOOL, CLOSE_TOOL, ATTACH_TOOL, NOTHING_TOOL, REPORT_TOOL, MANUAL_TOOL,
             DECISION_TOOL, ANSWER_TOOL, GOAL_POST_TOOL, GOAL_READ_TOOL,
             KNOWLEDGE_READ_TOOL, KNOWLEDGE_WRITE_TOOL,
             START_ASK_TOOL, NEXT_TOOL, CREATE_PROJECT_TOOL, PROPOSE_TOOL,
             ISSUE_TOOL, PAPERCUT_TOOL, ROUTE_TOOL, TIDY_TOOL,
             PROPOSE_SETTING_TOOL, OPEN_SETTING_TOOL,
-            PILOT_LESSONS_READ_TOOL, PILOT_LESSONS_WRITE_TOOL]
+            PILOT_LESSONS_READ_TOOL, PILOT_LESSONS_WRITE_TOOL,
+            REPORT_STEP_TOOL]
 
 
 def host_from_argv(argv=None) -> str:
@@ -2184,6 +2253,8 @@ class ChannelServer:
             return self._call_add_card(args)
         if verb == "close_card":
             return self._call_close_card(args)
+        if verb == "report_step":
+            return self._call_report_step(args)
         if verb == "file_route":
             return self._call_file_route(args)
         if verb == "attach_plan":
@@ -2856,6 +2927,51 @@ class ChannelServer:
             "Report attached — the card stays in progress; close it with "
             f"{tool_name('close_card', self.name)} and put the report's path "
             "in the note.")
+
+    def _call_report_step(self, args: dict) -> dict:
+        """`dark_army_report_step`. No card id crosses this boundary — see
+        `REPORT_STEP_TOOL`. Every field is clamped to its enum or integer range
+        here as well as at the daemon, and anything else is dropped."""
+        def whole(key, low, high):
+            value = args.get(key)
+            ok = isinstance(value, int) and not isinstance(value, bool)
+            return value if ok and low <= value <= high else None
+
+        step = args.get("step")
+        if step not in RUN_STEPS:
+            return self._tool_result(
+                "step must be one of " + ", ".join(RUN_STEPS)
+                + " — carry on; a missing report never stops a run.",
+                is_error=True)
+        message = {"type": "board_run_step_request", "port": self.port,
+                   "pid": os.getppid(), "step": step}
+        # Each field rides only with the step that takes it, so a stray one
+        # is dropped here rather than refused by the daemon.
+        if step != "repair" and args.get("verdict") in RUN_VERDICTS:
+            message["verdict"] = args["verdict"]
+            if args["verdict"] == "skipped" and args.get("reason") in RUN_SKIP_REASONS:
+                message["reason"] = args["reason"]
+        if step == "repair" and args.get("cause") in RUN_REPAIR_CAUSES:
+            message["cause"] = args["cause"]
+        if step in ("repair", "verify", "audit"):
+            value = whole("round", 1, RUN_MAX_ROUND)
+            if value is not None:
+                message["round"] = value
+        if step == "handoff":
+            for key in ("repairs", "gate_attempts"):
+                value = whole(key, 0, RUN_MAX_FIGURE)
+                if value is not None:
+                    message[key] = value
+        reply = self.call_daemon(message)
+        carry_on = " — carry on; a missing report never stops a run."
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer" + carry_on, is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the report")
+                + carry_on, is_error=True)
+        return self._tool_result("Recorded %s on Dark Army's card." % step)
 
     def _call_close_card(self, args: dict) -> dict:
         """`dark_army_close_card`. No card id crosses this boundary — see `CLOSE_TOOL`.

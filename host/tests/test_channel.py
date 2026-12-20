@@ -796,8 +796,8 @@ def test_the_handshake_now_advertises_tools():
     assert "claude/channel" in caps["experimental"]
 
 
-def test_tools_list_names_exactly_the_twenty_four_verbs():
-    """Twenty-four — the board verbs, the goal thread's post and read, the two
+def test_tools_list_names_exactly_the_twenty_five_verbs():
+    """Twenty-five — the board verbs, the goal thread's post and read, the two
     knowledge ones, Mission Control's ask to start a card, a batch session's
     move to its next card, Mission Control's new project and its daily-review
     card, the pilot's route, the tidy verb and Mission Control's two Settings
@@ -820,7 +820,8 @@ def test_tools_list_names_exactly_the_twenty_four_verbs():
         "dark_army_report_papercut", "dark_army_file_route",
         "dark_army_tidy_cards",
         "dark_army_propose_setting", "dark_army_open_setting",
-        "dark_army_pilot_lessons_read", "dark_army_pilot_lessons_write"]
+        "dark_army_pilot_lessons_read", "dark_army_pilot_lessons_write",
+        "dark_army_report_step"]
 
 
 def test_host_argument_defaults_to_claude_and_accepts_codex():
@@ -844,14 +845,16 @@ def test_codex_lists_only_the_board_verbs():
         "dark_army_needs_decision", "dark_army_next_card",
         "dark_army_report_issue",
         "dark_army_report_papercut", "dark_army_file_route",
-        "dark_army_pilot_lessons_read", "dark_army_pilot_lessons_write"]
+        "dark_army_pilot_lessons_read", "dark_army_pilot_lessons_write",
+        "dark_army_report_step"]
     assert [tool["name"] for tool in cs.tools_for_host(cs.HOST_CODEX)] == [
         "dark_army_add_card", "dark_army_close_card", "dark_army_attach_plan",
         "dark_army_nothing_to_plan", "dark_army_attach_report", "dark_army_needs_manual_check",
         "dark_army_needs_decision", "dark_army_next_card",
         "dark_army_report_issue",
         "dark_army_report_papercut", "dark_army_file_route",
-        "dark_army_pilot_lessons_read", "dark_army_pilot_lessons_write"]
+        "dark_army_pilot_lessons_read", "dark_army_pilot_lessons_write",
+        "dark_army_report_step"]
 
 
 def test_codex_may_flag_a_manual_check_on_its_card(monkeypatch):
@@ -1102,7 +1105,8 @@ def test_tools_for_host_spells_every_verb_with_its_own_prefix(name, prefix):
                       "nothing_to_plan", "attach_report",
                       "needs_manual_check", "needs_decision", "next_card",
                       "report_issue", "report_papercut", "file_route",
-                      "pilot_lessons_read", "pilot_lessons_write")]
+                      "pilot_lessons_read", "pilot_lessons_write",
+                      "report_step")]
     # The descriptions name siblings in the same spelling, never the other.
     other = "bob_" if prefix == "dark_army_" else "dark_army_"
     for tool in cs.tools_for_host(cs.HOST_CLAUDE, name):
@@ -3224,3 +3228,52 @@ def test_the_legacy_name_refuses_the_current_route_tool():
     result = server.call_tool({"name": "dark_army_file_route",
                                "arguments": {"steps": []}})
     assert result["isError"] is True
+
+
+# --- dark_army_report_step ----------------------------------------------------
+
+
+def test_report_step_schema_names_no_card_and_matches_the_vocabulary():
+    from dark_army_daemon import card_run_steps as crs
+    tool = cs.REPORT_STEP_TOOL
+    props = tool["inputSchema"]["properties"]
+    assert "card_id" not in props and "session_id" not in props
+    assert tuple(props["step"]["enum"]) == crs.STEPS
+    assert tuple(props["verdict"]["enum"]) == crs.VERDICTS
+    assert tuple(props["cause"]["enum"]) == crs.REPAIR_CAUSES
+    assert tuple(props["reason"]["enum"]) == crs.SKIP_REASONS
+    assert (cs.RUN_MAX_ROUND, cs.RUN_MAX_FIGURE) == (
+        crs.MAX_ROUND, crs.MAX_FIGURE)
+    assert "never stops a run" in tool["description"]
+
+
+def test_report_step_sends_only_cleaned_keys_and_never_a_card_id(monkeypatch):
+    server = _server()
+    sent = []
+    monkeypatch.setattr(server, "call_daemon",
+                        lambda m: sent.append(m) or {"ok": True})
+    result = server._call_report_step({
+        "step": "verify", "verdict": "pass", "card_id": "x", "note": "words",
+        "round": True, "cause": "mood", "repairs": 5, "reason": "free text"})
+    assert not result.get("isError")
+    assert set(sent[0]) == {"type", "port", "pid", "step", "verdict"}
+    assert sent[0]["type"] == "board_run_step_request"
+
+
+def test_report_step_refuses_an_unknown_step_locally_and_says_carry_on(
+        monkeypatch):
+    server = _server()
+    monkeypatch.setattr(server, "call_daemon",
+                        lambda m: pytest.fail("must not reach the daemon"))
+    result = server._call_report_step({"step": "dance"})
+    assert result["isError"] is True
+    assert "carry on" in result["content"][0]["text"]
+
+
+def test_report_step_a_daemon_refusal_ends_in_carry_on(monkeypatch):
+    server = _server()
+    monkeypatch.setattr(server, "call_daemon", lambda m: {
+        "ok": False, "detail": "no card names this session"})
+    result = server._call_report_step({"step": "audit", "verdict": "pass"})
+    assert result["isError"] is True
+    assert "carry on" in result["content"][0]["text"]

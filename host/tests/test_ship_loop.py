@@ -156,6 +156,26 @@ def test_the_row_is_folded_from_the_scratch_ledger(tmp_path):
     assert row["rules"] == []
 
 
+def test_close_prints_the_tally_the_card_reports_from(tmp_path):
+    scratch = _scratch(tmp_path)
+    out, home = _close(tmp_path, scratch)
+    # Two verify dispatches after the first are two repair rounds; the two
+    # test-gate runs are a different count.
+    assert [ln for ln in out if ln.startswith("TALLY ")] == [
+        "TALLY repairs=2 gate_attempts=2"]
+    assert out[-1].startswith("RECORDED ")
+
+
+def test_a_clean_run_tallies_no_repairs(tmp_path):
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    (scratch / "ship-attempts.json").write_text(json.dumps(
+        {"gate": "dispatch", "attempt": None, "dispatch": 1,
+         "reason": "initial"}) + "\n")
+    out, _ = _close(tmp_path, scratch)
+    assert "TALLY repairs=0 gate_attempts=0" in out
+
+
 def test_the_row_lists_the_bug_reports_the_run_filed(tmp_path):
     """`docs/agent-issues.md`: cards whose `issue.from_card` is this run's card
     (by id, or by the title `--card` carries); none gives `[]`."""

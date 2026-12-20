@@ -399,6 +399,12 @@ def close(args, env, out):
         again = False
 
     dispatches, attempts = fold_ledger(args.scratch)
+    # The two figures the card's handoff report copies, from the one fold the
+    # row below is written from: repair rounds are the dispatches after the
+    # first; gate attempts are the test-gate runs, a different count.
+    out("TALLY repairs=%d gate_attempts=%d" % (
+        max(0, sum(dispatches.values()) - dispatches.get("initial", 0)),
+        sum(attempts.values())))
     check = (args.check_file or "none").strip()
     row = {
         "v": 1,
