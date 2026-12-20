@@ -43,6 +43,11 @@ struct DashboardView: View {
     /// The last hour of machine readings, polled from
     /// `/api/vitals-history` while the dashboard is on screen.
     @State private var history = VitalsHistory()
+    /// What is using the Mac, process by process, polled from
+    /// `/api/processes` every 5 s while the dashboard is on screen. Until
+    /// it answers (or from an older daemon) the per-session resources box
+    /// stands in.
+    @State private var census: ProcessCensus? = nil
     /// "show all" pressed on Decide now / the live fleet.
     @State private var inboxExpanded = false
     @State private var fleetExpanded = false
@@ -130,7 +135,11 @@ struct DashboardView: View {
             VStack(alignment: .leading, spacing: 14) {
                 headline(f)
                 machine(f)
-                resources(f)
+                if let census, census.available {
+                    processes(f, census)
+                } else {
+                    resources(f)
+                }
                 tiles(f)
                 // What needs a person and what is running share the left
                 // column; Mission Control and the limits sit on the right.
@@ -165,7 +174,15 @@ struct DashboardView: View {
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
             }
         }
+        .task(id: client.visible) {
+            guard client.visible else { return }
+            while !Task.isCancelled {
+                if let fresh = await client.processCensus() { census = fresh }
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+            }
+        }
     }
+
 
     // MARK: - headline: the live light
 
@@ -301,6 +318,41 @@ struct DashboardView: View {
                 .padding(.vertical, 4)
             }
         }
+    }
+
+    // MARK: - processes: what is using the Mac, inside and outside
+
+    /// Every session's processes and Dark Army's own, and every other app
+    /// with its helpers folded under it (`process_census.py`). The whole
+    /// Mac, whatever the rail narrows.
+    private func processes(_ f: Figures, _ census: ProcessCensus) -> some View {
+        DashPanel(title: "what is using this Mac · now", symbol: "cpu",
+                  ink: Theme.phosphor, tag: f.narrowed ? "all projects" : nil,
+                  trailing: nil, onTrailing: nil) {
+            ProcessesBoxBody(census: census,
+                             gpuPct: f.snapshot.vitals.gpuPct,
+                             label: { ownerLabel($0) },
+                             onOpen: { openOwner($0) })
+        }
+    }
+
+    /// A session row's words on the processes box: the resources row's own.
+    private func ownerLabel(_ session: String) -> ProcessOwnerLabel {
+        let agent = client.snapshot.agents.row(session: session)?.0
+        let row = liveRow(session)
+        let isMission = row.map { r in missions.contains { $0.id == r.id } } ?? false
+        let card = cardCache.card(forSession: session, board: client.snapshot.board)
+            ?? client.snapshot.board.cards.first { $0.reviewSessionId == session }
+        let what = isMission ? missionWhat(session, row: row)
+            : card?.title ?? agent.map(doing) ?? "session ended"
+        return ProcessOwnerLabel(who: agent.map(name) ?? String(session.prefix(6)),
+                                 project: agent?.project ?? "",
+                                 what: what, canOpen: row != nil)
+    }
+
+    private func openOwner(_ session: String) {
+        guard let row = liveRow(session) else { return }
+        if missions.contains(where: { $0.id == row.id }) { onMission() } else { onOpenAgent(row) }
     }
 
     /// The resources rows under the rail's choice (`DashboardRules.scopedOwners`).

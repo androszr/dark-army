@@ -340,13 +340,20 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     `available: false` are never cached, and `generated_at` is the
     computation's time.
 
-    **The dashboard's two loopback-only reads**: the `spend` section
+    **The dashboard's three loopback-only reads**: the `spend` section
     (`spend_today.py`; `daily_report` priced at API rates, composed on the
     executor beside `_vitals_refresh`, memoised 60 s, `{"available":
     false}` before the store) and `GET /api/vitals-history`, the last hour
     of `_vitals_refresh` readings (`machine_vitals.VitalsHistory`; kept over
-    a restart by `dashboard_memory.py`, with the CPU and burn baselines). `spend` is in `_LOOPBACK_ONLY_SECTIONS`; the route
-    is on no sealed door.
+    a restart by `dashboard_memory.py`, with the CPU and burn baselines), and
+    `GET /api/processes`, what is using the Mac process by process
+    (`process_census.py`: one `ps` and one `ioreg -c AGXDeviceUserClient`
+    per reading, deltas against the previous one — CPU as percent of one
+    core, GPU from each client's `accumulatedGPUTime` — grouped into each
+    session's tree, Dark Army's own and every other app by its outermost
+    `.app`; awaited on the executor, memoised 2 s, a first reading waits a
+    second for its delta). `spend` is in `_LOOPBACK_ONLY_SECTIONS`; neither
+    route is on a sealed door, so process names never leave the Mac.
 
     **The per-frame log pair is behind a switch**: `_log_broadcast` is DEBUG,
     the panel's `snapshot` line behind `Trace.verbose`

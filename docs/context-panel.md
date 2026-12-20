@@ -25,7 +25,12 @@ menu bar (`panel_process.py`), not respawned per click.
 **The dashboard covers both halves** (`DashboardView.swift`,
 `DashboardModels.swift`): the top bar's first segment, **dashboard**,
 draws one page over the wide pane *and* the rail — `LivePulse`, machine
-charts (`GET /api/vitals-history` every 15 s while shown), tiles, Decide
+charts (`GET /api/vitals-history` every 15 s while shown), *what is using
+this Mac* (`DashboardProcesses.swift`, `GET /api/processes` every 5 s while
+shown: CPU, memory and GPU meters split Dark Army / other apps, then one row
+per session, Dark Army itself and each app, sortable by each figure and
+opening to its processes; the per-session resources box stands in until it
+answers), tiles, Decide
 now over the live fleet, limits, pipeline, jumps. **It follows the project
 rail**, and its headline carries a picker (All, or one project) that
 writes the rail it covers: Decide now, the fleet, the tiles, the pipeline

@@ -129,6 +129,11 @@ PANEL_EVENTS: dict = {
                                             "mission")),
                            "backend": _set(("ollama", "router"))},
     "autopilot_fix_pressed": {"ok": bool},
+    # A row of the dashboard's processes box opened to its processes
+    # (`process_census.py`): which kind of row, under which sort.
+    "machine_processes_expanded": {
+        "kind": _set(("session", "dark_army", "app")),
+        "sort": _set(("cpu", "ram", "gpu"))},
     # The Hard rules window opened (`docs/goal-readiness.md`); counts only.
     "hard_rules_opened": {"via": _set(HARD_RULES_VIA),
                           "prose_only": (0, 1000)},
