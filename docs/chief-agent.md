@@ -51,7 +51,9 @@ the channel port, never from the message.
 
 - **`dark_army_start_card`** (`chief_start_request`) is `dispatch_card(card_id)`
   with every guard: the kill switch, the parallel limit, the one-per-project
-  rule and a plan for a Prep card. A refusal comes back in its own words.
+  rule and a plan for a Prep card. A refusal comes back in its own words;
+  for an unplanned Prep card it carries `chief.NO_PLAN_HINT` (plan it
+  through Lead Agents' `/buildidea`, start on the `📄` line).
   The person opened him and delegates through him, so his call is their
   standing gesture (CLAUDE.md, *Only a deliberate human gesture*). Diary
   `chief_card_started`.
@@ -161,7 +163,8 @@ lines:
 | Mark | Meaning |
 |---|---|
 | ⏳ | a session newly waiting on the person (urgent) |
-| ＋ | a new card |
+| ＋ | a new card; a Prep card Start would refuse for want of a plan (`chief.needs_plan`: no `plan_path`, not a scout) says `no plan yet` |
+| 📄 | a card that needed a plan now has one: ready to start |
 | ▸ | a card started |
 | ✓ | a card done |
 | ⇄ | a card moved |
