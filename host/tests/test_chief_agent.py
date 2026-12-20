@@ -120,6 +120,78 @@ async def test_lead_agents_may_press_review_and_merge_but_support_may_not(
     assert press.await_count == 2
 
 
+@pytest.mark.asyncio
+async def test_only_lead_agents_on_a_chief_hand_off_may_press_done(
+        daemon, monkeypatch):
+    """Done on a named card is the person's press, lent to Lead Agents only
+    while it carries a hand-off of the Chief Agent's."""
+    d, _store = daemon
+    monkeypatch.setattr(d, "_is_chief_session", lambda sid: sid == "bob")
+    monkeypatch.setattr(d, "mission_snapshot", lambda: {
+        "session_id": "lead-main", "alive": True,
+        "tabs": [{"id": "t1", "session_id": "lead-tab"},
+                 {"id": "t2", "session_id": "support-tab", "support": True}]})
+    monkeypatch.setattr(d, "_board", object())
+    monkeypatch.setattr(d, "_publish_board", AsyncMock())
+    calls: list = []
+
+    async def board_call(verb, *args):
+        calls.append((verb,) + args)
+        return {"id": "c1", "title": "T", "project": "p",
+                "column_name": "in_progress"}
+
+    monkeypatch.setattr(d, "_board_call", board_call)
+    press = AsyncMock(return_value=({"id": "c1", "title": "T"}, "updated"))
+    monkeypatch.setattr(d, "update_card", press)
+    diary: list = []
+    monkeypatch.setattr(d, "_log_event",
+                        lambda kind, **kw: diary.append((kind, kw)))
+    state = d._chief_state()
+    state["delegations"]["lead-main"] = {"target": "mission"}
+    state["delegations"]["support-tab"] = {"target": "support"}
+    # No hand-off, the wrong delegate, the Chief Agent himself, a stranger: refused.
+    for sid in ("lead-tab", "support-tab", "bob", "someone-else", ""):
+        card, detail = await d.chief_done_card(sid, "c1", "done")
+        assert card is None and "hand-off" in detail
+    assert press.await_count == 0
+    card, detail = await d.chief_done_card("lead-main", "c1", "   ")
+    assert card is None and "why" in detail
+    card, detail = await d.chief_done_card(
+        "lead-main", "c1", "Built and pushed.", "Open the app on the phone.")
+    assert card["id"] == "c1" and detail == "moved to Done"
+    press.assert_awaited_once_with("c1", {"column_name": "done"})
+    notes = [c for c in calls if c[0] == "add_message"]
+    assert [n[2] for n in notes] == ["bob", "bob"]
+    assert "Built and pushed." in notes[0][3]
+    assert "Open the app on the phone." in notes[1][3]
+    assert diary[-1][0] == "chief_card_done"
+    assert diary[-1][1]["detail"] == {"manual_check": True}
+
+
+@pytest.mark.asyncio
+async def test_done_refuses_a_card_already_in_done(daemon, monkeypatch):
+    d, _store = daemon
+    monkeypatch.setattr(d, "_is_chief_session", lambda sid: False)
+    monkeypatch.setattr(d, "mission_snapshot", lambda: {
+        "session_id": "lead-main", "alive": True, "tabs": []})
+    monkeypatch.setattr(d, "_board", object())
+    monkeypatch.setattr(d, "_board_call", AsyncMock(
+        return_value={"id": "c1", "column_name": "done"}))
+    press = AsyncMock()
+    monkeypatch.setattr(d, "update_card", press)
+    d._chief_state()["delegations"]["lead-main"] = {"target": "mission"}
+    card, detail = await d.chief_done_card("lead-main", "c1", "done")
+    assert card is None and "already done" in detail
+    assert press.await_count == 0
+
+
+def test_the_done_tool_is_lead_agents_on_a_hand_off():
+    words = channel_server.DONE_CARD_TOOL["description"]
+    assert "Lead Agents" in words and "hand-off" in words
+    assert channel_server.DONE_CARD_TOOL["inputSchema"]["required"] == [
+        "card_id", "note"]
+
+
 def test_the_review_and_merge_tool_names_lead_agents():
     words = channel_server.REVIEW_MERGE_TOOL["description"]
     assert "Lead Agents" in words and "Only the Chief Agent" not in words
@@ -457,11 +529,12 @@ def test_the_three_verbs_are_on_the_channel_and_measured():
     codex = [t["name"] for t in channel_server.tools_for_host(channel_server.HOST_CODEX)]
     assert not any(v in codex for v in verbs)
     for event in ("chief_card_started", "chief_card_reviewed",
+                  "chief_card_done",
                   "chief_delegated", "chief_briefing_sent"):
         assert analytics.DIARY_EVENTS[event] == event
     catalogue = (REPO / "analytics" / "events.md").read_text()
     for event in ("chief_card_started", "chief_card_reviewed", "chief_delegated",
-                  "chief_briefing_sent", "chief_opened"):
+                  "chief_card_done", "chief_briefing_sent", "chief_opened"):
         assert f"`{event}`" in catalogue
 
 

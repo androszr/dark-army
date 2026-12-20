@@ -106,7 +106,7 @@ VERBS = ("add_card", "close_card", "attach_plan", "nothing_to_plan",
          "propose_card", "report_issue", "report_papercut", "file_route",
          "tidy_cards", "propose_setting", "open_setting",
          "pilot_lessons_read", "pilot_lessons_write", "report_step",
-         "start_card", "delegate", "review_merge")
+         "start_card", "delegate", "review_merge", "done_card")
 
 
 def _known_name(name) -> str:
@@ -1140,6 +1140,7 @@ OPEN_SETTING_TOOL = {
 START_CARD_TOOL_NAME = tool_name("start_card")
 DELEGATE_TOOL_NAME = tool_name("delegate")
 REVIEW_MERGE_TOOL_NAME = tool_name("review_merge")
+DONE_CARD_TOOL_NAME = tool_name("done_card")
 
 #: **This starts a card**, and only the Chief Agent may call it: the
 #: person opened him and delegates through him, so his call is their
@@ -1222,6 +1223,38 @@ REVIEW_MERGE_TOOL = {
                         "description": "The card's id."},
         },
         "required": ["card_id"],
+    },
+}
+
+
+#: **This is the person's Done press on a named card**, for Lead Agents
+#: carrying a hand-off of the Chief Agent's: the ordinary `update_card` move
+#: to Done, with the note (and a check still to do by hand) left on the
+#: card's thread. Any other caller is refused at the daemon, which resolves
+#: the caller from the port and checks the hand-off is live; every other
+#: session keeps `dark_army_close_card`, its own card only.
+DONE_CARD_TOOL = {
+    "name": DONE_CARD_TOOL_NAME,
+    "description": (
+        "Move one named Dark Army board card to Done, as the person's own "
+        "Done press would, and leave a note on it. Only Lead Agents may call "
+        "it, and only while working on a hand-off from the Chief Agent that "
+        "asked for it; every guard of the person's press still applies. Give "
+        "the card's id, a one-sentence note, and manual_check when something "
+        "is still left for the person to check by hand."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "card_id": {"type": "string", "maxLength": 64,
+                        "description": "The card's id."},
+            "note": {"type": "string", "maxLength": 400,
+                     "description": "One sentence: why the card is done."},
+            "manual_check": {"type": "string", "maxLength": 1000,
+                             "description": "What is still left to check by "
+                                            "hand, if anything."},
+        },
+        "required": ["card_id", "note"],
     },
 }
 
@@ -1714,7 +1747,7 @@ def _tools_for_host(host: str) -> list[dict]:
             PROPOSE_SETTING_TOOL, OPEN_SETTING_TOOL,
             PILOT_LESSONS_READ_TOOL, PILOT_LESSONS_WRITE_TOOL,
             REPORT_STEP_TOOL, START_CARD_TOOL, DELEGATE_TOOL,
-            REVIEW_MERGE_TOOL]
+            REVIEW_MERGE_TOOL, DONE_CARD_TOOL]
 
 
 def host_from_argv(argv=None) -> str:
@@ -2398,6 +2431,8 @@ class ChannelServer:
             return self._call_delegate(args)
         if verb == "review_merge":
             return self._call_review_merge(args)
+        if verb == "done_card":
+            return self._call_done_card(args)
         return self._tool_result(f"unknown tool: {name}", is_error=True)
 
     @staticmethod
@@ -2667,6 +2702,39 @@ class ChannelServer:
             f"Review & merge pressed{where}: {detail or 'review started'}. "
             "Tell the person in one line; the merge or a STOP reaches you in "
             "Dark Army's briefings.")
+
+    def _call_done_card(self, args: dict) -> dict:
+        """`dark_army_done_card`. See `DONE_CARD_TOOL`."""
+        card_id = str(args.get("card_id") or "").strip()[:64]
+        note = str(args.get("note") or "").strip()[:400]
+        check = str(args.get("manual_check") or "").strip()[:1000]
+        if not card_id:
+            return self._tool_result("name the card by its id", is_error=True)
+        if not note:
+            return self._tool_result("say in one sentence why the card is done",
+                                     is_error=True)
+        reply = self.call_daemon({
+            "type": "chief_done_request",
+            # Who is asking is resolved by the daemon from the port.
+            "port": self.port,
+            "pid": os.getppid(),
+            "card_id": card_id,
+            "note": note,
+            "manual_check": check,
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — nothing was moved.", is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the move."),
+                is_error=True)
+        title = str(reply.get("title") or "").strip()
+        where = f" ({title})" if title else ""
+        left = " The check by hand is on the card's thread." if check else ""
+        return self._tool_result(
+            f"Moved to Done{where}, with your note on the card.{left} Tell "
+            "the Chief Agent in one line.")
 
     def _call_delegate(self, args: dict) -> dict:
         """`dark_army_delegate`. See `DELEGATE_TOOL`."""

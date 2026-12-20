@@ -101,6 +101,7 @@ DIARY_EVENTS = {
     # The Chief Agent (`daemon_chief.py`): enums and counts only.
     "chief_card_started": "chief_card_started",
     "chief_card_reviewed": "chief_card_reviewed",
+    "chief_card_done": "chief_card_done",
     "chief_delegated": "chief_delegated",
     "chief_briefing_sent": "chief_briefing_sent",
     "local_speed_tested": "local_speed_tested",
