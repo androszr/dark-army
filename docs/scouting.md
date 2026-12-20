@@ -36,17 +36,39 @@ one video (`youtube.com/watch?v=`, `youtu.be/`, `/shorts/`, `/live/`,
 `/embed/`, `/v/`, on `www.`, `m.`, `music.` and `youtube-nocookie.com`); the
 card is titled `Scouting: youtube.com/<id>` and its notes send the run to the
 reference's *Phase 1V*. There `.claude/skills/scouting/youtube_read.py`
-(stdlib, borrowed from Magpie) downloads the video at most 720p into a scratch
+(stdlib, borrowed from Magpie) downloads the video at most 1080p into a scratch
 folder outside the checkout — first with no sign-in, then reading the
 browser's YouTube sign-in through yt-dlp only when YouTube refuses, then the
 captions alone — transcribes its voice on this Mac with MacWhisper's `mw`
 (always a named model from the local allowlist `whisperkit`, `parakeet`,
 `parakeet-pro`, `whispercpp`, never `--persist`; the captions when that
-fails), cuts at most 24 key frames by ffmpeg scene detection plus one every
-30 s, and deletes the video and its sound. The run reads the whole
-transcript and every frame, quotes ideas as a moment (`[mm:ss]` and a `&t=`
-link) and deletes the folder. Built 19 Dec 2026
-(`plans/2026-12-19-scouting-youtube.md`).
+fails), cuts key frames by ffmpeg scene detection (a picture at every slide
+change and every 3 s, twenty a minute, at least 120, at most 2,400, backup
+pictures dropped first: Magpie's numbers, held by
+`test_frame_numbers_match_magpie`), and deletes the video and its sound.
+
+**The slides' words are read on this Mac.** `ocr_frames.swift` (Apple's
+Vision, one process over every frame, three workers, nothing sent away) is
+built with `xcrun swiftc -O` into `~/.dark-army/tools/scouting-ocr/<sha16>/`
+on first use and reused after (`DARK_ARMY_SCOUT_OCR_CACHE` overrides); a Mac
+without developer tools (`/usr/bin/xcode-select -p` fails) never runs `xcrun`
+and reads no slides. Its timeout is 180 s + 2 s a frame, at most 5,400 s.
+`slides.md` has one line per slide by three rules: a line on more than 40% of
+the frames (read at least 5) is chrome, listed once at the top; lines are read
+column by column, the tallest line in the top 30% is the title; consecutive
+frames with the same words collapse into one line with its first time and
+frame range. The manifest records `ocr` (`reader` `vision` or `none`, counts,
+seconds, `error`) and `look_frames`, at most 48 pictures chosen where a slide
+has few words or many short labels (evenly chosen when the Mac could not
+read). A failed reading never fails the run. The run reads the whole
+transcript and `slides.md`, opens only `look_frames`, quotes ideas as a moment
+(`[mm:ss]` and a `&t=` link) and deletes the folder. Built 19 Dec 2026
+(`plans/2026-12-19-scouting-youtube.md`); slides read on this Mac 20 Dec 2026
+(`plans/2026-12-20-scouting-video-ocr.md`): the same habit in Magpie, Opus
+reading about 1,000 pictures a talk, spent a five-hour limit in twenty
+minutes; on-device OCR recalled 98% of the words Claude read off the same
+frames and misses only what a picture means, which the 48 opened frames
+cover.
 
 **The big picture comes first.** Runs before 17 Dec 2026 mined sources for
 small mechanisms and waved off each source's central idea ("Dark Army has
