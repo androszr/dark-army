@@ -238,6 +238,7 @@ final class SettingsActions {
                 ? TalkHotKey.shared.registrationRefusal : "",
             githubNotes: state.githubNotes,
             localModels: client.snapshot.board.localModels,
+            missionLocal: client.snapshot.mission.localOffer,
             modelRouter: client.snapshot.modelRouter)
     }
 

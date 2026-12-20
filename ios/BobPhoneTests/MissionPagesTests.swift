@@ -140,4 +140,38 @@ final class MissionPagesTests: XCTestCase {
         XCTAssertEqual(Set(MissionPages.prune(parked, extra: ["b"]).keys), ["", "b"])
         XCTAssertEqual(Set(MissionPages.prune(parked, extra: []).keys), [""])
     }
+
+    // MARK: - Comm's + asking Claude or Local (docs/local-model.md)
+
+    private let offer = MissionLocalOffer(
+        offered: true, model: "qwen3.8:27b", label: "Local \u{00B7} qwen3.8:27b",
+        suggested: "qwen3.8:27b", caveat: "weaker")
+
+    private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
+        try JSONDecoder().decode(type, from: Data(json.utf8))
+    }
+
+    func testAsksOnlyWhenTheMacOffersAModel() {
+        XCTAssertFalse(MissionLocalChoice.asks(MissionLocalOffer()))
+        XCTAssertFalse(MissionLocalChoice.asks(MissionLocalOffer(offered: true)))
+        XCTAssertTrue(MissionLocalChoice.asks(offer))
+    }
+
+    func testFields() {
+        XCTAssertEqual(MissionLocalChoice.fields(local: false, offer: offer), [:])
+        XCTAssertEqual(MissionLocalChoice.fields(local: true, offer: offer),
+                       ["model": "qwen3.8:27b"])
+    }
+
+    func testIsLocalAndTolerantDecode() throws {
+        let section = try decode(MissionSection.self, """
+            {"available": true, "tabs": [
+              {"id": "a", "local_model": "qwen3.8:27b"}, {"id": "b"}]}
+            """)
+        XCTAssertFalse(MissionLocalChoice.isLocal("", mission: section))
+        XCTAssertTrue(MissionLocalChoice.isLocal("a", mission: section))
+        XCTAssertFalse(MissionLocalChoice.isLocal("b", mission: section))
+        XCTAssertEqual(section.localOffer, MissionLocalOffer())
+        XCTAssertEqual(LocalMark.local, "LOCAL")
+    }
 }

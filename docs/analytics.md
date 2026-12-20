@@ -100,6 +100,10 @@ front of the launcher": it starts, moves, merges and pushes nothing, and only
 Prep cards can come of it. It is not a seventh place the daemon acts on a
 session either: it is the autopilot wake's argument (`docs/context-host.md`).
 
+The line goes to Mission Control's main terminal only, which always runs on
+Claude: a local Mission Control conversation (`docs/local-model.md`) never
+receives it and cannot file these cards.
+
 - **When.** `AnalyticsReviewMixin._analytics_review_keeper`
   (`daemon_analytics_review.py`) passes every ten minutes. A pass does
   nothing unless: *Review the numbers daily and suggest cards*
