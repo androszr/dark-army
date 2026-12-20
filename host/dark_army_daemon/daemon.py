@@ -46,6 +46,8 @@ from . import alerts as alerting
 from . import backups
 from . import analytics as analytics_mod
 from . import cpu_watch
+from . import account_handoff
+from . import limit_resume
 from . import board
 from . import merge_trip
 from . import buzz_ledger
@@ -126,7 +128,9 @@ from .daemon_recovery import RecoveryMixin
 from .daemon_flags import FlagsMixin
 from .daemon_handoff import HandoffMixin
 from .daemon_local import LocalModelMixin
+from .daemon_router import RouterModelMixin
 from . import local_models
+from . import router_models
 from .daemon_steering import SteeringMixin
 from .daemon_maintenance import MaintenanceVerbsMixin
 from .daemon_magpie import MagpieMixin
@@ -1520,7 +1524,7 @@ CHANNEL_MESSAGE_TYPES = (
     "board_papercut_request", "board_route_request",
     "board_attach_request", "board_attach_report_request",
     "board_manual_request", "board_decision_request", "board_answer_request",
-    "board_no_work_request",
+    "board_no_work_request", "board_run_step_request",
     # A goal's thread (`daemon_goal_thread.py`): a post and a read, both
     # answered, both attributed from the port alone.
     "goal_post_request", "goal_read_request",
@@ -1915,7 +1919,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 AnalyticsReviewMixin, RepoEconomyMixin, RecoveryMixin,
                 SteeringMixin, FlagsMixin, HandoffMixin, ScoutingVerbsMixin,
                 MergeTripMixin, GoalThreadMixin, LoopsMixin,
-                SettingAsksMixin, PilotLessonsMixin, LocalModelMixin,
+                SettingAsksMixin, PilotLessonsMixin, LocalModelMixin, RouterModelMixin,
                 MagpieMixin):
     def __init__(
         self,
@@ -3556,6 +3560,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                         "board_attach_request", "board_attach_report_request",
                         "board_manual_request", "board_decision_request",
                         "board_answer_request", "board_no_work_request",
+                        "board_run_step_request",
                         "knowledge_read_request", "knowledge_write_request",
                         "board_start_ask_request", "board_next_request",
                         "project_create_request", "board_propose_request",
@@ -3613,6 +3618,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             return await self._handle_board_attach_request(msg)
         if msg.get("type") == "board_no_work_request":
             return await self._handle_board_no_work_request(msg)
+        if msg.get("type") == "board_run_step_request":
+            return await self._handle_board_run_step_request(msg)
         if msg.get("type") == "board_attach_report_request":
             return await self._handle_board_attach_report_request(msg)
         if msg.get("type") == "board_manual_request":
@@ -7903,7 +7910,20 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         terminal stayed open, which is precisely what eviction exists to catch."""
         data = flatten_statusline(msg.get("data") or {})
         sid = data.get("session_id") or msg.get("session_id") or ""
-        if local_models.is_local_model_id(data.get("model_id")):
+        if self._router_session_for(sid, data.get("model_id")):
+            # A session Dark Army launched through the model router
+            # (`docs/local-model.md`), by its session id and never by a name
+            # alone: checked before the local test, because a router name
+            # such as `ollama/qwen3:8b` has an Ollama tag's shape. It spends none of
+            # any Claude window (the limit fields are cleared) and its money
+            # is unmeasured: `None`, which `fleet_figures` reads as "not
+            # measured", never `$0`.
+            data["cost_usd"] = None
+            for key in ("five_hour_pct", "five_hour_resets_at",
+                        "seven_day_pct", "seven_day_resets_at"):
+                data[key] = None
+            data["router_model"] = str(data.get("model_id") or "")
+        elif local_models.is_local_model_id(data.get("model_id")):
             # A session on the local model (`docs/local-model.md`): the one
             # seam that recognises it. It costs nothing — Claude Code would
             # price an unknown model by its own guess, and `run_figures`,
@@ -9959,6 +9979,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         for sid in list(self._session_metrics):
             if sid not in categories and sid not in self._finished:
                 del self._session_metrics[sid]
+                self._router_forget_session(sid)
         # The ring is pruned harder than the metrics beside it, and deliberately:
         # a tombstone keeps its final cost because that is what the finished
         # section is for, but a *rate* for a session that has stopped is not a
@@ -11061,6 +11082,23 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             # (`docs/local-model.md`); the key is absent on every other row.
             if metrics.get("local_model"):
                 entry["local_model"] = str(metrics["local_model"])
+            if metrics.get("router_model"):
+                entry["router_model"] = str(metrics["router_model"])
+            # The Switch to local model offer: cheap gates first, then the
+            # one predicate the verb re-runs (`daemon_handoff`).
+            if (entry.get("can_type")
+                    and limit_resume.is_limit_card(
+                        self._active_notifications.get(sid))):
+                refusal, switch_tag, _kind = self._switch_local_facts(
+                    sid, stub)
+                if not refusal:
+                    entry["can_switch_local"] = True
+                    entry["switch_local_offer"] = (
+                        account_handoff.router_offer_line(
+                            dispatch.router_name(switch_tag))
+                        if dispatch.router_name(switch_tag)
+                        else account_handoff.local_offer_line(
+                            dispatch.local_tag(switch_tag)))
             # The project, resolved from the enrolled roots rather than left
             # as the `basename(cwd)` the stub arrived with. Here rather than in
             # `_collect_agent_stubs` because this is the one place every kind of
@@ -11369,6 +11407,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         self._spend_refresh()
         # Ollama's reading, memoised (`local_model_snapshot`).
         self._local_refresh()
+        # The model router's reading, only while switched on
+        # (`model_router_snapshot`).
+        self._router_refresh()
         return out
 
     def _decide_battery_buzz(self) -> None:
@@ -11779,6 +11820,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 if (not sid or (entry.get("provider") or "claude") != "claude"
                         or entry.get("kind") == "background"
                         or entry.get("local_model")
+                        or entry.get("router_model")
                         or self._session_provider(sid) not in (None, "", "claude")):
                     continue
                 live.add(sid)
@@ -11865,6 +11907,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
 
         if not limit_resume.is_limit_card(self._active_notifications.get(sid)):
             return True, "the limit card is gone"
+        handoff = self.__dict__.get("_account_handoff")
+        if handoff is not None and handoff.owns(sid):
+            return False, "an account hand-off owns the session"
         if sid in self._prompts_by_session():
             logger.info("Limit resume of %s deferred: a permission prompt "
                         "owns the input line", sid[:12])

@@ -451,6 +451,7 @@ ALLOWED_EXACT = {
     ("host/dark_army_daemon/daemon_steering.py", "bob"),  # card_messages author
     ("host/dark_army_daemon/daemon_issues.py", "bob"),    # card_messages author
     ("host/dark_army_daemon/daemon_goal_thread.py", "bob"),  # card_messages author
+    ("host/dark_army_daemon/api_server.py", "bob"),  # card_messages author (phone thread)
 }
 #: Fragments that are themselves wire markers wherever they appear.
 _WIRE_FRAGMENTS = ('source="bob"',)
@@ -609,6 +610,7 @@ def test_display_names() -> None:
 
 # --- (k) no preference key carries the product name -------------------------
 EXPECTED_PREFERENCE_KEYS = {
+    "model_router_enabled", "model_router_models",
     "helpers_local_model",
     "cyber_cursor",
     "classic_look",

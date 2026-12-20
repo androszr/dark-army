@@ -26,6 +26,7 @@ final class Arm: ObservableObject {
         case permission
         case done
         case lowPriority
+        case switchLocal
         case clearDone
         /// Mark checked / Mark reviewed on the card screen. Their own slots
         /// so Start cannot re-aim an acknowledgement, and vice versa.
@@ -103,6 +104,7 @@ final class Arm: ObservableObject {
     @Published private(set) var permission: String?
     @Published private(set) var done: String?
     @Published private(set) var lowPriority: String?
+    @Published private(set) var switchLocal: String?
     @Published private(set) var clearDone: String?
     @Published private(set) var manualClear: String?
     @Published private(set) var manualOutcome: String?
@@ -145,6 +147,7 @@ final class Arm: ObservableObject {
         permission = nil
         done = nil
         lowPriority = nil
+        switchLocal = nil
         clearDone = nil
         manualClear = nil
         manualOutcome = nil
@@ -178,6 +181,7 @@ final class Arm: ObservableObject {
         case .permission: permission = id
         case .done: done = id
         case .lowPriority: lowPriority = id
+        case .switchLocal: switchLocal = id
         case .clearDone: clearDone = id
         case .manualClear: manualClear = id
         case .manualOutcome: manualOutcome = id
@@ -232,6 +236,7 @@ final class Arm: ObservableObject {
         case .permission: armed = permission
         case .done: armed = done
         case .lowPriority: armed = lowPriority
+        case .switchLocal: armed = switchLocal
         case .clearDone: armed = clearDone
         case .manualClear: armed = manualClear
         case .manualOutcome: armed = manualOutcome
@@ -276,6 +281,7 @@ final class Arm: ObservableObject {
         permission = nil
         done = nil
         lowPriority = nil
+        switchLocal = nil
         clearDone = nil
         manualClear = nil
         manualOutcome = nil

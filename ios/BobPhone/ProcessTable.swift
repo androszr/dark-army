@@ -196,7 +196,7 @@ struct PhoneProcessRow: View {
     @ViewBuilder
     private var localChip: some View {
         if LocalMark.shown(agent) {
-            Text(LocalMark.word)
+            Text(LocalMark.word(agent))
                 .font(Theme.Text.micro.mono(.medium))
                 .foregroundStyle(Theme.phosphor)
                 .padding(.horizontal, 4)

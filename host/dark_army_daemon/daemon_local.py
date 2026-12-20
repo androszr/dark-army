@@ -152,9 +152,11 @@ class LocalModelMixin:
     # --- the catalogue the pickers read -------------------------------------
 
     def _model_catalogue(self) -> dict:
-        """`dispatch.MODELS` plus each local choice appended to `claude`."""
+        """`dispatch.MODELS` plus each local choice, then each model router
+        choice, appended to `claude`."""
         models = {t: list(m) for t, m in dispatch.MODELS.items()}
         choices = [dispatch.LOCAL_PREFIX + t for t in self._local_choice_tags()]
+        choices += [dispatch.ROUTER_PREFIX + n for n in self._router_choices()]
         if choices:
             models["claude"] = models.get("claude", []) + choices
         return models
@@ -164,6 +166,8 @@ class LocalModelMixin:
         efforts = dispatch.effort_catalogue()
         for tag in self._local_choice_tags():
             efforts.setdefault("claude", {})[dispatch.LOCAL_PREFIX + tag] = []
+        for name in self._router_choices():
+            efforts.setdefault("claude", {})[dispatch.ROUTER_PREFIX + name] = []
         return efforts
 
     # --- the section ---------------------------------------------------------

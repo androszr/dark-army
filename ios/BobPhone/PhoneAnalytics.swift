@@ -454,6 +454,14 @@ final class PhoneAnalytics {
         track("phone_card_opened", ["column": .word(word), "via": .word(via)])
     }
 
+    /// A goal card's GOAL THREAD block came on screen: how many posts it drew
+    /// and whether earlier ones stayed on the Mac. Counts only, never words.
+    func goalThreadViewed(posts: Int, more: Bool) {
+        guard foreground else { return }
+        track("phone_goal_thread_viewed", [
+            "posts": .number(posts), "more": .flag(more)])
+    }
+
     /// The sheet stack's top changed (nil: the stack is empty). An empty
     /// stack while the app is in front and unlocked is a close; a lock's
     /// teardown is not.

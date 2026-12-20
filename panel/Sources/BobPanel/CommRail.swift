@@ -460,26 +460,7 @@ struct MissionTerminalColumn: View {
                                 .frame(width: 10)
                                 .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 1) {
-                                HStack(spacing: 4) {
-                                    Text(tabLabel(id))
-                                        .font(Theme.mono(11, weight: on ? .semibold : .regular))
-                                        .foregroundStyle(on ? Theme.phosphorBright : Theme.phosphor)
-                                        .lineLimit(1)
-                                        .truncationMode(.tail)
-                                    if MissionLocalChoice.isLocal(id, mission: mission) {
-                                        // The record says the tab runs on the
-                                        // local model; nothing is inferred here.
-                                        Text(LocalMark.word)
-                                            .font(Theme.mono(9, weight: .bold))
-                                            .foregroundStyle(Theme.phosphor)
-                                            .padding(.horizontal, 3)
-                                            .overlay(Rectangle().strokeBorder(
-                                                Theme.phosphor.opacity(0.6), lineWidth: 1))
-                                            .accessibilityLabel(
-                                                "running on the local model, "
-                                                + (mission.tabs.first { $0.id == id }?.localModel ?? ""))
-                                    }
-                                }
+                                tabName(id, on: on)
                                 Text(tabWord(id))
                                     .font(Theme.Text.micro.mono())
                                     .foregroundStyle(TerminalsPane<EmptyView, EmptyView>.colour(state))
@@ -604,6 +585,34 @@ struct MissionTerminalColumn: View {
         openTab(model: "")
     }
 
+    /// A tab's name and, where the record says it runs on the local
+    /// model, the LOCAL mark; nothing is inferred here.
+    @ViewBuilder
+    private func tabName(_ id: String, on: Bool) -> some View {
+        HStack(spacing: 4) {
+            Text(tabLabel(id))
+                .font(Theme.mono(11, weight: on ? .semibold : .regular))
+                .foregroundStyle(on ? Theme.phosphorBright : Theme.phosphor)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            if MissionLocalChoice.isLocal(id, mission: mission) {
+                Text(LocalMark.local)
+                    .font(Theme.mono(9, weight: .bold))
+                    .foregroundStyle(Theme.phosphor)
+                    .padding(.horizontal, 3)
+                    .overlay(Rectangle().strokeBorder(
+                        Theme.phosphor.opacity(0.6), lineWidth: 1))
+                    .accessibilityLabel(localTabLabel(id))
+            }
+        }
+    }
+
+    /// The LOCAL mark's spoken label, with the tab's recorded model.
+    private func localTabLabel(_ id: String) -> String {
+        let model: String = mission.tabs.first(where: { $0.id == id })?.localModel ?? ""
+        return "running on the local model, " + model
+    }
+
     private func openTab(model: String) {
         guard !busy else { return }
         addChoiceArmed = false
@@ -638,7 +647,7 @@ struct MissionTerminalColumn: View {
                         .clickable()
                         .accessibilityLabel("Open a Claude conversation")
                     Button(offer.label) {
-                        PanelAnalytics.track("local_model_chosen", ["surface": "mission"])
+                        PanelAnalytics.track("local_model_chosen", ["surface": "mission", "backend": "ollama"])
                         openTab(model: MissionLocalChoice.fields(local: true, offer: offer)["model"] ?? "")
                     }
                     .buttonStyle(AlarmOutline(color: Theme.phosphor, size: 10))

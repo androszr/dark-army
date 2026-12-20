@@ -725,7 +725,7 @@ carrying a current-state echo) live; outcome accept/revise are not phone
 verbs. Navigation posts no action. **An agent's row also carries that
 agent's own verbs** (`InboxAgentVerb`, 23 Sep 2026): after Dismiss, the
 swipe offers **Close** (Acknowledge & close terminal, `close_terminal` with
-`by_person`, confirmed in a dialog) and **More** (Hide, Low priority, Stop),
+`by_person`, confirmed in a dialog) and **More** (Hide, Low priority, Stop, and Switch to local model where the Mac offers it),
 each gated on the same `can_*` flag the agent screen reads and queued under
 the session — so a finished agent is acknowledged and closed without
 opening it; the answer stays on the agent screen. **One verb, one meaning: Dismiss** — the
@@ -750,7 +750,7 @@ Pinned by `host/tests/test_phone_inbox.py`, `host/tests/test_phone_needs_you.py`
 
 ## The verbs are one word list
 
-Stop, Delete, Hide, Dismiss, Close terminal and Low priority are spelled
+Stop, Delete, Hide, Dismiss, Close terminal, Low priority and Switch to local model are spelled
 the same way on the Mac and the phone (25 Sep 2026,
 `plans/2026-09-25-usability-accessibility-pass.md`). `ios/BobPhone/Verbs.swift`
 is Foundation only and byte-equal from `enum Verbs {` down with the panel's
@@ -2945,3 +2945,46 @@ where the Mac sends nothing** (an older Mac decodes `local_model.state == ""`,
 - **A card that ran locally** states `local_line` beside `account_line`.
 - A goal-wide "Steps run on" choice is the Mac's alone; the phone sets one
   step's model through its existing card picker.
+
+## A goal's thread is drawn on the card screen
+
+The goal's cards talk on one shared thread on the goal card
+(`daemon_goal_thread.py`); the Mac draws it in the card window's MESSAGES tab,
+and the phone draws the same posts, **read-only**. Posting stays with the
+agents; no action tuple grew.
+
+- **The ask.** The card screen's on-open read is
+  `fetchCard(id, thread: card.kind == "goal")`; the query gains `&thread=1`.
+  The daemon (`_card_report_for`) then sets `with_thread` on `_card_collect`,
+  which adds `thread` as a top-level sibling of `plan` on a **goal card only**.
+  The background sweep (`_cards_sync_page`), `AgentDetailView.loadJourney` and
+  `QuickDecisionsView` never ask, so none of them gets heavier (the pilot's
+  agent sheet reads the goal card too).
+- **The shape.** `thread = {available, posts, total, more, reason}`. Each post
+  is projected to a closed set: `id, author, author_name, kind, via, text,
+  delivery, created_at`. `author` is reduced to `user` / `bob` / `agent`, so no
+  session id rides; `card_id` is dropped. Only `via == "goal_thread"` rows
+  ride. A failed read says `available: false` and the words "the goal's thread
+  could not be read" while the card still answers.
+- **The bounds.** At most `PHONE_THREAD_POSTS` (50) posts, the newest kept,
+  within `PHONE_THREAD_MAX_BYTES` (200 000, measured on `json.dumps(post)` so
+  non-ASCII is counted as the wire writes it). `total` and `more` say what was
+  left out; the phone then says the earlier posts are on the Mac.
+- **The drawing.** Inside the existing `.thread` section (MESSAGES), above the
+  message box, under its own GOAL THREAD heading. `CardSections` did not move.
+  Each post shows the writer's face (`PixelMark(character:
+  Cast.character(forNickname:)`), name, "posted", time, words and the Mac's
+  `delivery` line; the person's own copy reads "You" with no face; a held-wake
+  note is quiet grey text. `GoalThreadRule` (`isPost`, `isPerson`, `name`,
+  `verb`) is byte-pinned with `panel/Sources/BobPanel/GoalThreadRule.swift`,
+  and `Cast.character(forNickname:)` with the panel's, both by
+  `test_goal_thread_phone.py`.
+- **Fresh while open.** `BoardCard.threadCount` (`thread_count` on the
+  snapshot) moving asks `loadFull(force: true)` again, for goal cards only.
+- **Older Mac.** `CardFull.thread` is `c.maybe`, every post field `c.value`,
+  `thread_count` defaults to 0: an older Mac shows no thread and nothing else
+  changes.
+- **Counted.** `phone_goal_thread_viewed` (`posts`, `more`), once per card
+  open, no words.
+- **Doors.** The same `card` read on both sealed doors; a bot with a Read grant
+  reads it as it reads `conversation`.

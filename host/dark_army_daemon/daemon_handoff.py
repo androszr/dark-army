@@ -118,7 +118,10 @@ class HandoffMixin:
         prompt or question open on the old session, and nobody typed to it
         since the ask. Checked before the spawn, the bind and the close."""
         policy = self._handoff_policy()
-        if not (self.account_handoff_enabled and self.launch_accounts_enabled):
+        # A person's press is its own consent: a switch to the local model
+        # does not wait on the account switches.
+        if ep.mode != "local" and not (
+                self.account_handoff_enabled and self.launch_accounts_enabled):
             return "switched_off"
         if policy.episode(ep.sid) is not ep:
             return "switched_off"
@@ -179,6 +182,76 @@ class HandoffMixin:
             return "adhoc", f"adhoc:{sid}", None
         return "", "", None
 
+    # --- a person's switch to the local model -------------------------------
+
+    def _switch_local_facts(self, sid: str, stub: Optional[dict] = None) -> tuple:
+        """`(refusal, tag, kind)`: the one predicate the row's flag and the
+        verb share, so they cannot disagree. Pure over memory."""
+        S = account_handoff
+        stub = stub or {}
+        kind, _lineage, card = self._handoff_kind_of(sid)
+        handle = self._pty.for_session(sid) or ""
+        term = self._pty.get(handle) if handle else None
+        policy = self._handoff_policy()
+        target = S.choose_switch_target(
+            dispatch.local_tag(self.__dict__.get("_helpers_local_choice")),
+            self._local_tags(), self._router_choices_if_answering())
+        metrics = self._session_metrics.get(sid) or {}
+        refusal = S.local_switch_refusal(
+            provider=str(self._session_provider(sid) or "claude"),
+            background=stub.get("kind") == "background",
+            local_model=bool(metrics.get("local_model")
+                             or metrics.get("router_model")),
+            limit_card=S.limit_resume.is_limit_card(
+                self._active_notifications.get(sid)),
+            prompt_open=sid in self._prompts_by_session(),
+            question_open=bool((self._pending_questions or {}).get(sid)),
+            kind=kind,
+            goal_pilot=str((card or {}).get("kind") or "") == goals.KIND_GOAL,
+            hosted=bool(term is not None and not term.exited),
+            dispatch_enabled=bool(self.board_dispatch_enabled),
+            target=target,
+            busy=policy.owns(sid)
+            or policy.in_flight() >= S.MAX_CONCURRENT)
+        return refusal, target, kind
+
+    async def switch_to_local(self, session_id: str) -> tuple:
+        """A person's press: replace a session stopped on its usage limit by
+        one on the local model, carrying the same card on. `(ok, words)`.
+        Runs on the loop; the episode opens here, synchronously, so
+        `limit_resume` never types `continue` into the old session."""
+        S = account_handoff
+        sid = str(session_id or "")
+        refusal, target, kind = self._switch_local_facts(sid)
+        if refusal:
+            return False, refusal
+        name = dispatch.router_name(target)
+        tag = name or dispatch.local_tag(target)
+        _kind, lineage, _card = self._handoff_kind_of(sid)
+        handle = self._pty.for_session(sid) or ""
+        term = self._pty.get(handle)
+        now = time.time()
+        acct = self._session_account(sid)
+        policy = self._handoff_policy()
+        ep = S.Episode(
+            sid=sid, kind=kind, mode="local", lineage=lineage,
+            to_id=target, to_label=tag, from_id=acct,
+            from_label=(self._account_label(acct) or launch_accounts.MAIN_LABEL),
+            pct=None, opened_at=now, handle=handle, pid=int(term.pid or 0),
+            episode_id=secrets.token_hex(6), started_at=now)
+        policy.open(ep, int(self._prompt_submits.get(sid, 0)))
+        policy.note_launching(sid)
+        tasks = self.__dict__.setdefault("_handoff_tasks", {})
+        tasks[sid] = asyncio.ensure_future(self._handoff_run(ep))
+        try:
+            self._notify_activity()
+            self._schedule_agents_push()
+        except Exception:
+            logger.debug("switch-to-local push failed", exc_info=True)
+        if name:
+            return True, f"Switching to {tag} through the model router"
+        return True, f"Switching to the local model {tag}"
+
     # --- decide (snapshot executor) ----------------------------------------
 
     def _decide_account_handoffs(self, snapshot: dict) -> None:
@@ -211,6 +284,7 @@ class HandoffMixin:
                         # account's window and its argv leads with `env`
                         # (`docs/local-model.md`): never handed off.
                         or entry.get("local_model")
+                        or entry.get("router_model")
                         or self._session_provider(sid) not in (None, "", "claude")):
                     continue
                 live.add(sid)
@@ -243,8 +317,12 @@ class HandoffMixin:
 
     def _handoff_row_line(self, ep) -> str:
         S = account_handoff
+        local = ep.mode == "local"
+        router = local and str(ep.to_id or "").startswith(
+            dispatch.ROUTER_PREFIX)
         if ep.state == S.GAVE_UP:
-            return S.line("failed", to_label=ep.to_label, reason=ep.fail_reason)
+            return S.line("failed", to_label=ep.to_label,
+                          reason=ep.fail_reason, local=local, router=router)
         if ep.state in (S.DONE, S.BOUND):
             return ""
         if ep.state == S.ARMED:
@@ -254,7 +332,7 @@ class HandoffMixin:
         if ep.state == S.PAUSED:
             return S.line("paused", to_label=ep.to_label)
         phase = ep.phase or ("starting" if ep.own_brief else "composing")
-        return S.line(phase, to_label=ep.to_label)
+        return S.line(phase, to_label=ep.to_label, local=local, router=router)
 
     def _handoff_facts(self, sid, ep, entry, category, card):
         S = account_handoff
@@ -388,15 +466,27 @@ class HandoffMixin:
         if ok:
             policy.note_done(ep.sid)
             self._handoff_took()[ep.new_sid] = S.line(
-                "took_over", from_label=ep.from_label, trigger=ep.mode,
-                pct=ep.pct)
-            self._log_event(
-                "session_handed_off", session_id=ep.sid,
-                detail={"kind": ep.kind, "mode": ep.mode,
-                        "status": "own_brief" if ep.own_brief else "composed_brief",
-                        "duration_seconds": int(duration),
-                        "tries": ep.tries})
+                "took_over", from_label=ep.from_label,
+                trigger=("local" if ep.mode == "local" else ep.mode),
+                pct=ep.pct, to_label=ep.to_label,
+                local=(ep.mode == "local"),
+                router=(ep.mode == "local" and str(ep.to_id or "").startswith(
+                    dispatch.ROUTER_PREFIX)))
+            if ep.mode == "local":
+                self._log_event(
+                    "session_switched_local", session_id=ep.sid,
+                    detail={"kind": ep.kind, "status": "composed_brief",
+                            "duration_seconds": int(duration),
+                            "backend": self._switch_backend(ep)})
+            else:
+                self._log_event(
+                    "session_handed_off", session_id=ep.sid,
+                    detail={"kind": ep.kind, "mode": ep.mode,
+                            "status": "own_brief" if ep.own_brief else "composed_brief",
+                            "duration_seconds": int(duration),
+                            "tries": ep.tries})
         elif (reason == "person_typed" and ep.state == S.LAUNCHING
+              and ep.mode != "local"
               and policy.pause(ep.sid, time.time(),
                                int(self._prompt_submits.get(ep.sid, 0)))):
             # Before the bind a person typing is "not now": the new pane is
@@ -412,9 +502,20 @@ class HandoffMixin:
         except Exception:
             logger.debug("hand-off push failed", exc_info=True)
 
+    @staticmethod
+    def _switch_backend(ep) -> str:
+        return ("router" if str(ep.to_id or "").startswith(
+            dispatch.ROUTER_PREFIX) else "ollama")
+
     def _handoff_log_failed(self, ep, reason: str, step: str) -> None:
         """The one `session_handoff_failed` line: why, after how many tries
         and at which step (`armed|asked|paused|spawn|report|bind|close`)."""
+        if ep.mode == "local":
+            self._log_event(
+                "session_switch_local_failed", session_id=ep.sid,
+                detail={"kind": ep.kind, "reason": reason, "step": step,
+                        "backend": self._switch_backend(ep)})
+            return
         self._log_event(
             "session_handoff_failed", session_id=ep.sid,
             detail={"kind": ep.kind, "mode": ep.mode, "reason": reason,
@@ -529,31 +630,48 @@ class HandoffMixin:
         S = account_handoff
         now = time.time()
         policy = self._handoff_policy()
+        local = ep.mode == "local"
         ok, reason = S.launch_guard(
             dispatch_enabled=bool(self.board_dispatch_enabled),
             hosted=bool(self._pty.get(ep.handle) is not None),
             provider="claude", kind=ep.kind,
             in_flight_handoffs=max(0, policy.in_flight() - 1),
-            lineage_last=policy.lineage_last(ep.lineage), now=now)
+            # The lineage cooldown stops the daemon bouncing a lineage on its
+            # own; a person's press is not that.
+            lineage_last=(None if local else policy.lineage_last(ep.lineage)),
+            now=now)
         if not ok:
             return False, reason, None
         refused = self._handoff_consent(ep)
         if refused:
             return False, refused, None
-        readings = self.launch_account_readings(now)
-        ready = self._launch_accounts_ready(readings)
-        account, _why = S.target(
-            ep.from_id, ready, readings, choice=self.launch_account_choice,
-            five=float(self.launch_account_five_hour_percent),
-            seven=float(self.launch_account_seven_day_percent),
-            trigger=ep.mode, now=now)
-        if account is None:
-            return False, "no_room", None
-        ep.to_id = str(account.get("id") or "")
-        ep.to_label = str(account.get("label") or launch_accounts.MAIN_LABEL)
-        prompt = S.handoff_prompt(
-            brief, from_label=ep.from_label, to_label=ep.to_label,
-            brief_path=brief_path)
+        account = None
+        router = local and str(ep.to_id or "").startswith(
+            dispatch.ROUTER_PREFIX)
+        if local:
+            if router:
+                if ep.to_label not in self._router_choices_if_answering():
+                    return False, "local_down", None
+            elif ep.to_label not in self._local_tags():
+                return False, "local_down", None
+            prompt = S.handoff_prompt(
+                brief, from_label=ep.from_label, to_label=ep.to_label,
+                brief_path=brief_path, local_tag=ep.to_label, router=router)
+        else:
+            readings = self.launch_account_readings(now)
+            ready = self._launch_accounts_ready(readings)
+            account, _why = S.target(
+                ep.from_id, ready, readings, choice=self.launch_account_choice,
+                five=float(self.launch_account_five_hour_percent),
+                seven=float(self.launch_account_seven_day_percent),
+                trigger=ep.mode, now=now)
+            if account is None:
+                return False, "no_room", None
+            ep.to_id = str(account.get("id") or "")
+            ep.to_label = str(account.get("label") or launch_accounts.MAIN_LABEL)
+            prompt = S.handoff_prompt(
+                brief, from_label=ep.from_label, to_label=ep.to_label,
+                brief_path=brief_path)
         if str((card or {}).get("kind") or "") == goals.KIND_GOAL:
             # A pilot's successor opens on its charter, as START opened the
             # first one, so the autopilot skill loads before the brief.
@@ -561,7 +679,8 @@ class HandoffMixin:
         old_term = self._pty.get(ep.handle)
         intent = await self._handoff_journal(
             ep, "spawn",
-            {"session_id": ep.sid, "kind": ep.kind, "to": ep.to_id})
+            {"session_id": ep.sid, "kind": ep.kind,
+             "to": "local" if local else ep.to_id})
         launches = self._handoff_launch_map()
         launches[new_sid] = ep
         try:
@@ -571,7 +690,8 @@ class HandoffMixin:
             else:
                 spawned = await self._handoff_spawn_run(
                     ep, new_sid, card, account, prompt,
-                    str(getattr(old_term, "name", "") or "agent"))
+                    str(getattr(old_term, "name", "") or "agent"),
+                    off_claude=(ep.to_id if local else ""))
         except Exception:
             launches.pop(new_sid, None)
             await self._journal_result(intent, "refused", "raised")
@@ -603,7 +723,7 @@ class HandoffMixin:
         return {"handle": handle, "root": canonical, "sid": minted}
 
     async def _handoff_spawn_run(self, ep, new_sid, card, account, prompt,
-                                 pane_name):
+                                 pane_name, off_claude: str = ""):
         """A card run or an ad-hoc terminal in the old session's own folder."""
         loop = asyncio.get_running_loop()
         refusal = dispatch.prompt_refusal("claude", prompt)
@@ -645,7 +765,16 @@ class HandoffMixin:
             None, dispatch.resolve_executable, "claude")
         if not executable:
             return dispatch.NOT_INSTALLED_REFUSAL.format(tool="claude")
-        if card is not None:
+        router_name = dispatch.router_name(off_claude)
+        local_tag = dispatch.local_tag(off_claude)
+        if (local_tag or router_name) and card is not None:
+            argv = dispatch.argv_for(
+                "claude", executable, prompt, model=off_claude)
+        elif router_name:
+            argv = [executable, "--model", router_name, prompt]
+        elif local_tag:
+            argv = [executable, "--model", local_tag, prompt]
+        elif card is not None:
             model = (str(card.get("model") or "")
                      or self._agent_model_for(card.get("root"), "claude", "main"))
             if model not in dispatch.MODELS.get("claude", ()):
@@ -658,8 +787,18 @@ class HandoffMixin:
         else:
             argv = dispatch.adhoc_argv("claude", executable) + [prompt]
         argv = dispatch.handoff_argv(argv, new_sid)
-        argv, _label = await self._wrap_on_account(
-            argv, account, "hand-off")
+        if router_name:
+            argv, _label = await self._account_wrap(
+                "claude", argv, router=router_name)
+            self._router_launch_started("switch", router_name, sid=new_sid)
+        elif local_tag:
+            # No account: `_account_wrap` leads the argv with the local env
+            # and adds no `CLAUDE_CONFIG_DIR` and no Remote Control.
+            argv, _label = await self._account_wrap(
+                "claude", argv, local=local_tag)
+        else:
+            argv, _label = await self._wrap_on_account(
+                argv, account, "hand-off")
         account_file = trust_marks.account_config_path(
             dispatch.argv_config_dir(argv))
         folder = norm_cwd
@@ -707,7 +846,7 @@ class HandoffMixin:
         if ep.kind == "card":
             result = await self._board_call(
                 "hand_over_run", str(card.get("id") or ""), ep.sid, new_sid,
-                ep.to_label)
+                "" if ep.mode == "local" else ep.to_label)
             if not result or result[0] is None:
                 return False, "bind_refused"
             # The run ledger counts cost and attempts by session: the

@@ -51,6 +51,7 @@ from . import change_risk as _risk_rules
 from .board_epic_store import EpicStoreMixin
 from .board_journal_store import JournalStoreMixin
 from .board_line_notes_store import LineNotesStoreMixin
+from .board_run_steps_store import RunStepsStoreMixin
 from .board_steering_store import SteeringStoreMixin
 from .board_lifecycle_store import LifecycleStoreMixin
 from .board_outcome_store import OutcomeStoreMixin
@@ -64,7 +65,7 @@ from .knowledge_store import KnowledgeStoreMixin
 # holds. Never call a launcher function from here. `normalise_root` is the
 # folder canonicaliser, pure path arithmetic, and the one spelling of "same
 # project" the dependency refusal in `_update_locked` shares with the queue.
-from .dispatch import MODELS, efforts_for, local_tag, normalise_root
+from .dispatch import MODELS, efforts_for, local_tag, normalise_root, router_name
 from .paths import BOARD_PATH, STATE_DIR, ensure_state_dir
 
 logger = logging.getLogger("dark-army.board")
@@ -190,6 +191,11 @@ logger = logging.getLogger("dark-army.board")
 #: a thing a person states: the model a goal's step cards run on, goal cards
 #: only, never renamed or dropped). `TEXT NOT NULL DEFAULT ''`, so a v43
 #: build's INSERT still lands and it never reads it (`docs/local-model.md`).
+#: `card_run_steps` is added without a version of its own (the number gates no
+#: migration; `CREATE TABLE IF NOT EXISTS` needs none): the steps a build run
+#: reported about itself (`board_run_steps_store.py`, `card_run_steps.py`).
+#: Additive: no `cards` column, nothing in `_WRITABLE`, rows dropped with their
+#: card; a v44 build never reads it.
 SCHEMA_VERSION = 44
 
 #: Ceiling for board.db-wal, applied per connection in `connect()`. SQLite
@@ -418,6 +424,16 @@ MAX_CARD_ID_CHARS = 64
 #: short of a dump; 4000 characters is the question about to be handed to an
 #: agent (refused over the limit) and Dark Army's record of an answer (clamped).
 MAX_THREAD_MESSAGES = 200
+#: A goal card's own thread (`via == "goal_thread"`, `daemon_goal_thread.py`)
+#: is counted apart from the card's ordinary messages, so each keeps its own
+#: room of 200 and the thread can never crowd out a person's question. A full
+#: one trims its oldest rows in a **batch**, down to `GOAL_THREAD_KEEP_ROWS`,
+#: never refusing a post. A batch rather than one-out-one-in on purpose: the
+#: panel refetches the thread when `thread_count` changes
+#: (`BoardCardSheet.threadFetchKey`), and a steady-state window would freeze
+#: it. The trim's own `WHERE` is the guard that no other row is ever touched.
+GOAL_THREAD_MAX_ROWS = 200
+GOAL_THREAD_KEEP_ROWS = 150
 MAX_MESSAGE_CHARS = 4000
 #: `"post"` is a goal-thread post (`daemon_goal_thread.py`): a card's, the
 #: pilot's or the person's words on the goal card's own thread.
@@ -1067,7 +1083,7 @@ def model_allowed(tool: str, model: str) -> bool:
     the moment of Start (`docs/local-model.md`)."""
     if model in MODELS.get(tool, ()):
         return True
-    return tool == "claude" and bool(local_tag(model))
+    return tool == "claude" and bool(local_tag(model) or router_name(model))
 
 
 #: The single-writer ring, as a checkable table rather than prose: each column
@@ -1261,7 +1277,7 @@ CARD_ORDER_SQL = (" ORDER BY column_name,"
 
 class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 JournalStoreMixin, SteeringStoreMixin, EpicStoreMixin,
-                IssueStoreMixin, LineNotesStoreMixin):
+                IssueStoreMixin, LineNotesStoreMixin, RunStepsStoreMixin):
     """Thread-safe SQLite wrapper for the board. Synchronous — see the docstring."""
 
     #: Columns a caller may set. Anything else in a fields dict is ignored
@@ -1708,6 +1724,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         self._connect_epics()
         self._connect_issues()
         self._connect_line_notes()
+        self._connect_run_steps()
         # Last, and not swept: the knowledge notes are keyed on the project
         # root, not on a card, so they have no orphan to sweep.
         self._connect_knowledge()
@@ -2157,12 +2174,19 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             if not text:
                 return None, "a message needs some text"
         with self._lock:
-            n = self._conn.execute(
-                "SELECT COUNT(*) FROM card_messages WHERE card_id = ?",
-                (str(card_id),)).fetchone()[0]
-            if n >= MAX_THREAD_MESSAGES:
-                return None, (f"this card already has {MAX_THREAD_MESSAGES} "
-                              "messages")
+            pruned = 0
+            if via == "goal_thread":
+                n = self._conn.execute(
+                    "SELECT COUNT(*) FROM card_messages WHERE card_id = ? "
+                    "AND via = 'goal_thread'", (str(card_id),)).fetchone()[0]
+            else:
+                n = self._conn.execute(
+                    "SELECT COUNT(*) FROM card_messages WHERE card_id = ? "
+                    "AND via <> 'goal_thread'",
+                    (str(card_id),)).fetchone()[0]
+                if n >= MAX_THREAD_MESSAGES:
+                    return None, (f"this card already has "
+                                  f"{MAX_THREAD_MESSAGES} messages")
             now = time.time()
             made = {
                 "id": uuid.uuid4().hex,
@@ -2174,6 +2198,16 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 "created_at": now,
                 "delivery": _clamp(str(delivery or ""), 600),
             }
+            if via == "goal_thread":
+                if n >= GOAL_THREAD_MAX_ROWS:
+                    cur = self._conn.execute(
+                        "DELETE FROM card_messages WHERE id IN ("
+                        "SELECT id FROM card_messages WHERE card_id = ? "
+                        "AND via = 'goal_thread' ORDER BY created_at, id "
+                        "LIMIT ?)",
+                        (str(card_id), n - (GOAL_THREAD_KEEP_ROWS - 1)))
+                    pruned = int(cur.rowcount or 0)
+                made["pruned"] = pruned
             self._conn.execute(
                 "INSERT INTO card_messages "
                 "(id, card_id, author, kind, via, text, created_at, delivery) "
@@ -4629,6 +4663,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 self._conn.execute(
                     "DELETE FROM card_line_notes WHERE card_id = ?",
                     (str(card_id),))
+                self._conn.execute(
+                    "DELETE FROM card_run_steps WHERE card_id = ?",
+                    (str(card_id),))
                 cur = self._conn.execute("DELETE FROM cards WHERE id = ?",
                                          (str(card_id),))
         return (cur.rowcount > 0), ("deleted" if cur.rowcount else "no such card")
@@ -4674,6 +4711,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                         [(i,) for i in ids])
                     self._conn.executemany(
                         "DELETE FROM card_line_notes WHERE card_id = ?",
+                        [(i,) for i in ids])
+                    self._conn.executemany(
+                        "DELETE FROM card_run_steps WHERE card_id = ?",
                         [(i,) for i in ids])
                 cur = self._conn.execute(
                     "DELETE FROM cards WHERE column_name = 'done'")
@@ -4854,6 +4894,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                         [(i,) for i in ids])
                     self._conn.executemany(
                         "DELETE FROM card_line_notes WHERE card_id = ?",
+                        [(i,) for i in ids])
+                    self._conn.executemany(
+                        "DELETE FROM card_run_steps WHERE card_id = ?",
                         [(i,) for i in ids])
                 cur = self._conn.execute(
                     "DELETE FROM cards WHERE column_name = 'done'"

@@ -35,6 +35,7 @@ LABELS = (
     ("dismiss", "Dismiss", "Dismiss"),
     ("closeTerminal", "Close terminal", "Really close the terminal?"),
     ("lowPriority", "Low priority", "Really switch to low priority?"),
+    ("switchLocal", "Switch to local model", "Really switch to the local model?"),
 )
 
 #: The view files that draw these verbs, and must read the table.

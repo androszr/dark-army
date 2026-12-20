@@ -94,6 +94,16 @@ def test_the_helper_refuses_to_run_without_a_scratch_directory(tmp_path):
     assert done.returncode == 2 and "SCRATCH" in done.stderr
 
 
+def test_a_repair_dispatch_prints_the_report_line_and_the_first_does_not(run):
+    repo, scratch = run
+    first = _gate(repo, scratch, "dispatch", "1", "initial")
+    assert first.returncode == 0 and "REPORT:" not in first.stdout
+    repair = _gate(repo, scratch, "dispatch", "2", "audit")
+    assert repair.returncode == 0
+    assert ("REPORT: dark_army_report_step step=repair round=1 cause=audit"
+            in repair.stdout.splitlines())
+
+
 def test_dispatch_writes_the_orchestrator_row_the_briefs_describe(run):
     repo, scratch = run
     assert _gate(repo, scratch, "dispatch", "1", "initial").returncode == 0

@@ -704,6 +704,9 @@ struct StdoutPane: View {
             if prompt == nil, stopped, agent.canLowPriority {
                 LowPriorityBar(agent: agent, actions: actions, client: client)
             }
+            if prompt == nil, stopped, agent.canSwitchLocal {
+                SwitchLocalBar(agent: agent, actions: actions, client: client)
+            }
             if prompt == nil, stopped {
                 // A planning run that found nothing to plan ends on Delete
                 // card & close terminal instead (`NoWorkWrapUpSlot`); every

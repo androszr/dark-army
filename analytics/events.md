@@ -51,6 +51,7 @@ anonymous `distinct_id`.
 | `card_started` | a card is dispatched to a session | `tool`, `phase`, `taste` | How many cards start each day, and on which assistant? | mapped |
 | `card_start_failed` | a dispatch is refused or fails | `reason` | Why do starts fail: busy, cooldown, no tool, launcher? | mapped |
 | `card_finished` | a card closes to Done | `closed_by`, `status` | Do agents or people close cards? | mapped |
+| `card_friction_filed` | an agent files a card whose title starts `Friction: ` (the improvement loop) | `pack` (bool) | Do runs in other projects leave friction cards, and how many next to Dark Army's own? | live |
 | `card_plan_attached` | a planning run attaches its plan | — | How many plans are written? | mapped |
 | `card_plan_approved` | a person approves a plan | — | How long do plans wait for approval? | mapped |
 | `card_nothing_to_plan` | a planning run reports a Prep card needs no work | — | How often does a refinement find nothing to plan? | mapped |
@@ -69,6 +70,7 @@ anonymous `distinct_id`.
 | `card_merge_blocked` | a merge stops | `state` | Why do merges stop: conflict, checks, one-way door? | mapped |
 | `merge_trip_raised` | a project's merges keep stopping and its automatic starts pause (diary `merge_trip`) | `count`, `state` | How often does a project pause because its merges keep conflicting, and is it conflicts or failed checks? | mapped |
 | `merge_trip_resumed` | a person presses Resume on a paused project (diary `merge_trip_resumed`) | `duration_seconds`, `count` | How long does a paused project wait for Resume? | mapped |
+| `branch_merge_all_started` | a person presses Review & merge all on a project's unmerged branches (diary `branch_merge_all`) | `count` | Do people clear a pile of loose branches in one press, and how big is the pile? | mapped |
 | `autopilot_merge_started` | a running goal presses Review & merge itself | — | How much merging does autopilot do? | mapped |
 | `autopilot_merge_refused` | autopilot's merge is refused | `reason` | Why does autopilot stall on merges? | mapped |
 | `autopilot_pilot_swapped` | a goal's pilot session is replaced | — | How often does a pilot need relaunching? | mapped |
@@ -82,7 +84,8 @@ anonymous `distinct_id`.
 | `loop_lapsed` | a running standing loop's week ran out (diary `loop_lapsed`) | `count` | Is a lapse followed by a renewal within a few days, and how many cards were open when it lapsed? | mapped |
 | `loop_reading_taken` | a day's reading is stored for a project that has a loop on that number (diary `loop_reading`) | `kind`, `count` | Does a loop's number fall after its cards merge? | mapped |
 | `loop_card_refused` | a standing loop's pilot is refused a card (diary `loop_card_refused`) | `reason` | Do loops mostly hit their cap or run out of readings, so is the daily review rarely running? | mapped |
-| `goal_thread_posted` | a post is stored on a goal's thread | `woken`, `told`, `unmatched`, `capped`, `poster`, `running` | Do a goal's cards use the thread to hand work to each other, and does naming a card reach it? | mapped |
+| `goal_thread_posted` | a post is stored on a goal's thread | `woken`, `told`, `unmatched`, `capped`, `poster`, `running`, `pruned` | Do a goal's cards use the thread to hand work to each other, and does naming a card reach it? | mapped |
+| `goal_thread_post_refused` | a goal-thread post is refused for the card's hourly post limit | `poster` | Do busy goals or looping cards hit the hourly post limit, and is 20 an hour too tight? | mapped |
 | `goal_thread_wake_landed` | a held goal-thread wake is typed, given up or dropped | `outcome`, `duration_seconds` | How often is a named card busy for so long that its wake gives up? | mapped |
 | `card_setup_ran` | a Start's own setup script finishes or fails (not a merge check) | `status`, `duration_seconds`, `resumed` | How long do setup scripts keep people waiting, and how often does a long one fail? | live |
 
@@ -134,6 +137,7 @@ anonymous `distinct_id`.
 | `phone_app_opened` | the phone app comes forward and unlocks | `entry`, `cold`, `ui_look` (`glass` \| `classic`) | How is the app opened: icon, widget, Lock Screen card, Control Centre, notification or link? | live |
 | `phone_screen_viewed` | a phone screen leaves the front | `screen`, `previous`, `via`, `duration_seconds` | Which tabs, menu pages and sheets are used, in what order and for how long? | live |
 | `phone_card_opened` | a card sheet opens on the phone | `column`, `via` | From which column are cards opened, and how? | live |
+| `phone_goal_thread_viewed` | a goal card's GOAL THREAD block first appears on the phone's card screen | `posts`, `more` | Do people follow a goal's conversation from the phone, and how long are the conversations they open there? | live |
 | `phone_sheet_closed` | the phone's sheet stack empties | `kind`, `acted`, `duration_seconds` | Are sheets opened and closed without doing anything? | live |
 | `phone_composer_closed` | the new-card composer closes | `outcome`, `prepared`, `duration_seconds` | Are new cards saved, kept as drafts or abandoned? | live |
 | `phone_refreshed` | a pull to refresh on the phone | `screen` | Which screens need a manual refresh? | live |
@@ -220,6 +224,7 @@ An enum, a count and a duration only; never a link, a question or an answer
 
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
+| `card_run_step_recorded` | the daemon accepts a build run's own report of a finished step (`dark_army_report_step`) | `step`, `verdict`, `round`, `cause`, `reason`, `repairs`, `gate_attempts` | Which checks block most often, how often is a door review skipped, how many repair rounds does a build take, and do runs report at all? | live |
 | `merge_check_ran` | a project's merge check finishes before Review & merge lands (diary `card_merge_check`) | `status`, `mode`, `duration_seconds` | Does a merge run a check, and how long and how often does it fail? | planned |
 | `merge_text_scrubbed` | a merge body had an email, address or issue reference replaced (diary `merge_body_scrubbed`) | `count`, `kind` | How often does a merge body need cleaning? | planned |
 | `card_pr_flagged` | a card's pull request first goes failing or gains comments (diary `card_pr_flagged`) | `state`, `count` | How often do card pull requests fail or draw comments? | planned |
@@ -242,12 +247,17 @@ An enum, a count and a duration only; never a link, a question or an answer
 | `run_meter_started` | the first meter line is handed to a card run or pilot (diary `run_meter_started`) | `kind` | How many runs see the meter? | planned |
 | `session_handed_off` | a running session's work moves to a fresh session on another Claude account (diary `session_handed_off`) | `kind`, `mode`, `status`, `duration_seconds`, `tries` | How often does a hand-off fire, on which limit, does the old session write its own brief, and how many tries did it take? | mapped |
 | `session_handoff_failed` | an account hand-off gave up (diary `session_handoff_failed`) | `kind`, `mode`, `reason`, `tries`, `step` | Why and where do hand-offs fail, and after how many tries? | mapped |
+| `session_switched_local` | a limited session is replaced by one on the local model after the person's press (diary `session_switched_local`) | `kind` (`card` / `adhoc`), `status`, `duration_seconds`, `backend` (`ollama` / `router`) | When an agent stops on its usage limit, do people with a local model or a model router switch to it, and which? | mapped |
+| `session_switch_local_failed` | a pressed switch to the local model gave up (diary `session_switch_local_failed`) | `kind`, `reason`, `step`, `backend` (`ollama` / `router`) | Does the switch work, and where does it fail? | mapped |
 | `account_handoff_switched` | Settings' "Hand off running sessions when their account reaches its limit" is flipped | `on` | How many people turn account hand-off on? | live |
 | `local_run_ended` | a session on the local model leaves the fleet (diary `local_run_ended`) | `status` (`ok` / `errors`), `duration_seconds`, `tokens_k` (whole thousands, in plus out), `tok_s` (whole number), `kind` (`card` / `terminal` / `mission` / `other`) | Is the local model used, does the work finish, and how fast is it? No model name, no money. | mapped |
 | `local_launch_refused` | a start or a new terminal on the local model is refused because Ollama cannot serve it (diary `local_launch_refused`) | `reason` (`down` / `missing`), `kind` (`card` / `terminal` / `mission`) | Is Ollama usually off when somebody wants the local model? | mapped |
+| `model_router_changed` | the model router's reading changes state while switched on, or the switch flips (diary `model_router_changed`) | `state` (`off` / `down` / `needs_key` / `no_model` / `up`), `models` (count, at most 50), `source` (`listed` / `typed` / `none`) | Do people who switch the model router on find it answering? No model name, key or address. | mapped |
+| `router_launch_started` | a session is spawned through the model router (diary `router_launch_started`) | `kind` (`card` / `terminal` / `switch`) | Do people start agents through the router, and from where? | mapped |
+| `router_launch_refused` | a start or a new terminal through the model router is refused (diary `router_launch_refused`) | `reason` (`off` / `down` / `missing`), `kind` (`card` / `terminal`) | Is the router usually down when somebody wants it? | mapped |
 | `local_speed_tested` | Test speed finishes (diary `local_speed_tested`) | `status` (`ok` / `failed`), `tok_s`, `ttft_ms` | How fast is the local model on the machines that use it? | mapped |
 | `mission_tab_opened` | Comm's + opens a Mission Control conversation on either client (diary `mission_tab_opened`) | `kind` (`claude` / `local`) | Do people with the switch on open Mission Control conversations on the local model? | mapped |
-| `local_model_chosen` | a person picks the local model on a card, a new terminal, the helpers setting, a goal's steps or Comm's + | `surface` (`card` / `terminal` / `helpers` / `goal_steps` / `mission`) | Where do people reach for the local model? | live |
+| `local_model_chosen` | a person picks the local model on a card, a new terminal, the helpers setting, a goal's steps or Comm's + | `surface` (`card` / `terminal` / `helpers` / `goal_steps` / `mission`), `backend` (`ollama` / `router`) | Where do people reach for the local model or a model router? | live |
 | `setting_proposal_made` | Mission Control's `dark_army_propose_setting` is answered | `setting` (the six ids or `outside`), `status` (`proposed` / `replaced` / `refused`), `reason` | Does Mission Control propose Settings changes, for which switches, and how often is the list too narrow? | live |
 | `setting_proposal_closed` | a Settings proposal leaves Needs you | `setting`, `outcome` (`applied` / `dismissed` / `matched` / `expired`), `duration_seconds` | Do people take Mission Control's proposals instead of hunting through Settings? | live |
 | `settings_row_opened` | Mission Control's `dark_army_open_setting` is answered | `outcome` (`opened` / `not_showing` / `unknown_row` / `no_list` / `not_mission`), `section` | Does asking where a setting lives end in an opened row? | live |

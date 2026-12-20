@@ -227,6 +227,14 @@ UPLOAD_READ_TIMEOUT = 60.0
 # stays stale for the next pass.
 CARD_SYNC_MAX_BYTES = 300_000
 CARD_SYNC_MAX_IDS = 50
+#: The goal thread the phone's on-open `card` read carries (`thread=1`, goal
+#: cards only): the newest posts, never the whole 200-row store. A sealed
+#: answer already holds a plan, a report, evidence and the timeline, and one
+#: post is up to 4 000 characters that `json.dumps` may write as six bytes each.
+PHONE_THREAD_POSTS = 50
+#: The byte bound on those posts, measured on `json.dumps(post)` (the wire's own
+#: escaping), so the answer stays well inside `relay.RELAY_FRAME_MAX_BYTES`.
+PHONE_THREAD_MAX_BYTES = 200_000
 # SSE keep-alive: without traffic, an idle connection can be dropped by the OS or
 # a proxy and a reader would silently stop updating while looking connected.
 HEARTBEAT_SECONDS = 20.0
@@ -342,14 +350,15 @@ _OMITTABLE_SECTIONS = (
     "board", "enrollment", "devices", "inbox", "security", "mission",
     "power", "vitals", "rebuild", "review", "fleet_activity", "spend",
     "flags", "accounts", "maintenance", "setting_asks", "local_model",
-    "magpie",
+    "magpie", "model_router",
 )
 # Sections the Mac panel reads on the loopback door and no sealed door ever
 # carries. `phone_picture` is the one seam both phone sites call. `spend` is
 # the dashboard's day at API prices; the phone keeps `fleet_figures`.
 # `setting_asks` is Mission Control's Settings proposals and open request:
 # Mac only, the phone gets nothing (`docs/transport-contract.md`).
-_LOOPBACK_ONLY_SECTIONS = ("fleet_activity", "spend", "setting_asks")
+_LOOPBACK_ONLY_SECTIONS = ("fleet_activity", "spend", "setting_asks",
+                           "model_router")
 
 
 # What the phone's picture may weigh, counted the way the sealed envelope
@@ -738,6 +747,38 @@ class _PayloadOnly:
         return self._payload
 
 
+def _phone_thread(rows: list) -> dict:
+    """A goal's thread as the phone gets it: the goal-thread rows only, each
+    projected to a closed set of keys, the newest kept within
+    `PHONE_THREAD_POSTS` and `PHONE_THREAD_MAX_BYTES`, oldest first. `author`
+    is reduced to `"user"` / `"bob"` / `"agent"` so no session id rides."""
+    mine = [r for r in rows if str(r.get("via") or "") == "goal_thread"]
+    kept: list = []
+    used = 0
+    for row in reversed(mine):
+        author = str(row.get("author") or "")
+        post = {
+            "id": str(row.get("id") or ""),
+            "author": author if author in ("user", "bob") else
+            ("user" if author == "" else "agent"),
+            "author_name": str(row.get("author_name") or ""),
+            "kind": str(row.get("kind") or ""),
+            "via": "goal_thread",
+            "text": str(row.get("text") or ""),
+            "delivery": str(row.get("delivery") or ""),
+            "created_at": row.get("created_at") or 0,
+        }
+        size = len(json.dumps(post))
+        if kept and (len(kept) >= PHONE_THREAD_POSTS
+                     or used + size > PHONE_THREAD_MAX_BYTES):
+            break
+        kept.append(post)
+        used += size
+    kept.reverse()
+    return {"available": True, "posts": kept, "total": len(mine),
+            "more": len(mine) > len(kept), "reason": ""}
+
+
 class ApiServer:
     """Serves the panel and streams daemon state. Registers itself as a
     DaemonObserver, so it is a peer of the menu bar rather than a hanger-on."""
@@ -1118,6 +1159,11 @@ class ApiServer:
             # loopback-only. Never a preference value beyond the proposal.
             "setting_asks": self._daemon.setting_asks_snapshot()
             if hasattr(self._daemon, "setting_asks_snapshot") else {},
+            # The model router's switch, state and words (Mac Settings only;
+            # `router_models.compose_section`). Loopback-only; holds names
+            # and a key-set flag, never the key or a path.
+            "model_router": self._daemon.model_router_snapshot()
+            if hasattr(self._daemon, "model_router_snapshot") else {},
             # Feature flags (`feature_flags.section`): every switch with its
             # rules and, per enrolled project, whether it is on and why.
             # `available` is stated; no secret and no moving clock ride here.
@@ -1873,6 +1919,12 @@ class ApiServer:
                 status, ctype, body = await self._low_priority(low)
                 await self._respond(writer, status, ctype, body)
                 return
+            # Switch to local model is awaited too: the refusal is news.
+            switch = self._switch_local_request(request)
+            if switch is not None:
+                status, ctype, body = await self._switch_local(switch)
+                await self._respond(writer, status, ctype, body)
+                return
             # Acknowledge is awaited for 409-is-news: a stale fingerprint
             # writes nothing, and the presser must hear that before pressing
             # again. Never `_action()` — dismiss is fire-and-forget.
@@ -2594,6 +2646,19 @@ class ApiServer:
         session_id = payload.get("session_id", "")
         return session_id or None
 
+    def _switch_local_request(self, request: _Request) -> Optional[str]:
+        """The session id if this is an authorised switch-to-local press,
+        else None. `_low_priority_request`'s shape."""
+        if request.path != "/api/action" or request.method != "POST":
+            return None
+        if not self._authorised(request):
+            return None
+        payload = request.json()
+        if payload.get("action") != "switch_local":
+            return None
+        session_id = payload.get("session_id", "")
+        return session_id or None
+
     def _inbox_ack_request(self, request: _Request):
         """`(key, kind, fingerprint)` for an authorised inbox_ack, else None.
 
@@ -3244,7 +3309,8 @@ class ApiServer:
     DEPLOY_ACTIONS = ("deploy_start", "deploy_all")
     #: The Deploy group's REVIEW & MERGE on a branch no card owns (a review
     #: run in merge mode). Loopback only: on neither phone tuple.
-    BRANCH_MERGE_ACTIONS = ("branch_merge_start",)
+    BRANCH_MERGE_ACTIONS = ("branch_merge_start", "branch_merge_all",
+                            "branch_merge_all_stop")
     #: The Live group's Clear (docs/deploy.md, *Live*): retires every card
     #: shown. Loopback only: on neither phone tuple.
     LIVE_ACTIONS = ("live_clear",)
@@ -3330,6 +3396,18 @@ class ApiServer:
             ok, detail = await self._daemon.start_branch_merge(
                 str(payload.get("root") or ""),
                 str(payload.get("branch") or ""))
+        elif action == "branch_merge_all":
+            if not hasattr(self._daemon, "merge_all_branches"):
+                return 404, "application/json", b'{"error":"not found"}'
+            ok, detail = await self._daemon.merge_all_branches(
+                str(payload.get("root") or ""))
+        elif action == "branch_merge_all_stop":
+            if not hasattr(self._daemon, "merge_all_stop"):
+                return 404, "application/json", b'{"error":"not found"}'
+            ok, detail = self._daemon.merge_all_stop(
+                str(payload.get("root") or ""))
+            if ok:
+                await self._daemon._merge_all_republish()
         elif action == "live_clear":
             if not hasattr(self._daemon, "clear_live"):
                 return 404, "application/json", b'{"error":"not found"}'
@@ -4543,7 +4621,7 @@ class ApiServer:
         # text and one Enter, and nothing else. No parenthesis in this block:
         # `test_phone_needs_you` slices the tuple at the first one.
         "terminal_input",
-        "reply", "permission_verdict", "dismiss", "close_terminal", "low_priority",
+        "reply", "permission_verdict", "dismiss", "close_terminal", "low_priority", "switch_local",
         "stop_session", "hide_session", "delete_agent", "answer_question", "answer_questions",
         "prepare_card", "register_push_token",
         # The Live Activity update token, `register_push_token`'s twin:
@@ -4864,7 +4942,7 @@ class ApiServer:
         # phone always carries a receipt token on this verb — see
         # `command_receipts`.
         "terminal_input",
-        "reply", "permission_verdict", "dismiss", "close_terminal", "low_priority",
+        "reply", "permission_verdict", "dismiss", "close_terminal", "low_priority", "switch_local",
         "stop_session", "hide_session", "delete_agent", "answer_question", "answer_questions",
         "prepare_card", "register_push_token",
         # Away as well as at home, and its own decision: it drops only the
@@ -5069,6 +5147,8 @@ class ApiServer:
         # Which account bills is a person's call, never an agent's.
         "set_launch_account_choice", "set_account_thresholds",
         "set_account_handoff",
+        # It starts a terminal and closes another: a person's call.
+        "switch_local",
         # The andon cord is reset by a person, never by an agent with a
         # Write grant (`docs/card-worktrees.md`, *Merges that keep stopping
         # pause a project's automatic starts*).
@@ -5311,6 +5391,13 @@ class ApiServer:
                     {"error": "unknown action", "action": action}
                 ).encode()
             return await self._low_priority(session_id)
+        if action == "switch_local":
+            session_id = payload.get("session_id", "")
+            if not session_id:
+                return 400, "application/json", json.dumps(
+                    {"error": "unknown action", "action": action}
+                ).encode()
+            return await self._switch_local(session_id)
         if action == "terminal_input":
             session_id = payload.get("session_id", "")
             if not session_id:
@@ -7854,7 +7941,8 @@ class ApiServer:
         return 200, "application/json", json.dumps(report).encode()
 
     def _card_collect(self, card_id: str, *, with_plan: bool,
-                      range_key: str = "30d", with_timeline: bool = False) -> dict:
+                      range_key: str = "30d", with_timeline: bool = False,
+                      with_thread: bool = False) -> dict:
         """One card, in full. **Blocking (SQLite, and with a plan two stats
         and a bounded read) — executor only.**
 
@@ -7862,7 +7950,8 @@ class ApiServer:
         read want the same card and must never drift into two answers about
         it. `with_plan=False` is byte-for-byte today's `GET /api/board?card=`
         payload — the card with its `messages` attached. `with_plan=True`
-        omits `messages` (the phone has no surface for them) and adds the plan
+        omits `messages` (the phone draws no question thread; a goal's own
+        thread rides as `thread` below) and adds the plan
         document itself, whose absence is **stated rather than inferred**: a
         card with no `plan_path`, or one whose path fails the daemon's own
         containment rule, comes back `available: false` carrying that rule's
@@ -7873,6 +7962,11 @@ class ApiServer:
         card-shaped decoder or snapshot sees it. Only the two on-open readers
         ask for it; the phone's background sweep (`_cards_sync_page`) does
         not, so nothing gets heavier per frame.
+
+        `with_thread` adds a goal card's thread (`_phone_thread`) as a
+        top-level sibling of `plan` too, on a goal card only. Only
+        `_card_report_for` sets it, and only when the query says `thread=1`;
+        `_cards_sync_page` never asks, so the sweep carries no thread.
         """
         store = getattr(self._daemon, "_board", None)
         if store is None:
@@ -7881,16 +7975,7 @@ class ApiServer:
                     "reason": "the board is not open"}
         card = store.get(card_id)
         if card is not None and not with_plan:
-            messages = []
-            peek = self._daemon._identities.peek
-            for row in store.messages(card_id):
-                item = dict(row)
-                author = str(item.get("author") or "")
-                if author in ("", "user"):
-                    item["author_name"] = ""
-                else:
-                    item["author_name"] = peek(author)
-                messages.append(item)
+            messages = self._thread_rows(store, card_id)
             card["messages"] = messages
             # What Dark Army observed the last run do, in full — the closing words
             # and the file list the snapshot's eight-scalar headline
@@ -7931,6 +8016,18 @@ class ApiServer:
             report["manual_check"] = self._card_manual_check(card)
         if with_timeline:
             report["timeline"] = self._card_timeline(card)
+        if with_thread and isinstance(card, dict) \
+                and str(card.get("kind") or "") == goals.KIND_GOAL:
+            try:
+                report["thread"] = _phone_thread(
+                    self._thread_rows(store, card_id))
+            except Exception:
+                logger.debug("could not read the thread of %s",
+                             card_id[:8], exc_info=True)
+                report["thread"] = {
+                    "available": False, "posts": [], "total": 0,
+                    "more": False,
+                    "reason": "the goal's thread could not be read"}
         return report
 
     def _card_timeline(self, card) -> dict:
@@ -8044,6 +8141,23 @@ class ApiServer:
         only**, reached only from `_card_collect`."""
         return daemon_board.BoardVerbsMixin._card_evidence_sync(card)
 
+    def _thread_rows(self, store, card_id: str) -> list:
+        """Every message of a card, oldest first, each with its `author_name`
+        (`""` for `""` / `"user"`, else the identity the daemon shows for that
+        session). **Blocking — executor only.** The one shaping, shared by the
+        loopback card read and the sealed goal thread."""
+        peek = self._daemon._identities.peek
+        messages = []
+        for row in store.messages(card_id):
+            item = dict(row)
+            author = str(item.get("author") or "")
+            if author in ("", "user"):
+                item["author_name"] = ""
+            else:
+                item["author_name"] = peek(author)
+            messages.append(item)
+        return messages
+
     async def _card_report_for(self, query: str):
         """`GET`-shaped card read for the sealed doors: `card=<id>` on the
         query string, `_log_report_for`'s discipline — 400 on a malformed
@@ -8057,7 +8171,8 @@ class ApiServer:
                 {"error": "card must be a card id"}).encode()
         report = await asyncio.get_running_loop().run_in_executor(
             None, functools.partial(self._card_collect, card_id, with_plan=True,
-                                    with_timeline=True))
+                                    with_timeline=True,
+                                    with_thread=(params.get("thread") == "1")))
         return 200, "application/json", json.dumps(report).encode()
 
     def _cards_sync_page(self, ids, plan_stamps, budget: int) -> dict:
@@ -8281,6 +8396,11 @@ class ApiServer:
 
     async def _low_priority(self, session_id: str):
         ok, detail = await self._daemon.low_priority_session(session_id)
+        body = json.dumps({"ok": ok, "detail": detail}).encode()
+        return (200 if ok else 409), "application/json", body
+
+    async def _switch_local(self, session_id: str):
+        ok, detail = await self._daemon.switch_to_local(session_id)
         body = json.dumps({"ok": ok, "detail": detail}).encode()
         return (200 if ok else 409), "application/json", body
 

@@ -108,12 +108,17 @@ def env_pairs(tag: str) -> list:
     brief and Claude Code makes its own small-model calls, and any Claude
     model name sent to Ollama is a 404. `ANTHROPIC_API_KEY` is empty and the
     token is Ollama's documented `ollama`, or interactive Claude Code asks
-    whether to use an API key. Read off claude 2.1.352's own variable names."""
+    whether to use an API key. `ANTHROPIC_MODEL` names the main model
+    outright: without it Claude Code takes the default Opus alias and reports
+    the model as `<tag>[1m]`, a one-million-token window no local model has,
+    which skews its compaction (measured on claude 2.1.352). Read off claude
+    2.1.352's own variable names."""
     tag = str(tag)
     return [
         f"ANTHROPIC_BASE_URL={OLLAMA_URL}",
         "ANTHROPIC_AUTH_TOKEN=ollama",
         "ANTHROPIC_API_KEY=",
+        f"ANTHROPIC_MODEL={tag}",
         f"ANTHROPIC_DEFAULT_OPUS_MODEL={tag}",
         f"ANTHROPIC_DEFAULT_SONNET_MODEL={tag}",
         f"ANTHROPIC_DEFAULT_HAIKU_MODEL={tag}",
@@ -207,7 +212,9 @@ def _http(path: str, body: Optional[dict] = None,
         request = urllib.request.Request(
             OLLAMA_URL + path, data=data,
             headers={"Content-Type": "application/json"} if data else {})
-        with urllib.request.urlopen(request, timeout=timeout) as reply:
+        # No proxy: Ollama is on this Mac's loopback.
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(request, timeout=timeout) as reply:
             parsed = json.loads(reply.read().decode("utf-8", "replace"))
         return parsed if isinstance(parsed, dict) else None
     except (OSError, ValueError):

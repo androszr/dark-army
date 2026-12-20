@@ -332,6 +332,17 @@ extension DaemonClient {
         await post(["action": "branch_merge_start", "root": root, "branch": branch])
     }
 
+    /// REVIEW & MERGE ALL: every branch the project lists, one merge run
+    /// after another; the daemon keeps the queue (docs/deploy.md).
+    func branchMergeAll(root: String) async -> ActionResult {
+        await post(["action": "branch_merge_all", "root": root])
+    }
+
+    /// Drop the branches Merge all has not started yet.
+    func branchMergeAllStop(root: String) async -> ActionResult {
+        await post(["action": "branch_merge_all_stop", "root": root])
+    }
+
     /// End a finished review run whose terminal is still open — the Deploy
     /// group's "End that run". The daemon re-checks the terminal's name
     /// before it closes anything (docs/deploy.md).

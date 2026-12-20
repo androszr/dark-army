@@ -1345,7 +1345,8 @@ struct BoardCardSheet: View {
         // `tool` alone for an ordinary pick — the store clears the model on
         // a retool. A local choice, or Claude from Local, names the model.
         if ProviderChoice.isLocalModel(model) {
-            PanelAnalytics.track("local_model_chosen", ["surface": "card"])
+            PanelAnalytics.track("local_model_chosen",
+                                 ["surface": "card", "backend": "ollama"])
         }
         var sent: [String: String] = [:]
         if retooled { sent["tool"] = tool }
@@ -1818,7 +1819,8 @@ struct BoardCardSheet: View {
                                            editor.draft.model = write.model
                                            if ProviderChoice.isLocalModel(write.model) {
                                                PanelAnalytics.track("local_model_chosen",
-                                                                    ["surface": "card"])
+                                                                    ["surface": "card",
+                                                                     "backend": "ollama"])
                                            }
                                        }
                                    })
@@ -1830,7 +1832,8 @@ struct BoardCardSheet: View {
                     set: { picked in
                         if picked != editor.draft.model {
                             PanelAnalytics.track("local_model_chosen",
-                                                 ["surface": "card"])
+                                                 ["surface": "card",
+                                                  "backend": "ollama"])
                         }
                         editor.draft.model = picked
                     }))
@@ -2221,7 +2224,13 @@ struct BoardCardSheet: View {
                     let opened = live.map { state.openedDraft(for: $0).model } ?? ""
                     if board.isLocal(picked), picked != opened {
                         PanelAnalytics.track("local_model_chosen",
-                                             ["surface": "card"])
+                                             ["surface": "card",
+                                              "backend": "ollama"])
+                    }
+                    if board.isRouter(picked), picked != opened {
+                        PanelAnalytics.track("local_model_chosen",
+                                             ["surface": "card",
+                                              "backend": "router"])
                     }
                 }
             }
@@ -2230,6 +2239,12 @@ struct BoardCardSheet: View {
             // slower. Amber-free on purpose — a caveat, not an error.
             if board.isLocal(editor.draft.model), !board.localNote.isEmpty {
                 Text(board.localNote)
+                    .font(Theme.Text.micro.prose())
+                    .foregroundStyle(Theme.subtle)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if board.isRouter(editor.draft.model), !board.routerNote.isEmpty {
+                Text(board.routerNote)
                     .font(Theme.Text.micro.prose())
                     .foregroundStyle(Theme.subtle)
                     .fixedSize(horizontal: false, vertical: true)
@@ -2737,6 +2752,14 @@ struct BoardCardSheet: View {
                 Text(live.closeNote)
                     .font(.system(size: 12))
                     .fixedSize(horizontal: false, vertical: true)
+                // The run's own path, composed by the daemon from closed
+                // words (`card_run_steps.run_path`): verbatim, plain text.
+                if let line = timeline?.runPath?.line, !line.isEmpty {
+                    Text(line)
+                        .font(Theme.mono(10))
+                        .foregroundStyle(Theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let evidence, evidence.available {
                     CardEvidenceView(evidence: evidence)
                 }
@@ -3465,7 +3488,8 @@ struct BoardCardSheet: View {
     private func setStepModel(_ live: BoardCard, to model: String) {
         state.refusals[live.id] = ""
         if board.isLocal(model) {
-            PanelAnalytics.track("local_model_chosen", ["surface": "goal_steps"])
+            PanelAnalytics.track("local_model_chosen",
+                                 ["surface": "goal_steps", "backend": "ollama"])
         }
         Task { @MainActor in
             let result = await client.boardStepModel(live.id, model: model)
@@ -3917,7 +3941,7 @@ struct BoardCardSheet: View {
     /// One request per open and per stage change, not per frame: a card
     /// that moved has a new moment to list.
     private var timelineFetchKey: String {
-        "\(live?.id ?? "")-\(stage)"
+        "\(live?.id ?? "")-\(stage)-\(live?.runStepCount ?? 0)"
     }
 
     private var threadFetchKey: String {
@@ -4287,7 +4311,7 @@ struct BoardCardSheet: View {
         // face and the daemon's own words about who it woke. A held wake's
         // note (`kind == "note"`) takes the muted branch below, and an older
         // panel draws every one of these as that plain muted text.
-        if msg.via == "goal_thread", msg.kind != "note" {
+        if GoalThreadRule.isPost(via: msg.via, kind: msg.kind) {
             goalPostRow(msg)
         } else if msg.kind == "question" || msg.kind == "answer" {
             let asked = msg.kind == "question"
@@ -4350,9 +4374,9 @@ struct BoardCardSheet: View {
     /// them (who it woke, who it only told).
     @ViewBuilder
     private func goalPostRow(_ msg: CardMessage) -> some View {
-        let isPerson = msg.author == "user"
-        let name = isPerson ? "You"
-            : (msg.authorName.isEmpty ? msg.author : msg.authorName)
+        let isPerson = GoalThreadRule.isPerson(author: msg.author)
+        let name = GoalThreadRule.name(author: msg.author,
+                                       authorName: msg.authorName)
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 6) {
                 if !isPerson {
@@ -4362,7 +4386,7 @@ struct BoardCardSheet: View {
                 Text(name)
                     .font(Theme.Text.meta.prose(.semibold))
                     .foregroundStyle(isPerson ? Theme.text : Theme.phosphor)
-                Text("posted")
+                Text(GoalThreadRule.verb)
                     .font(Theme.Text.meta.prose())
                     .foregroundStyle(Theme.muted)
                 Spacer(minLength: 8)

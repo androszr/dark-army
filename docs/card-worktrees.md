@@ -1521,7 +1521,13 @@ no merge state, no hold, branch tip equal to the one read — records it
 `merged` with `ALREADY_MERGED_NOTE`, the branch backfill's own path, so the
 card stops offering MERGE and Review & merge. The batch gate
 (`merge_cards`) refuses such a card in words (`NOTHING_TO_MERGE_REFUSAL`) and
-records it the same way. Rows carry `removable` and `behind` (commits the
+records it the same way, and so does a single Review & merge press
+(`_nothing_to_merge_sync`, after the gate, before any reviewer): a branch
+with nothing ahead of the trunk, or a branch and folder both gone whose
+`review_tip` is on the trunk, is recorded merged and answered
+`NOTHING_TO_MERGE_REFUSAL` — no reviewer is sent to an empty branch, where
+it could only say STOP. A gone branch with no reviewed tip on the trunk is
+never recorded merged on a guess. Rows carry `removable` and `behind` (commits the
 trunk has that the branch lacks; -1 where not read).
 
 **DELETE a leftover folder** (`board_worktree_remove` on `BOARD_ACTIONS`, both

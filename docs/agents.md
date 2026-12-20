@@ -50,8 +50,9 @@ project's switch, for a private repository), opens it as a GitHub issue
 
 ## The improvement loop
 
-Three paths close what a run used to forget, all in Dark Army's own checkout
-(the generic agent pack keeps its own `implement.md`).
+Three paths close what a run used to forget. The friction and rule paths run
+in Dark Army's own checkout and in every project with the agent pack (the same
+`loop.py`, `docs/agent-pack.md`); the weekly retrospective is Dark Army's only.
 
 - **Friction.** At handoff the coordinating assistant names the one thing that
   slowed the run most, or says nothing did. `.claude/skills/buildidea/loop.py
@@ -80,13 +81,43 @@ Three paths close what a run used to forget, all in Dark Army's own checkout
 
 **`ship-runs.jsonl`** is the run record, in the state folder, 0600 (in
 `paths._PRIVATE_FILES`), one JSON line per finished run, trimmed from 2,000 to
-1,500 lines. Fields: `v` (1), `at`, `root`, `card`, `plan`, `dispatches`
+1,500 lines. Fields: `v` (1), `at`, `root` (where the run ran, a card worktree
+included), `project` (the project's main checkout; the retrospective reads only
+its own project's rows), `card`, `plan`, `dispatches`
 (count per reason), `gate_attempts`, `pre_existing`, `in_flight`, `verify`,
 `audit`, `integration`, `security`, `closed`, `check_file`, `friction`
 (`title`, `status`) and `rules` (`finding`, `rule`, `ok`). It is a persisted
 shape: readers ignore unknown keys and default missing ones. The event log
 keeps only a day, so the retrospective's API-error figure is the last day,
 machine-wide.
+
+## The step map
+
+`/buildidea`'s route is also declared once, as data, in
+`.claude/skills/buildidea/step-map.json`: four modes (`plan`, `plan-batch`,
+`implement`, `implement-batch`), each a list of steps of one of four kinds
+(`script`, `judgment`, `review`, `person`), every outcome naming the step it
+leads to and the prose phrase it transcribes, and the caps (two verify
+cycles, three audit iterations, six implementer dispatches, two preflight
+rounds). It is **advisory**: the references stay in charge, no run is told to
+obey the map, and where the two disagree the prose wins and
+`host/tests/test_ship_step_map.py` fails. Whoever changes a branch in
+`references/plan.md`, `references/implement.md` or the failure table in
+`references/common.md` changes the map in the same edit.
+
+`python3 .claude/skills/buildidea/step_map.py` has four commands: `validate`
+(the map is consistent), `drift` (every step, outcome and cap cite is found in
+the prose, and every `Phase` heading, arrow bullet, bold cap phrase and
+failure-table row in the prose is in the map; only those patterns are the
+coverage, so a branch written as an ordinary sentence is caught only through
+its cap or table row), `check --path <file>` (a run's recorded path is a legal
+walk, with `inferred:` lines where a person step the run passed through is not
+recorded) and `next --mode <mode> [--path <file>]` (what comes next; says
+`unstated` where the instructions name no next step, as after the third audit
+round). The six recorded step ids (`preflight`, `verify`, `audit`,
+`integration`, `security`, `repair`) and the verdicts (`pass`, `warn`,
+`block`, `skipped`) are the vocabulary of the run path the board records for
+a card.
 
 ## The card is the handoff
 

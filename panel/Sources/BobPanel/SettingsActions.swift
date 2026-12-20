@@ -238,7 +238,8 @@ final class SettingsActions {
                 ? TalkHotKey.shared.registrationRefusal : "",
             githubNotes: state.githubNotes,
             localModels: client.snapshot.board.localModels,
-            missionLocal: client.snapshot.mission.localOffer)
+            missionLocal: client.snapshot.mission.localOffer,
+            modelRouter: client.snapshot.modelRouter)
     }
 
     // MARK: - Pilot lessons
@@ -354,7 +355,8 @@ final class SettingsActions {
         // model (the surface, never the model's name).
         if action == "set_helpers_local_model", case .string(let picked) = value,
            !picked.isEmpty {
-            PanelAnalytics.track("local_model_chosen", ["surface": "helpers"])
+            PanelAnalytics.track("local_model_chosen",
+                                 ["surface": "helpers", "backend": "ollama"])
         }
         Panel.send(action: action, value: value.boxed)
     }
@@ -586,6 +588,47 @@ final class SettingsActions {
                 }
                 Panel.send(action: "set_deploy_remote_root",
                            value: ["root": root, "remote": typed])
+            }
+        case .routerModels(let current):
+            state.killArmed = false
+            state.deskTokenArmed = false
+            let alert = NSAlert()
+            alert.messageText = "Model names"
+            alert.informativeText = "Model names to offer when the router "
+                + "lists none, separated by commas or new lines, exactly as "
+                + "the router shows them."
+            let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 340, height: 24))
+            field.stringValue = current
+            field.placeholderString = "provider/model"
+            alert.accessoryView = field
+            alert.addButton(withTitle: "Save")
+            alert.addButton(withTitle: "Cancel")
+            alert.window.initialFirstResponder = field
+            if alert.runModal() == .alertFirstButtonReturn {
+                Panel.send(action: "set_model_router_models",
+                           value: field.stringValue)
+            }
+        case .routerKey:
+            state.killArmed = false
+            state.deskTokenArmed = false
+            let alert = NSAlert()
+            alert.messageText = "Model router client key"
+            alert.informativeText = "Only if the router asks for one. It is "
+                + "kept in a file only you can read and handed to agents "
+                + "through that file; it is never shown again."
+            let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 340, height: 24))
+            alert.accessoryView = field
+            alert.addButton(withTitle: "Save")
+            alert.addButton(withTitle: "Cancel")
+            alert.window.initialFirstResponder = field
+            if alert.runModal() == .alertFirstButtonReturn {
+                let typed = field.stringValue.trimmingCharacters(
+                    in: .whitespacesAndNewlines)
+                if !typed.isEmpty {
+                    // The value rides the stdout pipe only; nothing logs or
+                    // tracks it.
+                    Panel.send(action: "set_model_router_key", value: typed)
+                }
             }
         case .accessLog:
             state.killArmed = false
