@@ -68,12 +68,14 @@ def valid_key(key) -> bool:
 
 def env_pairs(name: str) -> list:
     """The `KEY=value` words that lead a router launch
-    (`dispatch.router_argv`); `local_models.env_pairs`' shape and reasons."""
+    (`dispatch.router_argv`); `local_models.env_pairs`' shape and reasons,
+    `ANTHROPIC_MODEL` included (no `[1m]` window on a router model)."""
     name = str(name)
     return [
         f"ANTHROPIC_BASE_URL={ROUTER_URL}",
         f"ANTHROPIC_AUTH_TOKEN={AUTH_PLACEHOLDER}",
         "ANTHROPIC_API_KEY=",
+        f"ANTHROPIC_MODEL={name}",
         f"ANTHROPIC_DEFAULT_OPUS_MODEL={name}",
         f"ANTHROPIC_DEFAULT_SONNET_MODEL={name}",
         f"ANTHROPIC_DEFAULT_HAIKU_MODEL={name}",
