@@ -97,7 +97,10 @@ lines:
 Lead Agents' own sessions and his own are left out of the waiting marks.
 
 The lines are gathered and pushed as one `kind="fleet"` channel event into
-his session: urgent lines at most once a minute (`URGENT_SECONDS`), the rest
+his session — or, since his tab is not started with the channel flag, typed
+into the terminal Dark Army hosts for him, the line Comm types into
+(`_chief_deliver`); a refused line (a permission prompt or a question open)
+stays gathered for the next tick: urgent lines at most once a minute (`URGENT_SECONDS`), the rest
 every ten minutes (`DIGEST_SECONDS`), at most 24 lines (`MAX_LINES`).
 Nothing is gathered or pushed while he is not alive, and the first look
 after he appears is only a baseline. Diary `chief_briefing_sent`, with

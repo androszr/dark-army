@@ -207,6 +207,38 @@ async def test_the_briefing_pushes_only_into_his_session(daemon, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_the_briefing_is_typed_when_his_tab_has_no_channel(daemon, monkeypatch):
+    """Bob's tab is never started with the channel flag: the briefing goes
+    into his hosted terminal instead, and a refused line stays gathered."""
+    d, _store = daemon
+    typed: list = []
+    answer = {"reply": (False, "a permission prompt is open")}
+
+    async def no_channel(sid, text, meta=None):
+        return False
+
+    async def hosted(sid, text):
+        typed.append((sid, text))
+        return answer["reply"]
+
+    monkeypatch.setattr(d, "push_channel_event", no_channel)
+    monkeypatch.setattr(d, "_reply_to_hosted_terminal", hosted)
+    monkeypatch.setattr(d, "_mission_session_ids", lambda: set())
+    monkeypatch.setattr(d, "_chief_session_id", lambda: "bob")
+    d._board_state = {"cards": [_card("a", "backlog")]}
+    d._agents_snapshot_cache = {"waiting": []}
+    await d._chief_pass(1000.0)
+    d._agents_snapshot_cache = {"waiting": [
+        {"session_id": "s1", "name": "fixer", "project": "p"}]}
+    await d._chief_pass(1000.0 + chief.URGENT_SECONDS)
+    assert len(typed) == 1 and d._chief_state()["lines"]
+    answer["reply"] = (True, "")
+    await d._chief_pass(1010.0 + chief.URGENT_SECONDS)
+    assert len(typed) == 2 and typed[1][0] == "bob"
+    assert "NEEDS YOU" in typed[1][1] and d._chief_state()["lines"] == []
+
+
+@pytest.mark.asyncio
 async def test_a_delegates_answer_travels_back(daemon, monkeypatch):
     d, _store = daemon
     state = d._chief_state()
