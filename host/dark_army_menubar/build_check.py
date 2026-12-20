@@ -691,6 +691,11 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str]) -> int:
     args = _parser().parse_args(list(argv))
     if args.command == "strip-notes":
+        # A byte py2app prints that is not UTF-8 must not kill the filter:
+        # under build.sh's pipefail that would fail a good build and drop
+        # the rest of py2app's output.
+        if hasattr(sys.stdin, "reconfigure"):
+            sys.stdin.reconfigure(errors="replace")
         folded = fold_strip_warnings(sys.stdin, sys.stderr)
         if folded:
             print(f"==> py2app's strip step warned {folded} times that it "
