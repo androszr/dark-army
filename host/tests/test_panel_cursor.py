@@ -308,8 +308,9 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # (`MissionTerminalColumn.addChoice`, `docs/local-model.md`): 334 to 336.
     # 2026-12-20 the right panel's Chief Agent banner opens his conversation
     # (`ChiefBanner.swift`), and a foldable dashboard box's header folds it
-    # (`DashPanel`): 336 to 338.
-    assert 80 <= count <= 338, (
+    # (`DashPanel`): 336 to 338. The same day the Chief Agent's tab and his
+    # own question (`ChiefAgent.swift`, `ChiefOwnQuestion.swift`): 338 to 341.
+    assert 80 <= count <= 341, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )
