@@ -3484,6 +3484,10 @@ enum PrepareClock {
 
 struct BoardCard: Decodable, Identifiable, Equatable {
     var outcomeRevision = 0
+    /// How many messages the card's thread holds (`thread_count` on the
+    /// snapshot). The card screen refetches a goal card when it moves. `0`
+    /// from an older Mac.
+    var threadCount = 0
     var outcomeStatus = "unaccepted"
     var id = ""
     var title = ""
@@ -3842,6 +3846,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
+        case threadCount = "thread_count"
         case outcomeRevision = "outcome_revision"
         case outcomeStatus = "outcome_status"
         case id, title, summary, project, tool, model, effort, prompt, root
@@ -3932,6 +3937,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     init(from decoder: Decoder) throws {
         try AreaWireFields.validate(decoder)
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        threadCount = c.value(.threadCount, 0)
         outcomeRevision = c.value(.outcomeRevision, 0)
         outcomeStatus = c.value(.outcomeStatus, "unaccepted")
         id = c.value(.id, "")
@@ -4581,9 +4587,13 @@ struct CardFull: Decodable {
     /// files by name (the pictures are not sent to the phone). Nil from an
     /// older Mac.
     var evidence: CardPlan?
+    /// A goal card's thread (`thread=1` on the on-open read, goal cards only):
+    /// nil from an older Mac, from a card that is not a goal, or from a read
+    /// that did not ask. A missing piece is "nothing to show", never an error.
+    var thread: GoalThread?
 
     enum CodingKeys: String, CodingKey {
-        case available, cards, plan, report, timeline, evidence
+        case available, cards, plan, report, timeline, evidence, thread
         case manualCheck = "manual_check"
     }
 
@@ -4597,6 +4607,67 @@ struct CardFull: Decodable {
         timeline = c.maybe(.timeline)
         manualCheck = c.maybe(.manualCheck)
         evidence = c.maybe(.evidence)
+        thread = c.maybe(.thread)
+    }
+
+    init() {}
+}
+
+/// One post on a goal's thread, as the Mac projected it: a closed set of
+/// keys, the writer reduced to `user` / `bob` / `agent`, the name already
+/// resolved. Every field is tolerant; a post with a missing key is still a
+/// post.
+struct GoalThreadPost: Decodable, Identifiable, Equatable {
+    var id = ""
+    var author = ""
+    var authorName = ""
+    var kind = ""
+    var via = ""
+    var text = ""
+    var delivery = ""
+    var createdAt: Double = 0
+
+    enum CodingKeys: String, CodingKey {
+        case id, author, kind, via, text, delivery
+        case authorName = "author_name"
+        case createdAt = "created_at"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = c.value(.id, "")
+        author = c.value(.author, "")
+        authorName = c.value(.authorName, "")
+        kind = c.value(.kind, "")
+        via = c.value(.via, "")
+        text = c.value(.text, "")
+        delivery = c.value(.delivery, "")
+        createdAt = c.value(.createdAt, 0)
+    }
+
+    init() {}
+}
+
+/// A goal's thread: the newest posts the Mac sent, oldest first, and how
+/// many the goal holds (`total`); `more` says earlier ones stayed on the Mac.
+struct GoalThread: Decodable, Equatable {
+    var available = false
+    var posts = [GoalThreadPost]()
+    var total = 0
+    var more = false
+    var reason = ""
+
+    enum CodingKeys: String, CodingKey {
+        case available, posts, total, more, reason
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        available = c.value(.available, false)
+        posts = c.value(.posts, [GoalThreadPost]())
+        total = c.value(.total, 0)
+        more = c.value(.more, false)
+        reason = c.value(.reason, "")
     }
 
     init() {}

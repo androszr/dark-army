@@ -742,7 +742,8 @@ lead and keeps recorded legacy faces and the existing step-counter arithmetic.
 on a changed saved-card editor value and dropped on create (`_roster_verdict`),
 where the composer has no typed specialists box to repair. The phone's
 `Cast.swift` remains a partial copy: the names, art-only face, portrait lookup
-from `Bundle.main` and agent hash. `CastQuotes` is byte-pinned from `enum
+from `Bundle.main`, agent hash and `character(forNickname:)` (pinned by
+`test_goal_thread_phone.py`). `CastQuotes` is byte-pinned from `enum
 CastQuotes {` down (`test_cast_quotes.py`). Neither portrait copy animates.
 
 **Dark Army talks while it waits; nothing spins** (`AgentChatter.swift`, the
@@ -846,14 +847,16 @@ label/value rows plus the shared `MarkdownText`; a question stays plain
 text). A goal's thread post (`via == "goal_thread"`, `kind != "note"`) draws
 its author face (`AvatarView`, `Cast.character(forNickname:)`), the name, the
 word "posted", the time, the text and the daemon's `delivery` words verbatim
-(`goalPostRow`); `CardMessage.delivery` decodes with `c.value`, `""` on an
+(`goalPostRow`, which asks `GoalThreadRule` what is a post and what name to show); `CardMessage.delivery` decodes with `c.value`, `""` on an
 older daemon. The Work tab runs the daemon's report through `CardText.separated`
 so each `**Label:**` line is its own block, and lists changed files with the
 whole path wrapped and the counts in one right-aligned column.
 `CardText` (`CardText.swift`, `CardTextTests.swift`) is a pure helper before
 `Markdown`, not a change to it; the phone copy is `PhoneCardText` in
-`ios/BobPhone/WorkRecordView.swift` (the phone draws no message thread and
-its plan already flows in the screen's scroll). Both copies move together.
+`ios/BobPhone/WorkRecordView.swift` (the phone draws a goal card's thread through the pinned `GoalThreadRule`,
+`test_goal_thread_phone.py`, `docs/phone-contract.md`, *A goal's thread is
+drawn on the card screen*; its plan already flows in the screen's scroll).
+Both copies move together.
 
 ### The chat is fast and honest (13 Dec 2026)
 
