@@ -77,7 +77,11 @@ class InsightsMixin:
                 flights.pop(key, None)
                 if fut.cancelled() or fut.exception() is not None:
                     return
-                cache[key] = (time.monotonic(), fut.result())
+                result = fut.result()
+                # A failed read is never held: the next ask tries again.
+                if not isinstance(result, dict) or not result.get("available"):
+                    return
+                cache[key] = (time.monotonic(), result)
                 while len(cache) > REPORT_CACHE_MAX:
                     cache.pop(next(iter(cache)))
 

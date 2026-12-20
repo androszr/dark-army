@@ -193,9 +193,11 @@ struct HistoryWeekView: View {
         // The last week read draws at once; the ask below revalidates it.
         if report == nil, let held = client.heldHistoryWeek() { adopt(held) }
         loading = true
-        async let insightsAsk: Void = loadInsights()
+        // The insights ask runs beside the week and never holds it: a slow
+        // 90-day compute or the away relay must not keep the week on
+        // "loading" once its own answer is in.
+        Task { await loadInsights() }
         let fetched = await client.historyWeek()
-        await insightsAsk
         loading = false
         asked = true
         // A failed ask keeps the week already on screen, and says so.

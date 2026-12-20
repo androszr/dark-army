@@ -1035,6 +1035,7 @@ class LifecycleStoreMixin:
                         "SELECT id, card_id, started_at, ended_at, disposition, "
                         "session_id, sequence FROM lifecycle_attempts "
                         f"WHERE card_id IN ({marks}) AND disposition != 'removed' "
+                        "AND phase = 'implementation' "
                         "ORDER BY card_id, id", chunk):
                     out["attempts"].setdefault(r["card_id"], []).append(dict(r))
                 for r in self._conn.execute(

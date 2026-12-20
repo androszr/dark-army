@@ -299,6 +299,9 @@ extension DaemonClient {
             insightsLoad = state
         }
         guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            // Leaving History cancels the ask: that is not a failure to show
+            // or to count.
+            if Task.isCancelled { return }
             PanelUsage.shared.readFailed(.history, code: 0)
             publish(.failed("The daemon did not answer."))
             return

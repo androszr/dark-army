@@ -79,7 +79,7 @@ struct HistoryInsightsSection: View {
     private func headline(_ report: Insights.Report) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(report.headline)
-                .font(.system(size: 26, weight: .bold))
+                .font(Theme.prose(26, weight: .bold))
                 .foregroundStyle(Theme.phosphorBright)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
@@ -94,20 +94,20 @@ struct HistoryInsightsSection: View {
             ForEach(report.figures) { figure in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(figure.valueText)
-                        .font(.system(size: 40, weight: .bold))
+                        .font(Theme.prose(40, weight: .bold))
                         .foregroundStyle(ink(figure.tone))
-                        .minimumScaleFactor(0.6).lineLimit(1)
+                        .minimumScaleFactor(0.6)
                     Text(figure.label)
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(Theme.prose(15, weight: .semibold))
                         .foregroundStyle(Theme.phosphorBright)
                     if !figure.detail.isEmpty {
                         Text(figure.detail)
-                            .font(.system(size: 13)).foregroundStyle(Theme.dim)
+                            .font(Theme.prose(13)).foregroundStyle(Theme.dim)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if !figure.changeText.isEmpty {
                         Text(figure.changeText)
-                            .font(.system(size: 13)).foregroundStyle(Theme.faint)
+                            .font(Theme.prose(13)).foregroundStyle(Theme.faint)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -127,10 +127,11 @@ struct HistoryInsightsSection: View {
         let chart = report.chart
         return VStack(alignment: .leading, spacing: 6) {
             Text(chart.caption)
-                .font(.system(size: 13)).foregroundStyle(Theme.dim)
+                .font(Theme.prose(13)).foregroundStyle(Theme.dim)
             Canvas { context, size in
                 draw(chart, in: &context, size: size)
             }
+            .accessibilityHidden(true)
             .frame(height: 220)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(
@@ -155,7 +156,7 @@ struct HistoryInsightsSection: View {
         }
         func label(_ s: String, _ p: CGPoint, color: Color = Theme.faint,
                    anchor: UnitPoint = .center) {
-            context.draw(Text(s).font(.system(size: 10)).foregroundColor(color),
+            context.draw(Text(s).font(Theme.prose(10)).foregroundColor(color),
                          at: p, anchor: anchor)
         }
         for tick in chart.ticks {
@@ -202,7 +203,7 @@ struct HistoryInsightsSection: View {
     private func findings(_ report: Insights.Report) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("What to do next")
-                .font(.system(size: 20, weight: .semibold))
+                .font(Theme.prose(20, weight: .semibold))
                 .foregroundStyle(Theme.phosphorBright)
                 .accessibilityAddTraits(.isHeader)
             if report.findings.isEmpty {
@@ -214,11 +215,11 @@ struct HistoryInsightsSection: View {
                         Rectangle().fill(ink(finding.tone)).frame(width: 5)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(finding.title)
-                                .font(.system(size: 15, weight: .semibold))
+                                .font(Theme.prose(15, weight: .semibold))
                                 .foregroundStyle(Theme.phosphorBright)
                                 .fixedSize(horizontal: false, vertical: true)
                             Text(finding.detail)
-                                .font(.system(size: 13)).foregroundStyle(Theme.dim)
+                                .font(Theme.prose(13)).foregroundStyle(Theme.dim)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -256,11 +257,11 @@ struct HistoryInsightsSection: View {
         let b = report.breakdown
         return VStack(alignment: .leading, spacing: 8) {
             Text("Where an average card's time goes")
-                .font(.system(size: 20, weight: .semibold))
+                .font(Theme.prose(20, weight: .semibold))
                 .foregroundStyle(Theme.phosphorBright)
                 .accessibilityAddTraits(.isHeader)
             Text(b.lead.isEmpty ? "No finished cards in this range." : b.lead)
-                .font(.system(size: 13)).foregroundStyle(Theme.dim)
+                .font(Theme.prose(13)).foregroundStyle(Theme.dim)
                 .fixedSize(horizontal: false, vertical: true)
             if !b.segments.isEmpty {
                 let total = max(b.segments.reduce(0) { $0 + $1.minutes }, 0.0001)
@@ -286,7 +287,7 @@ struct HistoryInsightsSection: View {
                             Text(segment.text).fontWeight(.semibold)
                                 .foregroundStyle(Theme.phosphorBright)
                         }
-                        .font(.system(size: 13))
+                        .font(Theme.prose(13))
                     }
                 }
                 .accessibilityHidden(true)
