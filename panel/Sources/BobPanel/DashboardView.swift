@@ -52,6 +52,9 @@ struct DashboardView: View {
     @State private var inboxExpanded = false
     @State private var fleetExpanded = false
     @State private var resourcesExpanded = false
+    /// The *what is using this Mac* box opens folded: a chevron in its
+    /// header unfolds it.
+    @State private var processesFolded = true
     /// Test speed on the local-model box: pressed and waiting, and the
     /// daemon's own words when it declined.
     @State private var speedTesting = false
@@ -327,7 +330,7 @@ struct DashboardView: View {
     private func processes(_ f: Figures, _ census: ProcessCensus) -> some View {
         DashPanel(title: "what is using this Mac · now", symbol: "cpu",
                   ink: Theme.phosphor, tag: f.narrowed ? "all projects" : nil,
-                  trailing: nil, onTrailing: nil) {
+                  trailing: nil, onTrailing: nil, folded: $processesFolded) {
             ProcessesBoxBody(census: census,
                              gpuPct: f.snapshot.vitals.gpuPct,
                              label: { ownerLabel($0) },
@@ -1278,11 +1281,22 @@ private struct DashPanel<Content: View>: View {
     var tag: String? = nil
     let trailing: String?
     let onTrailing: (() -> Void)?
+    /// A box that folds: a chevron leads its header, a press on the header
+    /// folds or unfolds it, and a folded box shows its header alone.
+    var folded: Binding<Bool>? = nil
     @ViewBuilder var content: Content
+
+    private var isFolded: Bool { folded?.wrappedValue ?? false }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
+                if folded != nil {
+                    Image(systemName: isFolded ? "chevron.right" : "chevron.down")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Theme.dim)
+                        .frame(width: 10)
+                }
                 IconBadge(symbol: symbol, tone: ink == Theme.amber ? .warn : .normal,
                           size: .header)
                 Text("> " + title).font(Theme.mono(12, weight: .bold)).foregroundStyle(ink)
@@ -1299,8 +1313,16 @@ private struct DashPanel<Content: View>: View {
                 }
             }
             .padding(.horizontal, 12).padding(.vertical, 9)
-            Divider()
-            content
+            .contentShape(Rectangle())
+            .onTapGesture {
+                guard let folded else { return }
+                withAnimation(.easeInOut(duration: 0.15)) { folded.wrappedValue.toggle() }
+            }
+            .help(folded == nil ? "" : (isFolded ? "Expand" : "Collapse"))
+            if !isFolded {
+                Divider()
+                content
+            }
         }
         .background(RoundedRectangle(cornerRadius: Theme.corner).fill(Theme.card))
         .overlay(RoundedRectangle(cornerRadius: Theme.corner).stroke(Theme.rule, lineWidth: 1))
