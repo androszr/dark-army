@@ -428,9 +428,9 @@ class IssueVerbsMixin:
             open_bound = [c for c in bound if c.get("column_name") != "done"]
             card_title = (str(open_bound[0].get("title") or "")
                           if len(open_bound) == 1 else "")
-            title_home, n = issue_report.redact(
+            title_home, n_home = issue_report.redact(
                 card_title, root=root, home=home, known_secrets=secrets_known)
-            removed += n
+            removed += n_home
             leg = await self._papercut_leg(
                 root=root, project_label=project, reported_from=project,
                 key=key, clean=clean, card_title=title_home, removed=removed,
@@ -445,7 +445,8 @@ class IssueVerbsMixin:
                     mleg = await self._papercut_leg(
                         root=own_root, project_label=mirror_label,
                         reported_from=project, key=mkey, clean=mirror_clean,
-                        card_title=title_own, removed=mirror_removed + n,
+                        card_title=title_own,
+                        removed=mirror_removed + n_home + n,
                         who=who, day=day, session_id=session_id,
                         mirrored=True, ledger=ledger,
                         author=_AUTHOR)
