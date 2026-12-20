@@ -15,6 +15,11 @@ the acts (`plans/2026-12-20-chief-agent.md`, `docs/chief-agent.md`):
   Review & merge down to Lead Agents by design), only on the person's word;
   Support Agents and every other session are refused. Each step of the
   press reaches Bob as a briefing line (`chief.diff`).
+* **`chief_done_card`** — `dark_army_done_card`. The person's Done press on
+  a named card, with a note (and a check still to do by hand) left on its
+  thread. Only a Lead Agents tab on Claude carrying a live hand-off of
+  Bob's may call it; Bob, Support Agents and every other session keep the
+  old limit (a session closes only its own card, `dark_army_close_card`).
 * **`chief_delegate`** — `dark_army_delegate`. Hands one message to a free
   Lead Agents (or Support Agents) tab, as that conversation's own person
   (`reply_to_session`: the same lane the phone's Comm uses), and remembers
@@ -40,6 +45,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import secrets
 import time
 
 from . import chief, mission
@@ -50,6 +56,12 @@ logger = logging.getLogger("dark-army.chief")
 CHIEF_ONLY_REFUSAL = "only the Chief Agent can do that"
 REVIEW_MERGE_ONLY_REFUSAL = (
     "only the Chief Agent or Lead Agents can press Review & merge")
+DONE_CARD_HANDOFF_REFUSAL = (
+    "only Lead Agents, working on a hand-off from the Chief Agent, can move "
+    "a card to Done")
+#: The note and the hand check, clamped as `close_note` and `manual_steps`.
+MAX_DONE_NOTE_CHARS = 400
+MAX_DONE_CHECK_CHARS = 1000
 CHIEF_DELEGATE_TARGET_REFUSAL = "delegate to 'mission' or 'support'"
 CHIEF_DELEGATE_EMPTY_REFUSAL = "say what the delegate should do"
 CHIEF_DELEGATE_TOO_LONG_REFUSAL = (
@@ -61,7 +73,9 @@ CHIEF_NO_SUPPORT_REFUSAL = (
 CHIEF_ALL_BUSY_REFUSAL = (
     "all {n} {who} tabs are busy; hand it over again when one finishes")
 CHIEF_NO_TAB_REFUSAL = "there is no {who} tab {tab}"
-CHIEF_TAB_BUSY_REFUSAL = "{who} is still busy; try again when it finishes"
+CHIEF_TAB_LINE_FULL_REFUSAL = (
+    "{who} already has {n} hand-offs waiting; hand this over when it "
+    "finishes")
 
 
 class ChiefMixin:
@@ -107,7 +121,8 @@ class ChiefMixin:
         if state is None:
             state = {"sid": "", "cards": None, "wait": None, "lines": [],
                      "urgent": False, "first_at": 0.0, "sent_at": 0.0,
-                     "delegations": {}, "pending": {}, "asked": {}}
+                     "delegations": {}, "pending": {}, "asked": {},
+                     "open_asks": []}
             self.__dict__["_chief"] = state
         return state
 
@@ -212,6 +227,84 @@ class ChiefMixin:
         return {"ok": True, "detail": detail, "title": card.get("title"),
                 "project": card.get("project")}
 
+    # --- dark_army_done_card -------------------------------------------
+
+    def _carries_chief_handoff(self, session_id: str) -> bool:
+        """A Lead Agents conversation on Claude that is working on a hand-off
+        of Bob's right now (`_chief_state()["delegations"]`, target
+        `mission`). Bob himself, Support Agents, a Lead Agents tab the person
+        spoke to directly and every other session are not."""
+        if not session_id or self._is_chief_session(session_id):
+            return False
+        if not self._may_review_merge(session_id):
+            return False
+        handoff = self._chief_state()["delegations"].get(session_id)
+        return bool(handoff) and handoff.get("target", "mission") == "mission"
+
+    async def chief_done_card(self, session_id: str, card_id: str, note: str,
+                              manual_check: str = "") -> tuple:
+        """Lead Agents, carrying Bob's hand-off, moves a named card to Done.
+        `(card_or_None, detail)`. The move is the person's own Done press
+        (`update_card` with `column_name = done`: the merge-move refusal, the
+        diary's `card_done`, the wrap-up that closes a live session and the
+        worktree release), so it gets nothing a person's press would not; the
+        card carries no agent signature (`closed_by` stays empty, as after a
+        person's press). The note, and a check still to do by hand, land on
+        the card's thread as Dark Army's notes."""
+        if not self._carries_chief_handoff(session_id):
+            return None, DONE_CARD_HANDOFF_REFUSAL
+        if self._board is None:
+            return None, "the board is not open"
+        card_id = str(card_id or "").strip()
+        if not card_id or len(card_id) > 64:
+            return None, "name the card by its id"
+        note = str(note or "").strip()[:MAX_DONE_NOTE_CHARS]
+        if not note:
+            return None, "say in one sentence why the card is done"
+        manual_check = str(manual_check or "").strip()[:MAX_DONE_CHECK_CHARS]
+        card = await self._board_call("get", card_id)
+        if not card:
+            return None, "no card has that id"
+        if str(card.get("column_name") or "") == "done":
+            return None, "that card is already done"
+        moved, detail = await self.update_card(card_id, {"column_name": "done"})
+        if moved is None:
+            return None, str(detail or "Dark Army refused to move it")
+        await self._board_call(
+            "add_message", card_id, "bob",  # `card_messages`' author
+            f"Moved to Done by Lead Agents on the Chief Agent's hand-off: {note}",
+            "note", "")
+        if manual_check:
+            await self._board_call(
+                "add_message", card_id, "bob",
+                f"Still to check by hand: {manual_check}", "note", "")
+        await self._publish_board()
+        try:
+            self._log_event("chief_card_done",
+                            project=str(card.get("project") or ""),
+                            title=str(card.get("title") or ""),
+                            card_id=card_id, session_id=session_id,
+                            nickname="",
+                            detail={"manual_check": bool(manual_check)})
+        except Exception:
+            logger.debug("could not log a hand-off Done", exc_info=True)
+        return moved, "moved to Done"
+
+    async def _handle_chief_done_request(self, msg: dict) -> dict:
+        port = int(msg.get("port") or 0)
+        session_id = (await self._board_request_session_fresh(port) or "") if port else ""
+        if not session_id:
+            return {"ok": False, "detail": "Dark Army could not tell which session asked"}
+        card, detail = await self.chief_done_card(
+            session_id, str(msg.get("card_id") or ""),
+            str(msg.get("note") or ""), str(msg.get("manual_check") or ""))
+        if card is None:
+            return {"ok": False, "detail": detail}
+        logger.info("Lead Agents moved board card %s to Done on the Chief "
+                    "Agent's hand-off", str(card.get("id") or "")[:8])
+        return {"ok": True, "detail": detail, "title": card.get("title"),
+                "project": card.get("project")}
+
     # --- dark_army_delegate --------------------------------------------
 
     def _delegate_pool(self, target: str) -> list:
@@ -255,6 +348,7 @@ class ChiefMixin:
         """Ready, and not already carrying a hand-off of Bob's."""
         state = self._chief_state()
         return (entry["tab"] not in state["pending"]
+                and not state.setdefault("queued", {}).get(entry["tab"])
                 and entry["session_id"] not in state["delegations"]
                 and self._delegate_ready(entry["session_id"]))
 
@@ -282,6 +376,7 @@ class ChiefMixin:
         ok, detail = await self.reply_to_session(sid, text)
         if not ok:
             return False, detail
+        self._chief_ask_settle(sid=sid)
         self._chief_state()["delegations"][sid] = {
             "target": target, "at": time.time(), "seen_working": False,
             "before": str(row.get("last_text") or ""), "label": label}
@@ -346,6 +441,85 @@ class ChiefMixin:
             session_id, target, tab, old_sid, text, fresh))
         state["pending"][tab] = task
 
+    def _delegate_queue(self, session_id: str, target: str, tab: str,
+                        text: str, label: str) -> tuple:
+        """A hand-off to a named tab that is busy waits in that tab's line,
+        and Dark Army delivers it when the tab finishes. `(ok, detail)`.
+
+        The busy tab used to refuse ("try again when it finishes"), which
+        left the work in Bob's memory: he told the person "queued" and
+        nothing was queued anywhere, so it went out only if a later briefing
+        happened to prompt him (20 Dec 2026)."""
+        state = self._chief_state()
+        line = state.setdefault("queued", {}).setdefault(tab, [])
+        where = chief.who_of(target, label)
+        if len(line) >= chief.MAX_QUEUED_PER_TAB:
+            return False, CHIEF_TAB_LINE_FULL_REFUSAL.format(
+                who=where, n=len(line))
+        line.append(text)
+        tasks = state.setdefault("queue_tasks", {})
+        if tab not in tasks:
+            tasks[tab] = asyncio.ensure_future(
+                self._delegate_queued(session_id, target, tab))
+        ahead = len(line) - 1
+        return True, (f"{where} is busy; Dark Army hands this over the moment "
+                      "it finishes" + (f" ({ahead} ahead of it)" if ahead
+                                       else ""))
+
+    async def _delegate_queued(self, session_id: str, target: str,
+                               tab: str) -> None:
+        """Deliver `tab`'s line, one hand-off at a time: each waits until
+        the tab is ready **and** its previous hand-off's answer has been
+        taken for Bob's briefing (`_chief_answers` pops it), so no answer is
+        overwritten. Gives up after `chief.QUEUED_WAIT_SECONDS`, or once the
+        tab has been gone for `chief.DELIVERY_WAIT_SECONDS`, and tells Bob."""
+        state = self._chief_state()
+        line = state.setdefault("queued", {}).setdefault(tab, [])
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + chief.QUEUED_WAIT_SECONDS
+        gone_since = None
+        label = ""
+        detail = "it stayed busy"
+        try:
+            while line and loop.time() < deadline:
+                await asyncio.sleep(2.0)
+                if tab in state["pending"]:
+                    continue
+                entry = next((p for p in self._delegate_pool(target)
+                              if p["tab"] == tab), None)
+                if entry is None or not entry["session_id"]:
+                    gone_since = gone_since or loop.time()
+                    if loop.time() - gone_since > chief.DELIVERY_WAIT_SECONDS:
+                        detail = "its tab closed"
+                        break
+                    continue
+                gone_since = None
+                sid, label = entry["session_id"], entry["label"]
+                if sid in state["delegations"] or not self._delegate_ready(sid):
+                    continue
+                text = line.pop(0)
+                ok, why = await self._delegate_send(
+                    session_id, sid, target, text, label)
+                if not ok:
+                    self._chief_note(
+                        f"\u26a0 {chief.who_of(target, label)} did not get a "
+                        f"waiting hand-off ({why}); hand it over again.")
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:                    # never a silent loss
+            logger.warning("a waiting hand-off could not be delivered",
+                           exc_info=True)
+            detail = str(exc) or "an error"
+        finally:
+            left = len(line)
+            state["queued"].pop(tab, None)
+            state.setdefault("queue_tasks", {}).pop(tab, None)
+        if left:
+            self._chief_note(
+                f"\u26a0 {chief.who_of(target, label or tab)} did not get "
+                f"{left} waiting hand-off{'s' if left > 1 else ''} ({detail}); "
+                "hand them over again.")
+
     async def chief_delegate(self, session_id: str, target: str,
                              message: str, tab: str = "") -> tuple:
         """Bob hands one message to a Lead Agents or Support Agents tab.
@@ -376,8 +550,11 @@ class ChiefMixin:
             if entry is None:
                 return False, CHIEF_NO_TAB_REFUSAL.format(who=who, tab=tab)
             if not self._delegate_free(entry):
-                return False, CHIEF_TAB_BUSY_REFUSAL.format(
-                    who=chief.who_of(target, entry["label"]))
+                queued = self._delegate_queue(session_id, target, tab, text,
+                                              entry["label"])
+                if queued[0]:
+                    self._chief_ask_settle(sid=entry["session_id"])
+                return queued
             ok, detail = await self._delegate_send(
                 session_id, entry["session_id"], target, text, entry["label"])
             if not ok:
@@ -451,6 +628,70 @@ class ChiefMixin:
         out.discard("")
         return out
 
+    # --- the questions waiting on the person ---------------------------------
+
+    def _chief_ask_open(self, state: dict, sid: str, target: str,
+                        label: str, words: str, now: float) -> None:
+        """Queue one delegate's question for the person's Actions tab. The
+        same session asking again replaces its older entry; at most
+        `chief.MAX_OPEN_ASKS` are kept, oldest dropped. Memory only."""
+        parsed = chief.parse_ask(words)
+        asks = [a for a in state.setdefault("open_asks", [])
+                if a.get("session_id") != sid]
+        asks.append({"id": secrets.token_hex(4), "session_id": sid,
+                     "target": target, "who": chief.who_of(target, label),
+                     "question": parsed["question"],
+                     "about": chief.gist(words),
+                     "options": parsed["options"], "at": now})
+        state["open_asks"] = asks[-chief.MAX_OPEN_ASKS:]
+        self._notify_board()
+
+    def _chief_ask_settle(self, sid: str = "", ask_id: str = "") -> bool:
+        """Remove the entries for session `sid` or with id `ask_id`. True when
+        something went, and state is published."""
+        state = self._chief_state()
+        before = state.get("open_asks") or []
+        keep = [a for a in before
+                if not ((sid and a.get("session_id") == sid)
+                        or (ask_id and a.get("id") == ask_id))]
+        if len(keep) == len(before):
+            return False
+        state["open_asks"] = keep
+        self._notify_board()
+        return True
+
+    def _chief_asks_sweep(self, state: dict, now: float) -> None:
+        """Settle what the world has answered: the asker running again, its
+        row gone, or the entry past `chief.DELEGATION_TTL_SECONDS`."""
+        for ask in list(state.get("open_asks") or []):
+            row, bucket = self._chief_row(ask.get("session_id", ""))
+            if (row is None or bucket == "running"
+                    or now - float(ask.get("at") or 0)
+                    > chief.DELEGATION_TTL_SECONDS):
+                self._chief_ask_settle(ask_id=ask.get("id", ""))
+
+    def chief_asks_snapshot(self) -> list:
+        """The wire form: `{id, who, question, about, options, at}`, oldest
+        first. Never a session id."""
+        out = []
+        for a in (self._chief_state().get("open_asks") or []):
+            out.append({"id": str(a.get("id") or ""),
+                        "who": str(a.get("who") or ""),
+                        "question": str(a.get("question") or ""),
+                        "about": str(a.get("about") or ""),
+                        "options": [dict(o) for o in a.get("options") or []],
+                        "at": float(a.get("at") or 0.0)})
+        return out
+
+    def chief_ask_dismiss(self, ask_id: str) -> tuple:
+        """The panel's Dismiss, or an answer it typed itself. `(ok, detail)`."""
+        ask_id = str(ask_id or "").strip()
+        if not ask_id or len(ask_id) > 64:
+            return False, "say which question"
+        if not self._chief_ask_settle(ask_id=ask_id):
+            return False, "that question is no longer waiting"
+        return True, "dismissed"
+
     def _chief_answers(self, state: dict, now: float) -> list:
         """Lines for delegations whose delegate has finished its turn."""
         lines = []
@@ -471,6 +712,10 @@ class ChiefMixin:
                 if words:
                     lines.extend(self._delegate_lines(
                         d.get("target", "mission"), words, d.get("label", "")))
+                    if chief.asks(words):
+                        self._chief_ask_open(
+                            state, sid, d.get("target", "mission"),
+                            d.get("label", ""), words, now)
         return lines
 
     @staticmethod
@@ -485,7 +730,8 @@ class ChiefMixin:
         lines.append(chief.ask_line(target, words, label))
         return lines
 
-    def _chief_asks(self, state: dict, baseline: bool = False) -> list:
+    def _chief_asks(self, state: dict, baseline: bool = False,
+                    now: float = 0.0) -> list:
         """A delegate the person spoke to directly ends its turn on a
         question for Bob: carried to him once, as an urgent line. Delegations
         Bob made are `_chief_answers`'s."""
@@ -504,6 +750,8 @@ class ChiefMixin:
                 state["asked"][sid] = words
                 if not baseline and chief.asks(words):
                     lines.append(chief.ask_line(target, words, entry["label"]))
+                    self._chief_ask_open(state, sid, target, entry["label"],
+                                         words, now or time.time())
         return lines
 
     async def _chief_pass(self, now: float) -> None:
@@ -512,11 +760,16 @@ class ChiefMixin:
         bob = self._chief_session_id()
         cards = chief.card_marks(
             (getattr(self, "_board_state", None) or {}).get("cards") or [])
+        self._chief_asks_sweep(state, now)
         skip = self._mission_session_ids() | ({bob} if bob else set())
         wait = chief.waiting_marks(
             getattr(self, "_agents_snapshot_cache", None) or {}, skip=skip)
         if not bob:
-            # Nobody to tell: keep the baseline current, gather nothing.
+            # Nobody to tell: keep the baseline current, gather nothing; the
+            # questions waiting on the person go with him.
+            if state.get("open_asks"):
+                state["open_asks"] = []
+                self._notify_board()
             state.update(sid="", cards=cards, wait=wait, lines=[], urgent=False,
                          first_at=0.0)
             return
@@ -526,7 +779,7 @@ class ChiefMixin:
             self._chief_asks(state, baseline=True)
             return
         lines, urgent = chief.diff(state["cards"], cards, state["wait"], wait)
-        lines = self._chief_answers(state, now) + self._chief_asks(state) + lines
+        lines = self._chief_answers(state, now) + self._chief_asks(state, now=now) + lines
         state["cards"], state["wait"] = cards, wait
         if lines:
             if not state["lines"]:

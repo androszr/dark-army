@@ -6,7 +6,7 @@ import XCTest
 /// tab's selection, detail pane and project facts.
 final class MapTabTests: XCTestCase {
     func testMapIsTheThirdPrimaryTab() {
-        XCTAssertEqual(PanelView.Tab.primary, [.inbox, .agents, .map])
+        XCTAssertEqual(PanelView.Tab.primary, [.inbox, .agents, .map, .chief])
         XCTAssertFalse(PanelView.Tab.tucked.contains(.map))
         let all = PanelView.Tab.allCases
         XCTAssertEqual(all.firstIndex(of: .map), all.firstIndex(of: .agents).map { $0 + 1 })

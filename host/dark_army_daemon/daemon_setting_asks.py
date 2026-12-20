@@ -249,6 +249,9 @@ class SettingAsksMixin:
                 "asked_at": proposal["asked_at"]})
         return {"available": True, "proposals": proposals,
                 "open": dict(getattr(self, "_settings_open", None) or {}),
+                # A row pressed on a Chief Agent hand-off
+                # (`HandoffVerbsMixin._handoff_setting`).
+                "press": dict(getattr(self, "_settings_press", None) or {}),
                 "inventory_digest": getattr(
                     self, "_settings_inventory_digest", "")}
 

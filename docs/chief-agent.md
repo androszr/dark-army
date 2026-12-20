@@ -38,8 +38,8 @@ that happens below him. He never writes code.
   `cast.character_for` and both `Cast.character(for:)` copies map to the
   slug `chief`. The `chief` slug's portrait is the brand folder's
   `chief-agent.png`, baked by `tools/chief_portrait_bake.py` from Androll's
-  face (dot-matrix halftone), Captcha's hood and Overwatch's streaks, with a
-  headset and rank chevrons. It is outside the cast roster and the art-only
+  photograph, mirrored, lit in the cast's low key, with Overwatch's streaks:
+  a staff portrait like the others, no headset. It is outside the cast roster and the art-only
   list, so no other session can wear it.
 - **His row name** is `Bob - Ready`, then `[Chief]: ` followed by five
   words. A `BRIEFING` line is never his title.
@@ -71,8 +71,15 @@ the channel port, never from the message.
   Otherwise the call refuses: every tab is busy. A delivery that never
   finds its tab ready within `chief.DELIVERY_WAIT_SECONDS` becomes a `⚠`
   line in his next briefing. A `tab` (an id, or `main`) continues that
-  conversation, uncleared, when it is free: how he passes the person's
-  answer back. The message is prefixed as coming from the Chief Agent
+  conversation, uncleared: how he passes the person's answer back, or
+  adds to work that tab is already doing. A named tab that is busy takes
+  the message into **its line** (`_delegate_queue`, at most
+  `chief.MAX_QUEUED_PER_TAB`): Dark Army delivers each in turn once the
+  tab is ready and its previous answer has gone into a briefing, and a
+  line still undelivered after `chief.QUEUED_WAIT_SECONDS` (or a tab gone
+  for `DELIVERY_WAIT_SECONDS`) becomes a `⚠` line. The line, never his
+  memory, carries the work: the busy tab once refused "try again", and he
+  told the person "queued" with nothing queued (20 Dec 2026). The message is prefixed as coming from the Chief Agent
   (`chief.delegation_text`) and tells the delegate to ask nothing of the
   person. The delegation is remembered, and the delegate's answer travels
   back in a briefing naming the tab. Diary `chief_delegated`, `kind`.
@@ -90,6 +97,57 @@ the channel port, never from the message.
   2026: the gate once let only Bob through, so the hand-off had no hands).
   Presses on one project wait in its line, one card at a time, exactly as
   the person's. Diary `chief_card_reviewed`, whoever pressed.
+- **`dark_army_done_card`** (`chief_done_request`) is the person's own Done
+  press on a named card, lent to Lead Agents for the Chief Agent's
+  hand-offs (20 Dec 2026: a delegate asked to close a card had only
+  `dark_army_close_card`, which reaches the caller's own card alone, so the
+  hand-off had no hands). The gate (`_carries_chief_handoff`) lets through
+  only a Lead Agents tab on Claude whose session holds a live delegation of
+  Bob's (`target: mission`, in `_chief_state()["delegations"]`); Bob
+  himself, Support Agents, a Lead Agents tab the person spoke to directly
+  and every other session are refused, and keep the old limit. The move is
+  `update_card(card_id, {"column_name": "done"})` — the merge-move refusal,
+  the diary's `card_done`, the wrap-up that closes a live session and the
+  worktree release, exactly as a person's press — and, like that press,
+  stamps no `closed_by`. The `note` (required, ≤ 400 characters) and an
+  optional `manual_check` (≤ 1,000) land on the card's thread as Dark
+  Army's notes (author `bob`). A card already in Done is refused. The
+  delegation lives in memory, so a hand-off made before a Dark Army restart
+  no longer counts after it: Bob hands it again. Diary `chief_card_done`
+  (`manual_check`, a bool).
+
+## What a hand-off may do
+
+On the person's word (20 Dec 2026), a Lead Agents tab carrying a live
+hand-off of Bob's may make every press the person makes, through one tool,
+**`dark_army_handoff_action`** (`handoff_action_request`,
+`daemon_handoff_verbs.HandoffVerbsMixin`). The gate is
+`_carries_chief_handoff`, the Done press's; each action calls the very
+method behind the person's own press, so its guards are re-checked at the
+moment it fires and it gets nothing the press would not:
+
+| Action | The person's press it is |
+|---|---|
+| `start` / `start_new_tab` | Start / Start in a new tab: `dispatch_card` (`dispatch.guard` under `_dispatch_lock`, the kill switch, the parallel limit, the plan gate) |
+| `refine` | Refine: `refine_card` |
+| `edit` / `priority` | the card sheet's Save: `update_card` with `title` / `summary` / `prompt`, or `priority` 0–100 (a string), in any column |
+| `remove` | Delete on a Prep or Backlog card: `delete_card` (its live-run refusal) |
+| `attach_plan` / `attach_report` | the attach verbs' path checks and store writes, on a named card (a plan on Prep only, a report on a running scout only) |
+| `review_only` | Review: `run_card_review` |
+| `message` / `answer` | Message and Answer: `message_card`, `answer_card_decision` with the card's own parked question as the echo |
+| `close` | Close: `close_session_terminal(by_person=True)` on the card's session (refused while a permission prompt is open) |
+| `request_start` | `ask_start` as Lead Agents' main conversation |
+| `deploy` | Deploy: `start_deploy` (push, tag, GitHub release and the TestFlight upload are its steps) |
+| `rebuild` | Rebuild & restart: `request_rebuild` (refused mid-merge; installs and restarts) |
+| `enroll` / `unenroll` | Settings' Enrol / Un-enrol: `enrollment.enroll` / `unenroll`, then the rail |
+| `setting` | any Settings row, by its id in `GET /api/settings-list`, pressed by the panel through the row's own code (`setting_asks.press`, `SettingsPressWatcher`, `SettingsActions.pressRow`): a switch goes to `on` when given, else flips; an arming row (the kill switch, the desk key, a removal) arms on the first press and fires on a second; a submenu heading is refused |
+
+`deploy`, `rebuild` and every row on the Security and Devices pages also need
+`persons_word`, the person's words quoted, written to the diary
+(`handoff_action`) and never sent anywhere. Still the person's, on no
+action: answering a permission prompt, merging by hand and killing the pty
+broker. Measured as `handoff_action_used` (`action`, `outcome`
+`done` / `refused`).
 
 Every other channel verb is pre-approved for him and re-checks its caller as
 Lead Agents' verbs do: `_is_mission_session` counts his tab.
@@ -135,8 +193,12 @@ they need ends their report on `chief.ASK_MARKER` (**Question for the Chief Agen
 A delegation's answer that carries it is split into a `↩` line and a `❓`
 line (`_delegate_lines`); a turn the person sent a tab directly is watched
 by `_chief_asks`, which carries a new question once and takes a baseline
-when Bob first appears. Bob asks with `AskUserQuestion` and hands the pick
-back with `dark_army_delegate` and that `tab`.
+when Bob first appears. Every `❓` line carries `(about: …)`, one sentence
+of what the work was (`chief.gist`: the report's `**Asked:**` line, else its
+first prose line), and the Actions tab's entry carries it as `about`; a
+briefing holding a `❓` line tells him to open his question with it, never
+only a tab id, a commit or a branch. Bob asks with `AskUserQuestion` and
+hands the pick back with `dark_army_delegate` and that `tab`.
 
 ## Every status ends in an interview
 
@@ -177,8 +239,29 @@ pick is the person's word, and **Stand by for now** means nothing is done.
 - `mission_tab_opened` with `kind: chief`.
 - `chief_card_started`.
 - `chief_card_reviewed`.
+- `chief_card_done` (`manual_check`).
 - `chief_delegated` (`kind`).
 - `chief_briefing_sent` (`state`, `count`).
 - The panel's `chief_opened` (`surface: rail`).
 
 All are in `analytics/events.md`.
+
+## Questions waiting on the person
+
+A delegate's `Question for the Chief Agent:` block is parsed (`chief.parse_ask`:
+the question, at most four numbered options split into label and detail) and
+queued in `_chief_state()["open_asks"]` wherever `chief.ask_line` is emitted,
+never in the baseline pass. Memory only; one entry per asking session (a new
+ask replaces it); at most `chief.MAX_OPEN_ASKS` (12), oldest dropped.
+
+An entry settles when `chief_delegate` sends or queues to that session, when
+the delegate's row runs again, when its row is gone, after
+`DELEGATION_TTL_SECONDS`, or on the loopback `chief_ask_dismiss` (`id`; on
+neither `LAN_ACTIONS` nor `REMOTE_ACTIONS`). The pass settles every tick, and
+empties the queue while the Chief Agent is absent.
+
+On the wire: `mission.chief_asks`, `[{id, who, question, options:[{label,
+detail}], at}]`, oldest first, never a session id. The panel's fourth rail
+tab, **Chief**, lists them with the count beside its name; an option press
+types `Answer to <who>'s question "<question>": <label>` into his
+conversation and dismisses the ask. Counted as `chief_ask_answered`.

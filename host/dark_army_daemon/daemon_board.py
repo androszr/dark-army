@@ -9223,6 +9223,9 @@ class BoardVerbsMixin:
             "local_offer": self._mission_local_offer(),
             # A person's name for the main tab, `""` for `main`.
             "main_name": mission.clean_tab_name(record.get("main_name")),
+            # Questions waiting on the person, oldest first: the Chief
+            # Agent's Actions tab (`docs/chief-agent.md`). No session id.
+            "chief_asks": self.chief_asks_snapshot(),
         }
 
     def _mission_successor(self, term, listed_only: bool = False) -> str:
