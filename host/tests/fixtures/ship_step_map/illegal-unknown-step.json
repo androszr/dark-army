@@ -1,0 +1,12 @@
+{
+ "steps": [
+  {
+   "step": "verify",
+   "verdict": "pass"
+  },
+  {
+   "step": "lint",
+   "verdict": "pass"
+  }
+ ]
+}

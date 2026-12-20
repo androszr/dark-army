@@ -1,0 +1,16 @@
+{
+ "steps": [
+  {
+   "step": "preflight",
+   "verdict": "warn"
+  },
+  {
+   "step": "verify",
+   "verdict": "pass"
+  },
+  {
+   "step": "audit",
+   "verdict": "pass"
+  }
+ ]
+}

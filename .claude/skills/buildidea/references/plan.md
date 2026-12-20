@@ -6,6 +6,8 @@ Kanban board, close out with `--plan` (Phase 5b). It **stops there**. It does no
 implement, and it does not end its turn asking whether it may. A session that
 is told to build it now loads `references/implement.md` before Phase 6.
 
+The steps and branches below are also declared in `.claude/skills/buildidea/step-map.json`; `python3 .claude/skills/buildidea/step_map.py next` answers what is next, advisory only. Where the map and this file disagree this file wins, and `host/tests/test_ship_step_map.py` fails.
+
 ## Phase 1: interview
 
 Load `templates/questions.md` before assessing the idea. Resolve branches from
