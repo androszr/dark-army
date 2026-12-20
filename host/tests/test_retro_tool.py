@@ -171,3 +171,15 @@ def test_friction_grouping_keeps_digits():
     rows = [_row(friction={"title": "Friction: gate 3 flaky", "status": "new"}),
             _row(friction={"title": "Friction: gate 4 flaky", "status": "new"})]
     assert len(_figs(rows)["friction"]["titles"]) == 2
+
+
+def test_rows_for_keeps_this_project_and_legacy_rows():
+    root = "/work/proj"
+    mine = dict(_row(), project=root)
+    tree = dict(_row(), root=root + "/.worktrees/card-x")
+    other = dict(_row(), project="/work/other")
+    legacy = _row()
+    kept = retro.rows_for([mine, tree, other, legacy], root)
+    assert kept == [mine, tree, legacy]
+    marker = retro.unavailable("ledger absent")
+    assert retro.rows_for(marker, root) is marker

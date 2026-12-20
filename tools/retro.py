@@ -383,12 +383,39 @@ def read_events(env, window):
             if not _num(r.get("ts")) or window["from"] <= r["ts"] <= window["to"]]
 
 
+def rows_for(rows, root):
+    """The ledger rows that belong to the project at `root`: a row's `project`,
+    else its `root` cut at `/.worktrees/`. A row with neither key (an older
+    one) is kept; an unavailable marker passes through unchanged."""
+    if is_unavailable(rows) or not isinstance(rows, list):
+        return rows
+    want = os.path.realpath(root) if root else ""
+
+    def real(path):
+        try:
+            return os.path.realpath(path)
+        except (OSError, ValueError):
+            return path
+
+    kept = []
+    for row in rows:
+        if not isinstance(row, dict):
+            kept.append(row)
+            continue
+        owner = str(row.get("project") or "")
+        if not owner:
+            owner = str(row.get("root") or "").split("/.worktrees/", 1)[0]
+        if not owner or not want or real(owner) == want:
+            kept.append(row)
+    return kept
+
+
 def collect(root, window, env, fetch=fetch_outcomes, events=read_events,
             ledger=None):
     """Run the fetchers, turning each failure into an unavailable marker."""
     try:
         path = ledger or os.path.join(_state_home(env), "ship-runs.jsonl")
-        rows = read_jsonl(path)
+        rows = rows_for(read_jsonl(path), root)
     except OSError as exc:
         rows = unavailable("ship-runs ledger absent: %s" % (exc.strerror or exc))
     try:
