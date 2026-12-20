@@ -1262,7 +1262,9 @@ paged `TabView` swiped sideways, main first, then each `mission.tabs` entry
 in the Mac's order, tagged by **tab id**, never by index. A compact header
 replaces the old strip: the showing terminal's state dot and
 `MissionTabRules.label`, one dot per page (none with one page; a tap jumps)
-and **+** (`mission_tab_open`); VoiceOver reads it as *Mission Control
+and **+** (`mission_tab_open`; it may ask Claude or Local through a
+confirmation dialog when the Mac's `mission.local_offer` says so, and a local
+page wears LOCAL, `docs/local-model.md`); VoiceOver reads it as *Mission Control
 terminal #2, 2 of 3* and steps pages on swipe up or down; press and hold the
 name for Rename…. Close terminal stays in each page's own header and closes
 that page's terminal. Each page keeps its own unsent words and photos

@@ -300,7 +300,9 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # (`BoardCardSheet.localModelField`, `docs/local-model.md`): 329 to 330.
     # 2026-12-19 a file an agent sends the person, drawn in the chat: the
     # picture and the file row each open it (`CommSentFiles.swift`): 330 to 332.
-    assert 80 <= count <= 332, (
+    # 2026-12-20 Comm's + choice: Claude and Local under the strip
+    # (`MissionTerminalColumn.addChoice`, `docs/local-model.md`): 332 to 334.
+    assert 80 <= count <= 334, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

@@ -237,7 +237,8 @@ final class SettingsActions {
             talkRegistrationRefusal: client.context.settings.talkEnabled
                 ? TalkHotKey.shared.registrationRefusal : "",
             githubNotes: state.githubNotes,
-            localModels: client.snapshot.board.localModels)
+            localModels: client.snapshot.board.localModels,
+            missionLocal: client.snapshot.mission.localOffer)
     }
 
     // MARK: - Pilot lessons

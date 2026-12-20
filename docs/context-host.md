@@ -410,7 +410,10 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     Control**: spawned with `--name "Mission Control"`, and any row
     stamped `mission` wears `mission.NAME`, never a generated title.
     After an eviction and a `/clear`, `_mission_successor` resolves (never
-    binds) the stamped session the terminal's pid owns. `mission.allowed_tools(root, projects)`
+    binds) the stamped session the terminal's pid owns. An extra tab opened
+    with Comm's + may run on the local model (`docs/local-model.md`, *Mission
+    Control on the local model*); the main terminal never does.
+    `mission.allowed_tools(root, projects)`
     builds the `--allowed-tools` grant (pre-approved reads) per spawn:
     `Read(//<root>/**)`, one `Read(//<project>/**)` per enrolled project
     (`project_read_rules`: never home, `/` or a relative path; writes there

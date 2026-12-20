@@ -218,6 +218,13 @@ DEFAULTS = {
     # cannot serve as Claude. A new key, never renamed: an older build ignores
     # it.
     "helpers_local_model": "",
+    # Comm's + may offer a new Mission Control conversation on the local
+    # model (`docs/local-model.md`, *Mission Control on the local model*). Off
+    # by default; the chosen model is `local:<ollama tag>`, `""` meaning the
+    # daemon's suggestion. New keys, never renamed: an older build ignores
+    # them.
+    "mission_local_enabled": False,
+    "mission_local_model": "",
     # How many times a deploy's watch of the GitHub checks its push started
     # (and Dark Army's own TestFlight step) re-runs a run no runner picked
     # up (`deploys.rerun_rule`). 0 is off; clamped to 0..3 by the daemon's
