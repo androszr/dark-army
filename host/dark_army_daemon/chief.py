@@ -20,6 +20,7 @@ stand only in the closed list of files that draw him.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from . import channel_server, mission
@@ -55,6 +56,13 @@ NEXT_QUESTION = (
     "card, start a card, hand something to Lead Agents or Support Agents "
     "— your recommendation first, and \"" + STAND_BY + "\" as the last "
     "option.")
+
+#: Said in a briefing that carries a delegate's question: the person is
+#: told what the work was about, not only a tab, a commit or a branch.
+ABOUT_RULE = (
+    "When you put a \u2753 question to the person, open it with one plain "
+    "sentence saying what that card or task was about (the line's "
+    "\"about:\"), never only a tab id, a commit hash or a branch.")
 
 OPENING_PROMPT = (
     "Introduce yourself as Bob, the Chief Agent, in one line, then give "
@@ -96,6 +104,15 @@ MAX_LEAD_AGENTS = 4
 #: or a tab Bob just opened to finish its opening turn — before it gives up
 #: and tells Bob.
 DELIVERY_WAIT_SECONDS = 240
+#: How long a hand-off to a *named* tab that is busy waits in that tab's
+#: line before Dark Army gives up and tells Bob. A busy tab is the main tab
+#: building something, so this is hours, not minutes: the line, not Bob's
+#: memory, carries the work until the tab finishes (20 Dec 2026: the named
+#: tab refused "still busy", and Bob told the person "queued" with nothing
+#: queued anywhere).
+QUEUED_WAIT_SECONDS = 3 * 3600
+#: The most hand-offs one tab's line holds.
+MAX_QUEUED_PER_TAB = 6
 #: How a delegate asks the person anything: never `AskUserQuestion` (only
 #: Bob interviews the person), but a block at the end of its report that
 #: starts with this, which Dark Army carries to Bob as an urgent line.
@@ -298,14 +315,98 @@ def asks(words: str) -> bool:
     return ASK_MARKER.lower() in str(words or "").lower()
 
 
+#: The longest gist of what a delegate's work was about.
+GIST_CHARS = 200
+_ASKED_RE = re.compile(r"\*\*Asked:\*\*\s*(.+)")
+_SENTENCE_END_RE = re.compile(r"(?<=[.!?])\s")
+
+
+def gist(words) -> str:
+    """One plain sentence saying what a delegate's work was about, from the
+    report above its question: the `**Asked:**` line of a `## Work done`
+    report, else the report's first prose line, cut at its first sentence.
+    Empty when the report has nothing above the question. Pure.
+
+    20 Dec 2026: the quote started at the marker, so Bob asked the person
+    about "61c7b82 on main" with no word of what the work was."""
+    text = str(words or "")
+    at = text.lower().find(ASK_MARKER.lower())
+    report = text[:at] if at >= 0 else text
+    m = _ASKED_RE.search(report)
+    if m:
+        line = m.group(1)
+    else:
+        line = next((row.strip() for row in report.splitlines()
+                     if row.strip() and not row.strip().startswith(
+                         ("#", "|", "```", "---", "<!--"))), "")
+    line = line.replace("**", "").replace("`", "").strip()
+    line = _SENTENCE_END_RE.split(line, 1)[0]
+    return _clip(line, GIST_CHARS)
+
+
 def ask_line(target: str, words: str, label: str = "") -> str:
     """A delegate the person spoke to directly ends on a question: carried to
-    Bob, who alone asks the person. The quote starts at the marker."""
+    Bob, who alone asks the person. The quote starts at the marker, after one
+    sentence of what the work was about (`gist`), so his question can say it."""
     text = str(words or "")
+    about = gist(text)
     at = text.lower().find(ASK_MARKER.lower())
     if at > 0:
         text = text[at:]
-    return f"\u2753 {who_of(target, label)} asks: {_one_line(text, QUOTE_CHARS)}"
+    head = f"\u2753 {who_of(target, label)} asks"
+    if about:
+        head += f" (about: {about})"
+    return f"{head}: {_one_line(text, QUOTE_CHARS)}"
+
+
+#: The queue of questions waiting on the person (`state["open_asks"]`).
+MAX_OPEN_ASKS = 12
+MAX_ASK_OPTIONS = 4
+_OPTION_RE = re.compile(r"^\s*\d+[.)]\s+(.+)$")
+
+
+def _clip(text: str, limit: int) -> str:
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "\u2026"
+
+
+def parse_ask(words) -> dict:
+    """`{question, options:[{label, detail}]}` from the block that starts at
+    `ASK_MARKER`. The question is the first line after the marker; options are
+    the numbered lines after it (at most `MAX_ASK_OPTIONS`), each split on the
+    first ` \u2014 ` or ` - ` into a label and its detail. Pure; garbage gives
+    `{question: "", options: []}`, never a raise."""
+    empty = {"question": "", "options": []}
+    try:
+        text = str(words or "")
+        at = text.lower().find(ASK_MARKER.lower())
+        if at < 0:
+            return empty
+        body = text[at + len(ASK_MARKER):]
+        rows = body.splitlines()
+        inline = rows[0].strip() if rows else ""
+        rest = rows[1:]
+        if not inline:
+            while rest and not rest[0].strip():
+                rest.pop(0)
+            inline = rest.pop(0).strip() if rest else ""
+        options = []
+        for row in rest:
+            m = _OPTION_RE.match(row)
+            if not m:
+                continue
+            label, detail = m.group(1).strip(), ""
+            for sep in (" \u2014 ", " - "):
+                if sep in label:
+                    label, detail = label.split(sep, 1)
+                    break
+            options.append({"label": _clip(label, 80),
+                            "detail": _clip(detail, 160)})
+            if len(options) >= MAX_ASK_OPTIONS:
+                break
+        return {"question": _clip(inline, QUOTE_CHARS), "options": options}
+    except Exception:
+        return empty
 
 
 def render(lines: list) -> str:
@@ -315,7 +416,9 @@ def render(lines: list) -> str:
     more = len(lines) - len(shown)
     if more > 0:
         shown.append(f"\u2026 and {more} more")
+    about = (" " + ABOUT_RULE) if any(
+        str(line).startswith("\u2753") for line in shown) else ""
     return (f"{BRIEFING_HEAD} from Dark Army \u2014 tell the person what "
             "changed, formatted for reading, needs-you first. "
-            + NEXT_QUESTION + "\n"
+            + NEXT_QUESTION + about + "\n"
             + "\n".join(shown))

@@ -12,17 +12,16 @@ already bundle as folder references:
 
 How it is made, so it reads as one of the cast and yet as nobody in it:
 
-* **The face** is the Androll portrait turned into a phosphor dot-matrix
-  halftone: one dot per 7-pixel cell, its radius following the cell's
-  brightness. No other portrait is drawn this way, so the face reads as the
-  family's and the treatment as his alone.
-* **The hood's shadow** is Captcha's, multiplied in under the dots, so the
-  silhouette is the cast's.
+* **The face** is the Androll photograph, mirrored, so it is never the
+  same picture as Androll's own tile.
+* **The light** is the family's low key: the mids pulled down and a soft
+  oval of light on the face, fading to black at the edges, as every cast
+  portrait is lit.
 * **The glitch streaks** are Overwatch's — his right half, thresholded —
-  laid over the dots: Overwatch, Cipher's alter ego, leaves its mark.
-* **The headset** is drawn on top: a band over the head and a boom to the
-  mouth, because he is the one who talks to the person.
-* **The rank**: three chevrons in the lower-right corner.
+  laid into the dark around the face: Overwatch, Cipher's alter ego,
+  leaves its mark.
+* **The colour** is the cast's green-on-black. No headset, no rank and no
+  halftone: he is drawn as staff, like everybody else.
 
 Pillow only, deterministic (no randomness), 512 x 512 RGB like every
 portrait. Rerun after any source portrait changes:
@@ -39,7 +38,7 @@ import io
 import sys
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ROOT / "assets" / "portraits"
@@ -49,11 +48,6 @@ COPIES = (
     ROOT / "ios" / "BobPhone" / "Resources" / "brand" / "chief-agent.png",
 )
 SIZE = 512
-CELL = 7
-#: Dark Army's phosphor, the panel's `Theme.phosphor` / `phosphorBright`.
-PHOSPHOR = (40, 255, 90)
-BRIGHT = (170, 255, 190)
-GROUND = (2, 8, 3)
 
 
 def _luma(name: str) -> Image.Image:
@@ -62,79 +56,31 @@ def _luma(name: str) -> Image.Image:
     return img.split()[1]
 
 
-def _halftone(face: Image.Image) -> Image.Image:
-    out = Image.new("L", (SIZE, SIZE), 0)
-    draw = ImageDraw.Draw(out)
-    small = face.resize((SIZE // CELL + 1, SIZE // CELL + 1), Image.BILINEAR)
-    for gy in range(small.height):
-        for gx in range(small.width):
-            v = small.getpixel((gx, gy)) / 255.0
-            r = (CELL * 0.62) * (v ** 0.8)
-            if r < 0.6:
-                continue
-            cx, cy = gx * CELL + CELL / 2, gy * CELL + CELL / 2
-            draw.ellipse((cx - r, cy - r, cx + r, cy + r), fill=int(120 + 135 * v))
-    return out
-
-
 def _streaks(over: Image.Image) -> Image.Image:
     """Overwatch's glitch streaks: his bright, thin horizontal marks, right
     half only."""
     mask = over.point(lambda p: 255 if p > 150 else 0)
-    mask = mask.filter(ImageFilter.MinFilter(1))
     half = Image.new("L", (SIZE, SIZE), 0)
     half.paste(mask.crop((SIZE // 2, 0, SIZE, SIZE)), (SIZE // 2, 0))
     return half
 
 
-def _tint(gray: Image.Image, colour) -> Image.Image:
-    solid = Image.new("RGB", (SIZE, SIZE), colour)
-    black = Image.new("RGB", (SIZE, SIZE), (0, 0, 0))
-    return Image.composite(solid, black, gray)
-
-
 def bake() -> bytes:
-    face = _luma("androll")
-    hood = _luma("captcha").filter(ImageFilter.GaussianBlur(6))
-    streaks = _streaks(_luma("overwatch"))
-
-    dots = _halftone(face)
-    # Captcha's hood as a soft vignette: the dots fade where her hood is dark.
-    shade = hood.point(lambda p: int(90 + 165 * min(1.0, p / 120.0)))
-    dots = ImageChops.multiply(dots, shade)
-
-    img = Image.new("RGB", (SIZE, SIZE), GROUND)
-    img = ImageChops.add(img, _tint(dots, PHOSPHOR))
-    img = ImageChops.lighter(img, _tint(streaks.point(lambda p: p * 0.55), PHOSPHOR))
-
-    # The headset: a band over the head and a boom to the mouth, with glow.
-    layer = Image.new("L", (SIZE, SIZE), 0)
-    d = ImageDraw.Draw(layer)
-    d.arc((104, 58, 412, 420), start=192, end=348, fill=255, width=9)
-    d.rounded_rectangle((88, 222, 128, 300), radius=12, fill=255)
-    d.rounded_rectangle((388, 222, 428, 300), radius=12, fill=255)
-    d.line((402, 296, 372, 360, 318, 380), fill=255, width=6, joint="curve")
-    d.ellipse((300, 368, 326, 392), fill=255)
-    glow = layer.filter(ImageFilter.GaussianBlur(7))
-    img = ImageChops.add(img, _tint(glow.point(lambda p: p * 0.7), PHOSPHOR))
-    img = ImageChops.lighter(img, _tint(layer, BRIGHT))
-
-    # The rank: three chevrons, lower right.
-    rank = Image.new("L", (SIZE, SIZE), 0)
-    r = ImageDraw.Draw(rank)
-    for i in range(3):
-        y = 440 + i * 18
-        r.line((424, y, 450, y - 14, 476, y), fill=255, width=6, joint="curve")
-    img = ImageChops.add(img, _tint(rank.filter(ImageFilter.GaussianBlur(4)), PHOSPHOR))
-    img = ImageChops.lighter(img, _tint(rank, BRIGHT))
-
-    # Scanlines, as every portrait in the family has them.
-    lines = Image.new("L", (SIZE, SIZE), 255)
-    ld = ImageDraw.Draw(lines)
-    for y in range(0, SIZE, 3):
-        ld.line((0, y, SIZE, y), fill=205)
-    img = ImageChops.multiply(img, Image.merge("RGB", (lines, lines, lines)))
-
+    face = ImageOps.mirror(_luma("androll"))
+    # The family's low key: darker mids, crushed blacks.
+    face = face.point(lambda p: int(255 * ((p / 255) ** 1.7)))
+    # Light falls on the face and fades to black at the edges.
+    light = Image.new("L", (SIZE, SIZE), 0)
+    ImageDraw.Draw(light).ellipse((60, 20, 452, 500), fill=255)
+    light = light.filter(ImageFilter.GaussianBlur(70))
+    face = ImageChops.multiply(face, light.point(lambda p: int(70 + 185 * p / 255)))
+    # Overwatch's streaks, only in the dark around the face.
+    streaks = ImageChops.multiply(_streaks(_luma("overwatch")),
+                                  ImageChops.invert(light))
+    lum = ImageChops.lighter(face, streaks.point(lambda p: int(p * 0.6)))
+    # Green on black, the cast's colour.
+    img = Image.merge("RGB", (lum.point(lambda p: int(p * 0.18)), lum,
+                              lum.point(lambda p: int(p * 0.12))))
     buf = io.BytesIO()
     img.save(buf, format="PNG", optimize=True)
     return buf.getvalue()

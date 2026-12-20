@@ -167,6 +167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// window whose rows they read.
     var settingsInventoryPublisher: SettingsInventoryPublisher?
     var settingsOpenWatcher: SettingsOpenWatcher?
+    var settingsPressWatcher: SettingsPressWatcher?
     /// The one reused knowledge window, following Settings → Projects.
     var knowledgeWindow: KnowledgeWindowController!
     /// The one reused Flags window (feature flags), opened by the top bar's
@@ -330,6 +331,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         settingsInventoryPublisher = SettingsInventoryPublisher(
             client: client, actions: settingsWindow.actions)
         settingsOpenWatcher = SettingsOpenWatcher(client: client)
+        settingsPressWatcher = SettingsPressWatcher(
+            client: client, actions: settingsWindow.actions)
         settingsWindow.actions.onKnowledge = { [weak self] root in
             self?.knowledgeWindow.present(root: root)
         }

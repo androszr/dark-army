@@ -3110,7 +3110,8 @@ class ApiServer:
     #: The two Lead Agents verbs, one name each.
     MISSION_ACTIONS = ("mission_open", "mission_end",
                        "mission_tab_open", "mission_tab_close",
-                       "mission_tab_rename", "support_open", "chief_open")
+                       "mission_tab_rename", "support_open", "chief_open",
+                       "chief_ask_dismiss")
 
     def _mission_request(self, request: _Request):
         """The action name if this is an authorised `mission_open` /
@@ -3167,6 +3168,16 @@ class ApiServer:
             # The rail's Chief Agent tile and the phone's Chief Agent tab: no
             # payload field is read; at most one Chief Agent, found alive or opened.
             ok, detail = await self._daemon.open_mission_tab(chief=True)
+        elif action == "chief_ask_dismiss":
+            # The Chief Agent's Actions tab: Dismiss, or an answer the panel
+            # typed itself. Loopback desk token only (not on LAN_ACTIONS or
+            # REMOTE_ACTIONS); the one field read is `id`.
+            payload = request.json() if request is not None else {}
+            ask_id = payload.get("id") if isinstance(payload, dict) else None
+            if not isinstance(ask_id, str) or not ask_id or len(ask_id) > 64:
+                return 400, "application/json", json.dumps(
+                    {"ok": False, "detail": "say which question"}).encode()
+            ok, detail = self._daemon.chief_ask_dismiss(ask_id)
         elif action == "mission_tab_close":
             payload = request.json() if request is not None else {}
             tab = payload.get("tab") if isinstance(payload, dict) else None

@@ -177,10 +177,13 @@ PANEL_EVENTS: dict = {
                           "chars_bucket": _set(CHARS_BUCKETS)},
     "comm_stop_pressed": {"surface": _set(COMM_SURFACES)},
     # The Chief Agent's door pressed open (`plans/2026-12-20-chief-agent.md`).
-    "chief_opened": {"surface": _set(("rail", "banner"))},
+    "chief_opened": {"surface": _set(("rail", "banner", "chief_tab"))},
     # The Chief Agent's one-press status check-in
     # (`plans/2026-12-20-chief-status-button.md`).
     "chief_status_pressed": {"surface": _set(COMM_SURFACES)},
+    # A question waiting on the person, answered from the Chief Agent's
+    # Actions tab (`plans/2026-12-20-chief-asks-queue.md`).
+    "chief_ask_answered": {"via": _set(("option", "chat", "dismiss"))},
     "comm_link_lost_shown": {"surface": _set(COMM_SURFACES)},
     "comm_completion_used": {"kind": _set(COMM_COMPLETIONS)},
     "comm_copy_pressed": {"surface": _set(COMM_SURFACES),

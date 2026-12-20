@@ -824,7 +824,11 @@ def test_tools_list_names_exactly_the_twenty_seven_verbs():
         "dark_army_report_step",
         # The Chief Agent's own three (`daemon_chief.py`).
         "dark_army_start_card", "dark_army_delegate",
-        "dark_army_review_merge"]
+        "dark_army_review_merge",
+        # Lead Agents' Done press on a Chief Agent hand-off.
+        "dark_army_done_card",
+        # Every other press on a Chief Agent hand-off.
+        "dark_army_handoff_action"]
 
 
 def test_host_argument_defaults_to_claude_and_accepts_codex():

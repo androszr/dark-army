@@ -462,12 +462,52 @@ baseline_prepare() {
     return 0
 }
 
+# baseline_verdict <exit code>: one id's replay output on stdin -> GREEN, RED
+# or NOT-RUN. "Ran" is the runner's own closing tally (unittest `Ran N tests`,
+# a pytest `N failed in 0.1s`, XCTest `Executed N tests, with`, Swift Testing
+# `Test run with N tests`) with N >= 1 and no loader/collection failure —
+# a test that is missing or cannot load is reported by unittest as `Ran 1 test`
+# too, and is NOT-RUN. Error words (a missing-file message) never decide it: a test
+# that ran and failed with one is RED.
+baseline_verdict() {
+    python3 -c '
+import re, sys
+code = int(sys.argv[1])
+out = sys.stdin.read()
+if not out.strip():
+    print("NOT-RUN"); sys.exit()
+if re.search(r"unittest\.loader\._FailedTest|Failed to import test module|ERROR collecting|errors? during collection", out):
+    print("NOT-RUN"); sys.exit()
+tallies = []
+# unittest
+tallies += [int(n) for n in re.findall(r"^Ran (\d+) tests? in ", out, re.M)]
+# pytest closing line
+for line in out.splitlines():
+    if re.search(r"\bin [0-9.]+s\b", line):
+        n = sum(int(x) for x in re.findall(r"(\d+) (?:passed|failed|errors?)", line))
+        if n or re.search(r"no tests ran", line, re.I):
+            tallies.append(n)
+# XCTest (`swift test`) and Swift Testing; one `swift test` can print both
+tallies += [int(n) for n in re.findall(r"\bExecuted (\d+) tests?, with ", out)]
+tallies += [int(n) for n in re.findall(r"\bTest run with (\d+) tests?\b", out)]
+count = max(tallies) if tallies else None
+if count is None:
+    print("GREEN" if code == 0 else "NOT-RUN")
+elif count == 0:
+    print("NOT-RUN")
+else:
+    print("GREEN" if code == 0 else "RED")
+' "$1"
+}
+
 # cmd_baseline <id…>: one line per id — PRE-EXISTING (red at baseline too),
 # YOURS (green there), UNAVAILABLE (never ran there). The replay command is
 # SHIP_BASELINE_CMD with `{id}` substituted, run in the worktree; a project's
 # dependencies must already resolve there (a link to the main checkout's, or
 # the main checkout's tool binary), or every id is UNAVAILABLE — which the
-# rule reads as yours, toward fixing.
+# rule reads as yours, toward fixing. "Ran" is decided by baseline_verdict from
+# the runner's own summary in that id's own output; error words in a test that
+# ran never make it UNAVAILABLE.
 cmd_baseline() {
     if [ "${1:-}" = "--remove" ]; then
         # Only a registered path is named to `remove --force` (own tree,
@@ -496,21 +536,24 @@ cmd_baseline() {
     n="$(ls "$SCRATCH"/baseline-*.log 2>/dev/null | wc -l | tr -d ' ')"
     log="$SCRATCH/baseline-$n.log"
     : > "$log"
+    local part="$SCRATCH/.baseline-part"
     for id in "$@"; do
         echo "=== $id" >> "$log"
         local cmd="${SHIP_BASELINE_CMD//\{id\}/$id}"
-        (cd "$SCRATCH/baseline" && bash -c "$cmd") >> "$log" 2>&1
+        (cd "$SCRATCH/baseline" && bash -c "$cmd") > "$part" 2>&1
         local code=$?
-        local ran
-        ran="$(sed -n "/^=== $(printf '%s' "$id" | sed 's/[][\\.*^$/]/\\&/g')\$/,\$p" "$log" | tail -n +2 | grep -c . || true)"
-        if [ "$code" = "0" ]; then
-            echo "YOURS $id (green at baseline)"
-        elif [ "$ran" -gt 0 ] && ! tail -n +2 "$log" | grep -qiE 'not found|no such file|could not find|no tests? (ran|collected)|unable to find'; then
-            echo "PRE-EXISTING $id (red at baseline too — never fix it in this run)"
-            grep -qxF -- "$id" "$PRE_EXISTING" 2>/dev/null || echo "$id" >> "$PRE_EXISTING"
-        else
-            echo "UNAVAILABLE $id (did not run at baseline: treat as yours)"
-        fi
+        cat "$part" >> "$log"
+        local verdict
+        verdict="$(baseline_verdict "$code" < "$part")"
+        rm -f "$part"
+        case "$verdict" in
+            GREEN) echo "YOURS $id (green at baseline)" ;;
+            RED)
+                echo "PRE-EXISTING $id (red at baseline too — never fix it in this run)"
+                grep -qxF -- "$id" "$PRE_EXISTING" 2>/dev/null || echo "$id" >> "$PRE_EXISTING"
+                ;;
+            *) echo "UNAVAILABLE $id (did not run at baseline: treat as yours)" ;;
+        esac
     done
     echo "baseline log $log"
 }

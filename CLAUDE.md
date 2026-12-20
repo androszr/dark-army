@@ -171,7 +171,9 @@ stated in full, with its reasons, in the subject document named.
   (`docs/context-host.md`, *dark_army_daemon*).
 - **Only a deliberate human gesture puts work in front of the launcher**, and
   every start verb re-runs `dispatch.guard` under `_dispatch_lock`; a card is
-  never moved to Done by the daemon (`docs/context-board.md`, *dispatch.py*).
+  never moved to Done by the daemon on its own (`docs/context-board.md`,
+  *dispatch.py*) — only by a person's Done press, a session's own close, or
+  that press lent to Lead Agents on a Chief Agent hand-off (below).
   An account hand-off continues a session a person started, under its switch,
   and re-runs its guard under `_dispatch_lock`. The one exception:
   the daily analytics review types one line into an already-open, idle Lead
@@ -194,9 +196,17 @@ stated in full, with its reasons, in the subject document named.
   `dispatch_card` with every guard, his `dark_army_review_merge` is the
   person's Review & merge press, on their word, and his
   `dark_army_delegate` is the person's own reply into Lead Agents or
-  Support Agents; no other session may call any of them, and he never
-  pushes, merges by hand or answers a permission prompt
-  (`docs/chief-agent.md`).
+  Support Agents; no other session may call them, except that Lead Agents
+  may press Review & merge, and, while it carries his live hand-off,
+  `dark_army_done_card`, the person's Done press on a named card, and
+  `dark_army_handoff_action`: every other press of the person's — Start,
+  Refine, edit, priority, remove, attach, Review, Message, Answer, Close,
+  request start, enrol, any Settings row, and Deploy or Rebuild & restart
+  on the person's quoted word — each the press's own method with its
+  guards, re-checked as it fires. He never pushes, merges by hand or
+  answers a permission prompt, and no hand-off answers a permission prompt,
+  merges by hand or kills the pty broker (`docs/chief-agent.md`, *What a
+  hand-off may do*).
 - **Who may write what is the design of `board.py`**: three rings, the
   single-writer verbs guarded in their own `WHERE`, `revision` stepping on a
   person's change only, forward-compatible reads and writes
@@ -249,7 +259,9 @@ stated in full, with its reasons, in the subject document named.
   `-A` on its own card branch, by path on `main` — and still never pushes,
   merges, tags, installs or releases (`docs/card-worktrees.md`); a Fix on
   unsaved edits on main also commits those edits on main, once, at the
-  person's press. Never kill
+  person's press. A Chief Agent hand-off's Deploy or Rebuild & restart
+  (`dark_army_handoff_action`, the person's quoted word required) is the
+  person's own press, not an agent's push. Never kill
   the pty broker (`docs/pty-broker-contract.md`).
 
 ## What to read

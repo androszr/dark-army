@@ -320,6 +320,11 @@ extension DaemonClient {
         await postReporting(["action": "chief_open"])
     }
 
+    /// Take one question off the Chief Agent's Actions tab (loopback only).
+    func chiefAskDismiss(_ id: String) async -> ActionResult {
+        await post(["action": "chief_ask_dismiss", "id": id])
+    }
+
     /// Close one extra Lead Agents terminal by its tab id.
     func missionTabClose(_ tab: String) async -> ActionResult {
         await post(["action": "mission_tab_close", "tab": tab])

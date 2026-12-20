@@ -149,6 +149,7 @@ from .daemon_merge_trip import MergeTripMixin
 from .daemon_pilot_lessons import PilotLessonsMixin
 from .daemon_goal_thread import GoalThreadMixin
 from .daemon_setting_asks import SettingAsksMixin
+from .daemon_handoff_verbs import HandoffVerbsMixin
 
 @dataclass(frozen=True)
 class RefinementCloseReceipt:
@@ -1577,7 +1578,17 @@ CHANNEL_MESSAGE_TYPES = (
     # The Chief Agent's three verbs (`daemon_chief.ChiefMixin`): answered
     # like the board verbs; only the Chief Agent may call any of them.
     "chief_start_request", "chief_delegate_request", "chief_review_request",
+    # Lead Agents' Done press on a card, only while it carries a hand-off of
+    # the Chief Agent's (`ChiefMixin.chief_done_card`).
+    "chief_done_request",
+    # Every other press Lead Agents may make on a Chief Agent hand-off
+    # (`HandoffVerbsMixin.handoff_action`).
+    "handoff_action_request",
 )
+# The reply to a `*_request` this build does not route (`_route_control`).
+UNKNOWN_REQUEST_REFUSAL = (
+    "this Dark Army build does not know that tool yet — the installed app is "
+    "older than this session's tools; rebuild and restart Dark Army from main")
 LIFECYCLE_EVENTS = frozenset({
     "session_start", "add", "dismiss", "compact",
     "tool_use", "tool_done", "tool_failed", "permission",
@@ -1965,7 +1976,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 SteeringMixin, FlagsMixin, HandoffMixin, ScoutingVerbsMixin,
                 MergeTripMixin, GoalThreadMixin, LoopsMixin,
                 SettingAsksMixin, PilotLessonsMixin, LocalModelMixin, RouterModelMixin,
-                LocalSplitMixin, MagpieMixin, InsightsMixin, ChiefMixin):
+                LocalSplitMixin, MagpieMixin, InsightsMixin, ChiefMixin,
+                HandoffVerbsMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -3613,7 +3625,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                         "goal_post_request", "goal_read_request",
                         "setting_propose_request", "setting_open_request",
                         "chief_start_request", "chief_delegate_request",
-                        "chief_review_request",
+                        "chief_review_request", "chief_done_request",
+                        "handoff_action_request",
                         "pilot_lessons_read_request",
                         "pilot_lessons_write_request"):
                 # These ride a `tools/call`. Refused *with a reply*: an
@@ -3707,6 +3720,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             return await self._handle_chief_delegate_request(msg)
         if msg.get("type") == "chief_review_request":
             return await self._handle_chief_review_request(msg)
+        if msg.get("type") == "chief_done_request":
+            return await self._handle_chief_done_request(msg)
+        if msg.get("type") == "handoff_action_request":
+            return await self._handle_handoff_action_request(msg)
         if msg.get("event") == "statusline":
             return self._handle_statusline(msg)
         return None
@@ -3719,7 +3736,18 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         an event it does not know, and the logging, pending-question tracking
         and surface wake still happen. Splitting the routers must not change
         what any message does; a control-only treatment would be a behaviour
-        change, not a refactor."""
+        change, not a refactor.
+
+        The one exception: a `tools/call` request type this build does not
+        know (a channel newer than the daemon — a side folder's older build
+        installed over main's) is answered with a refusal that says so. Down
+        the hook path it got no reply and the session's tool could only say
+        "Dark Army did not answer"."""
+        kind = msg.get("type")
+        if isinstance(kind, str) and kind.endswith("_request"):
+            logger.warning("Unknown channel request %r: this Dark Army build "
+                           "is older than the session's tools", kind[:64])
+            return {"ok": False, "detail": UNKNOWN_REQUEST_REFUSAL}
         return await self._route_lifecycle(msg)
 
     def _claim_project(self, session_id: str, project: str) -> bool:

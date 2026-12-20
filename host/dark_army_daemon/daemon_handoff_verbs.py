@@ -1,0 +1,330 @@
+"""Lead Agents' hands on a Chief Agent hand-off (`docs/chief-agent.md`,
+*What a hand-off may do*; `plans/2026-12-20-handoff-verbs.md`).
+
+`dark_army_handoff_action` names one action and its target. The daemon
+answers only a Lead Agents conversation on Claude that carries a live
+hand-off of the Chief Agent's right now (`ChiefMixin._carries_chief_handoff`,
+the gate `dark_army_done_card` already uses), and every action is the very
+verb the person's own press calls — `dispatch_card`, `refine_card`,
+`update_card`, `delete_card`, `run_card_review`, `message_card`,
+`answer_card_decision`, `close_session_terminal(by_person=True)`,
+`ask_start`, `start_deploy`, `request_rebuild`, `enrollment.enroll` /
+`unenroll` — so each re-runs that press's guards at the moment it fires and
+gets nothing the press would not. A Settings row is pressed by the panel
+itself (`setting_asks.press`, `SettingsPressWatcher`), through the row's own
+code, so its arm-then-confirm verbs still take two presses.
+
+Deploys (push, tag, release, TestFlight upload through the Deploy press;
+rebuild, install and restart through Rebuild & restart) and the Settings
+rows on the Security and Devices pages also need `persons_word`: the
+person's words, quoted, that asked for exactly that. It is written to the
+diary beside the act, never sent anywhere.
+
+Still the person's, and on no action here: answering a permission prompt,
+merging by hand and killing the pty broker.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import time
+
+from . import board, enrollment, scout_report, setting_asks
+
+logger = logging.getLogger(__name__)
+
+#: Every action, by name. The order is the tool's enum order.
+CARD_ACTIONS = ("start", "start_new_tab", "refine", "edit", "priority",
+                "remove", "attach_plan", "attach_report", "review_only",
+                "message", "answer", "close", "request_start")
+DEPLOY_ACTIONS = ("deploy", "rebuild")
+PROJECT_ACTIONS = ("enroll", "unenroll")
+SETTING_ACTIONS = ("setting",)
+ACTIONS = CARD_ACTIONS + DEPLOY_ACTIONS + PROJECT_ACTIONS + SETTING_ACTIONS
+
+#: The card fields `edit` may write: what the card sheet's Save writes.
+EDIT_FIELDS = ("title", "summary", "prompt")
+#: The columns `remove` may touch: the person's Delete on a waiting card.
+REMOVABLE_COLUMNS = ("prep", "backlog")
+#: The Settings pages whose rows also need the person's quoted word.
+GUARDED_SETTING_SECTIONS = frozenset({"security", "devices"})
+#: How long a pressed row waits for the panel, as `OPEN`'s freshness.
+PRESS_FRESH_SECONDS = 30
+MAX_WORD_CHARS = 300
+MAX_TEXT_CHARS = 2000
+
+HANDOFF_REFUSAL = (
+    "only Lead Agents working on a Chief Agent hand-off may do that")
+UNKNOWN_ACTION_REFUSAL = "no such hand-off action"
+WORD_REFUSAL = (
+    "this needs the person's word: quote what they said, in persons_word")
+NO_CARD_REFUSAL = "no card has that id"
+REMOVE_COLUMN_REFUSAL = "only Prep and Backlog cards can be removed"
+REPORT_NOT_SCOUT = board.REPORT_NOT_SCOUT_REFUSAL
+NO_SESSION_REFUSAL = "no session is working that card"
+NO_ROOT_REFUSAL = "name the project's folder in root"
+SETTING_KIND_REFUSAL = (
+    "that row has no press: it is a heading of other rows")
+
+
+def needs_word(action: str, section: str = "") -> bool:
+    """Whether `action` (on a Settings row in `section`) needs the
+    person's quoted word."""
+    if action in DEPLOY_ACTIONS:
+        return True
+    return action == "setting" and section in GUARDED_SETTING_SECTIONS
+
+
+def outcome_for(ok: bool) -> str:
+    return "done" if ok else "refused"
+
+
+class HandoffVerbsMixin:
+    """Mixed into `BobDaemon`."""
+
+    async def handoff_action(self, session_id: str, action: str,
+                             args: dict) -> tuple:
+        """`(ok, detail, title)`. See the module docstring."""
+        action = str(action or "").strip()
+        if action not in ACTIONS:
+            return False, UNKNOWN_ACTION_REFUSAL, ""
+        if not self._carries_chief_handoff(session_id):
+            return False, HANDOFF_REFUSAL, ""
+        args = dict(args or {})
+        word = str(args.get("persons_word") or "").strip()[:MAX_WORD_CHARS]
+        if action in CARD_ACTIONS:
+            ok, detail, title = await self._handoff_card(action, args)
+        elif action in DEPLOY_ACTIONS:
+            if not word:
+                return False, WORD_REFUSAL, ""
+            ok, detail, title = await self._handoff_deploy(action, args)
+        elif action in PROJECT_ACTIONS:
+            ok, detail, title = await self._handoff_project(action, args)
+        else:
+            ok, detail, title = await self._handoff_setting(args, word)
+        try:
+            self._log_event("handoff_action", project="", title=title,
+                            card_id=str(args.get("card_id") or "")[:64],
+                            session_id=session_id, nickname="",
+                            detail={"action": action, "ok": bool(ok),
+                                    "persons_word": word})
+        except Exception:
+            logger.debug("could not log a hand-off action", exc_info=True)
+        self.track_event("handoff_action_used", {
+            "action": action, "outcome": outcome_for(ok)})
+        return ok, detail, title
+
+    async def _handle_handoff_action_request(self, msg: dict) -> dict:
+        port = int(msg.get("port") or 0)
+        session_id = ((await self._board_request_session_fresh(port)) or ""
+                      ) if port else ""
+        if not session_id:
+            return {"ok": False,
+                    "detail": "Dark Army could not tell which session asked"}
+        args = msg.get("args")
+        ok, detail, title = await self.handoff_action(
+            session_id, str(msg.get("action") or ""),
+            args if isinstance(args, dict) else {})
+        if ok:
+            logger.info("Lead Agents did %s on the Chief Agent's hand-off",
+                        str(msg.get("action") or ""))
+        return {"ok": bool(ok), "detail": detail, "title": title}
+
+    # --- cards -------------------------------------------------------------
+
+    async def _handoff_card(self, action: str, args: dict) -> tuple:
+        if self._board is None:
+            return False, "the board is not open", ""
+        card_id = str(args.get("card_id") or "").strip()
+        if not card_id or len(card_id) > 64:
+            return False, "name the card by its id", ""
+        card = await self._board_call("get", card_id)
+        if not card:
+            return False, NO_CARD_REFUSAL, ""
+        title = str(card.get("title") or "")
+        text = str(args.get("text") or "").strip()[:MAX_TEXT_CHARS]
+        if action == "start":
+            ok, detail = await self.dispatch_card(card_id)
+        elif action == "start_new_tab":
+            ok, detail = await self.dispatch_card(card_id, own_terminal=True)
+        elif action == "refine":
+            ok, detail = await self.refine_card(card_id)
+        elif action in ("edit", "priority"):
+            fields = self._handoff_fields(action, args)
+            if not fields:
+                return False, ("name what to change: title, summary or notes"
+                               if action == "edit"
+                               else "give a priority from 0 to 100"), title
+            moved, detail = await self.update_card(card_id, fields)
+            ok = moved is not None
+        elif action == "remove":
+            if str(card.get("column_name") or "") not in REMOVABLE_COLUMNS:
+                return False, REMOVE_COLUMN_REFUSAL, title
+            ok, detail = await self.delete_card(card_id)
+        elif action == "attach_plan":
+            ok, detail = await self._handoff_attach(card, args, report=False)
+        elif action == "attach_report":
+            ok, detail = await self._handoff_attach(card, args, report=True)
+        elif action == "review_only":
+            ok, detail = await self.run_card_review(card_id)
+        elif action == "message":
+            ok, detail = await self.message_card(card_id, text)
+        elif action == "answer":
+            ok, detail = await self.answer_card_decision(
+                card_id, text, str(card.get("decision_question") or ""))
+        elif action == "close":
+            sid = str(card.get("session_id") or "")
+            if not sid:
+                return False, NO_SESSION_REFUSAL, title
+            ok, detail = await self.close_session_terminal(sid, by_person=True)
+        else:  # request_start
+            asked, detail = await self.ask_start(
+                self._mission_session_for_ask(), card_id)
+            ok = asked is not None
+        return bool(ok), str(detail or ("done" if ok else "refused")), title
+
+    def _mission_session_for_ask(self) -> str:
+        """`ask_start` is Lead Agents' own verb: the main conversation's
+        session answers it, as when Lead Agents asks directly."""
+        snap = self.mission_snapshot() or {}
+        return str(snap.get("session_id") or "")
+
+    @staticmethod
+    def _handoff_fields(action: str, args: dict) -> dict:
+        if action == "priority":
+            try:
+                score = int(args.get("priority"))
+            except (TypeError, ValueError):
+                return {}
+            if not 0 <= score <= 100:
+                return {}
+            # A string, as both clients send it (`_BOARD_FIELDS`' note).
+            return {"priority": str(score)}
+        out = {}
+        for key in EDIT_FIELDS:
+            source = "notes" if key == "prompt" else key
+            value = args.get(source, args.get(key))
+            if isinstance(value, str) and value.strip():
+                out[key] = value.strip()[:4000]
+        return out
+
+    async def _handoff_attach(self, card: dict, args: dict, *,
+                              report: bool) -> tuple:
+        """Attach a plan or a report to a named card: the session verbs'
+        checks (`_plan_path_refusal`, and for a report the scout kind and
+        `_report_shape_refusal`) and the same store writes."""
+        path = str(args.get("path") or "").strip()[:1024]
+        if not path:
+            return False, "give the file's path"
+        root = str(card.get("root") or "")
+        loop = asyncio.get_running_loop()
+        resolved, refusal = await loop.run_in_executor(
+            None, self._plan_path_refusal, root, path)
+        if refusal:
+            return False, refusal
+        if report:
+            if str(card.get("kind") or "") != board.KIND_SCOUT:
+                return False, REPORT_NOT_SCOUT
+            refusal = await loop.run_in_executor(
+                None, self._report_shape_refusal, root, resolved)
+            if refusal:
+                return False, refusal
+            header = await loop.run_in_executor(
+                None, scout_report.read_header, resolved)
+            attached, detail = await self._board_call(
+                # The store binds a report to the scout's own session.
+                "attach_report", card["id"], resolved,
+                str(card.get("session_id") or ""),
+                verdict=header.get("verdict", ""),
+                recommendation=header.get("recommendation", ""))
+            if attached is not None:
+                await self._publish_board()
+            return attached is not None, str(detail or "report attached")
+        attached, detail = await self._board_call(
+            "attach_plan", card["id"], resolved, "")
+        if attached is None:
+            return False, str(detail or "Dark Army refused the plan")
+        attached = await self._seed_from_plan(attached, resolved)
+        await self._publish_board()
+        self._log_card_event(attached, "card_plan_attached", session_id="",
+                             plan_path=os.path.basename(str(resolved or "")))
+        self._schedule_auto_start(attached)
+        return True, "plan attached"
+
+    # --- deploys -----------------------------------------------------------
+
+    async def _handoff_deploy(self, action: str, args: dict) -> tuple:
+        if action == "rebuild":
+            ok, detail = self.request_rebuild()
+            return bool(ok), str(detail or ""), ""
+        root = str(args.get("root") or "").strip()
+        if not root:
+            return False, NO_ROOT_REFUSAL, ""
+        ok, detail = await self.start_deploy(root)
+        return bool(ok), str(detail or ""), os.path.basename(root)
+
+    # --- projects ----------------------------------------------------------
+
+    async def _handoff_project(self, action: str, args: dict) -> tuple:
+        """Enrol or un-enrol, as Settings' rows do through
+        `ApiServer._enrollment`: the module's own checks, then the rail."""
+        root = str(args.get("root") or "").strip()
+        if not root:
+            return False, NO_ROOT_REFUSAL, ""
+        loop = asyncio.get_running_loop()
+        fn = enrollment.enroll if action == "enroll" else enrollment.unenroll
+        ok, detail = await loop.run_in_executor(None, fn, root)
+        if ok and action == "enroll":
+            try:
+                await self.set_board_project_shown(root, True)
+            except Exception:
+                logger.warning("enrolled %s but could not show it", root,
+                               exc_info=True)
+        if ok:
+            try:
+                await self._publish_board()
+            except Exception:
+                logger.debug("could not republish after %s", action,
+                             exc_info=True)
+        return bool(ok), str(detail or ""), os.path.basename(root)
+
+    # --- settings ----------------------------------------------------------
+
+    async def _handoff_setting(self, args: dict, word: str) -> tuple:
+        """Press one Settings row: the daemon checks the row against the
+        list the panel published, then publishes the press; the panel runs
+        the row's own code (`SettingsActions.pressRow`)."""
+        entries = self._setting_inventory_entries()
+        if not entries:
+            return False, setting_asks.NO_LIST_REFUSAL, ""
+        row = setting_asks.find_row(
+            entries, str(args.get("row") or "").strip()[:160])
+        if row is None:
+            return False, setting_asks.UNKNOWN_ROW_REFUSAL, ""
+        if row.get("kind") == "submenu":
+            return False, SETTING_KIND_REFUSAL, str(row.get("title") or "")
+        section = str(row.get("section") or "")
+        if needs_word("setting", section) and not word:
+            return False, WORD_REFUSAL, str(row.get("title") or "")
+        on = args.get("on")
+        wanted = ("on" if on is True else "off" if on is False else "")
+        now = time.time()
+        current = getattr(self, "_settings_press", None) or {}
+        self._settings_press = {
+            "row_id": row["id"], "wanted": wanted,
+            "serial": max(int(current.get("serial") or 0) + 1,
+                          int(now * 1000)), "at": now}
+        await self._wake_surfaces()
+        where = (f"{row.get('crumb')} › {row.get('title')}"
+                 if row.get("crumb") else str(row.get("title") or ""))
+        return True, (f"Pressed {where} on the Mac's panel. Read "
+                      "/api/settings-list in a few seconds to see it took; "
+                      "a row that arms first (the kill switch, the desk "
+                      "key, a removal) needs a second press to fire."), \
+            str(row.get("title") or "")
+
+    def handoff_press_snapshot(self) -> dict:
+        """The pending row press, for `setting_asks.press`."""
+        return dict(getattr(self, "_settings_press", None) or {})
