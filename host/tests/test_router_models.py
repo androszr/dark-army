@@ -238,3 +238,41 @@ def test_local_models_http_uses_no_proxy(monkeypatch):
     assert built and isinstance(built[0][0], ur.ProxyHandler)
     assert built[0][0].proxies == {}
     assert real
+
+
+# --- a router that took over every session -----------------------------------
+
+def _files(claude="", codex=""):
+    table = {rm.CLAUDE_USER_SETTINGS: claude, rm.CODEX_CONFIG: codex}
+    return lambda path: table.get(path, "")
+
+
+def test_takeover_spots_claude_settings_pointing_at_the_router():
+    claude = '{"env": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:3456"}}'
+    assert rm.takeover(_files(claude=claude)) == ["Claude Code"]
+
+
+def test_takeover_spots_codex_default_provider_on_the_router():
+    codex = 'model_provider = "claude-code-router"\nmodel = "x"\n'
+    assert rm.takeover(_files(codex=codex)) == ["Codex"]
+
+
+def test_takeover_ignores_ordinary_settings_and_other_gateways():
+    claude = '{"env": {"ANTHROPIC_BASE_URL": "https://gateway.example:34567"}}'
+    codex = 'model = "gpt-5"\n# model_provider = "claude-code-router"\n'
+    assert rm.takeover(_files(claude=claude, codex=codex)) == []
+    assert rm.takeover(_files(claude="not json")) == []
+
+
+def test_takeover_overrides_the_headline_whatever_the_switch_says():
+    off = rm.compose_section(False, rm.unavailable(), [], False,
+                             ["Claude Code", "Codex"])
+    assert off["state"] == "off"
+    assert off["takeover"] == ["Claude Code", "Codex"]
+    assert "taken over every Claude Code and Codex session" in off["headline"]
+    plain = rm.compose_section(False, rm.unavailable(), [], False)
+    assert plain["takeover"] == [] and plain["headline"] == "Model router off"
+
+
+def test_takeover_reads_nothing_under_pytest():
+    assert rm.takeover() == []
