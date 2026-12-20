@@ -321,8 +321,8 @@ class ChiefMixin:
         if not due:
             return
         text = chief.render(state["lines"])
-        delivered = await self.push_channel_event(bob, text, {"kind": "fleet"})
-        if delivered is False:
+        delivered = await self._chief_deliver(bob, text)
+        if not delivered:
             logger.info("the Chief Agent could not be briefed (%s)", bob[:8])
             return
         try:
@@ -333,6 +333,24 @@ class ChiefMixin:
         except Exception:
             logger.debug("could not log a briefing", exc_info=True)
         state.update(lines=[], urgent=False, first_at=0.0, sent_at=now)
+
+    async def _chief_deliver(self, bob: str, text: str) -> bool:
+        """Put one briefing in front of Bob: the channel when his session has
+        one, else typed into the terminal Dark Army hosts for him, the line
+        Comm types into. His tab is never started with the channel flag, so
+        the channel alone dropped every briefing — a delegate's question
+        included — and nothing reached him (20 Dec 2026). A typed line that
+        is refused (a permission prompt or a question open) is tried again
+        on the next tick: the lines stay gathered."""
+        if await self.push_channel_event(bob, text, {"kind": "fleet"}):
+            return True
+        typed = await self._reply_to_hosted_terminal(bob, text)
+        if typed is None:
+            return False
+        ok, detail = typed
+        if not ok:
+            logger.info("the Chief Agent's briefing was not typed (%s)", detail)
+        return bool(ok)
 
     async def _chief_briefer(self) -> None:
         """The briefing clock. Only in the run path."""
