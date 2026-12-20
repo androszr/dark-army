@@ -152,7 +152,11 @@ def needs_your_call(snapshot, prompts, notified, cards, acks,
                 text = f"{title} finished and wants a look"
             else:
                 text = f"{title} needs a manual check"
-        elif _awaits_review(card) and not card.get("goal_merging"):
+        elif (_awaits_review(card) and not card.get("goal_merging")
+              and not _merge_underway(card)):
+            # A card whose Review & merge is already waiting, reviewing or
+            # merging is Dark Army's to finish: it shows under Underway,
+            # never here, or the Chief proposes pressing it again.
             # A running goal's finished card is Dark Army's to Review &
             # merge (`goal_merging`); it is the person's only once that
             # merge stops, which clears the flag.
@@ -250,6 +254,25 @@ def underway(snapshot, cards, skip_sessions=()) -> list[dict]:
         out.append(_item(
             text=text, kind="card", card_id=str(card.get("id") or ""),
             session_id=sid, project=project,
+        ))
+        if len(out) >= MAX_ITEMS:
+            return out
+
+    # Finished cards whose Review & merge is already underway: Dark Army is
+    # on them, so they are underway, not the person's call.
+    for card in card_list:
+        if str(card.get("column_name") or "") != "done":
+            continue
+        words = _merge_underway_words(card)
+        if not words:
+            continue
+        title = str(card.get("title") or "").strip() or "a card"
+        project = str(card.get("project") or "")
+        out.append(_item(
+            text=f"{title}{_in(project)} — {words}", kind="merging",
+            card_id=str(card.get("id") or ""),
+            session_id=str(card.get("review_session_id") or ""),
+            project=project,
         ))
         if len(out) >= MAX_ITEMS:
             return out
@@ -389,6 +412,37 @@ def _awaits_review(card: dict) -> bool:
     if not str(card.get("closed_by") or ""):
         return False
     return not card.get("reviewed_at")
+
+
+#: What a Review & merge underway on a card is called in Underway, by the
+#: snapshot's `review_merge_phase`, then its `merge_state`.
+_MERGE_PHASE_WORDS = {
+    "waiting": "Review & merge waiting its turn",
+    "reviewing": "Review & merge reviewing",
+    "approved": "Review & merge approved, merging",
+}
+_MERGE_STATE_WORDS = {
+    "queued": "merge queued",
+    "merging": "merging",
+}
+
+
+def _merge_underway_words(card: dict) -> str:
+    """The words for a Review & merge or merge already underway on a card,
+    or `""` when none is. Read off the board snapshot's own fields."""
+    phase = str(card.get("review_merge_phase") or "")
+    if phase in _MERGE_PHASE_WORDS:
+        return _MERGE_PHASE_WORDS[phase]
+    state = str(card.get("merge_state") or "")
+    if state in _MERGE_STATE_WORDS:
+        return _MERGE_STATE_WORDS[state]
+    if card.get("review_merge_running"):
+        return "Review & merge running"
+    return ""
+
+
+def _merge_underway(card: dict) -> bool:
+    return bool(_merge_underway_words(card))
 
 
 def _card_list(cards) -> list:
