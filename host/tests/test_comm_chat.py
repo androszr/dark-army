@@ -544,6 +544,15 @@ def test_the_phone_draws_the_welcome_only_once_caught_up():
     assert "loading the conversation…" in chat
 
 
+def test_the_phone_chat_knows_whose_chat_it_draws():
+    """An agent's sheet hosts this chat under the agent's name (20 Dec 2026)."""
+    chat = (PHONE / "CommChatView.swift").read_text()
+    for needle in ("var name: String = CommChat.title",
+                   "ChatAgentHeader(name: name)",
+                   '"\\(name): \\(bubble.text)"', "isMission"):
+        assert needle in chat, needle
+
+
 def test_the_mac_strip_names_the_mac_not_answering():
     pane = (PANEL / "MissionChatPane.swift").read_text()
     assert "CommLinkStrip(down: log.linkDown" in pane

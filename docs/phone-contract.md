@@ -127,13 +127,12 @@ line — `AgentSheetLead.statusLine` over `PhoneAgentFacts.head`, the fleet
 row's age (`FleetAge.text` at the snapshot's own stamp) and its context
 figure: "Working — running Bash · 1h · ctx 20%↑" — wrapping, never capped.
 A waiting agent's question (`AgentSheetLead.questionText`, the words Details
-draws too) sits right above its answer controls on the chat (the Terminal chip),
-handed in as `ConversationScreen`'s `ask:`, inside
-the answer's bounded share. The conversation draws no tool-result rows — a
-result stays one tap away behind its call — and two or more consecutive tool
-calls fold into one dim line, `⚙ 5 tool calls · Bash ×3, Read, Grep`, a tap
-opening the calls (`ConversationFold`); every scroll anchor reads the rows,
-never the last turn. The frame puts its detent in the content's environment
+draws too) sits right above its answer controls in the chat's `askBlock`
+(`CommChatView.ask` reads `AgentSheetLead.questionText` off the row). The agent's Chat is the Comm chat (`CommChatView` under the
+agent's name): tool calls and their results leave the page, as on Comm —
+the step in progress shows on the working line and the step count in the
+receipt, and the raw terminal still shows every call. Only Comm's helper
+pane still folds tool runs into a dim `⚙` line (`ConversationFold`). The frame puts its detent in the content's environment
 (`phoneSheetDetent`, a `SheetDetent?`) and the lead's still is 40pt at half
 height and 96pt dragged up or outside a sheet (`AgentSheetLead.stillSize`).
 Permission asks, notification cards and the low-priority offer keep their
@@ -861,16 +860,26 @@ and never on a mere return to Main; an overtaken read is dropped, and an
 older Mac gets the rail untimed. `CardJourneyTests`.
 
 **The tabs lead the agent sheet, and Main is the first.**
-Fleet opens `AgentScreen` (Main, Terminal, Details; 5 Dec 2026 the
-Conversation tab became the chat the Terminal chip opens — the case keeps
-its stored word — with the raw emulator one *raw terminal* press inside it,
-permission asks answered in the chat, the Claude app's shapes)
+Fleet opens `AgentScreen` (Main, Chat, Details; 5 Dec 2026 the
+Conversation tab became the chat; 20 Dec 2026 its chip was renamed **Chat**
+and the page became the Comm tab's chat itself — the case keeps its stored
+word `Conversation` — with the raw emulator one *raw terminal* press inside
+it, permission asks answered in the chat, the Claude app's shapes)
 with `PhoneAgentScreenBar` at the top of the sheet. Main is the lead (still,
 name and status, card, every verb) as one scrolling page, drawing the row's `message_queue` between the journey rail and the verbs, verbatim and wrapped in full; every other tab
 keeps only the card's title under the bar (`AgentScreen.titleOnly`,
-`titleLine`) and scrolls the rest as one page — the conversation's turns,
-ask and answer buttons (`AnswerBox` `part: .choices`) included, opening at
-the foot. **The conversation's message composer is pinned under that page**
+`titleLine`) and scrolls the rest as one page — on Chat the turns, ask and
+answer buttons (`AnswerBox` `part: .choices`) included, opening at the foot.
+**The Chat page is `CommChatView` under the agent's name** (20 Dec 2026):
+`ConversationScreen` is a thin container — a slim bar (the phase pill from
+`CommChat.phase`, Close terminal, *raw terminal*), the sweep line, one
+`CommChatView(name: "nickname · provider", takenMark:…)` that owns the one
+watch, catch-up and follow loop, and the composer. The `ConversationLive`
+echoes map onto the chat's bubbles (`ConversationLive.Echo.chatEcho`):
+"sending…", then "sent · not seen by the agent yet", then the orange
+"not received" sentence — the same three marks, as the Comm chat draws them.
+Tool steps are not drawn (the working line names the step under way, each
+receipt counts them; the raw terminal has them all). **The conversation's message composer is pinned under that page**
 (`AnswerBox` `part: .composer`, 26 Sep 2026): a stack sibling, never an
 overlay, drawn whether the agent is working or stopped, so a person can
 always write to it; where `channel` is false one dim line says the message
@@ -879,8 +888,9 @@ Main and Needs you keeps its stopped-and-channel gate. `DetailTab` still
 decides the stream. Turns are
 oldest-first, newest at the bottom: a right-hand bubble for the person,
 `MarkdownText` for the agent under its name once per run (a new reply fades
-in whole, `CommPhoneArrival`), one dim `⚙` line per tool (tap for brief and a one-line result,
-never the bytes). Follows new turns only at the bottom; scrolled up, a
+in whole, `CommPhoneArrival`); the helper conversation pane (Comm's helper
+tab) still draws one dim `⚙` line per tool run (tap for brief and a one-line
+result, never the bytes). Follows new turns only at the bottom; scrolled up, a
 `↓ n new` row above the composer goes to the foot, and never paints over
 the page. **The tab is live while it is watched (26 Sep 2026,
 `ConversationLive`):** a message sent from it is drawn at once under the
@@ -898,8 +908,8 @@ followed quickly — at home one small conversation page about every second
 (`PhoneClient.followConversationOnce`, one ask at a time, `fetchConversation`
 unchanged); away, the Mac's own socket push asks for the page
 (`tookPush`), never a faster relay loop — and the check-in cadence below is
-untouched. One dim line under the turns says what the agent is doing, the
-fleet row's words (`PhoneAgentFacts.head`), only while it is working.
+untouched. The chat's working line says what the agent is doing, only while
+it is working.
 Answers arrive a whole message or tool call at a time: a journal is written
 per message, never per word.
 `ConversationCacheStore` is pairing-stamped, pruned at five days.
@@ -910,8 +920,21 @@ never minutes of paging from turn 0. Pages persist once per catch-up, in
 order. Absent
 `conversation_supported`, Conversation draws one sentence.
 
+**The agent's Details page has an order** (20 Dec 2026). Top to bottom: the
+question and its reply box (`questionLead`, `actions`), a boxed status box
+(`statusSummary`: the state mark, the name, the state word and
+`PhoneAgentFacts.head`, which already says how long it has waited), the
+**LATEST MESSAGE** in readable prose, then boxed groups **RUN** (time, cost,
+context, tool, helpers), **WHERE** (project, branch, provider, model,
+command, where the terminal is), **ORIGIN** (origin, hand-off and area
+lines, the quote, still one line) and **COLLABORATION**
+(`AgentSheetLead.DetailsSection`, `PhoneDetailsSection`, `PhoneFactRow`;
+the card screen's raised-panel style). Each fact is a labelled row whose
+label stacks above its value at an accessibility text size
+(`test_phone_agent_chat.py`).
+
 **The agent sheet has three pages, and each agent reopens on the one it was
-left on.** `PhoneAgentScreenBar` draws **Main**, **Terminal** (the chat,
+left on.** `PhoneAgentScreenBar` draws **Main**, **Chat** (the chat,
 `AgentScreen.conversation`) and **Details** (`AgentScreen.chips`) on every
 row; on a hosted row the chat offers the raw emulator as a full-screen cover
 (`AgentScreen.offersRaw`). `DetailTab` — the Mac's copy, written byte-equal and
@@ -2770,7 +2793,8 @@ Pinned by `test_cyber_field.py`, `test_phone_top_bar.py`,
   `adjustsFontForContentSizeCategory` on the text view and placeholder, used by
   Comm and `AnswerBox`'s composer; `apply` sets the font only when the caller
   hands in a new one, so UIKit's own rescale stands. The person's bubble is
-  prose at the body role; Mission Control's replies stay mono.
+  prose at the body role; Mission Control's replies are prose too
+  (`MarkdownText`, base 15).
 - **Wayfinding.** Board's tab icon is `rectangle.split.3x1`, Menu's
   `line.3.horizontal`. The brand bar's prompt is the tab's path plus one state
   word: `N need you`, `offline`, or `all quiet` (never the old product name).

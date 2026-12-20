@@ -2,13 +2,13 @@ import Foundation
 
 /// The phone's container around `DetailTab`.
 ///
-/// Main, Terminal and Details are the phone's own screens, in that order
+/// Main, Chat and Details are the phone's own screens, in that order
 /// along the top of the agent sheet. Main is the sheet's lead — the still,
 /// who this is, the card and every verb — as one scrolling page; the others
 /// keep only the card's title above them. `DetailTab` stays the Mac-shared
 /// rule for the stream and is never a case here.
 ///
-/// **Terminal is the chat** (5 Dec 2026): the session's conversation drawn
+/// **Chat is the old Terminal tab** (5 Dec 2026): the session's conversation drawn
 /// as a chat, answered from the same screen. Its case keeps the name and the
 /// stored word `Conversation`, so a saved place still restores onto it; the
 /// chip reads `label`. The raw emulator is `.terminal`, never a chip: a
@@ -30,7 +30,7 @@ enum AgentScreen: String, CaseIterable {
     /// marker still compiles.
     static func defaultScreen(supported: Bool) -> AgentScreen { .main }
 
-    /// The chips drawn: Main, Terminal (the chat) and Details, hosted or
+    /// The chips drawn: Main, Chat and Details, hosted or
     /// not — a session in an editor still has a conversation to read and
     /// answer. The raw screen is opened from inside the chat.
     static func chips(hosted: Bool) -> [AgentScreen] {
@@ -39,7 +39,7 @@ enum AgentScreen: String, CaseIterable {
 
     /// The word on the chip.
     var label: String {
-        self == .conversation ? "Terminal" : rawValue
+        self == .conversation ? "Chat" : rawValue
     }
 
     /// Whether the chat offers the raw screen: only on a terminal Dark Army

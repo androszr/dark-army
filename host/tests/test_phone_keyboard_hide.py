@@ -116,14 +116,15 @@ def test_typing_scrolls_the_answer_box_above_the_keyboard():
         "the terminal cover's keyboard must not move the sheet under it")
     assert "typing: keyboardUp," in text, (
         "the conversation is not told the keyboard is up")
-    conv = _read(CONVERSATION)
+    # The page is the Comm chat (`CommChatView`): it scrolls to its foot.
+    conv = _read(PHONE / "CommChatView.swift")
     typing = conv.split(".onChange(of: typing) { _, up in", 1)[1].split(".onChange", 1)[0]
     assert "guard up else { return }" in typing
-    assert "proxy.scrollTo(Self.answerAnchor, anchor: .bottom)" in typing
+    assert "scrollDown(proxy)" in typing
 
 
 def test_a_drag_down_the_scrolling_screens_puts_the_keyboard_away():
-    for name in ("ConversationView.swift", "AgentDetailView.swift",
+    for name in ("CommChatView.swift", "AgentDetailView.swift",
                  "CardDetailView.swift", "CommView.swift"):
         assert ".scrollDismissesKeyboard(.interactively)" in _read(PHONE / name), (
             f"{name} lost its drag-to-dismiss")

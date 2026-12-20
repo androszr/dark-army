@@ -108,4 +108,25 @@ final class AgentSheetLeadTests: XCTestCase {
         XCTAssertEqual(ConversationFold.spoken(tools),
                        "5 tool calls: Bash 3 times, Read, Grep")
     }
+
+    func testDetailsFactsDropEmptyValues() {
+        let facts = AgentSheetLead.facts([("a", " "), ("b", "x"), ("c", "—")])
+        XCTAssertEqual(facts.map(\.label), ["b", "c"])
+        XCTAssertEqual(facts.map(\.value), ["x", "—"])
+    }
+
+    func testDetailsHelpersValue() {
+        XCTAssertEqual(AgentSheetLead.helpersValue(count: 2, names: [], summary: "2 helpers"),
+                       "2 helpers")
+        XCTAssertEqual(AgentSheetLead.helpersValue(count: 2, names: ["Explore", "bc-verifier"],
+                                                   summary: "2 helpers"),
+                       "2 · Explore, bc-verifier")
+    }
+
+    func testDetailsSectionsRunInOrder() {
+        XCTAssertEqual(AgentSheetLead.DetailsSection.allCases.map(\.rawValue),
+                       ["status", "latest", "run", "place", "origin", "collaboration"])
+        XCTAssertEqual(AgentSheetLead.DetailsSection.status.title, "")
+        XCTAssertEqual(AgentSheetLead.DetailsSection.run.title, "RUN")
+    }
 }

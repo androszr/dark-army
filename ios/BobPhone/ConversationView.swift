@@ -2,23 +2,24 @@ import ImageIO
 import SwiftUI
 import UIKit
 
-struct ConversationScreen<Header: View>: View {
+/// The agent sheet's Chat page: the Comm tab's chat (`CommChatView`) for
+/// this agent, under a slim bar (the phase pill, Close terminal, the raw
+/// terminal) and over the message composer. A thin container: the chat
+/// owns the one watch, catch-up and follow loop, and the person's echoes
+/// are mapped onto its bubbles (`ConversationLive.Echo.chatEcho`).
+struct ConversationScreen: View {
     let agent: Agent
     let stopped: Bool
     @ObservedObject var client: PhoneClient
     var retainedReply: PhoneReplyDraft? = nil
-    /// The keyboard is up over this screen: the page scrolls to the answer
-    /// box, so the field and SEND sit above the keyboard.
+    /// The keyboard is up over this screen: the chat scrolls to its foot.
     var typing: Bool = false
-    /// The waiting agent's question, in words, drawn right above the answer
-    /// controls: an `AskUserQuestion`
-    /// call's tool line carries no words of its own. Empty for no question.
-    var ask: String = ""
-    /// The agent is working right now (the live `running` bucket): the page
-    /// is followed quickly and `now` is drawn under the turns.
+    /// The agent is working right now (the live `running` bucket).
     var running: Bool = false
-    /// What it is doing, in the fleet row's words (`PhoneAgentFacts.head`).
-    var now: String = ""
+    /// The agent's session has ended (finished or abandoned).
+    var ended: Bool = false
+    /// A permission or a question waits on the person.
+    var waiting: Bool = false
     /// Opens the raw emulator full screen; nil where Dark Army hosts no
     /// terminal for this session, and then no press is drawn.
     var onRaw: (() -> Void)? = nil
@@ -26,122 +27,40 @@ struct ConversationScreen<Header: View>: View {
     /// trip back to Main; nil where the row cannot be closed. The press
     /// arms first and fires on the second (`AgentDetailView.press`).
     var close: ConversationClose? = nil
-    /// Drawn above the turns, inside the one page. Empty at every call
-    /// site today.
-    private let header: Header
-    @State private var expanded: Set<Int>
-    /// The folded tool runs that are open, keyed by the run's first `seq`,
-    /// so a run that grows keeps its state.
-    @State private var openRuns: Set<Int>
-    @State private var atBottom: Bool
-    @State private var onScreen: Bool
-    /// How many of the newest turns are drawn. The cache holds the whole
-    /// conversation; the list draws a window of it, widened by
-    /// `windowStep` at a time from the top.
-    @State private var window: Int
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The picture opened from a chip, in its own sheet over this one: the
-    /// conversation under it stays mounted, so closing it returns to the
-    /// same tab at the same scroll position.
-    @State private var picture: PicturePick?
-    /// Rows that arrived while the person was scrolled up to read.
-    @State private var unseen: Int
-    /// Stepped to ask the page to go to its foot.
-    @State private var jump: Int
-    /// The highest turn held when the chat first caught up, -1 before; a
-    /// reply past it arrived while the chat was open and fades in whole.
-    @State private var baseline = -1
-    @State private var arrived: [Int: Date] = [:]
-    // Computed, not stored: a generic type cannot hold a static stored
-    // property, and the archive build refuses it.
-    static var windowStep: Int { 300 }
-
-    init(agent: Agent, stopped: Bool, client: PhoneClient,
-         retainedReply: PhoneReplyDraft? = nil,
-         ask: String = "",
-         running: Bool = false,
-         now: String = "",
-         typing: Bool = false,
-         onRaw: (() -> Void)? = nil,
-         close: ConversationClose? = nil,
-         @ViewBuilder header: () -> Header) {
-        self.agent = agent
-        self.stopped = stopped
-        self.client = client
-        self.retainedReply = retainedReply
-        self.ask = ask
-        self.typing = typing
-        self.running = running
-        self.now = now
-        self.onRaw = onRaw
-        self.close = close
-        self.header = header()
-        self._expanded = State(initialValue: [])
-        self._openRuns = State(initialValue: [])
-        self._atBottom = State(initialValue: true)
-        self._onScreen = State(initialValue: false)
-        self._window = State(initialValue: Self.windowStep)
-        self._unseen = State(initialValue: 0)
-        self._jump = State(initialValue: 0)
-    }
-
-    /// Messages the person sent that the journal has not recorded yet.
-    private var echoes: [ConversationLive.Echo] {
-        ConversationLive.echoes(receipts: client.receipts.receipts,
-                                sessionId: agent.sessionId, turns: turns,
-                                now: Date().timeIntervalSince1970)
-    }
-
-    private var following: Bool {
-        ConversationLive.follows(running: running, echoes: ConversationLive.waiting(echoes))
-    }
-
-    private var nowLine: String {
-        ConversationLive.nowLine(running: running, head: now)
-    }
-
-    private var turns: [ConversationTurn] {
-        client.conversationCache.turns(agent.sessionId)
-    }
-
-    private var drawn: ArraySlice<ConversationTurn> {
-        turns.suffix(window)
-    }
-
-    /// The drawn window as rows: no result rows, runs of tool calls folded
-    /// (`ConversationFold`). Every scroll anchor reads these ids, never
-    /// `turns.last`, which may be a result that has no row.
-    private var rows: [ConversationFold.Row] {
-        ConversationFold.rows(Array(drawn))
-    }
 
     private var nickname: String {
         agent.nickname.isEmpty ? String(agent.sessionId.prefix(8)) : agent.nickname
     }
 
-    private var catchingUp: Bool {
-        client.conversationWatching == agent.sessionId
-            && client.conversationCache.nextSeq(agent.sessionId)
-            < (client.conversationCache.conversations[agent.sessionId]?.total ?? 0)
+    /// Who speaks in the chat: the agent's name and its provider.
+    private var speaker: String {
+        "\(nickname) · \(PhoneProviderMark.label(for: agent.provider))"
     }
 
-    /// The answer box's scroll id: typing and a new turn scroll here, so
-    /// the field, SEND and the latest line are what is in view.
-    static var answerAnchor: String { "conversation.answer" }
+    private var phase: CommChat.Phase {
+        CommChat.phase(status: ended ? "ended" : "ready", running: running, waiting: waiting)
+    }
 
-    /// One scrolling page — the status lines, the header, the turns, then
-    /// the ask and its answer buttons — over a message composer pinned
-    /// beneath it (26 Sep 2026). The composer is a sibling in the stack, not
-    /// an overlay, so it shortens the page rather than painting over it, and
-    /// it is drawn whether the agent is working or stopped: a person can
-    /// always say something to the agent they are reading. A long ask or an
-    /// interview's options still simply scroll. Opens at the foot.
+    /// Messages the person sent that the journal has not recorded yet, as
+    /// the Comm chat's echoes.
+    private var echoes: [CommChat.Echo] {
+        ConversationLive.echoes(receipts: client.receipts.receipts,
+                                sessionId: agent.sessionId,
+                                turns: client.conversationCache.turns(agent.sessionId),
+                                now: Date().timeIntervalSince1970)
+            .map(\.chatEcho)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            page
-            if !atBottom, unseen > 0 {
-                newRow
-            }
+            chatBar
+            CommPhoneSweep(phase: phase)
+            olderMacLine
+            CommChatView(client: client, session: agent.sessionId, selected: true,
+                         status: ended ? "ended" : "ready", echoes: echoes,
+                         name: speaker, takenMark: ConversationLive.takenMark,
+                         typing: typing)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             Rectangle().fill(Theme.hair).frame(height: 1)
             AnswerBox(agent: agent, stopped: stopped, client: client,
                       retainedReply: retainedReply, part: .composer)
@@ -149,302 +68,24 @@ struct ConversationScreen<Header: View>: View {
                 .padding(.vertical, 8)
                 .background(Theme.bg)
         }
-        .picturePopup($picture, client: client)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear {
-            onScreen = true
-            client.watchConversation(agent.sessionId)
-            Task { await client.catchUpConversation(agent.sessionId) }
-        }
-        .task(id: "\(agent.sessionId)|\(following)") {
-            // The quick follow: at home a small page about every second
-            // while the agent works or a sent message has not shown; away,
-            // the Mac's pushed picture asks instead (`PhoneClient.tookPush`).
-            client.followConversation(following)
-            guard following else { return }
-            while !Task.isCancelled {
-                if !client.knowsItIsAway { await client.followConversationOnce() }
-                try? await Task.sleep(nanoseconds: ConversationLive.followPause)
-            }
-        }
-        .onDisappear {
-            client.followConversation(false)
-            // Only this screen's own watch: a sheet closing over another
-            // agent's screen must not clear the one underneath, whose
-            // `onAppear` may already have run.
-            onScreen = false
-            client.watchConversation(nil, ifWatching: agent.sessionId)
-        }
-        .onChange(of: client.conversationWatching) { _, watching in
-            // Back in front with the watch gone: take it again.
-            guard onScreen, watching == nil else { return }
-            client.watchConversation(agent.sessionId)
-        }
-        .onChange(of: turns.count) { _, _ in noteArrivals() }
-        .onChange(of: catchingUp) { _, _ in noteArrivals() }
-        .onChange(of: agent.sessionId) { _, sid in
-            baseline = -1
-            arrived = [:]
-            window = Self.windowStep
-            client.watchConversation(sid)
-            Task { await client.catchUpConversation(sid) }
-        }
-    }
-
-    /// The raw-terminal press, when there is one, above the scrolling page.
-    private var page: some View {
-        VStack(spacing: 0) {
-            if onRaw != nil || close != nil { rawBar }
-            scrollPage
-        }
-    }
-
-    private var scrollPage: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    VStack(alignment: .leading, spacing: 0) { statusLines }
-                    header
-                        .frame(maxWidth: .infinity, alignment: .top)
-                    LazyVStack(alignment: .leading, spacing: 10) {
-                        if turns.count > window {
-                            earlierControl
-                        }
-                        let openers = ConversationFold.openers(rows)
-                        ForEach(rows) { row in
-                            rowView(row, opens: openers.contains(row.id))
-                                .id(row.id)
-                        }
-                        ForEach(echoes) { echo in
-                            ConversationEchoRow(echo: echo)
-                        }
-                        if !nowLine.isEmpty {
-                            ConversationNowLine(text: nowLine, seed: agent.sessionId)
-                        }
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Rectangle().fill(Theme.hair).frame(height: 1)
-                    VStack(alignment: .leading, spacing: 8) {
-                        // What the agent waits on, in the chat itself: a
-                        // permission ask with Allow and Deny, the question
-                        // with its choices — never a trip to another tab.
-                        ForEach(prompts) { prompt in
-                            ChatPermissionCard(prompt: prompt, client: client)
-                        }
-                        VStack(alignment: .leading, spacing: 8) {
-                            if !ask.isEmpty {
-                                Text(ask)
-                                    .font(Theme.mono(13))
-                                    .foregroundStyle(Theme.phosphorBright)
-                                    .textSelection(.enabled)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            AnswerBox(agent: agent, stopped: stopped, client: client,
-                                      part: .choices)
-                        }
-                        .chatAskCard(!ask.isEmpty)
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .id(Self.answerAnchor)
-                    .onAppear { atBottom = true; unseen = 0 }
-                    .onDisappear { atBottom = false }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            // A drag down the page puts the keyboard away.
-            .scrollDismissesKeyboard(.interactively)
-            .defaultScrollAnchor(.bottom)
-            .onAppear { proxy.scrollTo(Self.answerAnchor, anchor: .bottom) }
-            .onChange(of: turns.count) { old, new in
-                guard atBottom else {
-                    if new > old { unseen += new - old }
-                    return
-                }
-                proxy.scrollTo(Self.answerAnchor, anchor: .bottom)
-            }
-            .onChange(of: echoes.count) { old, new in
-                // The person just pressed SEND: their words are what they
-                // want to see, wherever they had scrolled.
-                if new > old { jump += 1 }
-            }
-            .onChange(of: jump) { _, _ in
-                // One scroll for the two asks to go to the foot: a message
-                // just sent, and the "↓ n new" row pressed.
-                unseen = 0
-                Motion.animate(.easeOut(duration: 0.2), reduced: reduceMotion) {
-                    proxy.scrollTo(Self.answerAnchor, anchor: .bottom)
-                }
-            }
-            .onChange(of: typing) { _, up in
-                // The keyboard came up over the page: bring the field and
-                // SEND above it.
-                guard up else { return }
-                Motion.animate(.easeOut(duration: 0.2), reduced: reduceMotion) {
-                    proxy.scrollTo(Self.answerAnchor, anchor: .bottom)
-                }
-            }
-        }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// One row: a turn as it always was, or a folded run of tool calls.
-    @ViewBuilder private func rowView(_ row: ConversationFold.Row, opens: Bool) -> some View {
-        switch row {
-        case .turn(let turn):
-            ConversationTurnRow(
-                turn: turn,
-                nickname: nickname,
-                header: opens ? speaker : "",
-                typingSince: typingSince(turn),
-                expanded: expanded.contains(turn.seq),
-                result: result(for: turn),
-                onToggle: { toggle(turn.seq) },
-                onImage: { path in picture = PicturePick(sessionId: agent.sessionId, path: path) },
-                client: client, sessionId: agent.sessionId
-            )
-        case .run(let tools):
-            ConversationRunRow(
-                tools: tools,
-                header: opens ? speaker : "",
-                open: ConversationFold.runIsOpen(tools, id: row.id,
-                                                 openRuns: openRuns,
-                                                 expanded: expanded),
-                nickname: nickname,
-                expanded: expanded,
-                result: { result(for: $0) },
-                onToggleRun: { toggleRun(row.id, tools: tools) },
-                onToggleTool: { toggle($0) }
-            )
-        }
-    }
-
-    /// "↓ 3 new": rows arrived while the person was scrolled up to read.
-    /// A stack sibling above the composer, never painted over the page; a
-    /// press goes to the foot.
-    private var newRow: some View {
-        DecryptButton(action: { jump += 1 }) {
-            Text(ConversationLive.newPill(unseen))
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.phosphor)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 4)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(unseen == 1 ? "1 new turn, go to it"
-                                        : "\(unseen) new turns, go to them")
-    }
-
-    /// The turns above the drawn window, one press for another
-    /// `windowStep` of them.
-    private var earlierControl: some View {
-        let hidden = turns.count - window
-        return DecryptButton(action: { window += Self.windowStep }) {
-            Text("// earlier… \(hidden) more turns")
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.dim)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Show \(min(hidden, Self.windowStep)) earlier turns")
-    }
-
-    /// Nothing from the Mac yet: no page held for this agent, no reason it
-    /// has none, and the Mac can serve conversations. Away, the first page
-    /// queues behind the relay's one-at-a-time requests, and until it lands
-    /// `catchingUp` cannot be true (it needs a total), so without this the
-    /// page was simply blank.
-    private var awaitingFirstPage: Bool {
-        turns.isEmpty
-            && client.conversationCache.conversations[agent.sessionId] == nil
-            && client.snapshot.board.conversationSupported
-            && (client.conversationUnavailable[agent.sessionId] ?? "").isEmpty
-    }
-
-    @ViewBuilder private var statusLines: some View {
-        if awaitingFirstPage {
-            HStack(spacing: 8) {
-                Text("// fetching the conversation from the Mac")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-                AgentChatterView(.caret, wait: .readingHistory, seed: agent.sessionId,
-                                 spoken: "Fetching the conversation from the Mac")
-                    .id(agent.sessionId)
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 6)
-        }
-        if catchingUp {
-            HStack(spacing: 8) {
-                Text(catchingLine)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-                AgentChatterView(.caret, wait: .opening, seed: agent.sessionId,
-                                 spoken: "Catching up on the conversation")
-                    .id(agent.sessionId)
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 6)
-        }
-        if let first = turns.first, first.seq > 0 {
-            Text("// earlier turns are not kept on this phone")
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.dim)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 14)
-                .padding(.top, 6)
-        }
+    @ViewBuilder private var olderMacLine: some View {
         if !client.snapshot.board.conversationSupported {
-            Text("// older Mac — update Dark Army to read conversations here")
-                .font(Theme.mono(11))
+            Text("Older Mac — update Dark Army to read conversations here.")
+                .font(Theme.Text.meta.prose())
                 .foregroundStyle(Theme.dim)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 14)
-                .padding(.top, 6)
+                .padding(.vertical, 6)
         }
-        if let reason = client.conversationUnavailable[agent.sessionId],
-           !reason.isEmpty, turns.isEmpty {
-            Text("// no conversation yet")
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.dim)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 14)
-                .padding(.top, 4)
-            Text(reason)
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.dim)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 14)
-        }
-    }
-
-    private var catchingLine: String {
-        let held = client.conversationCache.conversations[agent.sessionId]
-        let next = held?.nextSeq ?? 0
-        let total = held?.total ?? 0
-        return "// catching up · \(next) of \(total) turns"
-    }
-
-    /// Who speaks in the chat: the agent's name and its provider, once
-    /// above each run of its turns.
-    private var speaker: String {
-        "\(nickname) · \(PhoneProviderMark.label(for: agent.provider))"
-    }
-
-    private var prompts: [PermissionPrompt] {
-        client.snapshot.permissions.filter { $0.sessionId == agent.sessionId }
     }
 
     /// Close terminal on the left, the raw emulator on the right, one
     /// press away above the chat. An armed Close takes the bar's place with
     /// its question, the no-undo line and the `[Cancel] [Close terminal]` pair.
-    private var rawBar: some View {
+    private var chatBar: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let close, close.armed {
                 // One confirmation rule (UI audit B2): the question, then
@@ -471,6 +112,8 @@ struct ConversationScreen<Header: View>: View {
                 .padding(.vertical, 6)
             } else {
             HStack {
+                CommPhonePhasePill(phase: phase)
+                    .padding(.leading, 4)
                 if let close {
                     DecryptButton(action: close.press) {
                         Text(close.label)
@@ -504,58 +147,6 @@ struct ConversationScreen<Header: View>: View {
         .padding(.horizontal, 8)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.hair).frame(height: 1) }
     }
-
-    /// The baseline is set once the chat has caught up; every agent reply
-    /// past it is stamped with the moment it arrived.
-    private func noteArrivals() {
-        guard !catchingUp, let last = turns.last else { return }
-        if baseline < 0 { baseline = last.seq; return }
-        let now = Date()
-        for turn in turns.suffix(8) where turn.kind == "agent" && turn.seq > baseline
-            && arrived[turn.seq] == nil {
-            arrived[turn.seq] = now
-        }
-    }
-
-    private func typingSince(_ turn: ConversationTurn) -> Date? {
-        guard turn.kind == "agent", baseline >= 0, turn.seq > baseline else { return nil }
-        return arrived[turn.seq]
-    }
-
-    private func result(for turn: ConversationTurn) -> ConversationTurn? {
-        guard turn.kind == "tool", expanded.contains(turn.seq),
-              !turn.callId.isEmpty else { return nil }
-        return turns.first { $0.kind == "result" && $0.callId == turn.callId }
-    }
-
-    private func toggle(_ seq: Int) {
-        if expanded.contains(seq) { expanded.remove(seq) }
-        else { expanded.insert(seq) }
-    }
-
-    /// Closing a run also folds its expanded calls, which would otherwise
-    /// hold it open (`ConversationFold.runIsOpen`).
-    private func toggleRun(_ id: Int, tools: [ConversationTurn]) {
-        if ConversationFold.runIsOpen(tools, id: id, openRuns: openRuns,
-                                      expanded: expanded) {
-            openRuns.remove(id)
-            for tool in tools { expanded.remove(tool.seq) }
-        } else {
-            openRuns.insert(id)
-        }
-    }
-}
-
-extension ConversationScreen where Header == EmptyView {
-    init(agent: Agent, stopped: Bool, client: PhoneClient,
-         retainedReply: PhoneReplyDraft? = nil, ask: String = "",
-         running: Bool = false, now: String = "", typing: Bool = false,
-         onRaw: (() -> Void)? = nil, close: ConversationClose? = nil) {
-        self.init(agent: agent, stopped: stopped, client: client,
-                  retainedReply: retainedReply, ask: ask,
-                  running: running, now: now, typing: typing, onRaw: onRaw,
-                  close: close, header: { EmptyView() })
-    }
 }
 
 /// Close terminal as the chat draws it: the label the detail screen chose
@@ -570,40 +161,6 @@ struct ConversationClose {
     /// Armed, the bar draws the inline pair (UI audit B2): Cancel runs this,
     /// and the verb beside it runs `press`, which then confirms.
     var cancel: () -> Void = {}
-}
-
-/// A message the person just sent, drawn as their turn is (`> words`) but
-/// dimmer and marked `sending`, then sent but not yet seen, until the
-/// journal records it and the real turn takes its place; still unrecorded
-/// after three minutes it says, in orange, that it was not received
-/// (`ConversationLive.echoes`).
-struct ConversationEchoRow: View {
-    let echo: ConversationLive.Echo
-
-    var body: some View {
-        ChatPersonBubble(text: echo.text, mark: ConversationLive.mark(echo),
-                         refused: echo.unseen, pending: true)
-    }
-}
-
-/// What the agent is doing right now, one dim line under the turns while
-/// it works — the fleet row's words, with the caret that says it is live.
-struct ConversationNowLine: View {
-    let text: String
-    let seed: String
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Text("// \(text)")
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.dim)
-                .fixedSize(horizontal: false, vertical: true)
-            AgentChatterView(.caret, wait: .opening, seed: seed, spoken: "The agent is working")
-                .id(seed)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(text)
-    }
 }
 
 /// A run of consecutive tool calls folded into one dim line —

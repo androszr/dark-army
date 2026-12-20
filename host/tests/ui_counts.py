@@ -98,8 +98,10 @@ HELP_SITES = {
 #: the terminal's one-line send box, and Comm's "thinking" row left with the
 #: cyber composer (5 Dec 2026); +1 the Flags screen's 'Checking with the Mac'
 #: (FlagsView, 8 Dec 2026); +1 the Scouting ideas list's pull
-#: (ScoutingScreen, 16 Dec 2026).
-CHATTER_CALL_SITES = {"panel": 10, "phone": 46}
+#: (ScoutingScreen, 16 Dec 2026); -3 ConversationScreen's fetching line,
+#: catching-up caret and "now doing" line, which left with the agent chat
+#: becoming `CommChatView` (20 Dec 2026).
+CHATTER_CALL_SITES = {"panel": 10, "phone": 43}
 
 #: How many `.lineLimit(` caps each phone file may carry
 #: (`test_phone_text_in_full.py`, which pairs each with its reason). A file

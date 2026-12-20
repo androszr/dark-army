@@ -437,7 +437,7 @@ IGNORE_SITES = {
     ("WorkRecordView.swift", "PhoneWorkRecordSection"):
         (1, "same — the file row is a DecryptButton's label"),
     ("AgentDetailView.swift", "AgentDetailView"):
-        (2, "the `# stdout · name · state` strip and the `runs in the editor` "
+        (2, "the Details status box and the `runs in the editor` "
             "band; both readings about the session, neither a control — the "
             "band's three lines are one sentence and there is no jump on the "
             "phone"),
