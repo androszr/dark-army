@@ -129,6 +129,7 @@ from .daemon_flags import FlagsMixin
 from .daemon_handoff import HandoffMixin
 from .daemon_local import LocalModelMixin
 from .daemon_router import RouterModelMixin
+from .daemon_split import LocalSplitMixin
 from . import local_models
 from . import router_models
 from .daemon_steering import SteeringMixin
@@ -1920,7 +1921,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 SteeringMixin, FlagsMixin, HandoffMixin, ScoutingVerbsMixin,
                 MergeTripMixin, GoalThreadMixin, LoopsMixin,
                 SettingAsksMixin, PilotLessonsMixin, LocalModelMixin, RouterModelMixin,
-                MagpieMixin):
+                LocalSplitMixin, MagpieMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -16225,6 +16226,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 None, self._save_dashboard_memory)
         self._running = False
         self._shutdown_event.set()
+        await self._split_stop()
         cpu = getattr(self, "_cpu_watch", None)
         if cpu is not None:
             cpu.stop()
@@ -16392,6 +16394,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         self._lock = _acquire_lock(takeover=not self._headless)
         self._write_pid()
         self._loop = asyncio.get_running_loop()
+        # Split traffic's listener, when the person's mode asks for it.
+        await self._split_apply()
         if self._headless:
             self._stop_on_signals()
 

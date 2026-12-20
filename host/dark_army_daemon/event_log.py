@@ -141,6 +141,8 @@ KINDS = (
     "model_router_changed",
     "router_launch_started",
     "router_launch_refused",
+    # Split traffic (`split_proxy.py`): the mode changed. An enum only.
+    "local_split_changed",
     # The daily analytics review (`analytics_review.py`): the day's review
     # sent, closed or missed, and each card Mission Control proposed with its
     # outcome. Counts and fixed words only, never an event name or a title.
@@ -595,6 +597,12 @@ def sentence(kind: str, **fields) -> str:
                  "no_model": "The model router answers but lists no model",
                  "up": "The model router is answering"}
         return words.get(state, "The model router changed")
+    if kind == "local_split_changed":
+        words = {"off": "Split traffic was switched off: everything goes to Anthropic",
+                 "background": "Quick background turns now run on the local model",
+                 "helpers": "Background turns and helpers now run on the local model"}
+        return words.get(str(merged.get("mode") or ""),
+                         "Split traffic changed")
     if kind == "router_launch_started":
         return "An agent was started through the model router"
     if kind == "router_launch_refused":

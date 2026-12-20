@@ -350,7 +350,7 @@ _OMITTABLE_SECTIONS = (
     "board", "enrollment", "devices", "inbox", "security", "mission",
     "power", "vitals", "rebuild", "review", "fleet_activity", "spend",
     "flags", "accounts", "maintenance", "setting_asks", "local_model",
-    "magpie", "model_router",
+    "magpie", "model_router", "local_split",
 )
 # Sections the Mac panel reads on the loopback door and no sealed door ever
 # carries. `phone_picture` is the one seam both phone sites call. `spend` is
@@ -358,7 +358,7 @@ _OMITTABLE_SECTIONS = (
 # `setting_asks` is Mission Control's Settings proposals and open request:
 # Mac only, the phone gets nothing (`docs/transport-contract.md`).
 _LOOPBACK_ONLY_SECTIONS = ("fleet_activity", "spend", "setting_asks",
-                           "model_router")
+                           "model_router", "local_split")
 
 
 # What the phone's picture may weigh, counted the way the sealed envelope
@@ -1165,6 +1165,11 @@ class ApiServer:
             # and a key-set flag, never the key or a path.
             "model_router": self._daemon.model_router_snapshot()
             if hasattr(self._daemon, "model_router_snapshot") else {},
+            # Split traffic's mode, model and proxy state (Mac Settings
+            # only; `daemon_split.local_split_snapshot`). Loopback-only; holds
+            # no URL, path or key.
+            "local_split": self._daemon.local_split_snapshot()
+            if hasattr(self._daemon, "local_split_snapshot") else {},
             # Feature flags (`feature_flags.section`): every switch with its
             # rules and, per enrolled project, whether it is on and why.
             # `available` is stated; no secret and no moving clock ride here.

@@ -104,6 +104,7 @@ DIARY_EVENTS = {
     "model_router_changed": "model_router_changed",
     "router_launch_started": "router_launch_started",
     "router_launch_refused": "router_launch_refused",
+    "local_split_changed": "local_split_changed",
     "analytics_review": "analytics_review_ran",
     "analytics_proposal": "analytics_card_proposed",
     "papercut_report": "papercut_reported",
@@ -229,6 +230,9 @@ def event_from_diary(kind: str, fields: dict) -> Optional[tuple]:
         props.pop("reason", None)
     if "backend" in props and props["backend"] not in ("ollama", "router"):
         props["backend"] = "ollama"
+    if kind == "local_split_changed":
+        if props.get("mode") not in ("off", "background", "helpers"):
+            props["mode"] = "off"
     if kind == "model_router_changed":
         if props.get("state") not in ("off", "down", "needs_key", "no_model",
                                        "up"):

@@ -226,6 +226,64 @@ enum SettingsMenuModel {
         ]
     }
 
+    /// The three modes of split traffic (`set_local_split_mode`).
+    static let localSplitModeOptions: [(label: String, value: String)] = [
+        ("Off \u{2014} everything on Anthropic", "off"),
+        ("Quick background turns", "background"),
+        ("Background turns and helpers", "helpers"),
+    ]
+
+    /// Settings ▸ Board ▸ Local model (`docs/local-model.md`, *Split
+    /// traffic*): "Send some work to the local model" (the mode) and "Local
+    /// model for that work" (the Ollama tag, `""` the default), with the
+    /// daemon's own headline drawn verbatim. The main conversation always
+    /// stays on Claude.
+    static func localSplitSubmenu(settings s: DaemonClient.Settings,
+                                  localModels: [String],
+                                  section: LocalSplitSection) -> SettingsRow {
+        let chosen = s.localSplitModel
+        let choices = localModels + (chosen.isEmpty || localModels.contains(chosen)
+                                     ? [] : [chosen])
+        var modelPicks: [SettingsRow] = [
+            pick("Default" + (section.model.isEmpty ? "" : " \u{2014} \(section.model)"),
+                 action: "set_local_split_model", value: .string(""),
+                 selected: chosen.isEmpty),
+        ]
+        modelPicks += choices.map { choice in
+            pick(Board.modelLabel(choice), action: "set_local_split_model",
+                 value: .string(choice), selected: chosen == choice)
+        }
+        var rows: [SettingsRow] = [
+            submenu("Send some work to the local model",
+                    id: "submenu:local-split-mode",
+                    tooltip: "Claude Code's quick background turns (titles, "
+                        + "summaries, small checks) \u{2014} and, if you choose, "
+                        + "the helpers its agents spawn \u{2014} run on the local "
+                        + "model through Ollama. The main conversation stays on "
+                        + "Anthropic, on your own Claude login, which never "
+                        + "reaches Ollama. Applies to sessions started after "
+                        + "you change it.",
+                    rows: localSplitModeOptions.map { option in
+                        pick(option.label, action: "set_local_split_mode",
+                             value: .string(option.value),
+                             selected: s.localSplitMode == option.value)
+                    }),
+            submenu("Local model for that work",
+                    id: "submenu:local-split-model",
+                    tooltip: "The Ollama model that does it. One model serves "
+                        + "both: this Mac holds one large model with a long "
+                        + "context at a time.",
+                    rows: modelPicks),
+        ]
+        if !section.headline.isEmpty {
+            rows.append(info(section.headline, id: "info:local-split-status"))
+        }
+        return submenu("Local model", id: "submenu:local-split",
+                       tooltip: "Run part of a Claude session on the local "
+                           + "model.",
+                       rows: rows)
+    }
+
     /// Settings ▸ Board ▸ Model router (`docs/local-model.md`, *The model
     /// router*): the switch, the daemon's own status line and set-up words,
     /// and the two verbs. The words come from the `model_router` section and
@@ -367,7 +425,8 @@ enum SettingsMenuModel {
         githubNotes: [String: String] = [:],
         localModels: [String] = [],
         missionLocal: MissionLocalOffer = MissionLocalOffer(),
-        modelRouter: ModelRouterSection = ModelRouterSection()
+        modelRouter: ModelRouterSection = ModelRouterSection(),
+        localSplit: LocalSplitSection = LocalSplitSection()
     ) -> [SettingsRow] {
         let s = settings
         // The table rides the settings push; a caller may hand a different
@@ -554,6 +613,11 @@ enum SettingsMenuModel {
         // The model router (`docs/local-model.md`, *The model router*): its
         // own group on Board, after Pipeline's helpers choice.
         out.append(modelRouterSubmenu(settings: s, section: modelRouter))
+
+        // Split traffic (`docs/local-model.md`, *Split traffic*): which of a
+        // Claude session's turns run on the local model.
+        out.append(localSplitSubmenu(settings: s, localModels: localModels,
+                                     section: localSplit))
 
         // Which Claude account the sessions Dark Army opens use
         // (`docs/launch-accounts.md`); drawn on Board after Pipeline.

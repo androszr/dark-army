@@ -904,3 +904,11 @@ catalogue is `analytics/events.md`.
   idea through an Anthropic-compatible gateway on loopback, `router:<name>`
   choices and a `router_model` row key; its contract is `docs/local-model.md`,
   *The model router*.
+  **Split traffic** (`split_proxy.py`, `daemon_split.py`): a loopback proxy on
+  the constant port 19877, started the first time Settings → Board → Local model
+  → *Send some work to the local model* leaves Off and kept until shutdown; `dispatch.split_argv` leads
+  a Claude start (after the account lead, never a local or router launch) with
+  `ANTHROPIC_BASE_URL`, the Haiku (and helper) model variables and loopback
+  added to `NO_PROXY`/`no_proxy`;
+  `api_server.py` publishes the loopback-only `local_split` section. Contract:
+  `docs/local-model.md`, *Split traffic*.

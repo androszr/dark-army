@@ -353,3 +353,94 @@ for router runs. Measured by the diary kinds `model_router_changed`,
 (`ollama` / `router`) on `session_switched_local`,
 `session_switch_local_failed` and the panel's `local_model_chosen`
 (`analytics/events.md`).
+
+## Split traffic
+
+A middle way between a wholly Anthropic session and a wholly local one (plan
+`plans/2026-12-20-split-traffic-local.md`): **the main conversation stays on
+Anthropic, on the person's own Claude login, while Claude Code's quick
+background turns (and, if chosen, the helpers its agents spawn) run on the
+local Ollama model.** Off by default. **Settings → Board → Local model** has
+*Send some work to the local model* (Off — everything on Anthropic / Quick
+background turns / Background turns and helpers) and *Local model for that
+work* (Default or an installed tag); preferences `local_split_mode` (`off`,
+`background`, `helpers`) and `local_split_model` (`""` is the default), both
+defaulted on read.
+
+- **Claude Code classifies its own traffic.** Background turns are sent under
+  `ANTHROPIC_DEFAULT_HAIKU_MODEL`, Agent-tool helpers under
+  `CLAUDE_CODE_SUBAGENT_MODEL`, the main loop under the chosen Claude model.
+  With `ANTHROPIC_BASE_URL` at a loopback listener and no API key, Claude Code
+  2.1.352 sends the person's OAuth bearer (`Authorization: Bearer sk-ant-…`,
+  `anthropic-beta: …oauth-2025-04-20…`) to `/v1/messages?beta=true`.
+- **The proxy** (`split_proxy.py`, an asyncio listener on the constant
+  `127.0.0.1:19877`, started by `daemon_split.py` on the daemon's loop the
+  first time the mode is not `off`, then kept until the daemon shuts down so
+  sessions started earlier keep working) reads each request's JSON `model`. Exactly the split
+  model goes to Ollama (`local_models.OLLAMA_URL`) with `Authorization`,
+  `x-api-key` and `cookie` removed and `Authorization: Bearer ollama` set —
+  the login never reaches Ollama. Anything else goes to
+  `https://api.anthropic.com` (TLS-verified, no environment proxy, no redirect
+  followed) with its headers untouched but `Host`, hop-by-hop headers and `cookie`. The response is piped back
+  verbatim (SSE and chunked framing kept); one request per connection,
+  `Connection: close` on both legs. A name the proxy does not recognise always
+  goes to Anthropic. No fallback to Anthropic when Ollama fails: the proxy
+  answers an Anthropic-shaped 502 naming Ollama.
+- **Security.** Binds `127.0.0.1`; 403 for a `Host` other than
+  `127.0.0.1:<port>` / `localhost:<port>` (DNS rebinding) and for any
+  `Origin` or `Sec-Fetch-*` header (browsers); head at most 64 KiB, body at
+  most 32 MiB (413), `Content-Length` required and no chunked request bodies
+  (400); any control byte (CR, LF, NUL, …) in a header name or value is a 400,
+  so no header can be smuggled past the credential filter. The `cookie` header
+  is dropped on both legs, and on the local leg `Authorization` and
+  `x-api-key` too. It holds no credential of its own, logs only route, status
+  and duration, and its upstreams are code constants. At most 16 requests are
+  served at once (the rest queue), every write waits at most the idle timeout,
+  and a body over 1 MiB is parsed off the loop. Launches add `NO_PROXY` /
+  `no_proxy` (`127.0.0.1,localhost,::1`, appended to what the environment
+  already holds) so a configured HTTP proxy never sits between a session and
+  this port.
+- **What it does not protect.** The proxy relays the bearer of every running
+  split session, so a local process that binds port 19877 while it is free
+  could read those bearers. Once started the listener is kept until the daemon
+  shuts down (switching the mode to Off stops new split starts but not the
+  listener, so running sessions keep a bound port), but while Dark Army
+  restarts or crashes the port is free. Closing that window needs a proxy that
+  proves its identity to the session, which is out of scope. A running session
+  keeps its model tag: after a model change the stale tag goes to Anthropic,
+  which rejects it (fails closed, the login is never sent to Ollama).
+- **Launch.** `dispatch.split_argv` leads a Claude start with
+  `ANTHROPIC_BASE_URL=http://127.0.0.1:19877`,
+  `ANTHROPIC_DEFAULT_HAIKU_MODEL=<model>` and, in `helpers`,
+  `CLAUDE_CODE_SUBAGENT_MODEL=<model>`; applied at the end of
+  `_account_wrap` / `_wrap_on_account` and on a plain Mission Control start
+  (`BobDaemon._split_wrap`), never on a local or router argv, Codex or Grok.
+  If the proxy is not listening or Ollama does not list the model, the start
+  goes out unchanged and one line is logged. Sessions started before a change
+  keep their old environment; a Dark Army restart drops the proxy for a few
+  seconds (Claude Code retries).
+- **The model** is the pick when installed, else `qwen3.8:27b`
+  (`DEFAULT_SPLIT_MODEL`), else the first installed tag. Measured on this
+  MacBook (M5 Max, 36 GB), generation / prompt tokens per second: qwen3.8:27b
+  59–69 / 477, qwen3.6:27b 30–43 / 347, gemma4:31b 19–34 / 242, inkling-2-mini
+  2.5 / 31 (too slow for Claude Code's ~25K-token opening prompt; off the router's
+  list). One model serves background and helpers: 36 GB holds one ~19 GB model
+  with a 64K context (qwen3.8:27b at 65536 loads at 19 GB, 26% memory free).
+  Measured end to end on 2026-12-20: a real session through the proxy ran its
+  main turns on `claude-opus-5-5` (the person's OAuth login, status 200) and its
+  Agent-tool helper on `qwen3.8:27b`.
+- **Ollama tuning is machine configuration, not code**: `OLLAMA_CONTEXT_LENGTH=
+  65536` (Claude Code fills ~25K before the first word; Ollama's 32768 default is
+  too tight), `OLLAMA_KEEP_ALIVE=30m`, `OLLAMA_FLASH_ATTENTION=1`,
+  `OLLAMA_KV_CACHE_TYPE=q8_0`. On this Mac Ollama is Homebrew's binary run by the
+  person's own LaunchAgent `~/Library/LaunchAgents/local.ollama.plist`, not
+  `brew services` (which regenerates its plist and drops the variables); `brew
+  upgrade ollama` still updates the binary at the stable
+  `/opt/homebrew/opt/ollama/bin/ollama`. Never also run `brew services start
+  ollama` or the Ollama app: a second server fights for port 11434.
+- **The section** `/api/state["local_split"]` (`mode`, `model`, `choice`,
+  `proxy` `off`/`up`/`down`, `headline`) is loopback-only and omittable. The
+  main conversation never goes local through this feature; that is what the
+  local and router launches are for.
+- **Measured** by the diary kind `local_split_changed` (`mode` enum) sent
+  through the daemon's one sender (`analytics/events.md`).

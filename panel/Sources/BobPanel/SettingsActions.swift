@@ -239,7 +239,8 @@ final class SettingsActions {
             githubNotes: state.githubNotes,
             localModels: client.snapshot.board.localModels,
             missionLocal: client.snapshot.mission.localOffer,
-            modelRouter: client.snapshot.modelRouter)
+            modelRouter: client.snapshot.modelRouter,
+            localSplit: client.snapshot.localSplit)
     }
 
     // MARK: - Pilot lessons

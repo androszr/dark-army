@@ -53,7 +53,7 @@ def test_every_kind_has_a_sentence_case_here():
         "loop_renewed", "loop_lapsed", "loop_reading", "loop_card_refused",
         "local_run_ended", "local_launch_refused", "local_speed_tested",
         "model_router_changed", "router_launch_started",
-        "router_launch_refused",
+        "router_launch_refused", "local_split_changed",
     }
     assert covered == set(KINDS)
     for kind in KINDS:

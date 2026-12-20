@@ -1102,6 +1102,33 @@ enum LocalMark {
     }
 }
 
+/// The `local_split` section of `/api/state` (Mac Settings only; loopback
+/// door): split traffic's mode, the model it runs on, the proxy's state and
+/// the daemon's own headline (`docs/local-model.md`, *Split traffic*). Every
+/// key tolerant, none required; an absent section reads as off.
+struct LocalSplitSection: Decodable, Equatable {
+    /// `off`, `background` or `helpers`; `""` for an older daemon.
+    var mode = ""
+    var model = ""
+    /// `off`, `up` or `down`.
+    var proxy = ""
+    var headline = ""
+
+    enum CodingKeys: String, CodingKey {
+        case mode, model, proxy, headline
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        mode = c.value(.mode, "")
+        model = c.value(.model, "")
+        proxy = c.value(.proxy, "")
+        headline = c.value(.headline, "")
+    }
+}
+
 /// The `model_router` section of `/api/state` (Mac Settings only; loopback
 /// door): the daemon's own words for the model router (`docs/local-model.md`,
 /// *The model router*). Every key tolerant, none required; an absent section

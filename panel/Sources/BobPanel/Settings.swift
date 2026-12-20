@@ -133,6 +133,12 @@ extension DaemonClient {
         var modelRouterEnabled = false
         var modelRouterModels: [String] = []
         var modelRouterKeySet = false
+        /// Settings → Board → Local model → Send some work to the local model
+        /// (`local_split_mode`: `off`, `background`, `helpers`) and the
+        /// model it runs on (`local_split_model`, `""` is the default). An
+        /// older menu bar omits them: off, default.
+        var localSplitMode = "off"
+        var localSplitModel = ""
         /// The panel's size as a percent of the design (100/125/150/175).
         /// Stored raw and resolved at every read, for `boardParallel`'s
         /// stated reason (one bound, not two that can drift). An unknown
@@ -303,6 +309,8 @@ extension DaemonClient {
             if let v = raw["model_router_enabled"] as? Bool { modelRouterEnabled = v }
             if let v = raw["model_router_models"] as? [String] { modelRouterModels = v }
             if let v = raw["model_router_key_set"] as? Bool { modelRouterKeySet = v }
+            if let v = raw["local_split_mode"] as? String { localSplitMode = v }
+            if let v = raw["local_split_model"] as? String { localSplitModel = v }
             if let v = raw["panel_scale"] as? Int { panelScale = v }
             if let v = raw["cyber_cursor"] as? Bool { cyberCursor = v }
             if let v = raw["classic_look"] as? Bool { classicLook = v }

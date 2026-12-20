@@ -652,6 +652,19 @@ def _router_names(value) -> list:
     return out
 
 
+def _split_mode(value) -> str:
+    """Split traffic's mode: one of the three words, anything else `off`."""
+    from dark_army_daemon import split_proxy
+    return split_proxy.valid_mode(value)
+
+
+def _split_model(value) -> str:
+    """Split traffic's model pick: a well-formed Ollama tag or `""`."""
+    from dark_army_daemon import local_models
+    text = value if isinstance(value, str) else ""
+    return text if local_models.LOCAL_TAG_RE.fullmatch(text) else ""
+
+
 def _router_key_present() -> bool:
     """Whether the model router's client key file exists (a stat)."""
     from dark_army_daemon import paths
@@ -900,6 +913,10 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             "model_router_enabled": prefs.get("model_router_enabled") is True,
             "model_router_models": _router_names(
                 prefs.get("model_router_models")),
+            # Split traffic: the mode (`off` unless one of the three words)
+            # and the Ollama tag it runs on (`""` is the default).
+            "local_split_mode": _split_mode(prefs.get("local_split_mode")),
+            "local_split_model": _split_model(prefs.get("local_split_model")),
             # Re-runs of a GitHub run no runner picked up; the daemon clamps.
             "deploy_ci_reruns": _ci_reruns(prefs.get("deploy_ci_reruns", 2)),
             # And the projects that say otherwise. Unclamped here for
@@ -1169,6 +1186,10 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._settings.get("model_router_enabled", False),
             self._settings.get("model_router_models", []),
             _router_key_present())
+        # And split traffic's mode and model (the daemon starts the proxy).
+        self._daemon.set_local_split(
+            self._settings.get("local_split_mode", "off"),
+            self._settings.get("local_split_model", ""))
         # And the deploy watch's re-run count, through its clamping setter.
         self._daemon.set_deploy_ci_reruns(
             self._settings.get("deploy_ci_reruns", 2))
@@ -2763,6 +2784,30 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._daemon.set_model_router(
                 enabled, self._settings.get("model_router_models", []),
                 _router_key_present())
+        self._republish_board()
+
+    def _set_local_split_mode(self, value) -> None:
+        """Settings → Board → Local model → Send some work to the local model:
+        `off`, `background` or `helpers`. On the AppKit thread; stored, handed
+        to the daemon as a whole-attribute swap (the daemon starts or stops
+        the proxy on its own loop, and logs the change for analytics) and the
+        board republished through `run_coroutine_threadsafe`."""
+        mode = _split_mode(value)
+        self._settings["local_split_mode"] = mode
+        save_preferences(updates={"local_split_mode": mode})
+        if self._daemon:
+            self._daemon.set_local_split(
+                mode, self._settings.get("local_split_model", ""))
+        self._republish_board()
+
+    def _set_local_split_model(self, value) -> None:
+        """The Ollama tag split traffic runs on; `""` is the default."""
+        model = _split_model(value)
+        self._settings["local_split_model"] = model
+        save_preferences(updates={"local_split_model": model})
+        if self._daemon:
+            self._daemon.set_local_split(
+                self._settings.get("local_split_mode", "off"), model)
         self._republish_board()
 
     def _set_model_router_models(self, value) -> None:
@@ -4372,6 +4417,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_mission_local_model":    lambda app, v: app._set_mission_local_model(str(v)),
         "set_model_router":           lambda app, v: app._set_model_router(v),
         "set_model_router_models":    lambda app, v: app._set_model_router_models(v),
+        "set_local_split_mode":       lambda app, v: app._set_local_split_mode(v),
+        "set_local_split_model":      lambda app, v: app._set_local_split_model(v),
         "set_model_router_key":       lambda app, v: app._set_model_router_key(v),
         "set_deploy_ci_reruns":       lambda app, v: app._set_deploy_ci_reruns(int(v)),
         "set_board_parallel_root":    lambda app, v: app._set_board_parallel_root(v),

@@ -513,6 +513,8 @@ def test_the_diarys_kind_tuple_is_unchanged_by_the_auto_start():
         # refusal; fixed words and numbers.
         "model_router_changed", "router_launch_started",
         "router_launch_refused",
+        # Split traffic (`split_proxy.py`): the mode changed; an enum only.
+        "local_split_changed",
         # The daily analytics review (`analytics_review.py`): counts only.
         "analytics_review", "analytics_proposal",
         # An agent's papercut: a status and subject kind only.

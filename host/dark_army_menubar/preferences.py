@@ -231,6 +231,12 @@ DEFAULTS = {
     # them. The client key is never a preference; it is a private file.
     "model_router_enabled": False,
     "model_router_models": [],
+    # Split traffic (`docs/local-model.md`, *Split traffic*): `off` (the
+    # default, everything on Anthropic), `background` or `helpers`, and the
+    # Ollama tag it runs on (`""` is the default). New keys, never renamed: an
+    # older build ignores them.
+    "local_split_mode": "off",
+    "local_split_model": "",
     # How many times a deploy's watch of the GitHub checks its push started
     # (and Dark Army's own TestFlight step) re-runs a run no runner picked
     # up (`deploys.rerun_rule`). 0 is off; clamped to 0..3 by the daemon's

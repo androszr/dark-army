@@ -8776,6 +8776,8 @@ class BoardVerbsMixin:
         elif least_used and self.launch_accounts_enabled:
             account, reason = self._mission_tab_account()
             argv, _account = await self._wrap_on_account(argv, account, reason)
+        else:
+            argv = self._split_wrap(argv)
         spawned, spawn_detail, pid = await dispatch.spawn_local(
             canonical, argv, mission.PTY_NAME,
             stamp=origin.stamp("mission"))
@@ -21738,8 +21740,10 @@ class BoardVerbsMixin:
         if local and str(tool or "") == "claude":
             logger.info("launch on the local model: %s", local)
             return dispatch.local_argv(argv, local), ""
-        if str(tool or "") != "claude" or not self.launch_accounts_enabled:
+        if str(tool or "") != "claude":
             return argv, ""
+        if not self.launch_accounts_enabled:
+            return self._split_wrap(argv), ""
         account, reason = self._launch_account_for(
             "claude", ceiling=ceiling, unknown_holds=unknown_holds)
         return await self._wrap_on_account(argv, account, reason)
@@ -21775,7 +21779,9 @@ class BoardVerbsMixin:
             argv = dispatch.remote_control_argv(argv)
         logger.info("launch account: %s (%s)%s", label, reason,
                     ", Remote Control on" if remote else "")
-        return dispatch.account_argv(argv, folder), label
+        # Split traffic: led after the account's own lead, and only on a
+        # launch that is not local or router (`dispatch.split_argv`).
+        return self._split_wrap(dispatch.account_argv(argv, folder)), label
 
     @staticmethod
     def _copy_trust_to_account(folder: str) -> bool:

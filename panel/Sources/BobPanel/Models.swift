@@ -110,6 +110,10 @@ struct Snapshot: Decodable {
     /// router*). Absent from an older daemon: `state == ""`, and Settings
     /// draws the switch off with no words.
     var modelRouter = ModelRouterSection()
+    /// Split traffic's mode, model and proxy state (`local_split`,
+    /// loopback-only; `docs/local-model.md`, *Split traffic*). Absent from an
+    /// older daemon: `mode == ""`, and Settings draws Off.
+    var localSplit = LocalSplitSection()
     /// The fleet activity map's calls and stations (loopback-only on the
     /// daemon). Absent from an older daemon, which decodes
     /// `available == false` and leaves the map with nothing to draw.
@@ -166,6 +170,7 @@ struct Snapshot: Decodable {
         case maintenance
         case settingAsks
         case modelRouter
+        case localSplit
     }
 
     enum CodingKeys: String, CodingKey {
@@ -178,6 +183,7 @@ struct Snapshot: Decodable {
         case localModel = "local_model"
         case settingAsks = "setting_asks"
         case modelRouter = "model_router"
+        case localSplit = "local_split"
         case fleetFigures = "fleet_figures"
         case reconcilerAvailable = "reconciler_available"
         case reconcilerError = "reconciler_error"
@@ -278,6 +284,10 @@ struct Snapshot: Decodable {
             modelRouter = try c.decode(ModelRouterSection.self,
                                        forKey: .modelRouter)
         } else { carried.insert(.modelRouter) }
+        if c.contains(.localSplit) {
+            localSplit = try c.decode(LocalSplitSection.self,
+                                      forKey: .localSplit)
+        } else { carried.insert(.localSplit) }
     }
 
     init() {}
