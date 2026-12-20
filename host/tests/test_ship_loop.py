@@ -8,7 +8,10 @@ import importlib.util
 import json
 import os
 import stat
+import subprocess
 from pathlib import Path
+
+import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 LOOP = REPO / ".claude/skills/buildidea/loop.py"
@@ -301,3 +304,78 @@ def test_a_deleted_ledger_is_recreated_on_re_close(tmp_path):
     out, _ = _close(tmp_path, scratch, "--friction", "none")
     assert out[-1].startswith("RECORDED ") and "failed" not in out[-1]
     assert len(ledger.read_text().splitlines()) == 1
+
+
+PACK_IMPLEMENT = (REPO / "host/dark_army_menubar/agent_pack/template/.claude/skills"
+                  / "buildidea/references/implement.md")
+
+
+def _git(cwd, *argv):
+    subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", *argv],
+                   cwd=str(cwd), check=True, capture_output=True)
+
+
+def _main_and_worktree(tmp_path):
+    main = tmp_path / "proj"
+    main.mkdir()
+    _git(main, "init", "-q")
+    (main / "a.txt").write_text("a")
+    _git(main, "add", "a.txt")
+    _git(main, "commit", "-q", "-m", "one")
+    tree = main / ".worktrees" / "card-1"
+    _git(main, "worktree", "add", "-q", "-b", "card/1", str(tree))
+    return main, tree
+
+
+@pytest.mark.slow
+def test_project_root_from_a_worktree_is_the_main_checkout(tmp_path, monkeypatch):
+    main, tree = _main_and_worktree(tmp_path)
+    monkeypatch.chdir(tree)
+    assert loop.project_root() == os.path.realpath(str(main))
+    monkeypatch.chdir(main)
+    assert loop.project_root() == os.path.realpath(str(main))
+
+
+@pytest.mark.slow
+def test_dedup_without_root_matches_from_a_worktree(tmp_path, monkeypatch):
+    main, tree = _main_and_worktree(tmp_path)
+    state = _state(tmp_path, [{"title": "Friction: flaky timer test",
+                               "root": os.path.realpath(str(main))}])
+    monkeypatch.chdir(tree)
+    out = _run(["dedup", "--title", "Friction: flaky timer test", "--state-file", state])
+    assert out[0].startswith("DUPLICATE: ")
+
+
+@pytest.mark.slow
+def test_the_row_names_its_project(tmp_path, monkeypatch):
+    main, tree = _main_and_worktree(tmp_path)
+    scratch = _scratch(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.chdir(tree)
+    argv = ["close", "--scratch", str(scratch), "--card", "A card",
+            "--plan", "/p/plan.md", "--verify", "PASS", "--audit", "SHIP",
+            "--integration", "none", "--security", "none", "--closed", "yes",
+            "--check-file", "none", "--state-file", _state(tmp_path, []),
+            "--friction", "none"]
+    _run(argv, env={"HOME": str(home)})
+    row = json.loads((home / ".dark-army" / "ship-runs.jsonl").read_text())
+    assert row["project"] == os.path.realpath(str(main))
+    assert row["v"] == 1
+    assert row["root"] == os.path.realpath(str(tree))  # where the run ran
+
+
+def test_loop_names_no_dark_army_only_file():
+    text = LOOP.read_text()
+    for name in ("issue_report", "first_run_walkthrough",
+                 "test_title_rule_matches_loop_dedup"):
+        assert name not in text, name
+
+
+def test_pack_implement_runs_the_loop_at_handoff():
+    text = PACK_IMPLEMENT.read_text()
+    phase7 = text.split("## Phase 7: handoff", 1)[1]
+    assert phase7.index("loop.py close") < phase7.index("close-out.sh")
+    assert "FRICTION NEW" in phase7 and "Friction from:" in phase7
+    audit = text.split("### Phase 6.7", 1)[1].split("### Phase 6.8", 1)[0]
+    assert "RULE:" in audit
