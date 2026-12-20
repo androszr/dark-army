@@ -2409,6 +2409,12 @@ class ApiServer:
                   else "lt_800" if n < 800 else "gte_800")
         tracker("comm_message_sent", {"surface": "phone", "target": target,
                                       "chars_bucket": bucket}, source=source)
+        # The Chief Agent's **Status & next** button, matched by its fixed
+        # line (`chief.STATUS_LINE`); the words are never sent. Imported
+        # here, not at the top: `chief` pulls in the channel server.
+        from . import chief as chief_mod
+        if text == chief_mod.STATUS_LINE:
+            tracker("chief_status_pressed", {"surface": "phone"}, source=source)
 
     @staticmethod
     def _with_refusal_code(status: int, ctype: str, body: bytes) -> bytes:

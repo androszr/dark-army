@@ -63,6 +63,17 @@ OPENING_PROMPT = (
     "never write code yourself."
 )
 
+#: The line his chat's **Status & next** button types, Mac and phone
+#: (`CommRules.chiefStatus`, pinned word for word by `test_comm_rules.py`).
+#: The sealed door counts a phone press by matching it exactly
+#: (`api_server._track_phone_comm`); the words themselves are never sent.
+STATUS_LINE = (
+    "Status and next steps: brief me on what is happening right now from "
+    "the Bearings digest, needs-you first, then ask what next with one "
+    "AskUserQuestion headed Next: up to three concrete next steps you "
+    "propose, your recommendation first, and Stand by for now as the last "
+    "option.")
+
 #: The row name before anybody asked him anything, and the prefix after.
 READY_NAME = "Bob - Ready"
 TITLE_PREFIX = "[Chief]: "

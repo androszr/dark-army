@@ -30,7 +30,7 @@ USAGE_EVENTS = (
     "talk_used", "card_change_opened", "project_selected",
     "local_model_chosen", "usage_dial_opened",
     "history_viewed", "history_range_changed", "history_finding_pressed",
-    "machine_processes_expanded", "chief_opened",
+    "machine_processes_expanded", "chief_opened", "chief_status_pressed",
 )
 EXISTING_EVENTS = (
     "panel_opened", "board_viewed", "composer_opened", "settings_opened",
@@ -78,6 +78,7 @@ VALID = {
     "panel_connection_restored": {"duration_seconds": 60, "failed": 2},
     "comm_message_sent": {"surface": "mac", "target": "agent", "chars_bucket": "lt_200"},
     "comm_stop_pressed": {"surface": "mac"},
+    "chief_status_pressed": {"surface": "mac"},
     "comm_link_lost_shown": {"surface": "mac"},
     "comm_completion_used": {"kind": "slash"},
     "comm_copy_pressed": {"surface": "mac", "what": "markdown"},
