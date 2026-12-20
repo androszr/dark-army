@@ -870,3 +870,17 @@ def test_strip_warnings_fold_into_one_line(capsys):
     finally:
         sys.stdin = saved
     assert capsys.readouterr().err == "quiet\n"
+
+
+def test_strip_notes_survives_output_that_is_not_utf8(capsys, monkeypatch):
+    """A stray non-UTF-8 byte from py2app must pass through, not crash the
+    filter: build.sh runs it under pipefail, so a crash fails the build."""
+    import io
+
+    from dark_army_menubar import build_check
+    raw = io.BytesIO(b"before\n\xff\xfe odd\nafter\n")
+    monkeypatch.setattr(sys, "stdin",
+                        io.TextIOWrapper(raw, encoding="utf-8", errors="strict"))
+    assert build_check.main(["strip-notes"]) == 0
+    err = capsys.readouterr().err
+    assert "before" in err and "odd" in err and "after" in err
