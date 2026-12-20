@@ -128,6 +128,7 @@ anonymous `distinct_id`.
 | `talk_used` | a hold of the talk shortcut ends: sent to Mission Control, nothing heard, or refused | `outcome`, `opened` | Do people talk to Mission Control from other apps, and how often does it have to be started first? | live |
 | `card_change_opened` | a file row in a Done card's CHANGES list is opened (not collapsed) | `is_test`, `position`, `tests` | Once tests come first on a Done card, do people open a test file, and is it the first file they open? | live |
 | `board_filter_changed` | a facet value is toggled in the board's Filter beside the search, or the filters are cleared | `facet`, `value`, `on`, `active` | Is the board filter used, and on which facet: who added a card, its kind, area, assistant or needs-you? | live |
+| `usage_dial_opened` | a usage dial's details open in the right column, after a short hover or on a pinning click | `provider` (`claude`, `codex`, `grok`, `other`), `pinned`, `worst` (`calm`, `tight`, `critical`, `unknown`) | Are the usage details read, for which provider, and more often when a window is nearly full? | live |
 
 ### Phone
 
