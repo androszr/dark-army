@@ -11,7 +11,7 @@ final class CyberComposerTypingTests: XCTestCase {
         @State var focused = false
         let seen: (String) -> Void
         var body: some View {
-            CyberTextFieldMac(text: $text, placeholder: "Message Mission Control",
+            CyberTextFieldMac(text: $text, placeholder: "Message Lead Agents",
                               focused: $focused)
                 .onChange(of: text) { _, new in seen(new) }
                 .frame(width: 400)

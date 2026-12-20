@@ -1,4 +1,4 @@
-"""Mission Control — the one standing chief-of-staff session.
+"""Lead Agents — the one standing lead session.
 
 It answers questions about the picture **and acts on them like any other
 session Dark Army opens**: it files cards on the board through the `bob`
@@ -13,12 +13,12 @@ does land there, which is what makes acting from the Comm tab possible.
 
 Pure module: stdlib plus `paths`. It knows the constants that name the
 session, reads the brief off the checkout, and keeps the daemon's record of
-which terminal Mission Control lives in. It spawns nothing, reads no pty
+which terminal Lead Agents lives in. It spawns nothing, reads no pty
 and holds no loop state; `daemon_board.BoardVerbsMixin.open_mission` is the
 verb and `ptyhost` the host.
 
-**The identity is the terminal, never a session id.** A quiet Mission
-Control is evicted on wall-clock staleness like any other row and comes back
+**The identity is the terminal, never a session id.** A quiet Lead
+Agents is evicted on wall-clock staleness like any other row and comes back
 under the same id (or, after `/clear`, a new one in the same process). The
 pty broker keeps the process across a Dark Army restart and re-adopts it by
 its `handle`, so the handle is the one durable fact; `session_id` on the
@@ -28,7 +28,7 @@ still be typed at and attached by the id the phone last drew.
 **The record is forward-compatible both ways.** `load_record` keeps an
 unknown key and defaults a missing one; an older daemon never reads the file
 (it does not know it exists), and a corrupt file reads as `{}` — the cost of
-a lost record is one duplicate Mission Control at most, which `open_mission`
+a lost record is one duplicate Lead Agents at most, which `open_mission`
 also guards against by looking for a live terminal wearing `PTY_NAME`
 whose bound session, when it has one, carries the `mission` origin stamp.
 """
@@ -48,14 +48,18 @@ logger = logging.getLogger("dark-army.mission")
 
 #: The person-facing label: the snapshot's `name` and every word a person
 #: reads. **Never the pty's name** — see `PTY_NAME`.
-NAME = "Mission Control"
+NAME = "Lead Agents"
+#: The `--name` a Lead Agents terminal started before the 20 Dec 2026 rename
+#: still wears: it keeps running across the upgrade, so `_origin_raw` still
+#: knows it as Dark Army's own.
+LEGACY_NAME = "Mission Control"
 
 #: The pty's `name`, what `spawn_local` hands the host and what the adopt
 #: rung and End's identity guard look for. **Longer than 40 characters on
 #: purpose**: a card's terminal is named `card["title"][:40]` (and a refine's
 #: `"refine: " + title`, an ask's `"ask: " + title`, the same slice), so a
-#: name a card could wear — "Mission Control" among them — would let a card
-#: titled so be adopted as Mission Control and closed by End. A 44-character
+#: name a card could wear — "Lead Agents" among them — would let a card
+#: titled so be adopted as Lead Agents and closed by End. A 44-character
 #: name is one no slice of a title can produce. The host keeps 80.
 PTY_NAME = "Mission Control — Dark Army's chief of staff"
 assert len(PTY_NAME) > 40, "a card's terminal name is title[:40]; this must be longer"
@@ -65,7 +69,7 @@ AGENT_NAME = "mission-control"
 
 #: The agent's one-line description, what `--agents` carries beside the brief.
 AGENT_DESCRIPTION = (
-    "Dark Army's chief of staff: answers questions about what the agents "
+    "Dark Army's lead agent: answers questions about what the agents "
     "are doing, where a card is, timelines and pitfalls, and acts when "
     "asked — files cards on the board, spawns helpers, edits files and "
     "runs commands like any other session, asking before each write."
@@ -118,7 +122,7 @@ STATE_SCRATCH_RESOLVED = "/private/tmp/darkarmy-state.json"
 #: indented form is a path route because this rule can carry no `?`.
 CURL_RULE = f"Bash(curl -s {API_URL}/*)"
 
-#: The one board write Mission Control may make without a prompt:
+#: The one board write Lead Agents may make without a prompt:
 #: `dark_army_propose_card`, composed from `channel_server`'s own constants and
 #: never typed by hand (a typo would silently bring the prompt back every
 #: morning, and a broader pattern would pre-approve other verbs). It is safe
@@ -133,10 +137,10 @@ PROPOSE_RULE = "mcp__%s__%s" % (channel_server.CURRENT_NAME,
 #: The two more pre-approved writes, composed the same way and for the same
 #: reason: `dark_army_propose_setting` and `dark_army_open_setting`. Each is
 #: safe because the daemon enforces everything the grant cannot. A proposal
-#: changes no preference: the caller must be Mission Control, the setting must
+#: changes no preference: the caller must be Lead Agents, the setting must
 #: be one of the six on `setting_asks.PROPOSABLE`, and the person's own press
 #: on Apply, in the panel, makes the change. Opening a row only navigates, and
-#: only when the person is reading Mission Control on the Mac. Without the
+#: only when the person is reading Lead Agents on the Mac. Without the
 #: rules each proposal would raise a permission prompt and then still need
 #: Apply, which is two gates for one change.
 PROPOSE_SETTING_RULE = "mcp__%s__%s" % (
@@ -144,7 +148,7 @@ PROPOSE_SETTING_RULE = "mcp__%s__%s" % (
 OPEN_SETTING_RULE = "mcp__%s__%s" % (
     channel_server.CURRENT_NAME, channel_server.tool_name("open_setting"))
 
-#: Dark Army's own logs, readable without a prompt so Mission Control can
+#: Dark Army's own logs, readable without a prompt so Lead Agents can
 #: answer "why did that happen": the menu-bar app's log folder (the daemon
 #: logs to stderr, captured there — `dark_army_menubar/logsetup.py`) and the
 #: event log, **one exact file** inside the state folder, never the folder:
@@ -155,7 +159,7 @@ EVENT_LOG = str(paths.EVENT_LOG_PATH)
 
 def project_read_rules(root, projects=()) -> tuple:
     """`Read` rules for every enrolled project but Dark Army's own checkout
-    (`root`), sorted, so Mission Control can answer about — and, through the
+    (`root`), sorted, so Lead Agents can answer about — and, through the
     ordinary prompt, change — the projects Dark Army runs. Never the home
     folder or the filesystem root (a project enrolled there would grant
     `~/.dark-army/api-token` and every other user file), never a relative
@@ -222,26 +226,26 @@ def allowed_tools(root, projects=()) -> tuple:
 #: to judge: no card, no person-typed text and no store field reaches the
 #: command line.
 OPENING_PROMPT = (
-    "Introduce yourself as Mission Control in one line and wait. Answer "
+    "Introduce yourself as Lead Agents in one line and wait. Answer "
     "a question by reading; act on an instruction like any other session "
     "would — file the card, spawn the helper, make the change — and let "
     "each write ask its permission."
 )
 
-#: Mission Control's row name before anybody has asked it anything — at
+#: Lead Agents' row name before anybody has asked it anything — at
 #: spawn, and again after every `/clear` (a fresh session id whose
 #: transcript holds no person-typed turn yet).
-READY_NAME = "Mission Control - Ready"
+READY_NAME = "Lead Agents - Ready"
 
-#: A Mission Control row that is working on something wears this prefix and
+#: A Lead Agents row that is working on something wears this prefix and
 #: at most `TITLE_WORDS` words of what it is working on, so it reads apart
 #: from the fleet without growing long.
-TITLE_PREFIX = "[MC]: "
+TITLE_PREFIX = "[Lead]: "
 TITLE_WORDS = 5
 
 
 def row_name(request: str, generated: str = "") -> str:
-    """The name a Mission Control row wears. `request` is the first turn a
+    """The name a Lead Agents row wears. `request` is the first turn a
     person typed since spawn or the last `/clear` (`""` when none yet);
     `generated` is the short title minted from it, when one has landed.
     The words are clipped to `TITLE_WORDS` whichever of the two names it."""
@@ -291,7 +295,7 @@ RECORD_DEFAULTS = {
     #: `brief_digest(brief)` of the brief the live terminal was spawned
     #: with. The brief rides `--agents` at spawn and nothing re-reads it —
     #: not `/clear`, not a daemon restart (the broker keeps the process) —
-    #: so a brief edited on disk is invisible to a running Mission Control
+    #: so a brief edited on disk is invisible to a running Lead Agents
     #: until it is spawned again. `open_mission` compares this against the
     #: file and replaces a terminal spawned on an older brief. A record
     #: written before the key existed reads `""`, which is *stale*: that
@@ -314,24 +318,26 @@ def brief_path(root) -> Path:
     return Path(str(root)) / BRIEF_RELPATH
 
 
-def read_brief(root) -> tuple[str, str]:
+def read_brief(root, relpath: str = BRIEF_RELPATH,
+               who: str = NAME) -> tuple[str, str]:
     """`(brief, refusal)`. The brief is `""` with the reason in words when
     the file is missing, empty or over `MAX_BRIEF_BYTES` — an oversize file
     is refused rather than truncated, because a truncated brief is a
-    different brief."""
-    path = brief_path(root)
+    different brief. `relpath` and `who` name another brief of the same
+    shape (the Chief Agent's, `chief.read_brief`)."""
+    path = Path(str(root)) / relpath
     try:
         raw = path.read_bytes()
     except FileNotFoundError:
-        return "", f"Mission Control's brief is missing ({BRIEF_RELPATH})"
+        return "", f"{who}'s brief is missing ({relpath})"
     except OSError as exc:
-        return "", f"Mission Control's brief could not be read: {exc}"
+        return "", f"{who}'s brief could not be read: {exc}"
     if len(raw) > MAX_BRIEF_BYTES:
-        return "", (f"Mission Control's brief is too long "
+        return "", (f"{who}'s brief is too long "
                     f"({len(raw)} bytes, at most {MAX_BRIEF_BYTES})")
     text = raw.decode("utf-8", "replace").strip()
     if not text:
-        return "", f"Mission Control's brief is empty ({BRIEF_RELPATH})"
+        return "", f"{who}'s brief is empty ({relpath})"
     return text, ""
 
 
@@ -371,7 +377,7 @@ def load_record(path) -> dict:
 
 def save_record(path, record: dict) -> None:
     """Write `record` atomically at 0600. `OSError` is logged, never raised:
-    a record that could not be written costs one duplicate Mission Control
+    a record that could not be written costs one duplicate Lead Agents
     at the next restart, not a verb that failed."""
     path = Path(str(path))
     try:
@@ -384,7 +390,7 @@ def save_record(path, record: dict) -> None:
 
 def record_alive(record: Optional[dict], term) -> bool:
     """Whether `term` — the terminal at the record's handle, or None — is
-    Mission Control alive: a terminal exists, has not exited and still wears
+    Lead Agents alive: a terminal exists, has not exited and still wears
     `PTY_NAME`."""
     if term is None or not record:
         return False

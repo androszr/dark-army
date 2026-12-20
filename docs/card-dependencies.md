@@ -277,7 +277,7 @@ fills the composer's waits-on box and nothing reaches `board.db` until Create.
 
 `tools/board_link_dependencies.py` links a project's existing cards from a list
 of titles (`tools/dependency-maps/ai-viber.txt` ships). Stdlib only, run by a
-person from a shell — never by Mission Control, whose grant has no token, and
+person from a shell — never by Lead Agents, whose grant has no token, and
 never by an agent run against the live board. A dry run by default: it resolves
 every title on the live board at that moment (plus the Done archive), prints
 each link with the card's column and revision, and writes nothing; any missing

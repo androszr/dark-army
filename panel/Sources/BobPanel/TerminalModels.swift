@@ -170,7 +170,7 @@ struct TerminalScreen: Equatable {
 }
 
 
-/// Mission Control's extra terminals — the Comm tab's **+** — as the
+/// Lead Agents' extra terminals — the Comm tab's **+** — as the
 /// `mission.tabs` list publishes them: an id the daemon minted (never a
 /// terminal handle), the session running in it and whether it is held.
 /// Its rules are `MissionTabRules` (`MissionTabs.swift`).
@@ -185,12 +185,15 @@ struct MissionTab: Decodable, Equatable, Identifiable {
     /// The Ollama tag the tab runs on, `""` for Claude; `""` from an older
     /// Mac (`docs/local-model.md`).
     var localModel = ""
-    /// The rail's **Support Control** tab — Mission Control on the local
+    /// The rail's **Support Agents** tab — Lead Agents on the local
     /// model, one at most; false from an older Mac.
     var support = false
+    /// The rail's **Chief Agent** tab (`chief.py`) — one at most; false
+    /// from an older Mac.
+    var chief = false
 
     enum CodingKeys: String, CodingKey {
-        case id, alive, name, support
+        case id, alive, name, support, chief
         case sessionId = "session_id"
         case openedAt = "opened_at"
         case localModel = "local_model"
@@ -198,9 +201,10 @@ struct MissionTab: Decodable, Equatable, Identifiable {
 
     init(id: String = "", sessionId: String = "", alive: Bool = false,
          openedAt: Double = 0, name: String = "", localModel: String = "",
-         support: Bool = false) {
+         support: Bool = false, chief: Bool = false) {
         self.localModel = localModel
         self.support = support
+        self.chief = chief
         self.id = id
         self.sessionId = sessionId
         self.alive = alive
@@ -217,6 +221,7 @@ struct MissionTab: Decodable, Equatable, Identifiable {
         name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
         localModel = (try? c.decodeIfPresent(String.self, forKey: .localModel)) ?? ""
         support = (try? c.decodeIfPresent(Bool.self, forKey: .support)) ?? false
+        chief = (try? c.decodeIfPresent(Bool.self, forKey: .chief)) ?? false
     }
 }
 
@@ -254,8 +259,8 @@ struct MissionLocalOffer: Decodable, Equatable {
     }
 }
 
-/// The `mission` section of `/api/state`: whether Mission Control — the one
-/// standing, read-only chief-of-staff session — is alive, which session it
+/// The `mission` section of `/api/state`: whether Lead Agents — the one
+/// standing, read-only lead session — is alive, which session it
 /// is and where it lives (`BobDaemon.mission_snapshot`). `available` is
 /// stated by the daemon and decodes false when the section is absent (an
 /// older daemon); every other key through the tolerant helpers. Never a
@@ -315,7 +320,7 @@ struct MissionSection: Decodable, Equatable {
 
 extension Agent {
     /// A row with only its session id set — what a terminal pane is handed
-    /// for a session whose row is not on the snapshot yet (Mission Control
+    /// for a session whose row is not on the snapshot yet (Lead Agents
     /// in the seconds between its spawn and its first hook). Every other
     /// field is the decoder's default, so nothing here says more than the
     /// snapshot would.

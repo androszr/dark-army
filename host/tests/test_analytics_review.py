@@ -2,7 +2,7 @@
 """The daily analytics review (`docs/analytics.md`, *The daily review*).
 
 Seams: a temp ledger path, a fake `analytics_pull` module with canned
-`run_query` replies, a stubbed Mission Control (`mission_snapshot`, the
+`run_query` replies, a stubbed Lead Agents (`mission_snapshot`, the
 reconciled categories, prompts, `last_event`), a stubbed `session_io.send_text`
 and a real `BoardStore` on a temp file.
 """
@@ -392,7 +392,7 @@ async def test_the_endpoint_says_404_without_a_review_and_serves_markdown(env):
 async def test_refusals_in_order(env):
     d = env.d
     card, detail, status = await d.propose_analytics_card("someone-else", {})
-    assert card is None and "only Mission Control" in detail
+    assert card is None and "only Lead Agents" in detail
     card, detail, _s = await _propose(env)
     assert "no analytics review is open" in detail
     await _open_review(env)
@@ -489,7 +489,7 @@ async def test_the_handler_logs_each_outcome_and_refuses_the_wrong_caller(
 
     monkeypatch.setattr(env.d, "_board_request_session_fresh", stranger)
     reply = await env.d._handle_board_propose_request(msg)
-    assert reply["ok"] is False and "only Mission Control" in reply["detail"]
+    assert reply["ok"] is False and "only Lead Agents" in reply["detail"]
 
 
 # --- the ledger --------------------------------------------------------------

@@ -42,7 +42,7 @@ final class Arm: ObservableObject {
         /// Review & merge on a Done card: it ends in a merge onto main, so it
         /// is armed then confirmed, in its own slot.
         case reviewMerge
-        /// End on the Comm tab: closes Mission Control's terminal.
+        /// End on the Comm tab: closes Lead Agents' terminal.
         case missionEnd
         /// The Prep row's batch Refine on the Board tab. Its own slot, so a
         /// Refine armed on a card screen can never confirm a batch, nor the

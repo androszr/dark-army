@@ -1,0 +1,234 @@
+"""The Chief Agent — Bob, the one conversation a person delegates through.
+
+Bob is the top of Dark Army's org chart (`plans/2026-12-20-chief-agent.md`):
+the person talks to him, and he hands the work down — cards on the board,
+starts, Lead Agents and Support Agents — and keeps the person told about
+everything that happens below him. He **never writes code**; his brief says
+so, and nothing he is pre-approved for edits a file.
+
+He is a Lead Agents tab of a third kind (`open_mission_tab(chief=True)`),
+so every guard, the pty broker's adoption and the record are Lead
+Agents's own; what differs is the brief, the opening prompt, the display
+name, the pre-approved tools and three verbs only he may call:
+`dark_army_start_card`, `dark_army_review_merge` and `dark_army_delegate`. This module is pure: the
+constants, the tool grant and the briefing's diff and words. The daemon half
+is `daemon_chief.ChiefMixin`.
+
+**Bob is a persona name**, and `test_product_name.py` lets the bare word
+stand only in the closed list of files that draw him.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from . import channel_server, mission
+
+#: The person-facing role and the persona.
+NAME = "Chief Agent"
+PERSONA = "Bob"
+#: The tab name on the record, on Comm's strip and on the rail.
+TAB_NAME = "Bob"
+#: The CLI's `--name` (the terminal title, `/resume`, Remote Control).
+DISPLAY_NAME = "Bob \u2014 Chief Agent"
+#: The `claude --agent` name.
+AGENT_NAME = "chief-agent"
+AGENT_DESCRIPTION = (
+    "Bob, Dark Army's Chief Agent: the person delegates everything "
+    "through him. He files and starts cards, hands work to Lead Agents "
+    "and Support Agents, and keeps the person told about everything "
+    "happening. He never writes code himself."
+)
+BRIEF_RELPATH = "docs/chief-agent-brief.md"
+
+#: The last option of every status interview (`NEXT_QUESTION`): the
+#: person's way of saying "nothing now" without typing.
+STAND_BY = "Stand by for now"
+
+#: What Bob does after every status he gives — the opening briefing, a
+#: relayed BRIEFING and any answer to "what is going on": one
+#: `AskUserQuestion` interview proposing the next steps, his recommendation
+#: first and `STAND_BY` last.
+NEXT_QUESTION = (
+    "Then ask what next with one AskUserQuestion (header \"Next\"): up to "
+    "three concrete next steps you propose — review & merge a finished "
+    "card, start a card, hand something to Lead Agents or Support Agents "
+    "— your recommendation first, and \"" + STAND_BY + "\" as the last "
+    "option.")
+
+OPENING_PROMPT = (
+    "Introduce yourself as Bob, the Chief Agent, in one line, then give "
+    "the person a short briefing of what is happening right now from the "
+    "Bearings digest. " + NEXT_QUESTION + " Delegate every piece of work; "
+    "never write code yourself."
+)
+
+#: The row name before anybody asked him anything, and the prefix after.
+READY_NAME = "Bob - Ready"
+TITLE_PREFIX = "[Chief]: "
+
+#: Every tool of Dark Army's own channel server, pre-approved for Bob alone:
+#: "everything within Dark Army". Each verb still re-checks its caller and
+#: its target at the daemon, and the ones a person must press — Start on a
+#: card Bob only asks for, Apply on a setting — stay the person's.
+CHANNEL_RULE = f"mcp__{channel_server.CURRENT_NAME}"
+
+#: The longest delegation Bob may hand down in one call.
+MAX_DELEGATION_CHARS = 2000
+#: Who Bob may hand work to.
+DELEGATES = ("mission", "support")
+
+#: The briefing's pacing: a person-waiting change goes out after at most
+#: `URGENT_SECONDS`, everything else is gathered for `DIGEST_SECONDS`.
+TICK_SECONDS = 30
+URGENT_SECONDS = 60
+DIGEST_SECONDS = 600
+#: The most lines one briefing carries; the rest is counted.
+MAX_LINES = 24
+#: How long a delegation waits for its answer before it is forgotten.
+DELEGATION_TTL_SECONDS = 6 * 3600
+#: The longest quote of a delegate's last words.
+QUOTE_CHARS = 600
+
+BRIEFING_HEAD = "BRIEFING"
+
+
+def allowed_tools(root, projects=()) -> tuple:
+    """Lead Agents' narrowing grant plus Dark Army's whole channel
+    server. Never `Edit`, `Write` or a wider `Bash`: Bob delegates code."""
+    return (*mission.allowed_tools(root, projects), CHANNEL_RULE)
+
+
+def brief_path(root) -> Path:
+    return Path(str(root)) / BRIEF_RELPATH
+
+
+def read_brief(root) -> tuple[str, str]:
+    """`mission.read_brief`'s contract, for Bob's own brief."""
+    return mission.read_brief(root, relpath=BRIEF_RELPATH, who=NAME)
+
+
+def row_name(request: str, generated: str = "") -> str:
+    """Bob's row name: `READY_NAME` until a person asked something, then
+    `TITLE_PREFIX` and at most `mission.TITLE_WORDS` words."""
+    request = " ".join(str(request or "").split())
+    if not request:
+        return READY_NAME
+    source = " ".join(str(generated or "").split()) or request
+    words = source.split()[:mission.TITLE_WORDS]
+    return TITLE_PREFIX + " ".join(words).rstrip(" .,:;…")
+
+
+def delegation_text(target: str, message: str) -> str:
+    """The words a delegate receives, as its own person's message: who sent
+    it and that the answer travels back on its own."""
+    who = "Lead Agents" if target == "mission" else "Support Agents"
+    return (f"From Bob, the Chief Agent, on the person's behalf, to "
+            f"{who}: {message.strip()} \u2014 When you are done, end with a "
+            "short report; Dark Army hands it back to Bob.")
+
+
+# --- the briefing ----------------------------------------------------------
+
+
+def _one_line(text, limit: int = 90) -> str:
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "\u2026"
+
+
+def card_marks(cards) -> dict:
+    """`{id: (column, link_state, health, title, project)}` for every card
+    the board snapshot carries."""
+    out = {}
+    for card in cards or ():
+        if not isinstance(card, dict):
+            continue
+        cid = str(card.get("id") or "")
+        if not cid:
+            continue
+        health = card.get("run_health")
+        klass = str(health.get("class") or "") if isinstance(health, dict) else ""
+        out[cid] = (str(card.get("column_name") or ""),
+                    str(card.get("link_state") or ""), klass,
+                    _one_line(card.get("title"), 70),
+                    str(card.get("project") or ""))
+    return out
+
+
+def waiting_marks(agents, skip=()) -> dict:
+    """`{session_id: (name, project, question)}` for every session waiting
+    on a person, Bob's own (`skip`) left out."""
+    out = {}
+    rows = (agents or {}).get("waiting") if isinstance(agents, dict) else None
+    for row in rows or ():
+        if not isinstance(row, dict):
+            continue
+        sid = str(row.get("session_id") or "")
+        if not sid or sid in skip:
+            continue
+        q = row.get("question") if isinstance(row.get("question"), dict) else {}
+        out[sid] = (_one_line(row.get("name") or row.get("nickname"), 50),
+                    str(row.get("project") or ""),
+                    _one_line(q.get("text") or row.get("ask_note")
+                              or row.get("last_summary"), 110))
+    return out
+
+
+_COLUMN_WORDS = {"prep": "Prep", "backlog": "Backlog",
+                 "in_progress": "In progress", "done": "Done"}
+
+
+def diff(prev_cards: dict, cur_cards: dict, prev_wait: dict,
+         cur_wait: dict) -> tuple[list, bool]:
+    """`(lines, urgent)`: what changed between two looks, in the person's
+    words, and whether any of it waits on the person. Pure."""
+    lines: list = []
+    urgent = False
+    for sid, (name, project, ask) in cur_wait.items():
+        if sid in prev_wait:
+            continue
+        urgent = True
+        where = f" ({project})" if project else ""
+        tail = f" \u2014 {ask}" if ask else ""
+        lines.append(f"\u23f3 NEEDS YOU: {name or 'a session'}{where}{tail}")
+    for cid, mark in cur_cards.items():
+        column, link, health, title, project = mark
+        where = f" ({project})" if project else ""
+        before = prev_cards.get(cid)
+        if before is None:
+            lines.append(f"\uff0b New card in {_COLUMN_WORDS.get(column, column)}: "
+                         f"{title}{where}")
+            continue
+        if before[0] != column:
+            if column == "done":
+                lines.append(f"\u2713 Done: {title}{where}")
+            elif column == "in_progress":
+                lines.append(f"\u25b8 Started: {title}{where}")
+            else:
+                lines.append(f"\u21c4 Moved to {_COLUMN_WORDS.get(column, column)}: "
+                             f"{title}{where}")
+        if health == "worrying" and before[2] != "worrying":
+            urgent = True
+            lines.append(f"\u26a0 Worrying run: {title}{where}")
+    for cid, mark in prev_cards.items():
+        if cid not in cur_cards and mark[0] != "done":
+            lines.append(f"\u2212 Removed: {mark[3]}")
+    return lines, urgent
+
+
+def answer_line(target: str, words: str) -> str:
+    who = "Lead Agents" if target == "mission" else "Support Agents"
+    return f"\u21a9 {who} answered: {_one_line(words, QUOTE_CHARS)}"
+
+
+def render(lines: list) -> str:
+    """One briefing, as Bob receives it. Dark Army's own words, never the
+    person's: Bob turns it into a well-formatted update."""
+    shown = list(lines[:MAX_LINES])
+    more = len(lines) - len(shown)
+    if more > 0:
+        shown.append(f"\u2026 and {more} more")
+    return (f"{BRIEFING_HEAD} from Dark Army \u2014 tell the person what "
+            "changed, formatted for reading, needs-you first. "
+            + NEXT_QUESTION + "\n"
+            + "\n".join(shown))

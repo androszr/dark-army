@@ -37,7 +37,7 @@ writes the rail it covers: Decide now, the fleet, the tiles, the pipeline
 and the resources rows (`DashboardRules.scopedOwners`) keep the
 rail's choice (`DashboardRules.inScope`), "N more waiting in other
 projects" opens Inbox, the prompt reads `~/dashboard/<scope>`; machine,
-limits, spend, Mission Control and the pulse stay fleet-wide ("all
+limits, spend, Lead Agents and the pulse stay fleet-wide ("all
 projects"). Waits, ages and "last change" ride `DashboardAgeClock` (each second while
 an age is under a minute, then near each minute or hour edge) as leaf
 `TimelineView`s gated on `client.visible`; stages and the session → card map
@@ -228,7 +228,7 @@ opens the run's own terminal row, and a card's folder and branch are read on
 its card.
 The view switch sits on the bar's left, right after the mask and before the
 prompt: it decides what fills the window's left side. Comm is no tab — its door is
-the **Mission Control** tile at the foot of the project rail (below).
+the **Lead Agents** tile at the foot of the project rail (below).
 Empty states are one `Blankslate`; the bar's prompt is the bare path
 `~/board/<scope>`; Increase Contrast swaps `line`/`muted` for
 `control`/`text` (`docs/panel-window-contract.md`, *One empty state*). Inbox is the first case of `Tab` and the panel's default. The Reports
@@ -253,7 +253,7 @@ headline sentence naming where cards lose time, three figures with their change
 against the previous range, a trend of waiting-for-you against agent-working
 with release lines and shaded rule spans, cards finished per day, **What to do
 next** (each line's one button: Review & merge all leaves History and arms the
-Done heading's bulk button for the person's confirm, Mission Control opens the
+Done heading's bulk button for the person's confirm, Lead Agents opens the
 chat, the model router opens Settings → Board, *Show the cards* unfolds the
 line's cards, each opening its card window), where an average card's time goes
 and tokens per finished card (`HistoryInsightsViews.swift`; words drawn
@@ -349,7 +349,7 @@ The phone restores the tab, Menu section, sheet trail and drafts after the
 lock and a cold launch, and reopens each agent on the page it was last left on (`docs/phone-contract.md`,
 *The phone comes back where you left it*). The phone's Comm tab, its shared
 project choice and project screen: `docs/phone-contract.md`, *The Comm tab talks
-to Mission Control*, *One project choice across every tab*, *Siri asks Dark Army*.
+to Lead Agents*, *One project choice across every tab*, *Siri asks Dark Army*.
 An unchanged check-in redraws no phone tab (`docs/phone-contract.md`).
 
 **The rail uses Signal** (`Theme.swift`, `docs/design-system.md`). Generated
@@ -778,17 +778,17 @@ wears `LoadingLine`'s caret).
 waiting on picks is one Needs you entry that opens the run's terminal row
 (`docs/review-runs.md`).
 
-**The Terminals view and Mission Control's tabs**: `docs/panel-window-contract.md`,
+**The Terminals view and Lead Agents' tabs**: `docs/panel-window-contract.md`,
 *The Terminals view*.
 
-**Comm talks to Mission Control** (`CommRail.swift`, `CommRules.swift`),
-inside the **Terminals view**, opened from the **Mission Control** tile at
+**Comm talks to Lead Agents** (`CommRail.swift`, `CommRules.swift`),
+inside the **Terminals view**, opened from the **Lead Agents** tile at
 the foot of the project rail (`ProjectRailRules.missionPress`; a second press
 closes the view, any project choice on the rail leaves it). It is no project
-tab: with `TerminalsPane.missionShown` the strip reads MISSION CONTROL, draws
+tab: with `TerminalsPane.missionShown` the strip reads LEAD AGENTS, draws
 no project tabs and no git switch, and the pane draws `MissionTerminalColumn`
 alone, full width. The + may ask Claude or Local, and a local tab wears LOCAL
-(`docs/local-model.md`, *Mission Control on the local model*). The project tabs list only the rail's chosen projects
+(`docs/local-model.md`, *Lead Agents on the local model*). The project tabs list only the rail's chosen projects
 (`ProjectRailRules.terminalsInScope`, `gitRootsInScope`). `CommRail` (drawn nowhere since 30 Nov) was the status line, the four quick-question chips, a
 `TextEditor` composer with the card composer's `DictateButton` gate, Send
 (`client.terminalInput(session:text:)`, the text route), Open where it is
@@ -800,7 +800,7 @@ that session at a time and the pty's width keeps one owner. **Or a chat**
 (5 Dec 2026, `MissionChatPane.swift`; `CommChat.swift` byte-equal with the
 phone's, `test_comm_chat.py`): Settings ▸ Hosted terminal ▸ *Terminals
 as a chat*, `comm_chat`, on by default, panel-only (the `cyber_cursor`
-shape), for Mission Control and every agent's Terminal tab. The window's
+shape), for Lead Agents and every agent's Terminal tab. The window's
 chrome is Liquid Glass (`Glass.swift`), switched back to the opaque look by
 `classic_look` (off by default, panel-only, the same shape; Settings ▸
 General ▸ *Classic look*; `panel-window-contract.md`, *Classic look*). The terminal

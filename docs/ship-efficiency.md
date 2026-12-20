@@ -182,7 +182,7 @@ inventory running in CI with the host suite. The dated floor moves below
 are the history this paragraph supersedes.
 
 **21 Sep 2026 — the floor moved from 30% to 28%.** The headroom the contract
-reserved for growth had been spent to 76 bytes by the Mission Control, run
+reserved for growth had been spent to 76 bytes by the Lead Agents, run
 health and shunt paragraphs. The out-of-scope-findings rule
 (the *out of scope findings to prep card* plan) grows the auditor
 and reviewer briefs and `references/implement.md` by about 11 KB weighted —
@@ -690,7 +690,7 @@ against the tree on that date; the digests are the bound, the counts a reading.
 | `69e00bc67248` | Field \| Written by \| Why not wider | `docs/context-board.md` | 232 → 257 |
 | `ae654eeeee34` | Both card verbs ask for a summary besi | `docs/context-host.md` | 218 → 219 |
 | `4e8667646457` | Everything waiting on a person is one list | `docs/context-panel.md` | 200 → 254 |
-| `624fde40351a` | The daemon acts on a session in exactly three places | deliberate exception: the count is inside the recorded opening and became "four" with the account hand-off and "five" with the stuck-turn nudge (13 Dec 2026), now `docs/context-host.md`, '**The daemon acts on a session in exactly six places**' (the sixth is the goal-thread wake, 17 Dec 2026) | 83 → 134 |
+| `624fde40351a` | The daemon acts on a session in exactly three places | deliberate exception: the count is inside the recorded opening and became "four" with the account hand-off and "five" with the stuck-turn nudge (13 Dec 2026), now `docs/context-host.md`, '**The daemon acts on a session in exactly seven places**' (the sixth is the goal-thread wake, 17 Dec 2026; the seventh the Chief Agent's briefing, 20 Dec 2026) | 83 → 134 |
 | `70a13ec1fd8e` | Close out afterwards — `bash .claude/skills/buildidea/close-out.sh` | `CLAUDE.md` (retained, edited in place: leaves the terminal open) | 178 → 138 |
 | `9ca0c1ed7e6a` | Any request for a change to this codebase goes through `/buildidea` | `CLAUDE.md` (retained, edited in place: leave the terminal for the person) | 61 → 64 |
 | `9a38cdce7bc4` | **Outcomes are explicit human decisions, | `docs/context-board.md` (the phone may accept or ask for a revision, 3 Dec 2026) | 229 → 250 |
@@ -798,8 +798,8 @@ against the tree on that date; the digests are the bound, the counts a reading.
 {
  "exceptions": {
   "624fde40351a": {
-   "replacement": "docs/context-host.md, '**The daemon acts on a session in exactly six places**'",
-   "why": "The daemon acts on a session in six places since the account hand-off, the stuck-turn nudge (13 Dec 2026) and the goal-thread wake (17 Dec 2026); the count is inside the recorded opening, so it could not stay 'three'."},
+   "replacement": "docs/context-host.md, '**The daemon acts on a session in exactly seven places**'",
+   "why": "The daemon acts on a session in seven places since the account hand-off, the stuck-turn nudge (13 Dec 2026), the goal-thread wake (17 Dec 2026) and the Chief Agent's briefing (20 Dec 2026); the count is inside the recorded opening, so it could not stay 'three'."},
   "91bca2b35cb8": {
    "replacement": "docs/context-host.md, '**A newcomer sees two steps first**'",
    "why": "The first-run checklist lost its middle step (Open it in VS Code) on 29 Nov 2026 with the extension; the opening word is the count, so the paragraph's opening could not stay 'three steps'."},

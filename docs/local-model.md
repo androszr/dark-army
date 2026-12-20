@@ -67,7 +67,7 @@ local_model=)` re-checks both under `_dispatch_lock`.
 
 ## What stays on Claude
 
-Planning (Refine), consults, reviews, Review & merge, Mission Control's main
+Planning (Refine), consults, reviews, Review & merge, Lead Agents' main
 terminal and the daily review line typed into it, a goal's
 pilot and the **stuck-turn judge** (its answer decides whether Dark Army types
 into a session). A local session is never handed to another account
@@ -85,22 +85,22 @@ filed with no model by `_handle_board_card_request` and
 `helpers_local_model`: session titles, card priority, epics, Prepare's Claude
 route). A helper uses the local model only while Ollama's last reading is up and
 lists the tag; otherwise it quietly uses Claude. The default argv of every
-helper is byte-identical. Comm's **+** (a Mission Control conversation, behind
-`mission_local_enabled`, retired 2026-12-20; *Mission Control on the local model* below)
-now opens Claude only; the rail's Support Control tile is the local door.
+helper is byte-identical. Comm's **+** (a Lead Agents conversation, behind
+`mission_local_enabled`, retired 2026-12-20; *Lead Agents on the local model* below)
+now opens Claude only; the rail's Support Agents tile is the local door.
 
-## Mission Control on the local model
+## Lead Agents on the local model
 
-Comm's **+** (`open_mission_tab`) may open an extra Mission Control conversation
+Comm's **+** (`open_mission_tab`) may open an extra Lead Agents conversation
 on the local model. The **main** terminal never does: it is opened implicitly
 (every phone visit to Comm, hold-to-talk), carries the daily analytics review
 line, the channel verbs gated on its session id and the starting guard, so the
 review stays on Claude by construction and a local tab can never receive it or
 file its cards (`propose_analytics_card` refuses any session but main's).
 
-- **The switch is retired (2026-12-20).** The rail's Support Control tile
+- **The switch is retired (2026-12-20).** The rail's Support Agents tile
   (below) replaced it.
-  - The Settings row "Mission Control may run on the local model" is gone.
+  - The Settings row "Lead Agents may run on the local model" is gone.
   - The menu-bar app no longer hands `mission_local_enabled` to the daemon,
     so Comm's **+** always opens Claude conversations, and a `model` on
     `mission_tab_open` is refused in words (`MISSION_LOCAL_OFF_REFUSAL`).
@@ -108,17 +108,17 @@ file its cards (`propose_analytics_card` refuses any session but main's).
     key is never dropped, and an older build still reads it.
   - The daemon's switch code below is kept, and its tests still run it.
 - **One setting**, in Settings ▸ Board ▸ Pipeline beside the helpers' row:
-  **Support Control's local model**, `mission_local_model` (`""` is the
+  **Support Agents' local model**, `mission_local_model` (`""` is the
   suggestion, else `local:<tag>` or `router:<name>` — every model router
   choice is listed after Ollama's tags). A router choice the router lists
-  sets `local_offer.router` and the label `Router · <name>`; Support Control
+  sets `local_offer.router` and the label `Router · <name>`; Support Agents
   then launches through the router (`_account_wrap`'s router branch, no
   account) and refuses — never falls back — while the router is not
-  answering or no longer offers the name. It is listed to Mission Control for
+  answering or no longer offers the name. It is listed to Lead Agents for
   reading and is not on `setting_asks.PROPOSABLE`: a model and cost choice is
   the person's own.
 - **The suggestion** is `local_models.suggest_tag` over Ollama's own list:
-  `RECOMMENDED_TAGS` (`qwen3.8:27b`, `qwen3.6:27b`, `gemma4:31b`), then the first
+  `RECOMMENDED_TAGS` (`qwen3.8:27b`, `muse-glimmer-1.5:latest`, `gemma4:31b`; benchmarked 2026-12-20), then the first
   listed tag (every listed tag reports the `tools` capability, since
   `parse_reading` drops the rest). The daemon composes it once into
   `mission.local_offer` (`offered`, `model`, `label`, `suggested`, `caveat`,
@@ -156,15 +156,15 @@ file its cards (`propose_analytics_card` refuses any session but main's).
 - **Ollama only.** The + choice offers the local model through Ollama, which
   serves the Messages API natively; it never offers a model router model. The
   model router (*The model router* below) is a separate, per-session backend
-  for cards and terminals and stays off Mission Control (*What stays off the
+  for cards and terminals and stays off Lead Agents (*What stays off the
   router*).
 
-## Support Control
+## Support Agents
 
-The Mac rail's **Support Control** tile, directly above Mission Control's
-(`ProjectRail.supportTile`), is Mission Control on the local model with a
+The Mac rail's **Support Agents** tile, directly above Lead Agents'
+(`ProjectRail.supportTile`), is Lead Agents on the local model with a
 door of its own (`plans/2026-12-20-support-control.md`). It is an extra
-Mission Control tab, so it has the same brief, `--agents`, `--allowed-tools`,
+Lead Agents tab, so it has the same brief, `--agents`, `--allowed-tools`,
 opening prompt and board verbs. Everything above about local tabs applies to
 it: no account, no hand-off, never the daily review.
 
@@ -172,13 +172,13 @@ it: no account, no hand-off, never the daily review.
   action `support_open`. That action reads one payload field, `another`
   (only a real `true`), and is on neither `LAN_ACTIONS` nor `REMOTE_ACTIONS`.
 - **Two tabs, its own budget.** The tile's press returns a live support
-  tab's id and spawns nothing; the **+** on Support Control's own strip
-  (`another=True`) opens a second, named `Support Control 2`. At most
+  tab's id and spawns nothing; the **+** on Support Agents' own strip
+  (`another=True`) opens a second, named `Support Agents 2`. At most
   `MAX_SUPPORT_TABS` (2) live at once (`SUPPORT_TABS_FULL_REFUSAL`), and
-  support tabs never count against Mission Control's `MAX_MISSION_TABS` (4),
+  support tabs never count against Lead Agents' `MAX_MISSION_TABS` (4),
   nor its tabs against theirs.
 - **Separate strips.** While a support tab is chosen, Comm's strip draws
-  Support Control's tabs alone; otherwise main and Mission Control's extras
+  Support Agents' tabs alone; otherwise main and Lead Agents' extras
   alone (`ProjectRailRules.stripIds`). Closing a support tab stays on the
   other one while it lives.
 - **The model.** The daemon picks it: `mission.local_offer.model` (the
@@ -189,17 +189,27 @@ it: no account, no hand-off, never the daily review.
 - **When Ollama lists nothing,** it refuses with `SUPPORT_NO_LOCAL_REFUSAL`
   and never falls back to Claude.
 - **The record and the snapshot.** The extras entry carries `support: true`
-  and the name `Support Control`. `mission.tabs[].support` publishes it, and
+  and the name `Support Agents`. `mission.tabs[].support` publishes it, and
   an older build draws it as a plain LOCAL tab.
 - **The tile's counts.** `ProjectRailRules.split` counts its session on the
-  Support Control tile, not on Mission Control's.
+  Support Agents tile, not on Lead Agents'.
 - **Presses.**
-  - A press on Support Control shows the Terminals view on Mission Control
+  - A press on Support Agents shows the Terminals view on Lead Agents
     with a support tab chosen.
   - A second press closes the view.
-  - Mission Control's tile, pressed while Support Control shows, turns to the
+  - Lead Agents' tile, pressed while Support Agents shows, turns to the
     main conversation.
 - **Measured.** It logs diary `mission_tab_opened` with `kind: support`.
+- **A trimmed launch.** Every Lead Agents or Support Agents tab on a local or
+  router model starts with `dispatch.LEAN_FLAGS` (`--tools
+  Read,Grep,Glob,Bash`, `--disable-slash-commands`, `--strict-mcp-config`)
+  and `dispatch.LEAN_ENV` (no CLAUDE.md, no thinking, no auto-memory).
+  Measured on 2026-12-20: the full first request was ~70k tokens — past
+  `qwen3.8:27b`'s 64k window — and this Mac reads ~280 tokens a second, so no
+  first word came in five minutes. Trimmed, the first answer was 7,136
+  tokens in 23 s (13,037 and 46 s with CLAUDE.md kept). Chat is typed into
+  the terminal, never sent over MCP, so Comm loses nothing; the board tools
+  (`dark_army_add_card` …) are not there, so it reads and answers.
 
 ## The figures, and their limits
 
@@ -252,7 +262,7 @@ phone (plan `plans/2026-12-19-limit-switch-to-local.md`).
 
 - **Which sessions.** Claude, not background, not already local, the limit
   card current, no permission prompt or question open, in a terminal Dark Army
-  hosts, of kind `card` or `adhoc`. Mission Control (main and tabs) and a
+  hosts, of kind `card` or `adhoc`. Lead Agents (main and tabs) and a
   goal's pilot stay on Claude (*What stays on Claude*). One predicate,
   `HandoffMixin._switch_local_facts`, serves the row's flag and the verb, so
   they cannot disagree; the pure order of refusals is
@@ -402,7 +412,7 @@ a follow-up.
 
 ### What stays off the router
 
-A goal's `step_model`, Dark Army's helpers, Mission Control and a goal's pilot
+A goal's `step_model`, Dark Army's helpers, Lead Agents and a goal's pilot
 stay as they are; there is no usage ledger, figure, savings line or speed test
 for router runs. Measured by the diary kinds `model_router_changed`,
 `router_launch_started` and `router_launch_refused`, and `backend`
@@ -470,7 +480,7 @@ defaulted on read.
   `ANTHROPIC_BASE_URL=http://127.0.0.1:19877`,
   `ANTHROPIC_DEFAULT_HAIKU_MODEL=<model>` and, in `helpers`,
   `CLAUDE_CODE_SUBAGENT_MODEL=<model>`; applied at the end of
-  `_account_wrap` / `_wrap_on_account` and on a plain Mission Control start
+  `_account_wrap` / `_wrap_on_account` and on a plain Lead Agents start
   (`BobDaemon._split_wrap`), never on a local or router argv, Codex or Grok.
   If the proxy is not listening or Ollama does not list the model, the start
   goes out unchanged and one line is logged. Sessions started before a change

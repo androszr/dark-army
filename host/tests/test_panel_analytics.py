@@ -30,7 +30,7 @@ USAGE_EVENTS = (
     "talk_used", "card_change_opened", "project_selected",
     "local_model_chosen", "usage_dial_opened",
     "history_viewed", "history_range_changed", "history_finding_pressed",
-    "machine_processes_expanded",
+    "machine_processes_expanded", "chief_opened",
 )
 EXISTING_EVENTS = (
     "panel_opened", "board_viewed", "composer_opened", "settings_opened",
@@ -88,6 +88,7 @@ VALID = {
     "history_viewed": {"range": "30d", "findings": 4, "headline": "wait"},
     "history_range_changed": {"range": "7d"},
     "history_finding_pressed": {"kind": "unmerged", "verb": "review_merge_all"},
+    "chief_opened": {"surface": "rail"},
 }
 
 FORGED = {"project": "dark-army", "title": "fix login", "root": "/Users/x/repo"}

@@ -918,7 +918,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # Group cards into epics automatically (`docs/epics.md`); the
             # "Regroup now" press works whatever this says.
             "board_epics": bool(prefs.get("board_epics", True)),
-            # Where Mission Control makes a new project; "" = inferred.
+            # Where Lead Agents makes a new project; "" = inferred.
             "projects_folder": (prefs.get("projects_folder")
                                 if isinstance(prefs.get("projects_folder"), str)
                                 else ""),
@@ -934,7 +934,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             "default_tool": str(prefs.get("default_tool") or "claude"),
             # Dark Army's helpers on the local model; `""` is Claude.
             "helpers_local_model": str(prefs.get("helpers_local_model") or ""),
-            # Comm's + may offer Mission Control on the local model.
+            # Comm's + may offer Lead Agents on the local model.
             "mission_local_enabled": prefs.get("mission_local_enabled") is True,
             "mission_local_model": str(prefs.get("mission_local_model") or ""),
             # The model router: the switch and the typed names, tolerant of
@@ -1063,7 +1063,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 if isinstance(prefs.get("dictation_shortcut"), dict)
                 else {}
             ),
-            # Hold to talk to Mission Control from any app. Off by default;
+            # Hold to talk to Lead Agents from any app. Off by default;
             # the key reads the default when the stored value is malformed.
             "talk_enabled": prefs.get("talk_enabled") is True,
             "talk_shortcut": _talk_shortcut_or_default(
@@ -1205,9 +1205,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         # And the helpers' model, through its shape-checking setter.
         self._daemon.set_helpers_local_model(
             self._settings.get("helpers_local_model", ""))
-        # And Mission Control's local conversations, switch and model.
+        # And Lead Agents' local conversations, switch and model.
         # `mission_local_enabled` is no longer handed over (2026-12-20): its
-        # Settings row is gone and Support Control is the one local door, so
+        # Settings row is gone and Support Agents is the one local door, so
         # Comm's + stays on Claude whatever an old file says.
         self._daemon.set_mission_local_model(
             self._settings.get("mission_local_model", ""))
@@ -2770,17 +2770,17 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                     self._daemon._publish_board(), self._loop)
 
     def _set_mission_local_enabled(self, on: bool) -> None:
-        """The retired "Mission Control may run on the local model" switch
+        """The retired "Lead Agents may run on the local model" switch
         (2026-12-20). An older panel may still send it: the value is stored
         (the key is never renamed or dropped) but no longer handed to the
-        daemon, so Comm's + stays on Claude; Support Control on the rail is
-        the one door to Mission Control on the local model."""
+        daemon, so Comm's + stays on Claude; Support Agents on the rail is
+        the one door to Lead Agents on the local model."""
         on = on is True
         self._settings["mission_local_enabled"] = on
         save_preferences(updates={"mission_local_enabled": on})
 
     def _set_mission_local_model(self, value: str) -> None:
-        """Settings → Pipeline → Support Control's local model: `""` (the
+        """Settings → Pipeline → Support Agents' local model: `""` (the
         suggestion), `local:<tag>` or `router:<name>` (the model router).
         `_set_helpers_local_model`'s shape."""
         from dark_army_daemon import dispatch
@@ -3709,7 +3709,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         Cheap on this thread: mark the root in-flight, push so the row greys,
         hand the render and writes to a worker. The ledger is this process's
         file, so the verb rides the panel channel and is not on loopback.
-        `respawn=False` is Mission Control's request (`on_pack_request`): it
+        `respawn=False` is Lead Agents' request (`on_pack_request`): it
         may come from the phone, so it opens no window — no panel respawn and
         no alert, a failure is a log line.
         """
@@ -4941,7 +4941,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         callAfter(run)
 
     def on_pack_request(self, root, profile) -> None:
-        """Mission Control made a project and asked for its agent pack.
+        """Lead Agents made a project and asked for its agent pack.
 
         Loop thread → main thread (`on_preference_request`'s hop), then the
         ordinary install verb, which re-checks the profile against the ones

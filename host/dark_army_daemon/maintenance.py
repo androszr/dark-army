@@ -169,7 +169,7 @@ ADD_CARD_RULES = ("mcp__dark-army__dark_army_add_card",
 
 
 def _read_rules(root) -> tuple:
-    """Mission Control's read rules: `Read` inside the checkout, `Grep` and
+    """Lead Agents' read rules: `Read` inside the checkout, `Grep` and
     `Glob` bare (a `Read` path rule governs them as well)."""
     root = str(root or "").rstrip("/")
     return (f"Read(//{root.lstrip('/')}/**)", "Grep", "Glob")

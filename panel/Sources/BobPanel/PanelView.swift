@@ -42,7 +42,7 @@ struct PanelView: View {
         case inbox = "Inbox"
         case agents = "Agents"
         /// The selected project's live agents as portraits on a ring of
-        /// stations (`FleetMapPane`), with Mission Control's own sessions
+        /// stations (`FleetMapPane`), with Lead Agents' own sessions
         /// drawn on it too. Its own tab since 30 Nov 2026 — Agents is the
         /// table alone, with no Table | Map switch.
         case map = "Map"
@@ -65,7 +65,7 @@ struct PanelView: View {
         /// pages opened now and then, so they are chips
         /// on the window's top bar instead (`tucked`, `BrandBar`) — still one
         /// press and ⌃Tab away, never removed. Comm is no tab: talking to
-        /// Mission Control is its own group in the Terminals view
+        /// Lead Agents is its own group in the Terminals view
         /// (`TerminalsPane`, `CommRail`).
         static let primary: [Tab] = [.inbox, .agents, .map]
 
@@ -119,8 +119,8 @@ struct PanelView: View {
     @State private var terminalsSession: String?
     /// The Terminals view's git switch (`ProjectGitPane`).
     @State private var terminalsShowGit = false
-    /// The Terminals view's **Mission Control** group: Comm's composer and
-    /// chips beside Mission Control's own terminal, in place of the
+    /// The Terminals view's **Lead Agents** group: Comm's composer and
+    /// chips beside Lead Agents' own terminal, in place of the
     /// project tabs' sessions.
     @State private var terminalsMission = false
     /// Where each agent's detail was left — its tab and its Terminal view —
@@ -346,7 +346,7 @@ struct PanelView: View {
         Category.allCases.reduce(0) { $0 + rows($1).count }
     }
 
-    /// One bucket's rows, **less Mission Control's**: its session lives in
+    /// One bucket's rows, **less Lead Agents'**: its session lives in
     /// Dark Army's own checkout and would otherwise be listed as work on that
     /// project; its home is the Comm tab, which reads `snapshot.agents`
     /// directly (`CommRules.isMissionRow`, the phone's `FleetView.allRows`
@@ -356,7 +356,7 @@ struct PanelView: View {
     }
 
     /// The fleet's rows and the folds that read only them, once per change of
-    /// the agents or Mission Control's identity (`FleetFold`).
+    /// the agents or Lead Agents' identity (`FleetFold`).
     private var fleet: FleetFold {
         fleetFolds.fold(agents: snapshot.agents, mission: snapshot.mission)
     }
@@ -1579,7 +1579,7 @@ struct PanelView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                // The flags follow what the view shows: its Mission Control
+                // The flags follow what the view shows: its Lead Agents
                 // group and its git switch draw no agent detail.
                 .onChange(of: terminalsMission) { _, _ in syncKeyFlags() }
                 .onChange(of: terminalsShowGit) { _, _ in syncKeyFlags() }
@@ -1622,7 +1622,7 @@ struct PanelView: View {
         }
     }
 
-    /// Every live hosted session as a Terminals tab — Mission Control is
+    /// Every live hosted session as a Terminals tab — Lead Agents is
     /// already out of `liveRows`.
     private var terminalEntries: [TerminalTabs.Entry] {
         TerminalTabs.entries(
@@ -1643,20 +1643,20 @@ struct PanelView: View {
         ProjectRailRules.terminalsInScope(terminalEntries, selected: boardMirror.projectFilter)
     }
 
-    /// The rail's **Mission Control** tile: open the Terminals view on
-    /// Mission Control's own terminals, or close it when they already show.
+    /// The rail's **Lead Agents** tile: open the Terminals view on
+    /// Lead Agents' own terminals, or close it when they already show.
     private func pressMission() {
         let next = ProjectRailRules.missionPress(terminalsOpen: terminalsOpen,
                                                  missionShown: terminalsMission)
         terminalsMission = next.missionShown
-        // The press that opens Mission Control asks for its chat's caret
+        // The press that opens Lead Agents asks for its chat's caret
         // (`CommFocusRules`); closing it asks for nothing.
         if next.terminalsOpen && next.missionShown { CommFocusGesture.arm() }
         if next.terminalsOpen != terminalsOpen { toggleTerminals() }
     }
 
-    /// The rail's **Support Control** tile: show its conversation (a tab
-    /// id) in Mission Control's terminals, or nil to close the view.
+    /// The rail's **Support Agents** tile: show its conversation (a tab
+    /// id) in Lead Agents' terminals, or nil to close the view.
     private func pressSupport(_ tab: String?) {
         guard let tab else {
             terminalsMission = false
@@ -1669,7 +1669,7 @@ struct PanelView: View {
         if !terminalsOpen { toggleTerminals() }
     }
 
-    /// The talk bubble's **Open Comm**: Mission Control's chat, opened and
+    /// The talk bubble's **Open Comm**: Lead Agents' chat, opened and
     /// never closed (`pressMission`'s open half). A person's gesture, so the
     /// chat asks for the caret.
     private func openMissionComm() {
@@ -1683,9 +1683,9 @@ struct PanelView: View {
         PanelAnalytics.track("terminals_toggled", ["open": terminalsOpen])
         backToDashboard = false
         if terminalsOpen { dashboardOpen = false }
-        // Closed, the view forgets Mission Control: the brand bar's
+        // Closed, the view forgets Lead Agents: the brand bar's
         // Terminals opens on the projects' terminals, the rail's tile on
-        // Mission Control's.
+        // Lead Agents'.
         if !terminalsOpen { terminalsMission = false }
         if terminalsOpen {
             // Opening from a selected hosted row shows that row first.
@@ -1704,7 +1704,7 @@ struct PanelView: View {
             selected: chosen,
             projects: snapshot.board.projects,
             terminalProjects: TerminalTabs.projects(terminalEntries).map(\.name))
-        // Any project choice on the rail leaves Mission Control's terminals
+        // Any project choice on the rail leaves Lead Agents' terminals
         // for the projects' own.
         terminalsMission = false
         if let name = follow.terminalsProject, name != terminalsProject {
@@ -1724,17 +1724,17 @@ struct PanelView: View {
     }
 
     /// What the open Terminals view does with a row asked for: show its
-    /// terminal when Dark Army hosts it in scope — leaving the Mission
-    /// Control group — or close so the row's detail shows. Run on a change
+    /// terminal when Dark Army hosts it in scope — leaving the Lead
+    /// Agents group — or close so the row's detail shows. Run on a change
     /// of `selected`, and by a Jump directly: a Jump to the row that is
     /// already selected changes nothing, and on `onChange` alone it left
-    /// Mission Control (or another session's terminal) on screen.
+    /// Lead Agents (or another session's terminal) on screen.
     private func routeTerminals(to now: String?) {
         guard terminalsOpen else { return }
         if let now, !scopedTerminalEntries.contains(where: { $0.sessionId == now }) {
             toggleTerminals()
         } else {
-            // A hosted row picked leaves the Mission Control group.
+            // A hosted row picked leaves the Lead Agents group.
             if now != nil { terminalsMission = false }
             aimTerminals(at: now)
         }
@@ -2297,7 +2297,7 @@ struct PanelView: View {
     /// The tool call this agent is blocked on, if Dark Army's channel relayed one.
     /// At most one is drawn: a session can only be stopped at one prompt at a
     /// time, and stacking two on a row would say otherwise.
-    /// Mission Control's chat answers a dialog in place: the same bars the
+    /// Lead Agents' chat answers a dialog in place: the same bars the
     /// agent detail draws, only while something is waiting to be pressed.
     private func missionAnswers(_ session: String) -> CommAnswers? {
         guard let (agent, bucket) = snapshot.agents.row(session: session),
@@ -2604,7 +2604,7 @@ struct PanelView: View {
                           onOpenBoard: { showBoard() })
                     .frame(maxHeight: .infinity)
             } else if tab == .map {
-                // Before `allEmpty`: Mission Control alone still draws a map.
+                // Before `allEmpty`: Lead Agents alone still draws a map.
                 fleetMapPane(mapRows)
             } else if allEmpty {
                 empty
@@ -2880,7 +2880,7 @@ struct PanelView: View {
         }
     }
 
-    /// Mission Control's own live sessions — the rows `rows(_:)` keeps out
+    /// Lead Agents' own live sessions — the rows `rows(_:)` keeps out
     /// of every project list — in arrival order.
     private var missionLiveRows: [SectionRow] {
         let mission = snapshot.mission.sessionId
@@ -2897,7 +2897,7 @@ struct PanelView: View {
     }
 
     /// What the Map tab draws: the selected project's live agents (every
-    /// live agent when no project tab is chosen), then Mission Control's
+    /// live agent when no project tab is chosen), then Lead Agents'
     /// sessions, which belong to no project and so are on every map.
     private var mapRows: [SectionRow] {
         let project = tabSlices?.live ?? byStart(liveRows)
@@ -2910,7 +2910,7 @@ struct PanelView: View {
 
     /// The Map tab's pane: the rows above, the daemon's activity section and
     /// the board's card ties. A portrait press is a row press (`tapRow`);
-    /// Mission Control's portrait opens the Terminals view instead, where
+    /// Lead Agents' portrait opens the Terminals view instead, where
     /// its terminal lives.
     private func fleetMapPane(_ live: [SectionRow]) -> some View {
         FleetMapPane(agents: live,

@@ -111,7 +111,7 @@ def defang(text: str) -> str:
 def prompt_for(request: str, words: int = 0) -> str:
     """The whole `-p` argument: the instruction, then the person's own opening
     words, cut to `REQUEST_CHARS`. `words` asks for a shorter title than the
-    default six (Mission Control's rows ask for five)."""
+    default six (Lead Agents' rows ask for five)."""
     text = defang(" ".join((request or "").split())[:REQUEST_CHARS])
     head = PROMPT_TEMPLATE.format(words=words) if words else PROMPT_HEAD
     return head + text

@@ -160,7 +160,7 @@ def _first_user_prompt(transcript_path: str, limit: int = MAX_PROMPT_CHARS,
     """The instruction the person opened with, as the session's name.
 
     `skip_prefixes` passes over turns Dark Army itself typed at spawn
-    (Mission Control's `OPENING_PROMPT`), so the first turn a *person* wrote
+    (Lead Agents' `OPENING_PROMPT`), so the first turn a *person* wrote
     is the one returned.
 
     **The display cut does not live here.** It was 40 (a menu row's width),
@@ -219,7 +219,7 @@ def _first_user_prompt(transcript_path: str, limit: int = MAX_PROMPT_CHARS,
 #: about would be derived from different halves of the transcript.
 #:
 #: Memoised on the file's exact stat (7 Dec 2026): the daemon asks for every
-#: live row on every agents pass, and Mission Control's rows asked by opening
+#: live row on every agents pass, and Lead Agents' rows asked by opening
 #: and parsing their transcript each time — `ai_title:_first_user_prompt;
 #: pathlib:open` was a hot stack in the CPU ledger (`cpu_watch.py`). A file
 #: whose `(mtime_ns, size, inode)` is unchanged gives the answer it gave; any

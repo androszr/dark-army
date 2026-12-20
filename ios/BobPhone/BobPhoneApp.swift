@@ -473,10 +473,15 @@ struct LockedView: View {
 /// 6 Dec 2026; the Needs you list is one press inside it, and `needs` —
 /// a stored draft's tab, the widget's link, a buzz — lands on it.
 enum PhoneTab: String, CaseIterable, Hashable {
-    case dashboard, fleet, board, comm, menu
+    case dashboard, fleet, board, chief, menu
+    /// Comm left the bar for the Menu on 20 Dec 2026, when the Chief
+    /// Agent took its place (`chief`). The value stays so a draft, a link or a
+    /// jump naming `comm` still lands — on the Menu's Comm
+    /// (`ContentView.landComm`). Never a tab item.
+    case comm
 
     /// A tab as a draft or a deep link spells it. `PhoneTab(rawValue:)` is
-    /// tried first, so `comm` lands on the Comm tab and never the Menu. Usage
+    /// tried first, so `comm` is matched before the Menu's sections and lands on the Menu's Comm. Usage
     /// was a tab of its own until the Menu gathered it, so the widget's
     /// `bobphone://usage` still lands — on the Menu — and any other menu
     /// section's name does too, and a retired section's name lands on the
@@ -600,6 +605,7 @@ struct ContentView: View {
         .onChange(of: selectedTab) { PhoneAnalytics.shared.setTab(selectedTab.rawValue) }
         // A tab change retires the Mac's last refusal of a project show or hide.
         .onChange(of: selectedTab) { projectChoice.clearRefusal() }
+        .onChange(of: selectedTab) { landComm() }
         .onChange(of: menuOpen) { dropWaitingTrailIfMoved(); stashPlace() }
         .onChange(of: menuOpen) { PhoneAnalytics.shared.setMenu(menuOpen?.rawValue) }
         .onChange(of: sheets.stack) { stashPlace() }
@@ -641,17 +647,17 @@ struct ContentView: View {
             .tag(PhoneTab.board)
             .environment(\.decryptActive, selectedTab == .board && sheets.top == nil)
 
-            // Mission Control, one tap from anywhere (`CommView.swift`):
-            // its conversation drawn as a chat.
+            // The Chief Agent, one tap from anywhere (`ChiefAgent.swift`):
+            // The Chief Agent's conversation drawn as a chat. Comm is in the Menu.
             NavigationStack {
-                PhoneTabRoot(path: "~/comm", tab: .comm, client: client, pairing: pairing,
+                PhoneTabRoot(path: "~/chief", tab: .chief, client: client, pairing: pairing,
                              outbox: outbox, onForget: forget) {
-                    CommView(client: client, selected: selectedTab == .comm)
+                    CommView(client: client, selected: selectedTab == .chief, chief: true)
                 }
             }
-            .tabItem { Label("Comm", systemImage: "text.bubble") }
-            .tag(PhoneTab.comm)
-            .environment(\.decryptActive, selectedTab == .comm && sheets.top == nil)
+            .tabItem { Label(ChiefAgent.tabLabel, systemImage: "crown") }
+            .tag(PhoneTab.chief)
+            .environment(\.decryptActive, selectedTab == .chief && sheets.top == nil)
 
             // Usage, Scouting and Manual checks, as a grid; a tile pushes its section onto this
             // tab's own stack and the back button returns to the grid.
@@ -757,6 +763,14 @@ struct ContentView: View {
             pendingTrail = nil
             selectedTab = tab
         }
+    }
+
+    /// Comm is a Menu section now: anything that asks for the `comm` tab —
+    /// a jump, a link, a draft, a saved place — lands on the Menu's Comm.
+    private func landComm() {
+        guard selectedTab == .comm else { return }
+        selectedTab = .menu
+        menuOpen = .comm
     }
 
     private func applyPendingTab() {

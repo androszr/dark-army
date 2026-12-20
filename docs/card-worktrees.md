@@ -22,7 +22,7 @@ A batch works on its **head** card's branch in its head card's folder; each
 member is given the same pair as the session is bound to it
 (`_advance_batch_locked`).
 
-Refine (planning), Mission Control, consults and ad-hoc terminals stay in the
+Refine (planning), Lead Agents, consults and ad-hoc terminals stay in the
 main checkout.
 
 **Property 4 stays literal.** `dispatch.guard` still tests the card's `root`

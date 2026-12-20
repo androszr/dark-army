@@ -359,7 +359,7 @@ def _findings(*, cur, rows, facts, turns, board_cards, days, day_names, root):
                           f"{round(needed / 7)} weeks of work"),
                 "detail": (f"{prep} in Prep and {len(waiting) - prep} in Backlog, "
                            f"against {_num(round(per_day, 1))} finished a day."),
-                "verb": "mission_control", "verb_label": "Tidy Prep with Mission Control",
+                "verb": "mission_control", "verb_label": "Tidy Prep with Lead Agents",
                 "count": len(waiting), "cards": []})
 
     day_findings = []  # (kind, groups) — newest first, two each

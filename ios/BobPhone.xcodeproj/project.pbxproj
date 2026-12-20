@@ -198,6 +198,7 @@ DEC1510B000000000000002D = {isa = PBXBuildFile; fileRef = 7B0B0E1A00000000000001
 		7E5A6E5A0000000000000002 /* TerminalPages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5A6E5A0000000000000001; };
 		7E5A6E5A0000000000000004 /* TerminalPagesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5A6E5A0000000000000003; };
 		4D15510A0000000000000002 /* MissionPages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D15510A0000000000000001; };
+		C4F0C4F00000000000000002 /* ChiefAgent.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4F0C4F00000000000000001; };
 		A65EEAD00000000000000004 /* AgentSheetLeadTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A65EEAD00000000000000003; };
 		A65EEAD00000000000000014 /* AgentSheetSwipeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A65EEAD00000000000000013; };
 		4D15510A0000000000000004 /* MissionPagesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D15510A0000000000000003; };
@@ -478,6 +479,7 @@ DEC1510B000000000000003C = {isa = PBXFileReference; explicitFileType = wrapper.c
 		7E5A6E5A0000000000000001 /* TerminalPages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhone/TerminalPages.swift; sourceTree = SOURCE_ROOT; };
 		7E5A6E5A0000000000000003 /* TerminalPagesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhoneTests/TerminalPagesTests.swift; sourceTree = SOURCE_ROOT; };
 		4D15510A0000000000000001 /* MissionPages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhone/MissionPages.swift; sourceTree = SOURCE_ROOT; };
+		C4F0C4F00000000000000001 /* ChiefAgent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhone/ChiefAgent.swift; sourceTree = SOURCE_ROOT; };
 		A65EEAD00000000000000003 /* AgentSheetLeadTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhoneTests/AgentSheetLeadTests.swift; sourceTree = SOURCE_ROOT; };
 		A65EEAD00000000000000013 /* AgentSheetSwipeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhoneTests/AgentSheetSwipeTests.swift; sourceTree = SOURCE_ROOT; };
 		4D15510A0000000000000003 /* MissionPagesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhoneTests/MissionPagesTests.swift; sourceTree = SOURCE_ROOT; };
@@ -680,6 +682,7 @@ DEC1510B000000000000003F = {isa = PBXFrameworksBuildPhase; buildActionMask = 214
 				A65EEAD00000000000000001 /* AgentSheetLead.swift */,
 				A65EEAD00000000000000011 /* AgentSheetSwipe.swift */,
 				4D15510A0000000000000001 /* MissionPages.swift */,
+				C4F0C4F00000000000000001 /* ChiefAgent.swift */,
 				7E5A6E5A0000000000000001 /* TerminalPages.swift */,
 				CA5D5E1D00000000000000001 /* CardSheetSwipe.swift */,
 				E5A5C0DE0000000000000805 /* ConversationCache.swift */,
@@ -1022,6 +1025,7 @@ DEC1510B0000000000000042 = {isa = PBXNativeTarget; buildConfigurationList = DEC1
 				A65EEAD00000000000000002,
 				A65EEAD00000000000000012,
 				4D15510A0000000000000002 /* MissionPages.swift in Sources */,
+				C4F0C4F00000000000000002 /* ChiefAgent.swift in Sources */,
 				7E5A6E5A0000000000000002 /* TerminalPages.swift in Sources */,
 				CA5D5E1D00000000000000002,
 				DEC1510A000000000000000B /* CatchUpState.swift in Sources */,

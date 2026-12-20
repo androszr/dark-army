@@ -60,7 +60,7 @@ ENV_KEY_RE = re.compile(r"\ABOB_COMPANION_ORIGIN\Z")
 #: one that names no card: a person pressing "open a terminal here" is still a
 #: press Dark Army made a terminal for, and an unlabelled one would be exactly the
 #: unattributed row this module exists to remove. `mission` is the other
-#: cardless kind: the one standing Mission Control terminal Dark Army opens
+#: cardless kind: the one standing Lead Agents terminal Dark Army opens
 #: on the Comm tab's first visit (`mission.py`).
 #: `card-review` and `card-merge-fix` are the Done card's review and merge-fix
 #: helpers (`docs/card-worktrees.md`, *Review and merge*).
@@ -177,7 +177,7 @@ _VERBS = {
 #: a verb waiting for a title.
 _WHOLE_LINES = {
     "adhoc": "Dark Army opened this terminal for you",
-    "mission": "Dark Army opened this terminal as Mission Control",
+    "mission": "Dark Army opened this terminal as Lead Agents",
     "review": "Dark Army opened this terminal to review a project",
     "maintenance": "Dark Army opened this terminal for scheduled maintenance",
 }

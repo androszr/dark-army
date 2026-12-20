@@ -40,7 +40,7 @@ enum RailLayout {
     /// shows the board alone. The Terminals view (`terminals`) covers the
     /// board on every tab that is not itself a wide page — Inbox and
     /// Agents — so those rails stay usable beside it; Comm lives inside it,
-    /// as the Mission Control group.
+    /// as the Lead Agents group.
     static func leftPane(tab: PanelView.Tab, selected: String?,
                          terminals: Bool = false) -> LeftPane {
         if tab == .history { return .history }

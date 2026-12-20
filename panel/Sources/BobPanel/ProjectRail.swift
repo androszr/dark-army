@@ -59,24 +59,29 @@ enum ProjectRailRules {
     }
 
     /// One bucket's sessions split between the project tiles and the
-    /// **Mission Control** tile (7 Dec 2026). Mission Control lives in Dark
+    /// **Lead Agents** tile (7 Dec 2026). Lead Agents lives in Dark
     /// Army's own checkout, so its row names that project; counted there,
     /// its question lit the project's red badge while the work waiting was
-    /// Mission Control's. Matched by `CommRules.isMissionRow`, the rule the
+    /// Lead Agents'. Matched by `CommRules.isMissionRow`, the rule the
     /// Fleet lists already use to keep it out of the project.
     ///
-    /// The **Support Control** tab's session (2026-12-20) counts on its own
-    /// tile above, never on Mission Control's.
+    /// The **Support Agents** tab's session (2026-12-20) counts on its own
+    /// tile above, never on Lead Agents'.
     static func split(_ rows: [Agent], mission: MissionSection)
-        -> (projects: [String], mission: Int, support: Int) {
+        -> (projects: [String], mission: Int, support: Int, chief: Int) {
         let tabIds = mission.tabs.map(\.sessionId)
         let supportIds = Set(mission.tabs.filter(\.support).map(\.sessionId)
+            .filter { !$0.isEmpty })
+        let chiefIds = Set(mission.tabs.filter(\.chief).map(\.sessionId)
             .filter { !$0.isEmpty })
         var projects: [String] = []
         var missionCount = 0
         var supportCount = 0
+        var chiefCount = 0
         for row in rows {
-            if supportIds.contains(row.sessionId) {
+            if chiefIds.contains(row.sessionId) {
+                chiefCount += 1
+            } else if supportIds.contains(row.sessionId) {
                 supportCount += 1
             } else if CommRules.isMissionRow(sessionId: row.sessionId, originBy: row.originBy,
                                       missionSessionId: mission.sessionId,
@@ -86,39 +91,59 @@ enum ProjectRailRules {
                 projects.append(row.project)
             }
         }
-        return (projects, missionCount, supportCount)
+        return (projects, missionCount, supportCount, chiefCount)
     }
 
-    /// The live **Support Control** tab, if one is open.
+    /// The live **Chief Agent** tab, if one is open.
+    static func chiefTab(in mission: MissionSection) -> MissionTab? {
+        mission.tabs.first { $0.chief && $0.alive }
+    }
+
+    /// Whether the chosen tab is the Chief Agent's.
+    static func isChief(_ selected: String, mission: MissionSection) -> Bool {
+        let id = MissionTabRules.selection(selected, tabs: mission.tabs)
+        return !id.isEmpty && mission.tabs.contains { $0.id == id && $0.chief }
+    }
+
+    /// Whether the Chief Agent is the conversation on show.
+    static func chiefShown(missionShown: Bool, selected: String,
+                           mission: MissionSection) -> Bool {
+        missionShown && isChief(selected, mission: mission)
+    }
+
+    /// The live **Support Agents** tab, if one is open.
     static func supportTab(in mission: MissionSection) -> MissionTab? {
         mission.tabs.first { $0.support && $0.alive }
     }
 
-    /// Whether Support Control is the conversation on show: Mission
-    /// Control's terminals fill the window and the chosen tab is a support
+    /// Whether Support Agents is the conversation on show: Lead
+    /// Agents' terminals fill the window and the chosen tab is a support
     /// one.
     static func supportShown(missionShown: Bool, selected: String,
                              mission: MissionSection) -> Bool {
         missionShown && isSupport(selected, mission: mission)
     }
 
-    /// Whether the chosen tab is one of Support Control's.
+    /// Whether the chosen tab is one of Support Agents'.
     static func isSupport(_ selected: String, mission: MissionSection) -> Bool {
         let id = MissionTabRules.selection(selected, tabs: mission.tabs)
         return !id.isEmpty && mission.tabs.contains { $0.id == id && $0.support }
     }
 
-    /// The tabs Comm's strip draws: Support Control's own while one of
-    /// them is chosen, else main and Mission Control's extras — the two
+    /// The tabs Comm's strip draws: Support Agents' own while one of
+    /// them is chosen, else main and Lead Agents' extras — the two
     /// never share a strip, as they never share a tab budget.
     static func stripIds(selected: String, mission: MissionSection) -> [String] {
+        if isChief(selected, mission: mission) {
+            return mission.tabs.filter(\.chief).map(\.id)
+        }
         if isSupport(selected, mission: mission) {
             return mission.tabs.filter(\.support).map(\.id)
         }
-        return [""] + mission.tabs.filter { !$0.support }.map(\.id)
+        return [""] + mission.tabs.filter { !$0.support && !$0.chief }.map(\.id)
     }
 
-    /// Support Control's own budget, the daemon's `MAX_SUPPORT_TABS`.
+    /// Support Agents' own budget, the daemon's `MAX_SUPPORT_TABS`.
     static let maxSupportTabs = 2
 
     /// Two capitals: the first letters of the first two words (split on
@@ -206,7 +231,7 @@ enum ProjectRailRules {
 
     /// The terminals the Terminals view lists under a rail choice (1 Dec
     /// 2026): only the chosen projects' terminals, every one under ALL.
-    /// Mission Control is never among them — it has its own tile at the
+    /// Lead Agents is never among them — it has its own tile at the
     /// rail's foot.
     static func terminalsInScope(_ entries: [TerminalTabs.Entry],
                                  selected: Set<String>) -> [TerminalTabs.Entry] {
@@ -219,8 +244,8 @@ enum ProjectRailRules {
         selected.isEmpty ? roots : roots.filter { selected.contains($0.key) }
     }
 
-    /// What a press on the **Mission Control** tile does: opens the
-    /// Terminals view on Mission Control's own terminals, and a press while
+    /// What a press on the **Lead Agents** tile does: opens the
+    /// Terminals view on Lead Agents' own terminals, and a press while
     /// they already show closes the view back to the board.
     static func missionPress(terminalsOpen: Bool, missionShown: Bool)
         -> (terminalsOpen: Bool, missionShown: Bool) {
@@ -256,11 +281,11 @@ struct ProjectRail: View {
     /// `BoardPanelMirror`; its presses call `board` directly.
     let board: BoardState
     @ObservedObject private var boardMirror: BoardPanelMirror
-    /// Mission Control's terminals fill the window: its tile is lit.
+    /// Lead Agents' terminals fill the window: its tile is lit.
     var missionShown = false
-    /// The **Mission Control** tile at the rail's foot was pressed.
+    /// The **Lead Agents** tile at the rail's foot was pressed.
     var onMission: () -> Void = {}
-    /// The **Support Control** tile resolved: a tab id to show it, nil to
+    /// The **Support Agents** tile resolved: a tab id to show it, nil to
     /// close the view (a press while it already shows).
     var onSupport: (String?) -> Void = { _ in }
 
@@ -275,9 +300,13 @@ struct ProjectRail: View {
         self.onSupport = onSupport
     }
     @ObservedObject private var tabChoice = MissionTabChoice.shared
-    /// Support Control's open is in flight.
+    /// Support Agents' open is in flight.
     @State private var supportOpening = false
-    /// The daemon's refusal of a Support Control open, in its words.
+    /// The Chief Agent's open is in flight.
+    @State private var chiefOpening = false
+    /// The daemon's refusal of a Chief Agent open, in its words.
+    @State private var chiefNote = ""
+    /// The daemon's refusal of a Support Agents open, in its words.
     @State private var supportNote = ""
     @State private var pickerOpen = false
     /// The tile whose context menu asked to un-enrol, awaiting the confirm.
@@ -295,14 +324,14 @@ struct ProjectRail: View {
             selected: boardMirror.projectFilter)
     }
 
-    /// Mission Control's own sessions waiting on a person and working.
+    /// Lead Agents' own sessions waiting on a person and working.
     private var missionState: (needsYou: Int, working: Int) {
         let snap = client.snapshot
         return (ProjectRailRules.split(snap.agents.waiting, mission: snap.mission).mission,
                 ProjectRailRules.split(snap.agents.running, mission: snap.mission).mission)
     }
 
-    /// Support Control's session waiting on a person and working.
+    /// Support Agents' session waiting on a person and working.
     private var supportState: (needsYou: Int, working: Int) {
         let snap = client.snapshot
         return (ProjectRailRules.split(snap.agents.waiting, mission: snap.mission).support,
@@ -332,11 +361,15 @@ struct ProjectRail: View {
                 .padding(.vertical, 10)
                 .frame(maxWidth: .infinity)
             }
-            // Pinned at the foot, apart from the projects: Mission Control is
+            // Pinned at the foot, apart from the projects: Lead Agents is
             // nobody's project, so its terminals have a door of their own.
             Rectangle().fill(Theme.rule).frame(width: 28, height: 1)
-            // Support Control sits right above: Mission Control on the
+            // Support Agents sits right above: Lead Agents on the
             // local model, one conversation (`plans/2026-12-20-support-control.md`).
+            // The Chief Agent tops the chart: the one conversation the
+            // person delegates through (`plans/2026-12-20-chief-agent.md`).
+            chiefTile
+                .padding(.top, 10)
             supportTile
                 .padding(.top, 10)
             missionTile
@@ -355,7 +388,13 @@ struct ProjectRail: View {
         } message: { _ in
             Text("Dark Army stops watching this project and it leaves the list. Its cards stay on the board; enrol it again from + or Settings.")
         }
-        .alert("Could not open Support Control", isPresented: Binding(
+        .alert(ChiefAgent.refusedTitle, isPresented: Binding(
+            get: { !chiefNote.isEmpty }, set: { if !$0 { chiefNote = "" } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(chiefNote)
+        }
+        .alert("Could not open Support Agents", isPresented: Binding(
             get: { !supportNote.isEmpty }, set: { if !$0 { supportNote = "" } })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -430,7 +469,7 @@ struct ProjectRail: View {
 
     /// The shared `!` mark beside a plain count, on the rail's own colour so
     /// it reads as a notch in the tile, not a signal: the mark alone is red.
-    /// One drawing for the project tiles and Mission Control's.
+    /// One drawing for the project tiles and Lead Agents'.
     private func waitingBadge(_ count: Text) -> some View {
         HStack(spacing: 1) {
             StateMarkView(mark: .waiting, size: 10)
@@ -452,10 +491,10 @@ struct ProjectRail: View {
             .offset(x: 4, y: 4)
     }
 
-    /// Mission Control's door: an icon in a box, lit while its terminals
+    /// Lead Agents' door: an icon in a box, lit while its terminals
     /// show.
     private var missionTile: some View {
-        let lit = missionShown && !supportLit
+        let lit = missionShown && !supportLit && !chiefLit
         let state = missionState
         return Button(action: pressMission) {
             VStack(spacing: 3) {
@@ -477,7 +516,7 @@ struct ProjectRail: View {
                             busyMark
                         }
                     }
-                Text("mission\ncontrol")
+                Text("lead\nagents")
                     .font(Theme.mono(ProjectRailRules.captionSize))
                     .multilineTextAlignment(.center)
                     .foregroundStyle(lit ? Theme.phosphorBright : Theme.dim)
@@ -487,16 +526,105 @@ struct ProjectRail: View {
             .contentShape(Rectangle())
         }
         .railPress()
-        .help("Mission Control")
+        .help("Lead Agents")
         .accessibilityLabel(state.needsYou > 0
-                            ? "Mission Control, \(state.needsYou) need\(state.needsYou == 1 ? "s" : "") you"
-                            : "Mission Control")
-        .accessibilityHint(lit ? "Closes Mission Control's terminals and shows the board"
-                               : "Opens Mission Control's terminals")
+                            ? "Lead Agents, \(state.needsYou) need\(state.needsYou == 1 ? "s" : "") you"
+                            : "Lead Agents")
+        .accessibilityHint(lit ? "Closes Lead Agents' terminals and shows the board"
+                               : "Opens Lead Agents' terminals")
         .accessibilityAddTraits(lit ? .isSelected : [])
     }
 
-    /// Support Control's door: Mission Control on the local model, lit
+    /// The Chief Agent's sessions waiting on a person and working.
+    private var chiefState: (needsYou: Int, working: Int) {
+        let snap = client.snapshot
+        return (ProjectRailRules.split(snap.agents.waiting, mission: snap.mission).chief,
+                ProjectRailRules.split(snap.agents.running, mission: snap.mission).chief)
+    }
+
+    private var chiefLit: Bool {
+        ProjectRailRules.chiefShown(missionShown: missionShown,
+                                    selected: tabChoice.selected,
+                                    mission: client.snapshot.mission)
+    }
+
+    /// The Chief Agent's door: an icon in a box, lit while his
+    /// conversation shows.
+    private var chiefTile: some View {
+        let lit = chiefLit
+        let state = chiefState
+        return Button(action: pressChief) {
+            VStack(spacing: 3) {
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(lit ? Theme.phosphor.opacity(0.18) : Theme.card)
+                    .overlay(RoundedRectangle(cornerRadius: 8)
+                        .stroke(lit ? Theme.phosphor : Theme.rule, lineWidth: lit ? 1.5 : 1))
+                    .frame(width: 34, height: 34)
+                    // An icon like Lead Agents' and Support Agents' doors;
+                    // dimmed while the open is in flight: nothing spins.
+                    .overlay(Image(systemName: ChiefAgent.railSymbol)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(lit ? Theme.phosphorBright : Theme.dim)
+                        .opacity(chiefOpening ? 0.4 : 1))
+                    .overlay(alignment: .topTrailing) {
+                        if state.needsYou > 0 {
+                            waitingBadge(Text("\(state.needsYou)"))
+                        }
+                    }
+                    .overlay(alignment: .bottomTrailing) {
+                        if state.working > 0 {
+                            busyMark
+                        }
+                    }
+                Text(ChiefAgent.caption)
+                    .font(Theme.mono(ProjectRailRules.captionSize))
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(lit ? Theme.phosphorBright : Theme.dim)
+                    .lineLimit(2)
+                    .frame(width: Self.width - 6)
+            }
+            .contentShape(Rectangle())
+        }
+        .railPress()
+        .disabled(chiefOpening)
+        .help(ChiefAgent.help)
+        .accessibilityLabel(ChiefAgent.accessibilityLabel(needsYou: state.needsYou))
+        .accessibilityHint(lit ? ChiefAgent.closeHint : ChiefAgent.openHint)
+        .accessibilityAddTraits(lit ? .isSelected : [])
+    }
+
+    /// Show the Chief Agent's conversation, opening it first when none is
+    /// alive; a press while it shows closes the view.
+    private func pressChief() {
+        if chiefLit {
+            onSupport(nil)
+            return
+        }
+        if let tab = ProjectRailRules.chiefTab(in: client.snapshot.mission) {
+            onSupport(tab.id)
+            return
+        }
+        chiefOpening = true
+        Task { @MainActor in
+            defer { chiefOpening = false }
+            let result = await client.chiefOpen()
+            guard result.ok else {
+                chiefNote = result.detail.isEmpty
+                    ? ChiefAgent.refusedNote : result.detail
+                return
+            }
+            let id = result.detail
+            for _ in 0..<16 {
+                await client.refresh()
+                if client.snapshot.mission.tabs.contains(where: { $0.id == id }) { break }
+                try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+            PanelAnalytics.track("chief_opened", ["surface": "rail"])
+            onSupport(id)
+        }
+    }
+
+    /// Support Agents' door: Lead Agents on the local model, lit
     /// while its conversation shows.
     private var supportTile: some View {
         let lit = supportLit
@@ -523,7 +651,7 @@ struct ProjectRail: View {
                             busyMark
                         }
                     }
-                Text("support\ncontrol")
+                Text("support\nagents")
                     .font(Theme.mono(ProjectRailRules.captionSize))
                     .multilineTextAlignment(.center)
                     .foregroundStyle(lit ? Theme.phosphorBright : Theme.dim)
@@ -534,26 +662,26 @@ struct ProjectRail: View {
         }
         .railPress()
         .disabled(supportOpening)
-        .help("Support Control — Mission Control on the local model")
+        .help("Support Agents — Lead Agents on the local model")
         .accessibilityLabel(state.needsYou > 0
-                            ? "Support Control, \(state.needsYou) need\(state.needsYou == 1 ? "s" : "") you"
-                            : "Support Control")
-        .accessibilityHint(lit ? "Closes Support Control and shows the board"
-                               : "Opens Mission Control on the local model")
+                            ? "Support Agents, \(state.needsYou) need\(state.needsYou == 1 ? "s" : "") you"
+                            : "Support Agents")
+        .accessibilityHint(lit ? "Closes Support Agents and shows the board"
+                               : "Opens Lead Agents on the local model")
         .accessibilityAddTraits(lit ? .isSelected : [])
     }
 
-    /// Mission Control's tile while Support Control shows turns to the
+    /// Lead Agents' tile while Support Agents shows turns to the
     /// main conversation, view kept open; otherwise the usual press.
     private func pressMission() {
-        if supportLit {
+        if supportLit || chiefLit {
             tabChoice.selected = ""
             return
         }
         onMission()
     }
 
-    /// Show Support Control's conversation, opening it first when none is
+    /// Show Support Agents' conversation, opening it first when none is
     /// alive; a press while it shows closes the view.
     private func pressSupport() {
         if supportLit {
@@ -570,7 +698,7 @@ struct ProjectRail: View {
             let result = await client.supportOpen()
             guard result.ok else {
                 supportNote = result.detail.isEmpty
-                    ? "Dark Army refused to open Support Control." : result.detail
+                    ? "Dark Army refused to open Support Agents." : result.detail
                 return
             }
             let id = result.detail

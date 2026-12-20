@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// The chat over a hosted terminal (5 Dec 2026, `CommChat`): Mission
-/// Control's conversation in Comm, and every agent's Terminal tab, drawn in
+/// The chat over a hosted terminal (5 Dec 2026, `CommChat`): Lead
+/// Agents' conversation in Comm, and every agent's Terminal tab, drawn in
 /// the Claude app's shape instead of the raw terminal, on Settings ▸ General
 /// ▸ Hosted terminal ▸ *Terminals as a chat* (on by default). The terminal
 /// keeps running underneath; the chat reads its journal and types into it. The words are the
 /// session's journal (`GET /api/conversation`, either token), read about
-/// every second while Mission Control works or a sent message waits and
+/// every second while Lead Agents works or a sent message waits and
 /// every four seconds otherwise, and only while this pane is on screen. A
 /// message goes out on `terminal_input`'s text route, exactly as the old
 /// rail's Send did. A new answer arrives whole — a 150 ms fade, selectable
@@ -44,7 +44,7 @@ struct CommChatLog: Equatable {
 }
 
 /// The chat's memory, per session, for the life of the panel: switching
-/// Mission Control's tabs back and forth shows what was held at once.
+/// Lead Agents' tabs back and forth shows what was held at once.
 /// Memory only, never written to disk.
 @MainActor
 final class CommChatFeed: ObservableObject {
@@ -356,7 +356,7 @@ struct CommCaret: View {
     }
 }
 
-/// Mission Control's mark beside its bubbles: its own portrait
+/// Lead Agents' mark beside its bubbles: its own portrait
 /// (`Cast.missionFace`), the monogram only where the art is missing.
 struct CommBadge: View {
     var body: some View {
@@ -369,7 +369,7 @@ struct CommBadge: View {
                     .aspectRatio(contentMode: .fill)
                     .clipShape(Circle())
             } else {
-                Text("MC")
+                Text("LA")
                     .font(Theme.mono(9, weight: .bold))
                     .foregroundStyle(Theme.accent)
             }
@@ -545,11 +545,11 @@ struct MissionChatPane: View {
     var onInputFocus: (Bool) -> Void = { _ in }
     /// Flip this tab to the raw terminal.
     var onShowTerminal: () -> Void = {}
-    /// Who speaks: Mission Control, or an agent's name and provider.
+    /// Who speaks: Lead Agents, or an agent's name and provider.
     var name: String = CommChat.title
-    /// Whether the composer may send; nil reads Mission Control's status.
+    /// Whether the composer may send; nil reads Lead Agents' status.
     var canSend: Bool? = nil
-    /// Mission Control's suggested questions, in a row above the composer.
+    /// Lead Agents' suggested questions, in a row above the composer.
     var chips: Bool = true
     /// What the answer bars the agent's detail already draws (permission,
     /// questions, reply, wrap-up) are built from: drawn above the composer in
@@ -1161,10 +1161,10 @@ struct MissionChatPane: View {
         }
     }
     /// The ask card's lead names whoever is asking: a card run's chat is not
-    /// Mission Control, and its card said so before this.
+    /// Lead Agents, and its card said so before this.
     private var askLead: String { isMission ? CommChat.askLead : "\(name) is waiting on you" }
     private var unavailable: String {
-        isMission ? "Mission Control is \(status)" : "\(name) cannot be typed into right now"
+        isMission ? "Lead Agents is \(status)" : "\(name) cannot be typed into right now"
     }
 
     /// What the `/` and `@` popover lists, from the daemon's own record of
@@ -1572,8 +1572,8 @@ private struct CommComposerMac: View, Equatable {
         }
         .onChange(of: focused) { _, isFocused in onInputFocus(isFocused) }
         // The caret is asked for, not assumed (`CommFocusRules`): it comes to
-        // the field when a person's gesture opened this chat — Mission
-        // Control from the rail, one of its tabs, the chat flipped on — with
+        // the field when a person's gesture opened this chat — Lead
+        // Agents from the rail, one of its tabs, the chat flipped on — with
         // the panel key and no other field holding a caret. A remount nobody
         // asked for, an agent opened by the arrow keys or a hidden panel
         // leave it where it is.

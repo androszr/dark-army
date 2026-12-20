@@ -66,9 +66,9 @@ final class DashboardRulesTests: XCTestCase {
                        "live · 2 working")
         XCTAssertEqual(DashboardRules.pulseWords(connected: true, working: 0, narrowed: true),
                        "live · quiet · all projects")
-        XCTAssertEqual(DashboardRules.missionLine(title: "[MC]: Fix the bar", running: false),
+        XCTAssertEqual(DashboardRules.missionLine(title: "[Lead]: Fix the bar", running: false),
                        "Fix the bar")
-        XCTAssertEqual(DashboardRules.missionLine(title: "Mission Control", running: true),
+        XCTAssertEqual(DashboardRules.missionLine(title: "Lead Agents", running: true),
                        "working on a request")
         XCTAssertEqual(DashboardRules.missionTab(sessionId: "m", mainSessionId: "m",
                                                  mainName: "", tabs: []), "main")

@@ -32,7 +32,7 @@ enum CommRules {
 
     /// The "…" menu's lines above its divider: the chips that are a line
     /// to ask, never Clear (its own confirmed row) or Stop (the send
-    /// button). "Needs me" asks Mission Control about the fleet, so an
+    /// button). "Needs me" asks Lead Agents about the fleet, so an
     /// agent's own chat leaves it out.
     static func menuLines(mission: Bool) -> [(label: String, question: String)] {
         chips.filter { chip in
@@ -149,7 +149,7 @@ enum CommRules {
         return "ready"
     }
 
-    /// Whether a question may be sent: Mission Control is up and has a
+    /// Whether a question may be sent: Lead Agents is up and has a
     /// session to type into. A thinking session still takes a line — the
     /// CLI queues it.
     static func canAsk(status: String) -> Bool {
@@ -161,26 +161,26 @@ enum CommRules {
         status == "ready" || status == "thinking" || status == "starting"
     }
 
-    /// End's words, both platforms (UI audit B2): ending Mission Control
+    /// End's words, both platforms (UI audit B2): ending Lead Agents
     /// cannot be undone, so End arms and the confirm is an inline
     /// `[Cancel] [End]` pair under this question on its own line, away from
     /// the spot that armed it — never a second press on the same button.
     static let endVerb = "End"
-    static let endQuestion = "End Mission Control?"
+    static let endQuestion = "End Lead Agents?"
 
     /// Whether the Open button is drawn: a Mac that could start one has none.
     static func showsOpen(status: String) -> Bool {
         status == "off" || status == "ended"
     }
 
-    /// Whether a fleet row is Mission Control's own session — the one the
+    /// Whether a fleet row is Lead Agents' own session — the one the
     /// Comm tab draws — and so stays **out of the project lists**: it lives
     /// in Dark Army's checkout, but it is not work on that project. Matched
-    /// by the snapshot's `mission.session_id` (a quiet, evicted Mission
-    /// Control keeps its id on the wire) or by the `mission` origin stamp
+    /// by the snapshot's `mission.session_id` (a quiet, evicted Lead
+    /// Agents keeps its id on the wire) or by the `mission` origin stamp
     /// the row carries while its state is live; the two together cover the
     /// `/clear` successor before the record learns its id. The Comm tab's
-    /// extra tabs (its **+**) are Mission Control too: their ids ride
+    /// extra tabs (its **+**) are Lead Agents too: their ids ride
     /// `mission.tabs`, because a quiet extra tab re-bound after eviction
     /// carries no stamp and would otherwise land in the project's list.
     static func isMissionRow(sessionId: String, originBy: String,
@@ -191,10 +191,10 @@ enum CommRules {
         return sessionId == missionSessionId || tabSessionIds.contains(sessionId)
     }
 
-    /// Whether a fleet row stays **off the Fleet lists**: Mission Control's
+    /// Whether a fleet row stays **off the Fleet lists**: Lead Agents'
     /// own row (`isMissionRow`) is, except while it has live helpers and is
     /// not waiting on a person — then the helpers it spawned show up on
-    /// Fleet beside it, as its brief promises. A waiting Mission Control
+    /// Fleet beside it, as its brief promises. A waiting Lead Agents
     /// stays off, so a standing chat never reads as somebody waiting on you.
     static func staysOffFleet(sessionId: String, originBy: String,
                               missionSessionId: String,

@@ -281,7 +281,7 @@ extension DaemonClient {
         await post(["action": "board_loop_renew", "card_id": goal])
     }
 
-    /// Open Mission Control — the one standing chief-of-staff session — or
+    /// Open Lead Agents — the one standing lead session — or
     /// find it alive. `spawnTerminal`'s shape and door (`X-Bob-Token`
     /// through `post`); the daemon starts nothing while one is alive and
     /// refuses in `detail`'s words otherwise.
@@ -289,12 +289,12 @@ extension DaemonClient {
         await post(["action": "mission_open"])
     }
 
-    /// End Mission Control: the one thing that closes its terminal.
+    /// End Lead Agents: the one thing that closes its terminal.
     func missionEnd() async -> ActionResult {
         await post(["action": "mission_end"])
     }
 
-    /// One more Mission Control terminal — Comm's +. The detail of a
+    /// One more Lead Agents terminal — Comm's +. The detail of a
     /// success is the new tab's id (`mission.tabs`).
     func missionTabOpen(model: String = "") async -> ActionResult {
         var body = ["action": "mission_tab_open"]
@@ -302,11 +302,11 @@ extension DaemonClient {
         return await postReporting(body)
     }
 
-    /// The rail's **Support Control**: open Mission Control's one
+    /// The rail's **Support Agents**: open Lead Agents' one
     /// local-model conversation, or find it alive. The daemon picks the
     /// model; the detail of a success is the tab's id (`mission.tabs`).
-    /// `another` is the + on Support Control's own strip: a second tab
-    /// rather than the live one (two at most, apart from Mission Control's).
+    /// `another` is the + on Support Agents' own strip: a second tab
+    /// rather than the live one (two at most, apart from Lead Agents').
     func supportOpen(another: Bool = false) async -> ActionResult {
         if another {
             return await postReporting(["action": "support_open", "another": true])
@@ -314,12 +314,18 @@ extension DaemonClient {
         return await postReporting(["action": "support_open"])
     }
 
-    /// Close one extra Mission Control terminal by its tab id.
+    /// The rail's **Chief Agent**: open his one conversation, or find it
+    /// alive. The detail of a success is the tab's id (`mission.tabs`).
+    func chiefOpen() async -> ActionResult {
+        await postReporting(["action": "chief_open"])
+    }
+
+    /// Close one extra Lead Agents terminal by its tab id.
     func missionTabClose(_ tab: String) async -> ActionResult {
         await post(["action": "mission_tab_close", "tab": tab])
     }
 
-    /// Name a Mission Control terminal tab (`""` is main) — loopback only;
+    /// Name a Lead Agents terminal tab (`""` is main) — loopback only;
     /// `""` as the name goes back to the numbered default. The daemon keeps
     /// it, so the phone draws it too.
     func missionTabRename(_ tab: String, name: String) async -> ActionResult {

@@ -1,11 +1,11 @@
 # host/tests/test_setting_asks.py
-"""Mission Control proposing a Settings change, and opening a Settings row.
+"""Lead Agents proposing a Settings change, and opening a Settings row.
 
 A proposal **changes nothing**: it is one line on Needs you, and the person's
 press on Apply, in the panel, sends the row's own toggle. What is tested here
 is that the closed list of six holds (the kill switch is refused in words),
 that one switch has at most one proposal, that Dismiss and Apply end it, that
-the Settings list Mission Control reads is the panel's, that opening a row
+the Settings list Lead Agents reads is the panel's, that opening a row
 happens only when the person is looking, and that nothing reaches a phone.
 """
 from __future__ import annotations
@@ -104,7 +104,7 @@ async def test_kill_switch_is_refused_in_words(monkeypatch, asked):
     reply = await _propose(daemon, asked, False)
     assert reply["ok"] is False
     assert "kill switch" in reply["detail"]
-    assert "is not a setting Mission Control may propose" in reply["detail"]
+    assert "is not a setting Lead Agents may propose" in reply["detail"]
     assert _snapshot(daemon)["proposals"] == []
     assert daemon._events == [("setting_proposal_made", {
         "setting": "outside", "status": "refused",
@@ -138,7 +138,7 @@ def test_the_list_is_disjoint_from_every_other_door():
 async def test_another_session_and_a_bad_value_are_refused(monkeypatch):
     daemon = _daemon(monkeypatch, caller="some-worker")
     reply = await _propose(daemon, "board_compact", True)
-    assert reply["ok"] is False and "Mission Control" in reply["detail"]
+    assert reply["ok"] is False and "Lead Agents" in reply["detail"]
     assert daemon._events[-1][1]["reason"] == "not_mission"
     daemon = _daemon(monkeypatch)
     for bad in ("yes", 1, None):
@@ -226,7 +226,7 @@ async def test_a_list_showing_the_value_already_set_drops_it_as_matched(
     assert closed[-1]["outcome"] == "matched"
 
 
-# -- the list Mission Control reads ----------------------------------------------
+# -- the list Lead Agents reads ----------------------------------------------
 
 
 def test_clean_inventory_drops_clamps_and_caps():

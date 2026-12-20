@@ -414,8 +414,11 @@ def test_phone_tab_is_five_named_cases():
     match = re.search(r"enum PhoneTab.*?\n\}", app, re.S)
     assert match, "no enum PhoneTab"
     chunk = match.group(0)
-    assert chunk.count("case ") == 1
-    assert "case dashboard, fleet, board, comm, menu" in chunk
+    # Five on the bar, plus `comm`: kept so an old name still lands, on
+    # the Menu's Comm, never drawn as a tab (the Chief Agent took its place).
+    assert chunk.count("case ") == 2
+    assert "case dashboard, fleet, board, chief, menu" in chunk
+    assert "    case comm\n" in chunk
 
 
 def test_usage_report_rows_are_navigation_links_not_inline_sections():

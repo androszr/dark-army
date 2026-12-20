@@ -383,7 +383,7 @@ _OMITTABLE_SECTIONS = (
 # Sections the Mac panel reads on the loopback door and no sealed door ever
 # carries. `phone_picture` is the one seam both phone sites call. `spend` is
 # the dashboard's day at API prices; the phone keeps `fleet_figures`.
-# `setting_asks` is Mission Control's Settings proposals and open request:
+# `setting_asks` is Lead Agents' Settings proposals and open request:
 # Mac only, the phone gets nothing (`docs/transport-contract.md`).
 _LOOPBACK_ONLY_SECTIONS = ("fleet_activity", "spend", "setting_asks",
                            "model_router", "local_split")
@@ -1141,7 +1141,7 @@ class ApiServer:
             # is stated, never inferred: an older daemon sends no section.
             "security": self._daemon.security_snapshot()
             if hasattr(self._daemon, "security_snapshot") else {},
-            # Mission Control: whether the standing chief-of-staff session
+            # Lead Agents: whether the standing lead session
             # is alive, which session it is and where it lives. `available`
             # is stated, never inferred; no handle rides here.
             "mission": self._daemon.mission_snapshot()
@@ -1183,7 +1183,7 @@ class ApiServer:
             # holds no path, URL, key or prompt (`docs/local-model.md`).
             "local_model": self._daemon.local_model_snapshot()
             if hasattr(self._daemon, "local_model_snapshot") else {},
-            # Mission Control's Settings proposals and open request (Mac
+            # Lead Agents' Settings proposals and open request (Mac
             # panel only; `daemon_setting_asks.py`). `available` is stated;
             # loopback-only. Never a preference value beyond the proposal.
             "setting_asks": self._daemon.setting_asks_snapshot()
@@ -2057,7 +2057,7 @@ class ApiServer:
                     *scouting_call, surface="desk")
                 await self._respond(writer, status, ctype, body)
                 return
-            # Mission Control's two verbs are awaited for the same reason:
+            # Lead Agents' two verbs are awaited for the same reason:
             # open starts a session and spends money, End closes one.
             mission_action = self._mission_request(request)
             if mission_action is not None:
@@ -2065,8 +2065,8 @@ class ApiServer:
                     mission_action, request)
                 await self._respond(writer, status, ctype, body)
                 return
-            # Rebuild & restart is awaited for the same reason as the Mission
-            # Control verbs: "nobody is listening" is news the presser gets.
+            # Rebuild & restart is awaited for the same reason as the Lead
+            # Agents verbs: "nobody is listening" is news the presser gets.
             app_action = self._app_request(request)
             if app_action is not None:
                 status, ctype, body = await self._app_action(app_action)
@@ -2087,7 +2087,7 @@ class ApiServer:
                     *lessons_action)
                 await self._respond(writer, status, ctype, body)
                 return
-            # The panel's two bookkeeping posts for Mission Control's Settings
+            # The panel's two bookkeeping posts for Lead Agents' Settings
             # proposals: the inventory and "this proposal was applied".
             setting_action = self._setting_request(request)
             if setting_action is not None:
@@ -2332,7 +2332,7 @@ class ApiServer:
             # action list.
             return self._flags_read(request)
         if request.path == "/api/analytics-review" and request.method == "GET":
-            # The open daily analytics review's digest, for Mission Control's
+            # The open daily analytics review's digest, for Lead Agents'
             # `curl` (`docs/analytics.md`, *The daily review*). An ungated
             # loopback read like `/api/flags`: past `_loopback_host`, on no
             # sealed door and no action list, served from a string held in
@@ -2344,9 +2344,9 @@ class ApiServer:
                     b"no analytics review is open right now\n"
             return 200, "text/markdown; charset=utf-8", text.encode("utf-8")
         if request.path == "/api/settings-list" and request.method == "GET":
-            # The Settings inventory the panel published, for Mission
-            # Control's `curl` (`docs/transport-contract.md`, *Mission
-            # Control's settings asks are loopback-only*). An ungated
+            # The Settings inventory the panel published, for Lead
+            # Agents' `curl` (`docs/transport-contract.md`, *Lead
+            # Agents' settings asks are loopback-only*). An ungated
             # loopback read like `/api/analytics-review`: past
             # `_loopback_host`, on no sealed door and no action list. Row
             # names and on/off only; never a value anybody typed.
@@ -2360,7 +2360,7 @@ class ApiServer:
             return 200, "text/plain; charset=utf-8", text.encode("utf-8")
         if request.path == "/api/state/pretty" and request.method == "GET":
             # The same picture, indented — for a reader that works in lines.
-            # `/api/state` is one line of ~100 KB, which Mission Control's
+            # `/api/state` is one line of ~100 KB, which Lead Agents'
             # `Read` refuses whole (a token ceiling, not a permission) and
             # whose only `Grep` hit is "[Omitted long matching line]"; the
             # brief's pre-approved curl (`mission.CURL_RULE`) cannot carry a
@@ -3101,10 +3101,10 @@ class ApiServer:
         return 200, "application/json", json.dumps(
             report, allow_nan=False).encode()
 
-    #: The two Mission Control verbs, one name each.
+    #: The two Lead Agents verbs, one name each.
     MISSION_ACTIONS = ("mission_open", "mission_end",
                        "mission_tab_open", "mission_tab_close",
-                       "mission_tab_rename", "support_open")
+                       "mission_tab_rename", "support_open", "chief_open")
 
     def _mission_request(self, request: _Request):
         """The action name if this is an authorised `mission_open` /
@@ -3124,7 +3124,7 @@ class ApiServer:
         return str(action)
 
     async def _mission(self, action: str, request: Optional[_Request] = None):
-        """Open or end Mission Control, or open or close one of its extra
+        """Open or end Lead Agents, or open or close one of its extra
         tabs. `_spawn_terminal`'s answer shape: 200 with the daemon's
         detail, 409 for a refusal in its own words. `mission_tab_close`
         reads one payload field, `tab` (the id `mission.tabs` publishes)."""
@@ -3146,9 +3146,9 @@ class ApiServer:
             else:
                 ok, detail = await self._daemon.open_mission_tab()
         elif action == "support_open":
-            # The rail's Support Control tile: the daemon picks the local
+            # The rail's Support Agents tile: the daemon picks the local
             # model itself; the one field read is `another` (a bool, the +
-            # on Support Control's strip asking for a second tab).
+            # on Support Agents' strip asking for a second tab).
             payload = request.json() if request is not None else {}
             another = (isinstance(payload, dict)
                        and payload.get("another") is True)
@@ -3157,6 +3157,10 @@ class ApiServer:
                     support=True, another=True)
             else:
                 ok, detail = await self._daemon.open_mission_tab(support=True)
+        elif action == "chief_open":
+            # The rail's Chief Agent tile and the phone's Chief Agent tab: no
+            # payload field is read; at most one Chief Agent, found alive or opened.
+            ok, detail = await self._daemon.open_mission_tab(chief=True)
         elif action == "mission_tab_close":
             payload = request.json() if request is not None else {}
             tab = payload.get("tab") if isinstance(payload, dict) else None
@@ -3335,7 +3339,7 @@ class ApiServer:
         report = await self._daemon.pilot_lessons_report()
         return 200, "application/json", json.dumps(report).encode()
 
-    #: The panel's two bookkeeping posts for Mission Control's Settings
+    #: The panel's two bookkeeping posts for Lead Agents' Settings
     #: proposals. Desk token only; on neither `LAN_ACTIONS` nor
     #: `REMOTE_ACTIONS` nor `SESSION_ACTIONS`, so no phone and no agent. Neither
     #: carries a preference: the row's own toggle goes by the menu-bar app.
@@ -4691,7 +4695,7 @@ class ApiServer:
         # `board_message` above all carry free text a person typed into a
         # live session — and this verb reaches a **narrower** set of
         # sessions than any of them: only ones Dark Army owns the pty of — a
-        # dispatched card, an ad-hoc terminal or Mission Control. A
+        # dispatched card, an ad-hoc terminal or Lead Agents. A
         # leading slash is typed, the same
         # way the desk types one. An open permission prompt is
         # `TERMINAL_PROMPT_REFUSAL`. A **control character** — any C0 byte
@@ -4754,7 +4758,7 @@ class ApiServer:
         # and can raise none; the log entry stays. No parenthesis in this
         # block.
         "access_alert_ack",
-        # Opening Mission Control from the phone's Comm tab. Strictly less
+        # Opening Lead Agents from the phone's Comm tab. Strictly less
         # than board_dispatch, which is on this tuple and starts arbitrary
         # card work: one fixed executable in one fixed enrolled folder with
         # one fixed brief and a constant opening prompt, at most one alive,
@@ -4766,7 +4770,7 @@ class ApiServer:
         # by identity at the moment it fires; a mistaken End costs one
         # reopen. No parenthesis in this block.
         "mission_end",
-        # One more Mission Control terminal, and closing one: mission_open
+        # One more Lead Agents terminal, and closing one: mission_open
         # and mission_end's reach exactly, the same fixed session in the
         # same folder, at most four extra, closed by identity. It may carry
         # one optional local model tag that the Mac checks against the list
@@ -4774,6 +4778,10 @@ class ApiServer:
         # parenthesis in this block.
         "mission_tab_open",
         "mission_tab_close",
+        # The Chief Agent: mission_tab_open's reach with no field
+        # read, at most one alive, found alive or opened. The phone's Chief Agent tab
+        # opens him. No parenthesis in this block.
+        "chief_open",
         # Starting a review run from the phone's Menu. It opens a session
         # that can act on the project, so its reach is bounded by
         # terminal_input and no lower: one provider in one enrolled folder
@@ -5014,7 +5022,7 @@ class ApiServer:
         # of the line above: answering an agent in its own words from
         # wherever you are is the whole point of the terminal stream, and
         # the verb reaches only sessions on a pty Dark Army hosts — a dispatched
-        # card, an ad-hoc terminal or Mission Control. A leading
+        # card, an ad-hoc terminal or Lead Agents. A leading
         # slash is typed, the same way the desk types one. An open
         # permission prompt is `TERMINAL_PROMPT_REFUSAL`; a control
         # character is `TERMINAL_CONTROL_REFUSAL`. Away it rides the lease
@@ -5065,8 +5073,8 @@ class ApiServer:
         # rides the lease like every other write. No parenthesis in this
         # block.
         "access_alert_ack",
-        # Away as well as at home, and its own decision: asking Mission
-        # Control what the agents are doing from the train is exactly what
+        # Away as well as at home, and its own decision: asking Lead
+        # Agents what the agents are doing from the train is exactly what
         # the relay exists for, and the verb can start nothing but that one
         # session in that one folder. Away it rides the lease, Face ID and
         # the receipt token like every write. No parenthesis in this block.
@@ -5083,6 +5091,10 @@ class ApiServer:
         # parenthesis in this block.
         "mission_tab_open",
         "mission_tab_close",
+        # Away as well as at home: the Chief Agent is who the person talks
+        # to from the train. mission_tab_open's reach, no field read, at most
+        # one alive. No parenthesis in this block.
+        "chief_open",
         # Away as well as at home, and its own decision: a review of what
         # is not yet on the remote is a thing to start from the train, and
         # the press can start nothing but that one provider in that one
@@ -5217,6 +5229,8 @@ class ApiServer:
     BOT_NEVER_ACTIONS = frozenset({
         "board_accept_outcome", "board_request_revision", "spawn_terminal",
         "autopilot_fix",
+        # Opening the Chief Agent, who starts cards, is the person's call.
+        "chief_open",
         # What to scout and which ideas to plan or drop is the person's call.
         "scouting_add", "scouting_plan", "scouting_delete",
         # Sending a link to Magpie and spending the person's Claude usage on
@@ -5604,7 +5618,7 @@ class ApiServer:
             return (200 if ok else 409), "application/json", json.dumps(
                 {"ok": ok, "detail": detail or ""}).encode()
         if action in ("mission_tab_open", "mission_tab_close",
-                      "mission_tab_rename"):
+                      "mission_tab_rename", "chief_open"):
             # The panel route's own handler: `tab` is the field read, and
             # `name` for a rename.
             return await self._mission(action, _PayloadOnly(payload))
