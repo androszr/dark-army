@@ -26,7 +26,7 @@ logger = logging.getLogger("dark-army")
 # `plan_ready` and `awaiting_review` are no longer inbox kinds (the Backlog
 # tab and the Done column carry them); an old client's ack for either is
 # refused as an unknown kind, never honoured.
-# `start_asked` is Mission Control asking for a card to be started: Dismiss
+# `start_asked` is Lead Agents asking for a card to be started: Dismiss
 # is the person's No, and the daemon drops the ask with it.
 # `review_picks` is a review run waiting on the person's picks (key `r:<run id>`,
 # docs/review-runs.md); its fingerprint is `review_picks_material`, so a run
@@ -37,7 +37,7 @@ logger = logging.getLogger("dark-army")
 # `decision` is a card waiting on the person's one-way answer
 # (`dark_army_needs_decision`); its material is the question, so a new
 # question unhides, and answering forgets the row (`forget_kind`).
-# `setting_proposed` is Mission Control proposing a Settings switch (key
+# `setting_proposed` is Lead Agents proposing a Settings switch (key
 # `g:<setting id>`, `daemon_setting_asks.py`); its fingerprint is the proposal's
 # own id, so a newer proposal is a new subject, and Dismiss is the person's No.
 ACK_KINDS = frozenset({"question", "waiting", "ended_work", "manual_check",

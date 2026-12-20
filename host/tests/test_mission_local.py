@@ -1,7 +1,7 @@
-"""Mission Control's extra conversations on the local model.
+"""Lead Agents' extra conversations on the local model.
 
 Comm's + may open a new conversation on an Ollama model behind a Settings
-switch (`docs/local-model.md`, *Mission Control on the local model*). The
+switch (`docs/local-model.md`, *Lead Agents on the local model*). The
 Ollama reading is injected; Ollama is never reached. Exemplar:
 `test_mission_tabs.py`.
 """
@@ -21,7 +21,7 @@ from tests.test_mission_control import (  # noqa: F401 — fixtures
     FORBIDDEN, _close_all, _enrol, _real_spawn, checkout, daemon)
 
 TAG = "qwen3.8:27b"
-LEAD = ["/usr/bin/env", *local_models.env_pairs(TAG)]
+LEAD = ["/usr/bin/env", *dispatch.LEAN_ENV, *local_models.env_pairs(TAG)]
 THIS_MAC = ["inkling-2-mini:q4", "hf.co/unsloth/Inkling-2-Mini-GGUF:UD-Q4_K_XL",
             "gemma4:31b", "qwen3.8:27b", "qwen3.6:27b"]
 REPO = Path(__file__).resolve().parents[2]
@@ -54,7 +54,8 @@ def _ready(d):
 def test_suggest_tag_prefers_the_strongest_installed():
     assert local_models.suggest_tag(THIS_MAC) == "qwen3.8:27b"
     assert local_models.suggest_tag(
-        [t for t in THIS_MAC if t != "qwen3.8:27b"]) == "qwen3.6:27b"
+        [t for t in THIS_MAC if t != "qwen3.8:27b"]
+        + ["muse-glimmer-1.5:latest"]) == "muse-glimmer-1.5:latest"
     assert local_models.suggest_tag(
         ["inkling-2-mini:q4", "gemma4:31b"]) == "gemma4:31b"
     assert local_models.suggest_tag(
@@ -116,8 +117,8 @@ async def test_a_local_tab_runs_on_the_model_with_no_account(
         ok, tab = await d.open_mission_tab(local_model=TAG)
         assert ok, tab
         argv = opened[-1]["argv"]
-        assert argv[:len(LEAD) + 3] == LEAD + [
-            "/usr/local/bin/claude", "--model", TAG]
+        assert argv[:len(LEAD) + 7] == LEAD + [
+            "/usr/local/bin/claude", *dispatch.LEAN_FLAGS, "--model", TAG]
         assert argv[len(LEAD)] == claude[0]
         assert argv[-1] == mission.OPENING_PROMPT
         assert "--name" in argv
@@ -312,7 +313,7 @@ async def test_a_local_tab_cannot_file_the_review_cards(
         extra = d._mission["extras"][0]["session_id"]
         card, detail, status = await d.propose_analytics_card(extra, {})
         assert card is None and status == "refused"
-        assert "only Mission Control" in detail
+        assert "only Lead Agents" in detail
         assert d.mission_snapshot()["session_id"] != extra
     finally:
         await _close_all(d)
@@ -334,7 +335,7 @@ def test_the_setters_and_the_preference_defaults(daemon):
     assert '"mission_local_model": str(prefs.get(' in app
     assert '"set_mission_local_enabled":' in app
     assert '"set_mission_local_model":' in app
-    # The switch is retired (Support Control replaced it): its value is kept
+    # The switch is retired (Support Agents replaced it): its value is kept
     # in the file but never reaches the daemon, so Comm's + stays on Claude.
     assert "self._daemon.set_mission_local_enabled(" not in app
     swift = (REPO / "panel/Sources/BobPanel/Settings.swift").read_text()
@@ -375,7 +376,7 @@ def test_the_events_are_mapped():
     assert not bogus or "surface" not in bogus
 
 
-# --- Support Control: the rail's tile (plans/2026-12-20-support-control.md) --
+# --- Support Agents: the rail's tile (plans/2026-12-20-support-control.md) --
 
 
 @pytest.mark.asyncio
@@ -389,7 +390,7 @@ async def test_support_control_opens_one_local_tab_without_the_switch(
     assert not d.__dict__.get("_mission_local_enabled", False)
 
     async def boom(*_a, **_k):
-        raise AssertionError("an account wrap on Support Control")
+        raise AssertionError("an account wrap on Support Agents")
     monkeypatch.setattr(d, "_wrap_on_account", boom)
     diary: list = []
     monkeypatch.setattr(d, "_log_event",
@@ -403,8 +404,8 @@ async def test_support_control_opens_one_local_tab_without_the_switch(
         assert len(opened) == n + 1
         argv = opened[-1]["argv"]
         # The daemon's own pick: the recommended tag, not the first listed.
-        assert argv[:len(LEAD) + 3] == LEAD + [
-            "/usr/local/bin/claude", "--model", TAG]
+        assert argv[:len(LEAD) + 7] == LEAD + [
+            "/usr/local/bin/claude", *dispatch.LEAN_FLAGS, "--model", TAG]
         assert argv[-1] == mission.OPENING_PROMPT
         snap = d.mission_snapshot()
         entry = next(t for t in snap["tabs"] if t["id"] == tab)
@@ -482,7 +483,7 @@ async def test_support_control_has_its_own_two_tabs_apart_from_mission(
     set_reading(d, _reading(tags=("gemma4:31b", TAG)))
     try:
         await d.open_mission()
-        # Mission Control's every extra place taken.
+        # Lead Agents' every extra place taken.
         for _ in range(daemon_board.MAX_MISSION_TABS):
             _ready(d)
             ok, detail = await d.open_mission_tab()
@@ -490,7 +491,7 @@ async def test_support_control_has_its_own_two_tabs_apart_from_mission(
         _ready(d)
         assert await d.open_mission_tab() == (
             False, daemon_board.MISSION_TABS_FULL_REFUSAL)
-        # Support Control still opens: it is not in Mission Control's limit.
+        # Support Agents still opens: it is not in Lead Agents' limit.
         _ready(d)
         ok, first = await d.open_mission_tab(support=True)
         assert ok, first
@@ -501,13 +502,13 @@ async def test_support_control_has_its_own_two_tabs_apart_from_mission(
         names = {t["id"]: t["name"] for t in d.mission_snapshot()["tabs"]}
         assert names[first] == daemon_board.SUPPORT_TAB_NAME
         assert names[second] == daemon_board.SUPPORT_TAB_NAME + " 2"
-        # Two is Support Control's own maximum.
+        # Two is Support Agents' own maximum.
         _ready(d)
         n = len(opened)
         assert await d.open_mission_tab(support=True, another=True) == (
             False, daemon_board.SUPPORT_TABS_FULL_REFUSAL)
         assert len(opened) == n
-        # And the support tabs never freed nor took a Mission Control place.
+        # And the support tabs never freed nor took a Lead Agents place.
         _ready(d)
         assert await d.open_mission_tab() == (
             False, daemon_board.MISSION_TABS_FULL_REFUSAL)
@@ -515,7 +516,7 @@ async def test_support_control_has_its_own_two_tabs_apart_from_mission(
         await _close_all(d)
 
 
-# --- Support Control on a model router name ---------------------------------
+# --- Support Agents on a model router name ---------------------------------
 
 
 def _router_on(d, monkeypatch, tmp_path, names=("bocian",)):
@@ -560,7 +561,7 @@ async def test_support_control_launches_through_the_router(
     d.set_mission_local_model("router:bocian")
 
     async def boom(*_a, **_k):
-        raise AssertionError("an account wrap on Support Control")
+        raise AssertionError("an account wrap on Support Agents")
     monkeypatch.setattr(d, "_wrap_on_account", boom)
     try:
         await d.open_mission()
@@ -568,9 +569,10 @@ async def test_support_control_launches_through_the_router(
         ok, tab = await d.open_mission_tab(support=True)
         assert ok, tab
         argv = opened[-1]["argv"]
-        lead = ["/usr/bin/env", *router_models.env_pairs("bocian")]
-        assert argv[:len(lead) + 3] == lead + [
-            "/usr/local/bin/claude", "--model", "bocian"]
+        lead = ["/usr/bin/env", *dispatch.LEAN_ENV,
+                *router_models.env_pairs("bocian")]
+        assert argv[:len(lead) + 7] == lead + [
+            "/usr/local/bin/claude", *dispatch.LEAN_FLAGS, "--model", "bocian"]
         entry = next(t for t in d._mission_extras() if t["id"] == tab)
         assert entry["router_model"] == "bocian"
         assert entry["local_model"] == ""

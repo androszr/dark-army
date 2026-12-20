@@ -264,7 +264,7 @@ def test_an_extra_comm_tab_is_mission_control_too(probe, sid, tabs, expected):
 
 
 @pytest.mark.parametrize("sid,by,helpers,waiting,expected", [
-    ("s1", "", 0, False, True),          # Mission Control, no helpers: off Fleet
+    ("s1", "", 0, False, True),          # Lead Agents, no helpers: off Fleet
     ("s1", "", 1, False, False),         # a live helper: on Fleet, beside it
     ("s2", "mission", 2, False, False),  # by the stamp too
     ("s1", "", 1, True, True),           # waiting: a standing chat never reads as waiting
@@ -309,7 +309,7 @@ FLEET_VIEW = REPO / "ios" / "BobPhone" / "FleetView.swift"
 
 
 def test_the_phone_fleet_keeps_mission_control_out_of_the_project_lists():
-    """Mission Control lives in Dark Army's checkout, so without the rule it
+    """Lead Agents lives in Dark Army's checkout, so without the rule it
     is listed as work on that project; its home is the Comm tab."""
     text = FLEET_VIEW.read_text()
     start = text.index("private var allRows: [Row] {")
@@ -319,7 +319,7 @@ def test_the_phone_fleet_keeps_mission_control_out_of_the_project_lists():
     assert "waiting: $0.category == .waiting" in body
     assert "missionSessionId: mission" in body
     assert "snapshot.mission.sessionId" in body
-    # The chips' waiting counts and working dots drop Mission Control's
+    # The chips' waiting counts and working dots drop Lead Agents'
     # rows the same way, on every tab (`ProjectChipFacts.live`).
     start = text.index("static func live(_ agents: Agents")
     body = text[start:text.index("\n    }\n", start)]
@@ -333,7 +333,7 @@ PANEL_VIEW = REPO / "panel" / "Sources" / "BobPanel" / "PanelView.swift"
 
 def test_the_mac_table_keeps_mission_control_out_of_the_project_lists():
     """The same rule on the Mac: every bucket the process table draws goes
-    through one `rows(_:)` that drops Mission Control's session, so the
+    through one `rows(_:)` that drops Lead Agents' session, so the
     project tabs, the ACTIVE count and the badges never list it as work on
     Dark Army's checkout (Cipher under dark-army, 21 Sep 2026)."""
     text = PANEL_VIEW.read_text()
@@ -350,9 +350,9 @@ def test_the_mac_table_keeps_mission_control_out_of_the_project_lists():
     assert "missionSessionId: missionSessionId" in build
     assert "fleetFolds.fold(agents: snapshot.agents, mission: snapshot.mission)" in text
     # No bucket is read raw: every `.rows(snapshot.agents)` outside the helper
-    # would be a list that still shows Mission Control.
+    # would be a list that still shows Lead Agents.
     rest = text[:start] + text[start + len(body):]
-    # One deliberate exception: the Map tab draws Mission Control too, and
+    # One deliberate exception: the Map tab draws Lead Agents too, and
     # `missionLiveRows` reads the buckets keeping *only* its rows.
     m = rest.index("private var missionLiveRows: [SectionRow] {")
     mission = rest[m:rest.index("\n    }", m)]
@@ -364,7 +364,7 @@ def test_the_mac_table_keeps_mission_control_out_of_the_project_lists():
         s = text.index(f"private var {name}: [SectionRow] {{")
         chunk = text[s:text.index("}", s) + 1]
         # `liveRows` reads the cached fold's live list (`FleetFold.live`, the
-        # three live buckets less Mission Control's); the others call `rows(`.
+        # three live buckets less Lead Agents'); the others call `rows(`.
         assert ("fleet.live" if name == "liveRows" else "rows(") in chunk
 
 
@@ -408,7 +408,7 @@ def test_the_comm_view_writes_through_the_chosen_verbs_and_the_text_route():
 
 
 def test_the_comm_tab_is_the_chat_alone():
-    """The phone always draws Mission Control as a chat (5 Dec 2026): no
+    """The phone always draws Lead Agents as a chat (5 Dec 2026): no
     terminal view, no view switch, no immersive mode and no terminal watch."""
     code = _code(COMM_VIEW.read_text())
     assert "fullScreenCover" not in code

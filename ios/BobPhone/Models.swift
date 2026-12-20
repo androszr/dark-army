@@ -41,7 +41,7 @@ struct Snapshot: Decodable {
     /// Open burst alerts off the phone doors' access log. Older Macs send
     /// none, which decodes `available == false` and lists nothing.
     var security = SecuritySection()
-    /// Mission Control — alive, which session, where. Older Macs send none,
+    /// Lead Agents — alive, which session, where. Older Macs send none,
     /// which decodes `available == false` and draws the Comm tab's one
     /// sentence.
     var mission = MissionSection()
@@ -275,7 +275,7 @@ struct LocalModelSection: Decodable, Equatable {
 /// inferred from a model name; byte-equal with the panel's `LocalMark`.
 enum LocalMark {
     /// The word on a row the daemon records as running on the local model
-    /// (a Mission Control tab included).
+    /// (a Lead Agents tab included).
     static let local = "LOCAL"
 
     static func word(_ agent: Agent) -> String {
@@ -455,7 +455,7 @@ extension MaintenanceSection {
     }
 }
 
-/// Mission Control's extra terminals — the Comm tab's **+** — as the
+/// Lead Agents' extra terminals — the Comm tab's **+** — as the
 /// `mission.tabs` list publishes them: an id the daemon minted (never a
 /// terminal handle), the session running in it and whether it is held.
 /// Its rules are `MissionTabRules` (`MissionTabs.swift`).
@@ -470,9 +470,14 @@ struct MissionTab: Decodable, Equatable, Identifiable {
     /// The Ollama tag the tab runs on, `""` for Claude; `""` from an older
     /// Mac (`docs/local-model.md`).
     var localModel = ""
+    /// The Mac rail's Support Agents tab; false from an older Mac.
+    var support = false
+    /// The Chief Agent's tab (`chief.py`), the phone's Chief Agent tab; false
+    /// from an older Mac.
+    var chief = false
 
     enum CodingKeys: String, CodingKey {
-        case id, alive, name
+        case id, alive, name, support, chief
         case sessionId = "session_id"
         case openedAt = "opened_at"
         case localModel = "local_model"
@@ -496,6 +501,8 @@ struct MissionTab: Decodable, Equatable, Identifiable {
         openedAt = (try? c.decodeIfPresent(Double.self, forKey: .openedAt)) ?? 0
         name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
         localModel = (try? c.decodeIfPresent(String.self, forKey: .localModel)) ?? ""
+        support = (try? c.decodeIfPresent(Bool.self, forKey: .support)) ?? false
+        chief = (try? c.decodeIfPresent(Bool.self, forKey: .chief)) ?? false
     }
 }
 
@@ -534,8 +541,8 @@ struct MissionLocalOffer: Decodable, Equatable {
 }
 
 /// The `mission` section of the state (`BobDaemon.mission_snapshot`):
-/// whether Mission Control — the Mac's one standing, read-only chief of
-/// staff — is alive, which session it is and where it lives. `available` is
+/// whether Lead Agents — the Mac's one standing lead agent — is
+/// alive, which session it is and where it lives. `available` is
 /// stated by the Mac; absent decodes false and the Comm tab draws one
 /// sentence. Never a handle: the tab aims by `sessionId` alone.
 struct MissionSection: Decodable, Equatable {
@@ -1598,7 +1605,7 @@ struct Agent: Decodable, Identifiable {
     var sessionId = ""
 
     /// A row with only its session id set — what the terminal cover is
-    /// handed for Mission Control before its row is on the snapshot.
+    /// handed for Lead Agents before its row is on the snapshot.
     static func stub(sessionId: String) -> Agent {
         var agent = Agent()
         agent.sessionId = sessionId
@@ -1891,7 +1898,7 @@ struct Agent: Decodable, Identifiable {
     }
 
     /// The live helpers this row has spawned, never negative: what Fleet's
-    /// `CommRules.staysOffFleet` reads to keep Mission Control's row on the
+    /// `CommRules.staysOffFleet` reads to keep Lead Agents' row on the
     /// list while its helpers run.
     var liveHelpers: Int { max(0, subagents) }
 }
@@ -3678,7 +3685,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     var mergeFixRunning = false
     /// The daemon decides which cards have lost their session.
     var needsYou = false
-    /// Mission Control asked for this card to be started (the daemon's
+    /// Lead Agents asked for this card to be started (the daemon's
     /// `start_ask_id`, fresh and still startable). The ask starts nothing:
     /// it puts the card on Needs you, and the person's press on START is the
     /// start. `""` for no ask; the id is the Dismiss fingerprint's material.

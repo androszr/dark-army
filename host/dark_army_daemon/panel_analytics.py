@@ -176,6 +176,8 @@ PANEL_EVENTS: dict = {
                           "target": _set(COMM_TARGETS),
                           "chars_bucket": _set(CHARS_BUCKETS)},
     "comm_stop_pressed": {"surface": _set(COMM_SURFACES)},
+    # The Chief Agent's door pressed open (`plans/2026-12-20-chief-agent.md`).
+    "chief_opened": {"surface": _set(("rail",))},
     "comm_link_lost_shown": {"surface": _set(COMM_SURFACES)},
     "comm_completion_used": {"kind": _set(COMM_COMPLETIONS)},
     "comm_copy_pressed": {"surface": _set(COMM_SURFACES),
@@ -186,7 +188,7 @@ PANEL_EVENTS: dict = {
                            "state": _set(("running", "done", "unknown"))},
     "panel_connection_restored": {"duration_seconds": (0, 86400),
                                   "failed": (0, 10000)},
-    # Hold to talk to Mission Control: one per hold, never the words.
+    # Hold to talk to Lead Agents: one per hold, never the words.
     "talk_used": {"outcome": _set(TALK_OUTCOMES), "opened": bool},
     # The right column's usage dials: which account's details were opened,
     # by hover or a pinning click, and how full its rings were.

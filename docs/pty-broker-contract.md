@@ -206,7 +206,7 @@ broker allow-list's — never the inherited one. Pinned by
 Homebrew's `/opt/homebrew/bin` among them), but only in code the broker
 actually runs. A broker from before 22 Sep 2026 hands every child launchd's
 bare PATH and never retires while a terminal lives. On 25 Sep 2026 a standing
-Mission Control chat had kept one alive for three days, and every agent it
+Lead Agents chat had kept one alive for three days, and every agent it
 opened reported `node` missing. Its `env` allow-list takes no PATH, so
 `PtyHost._login_path_argv` leads the argv with
 `/usr/bin/env PATH=<the app's login PATH>` whenever the hello lacks the
@@ -231,7 +231,7 @@ Pinned by `test_subprocess_env_user_shell.py`.
 `text + "\r"` reaches Claude Code as one burst, which it reads as a paste:
 from about 140 characters the Enter lands as a line break in the input box
 and nothing is submitted, while the sender is told ok (a phone Comm message
-to Mission Control, 18 Oct 2026; measured on a real 2.1.302 pty, where the
+to Lead Agents, 18 Oct 2026; measured on a real 2.1.302 pty, where the
 same 402 characters with the Enter 0.05 s later submitted). Both typing
 routes — `session_io._type_into_pty` and the daemon's `_terminal_line_input`
 (Comm, the phone, a review run's Continue) — write the words, drain, wait

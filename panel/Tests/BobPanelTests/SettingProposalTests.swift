@@ -1,7 +1,7 @@
 import XCTest
 @testable import BobPanel
 
-/// Mission Control's Settings proposals, from the person's side: one line on
+/// Lead Agents' Settings proposals, from the person's side: one line on
 /// Needs you, a press that opens Settings at the row, and an Apply that sends
 /// exactly what the row's own switch sends. The seams are `Inbox.items` and
 /// `SettingsMenuModel.rows` with default settings, both pure.

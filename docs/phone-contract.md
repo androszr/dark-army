@@ -333,7 +333,7 @@ so it can be cleared (`BoardProjects.names(open:)`, `Board.openProjectNames`;
 **The phone's strip carries the Mac rail's tile marks** (1 Dec 2026), on
 Fleet and Board alike (`ProjectChipFacts`, `FleetView.swift`): the
 **`!` state mark beside the count** of sessions waiting on a person and the
-**`▸` mark** while one works (`StateMarkView`), both from `Snapshot.projectChipFacts` with Mission Control's rows
+**`▸` mark** while one works (`StateMarkView`), both from `Snapshot.projectChipFacts` with Lead Agents' rows
 dropped (`CommRules.isMissionRow`), so a project reads the same on every tab
 whatever that tab counts. The chip already shown, tapped again, **opens the
 project's screen** (1 Dec 2026, below); ALL is its own pinned chip, so the way
@@ -370,7 +370,7 @@ The chosen chip pressed again (`ProjectChipFacts.press` answers `.open`)
 pushes `ProjectScreen` (`ProjectScreen.swift`) on the tab in front only — the
 push is keyed `(tab, name)` on the shared object, so one press never pushes on
 five stacks. It is a navigation push, not a sheet kind. It gathers, from what
-the other tabs already read: **SESSIONS** (Fleet's rows, Mission Control
+the other tabs already read: **SESSIONS** (Fleet's rows, Lead Agents
 dropped), **CARDS** by column with priority, the title in full and the merge
 word on Done, **TERMINALS** (the Terminals screen's entries) and **WORKTREES**
 (the sealed `worktrees` read, asked for on appear and on a pull only, never by
@@ -1061,7 +1061,7 @@ Needs you's place and wearing its badge: the panel's dashboard on a phone's
 width and the app's gateway — the live headline and last-change clock, the
 Mac's vitals, four tiles (needs you, working, to review, spend), **Decide
 now** (the first six `decisionItems`, each opened through `PhoneInboxRoute`),
-the live fleet (Mission Control left out, `FleetView.rows`), Mission Control's
+the live fleet (Lead Agents left out, `FleetView.rows`), Lead Agents'
 own sessions, the limits, the pipeline and a jump grid onto every tab, the
 Needs you list, New card, Catch up and every lit Menu section. It follows the
 shared project choice (`DashboardRules.inScope`), carrying Fleet's chip strip
@@ -1254,14 +1254,14 @@ starts or deletes a plan. The list and the body are the sealed `plans` /
 older Mac hides the tile and keeps the page that says so. Pinned by
 `host/tests/test_phone_plans.py`.
 
-## The Comm tab talks to Mission Control
+## The Comm tab talks to Lead Agents
 
-The **Comm tab** (`PhoneTab.comm`, `CommView.swift`, 1 Dec 2026) talks to **Mission
-Control**, the Mac's standing chief of staff, which answers and acts
+The **Comm tab** (`PhoneTab.comm`, `CommView.swift`, 1 Dec 2026) talks to **Lead
+Agents**, the Mac's standing lead agent, which answers and acts
 (`docs/context-host.md`). **The phone always draws it as a chat** (5 Dec
 2026, `CommChatView.swift`; rules in `CommChat.swift`, byte-equal with the
 Mac's, run under `swiftc` by `test_comm_chat.py`): the person on the right,
-Mission Control on the left, tool runs folded into one `⚙ n steps` line, from
+Lead Agents on the left, tool runs folded into one `⚙ n steps` line, from
 the session's **journal** on the one watched conversation, followed about
 every second while it is `running` or a send waits (at home
 `followConversationOnce`, away `tookPush`) and released off the front. A
@@ -1292,20 +1292,20 @@ one bracketed paste for both doors, `test_terminal_stream.py`). The sent words s
 (`CommChat.landed`); a refusal is orange in the Mac's words. The empty chat
 offers the four **chips**; the header carries the status
 (`CommChat.headline`) and **End** (the `Arm` slot `missionEnd`) or Close.
-End arms only; the confirm is `End Mission Control? [Cancel] [End]` on its
+End arms only; the confirm is `End Lead Agents? [Cancel] [End]` on its
 own line under the header (`endConfirm`, the agent screen's `quietConfirm`,
 UI audit B2), never "Really end?" on the same button.
 `mission_open` / `mission_end` ride `post` and are in no `settlingActions`
 set.
 
-**Mission Control's terminals are pages** (5 Dec 2026, `MissionPages`): a
+**Lead Agents' terminals are pages** (5 Dec 2026, `MissionPages`): a
 paged `TabView` swiped sideways, main first, then each `mission.tabs` entry
 in the Mac's order, tagged by **tab id**, never by index. A compact header
 replaces the old strip: the showing terminal's state dot and
 `MissionTabRules.label`, one dot per page (none with one page; a tap jumps)
 and **+** (`mission_tab_open`; it may ask Claude or Local through a
 confirmation dialog when the Mac's `mission.local_offer` says so, and a local
-page wears LOCAL, `docs/local-model.md`); VoiceOver reads it as *Mission Control
+page wears LOCAL, `docs/local-model.md`); VoiceOver reads it as *Lead Agents
 terminal #2, 2 of 3* and steps pages on swipe up or down; press and hold the
 name for Rename…. Close terminal stays in each page's own header and closes
 that page's terminal. Each page keeps its own unsent words and photos
@@ -1320,18 +1320,18 @@ flag — a neighbour mounted beside it never switches that follow off
 (`CommChatView.setFollow`). Helpers stay on the main page.
 `test_phone_mission_pages.py` and `MissionPagesTests.swift` hold the rules.
 
-Open Mission Control takes the chat's place when status is `off` or
+Open Lead Agents takes the chat's place when status is `off` or
 `ended`, one press of the same `mission_open`, and a refusal is drawn under
 that button rather than under a second Try again.
 
-**Mission Control is not fleet work.** Its session lives in Dark Army's
+**Lead Agents is not fleet work.** Its session lives in Dark Army's
 own checkout, so without a rule the Fleet tab listed it under that
 project. `FleetView.allRows` drops every row `CommRules.staysOffFleet`
 names — a row `CommRules.isMissionRow` matches (the snapshot's
 `mission.session_id`, or the `mission` origin stamp) **unless it has
 live helpers and is not waiting** (10 Dec 2026): then it is kept, so the
-helpers Mission Control spawns show on Fleet as its brief promises, and
-a waiting Mission Control still never reaches the needs-you chip, which
+helpers Lead Agents spawns show on Fleet as its brief promises, and
+a waiting Lead Agents still never reaches the needs-you chip, which
 reads the same filtered rows. The Mac's `FleetFold.build` applies the
 same rule; the Comm tab still draws it by id. `test_comm_rules.py` runs
 the rule and pins the fleet's use of it.
@@ -1347,7 +1347,7 @@ session id, so a `/clear` successor follows. An older Mac draws one
 sentence. `CommRules` is byte-pinned to the panel's copy
 (`test_comm_rules.py`).
 
-**Mission Control's helpers are tabs** (`CommHelperTabs`, `subagent_conversation_supported`): each is read-only, its own turns watched as `<session>#<agent>` (`ConversationSubject`); a finished helper keeps an open tab, marked `done`.
+**Lead Agents' helpers are tabs** (`CommHelperTabs`, `subagent_conversation_supported`): each is read-only, its own turns watched as `<session>#<agent>` (`ConversationSubject`); a finished helper keeps an open tab, marked `done`.
 
 ## The phone does what the Mac does: six verbs, one marker
 
@@ -1418,7 +1418,7 @@ verb draws dim.
 **Comm keeps history.** The Comm tab's chat is the conversation the Mac
 already serves (the `conversation` read), oldest first with the newest at
 the bottom; nothing new is exposed by the daemon (*The Comm tab talks to
-Mission Control*, above).
+Lead Agents*, above).
 
 **Live when away.** The relay carries sealed request and answer pairs and
 iOS suspends background sockets, so a held-open terminal stream cannot ride
@@ -2520,13 +2520,13 @@ The decisions are `VoiceAskRules.swift`'s (Foundation only, run under
   Army once on this phone first." It makes no write.
 - **"Ask Dark Army"** (`AskMissionControlIntent`, `.requiresAuthentication`):
   Apple's phrases cannot carry free speech, so Siri asks "What should I ask
-  Mission Control?" and the answer is Siri's own dictation (not the app's
+  Lead Agents?" and the answer is Siri's own dictation (not the app's
   on-device mic). `VoiceAskFlow.run` then: the
   `IntentWrite.mayWrite` wall (a locked phone sends nothing), a pairing, a
   non-empty question within `CommRules.maxChars` (refused, never clamped), one
   check-in, and `CommRules.status` / `canAsk` over `snapshot.mission`. **Off,
   ended, older Mac or still starting sends nothing, and `mission_open` is never
-  posted: a phone never starts Mission Control.** Otherwise one
+  posted: a phone never starts Lead Agents.** Otherwise one
   `terminal_input` text line to the mission session with a fresh
   `command_token`, through `quietPost` (`PhoneClient.voiceAsk`), and no new
   verb, tuple, route or door.
@@ -2536,16 +2536,16 @@ The decisions are `VoiceAskRules.swift`'s (Foundation only, run under
   slack) is the newest turn and a later read brought nothing new (a "Let me
   check" before the tool steps is not the answer), or `replyWaitSeconds` (20 s)
   after the write, or `askBudgetSeconds` (25 s) overall. The reply is spoken as
-  "Mission Control says: " and at most three sentences / 300 characters (code
+  "Lead Agents says: " and at most three sentences / 300 characters (code
   fences become "There is code in Comm."; the rest is "The rest is in
   Comm."). No reply in time, or a Mac without `conversation_supported`:
-  "Sent to Mission Control. The reply will be in Comm." Never "sent" before the
+  "Sent to Lead Agents. The reply will be in Comm." Never "sent" before the
   write's own 200. The write is bounded by what the 25 s has left (`quietPost`'s
   optional deadline; every other caller is unchanged); if it ends with no
-  answer it may have landed, so the line is "I could not confirm Mission
-  Control got it. Check Comm." (`unconfirmed`), never "Nothing was sent".
-- **Siri hears and speaks it.** The question, and the start of Mission
-  Control's reply as dialog text, pass through Siri and are spoken aloud
+  answer it may have landed, so the line is "I could not confirm Lead
+  Agents got it. Check Comm." (`unconfirmed`), never "Nothing was sent".
+- **Siri hears and speaks it.** The question, and the start of Lead
+  Agents' reply as dialog text, pass through Siri and are spoken aloud
   (AirPods, CarPlay). Siri's "Allow when locked" switch is the person's off
   switch for What needs me.
 - **Counted** as `phone_voice_asked` (`kind` needs or ask, `outcome` one of
@@ -2811,7 +2811,7 @@ Pinned by `test_cyber_field.py`, `test_phone_top_bar.py`,
   `adjustsFontForContentSizeCategory` on the text view and placeholder, used by
   Comm and `AnswerBox`'s composer; `apply` sets the font only when the caller
   hands in a new one, so UIKit's own rescale stands. The person's bubble is
-  prose at the body role; Mission Control's replies are prose too
+  prose at the body role; Lead Agents' replies are prose too
   (`MarkdownText`, base 15).
 - **Wayfinding.** Board's tab icon is `rectangle.split.3x1`, Menu's
   `line.3.horizontal`. The brand bar's prompt is the tab's path plus one state

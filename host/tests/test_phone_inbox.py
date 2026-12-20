@@ -135,7 +135,7 @@ LINKED = {
 }
 
 
-#: Mission Control asked to start two cards; one also has a hand-check, which
+#: Lead Agents asked to start two cards; one also has a hand-check, which
 #: outranks the ask. The asked card is ANSWER, beside a real question.
 START_ASKED = {
     "rows": [

@@ -114,7 +114,7 @@ final class ProjectRailFollowTests: XCTestCase {
         XCTAssertEqual(f, .init())
     }
 
-    // MARK: Mission Control's tile and the scoped terminals (1 Dec 2026)
+    // MARK: Lead Agents' tile and the scoped terminals (1 Dec 2026)
 
     private func entry(_ sid: String, _ project: String) -> TerminalTabs.Entry {
         TerminalTabs.Entry(sessionId: sid, project: project, cardTitle: "",
@@ -139,14 +139,14 @@ final class ProjectRailFollowTests: XCTestCase {
     func testMissionTileOpensMissionControlAndASecondPressCloses() {
         let closed = ProjectRailRules.missionPress(terminalsOpen: false, missionShown: false)
         XCTAssertTrue(closed.terminalsOpen && closed.missionShown)
-        // From a project's terminals it turns to Mission Control's, view kept open.
+        // From a project's terminals it turns to Lead Agents', view kept open.
         let onProject = ProjectRailRules.missionPress(terminalsOpen: true, missionShown: false)
         XCTAssertTrue(onProject.terminalsOpen && onProject.missionShown)
         let shown = ProjectRailRules.missionPress(terminalsOpen: true, missionShown: true)
         XCTAssertFalse(shown.terminalsOpen || shown.missionShown)
     }
 
-    /// Mission Control's question counts on its own tile, never on the
+    /// Lead Agents' question counts on its own tile, never on the
     /// project whose checkout it lives in.
     func testMissionControlsSessionsCountOnItsTileNotTheProjects() throws {
         func agent(_ id: String, _ project: String, origin: String = "") throws -> Agent {
@@ -167,8 +167,8 @@ final class ProjectRailFollowTests: XCTestCase {
         XCTAssertEqual(tiles.first?.needsYou, 1)
     }
 
-    /// Support Control's session counts on its own tile, never on Mission
-    /// Control's, and its tile is lit only while its tab is the one shown.
+    /// Support Agents' session counts on its own tile, never on Lead
+    /// Agents', and its tile is lit only while its tab is the one shown.
     func testSupportControlCountsOnItsOwnTileAndLightsOnlyOnItsTab() throws {
         func agent(_ id: String, origin: String = "") throws -> Agent {
             try JSONDecoder().decode(Agent.self, from: Data(
@@ -188,7 +188,7 @@ final class ProjectRailFollowTests: XCTestCase {
         XCTAssertTrue(ProjectRailRules.supportShown(missionShown: true, selected: "t2", mission: mission))
         XCTAssertFalse(ProjectRailRules.supportShown(missionShown: true, selected: "", mission: mission))
         XCTAssertFalse(ProjectRailRules.supportShown(missionShown: false, selected: "t2", mission: mission))
-        // Support Control's strip holds its own tabs; Mission Control's never does.
+        // Support Agents' strip holds its own tabs; Lead Agents' never does.
         XCTAssertEqual(ProjectRailRules.stripIds(selected: "t2", mission: mission), ["t2"])
         XCTAssertFalse(ProjectRailRules.stripIds(selected: "", mission: mission).contains("t2"))
         XCTAssertEqual(ProjectRailRules.stripIds(selected: "", mission: mission).first, "")

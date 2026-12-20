@@ -30,11 +30,11 @@ final class MissionSectionTests: XCTestCase {
         let section = try JSONDecoder().decode(MissionSection.self, from: Data(#"""
         {"available": true, "alive": true, "exited": false,
          "session_id": "s-1", "root": "/a/dark-army",
-         "name": "Mission Control", "opened_at": 12.5, "future": 1}
+         "name": "Lead Agents", "opened_at": 12.5, "future": 1}
         """#.utf8))
         XCTAssertEqual(section, MissionSection(
             available: true, alive: true, exited: false, sessionId: "s-1",
-            root: "/a/dark-army", name: "Mission Control", openedAt: 12.5))
+            root: "/a/dark-army", name: "Lead Agents", openedAt: 12.5))
     }
 
     func testAStubAgentCarriesOnlyItsId() {

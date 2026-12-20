@@ -75,7 +75,7 @@ first make Dark Army measure the number. Adding a number means adding it to
   readers on the reconcile and snapshot executors take one reference per pass.
 - Unknown keys survive a round trip; a corrupt or absent file reads as empty.
 - **Fail closed.** A loop never gets a reading Dark Army did not take. The
-  review needs Mission Control open and idle after nine, consent and read
+  review needs Lead Agents open and idle after nine, consent and read
   credentials; a Mac that never has those gives a silent-events loop no
   readings, and the loop then files nothing. A second gather would be a second
   way to run the queries, so there is none.
@@ -192,7 +192,7 @@ or word anybody typed is a property.
 
 ## Not seen by the suite
 
-The readings depend on the real daily review running (Mission Control open and
+The readings depend on the real daily review running (Lead Agents open and
 idle, consent, credentials), and the Readings section's legibility on a real
 screen is a person's judgement; the composition and decode tests cover every
 state and word.

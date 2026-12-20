@@ -1,7 +1,7 @@
 import XCTest
 @testable import BobPhone
 
-/// Mission Control's terminals as pages on the Comm tab, as the phone runs
+/// Lead Agents' terminals as pages on the Comm tab, as the phone runs
 /// the rules. The same table runs on the host under `swiftc`
 /// (`host/tests/test_phone_mission_pages.py`).
 final class MissionPagesTests: XCTestCase {
@@ -30,15 +30,15 @@ final class MissionPagesTests: XCTestCase {
     func testSpoken() {
         XCTAssertEqual(MissionPages.spoken(label: "main",
                                            position: MissionPages.position(of: "", extra: three)),
-                       "Mission Control terminal main, 1 of 3")
+                       "Lead Agents terminal main, 1 of 3")
         XCTAssertEqual(MissionPages.spoken(label: "#2",
                                            position: MissionPages.position(of: "a", extra: three)),
-                       "Mission Control terminal #2, 2 of 3")
+                       "Lead Agents terminal #2, 2 of 3")
         XCTAssertEqual(MissionPages.spoken(label: "main",
                                            position: MissionPages.position(of: "", extra: [])),
-                       "Mission Control terminal main")
+                       "Lead Agents terminal main")
         XCTAssertEqual(MissionPages.spoken(label: "main", position: nil),
-                       "Mission Control terminal main")
+                       "Lead Agents terminal main")
     }
 
     func testNeighbour() {

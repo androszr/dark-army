@@ -60,7 +60,7 @@ def test_one_sheet_and_one_full_screen_terminal():
     # bar's usage sheet (5 Dec 2026), which every tab root presents.
     assert sheets == ["BobPhoneApp.swift", "BobPhoneApp.swift"]
     # One cover, the terminal: the agent sheet's, opened with the Terminal
-    # button. The Comm tab has none since 1 Dec 2026: Mission Control's
+    # button. The Comm tab has none since 1 Dec 2026: Lead Agents'
     # terminal is the tab's main view.
     assert sorted(covers) == ["AgentDetailView.swift"]
     # Profile links to the knowledge notes, to the phone doors' access log

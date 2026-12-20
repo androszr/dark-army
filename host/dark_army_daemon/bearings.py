@@ -1,7 +1,7 @@
 """The Bearings digest: four fixed sections, composed once on the daemon.
 
 Pure. Stdlib plus `live_activity` and `inbox_ack`. No I/O, no clock of its
-own (`now` is a parameter), nothing imported from `daemon`. Mission Control
+own (`now` is a parameter), nothing imported from `daemon`. Lead Agents
 and the phone read the same body; neither composes it.
 
 Four sections, always in `SECTIONS` order, each always present: an empty

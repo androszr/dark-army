@@ -69,7 +69,7 @@ form is `docs/session-state-contract.md`, *Auto-compact*.
 | Verifier (`bc-verifier`) | Exempt from the shunt guard by role, so policy only: read the exact section, keep logs in scratch. | Runs as a subagent: Claude Code's own compaction; policy only at 85%. | Not ours. |
 | Bug auditor (`bc-bug-auditor`) | As the verifier. | As the verifier. | Not ours. |
 | Integration and security reviewers (`bc-integration-reviewer`, `bc-security-reviewer`) | As the verifier. | As the verifier. | Not ours. |
-| Mission Control (`host/dark_army_daemon/mission.py`) | Policy only: its brief (`docs/mission-control-brief.md`) reads `/api/state/pretty` in slices, never whole. | In force: it is a terminal Dark Army hosts, so `autocompact.py` reaches it at `CTX_CRIT_PCT`. | Not ours. |
+| Lead Agents (`host/dark_army_daemon/mission.py`) | Policy only: its brief (`docs/mission-control-brief.md`) reads `/api/state/pretty` in slices, never whole. | In force: it is a terminal Dark Army hosts, so `autocompact.py` reaches it at `CTX_CRIT_PCT`. | Not ours. |
 | Card preparer (`host/dark_army_daemon/card_prepare.py`) | Not needed: one-shot, the card fields only. | Not needed: one request, no loop. | Not ours: a fixed brief then the card's fields, so the head is reusable by construction, but the call is `claude -p`, `codex exec` or `grok` and Dark Army sets no cache directive. |
 | Priority scorer (`host/dark_army_daemon/card_priority.py`) | Not needed: one-shot. | Not needed. | Not ours: fixed prompt then card data, no cache directive. |
 | Title namer (`host/dark_army_daemon/session_title.py`) | Not needed: about 600 characters of data. | Not needed. | Not ours: fixed head then data, `claude -p` on Haiku, no cache directive. |

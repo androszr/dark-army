@@ -439,7 +439,7 @@ def test_jump_to_a_hosted_terminal_opens_the_terminal_tab():
     assert receive.index("show(row)") < receive.index("terminalRequest = TerminalRequest(")
     # A Jump steers the open Terminals view itself: a Jump to the row that
     # is already selected changes nothing, so `onChange(of: selected)` alone
-    # left Mission Control on screen.
+    # left Lead Agents on screen.
     assert receive.index("terminalRequest = TerminalRequest(") \
         < receive.index("routeTerminals(to: row.agent.id)")
     route = _block(view, "private func routeTerminals(to now: String?)")

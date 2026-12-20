@@ -287,7 +287,7 @@ def inline_line(text, abs_paths) -> str:
 
     The phone's line route refuses control characters, so the block above
     (header, one path per line) cannot ride it: the paths follow the words
-    on the same line instead, and Mission Control opens them with its file
+    on the same line instead, and Lead Agents opens them with its file
     tools. Empty ``abs_paths`` returns ``text`` unchanged.
     """
     body = (text or "").strip()

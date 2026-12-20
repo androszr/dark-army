@@ -119,7 +119,7 @@ extension DaemonClient {
         /// (`helpers_local_model`): `""` is Claude, else a local choice. An
         /// older menu bar omits the key and the row draws Claude.
         var helpersLocalModel = ""
-        /// Settings → Pipeline → Mission Control may run on the local model
+        /// Settings → Pipeline → Lead Agents may run on the local model
         /// (`mission_local_enabled`) and its chosen model
         /// (`mission_local_model`, `""` is the daemon's suggestion). An
         /// older menu bar omits both: off, unpicked.
@@ -190,7 +190,7 @@ extension DaemonClient {
         /// The recorded dictation hotkey's drawing label. Empty means none
         /// has been recorded, so Dictate is absent.
         var dictationShortcutLabel = ""
-        /// Hold-to-talk to Mission Control from any app. Off until a person
+        /// Hold-to-talk to Lead Agents from any app. Off until a person
         /// turns it on; the key defaults to Control-Option-Space. Not the
         /// dictation shortcut above — that one is MacWhisper's.
         var talkEnabled = false

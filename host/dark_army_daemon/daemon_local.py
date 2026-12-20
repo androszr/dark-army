@@ -268,14 +268,14 @@ class LocalModelMixin:
         self._helpers_local_choice = (
             str(value or "") if dispatch.local_tag(value) else "")
 
-    # --- Mission Control's extra conversations ------------------------------
+    # --- Lead Agents' extra conversations ------------------------------
 
     def set_mission_local_enabled(self, value) -> None:
         """Comm's + may offer the local model. A whole attribute swap."""
         self._mission_local_enabled = bool(value)
 
     def set_mission_local_model(self, value) -> None:
-        """The person's chosen model for Support Control (`""` is the
+        """The person's chosen model for Support Agents (`""` is the
         suggestion): `local:<tag>` (Ollama) or `router:<name>` (the model
         router). A bad shape reads as unpicked."""
         self._mission_local_choice = (
@@ -283,7 +283,7 @@ class LocalModelMixin:
                                  or dispatch.router_name(value)) else "")
 
     def _mission_router_choice(self) -> str:
-        """The router name Support Control runs on, `""` unless the choice is
+        """The router name Support Agents runs on, `""` unless the choice is
         `router:<name>` and the router currently lists that name."""
         name = dispatch.router_name(
             str(self.__dict__.get("_mission_local_choice") or ""))

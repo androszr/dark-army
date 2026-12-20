@@ -144,7 +144,7 @@ extension AppDelegate {
                         ? nil : event
                 case .triage(let intent):
                     // ⌥⌘1 / ⌥⌘2: the detail's tabs. Consumed even where no
-                    // tabs are on show (Mission Control's column), so the
+                    // tabs are on show (Lead Agents' column), so the
                     // press never reaches SwiftTerm's unhandled-selector
                     // print; the view does nothing with it there.
                     self.keys.send(intent)

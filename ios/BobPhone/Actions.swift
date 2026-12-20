@@ -132,19 +132,22 @@ enum PhoneActions {
     /// verb always rides `post`, which mints the receipt token every press
     /// carries.
     static let terminalInput = "terminal_input"
-    /// Route: `BoardVerbsMixin.open_mission` — start Mission Control, the
-    /// Mac's one standing read-only chief-of-staff session, or find it
+    /// Route: `BoardVerbsMixin.open_mission` — start Lead Agents, the
+    /// Mac's one standing read-only lead session, or find it
     /// alive. The Comm tab posts it on appearance; the Mac spawns nothing
     /// while one is alive and refuses in its own words otherwise (the
     /// launcher switch, the cooldown, the launch bounds, no checkout). No
     /// payload field; rides `post` with the receipt token like every write
     /// and is not in `settlingActions` — nothing is leaving.
     static let missionOpen = "mission_open"
-    /// Route: `BoardVerbsMixin.end_mission` — close Mission Control's
+    /// Route: `BobDaemon.open_mission_tab(chief=True)` — the Chief Agent tab opens
+    /// the Chief Agent, or finds him alive. No field is read.
+    static let chiefOpen = "chief_open"
+    /// Route: `BoardVerbsMixin.end_mission` — close Lead Agents'
     /// terminal, the one thing that ends it. Armed then confirmed; rides
     /// `post`; not in `settlingActions`.
     static let missionEnd = "mission_end"
-    /// Route: `BoardVerbsMixin.open_mission_tab` — one more Mission Control
+    /// Route: `BoardVerbsMixin.open_mission_tab` — one more Lead Agents
     /// terminal, the Comm tab's +. Every check `mission_open` makes, at most
     /// four extra; the reply's detail is the new tab's id. Rides `post`.
     static let missionTabOpen = "mission_tab_open"
@@ -349,7 +352,7 @@ enum PhoneActions {
     static let boardAcceptOutcome = "board_accept_outcome"
     /// Route: the same, asking for a revision, with the reason as the note.
     static let boardRequestRevision = "board_request_revision"
-    /// Route: `BobDaemon.rename_mission_tab` — name a Mission Control tab,
+    /// Route: `BobDaemon.rename_mission_tab` — name a Lead Agents tab,
     /// or clear the name with an empty one. `tab` is `""` for the main one.
     /// The Mac cleans and caps it. A label, reversible, so unarmed.
     static let missionTabRename = "mission_tab_rename"

@@ -15,7 +15,7 @@ struct DashboardView: View {
     let inbox: [InboxItem]
     /// The live fleet across every project, as the Agents table sorts it.
     let live: [SectionRow]
-    /// Mission Control's own live sessions — its main terminal and the Comm
+    /// Lead Agents' own live sessions — its main terminal and the Comm
     /// tab's extra tabs — which `live` leaves out.
     var missions: [SectionRow] = []
     var onOpenItem: (InboxItem) -> Void
@@ -27,7 +27,7 @@ struct DashboardView: View {
     var onInbox: () -> Void
     var onTerminals: () -> Void
     var onPage: (PanelView.Tab) -> Void
-    /// Opens the Terminals view on Mission Control's terminals.
+    /// Opens the Terminals view on Lead Agents' terminals.
     var onMission: () -> Void = {}
     /// The project rail's choice (`BoardPanelMirror.projectFilter`): empty
     /// is All. The rail is covered while the dashboard is up, so the
@@ -72,17 +72,17 @@ struct DashboardView: View {
         /// say they still cover every project.
         let narrowed: Bool
         /// Sessions working, counted from the same rows the live-fleet panel
-        /// lists — Mission Control and its tabs left out (`FleetFold.live`),
+        /// lists — Lead Agents and its tabs left out (`FleetFold.live`),
         /// so the tile and the list cannot disagree. Fleet-wide: it is the
         /// connection's light.
         let working: Int
         /// The working tile's count: the scoped rows, so tile and list agree.
         let scopedWorking: Int
-        /// Every working session and helper, Mission Control's included —
+        /// Every working session and helper, Lead Agents' included —
         /// the headline's number.
         let withMission: Int
-        /// The working tile: its number, Mission Control's working sessions
-        /// and the helpers in it (Mission Control counted under All only).
+        /// The working tile: its number, Lead Agents' working sessions
+        /// and the helpers in it (Lead Agents counted under All only).
         let tileWorking: Int
         let tileMissions: Int
         let tileHelpers: Int
@@ -100,9 +100,9 @@ struct DashboardView: View {
         let scopedWorking = scope.isEmpty ? working
             : DashboardRules.workingCount(shownLive.map(\.category),
                                           helpers: shownLive.map(\.agent.subagents))
-        // Mission Control and its helpers are working too: the headline and
+        // Lead Agents and its helpers are working too: the headline and
         // the tile count them under All (it is nobody's project), each
-        // session once — a Mission Control with helpers is on both lists.
+        // session once — a Lead Agents with helpers is on both lists.
         let seen = Set(live.map(\.id))
         let extra = scope.isEmpty ? missions.filter { !seen.contains($0.id) } : []
         let counted = (scope.isEmpty ? live : shownLive) + extra
@@ -142,7 +142,7 @@ struct DashboardView: View {
                 }
                 tiles(f)
                 // What needs a person and what is running share the left
-                // column; Mission Control and the limits sit on the right.
+                // column; Lead Agents and the limits sit on the right.
                 HStack(alignment: .top, spacing: 14) {
                     VStack(spacing: 14) {
                         decisions(f)
@@ -182,7 +182,6 @@ struct DashboardView: View {
             }
         }
     }
-
 
     // MARK: - headline: the live light
 
@@ -369,15 +368,15 @@ struct DashboardView: View {
                                            missions: Set(missions.map(\.agent.sessionId)))
     }
 
-    /// The live row a resources line opens, from the fleet or Mission
-    /// Control's own sessions.
+    /// The live row a resources line opens, from the fleet or Lead
+    /// Agents' own sessions.
     private func liveRow(_ session: String) -> SectionRow? {
         live.first { $0.agent.sessionId == session }
             ?? missions.first { $0.agent.sessionId == session }
     }
 
-    /// A Mission Control row on the resources list says which tab it is
-    /// and what that tab is on — the Mission Control box's own words.
+    /// A Lead Agents row on the resources list says which tab it is
+    /// and what that tab is on — the Lead Agents box's own words.
     private func missionWhat(_ session: String, row: SectionRow?) -> String {
         let mission = client.snapshot.mission
         let tab = DashboardRules.missionTab(
@@ -385,7 +384,7 @@ struct DashboardView: View {
             mainName: mission.mainName, tabs: mission.tabs)
         let line = row.map { DashboardRules.missionLine(title: $0.agent.name,
                                                         activity: $0.agent.agentActivity) }
-        return ["Mission Control", tab, line].compactMap { $0 }.joined(separator: " · ")
+        return ["Lead Agents", tab, line].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func resourceRow(_ owner: VitalsOwner, peak: Double) -> some View {
@@ -734,18 +733,18 @@ struct DashboardView: View {
         }
     }
 
-    // MARK: - Mission Control (its own sessions, left out of the fleet)
+    // MARK: - Lead Agents (its own sessions, left out of the fleet)
 
     private func missionControl(_ f: Figures) -> some View {
         let mission = f.snapshot.mission
         let narrowed = f.narrowed
-        return DashPanel(title: "mission control · "
+        return DashPanel(title: "lead agents · "
                             + DashboardRules.missionCount(missions.count),
                          symbol: "dot.radiowaves.left.and.right", ink: Theme.phosphor,
                          tag: narrowed ? "all projects" : nil,
                          trailing: "open", onTrailing: onMission) {
             if missions.isEmpty {
-                Text("No Mission Control is open.")
+                Text("No Lead Agents is open.")
                     .font(Theme.mono(11)).foregroundStyle(Theme.dim)
                     .padding(12)
             } else {
@@ -776,7 +775,7 @@ struct DashboardView: View {
                     }
                     .buttonStyle(.plain)
                     .clickable()
-                    .accessibilityLabel("Mission Control \(tab), \(line)")
+                    .accessibilityLabel("Lead Agents \(tab), \(line)")
                 }
             }
         }

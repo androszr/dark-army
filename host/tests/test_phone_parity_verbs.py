@@ -349,7 +349,10 @@ def test_the_bot_never_list_is_exactly_these_four():
         "board_merge_trip_resume",
         # A limited session replaced by one on the local model starts a
         # terminal and closes another: a person's call.
-        "switch_local"}
+        "switch_local",
+        # Opening the Chief Agent: the person's delegate, who starts cards
+        # and presses Review & merge for them (`docs/chief-agent.md`).
+        "chief_open"}
 
 
 @pytest.fixture

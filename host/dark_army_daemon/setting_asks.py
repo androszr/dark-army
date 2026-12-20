@@ -1,7 +1,7 @@
-"""Mission Control proposing a Settings change: the pure rules.
+"""Lead Agents proposing a Settings change: the pure rules.
 
 No I/O, and no import of `daemon` or `api_server`. `PROPOSABLE` is the closed
-list of six harmless on/off switches Mission Control may *suggest*; the daemon
+list of six harmless on/off switches Lead Agents may *suggest*; the daemon
 checks every suggestion against it (the brief and the tool description are
 advice, this list is the boundary). A suggestion changes nothing: it becomes
 one line on Needs you, and the person's own press on Apply, in the panel,
@@ -19,7 +19,7 @@ from typing import Optional
 #: How long a proposal lives, `START_ASK_TTL_SECONDS`' value and reason: a
 #: proposal is a moment in a conversation, not a standing request.
 PROPOSAL_TTL_SECONDS = 3600
-#: The least gap between two openings of Settings for Mission Control.
+#: The least gap between two openings of Settings for Lead Agents.
 OPEN_MIN_INTERVAL_SECONDS = 2
 #: The inventory's bounds, re-checked here whatever the panel sends.
 MAX_INVENTORY_ENTRIES = 400
@@ -36,7 +36,7 @@ INVENTORY_SECTIONS = frozenset({
 
 @dataclass(frozen=True)
 class Proposable:
-    """One switch Mission Control may propose: its preference key, the
+    """One switch Lead Agents may propose: its preference key, the
     `PANEL_ACTIONS` name the row sends and the words a sentence uses."""
     id: str
     action: str
@@ -72,21 +72,21 @@ HANDS_ONLY = frozenset({
     "set_autopilot", "set_local_split_mode", "set_local_split_model",
 })
 
-#: Mission Control's analytics label for a setting outside the list.
+#: Lead Agents' analytics label for a setting outside the list.
 OUTSIDE = "outside"
 ANALYTICS_SETTINGS = tuple(p.id for p in PROPOSABLE) + (OUTSIDE,)
 
 OUTSIDE_LIST_REFUSAL = (
-    "'{asked}' is not a setting Mission Control may propose. The kill "
+    "'{asked}' is not a setting Lead Agents may propose. The kill "
     "switch, phone access and pairing, the desk key, autopilot and starting "
     "sessions, accounts, analytics and maintenance stay the person's own to "
-    "change. Mission Control may propose only: Compact cards, the "
+    "change. Lead Agents may propose only: Compact cards, the "
     "notification sound, notification banners, the cyber cursor, Terminals "
     "as a chat, and marking sessions stuck on the same failure. Tell the "
     "person it is theirs to change and where it lives, or open the row for "
     "them with dark_army_open_setting instead.")
 ALREADY_SET_REFUSAL = "{title} is already {state}: nothing to propose"
-NOT_MISSION_REFUSAL = "only Mission Control can propose a setting change"
+NOT_MISSION_REFUSAL = "only Lead Agents can propose a setting change"
 BAD_VALUE_REFUSAL = "say whether to turn it on (true) or off (false)"
 NO_LIST_REFUSAL = (
     "Dark Army has not been given the Settings list yet: it arrives when the "
@@ -96,7 +96,7 @@ UNKNOWN_ROW_REFUSAL = (
     "GET /api/settings-list")
 
 LIST_RULE = (
-    "Mission Control may propose a change only to the rows marked 'may "
+    "Lead Agents may propose a change only to the rows marked 'may "
     "propose'; everything else is the person's to change: open the row for "
     "them.")
 
@@ -164,7 +164,7 @@ def find_row(entries, row_id: str) -> Optional[dict]:
 
 
 def render_inventory(entries, digest: str, at: float, now: float) -> str:
-    """The plain text Mission Control reads: one row a line,
+    """The plain text Lead Agents reads: one row a line,
     `<crumb> › <title> — on|off [<row id>]`, `[may propose: <id>]` on the six.
     The first line states the list's age and the rule."""
     age = max(0, int(now - at)) if at else 0

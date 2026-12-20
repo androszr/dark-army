@@ -105,7 +105,8 @@ VERBS = ("add_card", "close_card", "attach_plan", "nothing_to_plan",
          "knowledge_write", "request_start", "next_card", "create_project",
          "propose_card", "report_issue", "report_papercut", "file_route",
          "tidy_cards", "propose_setting", "open_setting",
-         "pilot_lessons_read", "pilot_lessons_write", "report_step")
+         "pilot_lessons_read", "pilot_lessons_write", "report_step",
+         "start_card", "delegate", "review_merge")
 
 
 def _known_name(name) -> str:
@@ -1043,7 +1044,7 @@ PILOT_LESSONS_WRITE_TOOL = {
 }
 
 
-#: The ninth tool: Mission Control asking the person to start a card.
+#: The ninth tool: Lead Agents asking the person to start a card.
 #: Named for what it does to Dark Army, like its siblings.
 START_ASK_TOOL_NAME = tool_name("request_start")
 
@@ -1053,8 +1054,8 @@ START_ASK_TOOL_NAME = tool_name("request_start")
 #: that opens the card; the person's own press on START is what starts it
 #: (`BoardVerbsMixin.ask_start`), and Dismiss is their No. What a forger who
 #: reaches this port achieves is an entry somebody dismisses. The daemon
-#: refuses every caller but the Mission Control session. Claude only: Codex's
-#: helper is the narrower board list and Mission Control is a Claude session.
+#: refuses every caller but the Lead Agents session. Claude only: Codex's
+#: helper is the narrower board list and Lead Agents is a Claude session.
 START_ASK_TOOL = {
     "name": START_ASK_TOOL_NAME,
     "description": (
@@ -1062,7 +1063,7 @@ START_ASK_TOOL = {
         "it: the card appears on the person's Needs you list, on the Mac and "
         "the phone, as 'start asked', and it starts only when they open it "
         "and press Start themselves (Dismiss says no). Use it when the person "
-        "asked you to start a card. Only Mission Control may call it. Give "
+        "asked you to start a card. Only Lead Agents may call it. Give "
         "the card's id, as /api/board or /api/state shows it."
     ),
     "inputSchema": {
@@ -1076,7 +1077,7 @@ START_ASK_TOOL = {
 }
 
 
-#: Proposing a Settings switch: Mission Control asking the person to turn one
+#: Proposing a Settings switch: Lead Agents asking the person to turn one
 #: of six harmless on/off switches on or off. Named for what it does to Dark
 #: Army, like its siblings.
 PROPOSE_SETTING_TOOL_NAME = tool_name("propose_setting")
@@ -1086,13 +1087,13 @@ PROPOSE_SETTING_TOOL_NAME = tool_name("propose_setting")
 #: `setting_asks.PROPOSABLE`, checked there, never here. What a forger who
 #: reaches this port achieves is one line on Needs you that the person
 #: dismisses; the change happens only when they press Apply in the panel.
-#: Claude only: Mission Control is a Claude session.
+#: Claude only: Lead Agents is a Claude session.
 PROPOSE_SETTING_TOOL = {
     "name": PROPOSE_SETTING_TOOL_NAME,
     "description": (
         "Propose turning one Dark Army setting on or off. It changes "
         "nothing: the person sees one sentence on Needs you on the Mac and "
-        "presses Apply. Only Mission Control may call it, only for the six "
+        "presses Apply. Only Lead Agents may call it, only for the six "
         "settings GET /api/settings-list marks 'may propose'. Safety "
         "switches are refused."
     ),
@@ -1114,13 +1115,13 @@ OPEN_SETTING_TOOL_NAME = tool_name("open_setting")
 
 #: **This only navigates.** The row id crosses the wire and the daemon checks
 #: it against the published Settings list; the panel opens the window and
-#: flashes the row only when the person is reading Mission Control on the Mac.
+#: flashes the row only when the person is reading Lead Agents on the Mac.
 OPEN_SETTING_TOOL = {
     "name": OPEN_SETTING_TOOL_NAME,
     "description": (
         "Open Dark Army's Settings window on the Mac at one row, when the "
         "person asks where a setting lives. It changes nothing. Give the row "
-        "id in brackets from GET /api/settings-list. Only Mission Control "
+        "id in brackets from GET /api/settings-list. Only Lead Agents "
         "may call it."
     ),
     "inputSchema": {
@@ -1130,6 +1131,85 @@ OPEN_SETTING_TOOL = {
                     "description": "The row id in brackets."},
         },
         "required": ["row"],
+    },
+}
+
+
+#: The Chief Agent's own three verbs (`daemon_chief.ChiefMixin`). Named for
+#: what they do to Dark Army, like their siblings.
+START_CARD_TOOL_NAME = tool_name("start_card")
+DELEGATE_TOOL_NAME = tool_name("delegate")
+REVIEW_MERGE_TOOL_NAME = tool_name("review_merge")
+
+#: **This starts a card**, and only the Chief Agent may call it: the
+#: person opened him and delegates through him, so his call is their
+#: standing gesture. The start is the ordinary `dispatch_card` with every
+#: guard, the lock and the kill switch; any other caller is refused at the
+#: daemon, which resolves the caller from the port, never from the message.
+START_CARD_TOOL = {
+    "name": START_CARD_TOOL_NAME,
+    "description": (
+        "Start one Dark Army board card now, as the person's Start press "
+        "would: every guard still applies (the kill switch, the parallel "
+        "limit, a plan for Prep cards). Only the Chief Agent may call it. "
+        "Give the card's id, as /api/board or /api/state shows it."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "card_id": {"type": "string", "maxLength": 64,
+                        "description": "The card's id."},
+        },
+        "required": ["card_id"],
+    },
+}
+
+#: **This hands one message down**: to Lead Agents' main conversation
+#: or to Support Agents, as that conversation's own person. Only the Chief
+#: Agent may call it; the answer comes back to him in a briefing.
+DELEGATE_TOOL = {
+    "name": DELEGATE_TOOL_NAME,
+    "description": (
+        "Hand one piece of work to Lead Agents ('mission', on Claude) or "
+        "Support Agents ('support', on the local model). The message "
+        "arrives as the person's own words, prefixed as coming from you; "
+        "its answer comes back to you in a Dark Army briefing. A delegate "
+        "that is not running is opened first — try again a minute later. "
+        "Only the Chief Agent may call it."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "target": {"type": "string", "enum": ["mission", "support"],
+                       "description": "Who does the work."},
+            "message": {"type": "string", "maxLength": 2000,
+                        "description": "What to do, in plain words."},
+        },
+        "required": ["target", "message"],
+    },
+}
+
+#: **This presses Review & merge** on one finished card, and only the
+#: Chief Agent may call it, on the person's word. It is the ordinary
+#: `review_merge_card`: one Claude helper reviews the card's branch, repairs
+#: it and merges on `VERDICT: SHIP`; a STOP, a conflict or a failed check
+#: stays the person's. The daemon resolves the caller from the port.
+REVIEW_MERGE_TOOL = {
+    "name": REVIEW_MERGE_TOOL_NAME,
+    "description": (
+        "Press Review & merge on one finished Dark Army board card, as the "
+        "person's press would: a Claude helper reviews the card's branch, "
+        "fixes what it finds and merges when its verdict is SHIP. Every "
+        "guard still applies. Only the Chief Agent may call it, and only "
+        "when the person asked for it. Give the card's id."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "card_id": {"type": "string", "maxLength": 64,
+                        "description": "The card's id."},
+        },
+        "required": ["card_id"],
     },
 }
 
@@ -1164,11 +1244,11 @@ NEXT_TOOL = {
 }
 
 
-#: The eleventh tool: Mission Control making a new project.
+#: The eleventh tool: Lead Agents making a new project.
 CREATE_PROJECT_TOOL_NAME = tool_name("create_project")
 
-#: **Mission Control only, and bounded to one folder.** The daemon refuses
-#: every caller but the Mission Control session, makes the project only
+#: **Lead Agents only, and bounded to one folder.** The daemon refuses
+#: every caller but the Lead Agents session, makes the project only
 #: directly inside the projects folder under a slug name, never over an
 #: existing path, and never in the home folder itself
 #: (`new_project.make_folder`). It starts no session and files no card. No
@@ -1179,7 +1259,7 @@ CREATE_PROJECT_TOOL = {
         "Create a new project for the person: a folder beside their other "
         "projects, with git started and a first commit, enrolled with Dark "
         "Army, its purpose saved to its knowledge notes, and the agent pack "
-        "for its kind installed. Only Mission Control may call it, and only "
+        "for its kind installed. Only Lead Agents may call it, and only "
         "when the person asked for a new project. Give a short folder name "
         "(lower-case letters, digits and dashes), the pack profile that fits "
         "(web for a website, web app or browser game; ios for an iPhone app; "
@@ -1206,7 +1286,7 @@ CREATE_PROJECT_TOOL = {
 }
 
 
-#: Mission Control tidying the board at the person's word: removing cards and
+#: Lead Agents tidying the board at the person's word: removing cards and
 #: re-scoring them (`BoardVerbsMixin.tidy_cards`).
 TIDY_TOOL_NAME = tool_name("tidy_cards")
 
@@ -1215,10 +1295,10 @@ TIDY_TOOL_NAME = tool_name("tidy_cards")
 MAX_TIDY_REMOVALS = 50
 MAX_TIDY_PRIORITIES = 200
 
-#: **Mission Control only, Prep and Backlog only, and never pre-approved.**
+#: **Lead Agents only, Prep and Backlog only, and never pre-approved.**
 #: Card ids cross the wire, as with `START_ASK_TOOL`, but here the verb
 #: writes: it deletes cards and sets their importance number. The daemon is
-#: every bound: the caller must be the Mission Control session, a card must
+#: every bound: the caller must be the Lead Agents session, a card must
 #: sit in Prep or Backlog with no run, start or planner on it, and a removal
 #: goes through the person's own `delete_card` (which refuses a live run).
 #: It is deliberately absent from `mission.allowed_tools`, so every call
@@ -1229,7 +1309,7 @@ TIDY_TOOL = {
     "description": (
         "Tidy Dark Army's board at the person's explicit word: remove cards "
         "that are no longer wanted and set cards' priority scores (0 to 100). "
-        "Only Mission Control may call it, and only cards in Prep or Backlog "
+        "Only Lead Agents may call it, and only cards in Prep or Backlog "
         "with nothing running on them; a removal deletes the card exactly as "
         "the person's Delete does. Name cards by id or by an unambiguous id "
         "prefix of at least 8 characters, as /api/board or /api/state shows "
@@ -1253,13 +1333,13 @@ TIDY_TOOL = {
 }
 
 
-#: The thirteenth tool: Mission Control filing one Prep card during the daily
+#: The thirteenth tool: Lead Agents filing one Prep card during the daily
 #: analytics review (`docs/analytics.md`, *The daily review*).
 PROPOSE_TOOL_NAME = tool_name("propose_card")
 
-#: **Mission Control only, and only inside an open review.** Every bound is
-#: the daemon's, never this description's: the caller must be the Mission
-#: Control session, the review window must be open, the app must be one the
+#: **Lead Agents only, and only inside an open review.** Every bound is
+#: the daemon's, never this description's: the caller must be the Lead
+#: Agents session, the review window must be open, the app must be one the
 #: review named, the card lands in Prep, at most three a day per project, and
 #: a finding already on the board or filed in the last thirty days is refused
 #: (`AnalyticsReviewMixin.propose_analytics_card`). No path, project root or
@@ -1268,7 +1348,7 @@ PROPOSE_TOOL = {
     "name": PROPOSE_TOOL_NAME,
     "description": (
         "File one suggestion card in Prep during the daily analytics review. "
-        "Only Mission Control may call it, only while the review Dark Army "
+        "Only Lead Agents may call it, only while the review Dark Army "
         "typed to you is open, at most three per app, and a finding already "
         "on the board is refused. Say what to do: improve or rebuild an "
         "existing event's feature, add a feature, or track something not "
@@ -1621,7 +1701,8 @@ def _tools_for_host(host: str) -> list[dict]:
             ISSUE_TOOL, PAPERCUT_TOOL, ROUTE_TOOL, TIDY_TOOL,
             PROPOSE_SETTING_TOOL, OPEN_SETTING_TOOL,
             PILOT_LESSONS_READ_TOOL, PILOT_LESSONS_WRITE_TOOL,
-            REPORT_STEP_TOOL]
+            REPORT_STEP_TOOL, START_CARD_TOOL, DELEGATE_TOOL,
+            REVIEW_MERGE_TOOL]
 
 
 def host_from_argv(argv=None) -> str:
@@ -2299,6 +2380,12 @@ class ChannelServer:
             return self._call_propose_setting(args)
         if verb == "open_setting":
             return self._call_open_setting(args)
+        if verb == "start_card":
+            return self._call_start_card(args)
+        if verb == "delegate":
+            return self._call_delegate(args)
+        if verb == "review_merge":
+            return self._call_review_merge(args)
         return self._tool_result(f"unknown tool: {name}", is_error=True)
 
     @staticmethod
@@ -2517,6 +2604,87 @@ class ChannelServer:
             "and press Start, and Dismiss is their no. Tell them that; do not "
             "ask again unless they say so.")
 
+    def _call_start_card(self, args: dict) -> dict:
+        """`dark_army_start_card`. See `START_CARD_TOOL`."""
+        card_id = str(args.get("card_id") or "").strip()[:64]
+        if not card_id:
+            return self._tool_result("name the card by its id", is_error=True)
+        reply = self.call_daemon({
+            "type": "chief_start_request",
+            # Who is asking is resolved by the daemon from the port.
+            "port": self.port,
+            "pid": os.getppid(),
+            "card_id": card_id,
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — nothing was started.", is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the start."),
+                is_error=True)
+        title = str(reply.get("title") or "").strip()
+        where = f" ({title})" if title else ""
+        return self._tool_result(
+            f"Started{where}. Tell the person in one line; its progress "
+            "reaches you in Dark Army's briefings.")
+
+    def _call_review_merge(self, args: dict) -> dict:
+        """`dark_army_review_merge`. See `REVIEW_MERGE_TOOL`."""
+        card_id = str(args.get("card_id") or "").strip()[:64]
+        if not card_id:
+            return self._tool_result("name the card by its id", is_error=True)
+        reply = self.call_daemon({
+            "type": "chief_review_request",
+            # Who is asking is resolved by the daemon from the port.
+            "port": self.port,
+            "pid": os.getppid(),
+            "card_id": card_id,
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — nothing was pressed.", is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the review."),
+                is_error=True)
+        title = str(reply.get("title") or "").strip()
+        where = f" on {title}" if title else ""
+        detail = str(reply.get("detail") or "").strip()
+        return self._tool_result(
+            f"Review & merge pressed{where}: {detail or 'review started'}. "
+            "Tell the person in one line; the merge or a STOP reaches you in "
+            "Dark Army's briefings.")
+
+    def _call_delegate(self, args: dict) -> dict:
+        """`dark_army_delegate`. See `DELEGATE_TOOL`."""
+        target = str(args.get("target") or "").strip().lower()[:16]
+        message = str(args.get("message") or "").strip()[:2000]
+        if target not in ("mission", "support"):
+            return self._tool_result("delegate to 'mission' or 'support'",
+                                     is_error=True)
+        if not message:
+            return self._tool_result("say what the delegate should do",
+                                     is_error=True)
+        reply = self.call_daemon({
+            "type": "chief_delegate_request",
+            "port": self.port,
+            "pid": os.getppid(),
+            "target": target,
+            "message": message,
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — nothing was handed over.",
+                is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the delegation."),
+                is_error=True)
+        return self._tool_result(
+            f"{str(reply.get('detail') or 'Handed over')}. Its answer reaches "
+            "you in a Dark Army briefing; tell the person it is under way.")
+
     def _call_propose_setting(self, args: dict) -> dict:
         """`dark_army_propose_setting`. See `PROPOSE_SETTING_TOOL`: it proposes,
         it never sets. The empty and non-bool refusals are local as well as at
@@ -2554,7 +2722,7 @@ class ChannelServer:
 
     def _call_open_setting(self, args: dict) -> dict:
         """`dark_army_open_setting`. See `OPEN_SETTING_TOOL`: it only
-        navigates, and only when the person is reading Mission Control on the
+        navigates, and only when the person is reading Lead Agents on the
         Mac."""
         row = str(args.get("row") or "").strip()[:160]
         if not row:

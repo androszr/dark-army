@@ -1748,7 +1748,7 @@ final class PhoneClient: ObservableObject {
     /// shape, a fresh client, its own socket line wanted for this run only and
     /// closed before returning, no Face ID sheet (the intent demanded the
     /// unlock), no receipt, no outbox. The line is one `terminal_input` text
-    /// write to Mission Control's session, a fresh `command_token`; this walk
+    /// write to Lead Agents' session, a fresh `command_token`; this walk
     /// has no way to post anything else, and `mission_open` is never among
     /// its words. The reply is read off the sealed `conversation` kind on a
     /// timer: a background run holds no event stream.
@@ -1811,7 +1811,7 @@ final class PhoneClient: ObservableObject {
         return result
     }
 
-    /// One sealed `conversation` read for `voiceAsk`: Mission Control's own
+    /// One sealed `conversation` read for `voiceAsk`: Lead Agents' own
     /// session, from `since`. Nil when the Mac did not answer a page.
     private func voiceRead(since: Int, key: String,
                            timeout: TimeInterval) async -> VoiceAskFlow.Page? {

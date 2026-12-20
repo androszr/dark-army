@@ -2,8 +2,8 @@
 
 The panel rail's **Map** tab, third beside Inbox and Agents (Agents is the
 table alone since 30 Nov 2026). Map draws the selected project tab's live
-agents (every live agent with no project tab) plus Mission Control's own
-sessions, which are on every map; pressing Mission Control's portrait opens
+agents (every live agent with no project tab) plus Lead Agents' own
+sessions, which are on every map; pressing Lead Agents' portrait opens
 the Terminals view. Each is drawn as a portrait inside a ring of seven stations; each tool call flies to
 its station in the agent's colour. Mac panel only: the phone, relay and strip
 never receive it. Inspired by lot-map (MIT); no code or art copied.

@@ -1,8 +1,8 @@
 # host/tests/test_tidy_cards.py
-"""Mission Control tidying the board at the person's word.
+"""Lead Agents tidying the board at the person's word.
 
 `dark_army_tidy_cards` removes cards and sets their priority score. Its
-bounds are the daemon's: only Mission Control may call it, only cards in
+bounds are the daemon's: only Lead Agents may call it, only cards in
 Prep or Backlog with nothing running, starting, planning or queued on them,
 and a removal is the person's own `delete_card`. It is never pre-approved,
 so each call is a person's press on the permission prompt.
@@ -69,7 +69,7 @@ async def test_only_mission_control_may_tidy(tmp_path, monkeypatch):
         card = _card(store, "x")
         reply = await _tidy(daemon, remove=[card["id"]])
         assert reply["ok"] is False
-        assert "Mission Control" in reply["detail"]
+        assert "Lead Agents" in reply["detail"]
         assert store.get(card["id"]) is not None
     finally:
         store.close()
@@ -77,7 +77,7 @@ async def test_only_mission_control_may_tidy(tmp_path, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_a_mission_control_tab_may_tidy(tmp_path, monkeypatch):
-    # A second Comm conversation (`open_mission_tab`) is Mission Control
+    # A second Comm conversation (`open_mission_tab`) is Lead Agents
     # too; only the main terminal used to pass, so a tab was refused.
     daemon, store = _board_daemon(tmp_path, monkeypatch, caller="tab-session")
     monkeypatch.setattr(daemon, "mission_snapshot", lambda: {

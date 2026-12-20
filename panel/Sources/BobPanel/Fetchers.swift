@@ -436,7 +436,7 @@ extension DaemonClient {
         return result
     }
 
-    // Mission Control's Settings proposals (`SettingProposalBar.swift`,
+    // Lead Agents' Settings proposals (`SettingProposalBar.swift`,
     // `SettingsInventoryPublisher.swift`). Two bookkeeping posts, each with
     // the desk token on `request(_:)`: neither carries a preference.
     private func postSettingsAsk(_ body: [String: Any]) async -> Bool {
@@ -453,7 +453,7 @@ extension DaemonClient {
         return code == 200
     }
 
-    /// The flattened Settings list, so Mission Control can read it.
+    /// The flattened Settings list, so Lead Agents can read it.
     func postSettingsInventory(entries: [SettingsLocator.Entry],
                                digest: String) async -> Bool {
         await postSettingsAsk(["action": "settings_inventory",

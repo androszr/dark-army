@@ -1,4 +1,4 @@
-"""Extra Mission Control terminals — the Comm tab's + and its close.
+"""Extra Lead Agents terminals — the Comm tab's + and its close.
 
 `open_mission_tab` spawns one more of the same fixed session through the
 checks `open_mission` makes (`_spawn_mission_terminal`), records it under
@@ -42,7 +42,7 @@ async def test_plus_opens_a_second_terminal_and_the_snapshot_lists_it(
         snap = d.mission_snapshot()
         assert [t["id"] for t in snap["tabs"]] == [tab]
         assert all(set(t) == {"id", "session_id", "alive", "opened_at",
-                              "name", "local_model", "support"} for t in snap["tabs"])
+                              "name", "local_model", "support", "chief"} for t in snap["tabs"])
         assert snap["tabs"][0]["name"] == "" and snap["main_name"] == ""
         assert not any(k in snap for k in FORBIDDEN)
         assert "handle" not in json.dumps(snap["tabs"])

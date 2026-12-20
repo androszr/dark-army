@@ -1198,9 +1198,9 @@ version marker: an older Mac sends none, which decodes false, and the phone
 sends nothing. A bundle that arrives while off is answered 200 with
 `collecting: false` and tracked nowhere. Tests: `test_phone_analytics.py`.
 
-## Mission Control's settings asks are loopback-only
+## Lead Agents' settings asks are loopback-only
 
-Mission Control reads the Settings list at `GET /api/settings-list`, an
+Lead Agents reads the Settings list at `GET /api/settings-list`, an
 ungated loopback read like `/api/analytics-review`: plain text, one line per
 row (`<crumb> › <title> — on|off [<row id>]`, `[may propose: <id>]` on the
 six), 404 before the panel has published a list. The panel posts the list and
@@ -1222,6 +1222,6 @@ counts and model tags and **no path, URL, key or prompt**. `local_model_speed_te
 is the Mac panel's own loopback verb (desk token and Origin through
 `_authorised`) and is on neither `LAN_ACTIONS` nor `REMOTE_ACTIONS`.
 
-`mission_tab_open` takes one **optional string `model`**, a bare Ollama tag (a non-string or one over 100 characters is a 400): Comm's + sends it for Local. It is honoured only while the Mac's own `mission_local_enabled` switch is on (retired 2026-12-20: the app no longer turns it on, so today it is always refused and the rail's Support Control, the loopback-only `support_open`, is the local door), re-checked against the list Ollama itself reports under `_dispatch_lock`, and refused in words otherwise, never silently dropped; a paired bot's `model` is **dropped** in `_lan_run` by the verified sender and its tab opens on Claude. The `mission` section carries `local_offer` (`offered`, `model`, `label`, `suggested`, `caveat`) and each tab a `local_model`; they hold words and a tag, **no path, URL or key**.
+`mission_tab_open` takes one **optional string `model`**, a bare Ollama tag (a non-string or one over 100 characters is a 400): Comm's + sends it for Local. It is honoured only while the Mac's own `mission_local_enabled` switch is on (retired 2026-12-20: the app no longer turns it on, so today it is always refused and the rail's Support Agents, the loopback-only `support_open`, is the local door), re-checked against the list Ollama itself reports under `_dispatch_lock`, and refused in words otherwise, never silently dropped; a paired bot's `model` is **dropped** in `_lan_run` by the verified sender and its tab opens on Claude. The `mission` section carries `local_offer` (`offered`, `model`, `label`, `suggested`, `caveat`) and each tab a `local_model`; they hold words and a tag, **no path, URL or key**.
 
 `model = local:<tag>` is accepted on the existing `board_update` / `board_create` `model` field of both sealed doors (shape-checked in the store; Start re-checks the tag against Ollama's live list). `step_model` is **loopback-only**: `_door_payload` drops it from **every** sealed action (not a named list: `board_reset`, `board_reorder` and any verb added later that reads `_board_fields` are covered) on both doors and for the paired bot, dropped rather than refused so the rest of the write lands.

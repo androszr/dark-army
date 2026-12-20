@@ -37,7 +37,7 @@ enum PhoneInboxWireKind: Int, Hashable {
     case endedWork
     case manualCheck
     case waiting
-    /// Mission Control asked for this card to be started — the Mac's
+    /// Lead Agents asked for this card to be started — the Mac's
     /// `InboxWireKind.startAsked`, last for the same reason.
     case startAsked
     /// A review run waiting on the person's picks — the Mac's
@@ -232,7 +232,7 @@ enum PhoneInboxVerdict {
 enum PhoneInbox {
     /// The Mac's `Inbox.startAskedDetail`, word for word.
     static let startAskedDetail =
-        "Mission Control asks to start this. Open it and press Start, or Dismiss."
+        "Lead Agents asks to start this. Open it and press Start, or Dismiss."
     /// The Mac's `Inbox.nothingToDoDetail`, word for word.
     static func nothingToDoDetail(_ note: String) -> String {
         "Nothing to do — \(note)"

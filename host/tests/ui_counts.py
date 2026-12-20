@@ -35,7 +35,7 @@ FOLDERS = {
 #: 6 Dec 2026: each agent-detail tab names its key, ⌥⌘1 / ⌥⌘2
 #: (`plans/2026-12-06-remember-detail-tab.md`). 31 since 6 Dec 2026: every
 #: project-rail tile names its whole project and its key (`dark-army — ⌘1`),
-#: plus ALL, + and Mission Control (UI audit, Q4). 32 since 6 Dec 2026: the
+#: plus ALL, + and Lead Agents (UI audit, Q4). 32 since 6 Dec 2026: the
 #: brand bar's fleet-rail button is a glyph alone, and its hover names the verb
 #: and its chord, ⌥⌘0 (UI audit, B4). 33 since 6 Dec 2026: the brand bar's
 #: ‹ back-to-dashboard arrow is a glyph alone, so its hover says "Back to
@@ -61,7 +61,7 @@ HELP_SITES = {
     "DraftsSheet.swift": 2,
     "InboxView.swift": 2,
     "ProcessTable.swift": 4,
-    "ProjectRail.swift": 5,
+    "ProjectRail.swift": 6,
     "ProviderSwitch.swift": 2,
     "RowBars.swift": 5,
     "SettingsRows.swift": 4,
@@ -75,7 +75,7 @@ HELP_SITES = {
 #:
 #: panel — 8, plus the card window's refining caret (3 Oct 2026), plus
 #: `LoadingLine`'s caret beside every loading sentence (Q9, 6 Dec 2026). Comm's
-#: chat drew Mission Control thinking under the replies (MissionChatPane,
+#: chat drew Lead Agents thinking under the replies (MissionChatPane,
 #: 5 Dec 2026); the cyber composer took it out the same day. +1 the session
 #: row's Delete card & close terminal `.closing` caret (RowBars, 17 Dec 2026).
 #:
@@ -137,7 +137,7 @@ PHONE_NAVIGATION_TITLES = {
     '"scouting"', '"manual checks"', '"scout reports"', '"report"',
     '"Design system"', '"plans"', '"plan"', '"history"', '"rebuild"',
     '"terminals"', '"files"', '"flags"', '"maintenance"', '"magpie"', '"quick decisions"',
-    '"needs you"', '"autopilot"', '"goal"', '"accounts"'}
+    '"needs you"', '"autopilot"', '"goal"', '"accounts"', '"comm"'}
 
 #: Exactly-n counts over one Swift file: `(folder, file, block_start, needle,
 #: n, strip_comments)`. `block_start` scopes the count to the braces-balanced
