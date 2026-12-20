@@ -588,6 +588,19 @@ class ReviewVerbsMixin:
         logger.info("ended review run %s", run_id)
         return True, "ended"
 
+    def _closes_itself(self, rec: dict) -> bool:
+        """A clean deploy always; a clean merge only while Merge all has
+        branches queued for its project — the chain waits on this very
+        terminal (`deploys.TERMINAL_OPEN_REFUSAL`), and nothing else would
+        ever close it."""
+        if review_run.finished_clean(rec):
+            return True
+        if not review_run.merge_finished_clean(rec):
+            return False
+        queues = getattr(self, "_merge_all_queue", None) or {}
+        return bool(queues.get(dispatch.normalise_root(
+            str(rec.get("root") or ""))))
+
     def _deploy_close_ready(self, rec: dict, now: float) -> bool:
         """Whether a finished deploy's terminal may be closed unasked: clean
         (`review_run.finished_clean`), its terminal open, its session neither
@@ -596,7 +609,7 @@ class ReviewVerbsMixin:
         (`keep_open`), so a restart does not forget it. Loop only."""
         run_id = str(rec.get("id") or "")
         idle = self.__dict__.setdefault("_deploy_idle_since", {})
-        if rec.get("keep_open") or not review_run.finished_clean(rec) \
+        if rec.get("keep_open") or not self._closes_itself(rec) \
                 or not self._review_terminal_open(rec):
             idle.pop(run_id, None)
             return False

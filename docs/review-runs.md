@@ -105,8 +105,13 @@ older ones and removes their folders.
   typed into it since it finished (`prompt_at` after `finished_at` sets
   `keep_open` on the record, for good). All of it is read again under
   `_dispatch_lock` before the close. A deploy with a failed, unfinished or
-  missing step or a skipped push, and every review or merge run, keeps its
-  terminal until somebody presses **End that run**.
+  missing step or a skipped push, and every review run, keeps its
+  terminal until somebody presses **End that run**. A merge run does the
+  same, with one exception: while **Review & merge all** still has branches
+  queued for its project, a clean merge (`review_run.merge_finished_clean`:
+  the merge step `done`, every line `done` or `skipped`) closes itself by
+  the same rule, because the chain waits on `TERMINAL_OPEN_REFUSAL` and
+  nothing else would free the project for the next branch (20 Dec 2026).
 
 ## The tick is the permission
 

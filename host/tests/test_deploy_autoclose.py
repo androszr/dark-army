@@ -2,7 +2,7 @@
 
 import pytest
 
-from dark_army_daemon import daemon_review, review_run
+from dark_army_daemon import daemon_review, dispatch, review_run
 
 from tests.test_review_run_api import (  # noqa: F401 — fixtures
     FINDINGS, _observe, _write, daemon, project)
@@ -109,3 +109,50 @@ def test_a_review_or_merge_run_never_ends_itself():
     assert review_run.finished_clean({**run, "mode": "deploy"})
     assert not review_run.finished_clean({**run, "mode": ""})
     assert not review_run.finished_clean({**run, "mode": "merge"})
+
+
+MERGE_DONE = {"mode": "merge", "state": "done", "steps": [{"id": "merge"}],
+              "ledger": [{"id": "review", "status": "done"},
+                         {"id": "fix", "status": "skipped"},
+                         {"id": "merge", "status": "done"}]}
+
+
+def test_a_merge_is_clean_only_when_its_merge_step_landed():
+    assert review_run.merge_finished_clean(MERGE_DONE)
+    assert not review_run.merge_finished_clean({**MERGE_DONE, "mode": ""})
+    assert not review_run.merge_finished_clean({**MERGE_DONE,
+                                                "state": "reviewing"})
+    failed = [dict(ln, status="failed") if ln["id"] == "merge" else ln
+              for ln in MERGE_DONE["ledger"]]
+    assert not review_run.merge_finished_clean({**MERGE_DONE,
+                                                "ledger": failed})
+    assert not review_run.merge_finished_clean({**MERGE_DONE,
+                                                "ledger": failed[:2]})
+
+
+async def _as_merge(daemon, project, monkeypatch):
+    run_id = await _finished(daemon, project, monkeypatch)
+    daemon._review_set(run_id, mode="merge", steps=MERGE_DONE["steps"],
+                       ledger=[dict(ln) for ln in MERGE_DONE["ledger"]])
+    return run_id
+
+
+@pytest.mark.asyncio
+async def test_a_clean_merge_closes_while_merge_all_waits_on_it(
+        daemon, project, monkeypatch):
+    """Merge all's chain waits on TERMINAL_OPEN_REFUSAL; a clean merge's
+    terminal must close or the next branch never starts."""
+    run_id = await _as_merge(daemon, project, monkeypatch)
+    root = dispatch.normalise_root(str(project))
+    daemon._merge_all_queue = {root: ["card/next"]}
+    await _pass(daemon, monkeypatch)
+    assert daemon._pty.closed == ["h-1"]
+    assert daemon._review_find(run_id)["state"] == "ended"
+
+
+@pytest.mark.asyncio
+async def test_a_lone_merge_keeps_its_terminal(daemon, project, monkeypatch):
+    await _as_merge(daemon, project, monkeypatch)
+    daemon._merge_all_queue = {}
+    await _pass(daemon, monkeypatch)
+    assert daemon._pty.closed == []
