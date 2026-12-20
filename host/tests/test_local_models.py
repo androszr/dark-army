@@ -113,6 +113,7 @@ def test_env_pairs_exact():
         "ANTHROPIC_BASE_URL=http://127.0.0.1:11434",
         "ANTHROPIC_AUTH_TOKEN=ollama",
         "ANTHROPIC_API_KEY=",
+        "ANTHROPIC_MODEL=qwen3.6:27b",
         "ANTHROPIC_DEFAULT_OPUS_MODEL=qwen3.6:27b",
         "ANTHROPIC_DEFAULT_SONNET_MODEL=qwen3.6:27b",
         "ANTHROPIC_DEFAULT_HAIKU_MODEL=qwen3.6:27b",

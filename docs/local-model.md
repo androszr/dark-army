@@ -39,12 +39,18 @@ the store and `guard` are unchanged.
 ## The launch
 
 `dispatch.local_argv` leads a Claude launch with
-`/usr/bin/env ANTHROPIC_BASE_URL=http://127.0.0.1:11434 ANTHROPIC_AUTH_TOKEN=ollama ANTHROPIC_API_KEY= ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU}_MODEL=<tag> CLAUDE_CODE_SUBAGENT_MODEL=<tag>`
-(`local_models.env_pairs`; the variables read off claude 2.1.352's own names).
+`/usr/bin/env ANTHROPIC_BASE_URL=http://127.0.0.1:11434 ANTHROPIC_AUTH_TOKEN=ollama ANTHROPIC_API_KEY= ANTHROPIC_MODEL=<tag> ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU}_MODEL=<tag> CLAUDE_CODE_SUBAGENT_MODEL=<tag>`
+(`local_models.env_pairs`; the variables read off claude 2.1.352's own names;
+a router launch carries the same five with the router's address and name).
 Argv, not environment, for `account_argv`'s reasons (`docs/launch-accounts.md`):
 the broker, the launch script and the login shell each drop or override an
-inherited variable. The four model variables are required: the pack writes
-`model:` into every brief and any Claude model name sent to Ollama is a 404.
+inherited variable. The five model variables are required: the pack writes
+`model:` into every brief and any Claude model name sent to Ollama is a 404;
+without `ANTHROPIC_MODEL` the main model rides the default Opus alias and
+Claude Code reports it as `<tag>[1m]`, a one-million-token window no local
+model has, which skews compaction. Claude Code's own
+`[claude-code:unrecognized_model]` line in headless (`-p`) runs is a
+diagnostic for any non-Claude name, harmless and not switchable.
 `env` execs the program, so the pid the spawners report is the agent's own.
 
 `_account_wrap(local=<tag>)` returns the lead **last** and skips the account

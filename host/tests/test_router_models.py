@@ -36,6 +36,7 @@ def test_env_pairs_order_and_values():
         "ANTHROPIC_BASE_URL=http://127.0.0.1:3456",
         "ANTHROPIC_AUTH_TOKEN=dark-army-router",
         "ANTHROPIC_API_KEY=",
+        "ANTHROPIC_MODEL=p/m",
         "ANTHROPIC_DEFAULT_OPUS_MODEL=p/m",
         "ANTHROPIC_DEFAULT_SONNET_MODEL=p/m",
         "ANTHROPIC_DEFAULT_HAIKU_MODEL=p/m",
