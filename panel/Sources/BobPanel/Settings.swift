@@ -119,6 +119,14 @@ extension DaemonClient {
         /// (`helpers_local_model`): `""` is Claude, else a local choice. An
         /// older menu bar omits the key and the row draws Claude.
         var helpersLocalModel = ""
+        /// Settings → Board → Model router (`model_router_enabled`,
+        /// `model_router_models`, `model_router_key_set`): the switch, the
+        /// names typed when the router lists none, and whether a client key
+        /// file exists (never the key). An older menu bar omits them: off,
+        /// none, no key.
+        var modelRouterEnabled = false
+        var modelRouterModels: [String] = []
+        var modelRouterKeySet = false
         /// The panel's size as a percent of the design (100/125/150/175).
         /// Stored raw and resolved at every read, for `boardParallel`'s
         /// stated reason (one bound, not two that can drift). An unknown
@@ -284,6 +292,9 @@ extension DaemonClient {
             if let v = raw["battery_buzz_percent"] as? Int { batteryBuzzPercent = v }
             if let v = raw["default_tool"] as? String, !v.isEmpty { defaultTool = v }
             if let v = raw["helpers_local_model"] as? String { helpersLocalModel = v }
+            if let v = raw["model_router_enabled"] as? Bool { modelRouterEnabled = v }
+            if let v = raw["model_router_models"] as? [String] { modelRouterModels = v }
+            if let v = raw["model_router_key_set"] as? Bool { modelRouterKeySet = v }
             if let v = raw["panel_scale"] as? Int { panelScale = v }
             if let v = raw["cyber_cursor"] as? Bool { cyberCursor = v }
             if let v = raw["classic_look"] as? Bool { classicLook = v }

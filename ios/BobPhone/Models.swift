@@ -270,17 +270,24 @@ struct LocalModelSection: Decodable, Equatable {
     }
 }
 
-/// The LOCAL mark's one rule: a fleet row wears it when the Mac says the
-/// session runs on the local model. Never inferred from a model name; byte-equal
-/// with the panel's `LocalMark`.
+/// The LOCAL / ROUTER mark's one rule: a fleet row wears it when the Mac says
+/// the session runs on the local model or through the model router. Never
+/// inferred from a model name; byte-equal with the panel's `LocalMark`.
 enum LocalMark {
-    static let word = "LOCAL"
+    static func word(_ agent: Agent) -> String {
+        agent.routerModel.isEmpty ? "LOCAL" : "ROUTER"
+    }
 
-    static func shown(_ agent: Agent) -> Bool { !agent.localModel.isEmpty }
+    static func shown(_ agent: Agent) -> Bool {
+        !agent.localModel.isEmpty || !agent.routerModel.isEmpty
+    }
 
     /// What a screen reader says for the mark.
     static func spoken(_ agent: Agent) -> String {
-        "running on the local model, \(agent.localModel)"
+        if !agent.routerModel.isEmpty {
+            return "running through the model router, \(agent.routerModel)"
+        }
+        return "running on the local model, \(agent.localModel)"
     }
 }
 
@@ -1563,6 +1570,9 @@ struct Agent: Decodable, Identifiable {
     /// (`docs/local-model.md`); `""` on every other row and from an older
     /// Mac. Drawn as a LOCAL mark, never derived here.
     var localModel = ""
+    /// The model router name this session runs through; `""` on every other
+    /// row and from an older Mac. Drawn as a ROUTER mark, never derived here.
+    var routerModel = ""
     /// The daemon's own judgment that the row wears its placeholder name —
     /// published `true` only there, absent otherwise, so this decodes
     /// `false` against an older daemon. The phone never learns the
@@ -1648,6 +1658,10 @@ struct Agent: Decodable, Identifiable {
     /// The Low priority button's reach, decided by the Mac per refresh. An
     /// older Mac sends no key and this decodes false — no button.
     var canLowPriority = false
+    /// The Switch to local model offer, decided and worded by the Mac. An
+    /// older Mac sends neither key: no button.
+    var canSwitchLocal = false
+    var switchLocalOffer = ""
     /// The agent's report said Dark Army needs rebuilding and restarting to
     /// pick its work up, and the Mac judged it (own checkout, no later
     /// successful rebuild). Absent decodes false — no button.
@@ -1696,6 +1710,7 @@ struct Agent: Decodable, Identifiable {
         case currentTool = "current_tool"
         case cardTitle = "card_title"
         case localModel = "local_model"
+        case routerModel = "router_model"
         case unnamed
         case originBy = "origin_by"
         case originCard = "origin_card"
@@ -1719,6 +1734,8 @@ struct Agent: Decodable, Identifiable {
         case canStop = "can_stop"
         case canClose = "can_close"
         case canLowPriority = "can_low_priority"
+        case canSwitchLocal = "can_switch_local"
+        case switchLocalOffer = "switch_local_offer"
         case rebuildOffered = "rebuild_offered"
         case ownTerminal = "own_terminal"
         case terminalApp = "terminal_app"
@@ -1739,6 +1756,7 @@ struct Agent: Decodable, Identifiable {
         name = c.value(.name, "")
         cardTitle = c.value(.cardTitle, "")
         localModel = c.value(.localModel, "")
+        routerModel = c.value(.routerModel, "")
         unnamed = c.value(.unnamed, false)
         originBy = c.value(.originBy, "")
         originCard = c.value(.originCard, "")
@@ -1776,6 +1794,8 @@ struct Agent: Decodable, Identifiable {
         canStop = c.value(.canStop, false)
         canClose = c.value(.canClose, false)
         canLowPriority = c.value(.canLowPriority, false)
+        canSwitchLocal = c.value(.canSwitchLocal, false)
+        switchLocalOffer = c.value(.switchLocalOffer, "")
         rebuildOffered = c.value(.rebuildOffered, false)
         ownTerminal = c.value(.ownTerminal, false)
         terminalApp = c.value(.terminalApp, false)
@@ -2097,6 +2117,10 @@ struct Board: Decodable {
     /// (`docs/local-model.md`). Both empty from an older Mac.
     var localModels: [String] = []
     var localNote = ""
+    /// The model router's choices (`router:<name>`) and the caveat drawn
+    /// under them; both empty from an older Mac and while the router is off.
+    var routerModels: [String] = []
+    var routerNote = ""
     var projects: [BoardProject] = []
     var dispatchEnabled = false
     /// Whether the Mac will write a card's instructions from plain words —
@@ -2386,6 +2410,8 @@ struct Board: Decodable {
         case available, cards, counts, tools, installed, models, efforts, projects
         case localModels = "local_models"
         case localNote = "local_note"
+        case routerModels = "router_models"
+        case routerNote = "router_note"
         case dispatchEnabled = "dispatch_enabled"
         case prepareEnabled = "prepare_enabled"
         case autostartEnabled = "autostart_enabled"
@@ -2470,6 +2496,8 @@ struct Board: Decodable {
         efforts = c.value(.efforts, [:])
         localModels = c.value(.localModels, [])
         localNote = c.value(.localNote, "")
+        routerModels = c.value(.routerModels, [])
+        routerNote = c.value(.routerNote, "")
         projects = c.value(.projects, [])
         dispatchEnabled = c.value(.dispatchEnabled, false)
         prepareEnabled = c.value(.prepareEnabled, false)
@@ -2679,6 +2707,9 @@ struct Board: Decodable {
     static func modelLabel(_ model: String) -> String {
         if model.hasPrefix("local:"), model.count > 6 {
             return "Local \u{00B7} " + model.dropFirst(6)
+        }
+        if model.hasPrefix("router:"), model.count > 7 {
+            return "Router \u{00B7} " + model.dropFirst(7)
         }
         return model == "gpt-6-astra" ? "Astra 6" : model
     }

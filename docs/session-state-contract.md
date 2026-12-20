@@ -198,6 +198,16 @@ nothing from the menu bar, spawns nothing, reads no file); the daemon half is
   the wait before any ask, the count starts at that moment. One episode per
   session; a lineage is not moved
   again for 30 minutes; one hand-off at a time.
+- **A person's switch to the local model.** The same machinery, opened on a
+  press (`switch_local`, `BobDaemon.switch_to_local`) with mode `local`,
+  straight in `LAUNCHING` with a composed brief: no ask is typed, so no
+  steering-lane kind. Not a seventh place the daemon acts: it fires only on a
+  person's press, like `stop_session`. It ignores the account switches (the
+  press is the consent), the lineage cooldown does not apply, a person typing
+  before the bind ends it as `person_typed` with **no retry**, and `owns(sid)`
+  is True from the instant the verb returns so `limit_resume` types nothing.
+  Contract: `docs/local-model.md`, *Switching a limited session to the local
+  model*.
 - **The quiet reply rung.** The ask's own `Stop` would raise a Needs-you card
   and a push; `_handoff_reply(sid)` — beside `_mission_reply` — withholds it
   while an episode is `asked`. Like `_mission_reply` it raises nothing, types

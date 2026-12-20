@@ -1880,6 +1880,12 @@ struct Board: Decodable, Equatable {
     /// (`docs/local-model.md`). Both empty from an older daemon.
     var localModels: [String] = []
     var localNote = ""
+    /// The model router's choices (`router:<name>`, already inside
+    /// `models["claude"]`) and the caveat drawn under them
+    /// (`docs/local-model.md`, *The model router*). Both empty from an older
+    /// daemon, and while the router is switched off.
+    var routerModels: [String] = []
+    var routerNote = ""
 
     /// The effort levels on offer for one assistant on one model: the model's
     /// own entry, else the assistant's `""` entry, else nothing — in which
@@ -1902,11 +1908,17 @@ struct Board: Decodable, Equatable {
         if model.hasPrefix("local:"), model.count > 6 {
             return "Local \u{00B7} " + model.dropFirst(6)
         }
+        if model.hasPrefix("router:"), model.count > 7 {
+            return "Router \u{00B7} " + model.dropFirst(7)
+        }
         return model == "gpt-6-astra" ? "Astra 6" : model
     }
 
     /// Whether a model id names a local choice the daemon listed.
     func isLocal(_ model: String) -> Bool { localModels.contains(model) }
+
+    /// Whether a model id names a model router choice the daemon listed.
+    func isRouter(_ model: String) -> Bool { routerModels.contains(model) }
 
     /// Every open project (an enrolled folder with a live session) as name + folder, which is the same list the
     /// dispatch guard checks a card's root against. Offered rather than typed:
@@ -2171,6 +2183,8 @@ struct Board: Decodable, Equatable {
         case cards, counts, available, tools, installed, models, efforts, projects
         case localModels = "local_models"
         case localNote = "local_note"
+        case routerModels = "router_models"
+        case routerNote = "router_note"
         case defaultTool = "default_tool"
         case cardSourceSupported = "card_source_supported"
         case openCounts = "open_counts"
@@ -2232,6 +2246,8 @@ struct Board: Decodable, Equatable {
         efforts = c.value(.efforts, [:])
         localModels = c.value(.localModels, [])
         localNote = c.value(.localNote, "")
+        routerModels = c.value(.routerModels, [])
+        routerNote = c.value(.routerNote, "")
         projects = c.value(.projects, [])
         addableProjects = c.value(.addableProjects, [])
         mergeTrips = c.value(.mergeTrips, [])

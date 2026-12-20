@@ -34,6 +34,9 @@ ARM_SLOTS = (
     "permission",
     "done",
     "lowPriority",
+    # Switch to local model (19 Dec 2026): its own slot, so a Low priority
+    # arm can never confirm it.
+    "switchLocal",
     "clearDone",
     "manualClear",
     "merge",

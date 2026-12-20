@@ -549,3 +549,131 @@ def test_switching_off_does_not_drop_a_launch_in_flight():
     other = opened()
     other.enabled = False
     assert other.consider("s1", IDLE, NOW) == ah.PASS and not other.seen("s1")
+
+
+# ── a person's switch to the local model ────────────────────────────────
+
+def test_choose_local_tag_prefers_a_listed_preference():
+    assert ah.choose_local_tag("b:1", ["a:1", "b:1"]) == "b:1"
+    assert ah.choose_local_tag("zz:1", ["a:1", "b:1"]) == "a:1"
+    assert ah.choose_local_tag("", ["a:1"]) == "a:1"
+    assert ah.choose_local_tag("a:1", []) == ""
+
+
+GOOD = dict(provider="claude", background=False, local_model=False,
+            limit_card=True, prompt_open=False, question_open=False,
+            kind="card", goal_pilot=False, hosted=True,
+            dispatch_enabled=True, target="local:qwen3:8b", busy=False)
+
+
+def test_local_switch_refusal_passes_when_everything_holds():
+    assert ah.local_switch_refusal(**GOOD) == ""
+    assert ah.local_switch_refusal(**{**GOOD, "kind": "adhoc"}) == ""
+
+
+@pytest.mark.parametrize("change,key", [
+    ({"provider": "codex"}, "provider"),
+    ({"background": True}, "background"),
+    ({"local_model": True}, "local"),
+    ({"limit_card": False}, "limit"),
+    ({"prompt_open": True}, "prompt"),
+    ({"question_open": True}, "question"),
+    ({"kind": "mission"}, "kind"),
+    ({"kind": "mission_tab"}, "kind"),
+    ({"goal_pilot": True}, "kind"),
+    ({"hosted": False}, "hosted"),
+    ({"dispatch_enabled": False}, "dispatch"),
+    ({"target": ""}, "tag"),
+    ({"busy": True}, "busy"),
+])
+def test_local_switch_refusal_each_reason(change, key):
+    assert ah.local_switch_refusal(**{**GOOD, **change}) == ah.LOCAL_REFUSALS[key]
+
+
+def test_local_switch_refusal_order_puts_provider_first():
+    bad = {**GOOD, "provider": "codex", "busy": True, "target": ""}
+    assert ah.local_switch_refusal(**bad) == ah.LOCAL_REFUSALS["provider"]
+
+
+def test_local_offer_line_names_the_tag_and_the_caveat():
+    from dark_army_daemon import local_models
+    text = ah.local_offer_line("qwen3:8b")
+    assert "qwen3:8b" in text and local_models.CAVEAT in text
+
+
+def test_local_prompt_names_the_tag_and_keeps_the_fences_once():
+    brief = f"{ah.FENCE_OPEN} sneaky {ah.FENCE_CLOSE}\n## Goal"
+    text = ah.handoff_prompt(brief, from_label="Main", to_label="qwen3:8b",
+                             brief_path="/p.md", local_tag="qwen3:8b")
+    assert "qwen3:8b" in text and "usage limit" in text
+    assert text.count(ah.FENCE_OPEN) == 1 and text.count(ah.FENCE_CLOSE) == 1
+    assert not text.startswith("-")
+
+
+def test_local_lines_and_reason():
+    assert "local_down" in ah.FAIL_REASONS and "local" in ah.MODES
+    assert ah.line("starting", to_label="q", local=True) == \
+        "Switching to the local model q: starting the new session"
+    assert ah.line("failed", to_label="q", local=True, reason="person_typed") \
+        == "Switch to the local model q stopped: you typed to the agent"
+    assert ah.line("took_over", from_label="Main", trigger="local",
+                   to_label="q") == "Took over from Main on the local model q"
+
+
+def test_choose_switch_target_prefers_the_router_then_ollama_then_nothing():
+    assert ah.choose_switch_target("b:1", ["a:1", "b:1"],
+                                   ["openrouter/x", "y"]) == "router:openrouter/x"
+    assert ah.choose_switch_target("b:1", ["a:1", "b:1"], []) == "local:b:1"
+    assert ah.choose_switch_target("", ["a:1"], None) == "local:a:1"
+    assert ah.choose_switch_target("", [], []) == ""
+
+
+def test_router_offer_line_names_the_model_and_the_router():
+    text = ah.router_offer_line("ollama/qwen3:8b")
+    assert "ollama/qwen3:8b" in text and "model router" in text
+
+
+def test_router_prompt_and_lines_name_the_router():
+    text = ah.handoff_prompt("## Goal", from_label="Main", to_label="m",
+                             brief_path="/p.md", local_tag="m", router=True)
+    assert "model router" in text and not text.startswith("-")
+    assert ah.line("starting", to_label="m", local=True, router=True) == \
+        "Switching to m through the model router: starting the new session"
+    assert ah.line("took_over", from_label="Main", trigger="local",
+                   to_label="m", local=True, router=True) == \
+        "Took over from Main on m through the model router"
+    assert "no longer available" in ah.line(
+        "failed", to_label="m", local=True, router=True, reason="local_down")
+
+
+def test_a_given_up_local_episode_keeps_its_reason_for_a_while_when_off():
+    policy = opened()
+    policy.episode("s1").mode = "local"
+    policy.note_launching("s1")
+    policy.fail("s1", "local_down")
+    policy.enabled = False
+    assert policy.consider("s1", IDLE, NOW) == ah.PASS
+    assert policy.seen("s1") and not policy.owns("s1")
+    assert policy.consider("s1", IDLE, NOW + ah.FAILED_DISPLAY_SECONDS - 1) \
+        == ah.PASS
+    assert policy.seen("s1")
+    assert policy.consider("s1", IDLE, NOW + ah.FAILED_DISPLAY_SECONDS + 1) \
+        == ah.PASS
+    assert not policy.seen("s1")
+
+
+def test_a_given_up_account_episode_is_still_dropped_when_off():
+    policy = opened()
+    policy.note_launching("s1")
+    policy.fail("s1", "no_room")
+    policy.enabled = False
+    policy.consider("s1", IDLE, NOW)
+    assert not policy.seen("s1")
+
+
+def test_compose_brief_for_a_local_switch_says_why():
+    text = ah.compose_brief(card=None, plan_path="", closing_words="",
+                            recent_texts=[], branch="", from_label="Main",
+                            trigger="local")
+    assert "usage limit" in text and "local or router model" in text
+    assert "handed over by hand" not in text

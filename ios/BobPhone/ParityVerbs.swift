@@ -41,11 +41,23 @@ enum PhoneAdhocTerminal {
     }
 
     /// What the press sends as `model`: the Ollama tag of the picked local
-    /// choice, `""` otherwise. Byte-equal with the panel's `AdhocSpawn.model`.
+    /// choice, the whole `router:<name>` of a model router pick, `""`
+    /// otherwise. Byte-equal with the panel's `AdhocSpawn.model`.
     static func model(tool: String, picked: String, models: [String]) -> String {
-        guard tool == "claude", models.contains(picked),
-              picked.hasPrefix("local:") else { return "" }
-        return String(picked.dropFirst(6))
+        guard tool == "claude", models.contains(picked) else { return "" }
+        if picked.hasPrefix("local:") { return String(picked.dropFirst(6)) }
+        if picked.hasPrefix("router:") { return picked }
+        return ""
+    }
+
+    /// The caveat drawn under the "Run on" row for a pick: the model
+    /// router's for a `router:` pick, the local model's for a `local:` one,
+    /// nothing for Claude's own servers. Byte-equal with the phone's.
+    static func note(picked: String, localNote: String,
+                     routerNote: String) -> String {
+        if picked.hasPrefix("router:") { return routerNote }
+        if picked.hasPrefix("local:") { return localNote }
+        return ""
     }
 
     /// The default folder: the shared project choice when it names an

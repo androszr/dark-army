@@ -1076,16 +1076,58 @@ struct LocalModelSection: Decodable, Equatable {
     }
 }
 
-/// The LOCAL mark's one rule: a fleet row wears it when the daemon says the
-/// session runs on the local model. The panel never infers it from a model
-/// name (`LocalMark` is byte-equal with the phone's).
+/// The LOCAL / ROUTER mark's one rule: a fleet row wears it when the daemon
+/// says the session runs on the local model (`LOCAL`) or through the model
+/// router (`ROUTER`). The panel never infers it from a model name
+/// (`LocalMark` is byte-equal with the phone's).
 enum LocalMark {
-    static let word = "LOCAL"
+    static func word(_ agent: Agent) -> String {
+        agent.routerModel.isEmpty ? "LOCAL" : "ROUTER"
+    }
 
-    static func shown(_ agent: Agent) -> Bool { !agent.localModel.isEmpty }
+    static func shown(_ agent: Agent) -> Bool {
+        !agent.localModel.isEmpty || !agent.routerModel.isEmpty
+    }
 
     /// What a screen reader says for the mark.
     static func spoken(_ agent: Agent) -> String {
-        "running on the local model, \(agent.localModel)"
+        if !agent.routerModel.isEmpty {
+            return "running through the model router, \(agent.routerModel)"
+        }
+        return "running on the local model, \(agent.localModel)"
+    }
+}
+
+/// The `model_router` section of `/api/state` (Mac Settings only; loopback
+/// door): the daemon's own words for the model router (`docs/local-model.md`,
+/// *The model router*). Every key tolerant, none required; an absent section
+/// reads as off with no words.
+struct ModelRouterSection: Decodable, Equatable {
+    var enabled = false
+    /// `off`, `down`, `needs_key`, `no_model`, `up`, or `""` for an older daemon.
+    var state = ""
+    var headline = ""
+    var howTo = ""
+    var models: [String] = []
+    var caveat = ""
+    var keySet = false
+
+    enum CodingKeys: String, CodingKey {
+        case enabled, state, headline, models, caveat
+        case howTo = "how_to"
+        case keySet = "key_set"
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = c.value(.enabled, false)
+        state = c.value(.state, "")
+        headline = c.value(.headline, "")
+        howTo = c.value(.howTo, "")
+        models = c.value(.models, [])
+        caveat = c.value(.caveat, "")
+        keySet = c.value(.keySet, false)
     }
 }

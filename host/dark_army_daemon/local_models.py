@@ -174,7 +174,9 @@ def _http(path: str, body: Optional[dict] = None,
         request = urllib.request.Request(
             OLLAMA_URL + path, data=data,
             headers={"Content-Type": "application/json"} if data else {})
-        with urllib.request.urlopen(request, timeout=timeout) as reply:
+        # No proxy: Ollama is on this Mac's loopback.
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(request, timeout=timeout) as reply:
             parsed = json.loads(reply.read().decode("utf-8", "replace"))
         return parsed if isinstance(parsed, dict) else None
     except (OSError, ValueError):

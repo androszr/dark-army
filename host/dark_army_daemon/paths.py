@@ -112,6 +112,11 @@ LOOP_READINGS_PATH = STATE_DIR / "loop-readings.json"
 # names, token counts and card ids, so it is in _PRIVATE_FILES; a missing or
 # damaged file reads empty (docs/local-model.md).
 LOCAL_USAGE_PATH = STATE_DIR / "local-usage.json"
+# The model router's client key (`docs/local-model.md`, *The model router*):
+# `{"env": {"ANTHROPIC_AUTH_TOKEN": "<key>"}}`, handed to a router launch
+# through `--settings <this path>` so the key never rides argv. A secret, so
+# 0600 and in `_PRIVATE_FILES`; absent means no key.
+ROUTER_SETTINGS_PATH = STATE_DIR / "router-settings.json"
 # The Kanban board (board.py). Machine-local by decision — nothing is written
 # into a user's repository — which makes this the second SQLite file here, and
 # the second one to hold every project path on the machine plus the text of
@@ -349,6 +354,7 @@ DASHBOARD_MEMORY_NAME = "dashboard-memory.json"
 #: anybody queued on the board.
 _PRIVATE_FILES = (MAINTENANCE_PATH.name,
                   LOCAL_USAGE_PATH.name,
+                  ROUTER_SETTINGS_PATH.name,
                   "decisions.db", "decisions.db-wal", "decisions.db-shm",
                   "history.db", "history.db-shm", "history.db-wal",
                   "board.db",
