@@ -629,6 +629,10 @@ struct CommView: View {
                 .padding(.horizontal, 14)
             stagedStrip
                 .padding(.horizontal, 14)
+            if chief {
+                statusRow
+                    .padding(.top, 6)
+            }
             if CommRules.showsChips(messageCount: pageHasMessages ? 1 : 0) {
                 chipRow
                     .padding(.top, 6)
@@ -795,6 +799,30 @@ struct CommView: View {
         .buttonStyle(.plain)
         .disabled(uploading || staged.count >= CommAttach.maxPhotos)
         .accessibilityLabel("Attach a photo or screenshot")
+    }
+
+    /// The Chief Agent's one press for his status and proposed next steps:
+    /// always drawn in his chat (`CommRules.chiefStatus`). The sealed door
+    /// counts the press by its line (`chief_status_pressed`).
+    private var statusRow: some View {
+        HStack(spacing: 8) {
+            DecryptButton(action: { press(CommRules.chiefStatus.question) }) {
+                Text(CommRules.chiefStatus.label)
+                    .font(Theme.Text.meta.mono(.medium))
+                    .foregroundStyle(Theme.accent)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
+                    .background(Capsule().fill(Theme.accent.opacity(0.08)))
+                    .overlay(Capsule().stroke(Theme.accent.opacity(0.35), lineWidth: 1))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(!CommRules.canAsk(status: status))
+            .opacity(CommRules.canAsk(status: status) ? 1 : 0.45)
+            .accessibilityLabel("Ask for status and next steps")
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
     }
 
     /// The suggested questions, one scrolling row above the composer.

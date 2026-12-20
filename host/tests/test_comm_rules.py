@@ -481,3 +481,29 @@ def test_the_menu_folds_the_chips_once_the_chat_has_messages():
         assert 'static let clearLine = "/clear"' in text
         assert 'static let clearQuestion = "Clear this chat?"' in text
         assert 'static let clearVerb = "Clear"' in text
+
+
+# --- the Chief Agent's status button -------------------------------------------
+
+
+def test_the_chief_status_line_is_the_hosts_word_for_word():
+    from dark_army_daemon import chief
+    region = _shared(PANEL_FILE)
+    assert '    static let chiefStatus: (label: String, question: String) = (\n' in region
+    assert '        label: "Status & next",\n' in region
+    assert f'        question: "{chief.STATUS_LINE}")\n' in region
+    assert '"' not in chief.STATUS_LINE and "\\" not in chief.STATUS_LINE
+    assert not chief.STATUS_LINE.startswith(("/", "!"))
+    assert len(chief.STATUS_LINE) < 2000
+
+
+def test_the_status_button_is_drawn_only_in_the_chief_agents_chat():
+    mac = (REPO / "panel" / "Sources" / "BobPanel" / "MissionChatPane.swift").read_text()
+    assert "if chief { statusRow }" in mac
+    assert "a.chief == b.chief" in mac and "l.chief == r.chief" in mac
+    assert 'PanelAnalytics.track("chief_status_pressed", ["surface": "mac"])' in mac
+    rail = (REPO / "panel" / "Sources" / "BobPanel" / "CommRail.swift").read_text()
+    assert "chief: extra?.chief == true," in rail
+    phone = COMM_VIEW.read_text()
+    assert "if chief {\n                statusRow" in phone
+    assert "press(CommRules.chiefStatus.question)" in phone

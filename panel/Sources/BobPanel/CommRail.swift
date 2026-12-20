@@ -801,6 +801,7 @@ struct MissionTerminalColumn: View {
                                         // him, never as Lead Agents.
                                         name: extra?.chief == true
                                             ? ChiefAgent.title : CommChat.title,
+                                        chief: extra?.chief == true,
                                         answers: answers(activeSession))
                             .equatable()
                             .id(activeSession)

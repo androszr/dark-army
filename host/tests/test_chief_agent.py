@@ -208,7 +208,7 @@ async def test_the_briefing_pushes_only_into_his_session(daemon, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_the_briefing_is_typed_when_his_tab_has_no_channel(daemon, monkeypatch):
-    """Bob's tab is never started with the channel flag: the briefing goes
+    """The Chief Agent's tab is never started with the channel flag: the briefing goes
     into his hosted terminal instead, and a refused line stays gathered."""
     d, _store = daemon
     typed: list = []

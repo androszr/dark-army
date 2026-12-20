@@ -551,6 +551,9 @@ struct MissionChatPane: View {
     var canSend: Bool? = nil
     /// Lead Agents' suggested questions, in a row above the composer.
     var chips: Bool = true
+    /// The Chief Agent's own chat: his **Status & next** button is drawn
+    /// above the composer, always (`CommRules.chiefStatus`).
+    var chief: Bool = false
     /// What the answer bars the agent's detail already draws (permission,
     /// questions, reply, wrap-up) are built from: drawn above the composer in
     /// place of the plain ask card, so a dialog is answered from the chat
@@ -583,6 +586,7 @@ struct MissionChatPane: View {
          onInputFocus: @escaping (Bool) -> Void = { _ in },
          onShowTerminal: @escaping () -> Void = {},
          name: String = CommChat.title, canSend: Bool? = nil, chips: Bool = true,
+         chief: Bool = false,
          answers: CommAnswers? = nil) {
         self.session = session
         self.client = client
@@ -592,6 +596,7 @@ struct MissionChatPane: View {
         self.name = name
         self.canSend = canSend
         self.chips = chips
+        self.chief = chief
         self.answers = answers
         _facts = ObservedObject(wrappedValue: CommRowFeed.shared.box(session))
     }
@@ -672,6 +677,7 @@ struct MissionChatPane: View {
                             folder: row?.0.cwd ?? "",
                             busy: running,
                             chips: chips,
+                            chief: chief,
                             hasMessages: !bubbles.isEmpty || !echoes.isEmpty,
                             placeholder: log.linkDown ? CommChat.sendWaitsPlaceholder
                                 : canAsk ? phasePlaceholder : unavailable,
@@ -1385,6 +1391,8 @@ private struct CommComposerMac: View, Equatable {
     let folder: String
     let busy: Bool
     let chips: Bool
+    /// The Chief Agent's chat: the status button is always drawn.
+    let chief: Bool
     /// Any bubble or echo is drawn: the chips fold into the "…" menu.
     let hasMessages: Bool
     let placeholder: String
@@ -1403,7 +1411,7 @@ private struct CommComposerMac: View, Equatable {
     /// feed — the pane is rebuilt per session by `.id(session)`).
     static func == (a: CommComposerMac, b: CommComposerMac) -> Bool {
         a.session == b.session && a.name == b.name && a.canAsk == b.canAsk
-            && a.folder == b.folder && a.busy == b.busy && a.chips == b.chips
+            && a.folder == b.folder && a.busy == b.busy && a.chips == b.chips && a.chief == b.chief
             && a.hasMessages == b.hasMessages
             && a.placeholder == b.placeholder && a.dictation == b.dictation
     }
@@ -1424,7 +1432,7 @@ private struct CommComposerMac: View, Equatable {
 
     init(session: String, name: String, canAsk: Bool,
          folder: String = "", busy: Bool,
-         chips: Bool, hasMessages: Bool = false, placeholder: String, dictation: Bool,
+         chips: Bool, chief: Bool = false, hasMessages: Bool = false, placeholder: String, dictation: Bool,
          onInputFocus: @escaping (Bool) -> Void,
          press: @escaping (String) -> Void, send: @escaping (String) -> Bool,
          complete: @escaping (String, String) async -> [CommCompletionItem] = { _, _ in [] }) {
@@ -1434,6 +1442,7 @@ private struct CommComposerMac: View, Equatable {
         self.folder = folder
         self.busy = busy
         self.chips = chips
+        self.chief = chief
         self.hasMessages = hasMessages
         self.placeholder = placeholder
         self.dictation = dictation
@@ -1454,6 +1463,7 @@ private struct CommComposerMac: View, Equatable {
 
     var body: some View {
         VStack(spacing: 8) {
+            if chief { statusRow }
             if CommRules.showsChips(messageCount: hasMessages ? 1 : 0), chips {
                 chipRow
             }
@@ -1730,6 +1740,17 @@ private struct CommComposerMac: View, Equatable {
         .padding(.bottom, 2)
     }
 
+    /// The Chief Agent's one press for his status and proposed next steps.
+    private var statusRow: some View {
+        HStack(spacing: 6) {
+            CommChipButton(chip: CommRules.chiefStatus, canAsk: canAsk) {
+                PanelAnalytics.track("chief_status_pressed", ["surface": "mac"])
+                press(CommRules.chiefStatus.question)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
     private var chipRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
@@ -1901,6 +1922,7 @@ extension MissionChatPane: Equatable {
             && l.name == r.name
             && l.canSend == r.canSend
             && l.chips == r.chips
+            && l.chief == r.chief
             && l.answers == r.answers
             && ObjectIdentifier(l.client) == ObjectIdentifier(r.client)
     }
