@@ -48,6 +48,7 @@ from . import board_queue
 from . import board_workflow
 from . import card_epics
 from . import card_line_notes
+from . import card_run_steps
 from . import card_source
 from . import card_priority
 from . import change_risk
@@ -991,6 +992,7 @@ class BoardVerbsMixin:
             # are two chances to publish a card as lost and working at once.
             mid_turn = self._mid_turn_quiet_ids()
             thread_counts = self._board.message_counts()
+            run_step_counts = self._board.run_step_counts()
             # One reading of every finished run's headline for the whole
             # frame — eight scalars per card, ~110 bytes of JSON, and the
             # report text and file list deliberately not among them. Nothing
@@ -1046,6 +1048,8 @@ class BoardVerbsMixin:
             for card in cards:
                 card["thread_count"] = int(
                     thread_counts.get(card.get("id") or "", 0))
+                card["run_step_count"] = int(
+                    run_step_counts.get(card.get("id") or "", 0))
             # Goals (`goals.py`): one five-hour reading for the frame, and
             # only when the board holds a goal at all.
             if any(str(c.get("kind") or "") == goals.KIND_GOAL
@@ -2247,6 +2251,7 @@ class BoardVerbsMixin:
         figure_parts = self._board.run_figures()
         issue_heads = self._board.issue_heads()
         thread_counts = self._board.message_counts()
+        run_step_counts = self._board.run_step_counts()
         run_counts = self._board.run_health_counts(
             [c.get("id") for c in rows])
         run_ledger = run_health.Ledger.load()
@@ -2270,6 +2275,8 @@ class BoardVerbsMixin:
                 issue_heads=issue_heads)
             card["thread_count"] = int(
                 thread_counts.get(card.get("id") or "", 0))
+            card["run_step_count"] = int(
+                run_step_counts.get(card.get("id") or "", 0))
             cards.append(card)
         return {"available": True, "generated_at": time.time(),
                 "cards": cards, "count": count, "more": more,
@@ -4557,6 +4564,94 @@ class BoardVerbsMixin:
         logger.info("session %s reported board card %s needs no work",
                     session_id[:12], card["id"][:8])
         return {"ok": True, "detail": "flagged — the card waits in Prep for a delete",
+                "card_id": card["id"], "column": card["column_name"],
+                "title": card["title"]}
+
+    async def run_step_by_session(self, session_id: str, fields: dict) -> tuple:
+        """Keep one report of a build run's own path on the card this session
+        is working on. `(card_or_None, detail)`.
+
+        `close_card_by_session`'s resolution, and deliberately so: the card is
+        resolved from the session and never named by the caller, an open card
+        is the one the session is bound to (`_narrow_batch_open`, exactly
+        one), and zero or several fail closed in words. One rung more, for a
+        `preflight` report alone: `nothing_to_plan_by_session`'s refinement
+        rung (`by_refine_session`, exactly one card, in Prep), because a plan
+        check runs before the plan is attached. A maintenance session is
+        refused first. The fields go through `card_run_steps.clean` here as
+        well; the channel's own clamp is defence in depth, never trusted.
+        What is stored is the run's statement: the daemon vouches only for
+        when it arrived and which session sent it.
+        """
+        if self._board is None:
+            return None, "the board is not open"
+        if not session_id:
+            return None, "Dark Army could not tell which session asked"
+        if self._maintenance_stamped(session_id):
+            return None, _MAINTENANCE_PREP_ONLY
+        cleaned, refusal = card_run_steps.clean(fields)
+        if cleaned is None:
+            return None, refusal
+        cards = await self._board_call("by_session", session_id) or []
+        open_cards = self._narrow_batch_open(
+            [c for c in cards if c.get("column_name") != "done"])
+        card = None
+        if len(open_cards) > 1:
+            return None, ("this session is on more than one card — "
+                          "a human has to sort that out on the board")
+        if open_cards:
+            card = open_cards[0]
+        elif cleaned["step"] == "preflight":
+            refined = await self._board_call(
+                "by_refine_session", session_id) or []
+            if len(refined) > 1:
+                return None, ("this session matches more than one Prep card"
+                              " — a human has to sort that out on the board")
+            if refined and str(refined[0].get("column_name") or "") == "prep":
+                card = refined[0]
+        if card is None:
+            if cards:
+                return None, "that card is already done — nothing to record"
+            return None, "no card on Dark Army's board names this session"
+        row, detail = await self._board_call(
+            "record_run_step", card["id"], session_id, cleaned)
+        if row is None:
+            return None, detail
+        await self._publish_board()
+        props = {k: cleaned[k] for k in ("step", "verdict", "round", "cause",
+                                         "reason")}
+        for key in ("repairs", "gate_attempts"):
+            if cleaned[key] is not None:
+                props[key] = cleaned[key]
+        if cleaned["step"] == "repair":
+            props["verdict"] = "repair"
+        self.analytics().track("card_run_step_recorded", props)
+        return card, "recorded"
+
+    async def _handle_board_run_step_request(self, msg: dict) -> dict:
+        """`dark_army_report_step`, through Dark Army's channel.
+
+        `_handle_board_close_request`'s scope argument: the message carries
+        **no card id** and the schema has no property for one, so a forger who
+        reaches the port can only add a mark to the card that session already
+        runs (or, for a plan check, the Prep card it is already refining) —
+        a closed word on a card, nothing runs, nothing moves, nothing is
+        typed. Anyone loosening it to take a card id has deleted the
+        justification. A refusal is words for the agent and never fails a run.
+        """
+        port = int(msg.get("port") or 0)
+        session_id = (await self._board_request_session_fresh(port) or "") if port else ""
+        if not session_id:
+            return {"ok": False, "detail": "Dark Army could not tell which session asked"}
+        if self._board is None:
+            return {"ok": False, "detail": "the board is not open"}
+        card, detail = await self.run_step_by_session(session_id, {
+            k: msg.get(k) for k in ("step", "verdict", "round", "cause",
+                                    "reason", "repairs", "gate_attempts")
+            if k in msg})
+        if card is None:
+            return {"ok": False, "detail": detail}
+        return {"ok": True, "detail": detail,
                 "card_id": card["id"], "column": card["column_name"],
                 "title": card["title"]}
 

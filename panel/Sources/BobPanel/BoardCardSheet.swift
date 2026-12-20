@@ -2752,6 +2752,14 @@ struct BoardCardSheet: View {
                 Text(live.closeNote)
                     .font(.system(size: 12))
                     .fixedSize(horizontal: false, vertical: true)
+                // The run's own path, composed by the daemon from closed
+                // words (`card_run_steps.run_path`): verbatim, plain text.
+                if let line = timeline?.runPath?.line, !line.isEmpty {
+                    Text(line)
+                        .font(Theme.mono(10))
+                        .foregroundStyle(Theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let evidence, evidence.available {
                     CardEvidenceView(evidence: evidence)
                 }
@@ -3933,7 +3941,7 @@ struct BoardCardSheet: View {
     /// One request per open and per stage change, not per frame: a card
     /// that moved has a new moment to list.
     private var timelineFetchKey: String {
-        "\(live?.id ?? "")-\(stage)"
+        "\(live?.id ?? "")-\(stage)-\(live?.runStepCount ?? 0)"
     }
 
     private var threadFetchKey: String {

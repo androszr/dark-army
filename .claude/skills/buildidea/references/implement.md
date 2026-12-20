@@ -79,6 +79,30 @@ sit above them.
 
 When the implementer reports `partial` with a spent gate budget, **or** a seventh dispatch would be needed, **stop and ask the person**: the question, its three options and its routes are `references/implement-questions.md`. Never continue past a spent budget on your own, and never relabel a retry as a new phase to escape the count.
 
+### Reporting each step
+
+When `dark_army_report_step` is callable, report each check as its phase
+returns, one call per verdict, so the card's journey shows which way the run
+went. Word it only from the list; there is no free text.
+
+| Check | Native verdict | `step` · `verdict` |
+|---|---|---|
+| Blind verify (6f) | PASS / PASS-WITH-MANUAL / FAIL | `verify` · `pass` / `warn` / `block` |
+| Bug scan (6.7) | SHIP / ITERATE | `audit` · `pass` / `block` |
+| Integration, security (6.8, 6.9) | CLEAN / WARN / BLOCK | `integration` / `security` · `pass` / `warn` / `block` |
+
+- The 6.6 fast lane reports `audit`, `integration` and `security` as
+  `skipped` with `reason: "fast_lane"`; a door review whose floor did not
+  match reports `skipped` with `reason: "not_triggered"`.
+- At every non-initial `gate.sh dispatch`, copy its `REPORT:` line into one
+  `dark_army_report_step` call (`step: "repair"`, its `round` and `cause`).
+- In Phase 7, after `loop.py close`, make one `dark_army_report_step` `handoff` call: `verdict: "pass"`
+  when the card will close to Done, `"block"` when it is left open, with
+  `repairs` and `gate_attempts` copied from its `TALLY` line. Then Phase 7b closes.
+- Tool not callable (Grok, an older session): skip every call. A refusal is
+  never retried and a report never stops, delays or reorders a phase. In a
+  batch, each card's reports precede its `dark_army_next_card`.
+
 ### Phase 6f: blind verify
 
 Show the **bc-verifier** banner (`banners/verifier.txt`), then spawn `bc-verifier`
@@ -385,7 +409,7 @@ Discoveries go to the plan's report, a knowledge note (`dark_army_knowledge_writ
 or the subject document; follow-ups are Prep cards. Installation and
 release remain separate explicit decisions.
 
-Run `loop.py close` (`python3 .claude/skills/buildidea/loop.py close --help`; `--friction`: what slowed the run). File a `FRICTION NEW` title as one Prep card (`Friction from: <card> — <plan>`, else `Follow-ups not filed`); list each `RULE ok` in **Changed:** and the log.
+Run `loop.py close` (`python3 .claude/skills/buildidea/loop.py close --help`; `--friction`: what slowed the run). It prints `TALLY repairs=<r> gate_attempts=<g>`; the `handoff` report (*Reporting each step*) copies both. File a `FRICTION NEW` title as one Prep card (`Friction from: <card> — <plan>`, else `Follow-ups not filed`); list each `RULE ok` in **Changed:** and the log.
 
 **The very last act is the close-out**, after the completion report below
 is printed: `SCRATCH="$SCRATCH" bash .claude/skills/buildidea/close-out.sh --done`.
