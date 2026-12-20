@@ -61,7 +61,7 @@ HELP_SITES = {
     "DraftsSheet.swift": 2,
     "InboxView.swift": 2,
     "ProcessTable.swift": 4,
-    "ProjectRail.swift": 4,
+    "ProjectRail.swift": 5,
     "ProviderSwitch.swift": 2,
     "RowBars.swift": 5,
     "SettingsRows.swift": 4,

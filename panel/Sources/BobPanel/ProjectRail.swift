@@ -64,13 +64,21 @@ enum ProjectRailRules {
     /// its question lit the project's red badge while the work waiting was
     /// Mission Control's. Matched by `CommRules.isMissionRow`, the rule the
     /// Fleet lists already use to keep it out of the project.
+    ///
+    /// The **Support Control** tab's session (2026-12-20) counts on its own
+    /// tile above, never on Mission Control's.
     static func split(_ rows: [Agent], mission: MissionSection)
-        -> (projects: [String], mission: Int) {
+        -> (projects: [String], mission: Int, support: Int) {
         let tabIds = mission.tabs.map(\.sessionId)
+        let supportIds = Set(mission.tabs.filter(\.support).map(\.sessionId)
+            .filter { !$0.isEmpty })
         var projects: [String] = []
         var missionCount = 0
+        var supportCount = 0
         for row in rows {
-            if CommRules.isMissionRow(sessionId: row.sessionId, originBy: row.originBy,
+            if supportIds.contains(row.sessionId) {
+                supportCount += 1
+            } else if CommRules.isMissionRow(sessionId: row.sessionId, originBy: row.originBy,
                                       missionSessionId: mission.sessionId,
                                       tabSessionIds: tabIds) {
                 missionCount += 1
@@ -78,7 +86,21 @@ enum ProjectRailRules {
                 projects.append(row.project)
             }
         }
-        return (projects, missionCount)
+        return (projects, missionCount, supportCount)
+    }
+
+    /// The live **Support Control** tab, if one is open.
+    static func supportTab(in mission: MissionSection) -> MissionTab? {
+        mission.tabs.first { $0.support && $0.alive }
+    }
+
+    /// Whether Support Control is the conversation on show: Mission
+    /// Control's terminals fill the window and the chosen tab is the
+    /// support one.
+    static func supportShown(missionShown: Bool, selected: String,
+                             mission: MissionSection) -> Bool {
+        guard missionShown, let tab = supportTab(in: mission) else { return false }
+        return MissionTabRules.selection(selected, tabs: mission.tabs) == tab.id
     }
 
     /// Two capitals: the first letters of the first two words (split on
@@ -220,15 +242,25 @@ struct ProjectRail: View {
     var missionShown = false
     /// The **Mission Control** tile at the rail's foot was pressed.
     var onMission: () -> Void = {}
+    /// The **Support Control** tile resolved: a tab id to show it, nil to
+    /// close the view (a press while it already shows).
+    var onSupport: (String?) -> Void = { _ in }
 
     init(client: DaemonClient, board: BoardState, missionShown: Bool = false,
-         onMission: @escaping () -> Void = {}) {
+         onMission: @escaping () -> Void = {},
+         onSupport: @escaping (String?) -> Void = { _ in }) {
         self.client = client
         self.board = board
         _boardMirror = ObservedObject(wrappedValue: board.panelMirror)
         self.missionShown = missionShown
         self.onMission = onMission
+        self.onSupport = onSupport
     }
+    @ObservedObject private var tabChoice = MissionTabChoice.shared
+    /// Support Control's open is in flight.
+    @State private var supportOpening = false
+    /// The daemon's refusal of a Support Control open, in its words.
+    @State private var supportNote = ""
     @State private var pickerOpen = false
     /// The tile whose context menu asked to un-enrol, awaiting the confirm.
     @State private var unenrolAsked: ProjectRailRules.Tile?
@@ -252,6 +284,19 @@ struct ProjectRail: View {
                 ProjectRailRules.split(snap.agents.running, mission: snap.mission).mission)
     }
 
+    /// Support Control's session waiting on a person and working.
+    private var supportState: (needsYou: Int, working: Int) {
+        let snap = client.snapshot
+        return (ProjectRailRules.split(snap.agents.waiting, mission: snap.mission).support,
+                ProjectRailRules.split(snap.agents.running, mission: snap.mission).support)
+    }
+
+    private var supportLit: Bool {
+        ProjectRailRules.supportShown(missionShown: missionShown,
+                                      selected: tabChoice.selected,
+                                      mission: client.snapshot.mission)
+    }
+
     var body: some View {
         let tiles = tiles
         VStack(spacing: 0) {
@@ -272,6 +317,10 @@ struct ProjectRail: View {
             // Pinned at the foot, apart from the projects: Mission Control is
             // nobody's project, so its terminals have a door of their own.
             Rectangle().fill(Theme.rule).frame(width: 28, height: 1)
+            // Support Control sits right above: Mission Control on the
+            // local model, one conversation (`plans/2026-12-20-support-control.md`).
+            supportTile
+                .padding(.top, 10)
             missionTile
                 .padding(.vertical, 10)
         }
@@ -287,6 +336,12 @@ struct ProjectRail: View {
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text("Dark Army stops watching this project and it leaves the list. Its cards stay on the board; enrol it again from + or Settings.")
+        }
+        .alert("Could not open Support Control", isPresented: Binding(
+            get: { !supportNote.isEmpty }, set: { if !$0 { supportNote = "" } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(supportNote)
         }
         .alert("Could not un-enrol", isPresented: Binding(
             get: { !unenrolNote.isEmpty }, set: { if !$0 { unenrolNote = "" } })) {
@@ -382,9 +437,9 @@ struct ProjectRail: View {
     /// Mission Control's door: an icon in a box, lit while its terminals
     /// show.
     private var missionTile: some View {
-        let lit = missionShown
+        let lit = missionShown && !supportLit
         let state = missionState
-        return Button(action: onMission) {
+        return Button(action: pressMission) {
             VStack(spacing: 3) {
                 RoundedRectangle(cornerRadius: 8)
                     .fill(lit ? Theme.phosphor.opacity(0.18) : Theme.card)
@@ -421,6 +476,93 @@ struct ProjectRail: View {
         .accessibilityHint(lit ? "Closes Mission Control's terminals and shows the board"
                                : "Opens Mission Control's terminals")
         .accessibilityAddTraits(lit ? .isSelected : [])
+    }
+
+    /// Support Control's door: Mission Control on the local model, lit
+    /// while its conversation shows.
+    private var supportTile: some View {
+        let lit = supportLit
+        let state = supportState
+        return Button(action: pressSupport) {
+            VStack(spacing: 3) {
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(lit ? Theme.phosphor.opacity(0.18) : Theme.card)
+                    .overlay(RoundedRectangle(cornerRadius: 8)
+                        .stroke(lit ? Theme.phosphor : Theme.rule, lineWidth: lit ? 1.5 : 1))
+                    .frame(width: 34, height: 34)
+                    // Dimmed while the open is in flight: nothing spins.
+                    .overlay(Image(systemName: "lifepreserver")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(lit ? Theme.phosphorBright : Theme.dim)
+                        .opacity(supportOpening ? 0.4 : 1))
+                    .overlay(alignment: .topTrailing) {
+                        if state.needsYou > 0 {
+                            waitingBadge(Text("\(state.needsYou)"))
+                        }
+                    }
+                    .overlay(alignment: .bottomTrailing) {
+                        if state.working > 0 {
+                            busyMark
+                        }
+                    }
+                Text("support\ncontrol")
+                    .font(Theme.mono(ProjectRailRules.captionSize))
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(lit ? Theme.phosphorBright : Theme.dim)
+                    .lineLimit(2)
+                    .frame(width: Self.width - 6)
+            }
+            .contentShape(Rectangle())
+        }
+        .railPress()
+        .disabled(supportOpening)
+        .help("Support Control — Mission Control on the local model")
+        .accessibilityLabel(state.needsYou > 0
+                            ? "Support Control, \(state.needsYou) need\(state.needsYou == 1 ? "s" : "") you"
+                            : "Support Control")
+        .accessibilityHint(lit ? "Closes Support Control and shows the board"
+                               : "Opens Mission Control on the local model")
+        .accessibilityAddTraits(lit ? .isSelected : [])
+    }
+
+    /// Mission Control's tile while Support Control shows turns to the
+    /// main conversation, view kept open; otherwise the usual press.
+    private func pressMission() {
+        if supportLit {
+            tabChoice.selected = ""
+            return
+        }
+        onMission()
+    }
+
+    /// Show Support Control's conversation, opening it first when none is
+    /// alive; a press while it shows closes the view.
+    private func pressSupport() {
+        if supportLit {
+            onSupport(nil)
+            return
+        }
+        if let tab = ProjectRailRules.supportTab(in: client.snapshot.mission) {
+            onSupport(tab.id)
+            return
+        }
+        supportOpening = true
+        Task { @MainActor in
+            defer { supportOpening = false }
+            let result = await client.supportOpen()
+            guard result.ok else {
+                supportNote = result.detail.isEmpty
+                    ? "Dark Army refused to open Support Control." : result.detail
+                return
+            }
+            let id = result.detail
+            for _ in 0..<16 {
+                await client.refresh()
+                if client.snapshot.mission.tabs.contains(where: { $0.id == id }) { break }
+                try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+            onSupport(id)
+        }
     }
 
     private var addTile: some View {

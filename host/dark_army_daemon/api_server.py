@@ -3051,7 +3051,7 @@ class ApiServer:
     #: The two Mission Control verbs, one name each.
     MISSION_ACTIONS = ("mission_open", "mission_end",
                        "mission_tab_open", "mission_tab_close",
-                       "mission_tab_rename")
+                       "mission_tab_rename", "support_open")
 
     def _mission_request(self, request: _Request):
         """The action name if this is an authorised `mission_open` /
@@ -3092,6 +3092,10 @@ class ApiServer:
                     local_model=model)
             else:
                 ok, detail = await self._daemon.open_mission_tab()
+        elif action == "support_open":
+            # The rail's Support Control tile: no payload field is read;
+            # the daemon picks the local model itself.
+            ok, detail = await self._daemon.open_mission_tab(support=True)
         elif action == "mission_tab_close":
             payload = request.json() if request is not None else {}
             tab = payload.get("tab") if isinstance(payload, dict) else None

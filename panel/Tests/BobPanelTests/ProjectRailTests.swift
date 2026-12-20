@@ -166,4 +166,31 @@ final class ProjectRailFollowTests: XCTestCase {
             waiting: split.projects, working: [], selected: [])
         XCTAssertEqual(tiles.first?.needsYou, 1)
     }
+
+    /// Support Control's session counts on its own tile, never on Mission
+    /// Control's, and its tile is lit only while its tab is the one shown.
+    func testSupportControlCountsOnItsOwnTileAndLightsOnlyOnItsTab() throws {
+        func agent(_ id: String, origin: String = "") throws -> Agent {
+            try JSONDecoder().decode(Agent.self, from: Data(
+                #"{"session_id":"\#(id)","project":"dark-army","origin_by":"\#(origin)"}"#.utf8))
+        }
+        var mission = MissionSection(sessionId: "mc")
+        mission.tabs = [MissionTab(id: "t1", sessionId: "plus", alive: true),
+                        MissionTab(id: "t2", sessionId: "sup", alive: true,
+                                   localModel: "qwen3.8:27b", support: true)]
+        let rows = [try agent("mc"), try agent("plus", origin: "mission"),
+                    try agent("sup", origin: "mission"), try agent("work")]
+        let split = ProjectRailRules.split(rows, mission: mission)
+        XCTAssertEqual(split.support, 1)
+        XCTAssertEqual(split.mission, 2)
+        XCTAssertEqual(split.projects, ["dark-army"])
+        XCTAssertEqual(ProjectRailRules.supportTab(in: mission)?.id, "t2")
+        XCTAssertTrue(ProjectRailRules.supportShown(missionShown: true, selected: "t2", mission: mission))
+        XCTAssertFalse(ProjectRailRules.supportShown(missionShown: true, selected: "", mission: mission))
+        XCTAssertFalse(ProjectRailRules.supportShown(missionShown: false, selected: "t2", mission: mission))
+        let tab = try JSONDecoder().decode(MissionTab.self, from: Data(#"{"id":"x","support":true}"#.utf8))
+        XCTAssertTrue(tab.support)
+        let old = try JSONDecoder().decode(MissionTab.self, from: Data(#"{"id":"x"}"#.utf8))
+        XCTAssertFalse(old.support)
+    }
 }

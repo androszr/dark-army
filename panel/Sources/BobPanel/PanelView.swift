@@ -769,7 +769,8 @@ struct PanelView: View {
                 // selects and Fleet's tab follows a single choice.
                 ProjectRail(client: client, board: board,
                             missionShown: terminalsOpen && terminalsMission,
-                            onMission: { pressMission() })
+                            onMission: { pressMission() },
+                            onSupport: { pressSupport($0) })
                 GlassReader { glass in
                     if !glass {
                         Rectangle()
@@ -1673,6 +1674,20 @@ struct PanelView: View {
         // (`CommFocusRules`); closing it asks for nothing.
         if next.terminalsOpen && next.missionShown { CommFocusGesture.arm() }
         if next.terminalsOpen != terminalsOpen { toggleTerminals() }
+    }
+
+    /// The rail's **Support Control** tile: show its conversation (a tab
+    /// id) in Mission Control's terminals, or nil to close the view.
+    private func pressSupport(_ tab: String?) {
+        guard let tab else {
+            terminalsMission = false
+            if terminalsOpen { toggleTerminals() }
+            return
+        }
+        MissionTabChoice.shared.selected = tab
+        terminalsMission = true
+        CommFocusGesture.arm()
+        if !terminalsOpen { toggleTerminals() }
     }
 
     /// The talk bubble's **Open Comm**: Mission Control's chat, opened and
