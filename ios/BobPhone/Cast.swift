@@ -9,7 +9,8 @@ import UIKit
 /// pinned by `host/tests/test_phone_theme_drift.py`, which is the only thing
 /// standing between three copies of this list and three different answers
 /// to "who is this". A **partial** copy: it carries `names`, `artOnly`,
-/// `portrait(_:)` and `character(for:)` but not `character(forNickname:)`,
+/// `portrait(_:)`, `character(for:)` and `character(forNickname:)` (pinned by
+/// `host/tests/test_goal_thread_phone.py`),
 /// and ends with the byte-pinned `CastQuotes`.
 ///
 /// A name here needs no art to be legal: a character with no photograph in
@@ -74,6 +75,22 @@ enum Cast {
         }
         var hash = 5381
         for byte in agent.sessionId.utf8 { hash = (hash &* 33) &+ Int(byte) }
+        return names[abs(hash) % names.count].lowercased()
+    }
+
+    /// The face for a nickname with no live `Agent` behind it — a post's
+    /// writer on a goal's thread. The stem before `-` is the roster match
+    /// so `Cipher-ab12` wears Cipher, not a hash of the whole string.
+    /// Byte-equal to the panel's, pinned by `test_goal_thread_phone.py`.
+    static func character(forNickname nickname: String) -> String {
+        let stem = nickname.split(separator: "-").first.map(String.init) ?? nickname
+        if let match = names.first(where: {
+            $0.caseInsensitiveCompare(stem) == .orderedSame
+        }) {
+            return match.lowercased()
+        }
+        var hash = 5381
+        for byte in nickname.utf8 { hash = (hash &* 33) &+ Int(byte) }
         return names[abs(hash) % names.count].lowercased()
     }
 

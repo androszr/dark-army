@@ -424,6 +424,53 @@ def router_argv(argv, name: str, settings_path: str = "") -> list:
     return ["/usr/bin/env", *router_models.env_pairs(name), *out]
 
 
+#: Which agents a model router has taken over globally, as the daemon last
+#: read it (`router_models.takeover`, refreshed by `_router_takeover_refresh`).
+#: Read by both spawners; `[]` means no check.
+ROUTER_TAKEOVER: list = []
+
+ROUTER_TAKEOVER_REFUSAL = (
+    "the model router has taken over every {agent} session on this Mac, so "
+    "this would run on it without your say \u2014 turn off its global "
+    "profile in ccr ui (or restore the .ccr-original settings), then start "
+    "again; pick a router model to run on it on purpose")
+
+
+def takeover_refusal(argv, taken_over=None) -> str:
+    """Why `argv` must not start while a router holds the agent's global
+    settings, `""` when it may. The router runs a session only on a person's
+    choice (`docs/local-model.md`): a Claude launch that is itself a router
+    launch, or runs on another account's `CLAUDE_CONFIG_DIR` (which does not
+    read `~/.claude/settings.json`), passes; any other Claude or Codex launch
+    is refused while that agent is taken over. Pure."""
+    taken = list(ROUTER_TAKEOVER if taken_over is None else taken_over)
+    args = [str(a) for a in (argv or [])]
+    if not taken or not args:
+        return ""
+    env = {}
+    i = 0
+    while i < len(args) and os.path.basename(args[i]) == "env":
+        i += 1
+        while i < len(args) and "=" in args[i] and not args[i].startswith("-"):
+            key, _, value = args[i].partition("=")
+            env[key] = value
+            i += 1
+    if i >= len(args):
+        return ""
+    exe = os.path.basename(args[i])
+    if exe == "claude" and "Claude Code" in taken:
+        if env.get("ANTHROPIC_BASE_URL") == router_models.ROUTER_URL:
+            return ""
+        config = env.get("CLAUDE_CONFIG_DIR", "")
+        main = os.path.realpath(os.path.expanduser("~/.claude"))
+        if config and os.path.realpath(os.path.expanduser(config)) != main:
+            return ""
+        return ROUTER_TAKEOVER_REFUSAL.format(agent="Claude Code")
+    if exe == "codex" and "Codex" in taken:
+        return ROUTER_TAKEOVER_REFUSAL.format(agent="Codex")
+    return ""
+
+
 def goal_step_model(goal: dict, tool: str, model: str = "") -> str:
     """The model a goal's step card is filed with: the request's own when it
     names one, else the goal's `step_model` when that is a well-formed local
@@ -2084,6 +2131,9 @@ async def spawn_local(root: str, argv: list, name: str, *,
     """
     if not argv:
         return False, "nothing to start", None
+    refusal = takeover_refusal(argv)
+    if refusal:
+        return False, refusal, None
     host = ptyhost.current()
     if host is None:
         return False, "Dark Army has no terminal host running", None
@@ -2128,6 +2178,9 @@ async def spawn_terminal_app(root: str, argv: list, name: str, *,
     """
     if not argv:
         return False, "nothing to start", None
+    refusal = takeover_refusal(argv)
+    if refusal:
+        return False, refusal, None
     loop = asyncio.get_running_loop()
     try:
         token = await loop.run_in_executor(
