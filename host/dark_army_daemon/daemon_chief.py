@@ -15,6 +15,11 @@ the acts (`plans/2026-12-20-chief-agent.md`, `docs/chief-agent.md`):
   Review & merge down to Lead Agents by design), only on the person's word;
   Support Agents and every other session are refused. Each step of the
   press reaches Bob as a briefing line (`chief.diff`).
+* **`chief_done_card`** — `dark_army_done_card`. The person's Done press on
+  a named card, with a note (and a check still to do by hand) left on its
+  thread. Only a Lead Agents tab on Claude carrying a live hand-off of
+  Bob's may call it; Bob, Support Agents and every other session keep the
+  old limit (a session closes only its own card, `dark_army_close_card`).
 * **`chief_delegate`** — `dark_army_delegate`. Hands one message to a free
   Lead Agents (or Support Agents) tab, as that conversation's own person
   (`reply_to_session`: the same lane the phone's Comm uses), and remembers
@@ -51,6 +56,12 @@ logger = logging.getLogger("dark-army.chief")
 CHIEF_ONLY_REFUSAL = "only the Chief Agent can do that"
 REVIEW_MERGE_ONLY_REFUSAL = (
     "only the Chief Agent or Lead Agents can press Review & merge")
+DONE_CARD_HANDOFF_REFUSAL = (
+    "only Lead Agents, working on a hand-off from the Chief Agent, can move "
+    "a card to Done")
+#: The note and the hand check, clamped as `close_note` and `manual_steps`.
+MAX_DONE_NOTE_CHARS = 400
+MAX_DONE_CHECK_CHARS = 1000
 CHIEF_DELEGATE_TARGET_REFUSAL = "delegate to 'mission' or 'support'"
 CHIEF_DELEGATE_EMPTY_REFUSAL = "say what the delegate should do"
 CHIEF_DELEGATE_TOO_LONG_REFUSAL = (
@@ -213,6 +224,84 @@ class ChiefMixin:
         who = "the Chief Agent" if self._is_chief_session(session_id) else "Lead Agents"
         logger.info("%s pressed Review & merge on board card %s", who,
                     str(card.get("id") or "")[:8])
+        return {"ok": True, "detail": detail, "title": card.get("title"),
+                "project": card.get("project")}
+
+    # --- dark_army_done_card -------------------------------------------
+
+    def _carries_chief_handoff(self, session_id: str) -> bool:
+        """A Lead Agents conversation on Claude that is working on a hand-off
+        of Bob's right now (`_chief_state()["delegations"]`, target
+        `mission`). Bob himself, Support Agents, a Lead Agents tab the person
+        spoke to directly and every other session are not."""
+        if not session_id or self._is_chief_session(session_id):
+            return False
+        if not self._may_review_merge(session_id):
+            return False
+        handoff = self._chief_state()["delegations"].get(session_id)
+        return bool(handoff) and handoff.get("target", "mission") == "mission"
+
+    async def chief_done_card(self, session_id: str, card_id: str, note: str,
+                              manual_check: str = "") -> tuple:
+        """Lead Agents, carrying Bob's hand-off, moves a named card to Done.
+        `(card_or_None, detail)`. The move is the person's own Done press
+        (`update_card` with `column_name = done`: the merge-move refusal, the
+        diary's `card_done`, the wrap-up that closes a live session and the
+        worktree release), so it gets nothing a person's press would not; the
+        card carries no agent signature (`closed_by` stays empty, as after a
+        person's press). The note, and a check still to do by hand, land on
+        the card's thread as Dark Army's notes."""
+        if not self._carries_chief_handoff(session_id):
+            return None, DONE_CARD_HANDOFF_REFUSAL
+        if self._board is None:
+            return None, "the board is not open"
+        card_id = str(card_id or "").strip()
+        if not card_id or len(card_id) > 64:
+            return None, "name the card by its id"
+        note = str(note or "").strip()[:MAX_DONE_NOTE_CHARS]
+        if not note:
+            return None, "say in one sentence why the card is done"
+        manual_check = str(manual_check or "").strip()[:MAX_DONE_CHECK_CHARS]
+        card = await self._board_call("get", card_id)
+        if not card:
+            return None, "no card has that id"
+        if str(card.get("column_name") or "") == "done":
+            return None, "that card is already done"
+        moved, detail = await self.update_card(card_id, {"column_name": "done"})
+        if moved is None:
+            return None, str(detail or "Dark Army refused to move it")
+        await self._board_call(
+            "add_message", card_id, "bob",  # `card_messages`' author
+            f"Moved to Done by Lead Agents on the Chief Agent's hand-off: {note}",
+            "note", "")
+        if manual_check:
+            await self._board_call(
+                "add_message", card_id, "bob",
+                f"Still to check by hand: {manual_check}", "note", "")
+        await self._publish_board()
+        try:
+            self._log_event("chief_card_done",
+                            project=str(card.get("project") or ""),
+                            title=str(card.get("title") or ""),
+                            card_id=card_id, session_id=session_id,
+                            nickname="",
+                            detail={"manual_check": bool(manual_check)})
+        except Exception:
+            logger.debug("could not log a hand-off Done", exc_info=True)
+        return moved, "moved to Done"
+
+    async def _handle_chief_done_request(self, msg: dict) -> dict:
+        port = int(msg.get("port") or 0)
+        session_id = (await self._board_request_session_fresh(port) or "") if port else ""
+        if not session_id:
+            return {"ok": False, "detail": "Dark Army could not tell which session asked"}
+        card, detail = await self.chief_done_card(
+            session_id, str(msg.get("card_id") or ""),
+            str(msg.get("note") or ""), str(msg.get("manual_check") or ""))
+        if card is None:
+            return {"ok": False, "detail": detail}
+        logger.info("Lead Agents moved board card %s to Done on the Chief "
+                    "Agent's hand-off", str(card.get("id") or "")[:8])
         return {"ok": True, "detail": detail, "title": card.get("title"),
                 "project": card.get("project")}
 

@@ -197,6 +197,12 @@ person presses Start. So:
   hand with git. Report in one line per card what the press said; a STOP,
   a conflict or a failed check is the person's call, so name it and end on
   a **Question for the Chief Agent:** block.
+- **"Move it to Done", "close the card"** (in a hand-off from the Chief
+  Agent) — call `dark_army_done_card` with the card's id, a one-sentence
+  `note`, and `manual_check` when something is still left for the person
+  to check by hand: the person's own Done press, every guard included.
+  It works only while you carry the Chief Agent's hand-off; a refusal is
+  the answer, so say it in one line and do not retry.
 - **"Remove these cards", "re-rank", "change their priority"** — call
   `dark_army_tidy_cards` with the card ids to remove and a map of card id
   to new score (0 to 100), in one call where the list fits. It touches only

@@ -1577,6 +1577,9 @@ CHANNEL_MESSAGE_TYPES = (
     # The Chief Agent's three verbs (`daemon_chief.ChiefMixin`): answered
     # like the board verbs; only the Chief Agent may call any of them.
     "chief_start_request", "chief_delegate_request", "chief_review_request",
+    # Lead Agents' Done press on a card, only while it carries a hand-off of
+    # the Chief Agent's (`ChiefMixin.chief_done_card`).
+    "chief_done_request",
 )
 LIFECYCLE_EVENTS = frozenset({
     "session_start", "add", "dismiss", "compact",
@@ -3613,7 +3616,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                         "goal_post_request", "goal_read_request",
                         "setting_propose_request", "setting_open_request",
                         "chief_start_request", "chief_delegate_request",
-                        "chief_review_request",
+                        "chief_review_request", "chief_done_request",
                         "pilot_lessons_read_request",
                         "pilot_lessons_write_request"):
                 # These ride a `tools/call`. Refused *with a reply*: an
@@ -3707,6 +3710,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             return await self._handle_chief_delegate_request(msg)
         if msg.get("type") == "chief_review_request":
             return await self._handle_chief_review_request(msg)
+        if msg.get("type") == "chief_done_request":
+            return await self._handle_chief_done_request(msg)
         if msg.get("event") == "statusline":
             return self._handle_statusline(msg)
         return None

@@ -97,6 +97,24 @@ the channel port, never from the message.
   2026: the gate once let only Bob through, so the hand-off had no hands).
   Presses on one project wait in its line, one card at a time, exactly as
   the person's. Diary `chief_card_reviewed`, whoever pressed.
+- **`dark_army_done_card`** (`chief_done_request`) is the person's own Done
+  press on a named card, lent to Lead Agents for the Chief Agent's
+  hand-offs (20 Dec 2026: a delegate asked to close a card had only
+  `dark_army_close_card`, which reaches the caller's own card alone, so the
+  hand-off had no hands). The gate (`_carries_chief_handoff`) lets through
+  only a Lead Agents tab on Claude whose session holds a live delegation of
+  Bob's (`target: mission`, in `_chief_state()["delegations"]`); Bob
+  himself, Support Agents, a Lead Agents tab the person spoke to directly
+  and every other session are refused, and keep the old limit. The move is
+  `update_card(card_id, {"column_name": "done"})` — the merge-move refusal,
+  the diary's `card_done`, the wrap-up that closes a live session and the
+  worktree release, exactly as a person's press — and, like that press,
+  stamps no `closed_by`. The `note` (required, ≤ 400 characters) and an
+  optional `manual_check` (≤ 1,000) land on the card's thread as Dark
+  Army's notes (author `bob`). A card already in Done is refused. The
+  delegation lives in memory, so a hand-off made before a Dark Army restart
+  no longer counts after it: Bob hands it again. Diary `chief_card_done`
+  (`manual_check`, a bool).
 
 Every other channel verb is pre-approved for him and re-checks its caller as
 Lead Agents' verbs do: `_is_mission_session` counts his tab.
@@ -184,6 +202,7 @@ pick is the person's word, and **Stand by for now** means nothing is done.
 - `mission_tab_opened` with `kind: chief`.
 - `chief_card_started`.
 - `chief_card_reviewed`.
+- `chief_card_done` (`manual_check`).
 - `chief_delegated` (`kind`).
 - `chief_briefing_sent` (`state`, `count`).
 - The panel's `chief_opened` (`surface: rail`).

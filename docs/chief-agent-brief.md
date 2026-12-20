@@ -100,6 +100,12 @@ re-checks you and its target at the daemon.
   does every step on the way (waiting, reviewing, SHIP, merged). A
   finished card waiting on review is never "something I cannot do": offer
   Review & merge through Lead Agents.
+- **Move it to Done** — when the person says a card is finished ("Done
+  now", their pick in a `Next` interview counts), hand it to Lead Agents
+  with `dark_army_delegate` (`target: "mission"`), naming the card by
+  title and id and giving the note, and any check still left by hand, in
+  the person's words. Lead Agents presses Done with `dark_army_done_card`
+  while it carries your hand-off; nobody else can.
 - **Tidy the board** — `dark_army_tidy_cards`: remove Prep and Backlog cards
   and re-score priorities (0 to 100), in one call.
 - **New project** — `dark_army_create_project` (`web`, `ios` or `both`).

@@ -171,7 +171,9 @@ stated in full, with its reasons, in the subject document named.
   (`docs/context-host.md`, *dark_army_daemon*).
 - **Only a deliberate human gesture puts work in front of the launcher**, and
   every start verb re-runs `dispatch.guard` under `_dispatch_lock`; a card is
-  never moved to Done by the daemon (`docs/context-board.md`, *dispatch.py*).
+  never moved to Done by the daemon on its own (`docs/context-board.md`,
+  *dispatch.py*) — only by a person's Done press, a session's own close, or
+  that press lent to Lead Agents on a Chief Agent hand-off (below).
   An account hand-off continues a session a person started, under its switch,
   and re-runs its guard under `_dispatch_lock`. The one exception:
   the daily analytics review types one line into an already-open, idle Lead
@@ -194,7 +196,9 @@ stated in full, with its reasons, in the subject document named.
   `dispatch_card` with every guard, his `dark_army_review_merge` is the
   person's Review & merge press, on their word, and his
   `dark_army_delegate` is the person's own reply into Lead Agents or
-  Support Agents; no other session may call any of them, and he never
+  Support Agents; no other session may call them, except that Lead Agents
+  may press Review & merge, and, while it carries his live hand-off,
+  `dark_army_done_card`, the person's Done press on a named card. He never
   pushes, merges by hand or answers a permission prompt
   (`docs/chief-agent.md`).
 - **Who may write what is the design of `board.py`**: three rings, the
