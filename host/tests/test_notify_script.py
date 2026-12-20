@@ -278,7 +278,7 @@ def test_notify_script_does_not_treat_the_grok_leader_as_a_session():
     every live Grok hook started stamping the leader pid again.
     """
     assert "agent\\s+leader" in NOTIFY_SCRIPT
-    assert "2026-12-15-no-manual-flag" in NOTIFY_SCRIPT
+    assert "2026-12-20-native-blocks" in NOTIFY_SCRIPT
     # Walking past the leader onto its parent TUI is the bug that stamped
     # one tab's pid on every Grok session.
     assert "if prefer_grok:" in NOTIFY_SCRIPT
@@ -1603,6 +1603,33 @@ def test_the_build_output_hint_carries_no_marker_and_no_brace():
     assert "<!-- bob-actions" not in hint
     assert "{" not in hint and "}" not in hint
     assert "folder named build" in hint
+
+
+# --- The native-blocks hint: the sixth standing instruction -------------------
+# The panel and the phone draw three fenced blocks as pictures; a new Claude
+# session is told how to write them (docs/agent-pack.md, *Native blocks*).
+
+
+def test_session_start_prints_the_blocks_hint_once_after_the_build_output_hint(tmp_path):
+    ns = _script_namespace()
+    out = _run_script_stdout(dict(_START, cwd=str(tmp_path)), _free_port(), tmp_path)
+    assert out.count(ns["BLOCKS_HINT"]) == 1
+    assert out.index(ns["BUILD_SCRATCH_HINT"]) < out.index(ns["BLOCKS_HINT"])
+
+
+def test_the_blocks_hint_is_claude_only(tmp_path):
+    out = _run_script_stdout(
+        {"hookEventName": "session_start", "sessionId": "g1", "cwd": str(tmp_path)},
+        _free_port(), tmp_path, grok=True)
+    assert _script_namespace()["BLOCKS_HINT"] not in out
+
+
+def test_the_blocks_hint_carries_no_marker_and_no_brace_and_stays_short():
+    hint = _script_namespace()["BLOCKS_HINT"]
+    assert "<!-- bob-tldr" not in hint
+    assert "<!-- bob-actions" not in hint
+    assert "{" not in hint and "}" not in hint
+    assert len(hint) < 700
 
 
 # --- Mission Control's brief reaches a running session -----------------------

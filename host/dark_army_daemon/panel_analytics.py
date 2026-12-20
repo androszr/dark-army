@@ -179,6 +179,10 @@ PANEL_EVENTS: dict = {
     # of its helper: running, done, or unknown where nobody said.
     "comm_banner_opened": {"surface": _set(COMM_SURFACES),
                            "state": _set(("running", "done", "unknown"))},
+    # A chart, compare or checklist fence drawn by the Mac: its kind, and whether
+    # it drew as a picture or fell back to the ordinary code block.
+    "markdown_block_shown": {"kind": _set(("chart", "compare", "checklist")),
+                             "drawn": _set(("native", "fallback"))},
     "panel_connection_restored": {"duration_seconds": (0, 86400),
                                   "failed": (0, 10000)},
     # Hold to talk to Mission Control: one per hold, never the words.
