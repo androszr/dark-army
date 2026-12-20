@@ -80,6 +80,7 @@ struct ChiefBanner: View {
     let missionShown: Bool
     let onOpen: () -> Void
     @State private var pulse = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var mood: ChiefBannerRules.Mood {
         let snap = client.snapshot
@@ -149,6 +150,7 @@ struct ChiefBanner: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .clickable()
         .padding(.horizontal, 14)
         .padding(.top, 10)
         .help(ChiefAgent.openHint)
@@ -160,7 +162,9 @@ struct ChiefBanner: View {
 
     private func startPulse(_ on: Bool) {
         guard on else { pulse = false; return }
-        withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
+        // Under Reduce Motion the alert holds still, fully lit.
+        let beat = Animation.easeInOut(duration: 0.9).repeatForever(autoreverses: true)
+        Motion.animate(beat, reduced: reduceMotion) {
             pulse = true
         }
     }
