@@ -58,6 +58,16 @@ mark (`lineMarks` are status marks and the phone's line draws only its first),
 and read out in the accessibility label. The words come from
 `BoardFacets.badge` / `addedLine`.
 
+## The face
+
+A card whose `author` is `dark-army` (Dark Army's own card, such as the cleanup
+card a merge leaves behind) wears the art-only `overwatch` portrait, chosen by
+`BoardFacets.authorFace`: on the Mac tile's "added by" row, the Mac card
+window's "written by" row (through `Cast.character(forAuthor:name:)`) and
+beside the phone card screen's "Added by" line. Every other author keeps the
+Mac's `Cast.character(forNickname:)` and has no face on the phone. `bob` is a
+message author, never a card's. Closed-by faces are untouched.
+
 ## The Filter
 
 A `FILTER` button beside the board's search on the Mac (`BoardView.searchBar`)
@@ -86,6 +96,8 @@ from the `enum BoardFacets {` line down. `host/tests/test_board_facets.py`
 compares them, runs `keeps` under `swiftc` against a stated table, checks the
 phone project's membership and pins the wiring; `test_card_source.py` pins the
 derivation and the create-only ring; the XCTests are `BoardFacetsTests` on both.
+`test_the_author_face_is_asked_on_both_clients` pins the face's call sites and
+the phone's `author` decode; `CastAuthorFaceTests` the Mac helper.
 Analytics: `board_filter_changed` / `phone_board_filter_changed` (facet, value,
 on, active; closed lists only; `papercut` is on `panel_analytics.FILTER_VALUES` and
 `CARD_SOURCES` and on the phone's byte-equal `FILTER_VALUES`) and
