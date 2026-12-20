@@ -185,7 +185,11 @@ struct ChiefAsksList: View {
                 }
             }
             .padding(12)
+            // Fill the pane: without this the scroll view shrinks to its
+            // text and the pane centres a narrow dark strip.
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
     }
 }
