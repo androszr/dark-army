@@ -439,7 +439,10 @@ shared `ps` is never asked twice. The panel draws `LowPriorityBar` above
 `WrapUpBar` in the `StdoutPane`; the phone draws `lowPriorityBox`; both decode
 the flag false by default and the card's `error_kind` as `""`. The action
 `low_priority` is on `LAN_ACTIONS` and `REMOTE_ACTIONS` and deliberately not
-in the phone's `settlingActions` — the row is not leaving.
+in the phone's `settlingActions` — the row is not leaving. Its sibling
+**Switch to local model** (`can_switch_local`, `switch_local_offer`,
+`SwitchLocalBar`, `docs/local-model.md`, *Switching a limited session to the
+local model*) sits right below it and is drawn from the daemon's words.
 
 **Rebuild & restart is one press on the Mac**, unconfirmed: `RebuildButton`
 and the agent's `RebuildBar` send `Panel.send(action: "rebuild")`; words via

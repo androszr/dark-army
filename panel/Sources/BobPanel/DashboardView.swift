@@ -609,7 +609,7 @@ struct DashboardView: View {
                             if LocalMark.shown(row.agent) {
                                 // The daemon says which sessions run on the
                                 // local model; nothing is inferred here.
-                                Text(LocalMark.word)
+                                Text(LocalMark.word(row.agent))
                                     .font(Theme.mono(9, weight: .bold))
                                     .foregroundStyle(Theme.phosphor)
                                     .padding(.horizontal, 3)

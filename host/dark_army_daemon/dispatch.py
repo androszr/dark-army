@@ -148,7 +148,8 @@ import shutil
 import time
 from typing import Iterable, Optional
 
-from . import board_queue, goals, local_models, merges, taste_canvas
+from . import (board_queue, goals, local_models, merges, router_models,
+               taste_canvas)
 from . import (agents_poll, channel_server, grok_leader, origin, ptyhost,
                terminal_app)
 
@@ -387,6 +388,42 @@ def local_argv(argv, tag: str) -> list:
     return ["/usr/bin/env", *local_models.env_pairs(tag), *out]
 
 
+#: The model router (`docs/local-model.md`, *The model router*). A claude
+#: card's `model` of `router:<name>` means "Claude Code pointed at the router".
+ROUTER_PREFIX = "router:"
+ROUTER_MODEL_UNAVAILABLE_REFUSAL = (
+    "the model router is not answering, or does not offer {name}, right "
+    "now \u2014 is it running and switched on in Settings?")
+
+
+def router_name(model) -> str:
+    """The router model name of a well-formed router choice, else `""`.
+    Pure: the shape only; membership in the router's choices is `guard`'s."""
+    text = str(model or "")
+    if not text.startswith(ROUTER_PREFIX):
+        return ""
+    name = text[len(ROUTER_PREFIX):]
+    return name if router_models.ROUTER_MODEL_RE.fullmatch(name) else ""
+
+
+def is_router_choice(model) -> bool:
+    return bool(router_name(model))
+
+
+def router_argv(argv, name: str, settings_path: str = "") -> list:
+    """`argv` led by `/usr/bin/env` and the variables that point Claude Code
+    at the model router (`router_models.env_pairs`), `local_argv`'s shape and
+    reasons. When `settings_path` is given, `--settings <path>` goes straight
+    after the executable first (the client key lives in that file, never in
+    argv). Added **last**; the prompt stays one element and stays last."""
+    out = [str(a) for a in argv]
+    if not router_name(f"{ROUTER_PREFIX}{name}"):
+        return out
+    if settings_path and out:
+        out[1:1] = ["--settings", str(settings_path)]
+    return ["/usr/bin/env", *router_models.env_pairs(name), *out]
+
+
 def goal_step_model(goal: dict, tool: str, model: str = "") -> str:
     """The model a goal's step card is filed with: the request's own when it
     names one, else the goal's `step_model` when that is a well-formed local
@@ -404,7 +441,7 @@ def efforts_for(tool: str, model: str = "") -> tuple:
     """The effort levels offered for `tool` on `model` (`""` = the tool's own
     default model). `()` for a tool with no catalogue, and for a local choice
     (Ollama has no effort levels)."""
-    if tool == "claude" and is_local_choice(model):
+    if tool == "claude" and (is_local_choice(model) or is_router_choice(model)):
         return ()
     levels = EFFORTS.get(tool, ())
     gone = EFFORT_EXCLUSIONS.get((tool, str(model or "")), ())
@@ -491,6 +528,8 @@ def argv_for(tool: str, executable: str, prompt: str, model: str = "",
         # The tag is what Claude Code is told; `local:` is Dark Army's word.
         # No effort flag: `efforts_for` has none to offer.
         return [executable, "--model", local_tag(model), str(prompt)]
+    if tool == "claude" and is_router_choice(model):
+        return [executable, "--model", router_name(model), str(prompt)]
     return build(executable, str(prompt), str(model or ""), str(effort or ""))
 
 
@@ -692,12 +731,15 @@ def is_transient(detail: str) -> bool:
 
 def guard(card: dict, *, roots: Iterable[str], in_flight: Iterable[dict],
           now: float, last_attempt: Optional[float] = None,
-          local_tags: Iterable[str] = ()) -> tuple:
+          local_tags: Iterable[str] = (),
+          router_models: Iterable[str] = ()) -> tuple:
     """Whether this card may be dispatched right now. `(ok, detail)`.
 
     `local_tags` is the tag list Ollama itself reported on this Mac, last
     read; a local choice is accepted only on `claude` and only when its tag is
-    in it (the default, empty, refuses every local choice).
+    in it (the default, empty, refuses every local choice). `router_models`
+    is the same for a `router:<name>` choice: the names the model router
+    offers right now, `()` while it is off or not answering.
 
     Pure, and given the card as the store just returned it — the point of the
     check is that it is made against the database at the moment of dispatch
@@ -754,6 +796,13 @@ def guard(card: dict, *, roots: Iterable[str], in_flight: Iterable[dict],
                 f"this card names a model Dark Army does not offer for {tool}")
         if tag not in set(local_tags or ()):
             return False, LOCAL_MODEL_UNAVAILABLE_REFUSAL.format(tag=tag)
+    elif model.startswith(ROUTER_PREFIX):
+        name = router_name(model)
+        if tool != "claude" or not name:
+            return False, (
+                f"this card names a model Dark Army does not offer for {tool}")
+        if name not in set(router_models or ()):
+            return False, ROUTER_MODEL_UNAVAILABLE_REFUSAL.format(name=name)
     elif model and model not in MODELS.get(tool, ()):
         return False, f"this card names a model Dark Army does not offer for {tool}"
     effort = str(card.get("effort") or "")

@@ -49,6 +49,7 @@ CARD_VERBS = (
 CARD_VIA = ("tile", "card_window", "menu", "drop", "batch", "row")
 SESSION_VERBS = (
     "jump", "dismiss", "stop", "delete", "close_terminal", "low_priority",
+    "switch_local",
     "reply", "answer", "inbox_dismiss", "inbox_dismiss_all",
 )
 SESSION_VIA = ("key", "button", "palette", "inbox")
@@ -124,7 +125,8 @@ PANEL_EVENTS: dict = {
     "account_handoff_switched": {"on": bool},
     # A person picked the local model somewhere (`docs/local-model.md`).
     "local_model_chosen": {"surface": _set(("card", "terminal", "helpers",
-                                            "goal_steps"))},
+                                            "goal_steps")),
+                           "backend": _set(("ollama", "router"))},
     "autopilot_fix_pressed": {"ok": bool},
     # The Hard rules window opened (`docs/goal-readiness.md`); counts only.
     "hard_rules_opened": {"via": _set(HARD_RULES_VIA),

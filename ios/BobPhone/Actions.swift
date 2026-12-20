@@ -114,6 +114,11 @@ enum PhoneActions {
     /// switched within the cooldown) are the safety of this verb, and the
     /// command is a toggle, so it is armed then confirmed.
     static let lowPriority = "low_priority"
+    /// Route: `BobDaemon.switch_to_local` — replaces a session stopped on its
+    /// usage limit by one on the local model, same card. Offered only where
+    /// the row says `can_switch_local`; armed then confirmed, because it
+    /// closes the old terminal. Not in `settlingActions`.
+    static let switchLocal = "switch_local"
     /// Route: `BobDaemon.terminal_input` — keys into a terminal the Mac's
     /// Dark Army itself hosts for a board-dispatched session. **Raw bytes ride
     /// `bytes`** (base64): the phone's own emulator typing from away, under

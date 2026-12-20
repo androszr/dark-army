@@ -191,6 +191,9 @@ struct DashboardView: View {
     @EnvironmentObject private var sheets: PhoneSheetRouter
     @EnvironmentObject private var choice: PhoneProjectChoice
     @ObservedObject var client: PhoneClient
+    /// The tab root's identity bar, drawn as this page's first row so it
+    /// scrolls away with the page instead of pinning over it.
+    @Environment(\.phoneScrollingBrandBar) private var brandBar
 
     /// The full Needs you list, pushed on this tab.
     @State private var showingInbox = false
@@ -214,6 +217,8 @@ struct DashboardView: View {
         let live = liveRows
         let shownLive = live.filter { DashboardRules.inScope($0.agent.project, chosen: chosen) }
         ScrollView {
+          VStack(spacing: 0) {
+            if let brandBar { brandBar }
             VStack(alignment: .leading, spacing: 14) {
                 if client.refreshing {
                     AgentChatterView(.line, wait: .refreshing, seed: "refresh",
@@ -246,6 +251,7 @@ struct DashboardView: View {
             // centres it, so one row too wide for the phone pushed the whole
             // page off the left edge and left a gap on the right.
             .containerRelativeFrame(.horizontal, alignment: .leading)
+          }
         }
         // A wider frame once must not leave a sideways offset behind.
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
@@ -633,7 +639,7 @@ struct DashboardView: View {
                                     .foregroundStyle(Theme.dim)
                             }
                             if LocalMark.shown(row.agent) {
-                                Text(LocalMark.word)
+                                Text(LocalMark.word(row.agent))
                                     .font(Theme.mono(10, weight: .bold))
                                     .foregroundStyle(Theme.phosphor)
                                     .padding(.horizontal, 3)

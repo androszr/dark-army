@@ -346,7 +346,10 @@ def test_the_bot_never_list_is_exactly_these_four():
         "magpie_add", "magpie_ask",
         # The merge-conflict trip's Resume (this card): the andon cord is
         # reset by a person (`test_merge_trip_api.py`).
-        "board_merge_trip_resume"}
+        "board_merge_trip_resume",
+        # A limited session replaced by one on the local model starts a
+        # terminal and closes another: a person's call.
+        "switch_local"}
 
 
 @pytest.fixture

@@ -218,6 +218,12 @@ DEFAULTS = {
     # cannot serve as Claude. A new key, never renamed: an older build ignores
     # it.
     "helpers_local_model": "",
+    # The model router (`docs/local-model.md`, *The model router*): the
+    # Settings switch (off until turned on) and the model names typed when
+    # the router lists none. New keys, never renamed: an older build ignores
+    # them. The client key is never a preference; it is a private file.
+    "model_router_enabled": False,
+    "model_router_models": [],
     # How many times a deploy's watch of the GitHub checks its push started
     # (and Dark Army's own TestFlight step) re-runs a run no runner picked
     # up (`deploys.rerun_rule`). 0 is off; clamped to 0..3 by the daemon's

@@ -1361,7 +1361,7 @@ struct AgentDetailView: View {
 
     private var hasVerbs: Bool {
         !note.isEmpty || !cards.isEmpty || !prompts.isEmpty
-            || agent.canLowPriority || agent.canClose || agent.canHide
+            || agent.canLowPriority || agent.canSwitchLocal || agent.canClose || agent.canHide
             || agent.canDismiss
             || (agent.rebuildOffered && client.snapshot.rebuild.available)
             || agent.canStop || liveCategory == .abandoned
@@ -1430,6 +1430,9 @@ struct AgentDetailView: View {
         }
         if agent.canLowPriority {
             lowPriorityBox
+        }
+        if agent.canSwitchLocal {
+            switchLocalBox
         }
         if agent.rebuildOffered, client.snapshot.rebuild.available {
             rebuildBox
@@ -1633,6 +1636,13 @@ struct AgentDetailView: View {
             : Verbs.lowPriority.label
     }
 
+    private var switchLocalLabel: String {
+        if outAction == PhoneActions.switchLocal { return mark }
+        return arm.switchLocal != nil
+            ? Verbs.switchLocal.armedLabel
+            : Verbs.switchLocal.label
+    }
+
     private var wrapUpLabel: String {
         if outAction == PhoneActions.wrapUp { return mark }
         return PhoneWrapUp.label
@@ -1800,6 +1810,25 @@ struct AgentDetailView: View {
                       fields: ["session_id": agent.sessionId])
             }
             .buttonStyle(AlarmOutline(color: arm.lowPriority != nil ? Theme.alarm : Theme.phosphor))
+            .disabled(busy)
+        }
+    }
+
+    /// Offered only where the Mac says `can_switch_local`: a limited Claude
+    /// session that can carry on with the local model. The sentence is the
+    /// Mac's; armed, the box says the old terminal closes.
+    private var switchLocalBox: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(arm.switchLocal != nil
+                 ? (Verbs.switchLocal.noUndo ?? "")
+                 : agent.switchLocalOffer)
+                .font(Theme.mono(11))
+                .foregroundStyle(arm.switchLocal != nil ? Theme.alarm : Theme.dim)
+            DecryptButton(switchLocalLabel) {
+                press(.switchLocal, action: PhoneActions.switchLocal,
+                      fields: ["session_id": agent.sessionId])
+            }
+            .buttonStyle(AlarmOutline(color: arm.switchLocal != nil ? Theme.alarm : Theme.phosphor))
             .disabled(busy)
         }
     }
