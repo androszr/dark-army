@@ -109,7 +109,12 @@ file its cards (`propose_analytics_card` refuses any session but main's).
   - The daemon's switch code below is kept, and its tests still run it.
 - **One setting**, in Settings ▸ Board ▸ Pipeline beside the helpers' row:
   **Support Control's local model**, `mission_local_model` (`""` is the
-  suggestion, else `local:<tag>`). It is listed to Mission Control for
+  suggestion, else `local:<tag>` or `router:<name>` — every model router
+  choice is listed after Ollama's tags). A router choice the router lists
+  sets `local_offer.router` and the label `Router · <name>`; Support Control
+  then launches through the router (`_account_wrap`'s router branch, no
+  account) and refuses — never falls back — while the router is not
+  answering or no longer offers the name. It is listed to Mission Control for
   reading and is not on `setting_asks.PROPOSABLE`: a model and cost choice is
   the person's own.
 - **The suggestion** is `local_models.suggest_tag` over Ollama's own list:

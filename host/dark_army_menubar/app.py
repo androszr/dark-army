@@ -2781,10 +2781,12 @@ class BobCompanionApp(rumps.App, DaemonObserver):
 
     def _set_mission_local_model(self, value: str) -> None:
         """Settings → Pipeline → Support Control's local model: `""` (the
-        suggestion) or `local:<tag>`. `_set_helpers_local_model`'s shape."""
+        suggestion), `local:<tag>` or `router:<name>` (the model router).
+        `_set_helpers_local_model`'s shape."""
         from dark_army_daemon import dispatch
         value = str(value or "")
-        if value and not dispatch.local_tag(value):
+        if value and not (dispatch.local_tag(value)
+                          or dispatch.router_name(value)):
             value = ""
         self._settings["mission_local_model"] = value
         save_preferences(updates={"mission_local_model": value})

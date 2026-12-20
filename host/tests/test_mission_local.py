@@ -513,3 +513,89 @@ async def test_support_control_has_its_own_two_tabs_apart_from_mission(
             False, daemon_board.MISSION_TABS_FULL_REFUSAL)
     finally:
         await _close_all(d)
+
+
+# --- Support Control on a model router name ---------------------------------
+
+
+def _router_on(d, monkeypatch, tmp_path, names=("bocian",)):
+    from dark_army_daemon import paths
+    monkeypatch.setattr(paths, "ROUTER_SETTINGS_PATH",
+                        tmp_path / "router-settings.json")
+    d.set_model_router(True, [])
+    d._router_reading = {"up": True, "needs_key": False, "listed": True,
+                         "models": list(names)}
+    d._router_reading_at = time.monotonic()
+    d._router_reading_wall = time.time()
+
+
+def test_a_router_name_is_a_valid_support_choice(daemon, monkeypatch,
+                                                  tmp_path):
+    d, _store = daemon
+    set_reading(d, _reading(tags=THIS_MAC))
+    _router_on(d, monkeypatch, tmp_path)
+    d.set_mission_local_model("router:bocian")
+    assert d._mission_local_choice == "router:bocian"
+    offer = d._mission_local_offer()
+    assert offer["model"] == "bocian" and offer["router"] is True
+    assert offer["label"] == "Router \u00b7 bocian"
+    assert offer["suggested"] == "qwen3.8:27b"
+    # A name the router does not list falls back to the Ollama suggestion.
+    d.set_mission_local_model("router:gone")
+    assert d._mission_local_offer()["model"] == "qwen3.8:27b"
+    d.set_mission_local_model("router:a b")
+    assert d._mission_local_choice == ""
+
+
+@pytest.mark.asyncio
+async def test_support_control_launches_through_the_router(
+        daemon, checkout, monkeypatch, tmp_path):
+    from dark_army_daemon import router_models
+    d, _store = daemon
+    opened: list = []
+    _enrol(monkeypatch, checkout)
+    _real_spawn(monkeypatch, d, opened)
+    set_reading(d, local_models.unavailable())
+    _router_on(d, monkeypatch, tmp_path)
+    d.set_mission_local_model("router:bocian")
+
+    async def boom(*_a, **_k):
+        raise AssertionError("an account wrap on Support Control")
+    monkeypatch.setattr(d, "_wrap_on_account", boom)
+    try:
+        await d.open_mission()
+        _ready(d)
+        ok, tab = await d.open_mission_tab(support=True)
+        assert ok, tab
+        argv = opened[-1]["argv"]
+        lead = ["/usr/bin/env", *router_models.env_pairs("bocian")]
+        assert argv[:len(lead) + 3] == lead + [
+            "/usr/local/bin/claude", "--model", "bocian"]
+        entry = next(t for t in d._mission_extras() if t["id"] == tab)
+        assert entry["router_model"] == "bocian"
+        assert entry["local_model"] == ""
+    finally:
+        await _close_all(d)
+
+
+@pytest.mark.asyncio
+async def test_support_control_refuses_when_the_router_is_down(
+        daemon, checkout, monkeypatch, tmp_path):
+    d, _store = daemon
+    opened: list = []
+    _enrol(monkeypatch, checkout)
+    _real_spawn(monkeypatch, d, opened)
+    set_reading(d, _reading(tags=THIS_MAC))
+    _router_on(d, monkeypatch, tmp_path)
+    d.set_mission_local_model("router:bocian")
+    d._router_reading = {"up": False, "needs_key": False, "listed": False,
+                         "models": []}
+    try:
+        await d.open_mission()
+        _ready(d)
+        n = len(opened)
+        ok, detail = await d.open_mission_tab(support=True)
+        assert not ok and "model router" in detail
+        assert len(opened) == n
+    finally:
+        await _close_all(d)

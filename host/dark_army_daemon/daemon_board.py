@@ -8735,7 +8735,8 @@ class BoardVerbsMixin:
                                       account: Optional[dict] = None,
                                       reason: str = "",
                                       prompt: Optional[str] = None,
-                                      local: str = "") -> tuple:
+                                      local: str = "",
+                                      router: str = "") -> tuple:
         """Spawn one Mission Control terminal: `(ok, detail, spawned)` where
         `spawned` is `(handle, root, label, brief_digest)` on success. The
         checks `open_mission` always made — own checkout, enrolled, brief,
@@ -8798,7 +8799,14 @@ class BoardVerbsMixin:
             mission.allowed_tools(canonical, sorted(roots)), mission.AGENT_NAME,
             prompt if prompt is not None else mission.OPENING_PROMPT,
             display_name=mission.NAME, session_id=session_id)
-        if local:
+        if router:
+            # A model router name (already re-checked by `open_mission_tab`):
+            # `_account_wrap`'s router branch — no account, `--settings` when
+            # the private client-key file exists.
+            argv = [argv[0], "--model", router, *argv[1:]]
+            argv, _label = await self._account_wrap(
+                "claude", argv, router=router)
+        elif local:
             logger.info("launch on the local model: %s", local)
             argv = [argv[0], "--model", local, *argv[1:]]
             argv = dispatch.local_argv(argv, local)
@@ -8872,6 +8880,7 @@ class BoardVerbsMixin:
         async with self._dispatch_lock:
             loop = asyncio.get_running_loop()
             tag = ""
+            router = ""
             if support:
                 if not another:
                     for entry in self._mission_extras():
@@ -8880,12 +8889,22 @@ class BoardVerbsMixin:
                         term = self._pty.get(str(entry.get("handle") or ""))
                         if term is not None and not term.exited:
                             return True, str(entry["id"])
-                tag = dispatch.local_tag(
-                    dispatch.LOCAL_PREFIX
-                    + str(self._mission_local_offer().get("model") or ""))
-                if not tag or tag not in self._local_tags():
-                    self._local_launch_refused("mission", tag)
-                    return False, SUPPORT_NO_LOCAL_REFUSAL
+                router = dispatch.router_name(str(
+                    self.__dict__.get("_mission_local_choice") or ""))
+                if router:
+                    # Settings picked a model router name: the router must be
+                    # answering and list it now; never a fallback to Ollama.
+                    if router not in self._router_choices_if_answering():
+                        self._router_launch_refused("terminal")
+                        return False, dispatch.ROUTER_MODEL_UNAVAILABLE_REFUSAL.format(
+                            name=router)
+                else:
+                    tag = dispatch.local_tag(
+                        dispatch.LOCAL_PREFIX
+                        + str(self._mission_local_offer().get("model") or ""))
+                    if not tag or tag not in self._local_tags():
+                        self._local_launch_refused("mission", tag)
+                        return False, SUPPORT_NO_LOCAL_REFUSAL
             elif local_model:
                 if not self.__dict__.get("_mission_local_enabled", False):
                     return False, MISSION_LOCAL_OFF_REFUSAL
@@ -8905,7 +8924,12 @@ class BoardVerbsMixin:
                     return False, SUPPORT_TABS_FULL_REFUSAL
             elif len(live) - len(live_support) >= MAX_MISSION_TABS:
                 return False, MISSION_TABS_FULL_REFUSAL
-            if tag:
+            if router:
+                ok, detail, spawned = await self._spawn_mission_terminal(
+                    least_used=True, router=router)
+                if ok:
+                    self._router_launch_started("terminal", router)
+            elif tag:
                 ok, detail, spawned = await self._spawn_mission_terminal(
                     least_used=True, local=tag)
             else:
@@ -8919,6 +8943,8 @@ class BoardVerbsMixin:
             entry = {"id": tab_id, "handle": handle, "root": canonical,
                      "opened_at": now, "session_id": pinned,
                      "local_model": tag}
+            if router:
+                entry["router_model"] = router
             if support:
                 entry["support"] = True
                 entry["name"] = (SUPPORT_TAB_NAME if not live_support

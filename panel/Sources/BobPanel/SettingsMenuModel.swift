@@ -194,13 +194,17 @@ enum SettingsMenuModel {
     /// client holds the order. The old "Mission Control may run on the local
     /// model" switch is gone (2026-12-20): the rail's Support Control tile is
     /// the one door to Mission Control on the local model.
+    /// The model router's names (`router:<name>`) are listed after Ollama's
+    /// tags, so Support Control can run on any router model too.
     static func missionLocalRows(settings s: DaemonClient.Settings,
                                  localModels: [String],
+                                 routerModels: [String] = [],
                                  offer: MissionLocalOffer) -> [SettingsRow] {
-        guard !localModels.isEmpty else { return [] }
+        let listed = localModels + routerModels
+        guard !listed.isEmpty else { return [] }
         let chosen = s.missionLocalModel
-        let choices = localModels + (chosen.isEmpty || localModels.contains(chosen)
-                                     ? [] : [chosen])
+        let choices = listed + (chosen.isEmpty || listed.contains(chosen)
+                                ? [] : [chosen])
         var picks: [SettingsRow] = []
         if !offer.suggested.isEmpty {
             picks.append(pick("Suggested \u{2014} \(offer.suggested)",
@@ -419,6 +423,7 @@ enum SettingsMenuModel {
         talkRegistrationRefusal: String = "",
         githubNotes: [String: String] = [:],
         localModels: [String] = [],
+        routerModels: [String] = [],
         missionLocal: MissionLocalOffer = MissionLocalOffer(),
         modelRouter: ModelRouterSection = ModelRouterSection(),
         localSplit: LocalSplitSection = LocalSplitSection()
@@ -603,6 +608,7 @@ enum SettingsMenuModel {
                 helpersLocalSubmenu(settings: s, localModels: localModels),
             ].compactMap { $0 }
                 + missionLocalRows(settings: s, localModels: localModels,
+                                   routerModels: routerModels,
                                    offer: missionLocal)))
 
         // The model router (`docs/local-model.md`, *The model router*): its
