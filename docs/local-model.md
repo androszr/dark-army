@@ -183,7 +183,9 @@ off means Dark Army never contacts it and no router model is listed).
   them all ("API Error: 400 All target providers failed"). Dark Army never edits
   those files; `router_models.takeover` reads them every 15 s whatever the
   switch says, and a takeover replaces the section's headline (`takeover`
-  lists the agents) and logs a warning. The fix is the person's: turn the
+  lists the agents) and logs a warning. While it lasts, both spawners refuse every Claude or Codex start that is not itself a chosen router launch
+  (`dispatch.takeover_refusal`, `ROUTER_TAKEOVER_REFUSAL`); a Claude start on
+  another account's `CLAUDE_CONFIG_DIR` is untouched. The fix is the person's: turn the
   global profile off in `ccr ui`, or restore the `.ccr-original` files.
 - **The address is a constant**, `router_models.ROUTER_URL`
   (`http://127.0.0.1:3456`, the router's default), never a preference or a

@@ -276,3 +276,46 @@ def test_takeover_overrides_the_headline_whatever_the_switch_says():
 
 def test_takeover_reads_nothing_under_pytest():
     assert rm.takeover() == []
+
+
+# --- no ordinary start runs on a router that took over ------------------------
+
+from dark_army_daemon import dispatch  # noqa: E402
+
+CLAUDE = "/opt/homebrew/bin/claude"
+
+
+def test_a_plain_claude_start_is_refused_while_claude_is_taken_over():
+    why = dispatch.takeover_refusal([CLAUDE, "do it"], ["Claude Code"])
+    assert "taken over every Claude Code session" in why
+
+
+def test_a_chosen_router_start_passes():
+    argv = dispatch.router_argv([CLAUDE, "do it"], "ollama/qwen3:8b")
+    assert dispatch.takeover_refusal(argv, ["Claude Code"]) == ""
+
+
+def test_a_local_model_start_is_refused_too():
+    argv = dispatch.local_argv([CLAUDE, "do it"], "qwen3:8b")
+    assert dispatch.takeover_refusal(argv, ["Claude Code"]) != ""
+
+
+def test_another_accounts_folder_is_untouched():
+    argv = dispatch.account_argv([CLAUDE, "x"], "/Users/x/.claude-work")
+    assert dispatch.takeover_refusal(argv, ["Claude Code"]) == ""
+
+
+def test_codex_and_other_tools_follow_their_own_takeover():
+    assert dispatch.takeover_refusal(["/usr/local/bin/codex"], ["Claude Code"]) == ""
+    assert dispatch.takeover_refusal(["/usr/local/bin/codex"], ["Codex"]) != ""
+    assert dispatch.takeover_refusal(["/usr/local/bin/grok"], ["Claude Code", "Codex"]) == ""
+    assert dispatch.takeover_refusal([CLAUDE], []) == ""
+
+
+def test_the_spawners_refuse_before_starting_anything(monkeypatch):
+    import asyncio
+    monkeypatch.setattr(dispatch, "ROUTER_TAKEOVER", ["Claude Code"])
+    for spawn in (dispatch.spawn_local, dispatch.spawn_terminal_app):
+        ok, detail, pid = asyncio.run(spawn("/tmp", [CLAUDE, "x"], "n"))
+        assert not ok and pid is None
+        assert detail.startswith("the model router has taken over")
