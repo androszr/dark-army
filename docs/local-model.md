@@ -175,6 +175,16 @@ button that does. The person installs it and chooses its providers on its own
 page, then switches **Settings → Board → Model router** on (off by default;
 off means Dark Army never contacts it and no router model is listed).
 
+- **The router is a per-session choice, never the default.** Claude Code
+  Router's *global profile* rewrites `~/.claude/settings.json` (`env.
+  ANTHROPIC_BASE_URL` → port 3456, an `apiKeyHelper`) and `~/.codex/config.toml`
+  (`model_provider = "claude-code-router"`), keeping `.ccr-original` copies, so
+  every ordinary session runs through the router and a failing provider stops
+  them all ("API Error: 400 All target providers failed"). Dark Army never edits
+  those files; `router_models.takeover` reads them every 15 s whatever the
+  switch says, and a takeover replaces the section's headline (`takeover`
+  lists the agents) and logs a warning. The fix is the person's: turn the
+  global profile off in `ccr ui`, or restore the `.ccr-original` files.
 - **The address is a constant**, `router_models.ROUTER_URL`
   (`http://127.0.0.1:3456`, the router's default), never a preference or a
   payload: a request can name a model, never a place to send the
