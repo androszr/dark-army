@@ -105,6 +105,11 @@ struct Snapshot: Decodable {
     /// Absent from an older daemon, which decodes `available == false` and
     /// leaves Needs you and Settings with nothing to add.
     var settingAsks = SettingAsksSection()
+    /// The model router's switch, state and words (`model_router`,
+    /// loopback-only on the daemon; `docs/local-model.md`, *The model
+    /// router*). Absent from an older daemon: `state == ""`, and Settings
+    /// draws the switch off with no words.
+    var modelRouter = ModelRouterSection()
     /// The fleet activity map's calls and stations (loopback-only on the
     /// daemon). Absent from an older daemon, which decodes
     /// `available == false` and leaves the map with nothing to draw.
@@ -160,6 +165,7 @@ struct Snapshot: Decodable {
         case accounts
         case maintenance
         case settingAsks
+        case modelRouter
     }
 
     enum CodingKeys: String, CodingKey {
@@ -171,6 +177,7 @@ struct Snapshot: Decodable {
         case spend, flags, accounts, maintenance
         case localModel = "local_model"
         case settingAsks = "setting_asks"
+        case modelRouter = "model_router"
         case fleetFigures = "fleet_figures"
         case reconcilerAvailable = "reconciler_available"
         case reconcilerError = "reconciler_error"
@@ -267,6 +274,10 @@ struct Snapshot: Decodable {
             settingAsks = try c.decode(SettingAsksSection.self,
                                        forKey: .settingAsks)
         } else { carried.insert(.settingAsks) }
+        if c.contains(.modelRouter) {
+            modelRouter = try c.decode(ModelRouterSection.self,
+                                       forKey: .modelRouter)
+        } else { carried.insert(.modelRouter) }
     }
 
     init() {}
@@ -720,6 +731,10 @@ struct Agent: Decodable, Identifiable, Equatable {
     /// (`docs/local-model.md`); `""` on every other row and from an older
     /// daemon. Drawn as a LOCAL mark, never derived here.
     var localModel = ""
+    /// The model router name this session runs through
+    /// (`docs/local-model.md`, *The model router*); `""` on every other row
+    /// and from an older daemon. Drawn as a ROUTER mark, never derived here.
+    var routerModel = ""
     var idleSeconds: Double = 0
     /// When the session first started — the one number on the row that does not
     /// move. It is what the list is *ordered* by, precisely because everything
@@ -765,6 +780,10 @@ struct Agent: Decodable, Identifiable, Equatable {
     /// older daemon decodes false — no button, never one that types into a
     /// terminal.
     var canLowPriority = false
+    /// The Switch to local model offer: a flag and the sentence, both the
+    /// daemon's (`can_switch_local`, `switch_local_offer`).
+    var canSwitchLocal = false
+    var switchLocalOffer = ""
     /// When Dark Army will type `continue` at this rate-limited session — the
     /// reset the limit named, plus a short margin (`limit_resume.py`). Nil when
     /// nothing is scheduled; an older daemon sends none.
@@ -898,6 +917,7 @@ struct Agent: Decodable, Identifiable, Equatable {
         case addressable, alive, stats, metrics, trend, signals, kind, provider
         case account
         case localModel = "local_model"
+        case routerModel = "router_model"
         case channel
         case replyVia = "reply_via"
         case interactionNote = "interaction_note"
@@ -905,6 +925,8 @@ struct Agent: Decodable, Identifiable, Equatable {
         case canType = "can_type"
         case canClose = "can_close"
         case canLowPriority = "can_low_priority"
+        case canSwitchLocal = "can_switch_local"
+        case switchLocalOffer = "switch_local_offer"
         case limitResumeAt = "limit_resume_at"
         case rebuildOffered = "rebuild_offered"
         case canMessage = "can_message"
@@ -971,6 +993,7 @@ struct Agent: Decodable, Identifiable, Equatable {
         provider = c.value(.provider, "")
         account = c.value(.account, "")
         localModel = c.value(.localModel, "")
+        routerModel = c.value(.routerModel, "")
         idleSeconds = c.value(.idleSeconds, 0)
         startedAt = c.maybe(.startedAt)
         subagents = c.value(.subagents, 0)
@@ -984,6 +1007,8 @@ struct Agent: Decodable, Identifiable, Equatable {
         canType = c.value(.canType, false)
         canClose = c.value(.canClose, false)
         canLowPriority = c.value(.canLowPriority, false)
+        canSwitchLocal = c.value(.canSwitchLocal, false)
+        switchLocalOffer = c.value(.switchLocalOffer, "")
         limitResumeAt = c.maybe(.limitResumeAt)
         rebuildOffered = c.value(.rebuildOffered, false)
         canMessage = c.value(.canMessage, false)

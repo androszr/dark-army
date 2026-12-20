@@ -897,3 +897,7 @@ catalogue is `analytics/events.md`.
   four limit fields cleared, `metrics["local_model"]` set and published as the
   row's `local_model`. `api_server.py` publishes the `local_model` section and
   carries it on the sealed doors; `local_model_speed_test` is loopback-only.
+  **The model router** (`router_models.py`, `daemon_router.py`): the same
+  idea through an Anthropic-compatible gateway on loopback, `router:<name>`
+  choices and a `router_model` row key; its contract is `docs/local-model.md`,
+  *The model router*.

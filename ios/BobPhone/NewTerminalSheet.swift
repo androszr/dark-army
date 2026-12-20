@@ -31,7 +31,7 @@ struct NewTerminalSheet: View {
     private var key: String { "\(root)|\(tool)|\(localModel)" }
     private var localChoices: [String] {
         PhoneAdhocTerminal.localChoices(
-            tool: tool, models: board.localModels,
+            tool: tool, models: board.localModels + board.routerModels,
             terminalSupported: client.snapshot.localModel.terminalSupported)
     }
     private var armed: Bool { arm.spawnTerminal == key }
@@ -86,8 +86,12 @@ struct NewTerminalSheet: View {
                         .font(Theme.mono(13))
                         .frame(minHeight: 44)
                         .accessibilityLabel("Run on")
-                        if !localModel.isEmpty, !board.localNote.isEmpty {
-                            Text(board.localNote)
+                        if !PhoneAdhocTerminal.note(
+                            picked: localModel, localNote: board.localNote,
+                            routerNote: board.routerNote).isEmpty {
+                            Text(PhoneAdhocTerminal.note(
+                                picked: localModel, localNote: board.localNote,
+                                routerNote: board.routerNote))
                                 .font(Theme.mono(11))
                                 .foregroundStyle(Theme.dim)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -180,7 +184,8 @@ struct NewTerminalSheet: View {
         let chosenRoot = root
         let chosenTool = tool
         let chosenModel = PhoneAdhocTerminal.model(
-            tool: tool, picked: localModel, models: board.localModels)
+            tool: tool, picked: localModel,
+            models: board.localModels + board.routerModels)
         let line = PhoneAdhocTerminal.promptLine(prompt)
         let label = enrolled.first(where: { $0.root == chosenRoot })?.label ?? ""
         let pressedAt = Date().timeIntervalSince1970

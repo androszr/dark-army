@@ -517,6 +517,48 @@ struct LowPriorityBar: View {
     }
 }
 
+/// `LowPriorityBar`'s sibling: replaces a session stopped on its usage limit
+/// by one on the local model that carries the same card on. Drawn only where
+/// `agent.canSwitchLocal` says the daemon would accept the press; the offer
+/// sentence is the daemon's (`agent.switchLocalOffer`).
+struct SwitchLocalBar: View {
+    static let button = Verbs.switchLocal.label
+    static let armedButton = Verbs.switchLocal.armedLabel
+
+    let agent: Agent
+    @ObservedObject var actions: RowActions
+    let client: DaemonClient
+    var inset: CGFloat = 14
+
+    var body: some View {
+        let armed = actions.armedSwitchLocal == agent.id
+        return VStack(spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(armed ? (Verbs.switchLocal.noUndo ?? "") : agent.switchLocalOffer)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(armed ? Theme.danger : Theme.muted)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Button { actions.switchLocal(agent, client: client) } label: {
+                    Label(armed ? Self.armedButton : Self.button,
+                          systemImage: armed ? "exclamationmark.triangle" : "desktopcomputer")
+                }
+                .clickable()
+                .controlSize(.small)
+                .tint(armed ? Theme.danger : nil)
+                .reportsKeyboardFocus()
+                .help("Starts a fresh session on the local model with a brief of this work, moves the card to it and closes this terminal. Press twice to confirm.")
+                .accessibilityLabel(Verbs.switchLocal.spoken(armed: armed))
+            }
+            .padding(.top, 8)
+        }
+        .buttonStyle(.bordered)
+        .padding(.horizontal, inset)
+        .padding(.bottom, 8)
+    }
+}
+
 /// The agent's own next-step button: it finished work on Dark Army itself and
 /// said, in its report's `dark-army-next` marker, that the app has to be
 /// rebuilt and restarted to pick it up. Drawn only where `agent.rebuildOffered`

@@ -91,11 +91,18 @@ DIARY_EVENTS = {
     "goal_thread_wake": "goal_thread_wake_landed",
     "session_handed_off": "session_handed_off",
     "session_handoff_failed": "session_handoff_failed",
+    "session_switched_local": "session_switched_local",
+    "session_switch_local_failed": "session_switch_local_failed",
     # The local model (`docs/local-model.md`): counts, a status and speeds,
     # never a model name or a money amount.
     "local_run_ended": "local_run_ended",
     "local_launch_refused": "local_launch_refused",
     "local_speed_tested": "local_speed_tested",
+    # The model router (`docs/local-model.md`): enums and counts only, never
+    # a model name, key or address.
+    "model_router_changed": "model_router_changed",
+    "router_launch_started": "router_launch_started",
+    "router_launch_refused": "router_launch_refused",
     "analytics_review": "analytics_review_ran",
     "analytics_proposal": "analytics_card_proposed",
     "papercut_report": "papercut_reported",
@@ -106,6 +113,7 @@ DIARY_EVENTS = {
     "card_partner_handoffs": "card_partner_handoffs_recorded",
     "card_helper_accounts": "helper_accounts_recorded",
     "merge_trip": "merge_trip_raised",
+    "branch_merge_all": "branch_merge_all_started",
     "merge_trip_resumed": "merge_trip_resumed",
     "board_tidy": "board_cards_tidied",
     # Standing loops (`docs/standing-loops.md`).
@@ -128,6 +136,7 @@ DIARY_DETAIL_KEYS = frozenset({
     "opted_in", "on_account", "fallbacks",
     "woken", "told", "unmatched", "capped", "poster", "running",
     "risk", "tries", "tok_s", "ttft_ms", "tokens_k",
+    "backend", "models", "source",
 })
 
 #: A refusal's sentence (`dispatch.*_REFUSAL`) → a stable reason. The
@@ -186,7 +195,7 @@ def event_from_diary(kind: str, fields: dict) -> Optional[tuple]:
     props = {k: v for k, v in detail.items() if k in DIARY_DETAIL_KEYS}
     if kind == "card_dispatch_failed":
         props["reason"] = refusal_reason(detail.get("error") or fields.get("error"))
-    if kind == "session_handoff_failed":
+    if kind in ("session_handoff_failed", "session_switch_local_failed"):
         from . import account_handoff
         props["reason"] = (props.get("reason")
                            if props.get("reason") in account_handoff.FAIL_REASONS
@@ -203,6 +212,10 @@ def event_from_diary(kind: str, fields: dict) -> Optional[tuple]:
         props["reason"] = (props.get("reason")
                            if props.get("reason") in ("down", "missing")
                            else "down")
+    elif kind == "router_launch_refused":
+        props["reason"] = (props.get("reason")
+                           if props.get("reason") in ("off", "down", "missing")
+                           else "down")
     elif kind == "loop_card_refused":
         # A closed set (`loops.REFUSAL_REASONS`); a sentence is never sent.
         from . import loops
@@ -213,6 +226,18 @@ def event_from_diary(kind: str, fields: dict) -> Optional[tuple]:
         # `reason` is a refusal's or a hand-off's alone; another kind's
         # `reason` may be a sentence, never sent.
         props.pop("reason", None)
+    if "backend" in props and props["backend"] not in ("ollama", "router"):
+        props["backend"] = "ollama"
+    if kind == "model_router_changed":
+        if props.get("state") not in ("off", "down", "needs_key", "no_model",
+                                       "up"):
+            props["state"] = "down"
+        if props.get("source") not in ("listed", "typed", "none"):
+            props["source"] = "none"
+        count = props.get("models")
+        props["models"] = (max(0, min(50, int(count)))
+                           if isinstance(count, (int, float))
+                           and not isinstance(count, bool) else 0)
     if "duration_seconds" in props and isinstance(props["duration_seconds"], (int, float)):
         props["duration_seconds"] = int(props["duration_seconds"])
     return event, clean_props(props)

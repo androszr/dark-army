@@ -44,13 +44,16 @@ def test_every_kind_has_a_sentence_case_here():
         "autopilot_card_superseded", "autopilot_pilot_woken",
         "autopilot_route_filed",
         "session_handed_off", "session_handoff_failed",
+        "session_switched_local", "session_switch_local_failed",
         "analytics_review", "analytics_proposal", "papercut_report",
         "card_diff_notes", "card_seeded", "card_taste_canvas",
         "card_partner_switched", "card_partner_handoffs",
-        "merge_trip", "merge_trip_resumed", "board_tidy",
+        "merge_trip", "merge_trip_resumed", "branch_merge_all", "board_tidy",
         "goal_thread_post", "goal_thread_refused", "goal_thread_wake",
         "loop_renewed", "loop_lapsed", "loop_reading", "loop_card_refused",
         "local_run_ended", "local_launch_refused", "local_speed_tested",
+        "model_router_changed", "router_launch_started",
+        "router_launch_refused",
     }
     assert covered == set(KINDS)
     for kind in KINDS:

@@ -121,3 +121,153 @@ machine, but a person who keeps one should know a local session reads it.
 A tag is checked with `fullmatch` (and `\A...\Z`): a trailing newline is not a
 tag, in the store, `guard`, the helpers' preference, and the names Ollama
 reports as listed or loaded.
+
+## Switching a limited session to the local model
+
+A session that stopped on its Claude usage limit (the `StopFailure` /
+`rate_limit` card, `limit_resume.is_limit_card`) can carry on with the local
+model: **Switch to local model**, beside Low priority on the Mac and the
+phone (plan `plans/2026-12-19-limit-switch-to-local.md`).
+
+- **Which sessions.** Claude, not background, not already local, the limit
+  card current, no permission prompt or question open, in a terminal Dark Army
+  hosts, of kind `card` or `adhoc`. Mission Control (main and tabs) and a
+  goal's pilot stay on Claude (*What stays on Claude*). One predicate,
+  `HandoffMixin._switch_local_facts`, serves the row's flag and the verb, so
+  they cannot disagree; the pure order of refusals is
+  `account_handoff.local_switch_refusal`.
+- **Which model.** `account_handoff.choose_local_tag`: the Settings helpers'
+  tag while Ollama lists it, else the first tag listed. Ollama down or no
+  model listed: no offer.
+- **The row.** `can_switch_local` and `switch_local_offer` (the sentence, with
+  `local_models.CAVEAT`) ride the agent row; absent keys mean no button. The
+  verb is `switch_local` on the loopback intercept, `LAN_ACTIONS` and
+  `REMOTE_ACTIONS`, and on `BOT_NEVER_ACTIONS` (it starts a terminal and closes
+  another: a person's call). Panel writes send `X-Bob-Token`.
+- **The press is the consent.** It needs `board_dispatch_enabled`, not the
+  account switches. Armed then confirmed on both clients. The episode runs the
+  account hand-off's steps (brief, spawn under `_dispatch_lock`, bind by
+  `board.hand_over_run` with `run_account` empty, close by identity), the
+  spawn led by `dispatch.local_argv` with no `CLAUDE_CONFIG_DIR` and no Remote
+  Control. The tag is re-checked under the lock (`local_down`).
+- **The card's `model` is untouched.** Only this run moves to the local model;
+  starting the card again after the window resets uses Claude. The row wears
+  the LOCAL mark through `local_model`.
+- **No retry.** A person typing before the bind ends the switch as
+  `person_typed`; the old terminal is left as it was.
+- **Measured** by the diary kinds `session_switched_local` and
+  `session_switch_local_failed` and the panel's `session_verb_pressed` verb
+  `switch_local` (`analytics/events.md`).
+- **The target** is `account_handoff.choose_switch_target`: the model router's
+  first choice (`router:<name>`) when it is switched on and answering, else the
+  Ollama tag by the rule above, else none (*The model router*).
+
+## The model router
+
+A second way to leave Claude's servers: Claude Code pointed at an
+Anthropic-compatible gateway on this Mac's loopback (plan
+`plans/2026-12-20-model-router.md`). Claude Code Router
+(`@musistudio/claude-code-router`, `ccr start`) is the documented case; the
+LiteLLM proxy or claude-code-proxy serve the same design when they listen
+there. Dark Army never installs, starts, stops or configures the router, never
+reads `~/.claude-code-router/service.json` or `config.sqlite`, and draws no
+button that does. The person installs it and chooses its providers on its own
+page, then switches **Settings → Board → Model router** on (off by default;
+off means Dark Army never contacts it and no router model is listed).
+
+- **The address is a constant**, `router_models.ROUTER_URL`
+  (`http://127.0.0.1:3456`, the router's default), never a preference or a
+  payload: a request can name a model, never a place to send the
+  conversation. A person who moved the router's port moves it back.
+- **The encoding is `router:<name>`**, a Claude model choice like
+  `local:<tag>`, not a reuse of it: the router may reach paid cloud providers,
+  so the local ledger, the LOCAL mark, the Ollama-priced savings and `guard`'s
+  Ollama allowlist must not apply. `ROUTER_MODEL_RE` allows one to five
+  segments joined by `/` or `,`, at most 120 characters. An older build refuses
+  such a card in its existing words ("this card names a model Dark Army does
+  not offer for claude"), in `guard` and in the store (`model_allowed`).
+- **The launch** is `dispatch.router_argv`: `/usr/bin/env ANTHROPIC_BASE_URL=…
+  ANTHROPIC_AUTH_TOKEN=dark-army-router ANTHROPIC_API_KEY= ANTHROPIC_DEFAULT_{OPUS,
+  SONNET,HAIKU}_MODEL=<name> CLAUDE_CODE_SUBAGENT_MODEL=<name>` in front of the
+  agent, added **last** like `local_argv`, with no `CLAUDE_CONFIG_DIR` and no
+  Remote Control (Main's `~/.claude`). Claude Code is launched directly, never
+  through `ccr ... cli`: the pid the spawners report must be the agent's own
+  and the wrapper's environment is not ours to know.
+- **The probe.** While switched on, the snapshot executor asks `GET
+  /v1/models` every 15 s (1.5 s timeout), `router_models.probe`, reading
+  nothing under pytest. Any HTTP answer is *answering*; `401` / `403` is
+  `needs_key`; a refused connection or timeout is `down`. The choices
+  (`router_models.choices`) are the listed names then the names typed in
+  Settings (*Model names…*), deduplicated, at most 50. `guard` accepts a
+  router choice only while the switch is on, the last reading answered and the
+  name is among the choices (`ROUTER_MODEL_UNAVAILABLE_REFUSAL`), and the new
+  terminal and the hand-off re-check under `_dispatch_lock`.
+- **The key.** If the router asks for a client key, *Client key…* takes it in
+  a secure field over the panel's stdout pipe; the menu bar validates it
+  (`ROUTER_KEY_RE`) and writes `{"env": {"ANTHROPIC_AUTH_TOKEN": "<key>"}}` to
+  `~/.dark-army/router-settings.json` (0600, in `paths._PRIVATE_FILES`). A
+  router launch adds `--settings <that path>` straight after the executable;
+  the path is in argv, the key never is. The probe sends it as
+  `Authorization: Bearer`. The snapshot says `key_set` (a bool) only; the
+  section is loopback-only (`_LOOPBACK_ONLY_SECTIONS`), while the phone gets the
+  board's `router_models` and `router_note`, names only. Whatever is in the
+  settings file's `env` is in the agent's own environment, so an agent can print
+  it, as with any API key in an environment: its tools, and the provider
+  behind the router, can read it. The probe uses a private opener (no proxy,
+  no redirect: a 3xx is not followed, so the key never goes elsewhere), and
+  only a 2xx counts as answering.
+
+### Which token reaches the router
+
+Measured on 2026-12-20 with claude 2.1.352 against a throwaway loopback listener
+(no network, no real credentials): `env ANTHROPIC_BASE_URL=http://127.0.0.1:<port>
+ANTHROPIC_AUTH_TOKEN=probe-argv ANTHROPIC_API_KEY= claude -p hi
+--no-session-persistence --settings <file with {"env": {"ANTHROPIC_AUTH_TOKEN":
+"probe-file"}}>`. Every request arrived with `Authorization: Bearer probe-file`
+and no `x-api-key`: **a `--settings` file's `env` beats the token set in argv**.
+So the placeholder stays in the lead (a launch without the file fails closed
+with a `401` rather than sending anything else), and no Claude credential
+reached the listener. A user-level `apiKeyHelper` is still a risk the
+environment cannot rule out: as for Ollama, it would hand its key to the loopback
+router, which, unlike Ollama, may forward to cloud providers.
+
+### Rows, the mark and the money
+
+The status line's `model.id` is the one seam, read with the **session id**: a
+session is a router session only when Dark Army launched it through the router,
+never on a name match alone (a Claude session may carry a name the router also
+lists). A switch records its minted session id; a card or terminal start records
+a ten-minute claim that the first status line carrying that name takes up
+(`_router_session_for`). The session id then stays marked, whatever the router
+lists afterwards (a router that goes down changes nothing), and is forgotten
+with the session. It makes `metrics["router_model"]`, published as the row's
+`router_model`, checked **before** `is_local_model_id` (a router name such as
+`ollama/qwen3:8b` has an Ollama tag's shape); every other session classifies as
+before. The four limit fields are cleared
+and `cost_usd` is `None`: `fleet_figures` reads it as "not measured", never
+`$0`. Both clients wear **ROUTER** where a local row wears LOCAL
+(`LocalMark.word(_:)`, byte-equal). A router row is never handed to another
+account and `limit_resume` skips it. The record is in memory only, so **after a
+daemon restart a router session is unclassified** (it reads as a Claude or a
+local row by its name) until it is launched again: the conservative choice, as
+a wrong ROUTER mark on a genuine Claude session would hide its limits.
+
+### The usage-limit switch
+
+`choose_switch_target` prefers the router: `router:<first choice>` when it is
+switched on, answering and has a choice, else `local:<tag>`, else no offer
+(the words: "Neither the local model nor the model router has a model to run
+right now."). The episode keeps mode `local` with `to_id` carrying the prefix;
+the button keeps its words (*Switch to local model*) and the sentence beside it
+(`router_offer_line`) names the model and the router. A chooser on the offer is
+a follow-up.
+
+### What stays off the router
+
+A goal's `step_model`, Dark Army's helpers, Mission Control and a goal's pilot
+stay as they are; there is no usage ledger, figure, savings line or speed test
+for router runs. Measured by the diary kinds `model_router_changed`,
+`router_launch_started` and `router_launch_refused`, and `backend`
+(`ollama` / `router`) on `session_switched_local`,
+`session_switch_local_failed` and the panel's `local_model_chosen`
+(`analytics/events.md`).

@@ -716,7 +716,7 @@ private struct InboxSwipeModifier: ViewModifier {
 /// agent screen (a permission verdict is the row's own, below the ask:
 /// `verdictRow`), and an abandoned row's removal is never offered here.
 enum InboxAgentVerb: String, Identifiable, CaseIterable {
-    case close, wrapUp, hide, lowPriority, stop, dismissFinished
+    case close, wrapUp, hide, lowPriority, stop, dismissFinished, switchLocal
 
     var id: String { rawValue }
 
@@ -728,6 +728,7 @@ enum InboxAgentVerb: String, Identifiable, CaseIterable {
         if agent.canLowPriority { verbs.append(.lowPriority) }
         if agent.canStop { verbs.append(.stop) }
         if agent.canDismiss { verbs.append(.dismissFinished) }
+        if agent.canSwitchLocal { verbs.append(.switchLocal) }
         return verbs
     }
 
@@ -739,6 +740,7 @@ enum InboxAgentVerb: String, Identifiable, CaseIterable {
         case .lowPriority: return PhoneActions.lowPriority
         case .stop: return PhoneActions.stopSession
         case .dismissFinished: return PhoneActions.dismissFinished
+        case .switchLocal: return PhoneActions.switchLocal
         }
     }
 
@@ -747,7 +749,7 @@ enum InboxAgentVerb: String, Identifiable, CaseIterable {
     func fields(session: String) -> [String: String] {
         switch self {
         case .close, .wrapUp: return ["session_id": session, "by_person": "1"]
-        case .hide, .lowPriority, .stop, .dismissFinished: return ["session_id": session]
+        case .hide, .lowPriority, .stop, .dismissFinished, .switchLocal: return ["session_id": session]
         }
     }
 
@@ -759,10 +761,11 @@ enum InboxAgentVerb: String, Identifiable, CaseIterable {
         case .lowPriority: return Verbs.lowPriority.label
         case .stop: return Verbs.stop.label
         case .dismissFinished: return Verbs.dismiss.label
+        case .switchLocal: return Verbs.switchLocal.label
         }
     }
 
-    var destructive: Bool { self == .close || self == .wrapUp || self == .stop }
+    var destructive: Bool { self == .close || self == .wrapUp || self == .stop || self == .switchLocal }
 }
 
 /// Typed destination adapter onto the existing `PhoneSheet` factories.

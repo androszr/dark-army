@@ -612,7 +612,7 @@ struct ContentView: View {
             // (`DashboardView.swift`), every other place a jump away.
             NavigationStack {
                 PhoneTabRoot(path: "~/dashboard", tab: .dashboard, client: client, pairing: pairing,
-                             outbox: outbox, onForget: forget) {
+                             outbox: outbox, onForget: forget, scrollsBar: true) {
                     DashboardView(client: client)
                 }
             }
@@ -836,6 +836,19 @@ struct ContentView: View {
 /// views sharing one staging id. Accepted residual, last-writer-wins — and
 /// strictly better than the old behaviour, where all four died at the first
 /// lock.
+/// The tab root's identity bar, handed to a root that scrolls it with its
+/// page (`PhoneTabRoot.scrollsBar`); nil everywhere else.
+private struct PhoneScrollingBrandBarKey: EnvironmentKey {
+    static let defaultValue: AnyView? = nil
+}
+
+extension EnvironmentValues {
+    var phoneScrollingBrandBar: AnyView? {
+        get { self[PhoneScrollingBrandBarKey.self] }
+        set { self[PhoneScrollingBrandBarKey.self] = newValue }
+    }
+}
+
 struct PhoneTabRoot<Content: View>: View {
     let path: String
     /// Which tab this root is, so a banked draft can be reopened where it
@@ -845,6 +858,9 @@ struct PhoneTabRoot<Content: View>: View {
     @ObservedObject var pairing: PairingStore
     @ObservedObject var outbox: OutboxStore
     let onForget: () -> Void
+    /// The bar scrolls with the page rather than pinning over it: the root's
+    /// content draws `\.phoneScrollingBrandBar` at the top of its scroll.
+    var scrollsBar: Bool = false
     @ViewBuilder let content: () -> Content
 
     @State private var composing = false
@@ -901,22 +917,16 @@ struct PhoneTabRoot<Content: View>: View {
         // colour and a press on it drops the details down over the page.
         // A banner here grew and shrank the inset with every missed
         // check-in, and pushed the page out from under the reader.
+        //
+        // A root that `scrollsBar` (the Dashboard) is handed the bar through
+        // the environment and draws it as the first row of its own scroll, so
+        // it scrolls away with the page instead of staying pinned; while
+        // connecting there is no page, so the bar stays an inset.
         .safeAreaInset(edge: .top, spacing: 0) {
-            ClockReader(clock: client.clock) {
-                PhoneBrandBar(
-                    path: path,
-                    connected: client.status == .live,
-                    status: client.status,
-                    lastHeard: client.lastHeard,
-                    details: { away in linkDetails(away: away) },
-                    needsYouCount: client.needsYouCount,
-                    onCompose: { composing = true },
-                    onProfile: { showingProfile = true },
-                    onUsage: { showingUsage = true },
-                    usage: client.usage
-                )
-            }
+            if !scrollsBar || connecting { brandBar }
         }
+        .environment(\.phoneScrollingBrandBar,
+                     scrollsBar && !connecting ? AnyView(brandBar) : nil)
         .safeAreaInset(edge: .bottom) { statusBar }
         .decryptSurface("tab")
         // Both hooks are load-bearing: `TabView` mounts a never-visited tab
@@ -930,6 +940,25 @@ struct PhoneTabRoot<Content: View>: View {
         .onChange(of: showingProfile) { _, showing in
             place.noteProfile(showing, on: tab.rawValue)
             if let now = place.compose?() { place.stash(now) }
+        }
+    }
+
+    /// The identity bar: an inset over the page, or the first row of a root
+    /// that `scrollsBar`.
+    private var brandBar: some View {
+        ClockReader(clock: client.clock) {
+            PhoneBrandBar(
+                path: path,
+                connected: client.status == .live,
+                status: client.status,
+                lastHeard: client.lastHeard,
+                details: { away in linkDetails(away: away) },
+                needsYouCount: client.needsYouCount,
+                onCompose: { composing = true },
+                onProfile: { showingProfile = true },
+                onUsage: { showingUsage = true },
+                usage: client.usage
+            )
         }
     }
 

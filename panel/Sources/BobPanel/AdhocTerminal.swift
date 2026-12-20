@@ -57,12 +57,24 @@ enum AdhocSpawn {
     }
 
     /// What the press sends as `model`: the Ollama tag of the picked local
-    /// choice, `""` otherwise (Claude's own servers). Byte-equal with the
-    /// phone's `AdhocSpawn.model`.
+    /// choice, the whole `router:<name>` of a model router pick, `""`
+    /// otherwise (Claude's own servers). Byte-equal with the phone's
+    /// `AdhocSpawn.model`.
     static func model(tool: String, picked: String, models: [String]) -> String {
-        guard tool == "claude", models.contains(picked),
-              picked.hasPrefix("local:") else { return "" }
-        return String(picked.dropFirst(6))
+        guard tool == "claude", models.contains(picked) else { return "" }
+        if picked.hasPrefix("local:") { return String(picked.dropFirst(6)) }
+        if picked.hasPrefix("router:") { return picked }
+        return ""
+    }
+
+    /// The caveat drawn under the "Run on" row for a pick: the model
+    /// router's for a `router:` pick, the local model's for a `local:` one,
+    /// nothing for Claude's own servers. Byte-equal with the phone's.
+    static func note(picked: String, localNote: String,
+                     routerNote: String) -> String {
+        if picked.hasPrefix("router:") { return routerNote }
+        if picked.hasPrefix("local:") { return localNote }
+        return ""
     }
 }
 
@@ -110,6 +122,7 @@ struct AdhocTerminalSheet: View {
     /// caveat sentence under it, and the pick (`""` is Claude's servers).
     var localChoices: [String] = []
     var localNote = ""
+    var routerNote = ""
     @Binding var localModel: String
     /// The daemon's own words on a refusal, drawn verbatim — the board draws
     /// `dispatch_error` the same way, and a sentence Dark Army composed always
@@ -191,8 +204,10 @@ struct AdhocTerminalSheet: View {
                     .clickable()
                     .accessibilityLabel("Run on")
                 }
-                if !localModel.isEmpty, !localNote.isEmpty {
-                    Text(localNote)
+                if !AdhocSpawn.note(picked: localModel, localNote: localNote,
+                                    routerNote: routerNote).isEmpty {
+                    Text(AdhocSpawn.note(picked: localModel, localNote: localNote,
+                                         routerNote: routerNote))
                         .font(Theme.mono(10))
                         .foregroundStyle(Theme.dim)
                         .fixedSize(horizontal: false, vertical: true)

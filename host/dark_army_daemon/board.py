@@ -64,7 +64,7 @@ from .knowledge_store import KnowledgeStoreMixin
 # holds. Never call a launcher function from here. `normalise_root` is the
 # folder canonicaliser, pure path arithmetic, and the one spelling of "same
 # project" the dependency refusal in `_update_locked` shares with the queue.
-from .dispatch import MODELS, efforts_for, local_tag, normalise_root
+from .dispatch import MODELS, efforts_for, local_tag, normalise_root, router_name
 from .paths import BOARD_PATH, STATE_DIR, ensure_state_dir
 
 logger = logging.getLogger("dark-army.board")
@@ -1077,7 +1077,7 @@ def model_allowed(tool: str, model: str) -> bool:
     the moment of Start (`docs/local-model.md`)."""
     if model in MODELS.get(tool, ()):
         return True
-    return tool == "claude" and bool(local_tag(model))
+    return tool == "claude" and bool(local_tag(model) or router_name(model))
 
 
 #: The single-writer ring, as a checkable table rather than prose: each column
