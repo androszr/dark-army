@@ -196,3 +196,37 @@ def test_a_launch_resync_heals_a_pack_left_uncommitted(tmp_path, monkeypatch):
 
     assert "CLAUDE.md" in _tracked(root)
     assert _git(root, "status", "--porcelain") == ""
+
+
+def test_a_pack_file_the_project_deleted_in_a_commit_stays_deleted(
+        tmp_path, monkeypatch):
+    """20 Dec 2026, magpie: it dropped the web preflight profile and the
+    web-app workflows in a commit, and each resync wrote them back and
+    committed them on main. A committed deletion is the project's decision;
+    an uncommitted one still gets a fresh copy."""
+    root = _repo(tmp_path / "proj")
+    monkeypatch.setattr("dark_army_daemon.paths.AGENT_PACK_PATH",
+                        tmp_path / "agent-pack.json")
+    folder = _admit(monkeypatch, root)
+    ok, detail, owned = pack_install.install_pack(
+        folder, "web", "xx", "sample-app")
+    assert ok, detail
+    dropped = ".claude/skills/buildidea/PREFLIGHT-web.md"
+    workflow = ".github/workflows/ci.yml"
+    fresh = "CLAUDE.md"
+    assert {dropped, workflow, fresh} <= _tracked(root)
+    _git(root, "rm", "-q", dropped, workflow)
+    _git(root, "commit", "-q", "-m", "Drop the web leftovers")
+    (root / fresh).unlink()  # deleted, not committed: re-seeded
+    head = _git(root, "rev-parse", "HEAD")
+    pack_ledger.remember(folder, profile="web", prefix="xx",
+                         project="sample-app", settings_allow_owned=owned,
+                         last_result="ok")
+
+    pack_install.resync_all()
+
+    assert not (root / dropped).exists()
+    assert not (root / workflow).exists()
+    assert (root / fresh).is_file()
+    assert _git(root, "rev-parse", "HEAD") == head
+    assert _git(root, "status", "--porcelain") == ""

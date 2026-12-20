@@ -665,6 +665,34 @@ def _remove_empty_folders(tree: Path) -> None:
             pass  # not empty: something the project put there stays
 
 
+def _deleted_by_project(root: str, mapping: dict[str, bytes]) -> set[str]:
+    """The pack keys absent from ``root`` that the project deleted in a commit.
+
+    A pack file the project removed and committed the removal of is its
+    decision, and the pack never writes it back: magpie dropped the web
+    preflight profile and the web-app workflows (c9b3269, 20 Dec 2026) and
+    the next resync re-seeded them and `commit_new_files` committed them on
+    main, turning its own guard tests and CI red. A file deleted and not yet
+    committed is still re-seeded (the fresh-copy escape hatch). One git call
+    over the absent keys only; any git trouble means nothing is held back.
+    """
+    if not os.path.lexists(os.path.join(root, ".git")):
+        return set()
+    absent = set()
+    for key in mapping:
+        dest = _destination(root, key)
+        if dest is not None and not os.path.lexists(dest):
+            absent.add(key)
+    if not absent:
+        return set()
+    got = enrollment._run_git(Path(root), [
+        "--literal-pathspecs", "log", "--diff-filter=D", "--name-only",
+        "--format=", "-z", "HEAD", "--", *sorted(absent)], timeout=20.0)
+    if got is None or enrollment._timed_out(got) or got[0] != 0:
+        return set()
+    return {name.strip() for name in got[1].split("\0")} & absent
+
+
 def _write_render(
     root: str,
     mapping: dict[str, bytes],
@@ -700,8 +728,9 @@ def _write_render(
         elif _has_look(root, kit):
             skip_kits.add(kit)
             digests[_kit_marker(kit)] = "own-look"
+    deleted = _deleted_by_project(root, mapping)
     for key, data in mapping.items():
-        if _kit_of(key) in skip_kits:
+        if _kit_of(key) in skip_kits or key in deleted:
             continue
         payload = data
         if key in pack_render.PROJECT_FILLED_KEYS:
