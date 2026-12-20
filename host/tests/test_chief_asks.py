@@ -1,0 +1,139 @@
+"""The Chief Agent's waiting questions (`plans/2026-12-20-chief-asks-queue.md`):
+the parse, the queue, its settle rules and the wire."""
+
+from __future__ import annotations
+
+import json
+from unittest.mock import AsyncMock
+
+import pytest
+
+from dark_army_daemon import chief
+from dark_army_daemon.api_server import ApiServer
+from tests.test_chief_agent import _pool  # noqa: F401
+from tests.test_mission_control import (  # noqa: F401 — fixtures
+    _close_all, _enrol, _real_spawn, checkout, daemon)
+
+ASK = ("Done. Question for the Chief Agent: Push this?\n"
+       "1. Push now \u2014 ships it\n2) Hold - wait for CI\n3. Stand by")
+
+
+def test_parse_ask_reads_a_question_and_its_options():
+    got = chief.parse_ask(ASK)
+    assert got["question"] == "Push this?"
+    assert got["options"] == [
+        {"label": "Push now", "detail": "ships it"},
+        {"label": "Hold", "detail": "wait for CI"},
+        {"label": "Stand by", "detail": ""}]
+
+
+def test_parse_ask_without_options_and_garbage_never_raise():
+    got = chief.parse_ask("Question for the Chief Agent: Which folder?")
+    assert got == {"question": "Which folder?", "options": []}
+    for junk in (None, "", 7, "no marker here", object()):
+        assert chief.parse_ask(junk) == {"question": "", "options": []}
+    many = "Question for the Chief Agent: q\n" + "\n".join(
+        f"{i}. opt{i}" for i in range(1, 9))
+    assert len(chief.parse_ask(many)["options"]) == 4
+
+
+def _two_asking(d, monkeypatch):
+    _pool(d, monkeypatch, {"main": "l1", "t2": "l2"},
+          {"l1": "sleeping", "l2": "sleeping"})
+    monkeypatch.setattr(d, "_mission_session_ids", lambda: set())
+    monkeypatch.setattr(d, "_chief_session_id", lambda: "bob")
+    monkeypatch.setattr(d, "push_channel_event", AsyncMock(return_value=True))
+    d._board_state = {"cards": []}
+
+
+def _rows(**words):
+    return {"sleeping": [{"session_id": sid, "last_text": text,
+                          "name": "x"} for sid, text in words.items()]}
+
+
+@pytest.mark.asyncio
+async def test_two_asks_in_one_pass_queue_two_and_the_baseline_none(
+        daemon, monkeypatch):
+    d, _store = daemon
+    _two_asking(d, monkeypatch)
+    d._agents_snapshot_cache = _rows(l1=ASK, l2=ASK)
+    await d._chief_pass(1000.0)                    # the baseline
+    assert d._chief_state()["open_asks"] == []
+    d._agents_snapshot_cache = _rows(l1=ASK + " ", l2=ASK + "  ")
+    await d._chief_pass(1010.0)
+    asks = d._chief_state()["open_asks"]
+    assert {a["session_id"] for a in asks} == {"l1", "l2"}
+    assert asks[0]["question"] == "Push this?" and len(asks[0]["options"]) == 3
+    # Asking again from the same session replaces its entry.
+    d._agents_snapshot_cache = _rows(
+        l1="Question for the Chief Agent: Again?\n1. Yes", l2=ASK + "  ")
+    await d._chief_pass(1020.0)
+    asks = d._chief_state()["open_asks"]
+    assert len(asks) == 2
+    assert [a["question"] for a in asks if a["session_id"] == "l1"] == ["Again?"]
+
+
+async def _queued(d, monkeypatch):
+    _two_asking(d, monkeypatch)
+    d._agents_snapshot_cache = _rows(l1="quiet", l2="quiet")
+    await d._chief_pass(1000.0)
+    d._agents_snapshot_cache = _rows(l1=ASK, l2=ASK + " ")
+    await d._chief_pass(1010.0)
+    assert len(d._chief_state()["open_asks"]) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_delegation_to_the_asker_settles_its_entry(daemon, monkeypatch):
+    d, _store = daemon
+    await _queued(d, monkeypatch)
+    monkeypatch.setattr(d, "reply_to_session", AsyncMock(return_value=(True, "")))
+    ok, detail = await d.chief_delegate("bob", "mission", "push it", tab="main")
+    assert ok, detail
+    assert [a["session_id"] for a in d._chief_state()["open_asks"]] == ["l2"]
+
+
+@pytest.mark.asyncio
+async def test_running_vanishing_ttl_and_dismiss_settle(daemon, monkeypatch):
+    d, _store = daemon
+    await _queued(d, monkeypatch)
+    # l1 is typed to directly and runs again; l2's row is gone.
+    d._agents_snapshot_cache = {"running": [{"session_id": "l1"}]}
+    await d._chief_pass(1020.0)
+    assert d._chief_state()["open_asks"] == []
+    await _queued(d, monkeypatch)
+    d._agents_snapshot_cache = _rows(l1=ASK)       # l2 vanished
+    await d._chief_pass(1030.0)
+    assert [a["session_id"] for a in d._chief_state()["open_asks"]] == ["l1"]
+    await d._chief_pass(1030.0 + chief.DELEGATION_TTL_SECONDS + 1)
+    assert d._chief_state()["open_asks"] == []
+    await _queued(d, monkeypatch)
+    wire = d.chief_asks_snapshot()
+    ok, _ = d.chief_ask_dismiss(wire[0]["id"])
+    assert ok and len(d._chief_state()["open_asks"]) == 1
+    assert d.chief_ask_dismiss("nope")[0] is False
+
+
+@pytest.mark.asyncio
+async def test_the_queue_empties_while_he_is_absent(daemon, monkeypatch):
+    d, _store = daemon
+    await _queued(d, monkeypatch)
+    monkeypatch.setattr(d, "_chief_session_id", lambda: "")
+    await d._chief_pass(1100.0)
+    assert d._chief_state()["open_asks"] == []
+
+
+@pytest.mark.asyncio
+async def test_the_wire_carries_no_session_id(daemon, monkeypatch):
+    d, _store = daemon
+    await _queued(d, monkeypatch)
+    wire = d.mission_snapshot()["chief_asks"]
+    assert len(wire) == 2
+    assert set(wire[0]) == {"id", "who", "question", "options", "at"}
+    assert "l1" not in json.dumps(wire) and "session" not in json.dumps(wire)
+
+
+@pytest.mark.asyncio
+async def test_the_dismiss_action_is_loopback_only():
+    assert "chief_ask_dismiss" in ApiServer.MISSION_ACTIONS
+    assert "chief_ask_dismiss" not in ApiServer.LAN_ACTIONS
+    assert "chief_ask_dismiss" not in ApiServer.REMOTE_ACTIONS

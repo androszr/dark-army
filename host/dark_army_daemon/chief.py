@@ -20,6 +20,7 @@ stand only in the closed list of files that draw him.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from . import channel_server, mission
@@ -315,6 +316,56 @@ def ask_line(target: str, words: str, label: str = "") -> str:
     if at > 0:
         text = text[at:]
     return f"\u2753 {who_of(target, label)} asks: {_one_line(text, QUOTE_CHARS)}"
+
+
+#: The queue of questions waiting on the person (`state["open_asks"]`).
+MAX_OPEN_ASKS = 12
+MAX_ASK_OPTIONS = 4
+_OPTION_RE = re.compile(r"^\s*\d+[.)]\s+(.+)$")
+
+
+def _clip(text: str, limit: int) -> str:
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "\u2026"
+
+
+def parse_ask(words) -> dict:
+    """`{question, options:[{label, detail}]}` from the block that starts at
+    `ASK_MARKER`. The question is the first line after the marker; options are
+    the numbered lines after it (at most `MAX_ASK_OPTIONS`), each split on the
+    first ` \u2014 ` or ` - ` into a label and its detail. Pure; garbage gives
+    `{question: "", options: []}`, never a raise."""
+    empty = {"question": "", "options": []}
+    try:
+        text = str(words or "")
+        at = text.lower().find(ASK_MARKER.lower())
+        if at < 0:
+            return empty
+        body = text[at + len(ASK_MARKER):]
+        rows = body.splitlines()
+        inline = rows[0].strip() if rows else ""
+        rest = rows[1:]
+        if not inline:
+            while rest and not rest[0].strip():
+                rest.pop(0)
+            inline = rest.pop(0).strip() if rest else ""
+        options = []
+        for row in rest:
+            m = _OPTION_RE.match(row)
+            if not m:
+                continue
+            label, detail = m.group(1).strip(), ""
+            for sep in (" \u2014 ", " - "):
+                if sep in label:
+                    label, detail = label.split(sep, 1)
+                    break
+            options.append({"label": _clip(label, 80),
+                            "detail": _clip(detail, 160)})
+            if len(options) >= MAX_ASK_OPTIONS:
+                break
+        return {"question": _clip(inline, QUOTE_CHARS), "options": options}
+    except Exception:
+        return empty
 
 
 def render(lines: list) -> str:

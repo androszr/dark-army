@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import secrets
 import time
 
 from . import chief, mission
@@ -109,7 +110,8 @@ class ChiefMixin:
         if state is None:
             state = {"sid": "", "cards": None, "wait": None, "lines": [],
                      "urgent": False, "first_at": 0.0, "sent_at": 0.0,
-                     "delegations": {}, "pending": {}, "asked": {}}
+                     "delegations": {}, "pending": {}, "asked": {},
+                     "open_asks": []}
             self.__dict__["_chief"] = state
         return state
 
@@ -285,6 +287,7 @@ class ChiefMixin:
         ok, detail = await self.reply_to_session(sid, text)
         if not ok:
             return False, detail
+        self._chief_ask_settle(sid=sid)
         self._chief_state()["delegations"][sid] = {
             "target": target, "at": time.time(), "seen_working": False,
             "before": str(row.get("last_text") or ""), "label": label}
@@ -458,8 +461,11 @@ class ChiefMixin:
             if entry is None:
                 return False, CHIEF_NO_TAB_REFUSAL.format(who=who, tab=tab)
             if not self._delegate_free(entry):
-                return self._delegate_queue(session_id, target, tab, text,
-                                            entry["label"])
+                queued = self._delegate_queue(session_id, target, tab, text,
+                                              entry["label"])
+                if queued[0]:
+                    self._chief_ask_settle(sid=entry["session_id"])
+                return queued
             ok, detail = await self._delegate_send(
                 session_id, entry["session_id"], target, text, entry["label"])
             if not ok:
@@ -533,6 +539,68 @@ class ChiefMixin:
         out.discard("")
         return out
 
+    # --- the questions waiting on the person ---------------------------------
+
+    def _chief_ask_open(self, state: dict, sid: str, target: str,
+                        label: str, words: str, now: float) -> None:
+        """Queue one delegate's question for the person's Actions tab. The
+        same session asking again replaces its older entry; at most
+        `chief.MAX_OPEN_ASKS` are kept, oldest dropped. Memory only."""
+        parsed = chief.parse_ask(words)
+        asks = [a for a in state.setdefault("open_asks", [])
+                if a.get("session_id") != sid]
+        asks.append({"id": secrets.token_hex(4), "session_id": sid,
+                     "target": target, "who": chief.who_of(target, label),
+                     "question": parsed["question"],
+                     "options": parsed["options"], "at": now})
+        state["open_asks"] = asks[-chief.MAX_OPEN_ASKS:]
+        self._notify_board()
+
+    def _chief_ask_settle(self, sid: str = "", ask_id: str = "") -> bool:
+        """Remove the entries for session `sid` or with id `ask_id`. True when
+        something went, and state is published."""
+        state = self._chief_state()
+        before = state.get("open_asks") or []
+        keep = [a for a in before
+                if not ((sid and a.get("session_id") == sid)
+                        or (ask_id and a.get("id") == ask_id))]
+        if len(keep) == len(before):
+            return False
+        state["open_asks"] = keep
+        self._notify_board()
+        return True
+
+    def _chief_asks_sweep(self, state: dict, now: float) -> None:
+        """Settle what the world has answered: the asker running again, its
+        row gone, or the entry past `chief.DELEGATION_TTL_SECONDS`."""
+        for ask in list(state.get("open_asks") or []):
+            row, bucket = self._chief_row(ask.get("session_id", ""))
+            if (row is None or bucket == "running"
+                    or now - float(ask.get("at") or 0)
+                    > chief.DELEGATION_TTL_SECONDS):
+                self._chief_ask_settle(ask_id=ask.get("id", ""))
+
+    def chief_asks_snapshot(self) -> list:
+        """The wire form: `{id, who, question, options, at}`, oldest first.
+        Never a session id."""
+        out = []
+        for a in (self._chief_state().get("open_asks") or []):
+            out.append({"id": str(a.get("id") or ""),
+                        "who": str(a.get("who") or ""),
+                        "question": str(a.get("question") or ""),
+                        "options": [dict(o) for o in a.get("options") or []],
+                        "at": float(a.get("at") or 0.0)})
+        return out
+
+    def chief_ask_dismiss(self, ask_id: str) -> tuple:
+        """The panel's Dismiss, or an answer it typed itself. `(ok, detail)`."""
+        ask_id = str(ask_id or "").strip()
+        if not ask_id or len(ask_id) > 64:
+            return False, "say which question"
+        if not self._chief_ask_settle(ask_id=ask_id):
+            return False, "that question is no longer waiting"
+        return True, "dismissed"
+
     def _chief_answers(self, state: dict, now: float) -> list:
         """Lines for delegations whose delegate has finished its turn."""
         lines = []
@@ -553,6 +621,10 @@ class ChiefMixin:
                 if words:
                     lines.extend(self._delegate_lines(
                         d.get("target", "mission"), words, d.get("label", "")))
+                    if chief.asks(words):
+                        self._chief_ask_open(
+                            state, sid, d.get("target", "mission"),
+                            d.get("label", ""), words, now)
         return lines
 
     @staticmethod
@@ -567,7 +639,8 @@ class ChiefMixin:
         lines.append(chief.ask_line(target, words, label))
         return lines
 
-    def _chief_asks(self, state: dict, baseline: bool = False) -> list:
+    def _chief_asks(self, state: dict, baseline: bool = False,
+                    now: float = 0.0) -> list:
         """A delegate the person spoke to directly ends its turn on a
         question for Bob: carried to him once, as an urgent line. Delegations
         Bob made are `_chief_answers`'s."""
@@ -586,6 +659,8 @@ class ChiefMixin:
                 state["asked"][sid] = words
                 if not baseline and chief.asks(words):
                     lines.append(chief.ask_line(target, words, entry["label"]))
+                    self._chief_ask_open(state, sid, target, entry["label"],
+                                         words, now or time.time())
         return lines
 
     async def _chief_pass(self, now: float) -> None:
@@ -594,11 +669,16 @@ class ChiefMixin:
         bob = self._chief_session_id()
         cards = chief.card_marks(
             (getattr(self, "_board_state", None) or {}).get("cards") or [])
+        self._chief_asks_sweep(state, now)
         skip = self._mission_session_ids() | ({bob} if bob else set())
         wait = chief.waiting_marks(
             getattr(self, "_agents_snapshot_cache", None) or {}, skip=skip)
         if not bob:
-            # Nobody to tell: keep the baseline current, gather nothing.
+            # Nobody to tell: keep the baseline current, gather nothing; the
+            # questions waiting on the person go with him.
+            if state.get("open_asks"):
+                state["open_asks"] = []
+                self._notify_board()
             state.update(sid="", cards=cards, wait=wait, lines=[], urgent=False,
                          first_at=0.0)
             return
@@ -608,7 +688,7 @@ class ChiefMixin:
             self._chief_asks(state, baseline=True)
             return
         lines, urgent = chief.diff(state["cards"], cards, state["wait"], wait)
-        lines = self._chief_answers(state, now) + self._chief_asks(state) + lines
+        lines = self._chief_answers(state, now) + self._chief_asks(state, now=now) + lines
         state["cards"], state["wait"] = cards, wait
         if lines:
             if not state["lines"]:

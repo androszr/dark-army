@@ -46,6 +46,9 @@ struct PanelView: View {
         /// drawn on it too. Its own tab since 30 Nov 2026 — Agents is the
         /// table alone, with no Table | Map switch.
         case map = "Map"
+        /// The questions delegates put to the Chief Agent that wait on the
+        /// person (`mission.chief_asks`), each answered with a press.
+        case chief = "Chief"
         /// The desk-only report over `history.db`. Back on 20 Sep 2026 after
         /// a same-day removal; the phone never had it and still does not.
         case history = "History"
@@ -67,7 +70,7 @@ struct PanelView: View {
         /// press and ⌃Tab away, never removed. Comm is no tab: talking to
         /// Lead Agents is its own group in the Terminals view
         /// (`TerminalsPane`, `CommRail`).
-        static let primary: [Tab] = [.inbox, .agents, .map]
+        static let primary: [Tab] = [.inbox, .agents, .map, .chief]
 
         /// The tabs that list the fleet — the table and the map share the
         /// project tabs, the selection and the detail pane.
@@ -1680,6 +1683,69 @@ struct PanelView: View {
         if !terminalsOpen { toggleTerminals() }
     }
 
+    /// The Chief tab: every question waiting on the person, oldest first.
+    private var chiefAsksPane: some View {
+        let mission = snapshot.mission
+        let chiefTab = ProjectRailRules.chiefTab(in: mission)
+        let sid = chiefTab?.sessionId ?? ""
+        return ChiefAsksList(
+            asks: mission.chiefAsks,
+            canAnswer: chiefTab != nil && !sid.isEmpty,
+            onOption: { ask, label in
+                guard !sid.isEmpty else { return }
+                PanelAnalytics.track("chief_ask_answered", ["via": "option"])
+                let line = ChiefAsks.answer(ask, label)
+                let echo = CommChat.Echo(id: UUID().uuidString, text: line,
+                                         sentAt: Date().timeIntervalSince1970)
+                CommChatFeed.shared.addEcho(echo, session: sid)
+                Task { @MainActor in
+                    let result = await client.terminalInput(session: sid, text: line)
+                    CommChatFeed.shared.settleEcho(echo.id, session: sid,
+                                                   refusal: result.ok ? "" : result.detail)
+                    if result.ok {
+                        _ = await client.chiefAskDismiss(ask.id)
+                    } else {
+                        CommDrafts.restore(sid, line)
+                    }
+                }
+            },
+            onChat: { ask in
+                PanelAnalytics.track("chief_ask_answered", ["via": "chat"])
+                openChiefConversation(prefill: ChiefAsks.prefix(ask))
+                Task { @MainActor in _ = await client.chiefAskDismiss(ask.id) }
+            },
+            onDismiss: { ask in
+                PanelAnalytics.track("chief_ask_answered", ["via": "dismiss"])
+                Task { @MainActor in _ = await client.chiefAskDismiss(ask.id) }
+            })
+            .frame(maxHeight: .infinity)
+    }
+
+    /// The rail tile's press, from the Chief tab, with the composer prefilled.
+    private func openChiefConversation(prefill: String) {
+        if let tab = ProjectRailRules.chiefTab(in: client.snapshot.mission) {
+            CommDrafts.set(tab.sessionId, prefill)
+            CommDrafts.flush()
+            pressSupport(tab.id)
+            return
+        }
+        Task { @MainActor in
+            let result = await client.chiefOpen()
+            guard result.ok else { return }
+            let id = result.detail
+            for _ in 0..<16 {
+                await client.refresh()
+                if client.snapshot.mission.tabs.contains(where: { $0.id == id }) { break }
+                try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+            if let tab = client.snapshot.mission.tabs.first(where: { $0.id == id }) {
+                CommDrafts.set(tab.sessionId, prefill)
+                CommDrafts.flush()
+            }
+            pressSupport(id)
+        }
+    }
+
     /// The Chief Agent's banner pressed: his conversation shows, opened first
     /// when none is alive — the rail tile's verb, from the right panel.
     private func openChiefFromBanner() {
@@ -2646,6 +2712,8 @@ struct PanelView: View {
                           faceFor: inboxFace(for:),
                           onOpenBoard: { showBoard() })
                     .frame(maxHeight: .infinity)
+            } else if tab == .chief {
+                chiefAsksPane
             } else if tab == .map {
                 // Before `allEmpty`: Lead Agents alone still draws a map.
                 fleetMapPane(mapRows)
@@ -3120,6 +3188,11 @@ struct PanelView: View {
                             Text("\(blocking)")
                                 .font(Theme.mono(10, weight: .semibold))
                                 .foregroundStyle(Theme.needsYou)
+                        }
+                        if item == .chief, !snapshot.mission.chiefAsks.isEmpty {
+                            Text("\(ChiefAsks.count(snapshot.mission.chiefAsks))")
+                                .font(Theme.mono(10, weight: .semibold))
+                                .foregroundStyle(Theme.attention)
                         }
                     }
                     .frame(maxWidth: .infinity)

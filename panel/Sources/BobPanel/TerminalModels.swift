@@ -281,9 +281,14 @@ struct MissionSection: Decodable, Equatable {
     var mainName = ""
     /// What the + offers: Claude or the local model (`MissionLocalChoice`).
     var localOffer = MissionLocalOffer()
+    /// The questions waiting on the person, oldest first
+    /// (`plans/2026-12-20-chief-asks-queue.md`): `[]` from an older Mac, and
+    /// a malformed entry is skipped, never the section.
+    var chiefAsks: [ChiefAsk] = []
 
     enum CodingKeys: String, CodingKey {
         case available, alive, exited, root, name, tabs
+        case chiefAsks = "chief_asks"
         case localOffer = "local_offer"
         case sessionId = "session_id"
         case openedAt = "opened_at"
@@ -313,6 +318,8 @@ struct MissionSection: Decodable, Equatable {
         openedAt = c.value(.openedAt, 0)
         tabs = (try? c.decodeIfPresent([MissionTab].self, forKey: .tabs)) ?? []
         mainName = c.value(.mainName, "")
+        let asks: [ChiefAskLossy] = c.value(.chiefAsks, [])
+        chiefAsks = asks.compactMap(\.ask)
         localOffer = (try? c.decodeIfPresent(MissionLocalOffer.self,
                                              forKey: .localOffer)) ?? MissionLocalOffer()
     }
