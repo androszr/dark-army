@@ -6,7 +6,9 @@ Claude's.
 A *router* session is Claude Code pointed at that gateway. The address below
 is a **constant in code**, never a preference and never a payload: a request
 can name a model, never a place to send the conversation. Dark Army never
-installs, starts, stops or configures the router and never reads its files.
+installs, starts, stops or configures the router and never reads its files;
+it does read Claude Code's and Codex's own settings to tell a router that has
+taken over every session (`takeover`).
 
 Pure where it can be. `probe` does the only I/O, with a short timeout, on an
 executor, and **under pytest it reads nothing** unless a test injects `fetch`
@@ -15,6 +17,7 @@ executor, and **under pytest it reads nothing** unless a test injects `fetch`
 
 import json
 import logging
+import os
 import re
 import urllib.error
 import urllib.request
@@ -190,11 +193,72 @@ def _source(reading: dict, typed) -> str:
     return "typed" if typed else "none"
 
 
-def compose_section(enabled: bool, reading: dict, typed, key_set: bool) -> dict:
+#: The two files a router's "global profile" rewrites so that *every* Claude
+#: Code or Codex session goes through it (Claude Code Router's takeover).
+CLAUDE_USER_SETTINGS = "~/.claude/settings.json"
+CODEX_CONFIG = "~/.codex/config.toml"
+_ROUTER_ADDR_RE = re.compile(r"(?:127\.0\.0\.1|localhost|\[::1\]):3456(?!\d)")
+_BASE_URL_KEYS = ("ANTHROPIC_BASE_URL", "ANTHROPIC_API_BASE_URL")
+_CODEX_PROVIDER_RE = re.compile(
+    r'(?m)^\s*model_provider\s*=\s*["\']([^"\']+)["\']')
+
+
+def _read_text(path: str) -> str:
+    """A small config file's text, `""` when absent or unreadable. Reads
+    nothing under pytest."""
+    if local_models._under_pytest():
+        return ""
+    try:
+        with open(os.path.expanduser(path), "r", encoding="utf-8") as fh:
+            return fh.read(256 * 1024)
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def takeover(read: Optional[Callable] = None) -> list:
+    """Which agents a router has taken over globally: `["Claude Code"]`,
+    `["Codex"]`, both or `[]`. A takeover sends every session (not only the
+    ones a person switched) through the router, so a failing provider behind
+    it stops ordinary work ("All target providers failed"). Dark Army only
+    detects and says so; it never edits these files. `read(path) -> str` is
+    the test seam. Never raises."""
+    get = read or _read_text
+    out = []
+    try:
+        body = json.loads(get(CLAUDE_USER_SETTINGS) or "{}")
+        env = body.get("env") if isinstance(body, dict) else None
+        if isinstance(env, dict) and any(
+                _ROUTER_ADDR_RE.search(str(env.get(k) or ""))
+                for k in _BASE_URL_KEYS):
+            out.append("Claude Code")
+    except (ValueError, TypeError):
+        pass
+    try:
+        text = get(CODEX_CONFIG) or ""
+        provider = _CODEX_PROVIDER_RE.search(text)
+        if provider and provider.group(1) == "claude-code-router":
+            out.append("Codex")
+    except (TypeError, AttributeError):
+        pass
+    return out
+
+
+def takeover_headline(agents) -> str:
+    who = " and ".join(agents)
+    return (f"The model router has taken over every {who} session on this "
+            "Mac \u2014 turn off its global profile (ccr ui) or restore "
+            "the .ccr-original settings file")
+
+
+def compose_section(enabled: bool, reading: dict, typed, key_set: bool,
+                    taken_over=None) -> dict:
     """The `model_router` section of `/api/state`, every word included. Pure.
-    No key, path or URL but the constant's port rides it."""
+    No key, path or URL but the constant's port rides it. `taken_over` (from
+    `takeover`) overrides the headline whatever the switch says: the router is
+    meant to be a choice made per session, never the default."""
     reading = reading if isinstance(reading, dict) else unavailable()
     names = choices(enabled, reading, typed)
+    taken_over = [a for a in (taken_over or []) if a in ("Claude Code", "Codex")]
     if not enabled:
         state, headline = "off", "Model router off"
     elif not reading.get("up"):
@@ -211,7 +275,10 @@ def compose_section(enabled: bool, reading: dict, typed, key_set: bool) -> dict:
         state = "up"
         headline = (f"Model router answering \u00b7 {len(names)} "
                     f"model{'s' if len(names) != 1 else ''}")
+    if taken_over:
+        headline = takeover_headline(taken_over)
     return {
+        "takeover": taken_over,
         "enabled": bool(enabled),
         "state": state,
         "headline": headline,
