@@ -700,7 +700,7 @@ open in the default browser; any other scheme becomes its label; only `.md` is r
 hanging indents fold into the item; a single newline is not a line break.
 `Markdown.tableRows` drops table alignment rows and renders a `MarkdownTableLayout` of inline
 cells; code spans are tinted. The phone copy from `enum Markdown {` down is
-byte-pinned by `test_phone_theme_drift.py`: edit both copies together. Memoised.
+byte-pinned by `test_phone_theme_drift.py`: edit both copies together. Memoised. Fences named `chart` / `compare` / `checklist` draw natively through `MarkdownBlocks` (byte-pinned, `test_markdown_blocks.py`), else as code; grammar in `docs/agent-pack.md`, *Native blocks*.
 
 **An agent banner is a monitor, and a burst of them is one row** (the
 control room, `AgentBanner` / `MarkdownPiece` / `AgentBannerWall` in the same

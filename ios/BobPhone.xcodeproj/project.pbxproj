@@ -119,6 +119,7 @@
 		C0FFEE0C0000000000000004 /* CommView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0C0000000000000003 /* CommView.swift */; };
 		ABCDEF0A5E0000000000012 /* ReviewRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABCDEF0A5E0000000000011 /* ReviewRules.swift */; };
 		C0FFEE0C0000000000000002 /* CommRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0C0000000000000001 /* CommRules.swift */; };
+		C0FFEEB10C00000000000002 /* MarkdownBlocks.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEEB10C00000000000001 /* MarkdownBlocks.swift */; };
 		C0FFEE0C0000000000000006 /* CommChat.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0C0000000000000005 /* CommChat.swift */; };
 		C0FFEEA10000000000000002 /* VoiceIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEEA10000000000000001 /* VoiceIntents.swift */; };
 		C0FFEEA10000000000000004 /* VoiceAskRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEEA10000000000000003 /* VoiceAskRules.swift */; };
@@ -397,6 +398,7 @@ DEC1510B000000000000002D = {isa = PBXBuildFile; fileRef = 7B0B0E1A00000000000001
 		C0FFEE0C0000000000000003 /* CommView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommView.swift; sourceTree = "<group>"; };
 		ABCDEF0A5E0000000000011 /* ReviewRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewRules.swift; sourceTree = "<group>"; };
 		C0FFEE0C0000000000000001 /* CommRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommRules.swift; sourceTree = "<group>"; };
+		C0FFEEB10C00000000000001 /* MarkdownBlocks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownBlocks.swift; sourceTree = "<group>"; };
 		C0FFEE0C0000000000000005 /* CommChat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommChat.swift; sourceTree = "<group>"; };
 		C0FFEEA10000000000000001 /* VoiceIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceIntents.swift; sourceTree = "<group>"; };
 		C0FFEEA10000000000000003 /* VoiceAskRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceAskRules.swift; sourceTree = "<group>"; };
@@ -650,6 +652,7 @@ DEC1510B000000000000003F = {isa = PBXFrameworksBuildPhase; buildActionMask = 214
 				C0FFEE0C0000000000000003 /* CommView.swift */,
 				ABCDEF0A5E0000000000011 /* ReviewRules.swift */,
 				C0FFEE0C0000000000000001 /* CommRules.swift */,
+				C0FFEEB10C00000000000001 /* MarkdownBlocks.swift */,
 				C0FFEE0C0000000000000005 /* CommChat.swift */,
 				C0FFEEA10000000000000001 /* VoiceIntents.swift */,
 				C0FFEEA10000000000000003 /* VoiceAskRules.swift */,
@@ -1055,6 +1058,7 @@ DEC1510B0000000000000042 = {isa = PBXNativeTarget; buildConfigurationList = DEC1
 				C0FFEE0C0000000000000004 /* CommView.swift in Sources */,
 				ABCDEF0A5E0000000000012 /* ReviewRules.swift in Sources */,
 				C0FFEE0C0000000000000002 /* CommRules.swift in Sources */,
+				C0FFEEB10C00000000000002 /* MarkdownBlocks.swift in Sources */,
 				C0FFEE0C0000000000000006 /* CommChat.swift in Sources */,
 				C0FFEEA10000000000000002 /* VoiceIntents.swift in Sources */,
 				C0FFEEA10000000000000004 /* VoiceAskRules.swift in Sources */,
