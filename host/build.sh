@@ -147,6 +147,26 @@ read -r RELEASE_VERSION PLIST_VERSION <<<"$VERSION_LINE"
 export BOB_BUILD_VERSION="$RELEASE_VERSION"
 echo "==> Version: $RELEASE_VERSION (bundle $PLIST_VERSION)"
 
+# An --install from a card's side folder (a linked git worktree) whose commit
+# lacks commits the main checkout already holds would roll the installed app
+# back: on 2026-12-20 a side folder at a951331 installed over main's eac73fe,
+# and the daemon it put back did not know `dark_army_done_card`, which every
+# open session still offered. Refused before the long build; set
+# DARK_ARMY_INSTALL_BEHIND_MAIN=1 to install it anyway.
+if [ "$INSTALL" = 1 ] && [ "${DARK_ARMY_INSTALL_BEHIND_MAIN:-0}" != 1 ]; then
+    HERE_ROOT="$( cd "$SCRIPT_DIR/.." && pwd )"
+    HERE_GIT="$(git -C "$HERE_ROOT" rev-parse --path-format=absolute --git-dir 2>/dev/null || true)"
+    MAIN_GIT="$(git -C "$HERE_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+    if [ -n "$HERE_GIT" ] && [ -n "$MAIN_GIT" ] && [ "$HERE_GIT" != "$MAIN_GIT" ] \
+            && [ "${MAIN_GIT##*/}" = ".git" ]; then
+        MAIN_HEAD="$(git -C "${MAIN_GIT%/.git}" rev-parse HEAD 2>/dev/null || true)"
+        if [ -n "$MAIN_HEAD" ] \
+                && ! git -C "$HERE_ROOT" merge-base --is-ancestor "$MAIN_HEAD" HEAD 2>/dev/null; then
+            DIE_HINT="none" die "install: this side folder is behind the main checkout (${MAIN_HEAD:0:7}); installing it would roll back main's commits. Merge or rebase onto main first, or set DARK_ARMY_INSTALL_BEHIND_MAIN=1"
+        fi
+    fi
+fi
+
 # The build a release zips up — strict, not --install — must not carry the
 # builder's home folder, and a checkout inside it guarantees that it will: the
 # unstripped panel binary names every source file by absolute path, and
