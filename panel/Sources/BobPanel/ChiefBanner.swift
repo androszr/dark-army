@@ -112,7 +112,14 @@ struct ChiefBanner: View {
         let tint = alert ? Theme.needsYou : Theme.dim
         return Button(action: onOpen) {
             HStack(spacing: 10) {
-                portrait
+                // The mood's icon stands where a face would: the banner
+                // says what he is doing, not who he is.
+                Image(systemName: ChiefBannerRules.symbol(mood))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 26, height: 26)
+                    .background(RoundedRectangle(cornerRadius: 6)
+                        .fill(tint.opacity(0.12)))
                     .overlay(alignment: .topTrailing) {
                         if alert {
                             Circle().fill(Theme.needsYou)
@@ -121,9 +128,6 @@ struct ChiefBanner: View {
                                 .offset(x: 2, y: -2)
                         }
                     }
-                Image(systemName: ChiefBannerRules.symbol(mood))
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(tint)
                 Text(ChiefBannerRules.line(mood))
                     .font(.system(size: 12, weight: alert ? .semibold : .regular))
                     .foregroundStyle(alert ? Theme.needsYou : Theme.muted)
@@ -152,21 +156,6 @@ struct ChiefBanner: View {
         .accessibilityHint(ChiefAgent.openHint)
         .onAppear { startPulse(alert) }
         .onChange(of: alert) { startPulse($0) }
-    }
-
-    @ViewBuilder private var portrait: some View {
-        if let image = ChiefAgent.portrait {
-            Image(nsImage: image)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: 26, height: 26)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-        } else {
-            Image(systemName: ChiefAgent.railSymbol)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.dim)
-                .frame(width: 26, height: 26)
-        }
     }
 
     private func startPulse(_ on: Bool) {
