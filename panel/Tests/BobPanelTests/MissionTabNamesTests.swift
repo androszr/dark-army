@@ -22,11 +22,11 @@ final class MissionTabNamesTests: XCTestCase {
     /// numbered label.
     func testUnnamedTabsTakeTheirSessionsTopic() {
         let titles = MissionTabRules.titles(mainSession: "m", tabs: tabs) { id in
-            ["m": "[MC]: Button padding fix", "s1": "[MC]: Audit",
-             "s2": "Mission Control - Ready"][id]
+            ["m": "[Lead]: Button padding fix", "s1": "[Lead]: Audit",
+             "s2": "Lead Agents - Ready"][id]
         }
-        XCTAssertEqual(titles, ["": "[MC]: Button padding fix", "t1": "[MC]: Audit",
-                                "t2": "Mission Control - Ready"])
+        XCTAssertEqual(titles, ["": "[Lead]: Button padding fix", "t1": "[Lead]: Audit",
+                                "t2": "Lead Agents - Ready"])
         XCTAssertEqual(MissionTabRules.label("", tabs: tabs, titles: titles),
                        "Button padding fix")
         XCTAssertEqual(MissionTabRules.label("", tabs: tabs, mainName: "chief",
@@ -37,7 +37,7 @@ final class MissionTabNamesTests: XCTestCase {
         XCTAssertEqual(MissionTabRules.label("t3", tabs: plain,
                                              titles: ["t3": "Dashboard plan"]),
                        "Dashboard plan")
-        XCTAssertEqual(MissionTabRules.topic("[MC] Mission Control"), "")
+        XCTAssertEqual(MissionTabRules.topic("[MC] Lead Agents"), "")
     }
 
     func testTheSnapshotCarriesTheNames() throws {

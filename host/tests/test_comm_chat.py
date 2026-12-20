@@ -1,5 +1,5 @@
 # host/tests/test_comm_chat.py
-"""Mission Control drawn as a chat (5 Dec 2026).
+"""Lead Agents drawn as a chat (5 Dec 2026).
 
 `CommChat.swift` is one Foundation-only file, byte-equal on the Mac and the
 phone, run here under `swiftc` (`test_comm_rules.py`'s idiom). The Mac's
@@ -146,7 +146,7 @@ out["animates"] = [CommChat.animates(agentLate, baseline: 5),
                    CommChat.animates(agentLate, baseline: -1)]
 let echo = CommChat.Echo(id: "a", text: "what   is up", sentAt: 90)
 let stale = CommChat.Echo(id: "b", text: "never", sentAt: 0.5)
-let refused = CommChat.Echo(id: "c", text: "nope", sentAt: 0.5, refusal: "Mission Control is off")
+let refused = CommChat.Echo(id: "c", text: "nope", sentAt: 0.5, refusal: "Lead Agents is off")
 let early = CommChat.Echo(id: "d", text: "what is up", sentAt: 1000)
 out["landed"] = [CommChat.landed(echo, turns: turns), CommChat.landed(early, turns: turns)]
 out["pending"] = CommChat.pending([echo, stale, refused, early], turns: turns, now: 1000).map { $0.id }

@@ -88,7 +88,7 @@ struct Snapshot: Decodable {
     /// stated; an older daemon sends no section, which leaves this empty
     /// and the Security group's Acknowledge absent.
     var security = SecuritySection()
-    /// Mission Control — alive, which session, where. Absent from an older
+    /// Lead Agents — alive, which session, where. Absent from an older
     /// daemon, which decodes `available == false` and draws the Comm tab's
     /// one sentence.
     var mission = MissionSection()
@@ -100,7 +100,7 @@ struct Snapshot: Decodable {
     /// (docs/maintenance-runs.md). Absent from an older daemon, which decodes
     /// `available == false` and leaves the Maintenance group's switches alone.
     var maintenance = MaintenanceSection()
-    /// Mission Control's Settings proposals and open request
+    /// Lead Agents' Settings proposals and open request
     /// (`setting_asks`, loopback-only on the daemon; the phone gets nothing).
     /// Absent from an older daemon, which decodes `available == false` and
     /// leaves Needs you and Settings with nothing to add.

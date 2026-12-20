@@ -412,6 +412,11 @@ IGNORE_SITES = {
         (1, "the chat's working line — a caret, the step under way and a "
             "ticking clock, with no press anywhere in it, spoken as one "
             "sentence rather than a clock read out every second"),
+    ("HistoryInsightsSection.swift", "HistoryInsightsSection"):
+        (3, "History's insights — each figure and the trend chart carry no "
+            "press, and the one to-do button is its own element; they are "
+            "spoken as the daemon's sentence (`Insights.Figure.spoken`, the "
+            "chart's caption and totals) rather than as fragments"),
     ("HistoryWeekView.swift", "HistoryWeekView"):
         (1, "the History screen's limit chart — drawn columns with no press "
             "anywhere in it, spoken as one sentence (`LimitPressure.Picture."

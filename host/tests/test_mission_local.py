@@ -1,7 +1,7 @@
-"""Mission Control's extra conversations on the local model.
+"""Lead Agents' extra conversations on the local model.
 
 Comm's + may open a new conversation on an Ollama model behind a Settings
-switch (`docs/local-model.md`, *Mission Control on the local model*). The
+switch (`docs/local-model.md`, *Lead Agents on the local model*). The
 Ollama reading is injected; Ollama is never reached. Exemplar:
 `test_mission_tabs.py`.
 """
@@ -21,7 +21,7 @@ from tests.test_mission_control import (  # noqa: F401 — fixtures
     FORBIDDEN, _close_all, _enrol, _real_spawn, checkout, daemon)
 
 TAG = "qwen3.8:27b"
-LEAD = ["/usr/bin/env", *local_models.env_pairs(TAG)]
+LEAD = ["/usr/bin/env", *dispatch.LEAN_ENV, *local_models.env_pairs(TAG)]
 THIS_MAC = ["inkling-2-mini:q4", "hf.co/unsloth/Inkling-2-Mini-GGUF:UD-Q4_K_XL",
             "gemma4:31b", "qwen3.8:27b", "qwen3.6:27b"]
 REPO = Path(__file__).resolve().parents[2]
@@ -54,7 +54,8 @@ def _ready(d):
 def test_suggest_tag_prefers_the_strongest_installed():
     assert local_models.suggest_tag(THIS_MAC) == "qwen3.8:27b"
     assert local_models.suggest_tag(
-        [t for t in THIS_MAC if t != "qwen3.8:27b"]) == "qwen3.6:27b"
+        [t for t in THIS_MAC if t != "qwen3.8:27b"]
+        + ["muse-glimmer-1.5:latest"]) == "muse-glimmer-1.5:latest"
     assert local_models.suggest_tag(
         ["inkling-2-mini:q4", "gemma4:31b"]) == "gemma4:31b"
     assert local_models.suggest_tag(
@@ -116,8 +117,8 @@ async def test_a_local_tab_runs_on_the_model_with_no_account(
         ok, tab = await d.open_mission_tab(local_model=TAG)
         assert ok, tab
         argv = opened[-1]["argv"]
-        assert argv[:len(LEAD) + 3] == LEAD + [
-            "/usr/local/bin/claude", "--model", TAG]
+        assert argv[:len(LEAD) + 7] == LEAD + [
+            "/usr/local/bin/claude", *dispatch.LEAN_FLAGS, "--model", TAG]
         assert argv[len(LEAD)] == claude[0]
         assert argv[-1] == mission.OPENING_PROMPT
         assert "--name" in argv
@@ -312,7 +313,7 @@ async def test_a_local_tab_cannot_file_the_review_cards(
         extra = d._mission["extras"][0]["session_id"]
         card, detail, status = await d.propose_analytics_card(extra, {})
         assert card is None and status == "refused"
-        assert "only Mission Control" in detail
+        assert "only Lead Agents" in detail
         assert d.mission_snapshot()["session_id"] != extra
     finally:
         await _close_all(d)
@@ -334,6 +335,9 @@ def test_the_setters_and_the_preference_defaults(daemon):
     assert '"mission_local_model": str(prefs.get(' in app
     assert '"set_mission_local_enabled":' in app
     assert '"set_mission_local_model":' in app
+    # The switch is retired (Support Agents replaced it): its value is kept
+    # in the file but never reaches the daemon, so Comm's + stays on Claude.
+    assert "self._daemon.set_mission_local_enabled(" not in app
     swift = (REPO / "panel/Sources/BobPanel/Settings.swift").read_text()
     assert 'raw["mission_local_enabled"]' in swift
     assert 'raw["mission_local_model"]' in swift
@@ -370,3 +374,232 @@ def test_the_events_are_mapped():
         "local_model_chosen", {"surface": "mission"}) == {"surface": "mission"}
     bogus = panel_analytics.admit("local_model_chosen", {"surface": "bogus"})
     assert not bogus or "surface" not in bogus
+
+
+# --- Support Agents: the rail's tile (plans/2026-12-20-support-control.md) --
+
+
+@pytest.mark.asyncio
+async def test_support_control_opens_one_local_tab_without_the_switch(
+        daemon, checkout, monkeypatch):
+    d, _store = daemon
+    opened: list = []
+    _enrol(monkeypatch, checkout)
+    _real_spawn(monkeypatch, d, opened)
+    set_reading(d, _reading(tags=("gemma4:31b", TAG)))
+    assert not d.__dict__.get("_mission_local_enabled", False)
+
+    async def boom(*_a, **_k):
+        raise AssertionError("an account wrap on Support Agents")
+    monkeypatch.setattr(d, "_wrap_on_account", boom)
+    diary: list = []
+    monkeypatch.setattr(d, "_log_event",
+                        lambda kind, **kw: diary.append((kind, kw)))
+    try:
+        await d.open_mission()
+        _ready(d)
+        n = len(opened)
+        ok, tab = await d.open_mission_tab(support=True)
+        assert ok, tab
+        assert len(opened) == n + 1
+        argv = opened[-1]["argv"]
+        # The daemon's own pick: the recommended tag, not the first listed.
+        assert argv[:len(LEAD) + 7] == LEAD + [
+            "/usr/local/bin/claude", *dispatch.LEAN_FLAGS, "--model", TAG]
+        # Support Agents introduce themselves as such, never as Lead Agents.
+        assert argv[-1] == mission.SUPPORT_OPENING_PROMPT
+        assert "Support Agents" in argv[-1] and "Lead Agents" in argv[-1]
+        snap = d.mission_snapshot()
+        entry = next(t for t in snap["tabs"] if t["id"] == tab)
+        assert entry["support"] is True
+        assert entry["name"] == daemon_board.SUPPORT_TAB_NAME
+        assert entry["local_model"] == TAG
+        assert ("mission_tab_opened",
+                {"detail": {"kind": "support"}}) in diary
+        # A second press finds it alive and spawns nothing.
+        _ready(d)
+        again = await d.open_mission_tab(support=True)
+        assert again == (True, tab)
+        assert len(opened) == n + 1
+        # An ordinary + tab is not a support tab.
+        _ready(d)
+        ok, plain = await d.open_mission_tab()
+        assert ok
+        snap = d.mission_snapshot()
+        assert next(t for t in snap["tabs"] if t["id"] == plain)[
+            "support"] is False
+    finally:
+        await _close_all(d)
+
+
+@pytest.mark.asyncio
+async def test_support_control_refuses_when_ollama_lists_nothing(
+        daemon, checkout, monkeypatch):
+    d, _store = daemon
+    opened: list = []
+    _enrol(monkeypatch, checkout)
+    _real_spawn(monkeypatch, d, opened)
+    set_reading(d, _reading(up=False))
+    try:
+        await d.open_mission()
+        _ready(d)
+        n = len(opened)
+        result = await d.open_mission_tab(support=True)
+        assert result == (False, daemon_board.SUPPORT_NO_LOCAL_REFUSAL)
+        assert len(opened) == n
+    finally:
+        await _close_all(d)
+
+
+@pytest.mark.asyncio
+async def test_support_open_is_a_loopback_verb_reading_no_field():
+    class _Daemon:
+        open_mission_tab = AsyncMock(return_value=(True, "abcd"))
+    server = ApiServer(_Daemon())
+    assert "support_open" in ApiServer.MISSION_ACTIONS
+    status, _c, _b = await server._mission(
+        "support_open", _post({"action": "support_open", "model": "evil:1b"}))
+    assert status == 200
+    _Daemon.open_mission_tab.assert_awaited_once_with(support=True)
+    # `another` is read only as a real true.
+    _Daemon.open_mission_tab.reset_mock()
+    await server._mission(
+        "support_open", _post({"action": "support_open", "another": "yes"}))
+    _Daemon.open_mission_tab.assert_awaited_once_with(support=True)
+    _Daemon.open_mission_tab.reset_mock()
+    await server._mission(
+        "support_open", _post({"action": "support_open", "another": True}))
+    _Daemon.open_mission_tab.assert_awaited_once_with(
+        support=True, another=True)
+    assert "support_open" not in ApiServer.LAN_ACTIONS
+    assert "support_open" not in ApiServer.REMOTE_ACTIONS
+
+
+@pytest.mark.asyncio
+async def test_support_control_has_its_own_two_tabs_apart_from_mission(
+        daemon, checkout, monkeypatch):
+    d, _store = daemon
+    opened: list = []
+    _enrol(monkeypatch, checkout)
+    _real_spawn(monkeypatch, d, opened)
+    set_reading(d, _reading(tags=("gemma4:31b", TAG)))
+    try:
+        await d.open_mission()
+        # Lead Agents' every extra place taken.
+        for _ in range(daemon_board.MAX_MISSION_TABS):
+            _ready(d)
+            ok, detail = await d.open_mission_tab()
+            assert ok, detail
+        _ready(d)
+        assert await d.open_mission_tab() == (
+            False, daemon_board.MISSION_TABS_FULL_REFUSAL)
+        # Support Agents still opens: it is not in Lead Agents' limit.
+        _ready(d)
+        ok, first = await d.open_mission_tab(support=True)
+        assert ok, first
+        _ready(d)
+        ok, second = await d.open_mission_tab(support=True, another=True)
+        assert ok, second
+        assert second != first
+        names = {t["id"]: t["name"] for t in d.mission_snapshot()["tabs"]}
+        assert names[first] == daemon_board.SUPPORT_TAB_NAME
+        assert names[second] == daemon_board.SUPPORT_TAB_NAME + " 2"
+        # Two is Support Agents' own maximum.
+        _ready(d)
+        n = len(opened)
+        assert await d.open_mission_tab(support=True, another=True) == (
+            False, daemon_board.SUPPORT_TABS_FULL_REFUSAL)
+        assert len(opened) == n
+        # And the support tabs never freed nor took a Lead Agents place.
+        _ready(d)
+        assert await d.open_mission_tab() == (
+            False, daemon_board.MISSION_TABS_FULL_REFUSAL)
+    finally:
+        await _close_all(d)
+
+
+# --- Support Agents on a model router name ---------------------------------
+
+
+def _router_on(d, monkeypatch, tmp_path, names=("bocian",)):
+    from dark_army_daemon import paths
+    monkeypatch.setattr(paths, "ROUTER_SETTINGS_PATH",
+                        tmp_path / "router-settings.json")
+    d.set_model_router(True, [])
+    d._router_reading = {"up": True, "needs_key": False, "listed": True,
+                         "models": list(names)}
+    d._router_reading_at = time.monotonic()
+    d._router_reading_wall = time.time()
+
+
+def test_a_router_name_is_a_valid_support_choice(daemon, monkeypatch,
+                                                  tmp_path):
+    d, _store = daemon
+    set_reading(d, _reading(tags=THIS_MAC))
+    _router_on(d, monkeypatch, tmp_path)
+    d.set_mission_local_model("router:bocian")
+    assert d._mission_local_choice == "router:bocian"
+    offer = d._mission_local_offer()
+    assert offer["model"] == "bocian" and offer["router"] is True
+    assert offer["label"] == "Router \u00b7 bocian"
+    assert offer["suggested"] == "qwen3.8:27b"
+    # A name the router does not list falls back to the Ollama suggestion.
+    d.set_mission_local_model("router:gone")
+    assert d._mission_local_offer()["model"] == "qwen3.8:27b"
+    d.set_mission_local_model("router:a b")
+    assert d._mission_local_choice == ""
+
+
+@pytest.mark.asyncio
+async def test_support_control_launches_through_the_router(
+        daemon, checkout, monkeypatch, tmp_path):
+    from dark_army_daemon import router_models
+    d, _store = daemon
+    opened: list = []
+    _enrol(monkeypatch, checkout)
+    _real_spawn(monkeypatch, d, opened)
+    set_reading(d, local_models.unavailable())
+    _router_on(d, monkeypatch, tmp_path)
+    d.set_mission_local_model("router:bocian")
+
+    async def boom(*_a, **_k):
+        raise AssertionError("an account wrap on Support Agents")
+    monkeypatch.setattr(d, "_wrap_on_account", boom)
+    try:
+        await d.open_mission()
+        _ready(d)
+        ok, tab = await d.open_mission_tab(support=True)
+        assert ok, tab
+        argv = opened[-1]["argv"]
+        lead = ["/usr/bin/env", *dispatch.LEAN_ENV,
+                *router_models.env_pairs("bocian")]
+        assert argv[:len(lead) + 7] == lead + [
+            "/usr/local/bin/claude", *dispatch.LEAN_FLAGS, "--model", "bocian"]
+        entry = next(t for t in d._mission_extras() if t["id"] == tab)
+        assert entry["router_model"] == "bocian"
+        assert entry["local_model"] == ""
+    finally:
+        await _close_all(d)
+
+
+@pytest.mark.asyncio
+async def test_support_control_refuses_when_the_router_is_down(
+        daemon, checkout, monkeypatch, tmp_path):
+    d, _store = daemon
+    opened: list = []
+    _enrol(monkeypatch, checkout)
+    _real_spawn(monkeypatch, d, opened)
+    set_reading(d, _reading(tags=THIS_MAC))
+    _router_on(d, monkeypatch, tmp_path)
+    d.set_mission_local_model("router:bocian")
+    d._router_reading = {"up": False, "needs_key": False, "listed": False,
+                         "models": []}
+    try:
+        await d.open_mission()
+        _ready(d)
+        n = len(opened)
+        ok, detail = await d.open_mission_tab(support=True)
+        assert not ok and "model router" in detail
+        assert len(opened) == n
+    finally:
+        await _close_all(d)

@@ -25,14 +25,19 @@ menu bar (`panel_process.py`), not respawned per click.
 **The dashboard covers both halves** (`DashboardView.swift`,
 `DashboardModels.swift`): the top bar's first segment, **dashboard**,
 draws one page over the wide pane *and* the rail — `LivePulse`, machine
-charts (`GET /api/vitals-history` every 15 s while shown), tiles, Decide
+charts (`GET /api/vitals-history` every 15 s while shown), *what is using
+this Mac* (`DashboardProcesses.swift`, `GET /api/processes` every 5 s while
+shown: CPU, memory and GPU meters split Dark Army / other apps, then one row
+per session, Dark Army itself and each app, sortable by each figure and
+opening to its processes; the per-session resources box stands in until it
+answers), tiles, Decide
 now over the live fleet, limits, pipeline, jumps. **It follows the project
 rail**, and its headline carries a picker (All, or one project) that
 writes the rail it covers: Decide now, the fleet, the tiles, the pipeline
 and the resources rows (`DashboardRules.scopedOwners`) keep the
 rail's choice (`DashboardRules.inScope`), "N more waiting in other
 projects" opens Inbox, the prompt reads `~/dashboard/<scope>`; machine,
-limits, spend, Mission Control and the pulse stay fleet-wide ("all
+limits, spend, Lead Agents and the pulse stay fleet-wide ("all
 projects"). Waits, ages and "last change" ride `DashboardAgeClock` (each second while
 an age is under a minute, then near each minute or hour edge) as leaf
 `TimelineView`s gated on `client.visible`; stages and the session → card map
@@ -223,7 +228,7 @@ opens the run's own terminal row, and a card's folder and branch are read on
 its card.
 The view switch sits on the bar's left, right after the mask and before the
 prompt: it decides what fills the window's left side. Comm is no tab — its door is
-the **Mission Control** tile at the foot of the project rail (below).
+the **Lead Agents** tile at the foot of the project rail (below).
 Empty states are one `Blankslate`; the bar's prompt is the bare path
 `~/board/<scope>`; Increase Contrast swaps `line`/`muted` for
 `control`/`text` (`docs/panel-window-contract.md`, *One empty state*). Inbox is the first case of `Tab` and the panel's default. The Reports
@@ -241,16 +246,32 @@ phone); the reader's Card line opens the card window (`onOpenCard`) and each
 Follow-up files a Prep card through `board_create`, the second press confirming
 (`ScoutFollowUp`); the keyboard walk is `ScoutReportListNav` over
 `ScoutReportsPane.shown`. History is the desk-only
-wide ledger in the board's place (`RailLayout.LeftPane.history`), drawn the
-whole width with no page column: range, project, person and assistants are
-one filter bar, the acceptance sentence sits under the page; folds are
-cached on report and filters (`HistoryFoldCache`), a day or lens runs only
-`HistoryDesk.select`, the page observes `HistoryFeed` and `HistoryPageState`,
-never the client, and a held report shows while re-read (`historyHeld`, 10
-min; daemon 30 s; `plans/2026-12-05-history-speed.md`); the scroll geometry is observed by the
-pinned day panel alone (`DeskPin`), so neither an SSE frame nor a scroll re-folds; its headline is `token_cost_usd` (a reported dollar sits
-beside it, never added; no price is a dash, never $0.00); fetched on open
-and on a range or project change, not on the SSE loop; `GET /api/lifecycle`
+wide page in the board's place (`RailLayout.LeftPane.history`), drawn the
+whole width with no page column. It opens on **insights the daemon composes**
+(`insights.py`; loopback `GET /api/history-insights`, `Insights.Report`): one
+headline sentence naming where cards lose time, three figures with their change
+against the previous range, a trend of waiting-for-you against agent-working
+with release lines and shaded rule spans, cards finished per day, **What to do
+next** (each line's one button: Review & merge all leaves History and arms the
+Done heading's bulk button for the person's confirm, Lead Agents opens the
+chat, the model router opens Settings → Board, *Show the cards* unfolds the
+line's cards, each opening its card window), where an average card's time goes
+and tokens per finished card (`HistoryInsightsViews.swift`; words drawn
+verbatim, `Theme` colours only). Then the lower panels (By project, By model,
+Helpers, Skills, Rhythm, Limits: `DeskBreakdowns`, folded by `HistoryDesk.prepare`)
+and the acceptance and footnote lines. One filter bar: **7, 30 and 90 days**
+(a held `today` or `all` reads as 30 days), project and the two assistants;
+there is no person switch, no per-day card list and no per-card cost drill-in, and
+Escape leaves History at once. Folds are cached on report and filters
+(`HistoryFoldCache`), the page observes `HistoryFeed` and `HistoryPageState`
+(the unfolded line, the once-per-visit count), never the client, and a held
+report or insights answer shows while re-read (`historyHeld` / `insightsHeld`,
+10 min; daemon 30 s); fetched on open and on a range or project change, not on
+the SSE loop (`HistoryView`'s task runs `loadHistory` and `loadInsights`
+together). `Insights` is byte-pinned with the phone's copy from `enum Insights {`
+down (`test_insights_pin.py`; the models decode through `c.value` / `c.maybe`
+only); events `history_viewed`, `history_range_changed`,
+`history_finding_pressed`. `GET /api/lifecycle`
 stays, undrawn. The phone's History is the week and its limit pressure, folded by
 `LedgerWeek` and `LimitPressure`, byte-pinned (`test_ledger_week.py`,
 `test_limit_pressure.py`); `CardActionWeight` too, on the phone's card screen (`test_phone_parity_verbs.py`); `BoardCardDelta` likewise (`test_board_card_delta.py`). `PrepareClock` (the setup step's running time), byte-pinned in `BoardModels.swift` / the phone's `Models.swift` (`test_prepare_clock.py`; `docs/card-worktrees.md`). The card window fetches one
@@ -328,7 +349,7 @@ The phone restores the tab, Menu section, sheet trail and drafts after the
 lock and a cold launch, and reopens each agent on the page it was last left on (`docs/phone-contract.md`,
 *The phone comes back where you left it*). The phone's Comm tab, its shared
 project choice and project screen: `docs/phone-contract.md`, *The Comm tab talks
-to Mission Control*, *One project choice across every tab*, *Siri asks Dark Army*.
+to Lead Agents*, *One project choice across every tab*, *Siri asks Dark Army*.
 An unchanged check-in redraws no phone tab (`docs/phone-contract.md`).
 
 **The rail uses Signal** (`Theme.swift`, `docs/design-system.md`). Generated
@@ -758,17 +779,17 @@ wears `LoadingLine`'s caret).
 waiting on picks is one Needs you entry that opens the run's terminal row
 (`docs/review-runs.md`).
 
-**The Terminals view and Mission Control's tabs**: `docs/panel-window-contract.md`,
+**The Terminals view and Lead Agents' tabs**: `docs/panel-window-contract.md`,
 *The Terminals view*.
 
-**Comm talks to Mission Control** (`CommRail.swift`, `CommRules.swift`),
-inside the **Terminals view**, opened from the **Mission Control** tile at
+**Comm talks to Lead Agents** (`CommRail.swift`, `CommRules.swift`),
+inside the **Terminals view**, opened from the **Lead Agents** tile at
 the foot of the project rail (`ProjectRailRules.missionPress`; a second press
 closes the view, any project choice on the rail leaves it). It is no project
-tab: with `TerminalsPane.missionShown` the strip reads MISSION CONTROL, draws
+tab: with `TerminalsPane.missionShown` the strip reads LEAD AGENTS, draws
 no project tabs and no git switch, and the pane draws `MissionTerminalColumn`
 alone, full width. The + may ask Claude or Local, and a local tab wears LOCAL
-(`docs/local-model.md`, *Mission Control on the local model*). The project tabs list only the rail's chosen projects
+(`docs/local-model.md`, *Lead Agents on the local model*). The project tabs list only the rail's chosen projects
 (`ProjectRailRules.terminalsInScope`, `gitRootsInScope`). `CommRail` (drawn nowhere since 30 Nov) was the status line, the four quick-question chips, a
 `TextEditor` composer with the card composer's `DictateButton` gate, Send
 (`client.terminalInput(session:text:)`, the text route), Open where it is
@@ -780,7 +801,7 @@ that session at a time and the pty's width keeps one owner. **Or a chat**
 (5 Dec 2026, `MissionChatPane.swift`; `CommChat.swift` byte-equal with the
 phone's, `test_comm_chat.py`): Settings ▸ Hosted terminal ▸ *Terminals
 as a chat*, `comm_chat`, on by default, panel-only (the `cyber_cursor`
-shape), for Mission Control and every agent's Terminal tab. The window's
+shape), for Lead Agents and every agent's Terminal tab. The window's
 chrome is Liquid Glass (`Glass.swift`), switched back to the opaque look by
 `classic_look` (off by default, panel-only, the same shape; Settings ▸
 General ▸ *Classic look*; `panel-window-contract.md`, *Classic look*). The terminal

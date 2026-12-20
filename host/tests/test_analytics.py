@@ -277,3 +277,16 @@ def test_the_loop_kinds_map_and_an_unknown_refusal_reason_sends_other():
     event, props = analytics.event_from_diary(
         "loop_lapsed", {"detail": {"count": 2}})
     assert (event, props) == ("loop_lapsed", {"count": 2})
+
+
+def test_the_chief_status_press_is_counted_at_the_sealed_door():
+    from dark_army_daemon import chief
+    daemon = _Daemon()
+    daemon.mission_snapshot = lambda: {"session_id": "mc"}
+    server = _server(daemon)
+    server._track_phone_action("terminal_input", 200, ApiServer.LAN_ACTIONS,
+                               {"session_id": "bob", "text": chief.STATUS_LINE})
+    server._track_phone_action("terminal_input", 200, ApiServer.LAN_ACTIONS,
+                               {"session_id": "bob", "text": "Status and next steps"})
+    pressed = [(c[0], c[1]) for c in daemon.calls if c[0] == "chief_status_pressed"]
+    assert pressed == [("chief_status_pressed", {"surface": "phone"})]

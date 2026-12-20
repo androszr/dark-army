@@ -238,6 +238,7 @@ final class SettingsActions {
                 ? TalkHotKey.shared.registrationRefusal : "",
             githubNotes: state.githubNotes,
             localModels: client.snapshot.board.localModels,
+            routerModels: client.snapshot.board.routerModels,
             missionLocal: client.snapshot.mission.localOffer,
             modelRouter: client.snapshot.modelRouter,
             localSplit: client.snapshot.localSplit)
@@ -375,6 +376,34 @@ final class SettingsActions {
     /// answer otherwise.
     func toggleIsOn(action: String, model: Bool) -> Bool {
         state.pendingToggles[action] ?? model
+    }
+
+    /// Press one row by its id, as the person's click on it would: the
+    /// Chief Agent hand-off's Settings press (`SettingsPressWatcher`). A
+    /// switch goes to `wanted` when given, else flips; a row that arms
+    /// first arms, and a second press fires it. False when no row has that
+    /// id or the row has nothing to press.
+    @discardableResult
+    func pressRow(id: String, wanted: Bool?) -> Bool {
+        guard let hit = SettingsLocator.hit(rowId: id, rows: rows()) else {
+            return false
+        }
+        let row = hit.entry.row
+        guard !row.disabled else { return false }
+        switch row.kind {
+        case .toggle(let action, let isOn):
+            sendToggle(action: action,
+                       wanted: wanted ?? !toggleIsOn(action: action, model: isOn))
+        case .pick(let action, let value, _):
+            sendPick(action: action, value: value)
+        case .send(let action, let value):
+            sendAction(action: action, value: value)
+        case .custom(let custom):
+            handleCustom(custom)
+        case .submenu, .info, .divider:
+            return false
+        }
+        return true
     }
 
     func handleCustom(_ action: SettingsRow.CustomAction) {

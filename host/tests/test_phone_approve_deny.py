@@ -116,7 +116,7 @@ def test_the_agent_screen_holds_its_verdict_on_the_same_pair():
 
 
 def test_the_phone_end_confirms_with_an_inline_pair_away_from_the_arming_spot():
-    """UI audit B2: ending Mission Control cannot be undone, so End arms and
+    """UI audit B2: ending Lead Agents cannot be undone, so End arms and
     the confirm is `[Cancel] [End]` on its own line under the header — the
     agent screen's `quietConfirm` — never "Really end?" on the same button."""
     comm = _read(PHONE / "CommView.swift")
@@ -140,7 +140,7 @@ def test_the_phone_end_confirms_with_an_inline_pair_away_from_the_arming_spot():
     assert "arm.arm(.missionEnd)" not in end
     rules = _read(PHONE / "CommRules.swift")
     assert 'static let endVerb = "End"' in rules
-    assert 'static let endQuestion = "End Mission Control?"' in rules
+    assert 'static let endQuestion = "End Lead Agents?"' in rules
 
 
 def test_dismiss_holds_five_seconds_before_it_is_queued():

@@ -275,8 +275,6 @@ enum PanelUsageRules {
         case .toggleKeys: return "toggle_keys"
         case .endEditing: return "end_editing"
         case .deselect: return "deselect"
-        case .closeHistoryRun: return "close_history_run"
-        case .closeHistoryDay: return "close_history_day"
         case .leaveHistory: return "leave_history"
         case .closeReport: return "close_report"
         case .leaveReports: return "leave_reports"

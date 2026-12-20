@@ -237,106 +237,75 @@ def test_the_desk_does_not_hide_acceptance_behind_the_helper_table():
 
 
 
-def test_a_history_row_opens_its_run_directly_beneath_itself():
-    """Pressing a card of the chosen day opens its phase costs, reported
-    dollar, tokens, models and id in that same row — there is no dock at the
-    foot of the page for it to open in (the rebuild of 5 Dec 2026 retired
-    `wideRow` and the dock; the row's own details are the one place)."""
+def test_the_per_day_card_list_and_its_cost_drill_in_are_gone():
+    """History is the insights page (`plans/2026-12-20-history-insights.md`):
+    no day panel, no per-card rows, no costliest-cards list, no person switch
+    and no run to open under a row. The card window's own timeline stays."""
+    sources = "".join(p.read_text() for p in (REPO / "panel/Sources/BobPanel").glob("*.swift"))
+    for gone in ("DeskDayPanel", "DeskCardRow", "DeskLeaderboard", "closeHistoryDay",
+                 "closeHistoryRun", "DeskPinnedColumn", "DeskChartView", "DeskTilesRow"):
+        assert gone not in sources, gone
     view = PANEL_VIEW.read_text()
-    views = (REPO / "panel/Sources/BobPanel/HistoryDeskViews.swift").read_text()
+    assert "personPicker" not in view and "LedgerLens" not in view
     assert "private func dock(" not in view and "opensUnderRow" not in view
-    row = views.split("struct DeskCardRow: View {", 1)[1].split("\n}\n", 1)[0]
-    assert "if open { details }" in row
-    assert "private var details: some View" in row
-    for fact in ("reported, not added", "tokens out · runs", '"models"', 'kv("card", card.id)'):
-        assert fact in row, fact
-    # The row is open exactly when it is the run the pane holds, and pressing
-    # it again closes it.
-    assert "open: run == card.id" in views
-    assert 'run = run == card.id ? "" : card.id' in views
 
 
 def test_the_filter_bar_is_the_one_home_of_range_project_and_assistants():
-    """Range, project, person and assistants are drawn once, in a bar on top
-    of the page. Since 5 Dec 2026 there is no rail: the person is a switch in
-    that bar, the acceptance sentence sits under the page, and the board is
-    the top bar's own segment."""
+    """Range, project and assistants are drawn once, in a bar on top of the
+    page; the person switch is gone. The ranges are 7, 30 and 90 days."""
     view = PANEL_VIEW.read_text()
     rail, pane = view.split("struct LedgerPane: View {", 1)
-    rail = rail.split("final class DeskFoldCache", 1)[0]
     for gone in ("rangeBar", "providerRow", "providerToggle", "projectPicker",
-                 "client.historyRange =", "client.historyClaude", "client.historyGrok"):
-        assert gone not in rail, f"the rail still draws {gone}"
+                 "client.historyClaude", "client.historyGrok"):
+        assert gone not in rail, f"the wrapper still draws {gone}"
     for home in ("private func filterBar(", "private func rangeChip(",
                  "private var projectPicker", "private func providerToggle(",
                  "client.historyRoot = root"):
         assert home in pane, home
-    assert pane.count('private static let ranges = ["today", "7d", "30d", "90d", "all"]') == 1
+    assert pane.count("private static let ranges = Insights.ranges") == 1
     assert "personList" not in view and "Back to the board" not in view
-    assert "private func personPicker(" in pane and "personPicker(people)" in pane
-    assert 'accessibilityLabel("Person")' in pane
-    assert "acceptance(sentence)" in pane
-    # The pane fetches nothing: the page wrapper's task alone asks the daemon.
-    assert "loadHistory" in rail
-    assert "loadHistory" not in pane
+    assert "personPicker" not in view and 'accessibilityLabel("Person")' not in view
+    assert "acceptance(folded.spent.acceptance)" in pane
+    # The pane fetches nothing: the page wrapper's task alone asks the daemon,
+    # for the report and for the insights.
+    assert "loadHistory" in rail and "loadInsights" in rail
+    assert "loadHistory" not in pane and "loadInsights" not in pane
 
 
-def test_the_history_page_folds_once_and_a_scroll_redraws_only_the_pin():
-    """The lag fix (5 Dec 2026): the folds are cached on everything they read,
-    and the scroll geometry lives on an object only the pinned column
-    observes, so neither an SSE frame nor a scroll frame re-folds the report."""
+def test_the_history_page_folds_once_per_report():
+    """The folds are cached on everything they read, so neither an SSE frame
+    nor a scroll frame re-folds the report."""
     view = PANEL_VIEW.read_text()
     pane = view.split("struct LedgerPane: View {", 1)[1]
     assert "cache.folds(key)" in pane
     folds = pane.split("cache.folds(key) {", 1)[1].split("\n        }\n", 1)[0]
-    assert folds.count("ledgerPicture(report:") == 2  # both inside the cache
-    assert pane.count("= ledgerPicture(report:") == 2
-    for gone in ("@State private var gridTop", "@State private var columnHeight",
-                 "@State private var panelHeight"):
-        assert gone not in pane, gone
-    assert "pin.set(\\.gridTop" in pane and "DeskPinnedColumn(pin: pin" in pane
-    column = view.split("private struct DeskPinnedColumn", 1)[1].split("\n}\n", 1)[0]
-    assert "@ObservedObject var pin: DeskPin" in column
+    assert folds.count("LedgerFold.picture(") == 1  # inside the cache
+    assert folds.count("HistoryDesk.prepare(") == 1
     fetchers = (REPO / "panel/Sources/BobPanel/Fetchers.swift").read_text()
     assert "historyStamp &+= 1\n            historyLoad = state" in fetchers
 
 
-def test_the_chart_has_an_axis_an_average_a_hover_and_a_waiting_strip():
-    views = (REPO / "panel/Sources/BobPanel/HistoryDeskViews.swift").read_text()
-    chart = views.split("struct DeskChartView: View {", 1)[1].split("\n}\n", 1)[0]
-    assert "HistoryDesk.axisLabel(tick, lens: lens)" in chart  # the value axis
-    assert "DeskDash()" in chart and "/active day" in chart  # the average
-    assert "private var readout" in chart
-    assert ".onKeyPress(.leftArrow)" in chart and ".onKeyPress(.rightArrow)" in chart
-    assert "onPick(day.day)" in chart  # click selects
-    # 5 Dec 2026 (`plans/2026-12-05-history-speed.md`, B): each day is its own
-    # Equatable column, so a click or a hover redraws two columns, not all.
-    assert "DeskChartColumn(" in chart and ".equatable()" in chart
-    column = views.split("private struct DeskChartColumn: View, Equatable {", 1)[1]
-    column = column.split("\n}\n", 1)[0]
-    assert ".onHover(perform: hovering)" in column
-    assert "private var strip" in column and "Theme.amber" in column  # waiting
-    assert ".accessibilityLabel(spoken(day))" in column
+def test_the_trend_chart_is_one_equatable_canvas_with_two_lines_and_release_lines():
+    views = (REPO / "panel/Sources/BobPanel/HistoryInsightsViews.swift").read_text()
+    chart = views.split("struct InsightsChart: View, Equatable {", 1)[1].split("\n}\n", 1)[0]
+    assert "Canvas { context, size in" in chart
+    assert "Insights.Layout.points(" in chart  # a day without three cards breaks the line
+    assert "chart.markers" in chart and "dash: [2, 4]" in chart  # releases, dotted
+    assert "chart.spans" in chart  # where a rule fired
+    assert "Theme.amber" in chart and "Theme.phosphor" in chart  # waiting, working
+    assert ".accessibilityLabel(spoken)" in chart
+    assert "InsightsChart(chart: report.chart).equatable()" in views
 
 
-def test_only_the_waiting_tile_is_amber_and_money_never_is():
+def test_amber_is_the_waiting_line_and_money_is_never_amber():
     desk = (REPO / "panel/Sources/BobPanel/HistoryDesk.swift").read_text()
-    assert desk.count("amber = true") == 1
-    assert "wait.amber = true" in desk
+    assert "amber" not in desk
     views = (REPO / "panel/Sources/BobPanel/HistoryDeskViews.swift").read_text()
-    for money in ("DeskBars", "DeskModelMix", "DeskLeaderboard"):
+    for money in ("DeskBars", "DeskModelMix"):
         body = views.split(f"struct {money}", 1)[1].split("\n}\n", 1)[0]
         assert "Theme.amber" not in body, money
-
-
-def test_the_day_panel_is_pinned_and_scrolls_inside_itself():
-    view = PANEL_VIEW.read_text()
-    assert "DeskPinnedColumn(pin: pin" in view.split("private func pinned(", 1)[1]
-    pinned = view.split("private struct DeskPinnedColumn", 1)[1].split("\n}\n", 1)[0]
-    assert "HistoryDeskLayout.pinOffset(" in pinned
-    assert ".offset(y: offset)" in pinned
-    assert "ScrollView {" in pinned and "HistoryDeskLayout.panelCap(" in pinned
-    assert "if wide { pinned(desk) }" in view
+    insights = (REPO / "panel/Sources/BobPanel/HistoryInsightsViews.swift").read_text()
+    assert 'default: return Theme.amber' in insights  # the daemon's "amber" tone
 
 
 def test_the_helper_list_is_the_projects_own_under_a_project():
@@ -349,10 +318,9 @@ def test_the_helper_list_is_the_projects_own_under_a_project():
 
 
 def test_history_redraws_only_for_what_it_draws():
-    """5 Dec 2026 (`plans/2026-12-05-history-speed.md`, A–E): the page folds
-    once per report and filter, never per day; observes `HistoryFeed`, never
-    the whole client; keeps its view state off `PanelView`; and shows a held
-    report at once while it is read again."""
+    """The page folds once per report and filter, observes `HistoryFeed`,
+    never the whole client; keeps its view state off `PanelView`; and shows a
+    held report at once while it is read again."""
     view = (REPO / "panel/Sources/BobPanel/HistoryView.swift").read_text()
     pane = view.split("struct LedgerPane: View {", 1)[1]
     assert "@ObservedObject var client" not in pane.split("var body", 1)[0]
@@ -360,14 +328,13 @@ def test_history_redraws_only_for_what_it_draws():
     assert "@ObservedObject var page: HistoryPageState" in pane
     key = view.split("struct Key: Equatable {", 1)[1].split("}", 1)[0]
     assert "day" not in key and "run" not in key and "query" not in key
-    assert "HistoryDesk.select(folded.base, lens: page.lens," in pane
-    for part in ("DeskTilesRow(", "DeskBreakdowns(", "DeskInsightsPanel(", "DeskLeaderboard("):
-        after = pane.split(part, 1)[1][:600]
-        assert ".equatable()" in after, part
+    assert "DeskBreakdowns(" in pane and ".equatable()" in pane.split("DeskBreakdowns(", 1)[1][:600]
+    assert "client.$insightsLoad" in view  # the feed redraws for the insights too
     panel = (REPO / "panel/Sources/BobPanel/PanelView.swift").read_text()
     assert "@State private var history = HistoryPageState()" in panel
     for gone in ("@State private var historyDay", "@State private var historyRun",
-                 "@State private var historyLens", "@State private var historyPerson"):
+                 "@State private var historyLens", "@State private var historyPerson",
+                 "history.run", "history.day", "history.person"):
         assert gone not in panel
     fetchers = (REPO / "panel/Sources/BobPanel/Fetchers.swift").read_text()
     assert "historyHeld.last { $0.key == key }" in fetchers

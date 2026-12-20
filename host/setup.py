@@ -78,7 +78,7 @@ OPTIONS = {
         # to this, the responsible process, so the strings live here too.
         "NSMicrophoneUsageDescription": (
             "Dark Army listens while you hold the talk shortcut, to send your "
-            "words to Mission Control. Speech is recognised on this Mac."),
+            "words to Lead Agents. Speech is recognised on this Mac."),
         "NSSpeechRecognitionUsageDescription": (
             "Dark Army turns what you say into text on this Mac; nothing is "
             "sent elsewhere."),

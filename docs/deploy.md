@@ -7,7 +7,7 @@ beside them and the files nobody has committed. One press, **DEPLOY** on a
 project or **DEPLOY ALL**, reviews it, fixes what the review finds, checks it
 for secrets, commits and pushes. This is the long-form contract;
 `docs/context-host.md`, `docs/context-panel.md` and `docs/review-runs.md`
-point here. The plan is the 5 Dec 2026 Mission Control build (no plan file:
+point here. The plan is the 5 Dec 2026 Lead Agents build (no plan file:
 built directly at the person's word).
 
 ## Not a column

@@ -1,7 +1,7 @@
 import XCTest
 @testable import BobPanel
 
-// The success-criterion seam: the whole hold → words → Mission Control →
+// The success-criterion seam: the whole hold → words → Lead Agents →
 // bubble flow through a fake transport, a fake listener and a recording
 // `track`, with no microphone, no window and no daemon.
 
@@ -191,7 +191,7 @@ final class TalkControllerTests: XCTestCase {
         let controller = make()
         listener.transcript = "hello"
         transport.readings = [reading("ready")]
-        let words = "Mission Control is waiting on a permission prompt; answer it first."
+        let words = "Lead Agents is waiting on a permission prompt; answer it first."
         transport.inputResult = ActionResult(ok: false, detail: words)
         controller.pressed()
         await controller.release()

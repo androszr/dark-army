@@ -122,7 +122,7 @@ struct UsageRow: View {
 /// its title and lets the content run under it (`fullSizeContentView`), so the
 /// close, minimise and zoom buttons sit over this bar's leading edge and the
 /// board gains the height a second row cost. The window keeps its title
-/// ("Dark Army") for the Dock, the Window menu and Mission Control.
+/// ("Dark Army") for the Dock, the Window menu and Lead Agents.
 ///
 /// Four groups, read left to right, each one job:
 /// - **which view** — right after the mask, one switch: board, terminals,

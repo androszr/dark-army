@@ -1,11 +1,11 @@
 import PhotosUI
 import SwiftUI
 
-/// The Comm tab: talk to Mission Control, Dark Army's one standing
-/// chief-of-staff session on the Mac — it answers and, when asked, acts — in plain words.
+/// The Comm tab: talk to Lead Agents, Dark Army's one standing
+/// lead session on the Mac — it answers and, when asked, acts — in plain words.
 ///
 /// **The chat is the tab's only view** (5 Dec 2026, `CommChatView`,
-/// `CommChat`): Mission Control's conversation as bubbles, read from its
+/// `CommChat`): Lead Agents' conversation as bubbles, read from its
 /// journal, with a composer pinned at the foot (the mic, the words and the
 /// send arrow). The phone never mounts the emulator here and never takes the
 /// terminal watch; the Mac's terminal keeps its own width. What the person
@@ -13,16 +13,16 @@ import SwiftUI
 /// the journal's own turn replaces it; a refusal turns it orange with the
 /// Mac's words.
 ///
-/// **Open-on-appear.** Mission Control is started the first time the tab comes
+/// **Open-on-appear.** Lead Agents is started the first time the tab comes
 /// to the front and thereafter merely found alive: where the Mac says
 /// `mission.available && !mission.alive`, one `mission_open` is posted per
 /// appearance (`openedThisVisit`), never on a timer. A refusal is drawn in
-/// the Mac's own words under Open Mission Control, which leads the tab when
+/// the Mac's own words under Open Lead Agents, which leads the tab when
 /// the status is off or ended. Nothing here remembers a session id — the row
 /// is re-read from the snapshot by `mission.sessionId` on every body pass,
 /// so a `/clear` successor follows.
 ///
-/// **Pages.** Each of Mission Control's terminals is a page, swiped sideways:
+/// **Pages.** Each of Lead Agents' terminals is a page, swiped sideways:
 /// main first, then each extra tab in the Mac's order (`MissionPages`, tagged
 /// by tab id, never by index). A small header names the showing terminal
 /// with its state dot, one dot per page (none with one page; a tap jumps),
@@ -32,7 +32,7 @@ import SwiftUI
 /// put under the pager and swaps its text. A newly opened terminal shows once
 /// the Mac lists it (`pendingTab`); a vanished one falls back to main
 /// (`MissionTabRules.selection`). Only the showing page's chat holds the
-/// watched conversation. While Mission Control has helpers running, a strip
+/// watched conversation. While Lead Agents has helpers running, a strip
 /// on the main page names them (`CommHelperTabs`); a helper's tab is its own
 /// conversation, read-only (`HelperConversationPane`).
 ///
@@ -44,6 +44,10 @@ struct CommView: View {
     /// Whether this tab is the one showing. Open-on-appear also fires when
     /// the person switches back to it, so the check runs per visit.
     let selected: Bool
+    /// The **Chief Agent** tab: the same chat pinned to the Chief Agent's one
+    /// conversation (`ChiefAgent.swift`) — no pages, no +, opened on the
+    /// first visit with `chief_open`. Off, Comm leaves his tab out.
+    var chief = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var draft = ""
@@ -53,12 +57,12 @@ struct CommView: View {
     /// What the person sent that the journal has not recorded yet, per
     /// session (`CommChat.pending` prunes it on every pass).
     @State private var echoes: [String: [CommChat.Echo]] = [:]
-    /// The helper tab showing, by agent id; `""` is Mission Control.
+    /// The helper tab showing, by agent id; `""` is Lead Agents.
     @State private var helper = ""
     /// The label the selected helper had while live, so its tab keeps a
     /// name after it finishes.
     @State private var helperLabel = ""
-    /// The terminal tab showing: `""` is the main Mission Control, else an
+    /// The terminal tab showing: `""` is the main Lead Agents, else an
     /// extra tab's id (`MissionTabRules`).
     @State private var terminalTab = ""
     /// A terminal opened with + that the Mac has not listed yet: it becomes
@@ -149,8 +153,20 @@ struct CommView: View {
         return hint.isEmpty ? CommChat.placeholder : hint
     }
 
-    /// The extra tabs' ids, in the Mac's order.
-    private var extraIds: [String] { mission.tabs.map(\.id) }
+    /// The extra tabs' ids, in the Mac's order. The Chief Agent's tab is
+    /// his own tab's page, never one of Comm's.
+    private var extraIds: [String] { mission.tabs.filter { !$0.chief }.map(\.id) }
+
+    /// The Chief Agent's live tab id, `""` while he is not running.
+    private var chiefTabId: String {
+        mission.tabs.first { $0.chief && $0.alive }?.id ?? ""
+    }
+
+    /// The pager's pages: Comm's terminals, or the Chief Agent's one.
+    private var pageIds: [String] {
+        guard chief else { return MissionPages.ids(extra: extraIds) }
+        return chiefTabId.isEmpty ? [] : [chiefTabId]
+    }
 
     private var helperTabs: [CommHelperTabs.Tab] {
         let live = (row?.0.subagentRows ?? []).map { (id: $0.agentId, label: $0.label) }
@@ -175,7 +191,10 @@ struct CommView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if mission.available, mission.alive || !mission.tabs.isEmpty {
+            if chief {
+                ChiefAgentHeader(status: chiefTabId.isEmpty
+                                   ? (opening ? "starting" : "off") : status)
+            } else if mission.available, mission.alive || !mission.tabs.isEmpty {
                 terminalHeader
             }
             let tabs = helperTabs
@@ -196,16 +215,21 @@ struct CommView: View {
                 // front of the showing one never moves the person; a swipe
                 // writes `terminalTab` straight through the binding, so every
                 // side effect of a page change lives in its `.onChange`.
-                TabView(selection: $terminalTab) {
-                    ForEach(MissionPages.ids(extra: extraIds), id: \.self) { id in
-                        missionPage(id).tag(id)
+                if chief && chiefTabId.isEmpty {
+                    chiefClosed
+                } else {
+                    TabView(selection: $terminalTab) {
+                        ForEach(pageIds, id: \.self) { id in
+                            missionPage(id).tag(id)
+                        }
                     }
+                    .tabViewStyle(.page(indexDisplayMode: .never))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .tabViewStyle(.page(indexDisplayMode: .never))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 // The dock stays put under the pager — one typing field —
                 // and swaps its words with the page.
-                if mission.available, !CommRules.showsOpen(status: status) {
+                if mission.available, !CommRules.showsOpen(status: status),
+                   !(chief && chiefTabId.isEmpty) {
                     dock
                 }
             }
@@ -213,6 +237,7 @@ struct CommView: View {
         .background(Theme.bg)
         .onAppear {
             openedThisVisit = false
+            if chief, !chiefTabId.isEmpty { terminalTab = chiefTabId }
             openIfNeeded(force: false)
         }
         .onChange(of: selected) { _, isSelected in
@@ -229,6 +254,11 @@ struct CommView: View {
             // The vanish rule first (byte-pinned), then a terminal opened
             // with + becomes the showing page once the Mac lists it. An
             // ordinary update moves nobody.
+            if chief {
+                // The Chief Agent tab follows the Chief Agent's one tab.
+                if terminalTab != chiefTabId { terminalTab = chiefTabId }
+                return
+            }
             let kept = MissionTabRules.selection(terminalTab, tabs: mission.tabs)
             let next = MissionPages.arrive(kept: kept, pending: pendingTab, extra: ids)
             if next.pending != pendingTab { pendingTab = next.pending }
@@ -297,7 +327,7 @@ struct CommView: View {
         }
     }
 
-    /// Mission Control, then each helper. Scrolls sideways when the names
+    /// Lead Agents, then each helper. Scrolls sideways when the names
     /// outgrow the width; the showing tab is bright and underlined.
     private func tabStrip(_ tabs: [CommHelperTabs.Tab]) -> some View {
         VStack(spacing: 0) {
@@ -319,7 +349,7 @@ struct CommView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(tab.id.isEmpty ? "Mission Control"
+                        .accessibilityLabel(tab.id.isEmpty ? "Lead Agents"
                                             : "Helper \(tab.label)\(tab.live ? "" : ", finished")")
                         .accessibilityAddTraits(on ? .isSelected : [])
                     }
@@ -465,7 +495,7 @@ struct CommView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(addingTab)
-                    .accessibilityLabel("Open another Mission Control terminal")
+                    .accessibilityLabel("Open another Lead Agents terminal")
                 }
             }
             .padding(.horizontal, 10)
@@ -570,7 +600,7 @@ struct CommView: View {
     }
 
     /// One terminal's page: its header, then its chat (or, off or ended,
-    /// Open Mission Control). Only the showing page's chat is `selected`, so
+    /// Open Lead Agents). Only the showing page's chat is `selected`, so
     /// a neighbour mounted beside it never takes the watched conversation.
     private func missionPage(_ id: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -581,7 +611,9 @@ struct CommView: View {
             } else {
                 CommChatView(client: client, session: pageSession(id),
                              selected: selected && id == terminalTab, status: status(for: id),
-                             echoes: echoes(for: pageSession(id)))
+                             echoes: echoes(for: pageSession(id)),
+                             // The Chief Agent's own conversation speaks as him.
+                             name: chief ? ChiefAgent.title : CommChat.title)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .simultaneousGesture(TapGesture().onEnded { composerFocused = false })
             }
@@ -597,6 +629,10 @@ struct CommView: View {
                 .padding(.horizontal, 14)
             stagedStrip
                 .padding(.horizontal, 14)
+            if chief {
+                statusRow
+                    .padding(.top, 6)
+            }
             if CommRules.showsChips(messageCount: pageHasMessages ? 1 : 0) {
                 chipRow
                     .padding(.top, 6)
@@ -633,7 +669,7 @@ struct CommView: View {
                 CommPhonePhasePill(phase: phase(for: id))
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("Mission Control: \(CommChat.phaseWord(phase(for: id)).capitalized)")
+            .accessibilityLabel("Lead Agents: \(CommChat.phaseWord(phase(for: id)).capitalized)")
             Spacer(minLength: 0)
             controls(for: id)
         }
@@ -651,7 +687,7 @@ struct CommView: View {
                                      spoken: "Checking with the Mac")
                         .id("refresh")
                 }
-                Text("# darkarmy · mission control")
+                Text("# darkarmy · lead agents")
                     .font(Theme.Text.micro.mono())
                     .foregroundStyle(Theme.faint)
                     .accessibilityAddTraits(.isHeader)
@@ -661,12 +697,12 @@ struct CommView: View {
                         .foregroundStyle(Theme.dim)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
-                    Text("Mission Control is \(status(for: id)). Open it to ask what the agents are doing.")
+                    Text("Lead Agents is \(status(for: id)). Open it to ask what the agents are doing.")
                         .font(Theme.Text.meta.mono())
                         .foregroundStyle(Theme.dim)
                         .fixedSize(horizontal: false, vertical: true)
                     DecryptButton(action: { openIfNeeded(force: true) }) {
-                        Text("Open Mission Control")
+                        Text("Open Lead Agents")
                             .font(Theme.Text.meta.mono())
                             .frame(minHeight: 44)
                     }
@@ -686,9 +722,9 @@ struct CommView: View {
         .decryptSurface("CommView")
     }
 
-    static let olderMacSentence = "This Mac's Dark Army is too old for Mission Control."
+    static let olderMacSentence = "This Mac's Dark Army is too old for Lead Agents."
 
-    /// The Mac's refusal, in its own words. Under Open Mission Control when
+    /// The Mac's refusal, in its own words. Under Open Lead Agents when
     /// that button is leading; otherwise above the composer, where Send and
     /// End report. The leading button is the retry — there is no second one.
     @ViewBuilder
@@ -765,6 +801,30 @@ struct CommView: View {
         .accessibilityLabel("Attach a photo or screenshot")
     }
 
+    /// The Chief Agent's one press for his status and proposed next steps:
+    /// always drawn in his chat (`CommRules.chiefStatus`). The sealed door
+    /// counts the press by its line (`chief_status_pressed`).
+    private var statusRow: some View {
+        HStack(spacing: 8) {
+            DecryptButton(action: { press(CommRules.chiefStatus.question) }) {
+                Text(CommRules.chiefStatus.label)
+                    .font(Theme.Text.meta.mono(.medium))
+                    .foregroundStyle(Theme.accent)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
+                    .background(Capsule().fill(Theme.accent.opacity(0.08)))
+                    .overlay(Capsule().stroke(Theme.accent.opacity(0.35), lineWidth: 1))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(!CommRules.canAsk(status: status))
+            .opacity(CommRules.canAsk(status: status) ? 1 : 0.45)
+            .accessibilityLabel("Ask for status and next steps")
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+    }
+
     /// The suggested questions, one scrolling row above the composer.
     private var chipRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -835,7 +895,7 @@ struct CommView: View {
         }
         .disabled(!CommRules.canAsk(status: status))
         .opacity(CommRules.canAsk(status: status) ? 1 : 0.45)
-        .accessibilityLabel("More for Mission Control")
+        .accessibilityLabel("More for Lead Agents")
     }
 
     private var composerRow: some View {
@@ -843,7 +903,7 @@ struct CommView: View {
             if pageHasMessages { moreMenu }
             CyberTextField(text: $draft,
                            placeholder: CommRules.canAsk(status: status)
-                               ? composerHint : "Mission Control is \(status)",
+                               ? composerHint : "Lead Agents is \(status)",
                            focused: $composerFocused,
                            busy: status == "thinking",
                            sentAt: sentAt,
@@ -851,7 +911,7 @@ struct CommView: View {
                            textColor: UIColor(Theme.text),
                            placeholderColor: UIColor(Theme.faint),
                            fill: UIColor(Theme.well),
-                           accessibilityLabel: "Message for Mission Control")
+                           accessibilityLabel: "Message for Lead Agents")
                 .hidesKeyboard(when: composerFocused)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 12)
@@ -881,7 +941,7 @@ struct CommView: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Stop Mission Control")
+                .accessibilityLabel("Stop Lead Agents")
             } else {
                 DecryptButton(action: { send(draft) }) {
                     Image(systemName: "arrow.up")
@@ -893,7 +953,7 @@ struct CommView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!sendable)
-                .accessibilityLabel("Send to Mission Control")
+                .accessibilityLabel("Send to Lead Agents")
             }
         }
         // The terminal's Enter episode over the whole dock on send.
@@ -982,7 +1042,7 @@ struct CommView: View {
                         .foregroundStyle(Theme.dim)
                         .frame(minHeight: 44)
                 }
-                .accessibilityLabel("Close this Mission Control terminal")
+                .accessibilityLabel("Close this Lead Agents terminal")
             } else if CommRules.showsEnd(status: status(for: id)) {
                 // End arms only; the confirm is the pair under the header
                 // (`endConfirm`), never a second press on this spot. Armed,
@@ -995,7 +1055,7 @@ struct CommView: View {
                         .frame(minHeight: 44)
                 }
                 .disabled(armed)
-                .accessibilityLabel("End Mission Control")
+                .accessibilityLabel("End Lead Agents")
                 .accessibilityHint("Asks to confirm below")
             }
         }
@@ -1017,7 +1077,7 @@ struct CommView: View {
                 DecryptButton(CommRules.endVerb) { end() }
                     .buttonStyle(AlarmOutline(variant: .danger))
                     .frame(maxWidth: .infinity)
-                    .accessibilityLabel("Confirm end Mission Control")
+                    .accessibilityLabel("Confirm end Lead Agents")
             }
         }
     }
@@ -1029,6 +1089,10 @@ struct CommView: View {
     /// and never gated on the visit.
     private func openIfNeeded(force: Bool) {
         guard selected || force else { return }
+        if chief {
+            openChief(force: force)
+            return
+        }
         guard mission.available, !mission.alive, !opening else { return }
         if !force {
             guard !openedThisVisit else { return }
@@ -1042,6 +1106,58 @@ struct CommView: View {
             opening = false
             if !result.ok { say(result.detail, for: page) }
         }
+    }
+
+    /// The Chief Agent tab's open: `chief_open` once per visit while the Chief
+    /// Agent is not running, or on the person's press.
+    private func openChief(force: Bool) {
+        guard mission.available, chiefTabId.isEmpty, !opening else { return }
+        if !force {
+            guard !openedThisVisit else { return }
+            openedThisVisit = true
+        }
+        opening = true
+        note = ""
+        Task { @MainActor in
+            let result = await client.post(action: PhoneActions.chiefOpen)
+            opening = false
+            if !result.ok {
+                say(result.detail, for: terminalTab)
+            } else if !chiefTabId.isEmpty {
+                // The post's own refresh already listed him, when it could.
+                terminalTab = chiefTabId
+            }
+        }
+    }
+
+    /// The Chief Agent tab while the Chief Agent is not running: his face, one
+    /// sentence and Open.
+    private var chiefClosed: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                ChiefAgentIntro()
+                if !mission.available {
+                    Text(Self.olderMacSentence)
+                        .font(Theme.Text.micro.mono())
+                        .foregroundStyle(Theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    DecryptButton(action: { openChief(force: true) }) {
+                        Text(opening ? ChiefAgent.opening : ChiefAgent.openVerb)
+                            .font(Theme.Text.meta.mono())
+                            .frame(minHeight: 44)
+                    }
+                    .disabled(opening)
+                    refusal
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .refreshable { await client.refreshNow() }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.bg)
     }
 
     /// A chip: Stop is the Escape key, sent as a keystroke with no bubble;
@@ -1129,7 +1245,7 @@ struct CommView: View {
         }
     }
 
-    /// The pair's End: the one press that ends Mission Control.
+    /// The pair's End: the one press that ends Lead Agents.
     private func end() {
         guard arm.confirm(.missionEnd) else { return }
         note = ""
@@ -1148,7 +1264,7 @@ struct CommView: View {
     }
 }
 
-/// One of Mission Control's helpers, read-only: who it is, what it is on,
+/// One of Lead Agents' helpers, read-only: who it is, what it is on,
 /// then its own turns — the brief it was handed first — drawn with the
 /// conversation screen's rows. It watches `<session>#<agent>` on the one
 /// watched conversation, so the ordinary check-in keeps it current; it

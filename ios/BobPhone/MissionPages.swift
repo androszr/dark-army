@@ -1,6 +1,6 @@
 import Foundation
 
-/// Mission Control's terminals as pages on the phone's Comm tab: which pages
+/// Lead Agents' terminals as pages on the phone's Comm tab: which pages
 /// there are and in what order, where the showing one stands, what VoiceOver
 /// says, when a newly opened terminal becomes the showing page, and how each
 /// page keeps its own unsent words and photos. Rules over plain tab ids with
@@ -41,9 +41,9 @@ enum MissionPages {
     /// place when there is more than one page.
     static func spoken(label: String, position: Position?) -> String {
         guard let position, position.count > 1 else {
-            return "Mission Control terminal \(label)"
+            return "Lead Agents terminal \(label)"
         }
-        return "Mission Control terminal \(label), \(position.index) of \(position.count)"
+        return "Lead Agents terminal \(label), \(position.index) of \(position.count)"
     }
 
     /// The page one step along from `id`: forward is the next in the Mac's

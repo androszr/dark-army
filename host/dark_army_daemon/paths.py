@@ -188,8 +188,8 @@ LIVE_CARDS_PATH = STATE_DIR / 'live-cards.json'
 # released versions with the notes the deploy run wrote. Project roots and
 # release notes, so 0600 in the private ring below; damaged reads as empty.
 RELEASES_PATH = STATE_DIR / 'releases.json'
-# Mission Control's identity (mission.py): the pty broker handle of the one
-# standing chief-of-staff terminal, the checkout it runs in and the last
+# Lead Agents' identity (mission.py): the pty broker handle of the one
+# standing lead terminal, the checkout it runs in and the last
 # session id bound to it. A handle and a root are private facts, so 0600 in
 # the ring below; read by an older daemon never, by a newer one with a
 # default for every key.
@@ -406,7 +406,7 @@ _PRIVATE_FILES = (MAINTENANCE_PATH.name,
                   # The last Rebuild & restart (rebuild_state.py): it holds
                   # the press's one-time command token, so the same ring.
                   "rebuild-stamp.json",
-                  # Mission Control's record (mission.py): a broker handle
+                  # Lead Agents' record (mission.py): a broker handle
                   # and a project root, so the same ring.
                   "mission.json",
                   # Review runs' records (review_run.py): project roots and

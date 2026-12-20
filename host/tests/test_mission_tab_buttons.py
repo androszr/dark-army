@@ -64,7 +64,7 @@ def test_both_verbs_stay_disabled_until_the_snapshot_agrees():
 
 
 def test_mission_tabs_are_drawn_like_the_agents_terminal_tabs():
-    """30 Nov 2026: Mission Control's terminals wore a smaller strip under
+    """30 Nov 2026: Lead Agents' terminals wore a smaller strip under
     an extra header line. They now match an agent's terminal tab in the
     Terminals view: state mark, name over state word, outlined card, 40pt."""
     strip = _strip()
@@ -79,7 +79,7 @@ def test_mission_tabs_are_drawn_like_the_agents_terminal_tabs():
     assert "PanelMetrics.terminalHeader" not in strip
     body = RAIL.read_text()
     body = body[body.index("struct MissionTerminalColumn"):]
-    assert '"# mission control · ' not in body
+    assert '"# lead agents · ' not in body
 
 
 def test_end_and_close_confirm_with_an_inline_pair_away_from_the_arming_spot():

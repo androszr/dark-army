@@ -144,9 +144,9 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
   and so none; Codex's all spend `_board_request_session_fresh`;
   `dark_army_next_card` moves a batch session to its next card,
   `docs/channel-tools.md`). **No
-  verb but Mission Control's `dark_army_request_start` (which starts
-  nothing) takes a `card_id`, and none takes a project** — Mission
-  Control's `dark_army_create_project` takes a new folder *name*, never a
+  verb but Lead Agents' `dark_army_request_start` (which starts
+  nothing) takes a `card_id`, and none takes a project** — Lead
+  Agents' `dark_army_create_project` takes a new folder *name*, never a
   path or an existing project: the eight card verbs
   resolve the card from `_channel_session(port)` alone —
   by pid at the moment of use, refusing what they cannot attribute — and an
@@ -325,19 +325,35 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     sealed `history_week` on both doors, a closed projection) is
     `docs/sealed-reads-contract.md`'s, *`history_week` is a sealed read*.
 
+    **History's insights** — the composed headline, figures, trend, to-do
+    lines and time breakdown — are `insights.py` (the pure composer: every
+    threshold in one table, no I/O, no clock) and `daemon_insights.py`
+    (`InsightsMixin.insights_report`: one `board.db` read through
+    `_board_call`, one `history.db` read and the bounded release-tag git
+    reads on the executor, 30 s memo). Loopback `GET /api/history-insights`;
+    sealed `history_insights` on both doors, a closed projection:
+    `docs/sealed-reads-contract.md`, *`history_insights` is a sealed read*.
+
     **`GET /api/history`'s aggregate is cached** for 30 s per (range, root,
     local day) in `ApiServer`, at most 8 entries, with concurrent identical
     asks sharing one computation; `?session=`, the 400s and
     `available: false` are never cached, and `generated_at` is the
     computation's time.
 
-    **The dashboard's two loopback-only reads**: the `spend` section
+    **The dashboard's three loopback-only reads**: the `spend` section
     (`spend_today.py`; `daily_report` priced at API rates, composed on the
     executor beside `_vitals_refresh`, memoised 60 s, `{"available":
     false}` before the store) and `GET /api/vitals-history`, the last hour
     of `_vitals_refresh` readings (`machine_vitals.VitalsHistory`; kept over
-    a restart by `dashboard_memory.py`, with the CPU and burn baselines). `spend` is in `_LOOPBACK_ONLY_SECTIONS`; the route
-    is on no sealed door.
+    a restart by `dashboard_memory.py`, with the CPU and burn baselines), and
+    `GET /api/processes`, what is using the Mac process by process
+    (`process_census.py`: one `ps` and one `ioreg -c AGXDeviceUserClient`
+    per reading, deltas against the previous one — CPU as percent of one
+    core, GPU from each client's `accumulatedGPUTime` — grouped into each
+    session's tree, Dark Army's own and every other app by its outermost
+    `.app`; awaited on the executor, memoised 2 s, a first reading waits a
+    second for its delta). `spend` is in `_LOOPBACK_ONLY_SECTIONS`; neither
+    route is on a sealed door, so process names never leave the Mac.
 
     **The per-frame log pair is behind a switch**: `_log_broadcast` is DEBUG,
     the panel's `snapshot` line behind `Trace.verbose`
@@ -397,22 +413,22 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     `docs/phone-contract.md`, *The waiting agent is a Live Activity*, and
     `docs/transport-contract.md`, *The buzz has a live-card leg*; picks:
     `docs/review-runs.md`.
-  - **Mission Control's Settings verbs** (`dark_army_propose_setting`,
+  - **Lead Agents' Settings verbs** (`dark_army_propose_setting`,
     `dark_army_open_setting`) live in `daemon_setting_asks.py`; the rules are
     `setting_asks.py` and the contract is `docs/channel-tools.md`.
-  - **Mission Control** (`mission.py`; verbs in `daemon_board.py`) — the
-    standing chief-of-staff session on Dark Army's own pty in **Dark Army's
+  - **Lead Agents** (`mission.py`; verbs in `daemon_board.py`) — the
+    standing lead session on Dark Army's own pty in **Dark Army's
     own checkout**, agent `mission-control` with
     `docs/mission-control-brief.md` (`dispatch.mission_argv`; origin
     `mission`). It **acts like any session**: a write
     raises the ordinary `permission` event; only plain replies are
-    withheld (`daemon._mission_reply`). **It is always called Mission
-    Control**: spawned with `--name "Mission Control"`, and any row
+    withheld (`daemon._mission_reply`). **It is always called Lead
+    Agents**: spawned with `--name "Lead Agents"`, and any row
     stamped `mission` wears `mission.NAME`, never a generated title.
     After an eviction and a `/clear`, `_mission_successor` resolves (never
     binds) the stamped session the terminal's pid owns. An extra tab opened
-    with Comm's + may run on the local model (`docs/local-model.md`, *Mission
-    Control on the local model*); the main terminal never does.
+    with Comm's + may run on the local model (`docs/local-model.md`, *Lead
+    Agents on the local model*); the main terminal never does.
     `mission.allowed_tools(root, projects)`
     builds the `--allowed-tools` grant (pre-approved reads) per spawn:
     `Read(//<root>/**)`, one `Read(//<project>/**)` per enrolled project
@@ -451,7 +467,7 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     keeps `ended` / `ended_at`, so `mission_snapshot()` (omittable,
     **never a handle**) says `exited` once the broker forgot it; the row's
     eviction is the ordinary `terminal closed` rung. `_pty_handle_for`
-    answers an evicted Mission Control's last id off the record, resolved
+    answers an evicted Lead Agents' last id off the record, resolved
     only. Every reply is quiet by origin (`_mission_reply`;
     `docs/session-state-contract.md`). `mission_open` / `mission_end` are
     on both phone tuples; `terminal_input` reaches every pty Dark Army hosts.
@@ -840,7 +856,7 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   beside `stats`. `sessions.json` carries them with the rest of the state;
   an older build reads past them. Read by `run_health.compose`
   (`docs/context-board.md`).
-- **The daemon acts on a session in exactly six places**, each decided on the
+- **The daemon acts on a session in exactly seven places**, each decided on the
   executor and performed on the loop: `autocompact.py` types `/compact` on the input
   line (never the channel, Codex excluded, one attempt per episode),
   `alerts.py` decides a banner `notifier.py` delivers
@@ -857,9 +873,12 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   goal-thread wake (`daemon_goal_thread.py`: one fixed line, never a post's
   text, into a running goal's own card session that Dark Army started, only
   when it has stopped; `docs/session-state-contract.md`, *A goal's thread
-  wakes a card by name*).
+  wakes a card by name*), and the Chief Agent's briefing
+  (`daemon_chief.py`: Dark Army's own `BRIEFING` lines, pushed as one
+  `kind="fleet"` channel event into the Chief Agent's own session only,
+  never another; `docs/chief-agent.md`).
   Withholding a card (`_parked_reason`, `_finished_quietly`, `_mission_reply`,
-  `_handoff_reply`) is not a seventh: none of them types, delivers or evicts.
+  `_handoff_reply`) is not an eighth: none of them types, delivers or evicts.
   `limit_resume.py` shares auto-compact's place and its rules — the same
   split, the same steering lane, the same kill-line: it types `continue` at
   a Claude session whose usage-limit card is still up once the reset the
@@ -867,11 +886,11 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   `MAX_ATTEMPTS` times, and the row carries `limit_resume_at` until it does
   (`set_limit_resume`, on by default; `test_limit_resume.py`).
   An autopilot wake (`_type_goal_wake`, `docs/context-board.md`, *Goals
-  and autopilot*) is not a seventh either: it is the goal card's own START at
+  and autopilot*) is not an eighth either: it is the goal card's own START at
   work, typed only into the pilot Dark Army started for a running goal, only
   when that pilot has stopped, in its steering lane — one `AUTOPILOT:` line.
   The daily analytics review line (`_type_analytics_review`) is not a seventh
-  either: one fixed sentence into an idle, already-open Mission Control,
+  either: one fixed sentence into an idle, already-open Lead Agents,
   once a day, behind its own switch (`docs/analytics.md`, *The daily review*).
 
 - **`<!-- dark-army-next: rebuild -->` offers a button, never a card**

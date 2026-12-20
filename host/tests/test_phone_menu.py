@@ -147,7 +147,8 @@ def test_old_tab_names_land_on_the_menu(tmp_path):
 func check(_ ok: Bool, _ what: String) { if !ok { print(what); exit(1) } }
 check(PhoneTab(stored: "usage") == .menu, "usage")
 check(PhoneTab(stored: "comm") == .comm, "comm")
-check(MenuSection(rawValue: "comm") == nil, "no comm section")
+check(MenuSection(rawValue: "comm") == .comm, "comm section")
+check(PhoneTab(stored: "chief") == .chief, "chief")
 check(PhoneTab(stored: "scouting") == .menu, "scouting")
 check(PhoneTab(stored: "menu") == .menu, "menu")
 check(PhoneTab(stored: "board") == .board, "board")
@@ -168,7 +169,7 @@ check(PhoneTab(stored: "worktrees") == .board, "worktrees lands on the board")
 check(MenuSection(rawValue: "review") == nil, "no review section")
 check(PhoneTab(stored: "review") == .dashboard, "review lands on the dashboard")
 check(MenuSection(rawValue: "board") == nil, "section board")
-check(PhoneTab.allCases.count == 5, "five tabs")
+check(PhoneTab.allCases.count == 6, "five tabs on the bar, plus comm")
 """,
     ])
     swift_build.build([], name="menu", harness=source, timeout=120,

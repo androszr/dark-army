@@ -21,6 +21,8 @@
 		L1F3C7C10000000000000006 /* LifecycleReportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = L1F3C7C10000000000000005 /* LifecycleReportTests.swift */; };
 		H1570EE70000000000000002 /* LedgerWeek.swift in Sources */ = {isa = PBXBuildFile; fileRef = H1570EE70000000000000001 /* LedgerWeek.swift */; };
 		H1570EF10000000000000002 /* LimitPressure.swift in Sources */ = {isa = PBXBuildFile; fileRef = H1570EF10000000000000001 /* LimitPressure.swift */; };
+		H1570EF20000000000000002 /* Insights.swift in Sources */ = {isa = PBXBuildFile; fileRef = H1570EF20000000000000001 /* Insights.swift */; };
+		H1570EF20000000000000004 /* HistoryInsightsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = H1570EF20000000000000003 /* HistoryInsightsSection.swift */; };
 		H1570EE70000000000000004 /* HistoryWeek.swift in Sources */ = {isa = PBXBuildFile; fileRef = H1570EE70000000000000003 /* HistoryWeek.swift */; };
 		H1570EE70000000000000006 /* HistoryWeekView.swift in Sources */ = {isa = PBXBuildFile; fileRef = H1570EE70000000000000005 /* HistoryWeekView.swift */; };
 		H1570EE70000000000000008 /* HistoryWeekTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = H1570EE70000000000000007 /* HistoryWeekTests.swift */; };
@@ -196,6 +198,7 @@ DEC1510B000000000000002D = {isa = PBXBuildFile; fileRef = 7B0B0E1A00000000000001
 		7E5A6E5A0000000000000002 /* TerminalPages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5A6E5A0000000000000001; };
 		7E5A6E5A0000000000000004 /* TerminalPagesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5A6E5A0000000000000003; };
 		4D15510A0000000000000002 /* MissionPages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D15510A0000000000000001; };
+		C4F0C4F00000000000000002 /* ChiefAgent.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4F0C4F00000000000000001; };
 		A65EEAD00000000000000004 /* AgentSheetLeadTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A65EEAD00000000000000003; };
 		A65EEAD00000000000000014 /* AgentSheetSwipeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A65EEAD00000000000000013; };
 		4D15510A0000000000000004 /* MissionPagesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D15510A0000000000000003; };
@@ -298,6 +301,8 @@ DEC1510B000000000000002D = {isa = PBXBuildFile; fileRef = 7B0B0E1A00000000000001
 		L1F3C7C10000000000000005 /* LifecycleReportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhoneTests/LifecycleReportTests.swift; sourceTree = SOURCE_ROOT; };
 		H1570EE70000000000000001 /* LedgerWeek.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhone/LedgerWeek.swift; sourceTree = SOURCE_ROOT; };
 		H1570EF10000000000000001 /* LimitPressure.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhone/LimitPressure.swift; sourceTree = SOURCE_ROOT; };
+		H1570EF20000000000000001 /* Insights.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhone/Insights.swift; sourceTree = SOURCE_ROOT; };
+		H1570EF20000000000000003 /* HistoryInsightsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhone/HistoryInsightsSection.swift; sourceTree = SOURCE_ROOT; };
 		H1570EE70000000000000003 /* HistoryWeek.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhone/HistoryWeek.swift; sourceTree = SOURCE_ROOT; };
 		H1570EE70000000000000005 /* HistoryWeekView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhone/HistoryWeekView.swift; sourceTree = SOURCE_ROOT; };
 		H1570EE70000000000000007 /* HistoryWeekTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhoneTests/HistoryWeekTests.swift; sourceTree = SOURCE_ROOT; };
@@ -474,6 +479,7 @@ DEC1510B000000000000003C = {isa = PBXFileReference; explicitFileType = wrapper.c
 		7E5A6E5A0000000000000001 /* TerminalPages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhone/TerminalPages.swift; sourceTree = SOURCE_ROOT; };
 		7E5A6E5A0000000000000003 /* TerminalPagesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhoneTests/TerminalPagesTests.swift; sourceTree = SOURCE_ROOT; };
 		4D15510A0000000000000001 /* MissionPages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhone/MissionPages.swift; sourceTree = SOURCE_ROOT; };
+		C4F0C4F00000000000000001 /* ChiefAgent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhone/ChiefAgent.swift; sourceTree = SOURCE_ROOT; };
 		A65EEAD00000000000000003 /* AgentSheetLeadTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhoneTests/AgentSheetLeadTests.swift; sourceTree = SOURCE_ROOT; };
 		A65EEAD00000000000000013 /* AgentSheetSwipeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhoneTests/AgentSheetSwipeTests.swift; sourceTree = SOURCE_ROOT; };
 		4D15510A0000000000000003 /* MissionPagesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhoneTests/MissionPagesTests.swift; sourceTree = SOURCE_ROOT; };
@@ -676,6 +682,7 @@ DEC1510B000000000000003F = {isa = PBXFrameworksBuildPhase; buildActionMask = 214
 				A65EEAD00000000000000001 /* AgentSheetLead.swift */,
 				A65EEAD00000000000000011 /* AgentSheetSwipe.swift */,
 				4D15510A0000000000000001 /* MissionPages.swift */,
+				C4F0C4F00000000000000001 /* ChiefAgent.swift */,
 				7E5A6E5A0000000000000001 /* TerminalPages.swift */,
 				CA5D5E1D00000000000000001 /* CardSheetSwipe.swift */,
 				E5A5C0DE0000000000000805 /* ConversationCache.swift */,
@@ -724,6 +731,8 @@ DEC1510B000000000000003F = {isa = PBXFrameworksBuildPhase; buildActionMask = 214
 				L1F3C7C10000000000000003 /* LifecycleReportView.swift */,
 				H1570EE70000000000000001 /* LedgerWeek.swift */,
 				H1570EF10000000000000001 /* LimitPressure.swift */,
+				H1570EF20000000000000001 /* Insights.swift */,
+				H1570EF20000000000000003 /* HistoryInsightsSection.swift */,
 				H1570EE70000000000000003 /* HistoryWeek.swift */,
 				H1570EE70000000000000005 /* HistoryWeekView.swift */,
 				B0B0C0A000000000000001F8 /* OutcomeScreens.swift */,
@@ -1016,6 +1025,7 @@ DEC1510B0000000000000042 = {isa = PBXNativeTarget; buildConfigurationList = DEC1
 				A65EEAD00000000000000002,
 				A65EEAD00000000000000012,
 				4D15510A0000000000000002 /* MissionPages.swift in Sources */,
+				C4F0C4F00000000000000002 /* ChiefAgent.swift in Sources */,
 				7E5A6E5A0000000000000002 /* TerminalPages.swift in Sources */,
 				CA5D5E1D00000000000000002,
 				DEC1510A000000000000000B /* CatchUpState.swift in Sources */,
@@ -1126,6 +1136,8 @@ DEC1510B0000000000000042 = {isa = PBXNativeTarget; buildConfigurationList = DEC1
 				L1F3C7C10000000000000004 /* LifecycleReportView.swift in Sources */,
 				H1570EE70000000000000002 /* LedgerWeek.swift in Sources */,
 				H1570EF10000000000000002 /* LimitPressure.swift in Sources */,
+				H1570EF20000000000000002 /* Insights.swift in Sources */,
+				H1570EF20000000000000004 /* HistoryInsightsSection.swift in Sources */,
 				H1570EE70000000000000004 /* HistoryWeek.swift in Sources */,
 				H1570EE70000000000000006 /* HistoryWeekView.swift in Sources */,
 				B0B0C0A000000000000001F9 /* OutcomeScreens.swift in Sources */,

@@ -1,5 +1,5 @@
 """The daily analytics review's pure half (`docs/analytics.md`, *The daily
-review*): reading the numbers back, rendering the digest Mission Control
+review*): reading the numbers back, rendering the digest Lead Agents
 reads, and the review's own memory.
 
 Stdlib plus `paths`. Nothing here talks to the daemon, the board or a
@@ -228,7 +228,7 @@ def gather(projects, pull=None) -> dict:
 
 _HEADER = (
     "# Daily analytics review, %(day)s\n\n"
-    "You are Mission Control. Read these numbers like an analyst. For each "
+    "You are Lead Agents. Read these numbers like an analyst. For each "
     "app below, file at most three Prep cards with `dark_army_propose_card`, "
     "each a concrete suggestion to **improve** or **rebuild** a feature "
     "behind an event, **add** a feature, or **track** something not "
@@ -264,7 +264,7 @@ def silent_events(data: dict) -> list:
 
 
 def digest(day: str, gathered: dict) -> str:
-    """The markdown Mission Control reads. Counts, validated names and fixed
+    """The markdown Lead Agents reads. Counts, validated names and fixed
     words only; every name is re-validated here, so what reaches the model is
     clean however it got in."""
     parts = [_HEADER % {"day": day}]
@@ -305,7 +305,7 @@ def digest(day: str, gathered: dict) -> str:
 
 
 def line(day: str, url: str) -> str:
-    """The one line typed into Mission Control. No numbers, no names."""
+    """The one line typed into Lead Agents. No numbers, no names."""
     return ("ANALYTICS REVIEW %s: read %s and follow its instructions — at "
             "most three dark_army_propose_card calls per app, Prep only."
             % (day, url))

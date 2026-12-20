@@ -55,7 +55,8 @@ def test_no_rail_caption_is_below_the_micro_role():
     rail = _code(_read("ProjectRail.swift"))
     assert "static let captionSize: CGFloat = Theme.Text.micro.size" in rail
     assert "Theme.mono(8" not in rail
-    assert rail.count("Theme.mono(ProjectRailRules.captionSize)") == 2
+    # The project caption, Lead Agents' and Support Agents'.
+    assert rail.count("Theme.mono(ProjectRailRules.captionSize)") == 4
 
 
 def test_every_rail_tile_names_its_project_and_key_on_hover():
@@ -63,7 +64,7 @@ def test_every_rail_tile_names_its_project_and_key_on_hover():
     rule = _between(rail, "static func tooltip(_ tile: Tile) -> String {", "\n    }\n")
     assert 'tile.number.map { "\\(tile.name) — ⌘\\($0)" } ?? tile.name' in rule
     assert ".help(ProjectRailRules.tooltip(tile))" in rail
-    for words in ('.help("All projects")', '.help("Mission Control")',
+    for words in ('.help("All projects")', '.help("Lead Agents")',
                   '.help("More projects — ⌘P")'):
         assert words in rail, words
 

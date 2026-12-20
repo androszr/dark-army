@@ -117,7 +117,7 @@ enum CommDrafts {
 /// the session's folder named relative, one anywhere else as it is, one in a
 /// folder macOS guards typed as a readable copy. One difference, for the
 /// phone: a **picture** (an image kind cards may carry) is copied into Dark
-/// Army's attachments folder first, which Mission Control may read without a
+/// Army's attachments folder first, which Lead Agents may read without a
 /// prompt, which outlives the original being moved and which the phone's
 /// thumbnails are served from; it keeps its full path. Image data with no
 /// file behind it (a screenshot from the clipboard, a picture dragged out of

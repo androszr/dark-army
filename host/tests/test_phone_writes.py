@@ -52,7 +52,7 @@ ARM_SLOTS = (
     # armed press can confirm it.
     "startEpic",
     "review",
-    # End on the Comm tab: closes Mission Control's terminal, its own slot.
+    # End on the Comm tab: closes Lead Agents' terminal, its own slot.
     "missionEnd",
     # The Prep row's batch Refine (25 Sep 2026): its own slot, so a Refine
     # armed on a card screen can never confirm a batch, nor the reverse.

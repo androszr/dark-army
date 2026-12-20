@@ -1,6 +1,6 @@
 # Delivery leads and areas
 
-Cipher is Dark Army's chief of staff. Refine requests are named Cipher when
+Cipher is Dark Army's lead agent. Refine requests are named Cipher when
 that name is free. Overwatch is art-only: the planner banner depicts Cipher's
 alter ego, and no running session is assigned that face.
 

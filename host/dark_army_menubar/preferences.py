@@ -31,11 +31,11 @@ DEFAULTS = {
     # the Settings switch turns it off and drops anything queued.
     "analytics_enabled": True,
     # The daily analytics review (docs/analytics.md, *The daily review*): once
-    # a day Mission Control reads the usage numbers and files up to three Prep
+    # a day Lead Agents reads the usage numbers and files up to three Prep
     # cards per project. On by default because the person asked for a daily
     # review, and it does nothing until they have written read credentials
     # (`personal_api_key`) into ~/.dark-army/analytics.json themselves and
-    # opened Mission Control; it never runs while `analytics_enabled` is off,
+    # opened Lead Agents; it never runs while `analytics_enabled` is off,
     # and it can only produce capped, deduplicated Prep cards, which run
     # nothing. Never renamed. Desk-only, so not on `PHONE_PREFERENCES`.
     "analytics_review_enabled": True,
@@ -166,7 +166,7 @@ DEFAULTS = {
     # minutes after new cards arrive and twice a day (`docs/epics.md`). Off
     # stops those two; the Settings "Regroup now" press still works.
     "board_epics": True,
-    # Where Mission Control makes a new project (`dark_army_create_project`).
+    # Where Lead Agents makes a new project (`dark_army_create_project`).
     # Empty means "the parent folder holding the most enrolled projects",
     # worked out by the daemon each time (`new_project.resolve_projects_folder`).
     "projects_folder": "",
@@ -218,8 +218,8 @@ DEFAULTS = {
     # cannot serve as Claude. A new key, never renamed: an older build ignores
     # it.
     "helpers_local_model": "",
-    # Comm's + may offer a new Mission Control conversation on the local
-    # model (`docs/local-model.md`, *Mission Control on the local model*). Off
+    # Comm's + may offer a new Lead Agents conversation on the local
+    # model (`docs/local-model.md`, *Lead Agents on the local model*). Off
     # by default; the chosen model is `local:<ollama tag>`, `""` meaning the
     # daemon's suggestion. New keys, never renamed: an older build ignores
     # them.
@@ -317,7 +317,7 @@ DEFAULTS = {
     # look). **Off** by default. A panel-only look: the panel reads it off the
     # context push, the daemon never reads it. The key is never renamed.
     "classic_look": False,
-    # Whether the panel draws hosted terminals — Comm's Mission Control and
+    # Whether the panel draws hosted terminals — Comm's Lead Agents and
     # every agent's Terminal tab — as a chat (Settings ▸ General ▸ Hosted
     # terminal ▸ Terminals as a chat) or as the raw terminal. **On** by default. A panel-only look: the pane reads it off the
     # context push, the daemon never reads it, and the phone always draws the

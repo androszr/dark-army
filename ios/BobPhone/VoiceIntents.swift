@@ -64,18 +64,18 @@ struct WhatNeedsMeIntent: AppIntent {
     }
 }
 
-/// Sends a spoken question to Mission Control and reads the start of its
+/// Sends a spoken question to Lead Agents and reads the start of its
 /// reply. The phone must be unlocked: it writes to the Mac. A phone never
-/// starts Mission Control: if it is off, nothing is sent.
+/// starts Lead Agents: if it is off, nothing is sent.
 struct AskMissionControlIntent: AppIntent {
     static var title: LocalizedStringResource = "Ask Dark Army"
     static var description = IntentDescription(
-        "Ask Mission Control a question and hear the start of its reply.")
+        "Ask Lead Agents a question and hear the start of its reply.")
     static var openAppWhenRun: Bool { false }
     static var authenticationPolicy: IntentAuthenticationPolicy { .requiresAuthentication }
 
     @Parameter(title: "Question",
-               requestValueDialog: IntentDialog("What should I ask Mission Control?"))
+               requestValueDialog: IntentDialog("What should I ask Lead Agents?"))
     var question: String
 
     init() {}

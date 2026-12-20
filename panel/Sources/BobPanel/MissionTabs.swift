@@ -6,11 +6,11 @@ import Foundation
 /// `ios/BobPhone/MissionTabs.swift` (`test_terminal_tabs.py`).
 
 /// The words and the choice for the Comm tab's terminal tabs. `""` is the
-/// main Mission Control terminal.
+/// main Lead Agents terminal.
 enum MissionTabRules {
     static let mainLabel = "main"
     static let addLabel = "+"
-    static let closeQuestion = "Close this Mission Control terminal?"
+    static let closeQuestion = "Close this Lead Agents terminal?"
     static let closeVerb = "Close terminal"
 
     /// The name a person gave the tab on the Mac (right-click Rename) when
@@ -31,18 +31,18 @@ enum MissionTabRules {
         return topic.isEmpty ? "#\(at + 2)" : topic
     }
 
-    /// What a Mission Control session is on, from its title: the `[MC]:`
+    /// What a Lead Agents session is on, from its title: the `[Lead]:`
     /// prefix the title hook adds taken off, and `""` for the placeholder
-    /// titles a session wears before its first request ("Mission Control",
-    /// "Mission Control - Ready").
+    /// titles a session wears before its first request ("Lead Agents",
+    /// "Lead Agents - Ready").
     static func topic(_ title: String) -> String {
         var text = title.trimmingCharacters(in: .whitespaces)
-        for prefix in ["[MC]:", "[MC]"] where text.hasPrefix(prefix) {
+        for prefix in ["[Lead]:", "[Lead]", "[MC]:", "[MC]"] where text.hasPrefix(prefix) {
             text = String(text.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
             break
         }
-        let placeholders = ["Mission Control", "Mission Control - Ready",
-                            "Mission Control \u{2014} Ready"]
+        let placeholders = ["Lead Agents", "Lead Agents - Ready",
+                            "Lead Agents \u{2014} Ready"]
         return placeholders.contains(text) ? "" : text
     }
 
@@ -72,7 +72,7 @@ enum MissionTabRules {
         selected.isEmpty || tabs.contains(where: { $0.id == selected }) ? selected : ""
     }
 
-    /// Every session Mission Control runs in, main first — what the fleet
+    /// Every session Lead Agents runs in, main first — what the fleet
     /// lists leave out, as they always left out the main one.
     static func sessions(main: String, tabs: [MissionTab]) -> [String] {
         ([main] + tabs.map(\.sessionId)).filter { !$0.isEmpty }
@@ -80,7 +80,7 @@ enum MissionTabRules {
 }
 
 /// The + on the Comm strip may ask "Claude or Local?" (`docs/local-model.md`,
-/// *Mission Control on the local model*). Three small rules over what the
+/// *Lead Agents on the local model*). Three small rules over what the
 /// daemon composes (`mission.local_offer`, each tab's `local_model`): neither
 /// client holds the switch, Ollama's state or the model order. Copied
 /// byte-equal into `ios/BobPhone/MissionTabs.swift`.

@@ -28,8 +28,8 @@ enum Cast {
     /// it is never a nickname a session wears. Mirrors `identity.ART_ONLY`.
     static let artOnly = ["overwatch"]
 
-    /// Mission Control's face, worn by no other agent — the daemon hands it
-    /// only to Mission Control's sessions. Mirrors `identity.MISSION_FACE`.
+    /// Lead Agents' face, worn by no other agent — the daemon hands it
+    /// only to Lead Agents' sessions. Mirrors `identity.MISSION_FACE`.
     static let missionFace = "captcha"
 
     enum State: String {
@@ -53,7 +53,12 @@ enum Cast {
     static func portrait(_ slug: String) -> UIImage? {
         let key = slug.lowercased()
         if let hit = portraits[key] { return hit }
-        let path = portraitDirectory?.appendingPathComponent("\(key).png").path
+        // The Chief Agent's portrait lives in the brand folder, outside
+        // the cast tree (`tools/chief_portrait_bake.py`).
+        let path = key == "chief"
+            ? Bundle.main.url(forResource: "brand", withExtension: nil)?
+                .appendingPathComponent("chief-agent.png").path
+            : portraitDirectory?.appendingPathComponent("\(key).png").path
         let image = path.flatMap { UIImage(contentsOfFile: $0) }
         portraits[key] = image
         return image
@@ -68,6 +73,8 @@ enum Cast {
     /// this, or the two draw different faces for the same session.
     static func character(for agent: Agent) -> String {
         let nick = agent.nickname.lowercased()
+        // The Chief Agent's own face (`identity.CHIEF_FACE`).
+        if nick == "chief" { return nick }
         if names.contains(where: { $0.lowercased() == nick }) { return nick }
         let stem = nick.split(separator: "-").first.map(String.init) ?? nick
         if let match = names.first(where: { $0.lowercased() == stem }) {

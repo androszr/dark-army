@@ -144,7 +144,7 @@ KINDS = (
     # Split traffic (`split_proxy.py`): the mode changed. An enum only.
     "local_split_changed",
     # The daily analytics review (`analytics_review.py`): the day's review
-    # sent, closed or missed, and each card Mission Control proposed with its
+    # sent, closed or missed, and each card Lead Agents proposed with its
     # outcome. Counts and fixed words only, never an event name or a title.
     "analytics_review",
     "analytics_proposal",
@@ -174,7 +174,7 @@ KINDS = (
     # Review & merge all on a project's unmerged branches
     # (`DeployVerbsMixin.merge_all_branches`): a count only, never a name.
     "branch_merge_all",
-    # Mission Control tidying the board at the person's word
+    # Lead Agents tidying the board at the person's word
     # (`BoardVerbsMixin.tidy_cards`): counts only, never an id or a title.
     "board_tidy",
     # A standing loop (`docs/standing-loops.md`): the person renewed it, its
@@ -526,7 +526,7 @@ def sentence(kind: str, **fields) -> str:
                 return int(merged.get(key) or 0)
             except (TypeError, ValueError):
                 return 0
-        return (f"Mission Control tidied the board: {_n('removed')} removed, "
+        return (f"Lead Agents tidied the board: {_n('removed')} removed, "
                 f"{_n('count')} re-scored")
     if kind in ("loop_renewed", "loop_lapsed", "loop_reading",
                 "loop_card_refused"):
@@ -539,7 +539,7 @@ def sentence(kind: str, **fields) -> str:
         except (TypeError, ValueError):
             count = 0
         if status == "sent":
-            return "The daily analytics review was sent to Mission Control"
+            return "The daily analytics review was sent to Lead Agents"
         if status == "closed":
             plural = "" if count == 1 else "s"
             return (f"The daily analytics review closed with {count} "
@@ -564,12 +564,15 @@ def sentence(kind: str, **fields) -> str:
         kind_word = str(merged.get("kind") or "")
         about = ("something else" if kind_word in ("", "other")
                  else f"a {kind_word}")
-        return {
+        text = {
             "filed": f"An agent filed a papercut about {about}",
             "folded": "An agent's papercut was added to the card already "
                       "on the board",
             "capped": "An agent's papercut was over its limit",
         }.get(status, "An agent's papercut was turned down")
+        if merged.get("mirror") in ("filed", "folded"):
+            text += " — also sent to Dark Army's own board"
+        return text
     if kind == "card_diff_notes":
         try:
             count = int(merged.get("count") or 0)

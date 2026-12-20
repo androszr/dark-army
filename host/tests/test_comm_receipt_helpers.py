@@ -1,7 +1,7 @@
 # host/tests/test_comm_receipt_helpers.py
 """A chat exchange is not finished while a helper still runs (20 Dec 2026).
 
-Mission Control ended a turn on "the verifier is still running" and the
+Lead Agents ended a turn on "the verifier is still running" and the
 chat drew "✓ Finished 14:45" above that verifier's live working line: the
 receipt waited on the agent's own turn and ignored the helpers it started.
 `CommChat.exchangeOpen` is the one rule, in the byte-equal shared file, and
