@@ -1683,8 +1683,30 @@ struct PanelView: View {
         if !terminalsOpen { toggleTerminals() }
     }
 
-    /// The Chief tab: every question waiting on the person, oldest first.
+    /// The Chief tab: his own question to the person first (the row the
+    /// banner alerts on, `ChiefOwnQuestionRules`), then every question his
+    /// delegates queued for him, oldest first.
     private var chiefAsksPane: some View {
+        let mission = snapshot.mission
+        let chiefIds = Set(mission.tabs.filter(\.chief).map(\.sessionId)
+            .filter { !$0.isEmpty })
+        let own = ChiefOwnQuestionRules.row(waiting: snapshot.agents.waiting,
+                                            chiefIds: chiefIds)
+        return VStack(spacing: 0) {
+            if let own {
+                ChiefOwnQuestionCard(text: ChiefOwnQuestionRules.text(own),
+                                     options: own.question.options,
+                                     onOpen: { openChiefFromBanner(surface: "chief_tab") })
+                    .padding(.horizontal, 12)
+                    .padding(.top, 12)
+            }
+            chiefQueueList
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// The delegates' queue (`mission.chief_asks`).
+    private var chiefQueueList: some View {
         let mission = snapshot.mission
         let chiefTab = ProjectRailRules.chiefTab(in: mission)
         let sid = chiefTab?.sessionId ?? ""
@@ -1748,8 +1770,8 @@ struct PanelView: View {
 
     /// The Chief Agent's banner pressed: his conversation shows, opened first
     /// when none is alive — the rail tile's verb, from the right panel.
-    private func openChiefFromBanner() {
-        PanelAnalytics.track("chief_opened", ["surface": "banner"])
+    private func openChiefFromBanner(surface: String = "banner") {
+        PanelAnalytics.track("chief_opened", ["surface": surface])
         if let tab = ProjectRailRules.chiefTab(in: client.snapshot.mission) {
             pressSupport(tab.id)
             return
