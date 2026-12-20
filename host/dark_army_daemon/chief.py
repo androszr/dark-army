@@ -88,6 +88,18 @@ CHANNEL_RULE = f"mcp__{channel_server.CURRENT_NAME}"
 MAX_DELEGATION_CHARS = 2000
 #: Who Bob may hand work to.
 DELEGATES = ("mission", "support")
+#: The most Lead Agents conversations on Claude (the main tab and its
+#: extras) Bob keeps busy at once: when every one is working and fewer than
+#: this are open, he opens one more rather than queue behind a busy one.
+MAX_LEAD_AGENTS = 4
+#: How long a hand-off waits for its tab to be ready — a `/clear` to finish,
+#: or a tab Bob just opened to finish its opening turn — before it gives up
+#: and tells Bob.
+DELIVERY_WAIT_SECONDS = 240
+#: How a delegate asks the person anything: never `AskUserQuestion` (only
+#: Bob interviews the person), but a block at the end of its report that
+#: starts with this, which Dark Army carries to Bob as an urgent line.
+ASK_MARKER = "Question for the Chief Agent:"
 
 #: The briefing's pacing: a person-waiting change goes out after at most
 #: `URGENT_SECONDS`, everything else is gathered for `DIGEST_SECONDS`.
@@ -132,11 +144,21 @@ def row_name(request: str, generated: str = "") -> str:
 
 def delegation_text(target: str, message: str) -> str:
     """The words a delegate receives, as its own person's message: who sent
-    it and that the answer travels back on its own."""
+    it, that the answer travels back on its own, and that a question for the
+    person goes to Bob, never to the person."""
     who = "Lead Agents" if target == "mission" else "Support Agents"
     return (f"From Bob, the Chief Agent, on the person's behalf, to "
             f"{who}: {message.strip()} \u2014 When you are done, end with a "
-            "short report; Dark Army hands it back to Bob.")
+            "short report; Dark Army hands it back to Bob. Never ask the "
+            "person anything yourself (no AskUserQuestion): if you need a "
+            f"decision, end your report with \"{ASK_MARKER}\" and the "
+            "question with up to three options, your recommendation first.")
+
+
+def who_of(target: str, label: str = "") -> str:
+    """`Lead Agents` / `Support Agents`, with the tab when there is one."""
+    who = "Lead Agents" if target == "mission" else "Support Agents"
+    return f"{who} ({label})" if label else who
 
 
 # --- the briefing ----------------------------------------------------------
@@ -227,9 +249,24 @@ def diff(prev_cards: dict, cur_cards: dict, prev_wait: dict,
     return lines, urgent
 
 
-def answer_line(target: str, words: str) -> str:
-    who = "Lead Agents" if target == "mission" else "Support Agents"
-    return f"\u21a9 {who} answered: {_one_line(words, QUOTE_CHARS)}"
+def answer_line(target: str, words: str, label: str = "") -> str:
+    return (f"\u21a9 {who_of(target, label)} answered: "
+            f"{_one_line(words, QUOTE_CHARS)}")
+
+
+def asks(words: str) -> bool:
+    """Whether a delegate's last words end on a question for Bob."""
+    return ASK_MARKER.lower() in str(words or "").lower()
+
+
+def ask_line(target: str, words: str, label: str = "") -> str:
+    """A delegate the person spoke to directly ends on a question: carried to
+    Bob, who alone asks the person. The quote starts at the marker."""
+    text = str(words or "")
+    at = text.lower().find(ASK_MARKER.lower())
+    if at > 0:
+        text = text[at:]
+    return f"\u2753 {who_of(target, label)} asks: {_one_line(text, QUOTE_CHARS)}"
 
 
 def render(lines: list) -> str:

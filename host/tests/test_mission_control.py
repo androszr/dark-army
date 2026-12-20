@@ -1573,8 +1573,8 @@ def test_a_live_bound_session_is_never_repointed(daemon, monkeypatch):
 
 def test_direct_work_ends_on_the_next_step_choice():
     """After a "do it here" change Lead Agents offers the four next
-    steps on one `AskUserQuestion` (it lands on Needs you and buzzes the
-    phone), and a pick is the person's word for commit, push or install —
+    steps in a **Question for the Chief Agent:** block — only the Chief Agent asks the
+    person — and a pick is the person's word for commit, push or install —
     never a force."""
     text = (REPO / "docs" / "mission-control-brief.md").read_text()
     at = text.index("**After direct work, offer what comes next.**")
@@ -1588,14 +1588,16 @@ def test_direct_work_ends_on_the_next_step_choice():
     commit = text[text.index("**Direct work is committed when it is done.**"):at]
     assert "stage only the files this work changed" in commit
     assert "never `-A`" in commit and "Never push it" in commit
-    assert "AskUserQuestion" in block and "header `Next`" in block
+    # Only the Chief Agent asks the person: the choice goes to him.
+    assert "Question for the Chief Agent:" in block and "headed `Next`" in block
+    assert "never\n  `AskUserQuestion`" in block
     assert "./build.sh --allow-untagged --install" in block
     assert "never the pty broker" in block
     assert "never `-A`" in block and "--force" in block
     assert "picked it from the after-work choice below" in text
     # One pick does not end the choice: what is left is asked again, and a
     # step the choice offers is never handed back as a manual step.
-    assert "ask `Next` again with the options not yet done" in block
+    assert "ask the Chief Agent `Next` again with the options not yet done" in block
     assert "back to the person as a manual step" in block
     # Both commit choices end on the rebuild and restart when one is due.
     for option, nxt in (("Push this", "Commit & push everything"),

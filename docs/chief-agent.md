@@ -56,14 +56,26 @@ the channel port, never from the message.
   standing gesture (CLAUDE.md, *Only a deliberate human gesture*). Diary
   `chief_card_started`.
 - **`dark_army_delegate`** (`chief_delegate_request`) takes `target`
-  (`mission` or `support`) and `message` (at most 2000 characters). It
-  sends the message to Lead Agents' main conversation, or to the first live
-  Support Agents tab, through `reply_to_session`: the person's own reply
-  lane. The message is prefixed as coming from the Chief Agent
-  (`chief.delegation_text`). A delegate that is not running is opened
-  (`open_mission` / `open_mission_tab(support=True)`), and the call says to
-  try again in a minute. The delegation is remembered, and the delegate's
-  answer travels back in a briefing. Diary `chief_delegated`, `kind`.
+  (`mission` or `support`), `message` (at most 2000 characters) and an
+  optional `tab`. It sends the message, through `reply_to_session` (the
+  person's own reply lane), to the first **free** tab of the pool
+  (`_delegate_pool`): for `mission` Lead Agents' main tab and its extra
+  tabs on Claude, for `support` the Support Agents tabs. Free means not
+  working, no dialog or question on its input line and no hand-off of his
+  already pending. A free tab whose row is named for an earlier request is
+  `/clear`ed first (`wrap_up_session`) and the message is delivered to its
+  successor once it is up. When no tab is free and fewer than
+  `chief.MAX_LEAD_AGENTS` (4) Lead Agents — or `MAX_SUPPORT_TABS` Support
+  Agents — are open, one more is opened (`open_mission` /
+  `open_mission_tab`) and the message is delivered after its opening turn.
+  Otherwise the call refuses: every tab is busy. A delivery that never
+  finds its tab ready within `chief.DELIVERY_WAIT_SECONDS` becomes a `⚠`
+  line in his next briefing. A `tab` (an id, or `main`) continues that
+  conversation, uncleared, when it is free: how he passes the person's
+  answer back. The message is prefixed as coming from the Chief Agent
+  (`chief.delegation_text`) and tells the delegate to ask nothing of the
+  person. The delegation is remembered, and the delegate's answer travels
+  back in a briefing naming the tab. Diary `chief_delegated`, `kind`.
 - **`dark_army_review_merge`** (`chief_review_request`) is
   `review_merge_card(card_id)`: the person's Review & merge press, with its
   gate, its line and its helper. One Claude helper reviews the card's
@@ -93,6 +105,7 @@ lines:
 | ⚠ | a run turned worrying (urgent) |
 | − | a card removed |
 | ↩ | a delegate's answer (urgent) |
+| ❓ | a delegate's question for the person (urgent) |
 
 Lead Agents' own sessions and his own are left out of the waiting marks.
 
@@ -108,6 +121,17 @@ after he appears is only a baseline. Diary `chief_briefing_sent`, with
 place of acting on a session (`docs/context-host.md`).
 
 His brief turns each briefing into a formatted update, needs-you first.
+
+## Only Bob asks the person
+
+Lead Agents, Support Agents and their helpers never interview the person
+(`docs/mission-control-brief.md`, *You never ask the person*): a decision
+they need ends their report on `chief.ASK_MARKER` (**Question for the Chief Agent:**).
+A delegation's answer that carries it is split into a `↩` line and a `❓`
+line (`_delegate_lines`); a turn the person sent a tab directly is watched
+by `_chief_asks`, which carries a new question once and takes a baseline
+when Bob first appears. Bob asks with `AskUserQuestion` and hands the pick
+back with `dark_army_delegate` and that `tab`.
 
 ## Every status ends in an interview
 

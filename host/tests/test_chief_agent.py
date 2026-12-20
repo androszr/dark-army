@@ -3,6 +3,7 @@ his tab, his two verbs and his briefing."""
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -111,24 +112,137 @@ async def test_a_start_is_the_ordinary_dispatch(daemon, monkeypatch):
     assert card is None and "not allowed" in detail
 
 
+def _pool(d, monkeypatch, tabs, cats, names=None):
+    """A Lead Agents pool of `tabs` ({tab: sid}), each session's category
+    and row name."""
+    monkeypatch.setattr(d, "_is_chief_session", lambda sid: sid == "bob")
+    monkeypatch.setattr(d, "_delegate_pool", lambda target: [
+        {"tab": t, "session_id": sid, "label": f"tab {t}"}
+        for t, sid in tabs.items()])
+    monkeypatch.setattr(d, "_reconciled_categories", lambda: dict(cats))
+    monkeypatch.setattr(d, "_prompts_by_session", lambda: {})
+    d._agents_snapshot_cache = {"sleeping": [
+        {"session_id": sid, "name": (names or {}).get(sid, "Lead Agents - Ready"),
+         "last_text": ""} for sid in tabs.values()]}
+
+
 @pytest.mark.asyncio
 async def test_a_delegation_is_the_persons_reply_lane(daemon, monkeypatch):
     d, _store = daemon
-    monkeypatch.setattr(d, "_is_chief_session", lambda sid: sid == "bob")
-    monkeypatch.setattr(d, "_delegate_session",
-                        lambda target: "lead-1" if target == "mission" else "")
+    _pool(d, monkeypatch, {"main": "lead-1"}, {"lead-1": "sleeping"})
     reply = AsyncMock(return_value=(True, ""))
     monkeypatch.setattr(d, "reply_to_session", reply)
     ok, detail = await d.chief_delegate("bob", "mission", "run the tests")
     assert ok, detail
     sid, text = reply.await_args.args
     assert sid == "lead-1"
-    assert text.startswith("From Bob, the Chief Agent") and "run the tests" in text
-    assert "lead-1" in d._chief_state()["delegations"]
+    assert text.startswith(f"From {chief.PERSONA}, the Chief Agent") and "run the tests" in text
+    assert chief.ASK_MARKER in text and "AskUserQuestion" in text
+    assert d._chief_state()["delegations"]["lead-1"]["label"] == "tab main"
     ok, detail = await d.chief_delegate("bob", "elsewhere", "x")
     assert not ok
     ok, detail = await d.chief_delegate("bob", "mission", "")
     assert not ok
+
+
+@pytest.mark.asyncio
+async def test_a_busy_tab_is_passed_over_for_a_free_one(daemon, monkeypatch):
+    d, _store = daemon
+    _pool(d, monkeypatch, {"main": "lead-1", "t2": "lead-2"},
+          {"lead-1": "running", "lead-2": "waiting"})
+    reply = AsyncMock(return_value=(True, ""))
+    monkeypatch.setattr(d, "reply_to_session", reply)
+    ok, detail = await d.chief_delegate("bob", "mission", "look at X")
+    assert ok and "t2" in detail
+    assert reply.await_args.args[0] == "lead-2"
+    # The tab now carries his hand-off, so the next piece goes elsewhere.
+    ok, detail = await d.chief_delegate("bob", "mission", "look at Y")
+    assert not ok
+
+
+@pytest.mark.asyncio
+async def test_a_used_tab_is_cleared_before_the_hand_off(daemon, monkeypatch):
+    d, _store = daemon
+    tabs = {"main": "lead-1"}
+    cats = {"lead-1": "sleeping"}
+    _pool(d, monkeypatch, tabs, cats, names={"lead-1": "[Lead]: Old work"})
+    monkeypatch.setattr(d, "_reconciled_categories", lambda: dict(cats))
+    wrap = AsyncMock(return_value=(True, ""))
+    monkeypatch.setattr(d, "wrap_up_session", wrap)
+    reply = AsyncMock(return_value=(True, ""))
+    monkeypatch.setattr(d, "reply_to_session", reply)
+    monkeypatch.setattr(chief, "DELIVERY_WAIT_SECONDS", 30)
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda s: real_sleep(0))
+    ok, detail = await d.chief_delegate("bob", "mission", "fix Z")
+    assert ok and "cleared" in detail
+    assert wrap.await_args.args == ("lead-1",)
+    assert not reply.await_count
+    # The /clear successor comes up in the same tab and takes the words.
+    tabs["main"] = "lead-1b"
+    cats["lead-1b"] = "sleeping"
+    task = d._chief_state()["pending"]["main"]
+    await task
+    assert reply.await_args.args[0] == "lead-1b"
+    assert "lead-1b" in d._chief_state()["delegations"]
+    assert "main" not in d._chief_state()["pending"]
+
+
+@pytest.mark.asyncio
+async def test_every_tab_busy_opens_one_more_up_to_four(daemon, monkeypatch):
+    d, _store = daemon
+    tabs = {"main": "l1", "a": "l2", "b": "l3"}
+    cats = {"l1": "running", "l2": "running", "l3": "running"}
+    _pool(d, monkeypatch, tabs, cats)
+    opened = AsyncMock(return_value=(True, "c"))
+    monkeypatch.setattr(d, "open_mission_tab", opened)
+    monkeypatch.setattr(d, "_delegate_later", lambda *a, **k: None)
+    ok, detail = await d.chief_delegate("bob", "mission", "do W")
+    assert ok and "opened a new one" in detail
+    assert opened.await_count == 1
+    tabs["c"] = "l4"
+    cats["l4"] = "running"
+    ok, detail = await d.chief_delegate("bob", "mission", "do V")
+    assert not ok and "all 4" in detail
+    assert opened.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_a_named_tab_continues_uncleared(daemon, monkeypatch):
+    d, _store = daemon
+    _pool(d, monkeypatch, {"main": "l1", "t2": "l2"},
+          {"l1": "sleeping", "l2": "sleeping"},
+          names={"l2": "[Lead]: Asked a question"})
+    wrap = AsyncMock(return_value=(True, ""))
+    monkeypatch.setattr(d, "wrap_up_session", wrap)
+    reply = AsyncMock(return_value=(True, ""))
+    monkeypatch.setattr(d, "reply_to_session", reply)
+    ok, detail = await d.chief_delegate("bob", "mission", "Push this", tab="t2")
+    assert ok, detail
+    assert reply.await_args.args[0] == "l2" and not wrap.await_count
+    ok, detail = await d.chief_delegate("bob", "mission", "x", tab="nope")
+    assert not ok
+
+
+def test_a_question_for_bob_is_carried_once(daemon, monkeypatch):
+    d, _store = daemon
+    _pool(d, monkeypatch, {"main": "l1"}, {"l1": "sleeping"})
+    state = d._chief_state()
+    d._chief_asks(state, baseline=True)
+    d._agents_snapshot_cache = {"sleeping": [{"session_id": "l1",
+        "last_text": "Done. Question for the Chief Agent: push? 1. Push this 2. Finish off"}]}
+    lines = d._chief_asks(state)
+    assert len(lines) == 1 and lines[0].startswith("\u2753")
+    assert "tab main" in lines[0] and lines[0].count("Question for the Chief Agent") == 1
+    assert d._chief_asks(state) == []
+
+
+def test_a_delegated_answer_with_a_question_splits_in_two():
+    from dark_army_daemon.daemon_chief import ChiefMixin
+    lines = ChiefMixin._delegate_lines(
+        "mission", "Built it. Question for the Chief Agent: push now?", "tab a")
+    assert lines[0].startswith("\u21a9") and "Built it." in lines[0]
+    assert lines[1].startswith("\u2753") and "push now?" in lines[1]
 
 
 # --- the briefing --------------------------------------------------------------
