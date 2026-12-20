@@ -151,6 +151,7 @@ final class SettingsMenuModelTests: XCTestCase {
             "Dark Army may start sessions",
             "Pipeline",
             "Model router",
+            "Local model",
             "Accounts",
             "Maintenance",
             "Agent models",
@@ -184,7 +185,7 @@ final class SettingsMenuModelTests: XCTestCase {
             return nil
         }
         XCTAssertEqual(submenus, [
-            "Notifications", "Pipeline", "Model router", "Accounts", "Maintenance", "Agent models", "Panel size", "Hosted terminal", "Analytics",
+            "Notifications", "Pipeline", "Model router", "Local model", "Accounts", "Maintenance", "Agent models", "Panel size", "Hosted terminal", "Analytics",
             "Dictation", "Talk to Mission Control",
             "Projects", "Devices", "Security", "Pilot lessons", "Design system", "Advanced",
             "Temporary folders",
@@ -257,7 +258,8 @@ final class SettingsMenuModelTests: XCTestCase {
                                       "set_helper_account_choice",
                                       "set_account_thresholds",
                                       "set_maintenance_hour",
-                                      "set_panel_scale", "set_battery_buzz_percent"])
+                                      "set_panel_scale", "set_battery_buzz_percent",
+                                      "set_local_split_mode", "set_local_split_model"])
     }
 
     /// Off is ticked by default; a chosen level ticks that one row alone.

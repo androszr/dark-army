@@ -76,13 +76,14 @@ final class SnapshotStreamTests: XCTestCase {
         (.settingAsks, "setting_asks", #"{"available": true, "proposals": []}"#),
         (.localModel, "local_model", #"{"state": "up", "headline": "Ollama is running"}"#),
         (.modelRouter, "model_router", #"{"enabled": true, "state": "up", "headline": "Model router answering"}"#),
+        (.localSplit, "local_split", #"{"mode": "background", "model": "qwen3.8:27b", "proxy": "up", "headline": "Words"}"#),
     ]
 
     func testEverySectionIsCoveredByTheCarryRule() {
         // The set the decoder marks and the set the client copies are the
-        // same twenty-three — the daemon's `_OMITTABLE_SECTIONS` minus `mesh` and
+        // same twenty-four — the daemon's `_OMITTABLE_SECTIONS` minus `mesh` and
         // `rebuild`, which the panel does not decode as sections.
-        XCTAssertEqual(Snapshot.Section.allCases.count, 23)
+        XCTAssertEqual(Snapshot.Section.allCases.count, 24)
         XCTAssertEqual(Set(Self.sectionSamples.map(\.0)),
                        Set(Snapshot.Section.allCases))
     }
@@ -94,8 +95,8 @@ final class SnapshotStreamTests: XCTestCase {
             """.utf8))
             XCTAssertFalse(snap.carried.contains(section),
                            "\(key) was present and must not be carried")
-            // The other twenty-two were absent, so they are.
-            XCTAssertEqual(snap.carried.count, 22, key)
+            // The other twenty-three were absent, so they are.
+            XCTAssertEqual(snap.carried.count, 23, key)
         }
     }
 
@@ -222,7 +223,7 @@ final class SnapshotStreamTests: XCTestCase {
          "permissions": [], "board": {}, "enrollment": {}, "devices": {}, "inbox": {},
          "security": {}, "mission": {}, "power": {}, "vitals": {},
          "review": {}, "fleet_activity": {}, "spend": {}, "flags": {}, "accounts": {},
-         "maintenance": {}, "setting_asks": {}, "local_model": {}, "model_router": {}}
+         "maintenance": {}, "setting_asks": {}, "local_model": {}, "model_router": {}, "local_split": {}}
         """.utf8))
         let applied = fill(frame, store: &store, stamps: &stamps)
         XCTAssertTrue(applied.carried.isEmpty)

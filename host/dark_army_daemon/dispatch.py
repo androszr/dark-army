@@ -149,7 +149,7 @@ import time
 from typing import Iterable, Optional
 
 from . import (board_queue, goals, local_models, merges, router_models,
-               taste_canvas)
+               split_proxy, taste_canvas)
 from . import (agents_poll, channel_server, grok_leader, origin, ptyhost,
                terminal_app)
 
@@ -422,6 +422,37 @@ def router_argv(argv, name: str, settings_path: str = "") -> list:
     if settings_path and out:
         out[1:1] = ["--settings", str(settings_path)]
     return ["/usr/bin/env", *router_models.env_pairs(name), *out]
+
+
+def split_argv(argv, mode: str, model: str) -> list:
+    """`argv` led by the split-traffic environment (`split_proxy.env_pairs`)
+    for a Claude start that is not already a local or router launch: the
+    Haiku-class turns (and, in mode `helpers`, the Agent tool's helpers) go to
+    the local model through Dark Army's proxy, the main conversation stays on
+    Anthropic. `local_argv`'s shape and reasons: a lead *inside* the shell
+    wrapper, `env` execs the program, the prompt stays one element and last.
+    An argv already led by `env` (an account's `CLAUDE_CONFIG_DIR`) gets the
+    pairs after it; one that already names `ANTHROPIC_BASE_URL` (a local or
+    router launch, or this very lead) and any non-Claude argv come back
+    unchanged. Pure."""
+    out = [str(a) for a in argv]
+    pairs = split_proxy.env_pairs(mode, model)
+    if not pairs or not out:
+        return out
+    i = 0
+    lead = False
+    if os.path.basename(out[0]) == "env":
+        lead = True
+        i = 1
+        while i < len(out) and "=" in out[i] and not out[i].startswith("-"):
+            if out[i].startswith("ANTHROPIC_BASE_URL="):
+                return out
+            i += 1
+    if i >= len(out) or os.path.basename(out[i]) != "claude":
+        return out
+    if lead:
+        return [out[0], *pairs, *out[1:]]
+    return ["/usr/bin/env", *pairs, *out]
 
 
 #: Which agents a model router has taken over globally, as the daemon last
