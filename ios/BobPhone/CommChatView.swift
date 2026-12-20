@@ -1,12 +1,12 @@
 import SwiftUI
 import UIKit
 
-/// The Comm tab's chat (5 Dec 2026, `CommChat`): Mission Control's
-/// conversation as bubbles — the person on the right, Mission Control on the
+/// The Comm tab's chat (5 Dec 2026, `CommChat`): Lead Agents'
+/// conversation as bubbles — the person on the right, Lead Agents on the
 /// left, tool runs folded into one quiet line. The phone **always** draws it;
 /// the emulator is no longer mounted on Comm. The words are the session's
 /// journal on the one watched conversation (`watchConversation`,
-/// `catchUpConversation`), followed about every second while Mission Control
+/// `catchUpConversation`), followed about every second while Lead Agents
 /// works or a sent message waits — at home through `followConversationOnce`,
 /// away through the Mac's pushed picture (`tookPush`), never a faster relay
 /// loop. A new answer arrives whole — a 150 ms fade, selectable from the
@@ -16,7 +16,7 @@ import UIKit
 /// under the turns. The composer and every write stay `CommView`'s.
 struct CommChatView: View {
     @ObservedObject var client: PhoneClient
-    /// The Mission Control session this tab shows: main, or an extra tab's.
+    /// The Lead Agents session this tab shows: main, or an extra tab's.
     let session: String
     /// Whether the Comm tab is the one showing: the watch follows it.
     let selected: Bool
@@ -24,6 +24,15 @@ struct CommChatView: View {
     let status: String
     /// What the person sent that the journal has not recorded yet.
     let echoes: [CommChat.Echo]
+    /// Whose chat this is: Lead Agents by default; an agent's sheet
+    /// passes "nickname · provider".
+    var name: String = CommChat.title
+    /// The word under a message the Mac took but the journal has not shown.
+    var takenMark: String = CommChat.takenMark
+    /// The keyboard is up over this chat: it scrolls to the foot.
+    var typing: Bool = false
+
+    private var isMission: Bool { name == CommChat.title }
 
     @State private var baseline = -1
     @State private var arrived: [Int: Date] = [:]
@@ -75,8 +84,12 @@ struct CommChatView: View {
 
     private var bubbles: [CommChat.Bubble] { CommChat.chatBubbles(chatTurns) }
     /// Each finished exchange's receipt, by its last reply's `seq`
-    /// (`CommChat.receipts`); the newest waits while the agent runs.
-    private var receipts: [Int: String] { CommChat.receipts(chatTurns, running: running) }
+    /// (`CommChat.receipts`); the newest waits while the agent or any
+    /// helper it started still runs (`CommChat.exchangeOpen`).
+    private var receipts: [Int: String] {
+        CommChat.receipts(chatTurns, running: CommChat.exchangeOpen(running: running,
+                                                                   helpers: helpers.count))
+    }
 
     private var waiting: Int { echoes.filter { $0.refusal.isEmpty }.count }
 
@@ -164,7 +177,7 @@ struct CommChatView: View {
                     }
                     ForEach(echoes) { echo in echoView(echo) }
                     if running {
-                        ChatWorkingLine(step: CommChat.liveStep(chatTurns), ticking: selected)
+                        ChatWorkingLine(step: CommChat.liveStep(chatTurns), ticking: selected, name: name)
                     }
                     ForEach(helpers) { helper in
                         ChatHelperLine(helper: helper, open: openHelpers.contains(helper.id)) {
@@ -229,6 +242,10 @@ struct CommChatView: View {
             }
             .onChange(of: jump) { _, _ in
                 unseen = 0
+                scrollDown(proxy)
+            }
+            .onChange(of: typing) { _, up in
+                guard up else { return }
                 scrollDown(proxy)
             }
         }
@@ -334,8 +351,15 @@ struct CommChatView: View {
 
     private var empty: some View {
         VStack(spacing: 12) {
-            CommPhoneBadge(size: 44)
-            Text(CommChat.emptyTitle)
+            if isMission {
+                CommPhoneBadge(size: 44)
+            } else {
+                Text("✻")
+                    .font(Theme.Text.title.mono())
+                    .foregroundStyle(Theme.phosphor)
+                    .accessibilityHidden(true)
+            }
+            Text(isMission ? CommChat.emptyTitle : name)
                 .font(Theme.Text.body.mono(.semibold))
                 .foregroundStyle(Theme.text)
                 .multilineTextAlignment(.center)
@@ -394,7 +418,7 @@ struct CommChatView: View {
 
     private var emptyHint: String {
         if let reason = client.conversationUnavailable[session], !reason.isEmpty { return reason }
-        return CommChat.emptyHint
+        return isMission ? CommChat.emptyHint : "Nothing said here yet."
     }
 
     /// The Claude app's shape: the person's words in a soft bubble on the
@@ -417,13 +441,13 @@ struct CommChatView: View {
             // each is its own button.
             VStack(alignment: .leading, spacing: 6) {
                 VStack(alignment: .leading, spacing: 6) {
-                    if opens { ChatAgentHeader(name: CommChat.title) }
+                    if opens { ChatAgentHeader(name: name) }
                     agentText(bubble, edged: bubble.id == edgedId)
                         .foregroundStyle(Theme.text)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel("Mission Control: \(bubble.text)")
+                .accessibilityLabel("\(name): \(bubble.text)")
                 .contentShape(Rectangle())
                 .onTapGesture { revealTime(bubble.id) }
                 .contextMenu {
@@ -533,7 +557,7 @@ struct CommChatView: View {
     private func echoView(_ echo: CommChat.Echo) -> some View {
         ChatPersonBubble(text: echo.text,
                          mark: echo.refusal.isEmpty
-                             ? (echo.taken ? CommChat.takenMark : CommChat.sendingMark)
+                             ? (echo.taken ? takenMark : CommChat.sendingMark)
                              : echo.refusal,
                          refused: !echo.refusal.isEmpty, pending: true)
     }
@@ -541,7 +565,7 @@ struct CommChatView: View {
     /// The question or permission ask, and `AnswerBox`'s buttons for it.
     private var askBlock: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(CommChat.askLead.uppercased())
+            Text((isMission ? CommChat.askLead : "\(name) is waiting on you").uppercased())
                 .font(Theme.Text.micro.mono(.semibold))
                 .foregroundStyle(Theme.attention)
                 .fixedSize(horizontal: false, vertical: true)
@@ -616,7 +640,7 @@ enum CommPhoneLook {
     static let personStroke = Theme.accent.opacity(0.38)
 }
 
-/// Mission Control's mark beside its bubbles: its own portrait
+/// Lead Agents' mark beside its bubbles: its own portrait
 /// (`Cast.missionFace`), the monogram only where the art is missing.
 /// Decorative.
 struct CommPhoneBadge: View {
@@ -631,7 +655,7 @@ struct CommPhoneBadge: View {
                     .aspectRatio(contentMode: .fill)
                     .clipShape(Circle())
             } else {
-                Text("MC")
+                Text("LA")
                     .font(Theme.mono(size * 0.34, weight: .bold))
                     .foregroundStyle(Theme.accent)
             }
@@ -707,6 +731,7 @@ struct CommPhoneSweep: View {
 struct ChatWorkingLine: View {
     let step: CommChat.LiveStep
     var ticking: Bool = true
+    var name: String = CommChat.title
     @State private var appeared = Date()
 
     private var start: Date {
@@ -733,8 +758,8 @@ struct ChatWorkingLine: View {
         }
         .padding(.top, 2)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(step.line.isEmpty ? "Mission Control is working"
-                            : "Mission Control is working: \(step.line), \(CommChat.stepCount(step.count))")
+        .accessibilityLabel(step.line.isEmpty ? "\(name) is working"
+                            : "\(name) is working: \(step.line), \(CommChat.stepCount(step.count))")
         .onAppear { appeared = Date() }
     }
 }

@@ -546,9 +546,9 @@ def usage_share(reading_: Optional[Mapping], now: float) -> Optional[float]:
 
 def least_used(accounts: Iterable[Mapping], readings: Mapping, *,
                enabled: bool, now: Optional[float] = None) -> tuple:
-    """`(account, reason)` for a new Mission Control terminal: the ready
+    """`(account, reason)` for a new Lead Agents terminal: the ready
     account that has spent the least of its usage (`usage_share`, compared
-    in whole percents, as the strip shows them). Main — Mission Control's
+    in whole percents, as the strip shows them). Main — Lead Agents'
     account before this rule — on a tie, while Main has no reading, and with
     the switch off; an account with no reading is never chosen. Pure."""
     now = time.time() if now is None else now

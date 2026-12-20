@@ -2,7 +2,7 @@ import Combine
 import CryptoKit
 import Foundation
 
-/// Publishes the flattened Settings list to the daemon, so Mission Control can
+/// Publishes the flattened Settings list to the daemon, so Lead Agents can
 /// read "every row's name, where it sits and whether it is on"
 /// (`GET /api/settings-list`). A projection of `SettingsMenuModel.rows`
 /// (`SettingsLocator.entries`), never a second inventory. It posts only when

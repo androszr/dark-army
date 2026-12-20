@@ -1,7 +1,7 @@
 # host/tests/test_create_project.py
-"""Mission Control making a new project (`dark_army_create_project`).
+"""Lead Agents making a new project (`dark_army_create_project`).
 
-What must hold: only Mission Control may ask; the folder is made directly
+What must hold: only Lead Agents may ask; the folder is made directly
 inside the projects folder under a slug name and never over something that
 exists or loose in the home folder; the project is enrolled (git and a first
 commit come with that); the purpose lands in its notes; the pack is asked of
@@ -214,7 +214,7 @@ async def test_only_mission_control_may_make_a_project(
     try:
         reply = await _ask(daemon, name="trains", profile="web")
         assert reply == {"ok": False,
-                         "detail": "only Mission Control can create a project"}
+                         "detail": "only Lead Agents can create a project"}
         assert list(base.iterdir()) == []
     finally:
         store.close()

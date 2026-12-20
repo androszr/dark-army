@@ -2,7 +2,7 @@ import Foundation
 
 /// The rules behind the 3 Dec 2026 phone-and-Mac parity verbs: an ad-hoc
 /// terminal, accepting an outcome or asking for a revision, Move up and Move
-/// down on a card line, renaming a Mission Control tab, the Comm tab's
+/// down on a card line, renaming a Lead Agents tab, the Comm tab's
 /// history of replies and how often a screen re-reads while it is showing.
 /// Foundation only and pure, so a test tables each one without a screen.
 
@@ -195,7 +195,7 @@ enum PhoneCardReorder {
     }
 }
 
-/// Renaming a Mission Control tab: the Mac's long-press Rename and Reset name.
+/// Renaming a Lead Agents tab: the Mac's long-press Rename and Reset name.
 enum PhoneTabRename {
     static let renameLabel = "Rename…"
     static let resetLabel = "Reset name"

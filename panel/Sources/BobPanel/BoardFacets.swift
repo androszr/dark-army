@@ -159,7 +159,7 @@ enum BoardFacets {
     }
 
     /// Whether a card needs the person: a decision, a manual check, a review,
-    /// a refused start or a start Mission Control asked for.
+    /// a refused start or a start Lead Agents asked for.
     static func needsYou(decisionDue: Bool, manualCheckDue: Bool,
                          awaitsReview: Bool, refused: Bool,
                          startAsked: Bool) -> Bool {

@@ -10,7 +10,7 @@ and lives in `account_handoff.py`; this module is where it meets the daemon:
   through the steering lane; the launch, the bind and the close run as one
   detached task per episode, the spawn under `_dispatch_lock`.
 
-This is one of the daemon's six places that acts on a session
+This is one of the daemon's seven places that acts on a session
 (`docs/session-state-contract.md`, *Account handoff*). It starts no card and
 moves no column: it continues a session a person already started, under its
 own switch, and re-runs `account_handoff.launch_guard` plus
@@ -705,14 +705,20 @@ class HandoffMixin:
         return True, "", spawned
 
     async def _handoff_spawn_mission(self, ep, new_sid, account, prompt):
-        """Mission Control (main or a tab): `_spawn_mission_terminal` with an
+        """Lead Agents (main or a tab): `_spawn_mission_terminal` with an
         explicit account and the hand-off prompt. Returns the spawned dict or
         a refusal string."""
         refusal = dispatch.prompt_refusal("claude", prompt)
         if refusal:
             return refusal
+        # The Chief Agent's tab is continued as himself: his brief and grant, not Lead
+        # Agents' (`chief.py`).
+        is_chief = ep.kind == "mission_tab" and any(
+            e.get("chief") and f"tab:{e.get('id')}" == ep.lineage
+            for e in self._mission_extras())
         ok, detail, spawned = await self._spawn_mission_terminal(
-            account=account, reason="hand-off", prompt=prompt)
+            account=account, reason="hand-off", prompt=prompt,
+            chief=is_chief)
         if not ok:
             return str(detail or "refused")
         handle, canonical, _label, _digest, minted = spawned
@@ -839,8 +845,8 @@ class HandoffMixin:
                            exc_info=True)
 
     async def _handoff_bind(self, ep, card, spawned) -> tuple:
-        """Move the run to the new session: the card's link, or Mission
-        Control's record. `(ok, reason)`."""
+        """Move the run to the new session: the card's link, or Lead
+        Agents' record. `(ok, reason)`."""
         loop = asyncio.get_running_loop()
         new_sid = ep.new_sid
         if ep.kind == "card":

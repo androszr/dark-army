@@ -65,7 +65,7 @@ from . import (access_log, agent_report, attachments, bearings, board,
                board_workflow, card_timeline, claude_usage, codex_spenders,
                command_receipts, comm_complete, conversation, daemon_board,
                devices, enrollment, event_log, fleet_figures, grok_billing,
-               goals, image_preview,
+               goals, image_preview, insights,
                lan_hosts, limits, live_activity, manual_check, merges,
                maintenance, mission, phone_analytics, refusals, relay,
                scout_index, srp,
@@ -211,6 +211,34 @@ HISTORY_WEEK_BODY_KEYS = (
 HISTORY_WEEK_LIMITS_KEYS = ("bucket_seconds", "from", "to", "series", "resets")
 HISTORY_WEEK_LIMIT_POINT_KEYS = ("ts", "five_hour_pct", "seven_day_pct")
 
+# The sealed `history_insights` read is a **closed** projection of
+# `insights_report(range, "", cards)` (`docs/sealed-reads-contract.md`). Every
+# row is rebuilt from these tuples; a key the composer later grows does not
+# reach the phone until it is added here. No finding `cards` (ids, titles), no
+# marker `project`, no root: every sentence is a template of numbers, dates and
+# a closed model-family word.
+HISTORY_INSIGHTS_BODY_KEYS = (
+    "available", "reason", "range", "range_days", "from", "to", "generated_at",
+    "scope", "headline", "headline_kind", "sub", "figures", "chart", "findings",
+    "breakdown", "tokens", "footnote", "tokens_kept_since",
+)
+HISTORY_INSIGHTS_FIGURE_KEYS = ("key", "tone", "label", "value_text", "detail",
+                                "change_text", "spoken")
+HISTORY_INSIGHTS_CHART_KEYS = ("caption", "source", "max_hours", "ticks",
+                               "end_labels", "days", "markers", "spans")
+HISTORY_INSIGHTS_END_LABEL_KEYS = ("review_text", "work_text")
+HISTORY_INSIGHTS_DAY_KEYS = ("day", "label", "finished", "review_hours", "work_hours")
+HISTORY_INSIGHTS_MARKER_KEYS = ("day", "label")
+HISTORY_INSIGHTS_SPAN_KEYS = ("from_day", "to_day", "label", "kind")
+HISTORY_INSIGHTS_FINDING_KEYS = ("kind", "tone", "title", "detail", "count",
+                                 "from_day", "to_day", "verb", "verb_label")
+HISTORY_INSIGHTS_BREAKDOWN_KEYS = ("lead", "efficiency_pct", "segments")
+HISTORY_INSIGHTS_SEGMENT_KEYS = ("key", "label", "minutes", "text")
+HISTORY_INSIGHTS_TOKENS_KEYS = ("lead", "days")
+HISTORY_INSIGHTS_TOKEN_DAY_KEYS = ("day", "label", "tokens_k", "text")
+#: The sealed answer's bound before sealing.
+HISTORY_INSIGHTS_MAX_BYTES = 64 * 1024
+
 # A request line plus headers. Anything larger is not a client of ours.
 MAX_HEADER_BYTES = 16 * 1024
 MAX_BODY_BYTES = 256 * 1024
@@ -355,7 +383,7 @@ _OMITTABLE_SECTIONS = (
 # Sections the Mac panel reads on the loopback door and no sealed door ever
 # carries. `phone_picture` is the one seam both phone sites call. `spend` is
 # the dashboard's day at API prices; the phone keeps `fleet_figures`.
-# `setting_asks` is Mission Control's Settings proposals and open request:
+# `setting_asks` is Lead Agents' Settings proposals and open request:
 # Mac only, the phone gets nothing (`docs/transport-contract.md`).
 _LOOPBACK_ONLY_SECTIONS = ("fleet_activity", "spend", "setting_asks",
                            "model_router", "local_split")
@@ -1113,7 +1141,7 @@ class ApiServer:
             # is stated, never inferred: an older daemon sends no section.
             "security": self._daemon.security_snapshot()
             if hasattr(self._daemon, "security_snapshot") else {},
-            # Mission Control: whether the standing chief-of-staff session
+            # Lead Agents: whether the standing lead session
             # is alive, which session it is and where it lives. `available`
             # is stated, never inferred; no handle rides here.
             "mission": self._daemon.mission_snapshot()
@@ -1155,7 +1183,7 @@ class ApiServer:
             # holds no path, URL, key or prompt (`docs/local-model.md`).
             "local_model": self._daemon.local_model_snapshot()
             if hasattr(self._daemon, "local_model_snapshot") else {},
-            # Mission Control's Settings proposals and open request (Mac
+            # Lead Agents' Settings proposals and open request (Mac
             # panel only; `daemon_setting_asks.py`). `available` is stated;
             # loopback-only. Never a preference value beyond the proposal.
             "setting_asks": self._daemon.setting_asks_snapshot()
@@ -1641,6 +1669,18 @@ class ApiServer:
                 status, ctype, body = await self._history_week_for({})
                 await self._respond(writer, status, ctype, body)
                 return
+            if request.path == "/api/history-insights" and request.method == "GET":
+                # History's insights for the Mac's panel: token-gated exactly
+                # as `/api/history-week`; the answer carries each finding's
+                # cards, which the sealed projection never does.
+                if not self._authorised(request):
+                    await self._respond(writer, 403, "application/json",
+                                        b'{"error":"forbidden"}')
+                    return
+                status, ctype, body = await self._history_insights_loopback(
+                    request.query)
+                await self._respond(writer, status, ctype, body)
+                return
             if request.path == "/api/scout-reports" and request.method == "GET":
                 # Token-gated although a read, exactly as `/api/knowledge`:
                 # every watched project's report titles and verdicts, or
@@ -2017,7 +2057,7 @@ class ApiServer:
                     *scouting_call, surface="desk")
                 await self._respond(writer, status, ctype, body)
                 return
-            # Mission Control's two verbs are awaited for the same reason:
+            # Lead Agents' two verbs are awaited for the same reason:
             # open starts a session and spends money, End closes one.
             mission_action = self._mission_request(request)
             if mission_action is not None:
@@ -2025,8 +2065,8 @@ class ApiServer:
                     mission_action, request)
                 await self._respond(writer, status, ctype, body)
                 return
-            # Rebuild & restart is awaited for the same reason as the Mission
-            # Control verbs: "nobody is listening" is news the presser gets.
+            # Rebuild & restart is awaited for the same reason as the Lead
+            # Agents verbs: "nobody is listening" is news the presser gets.
             app_action = self._app_request(request)
             if app_action is not None:
                 status, ctype, body = await self._app_action(app_action)
@@ -2047,7 +2087,7 @@ class ApiServer:
                     *lessons_action)
                 await self._respond(writer, status, ctype, body)
                 return
-            # The panel's two bookkeeping posts for Mission Control's Settings
+            # The panel's two bookkeeping posts for Lead Agents' Settings
             # proposals: the inventory and "this proposal was applied".
             setting_action = self._setting_request(request)
             if setting_action is not None:
@@ -2073,6 +2113,19 @@ class ApiServer:
             if answers is not None:
                 status, ctype, body = await self._answer_questions(*answers)
                 await self._respond(writer, status, ctype, body)
+                return
+            # The dashboard's processes box: an ungated loopback read like
+            # `/api/vitals-history`, awaited on the executor because it runs
+            # `ps` and `ioreg` (`process_census.py`). Past `_loopback_host`;
+            # no sealed door or action list names it, so process names never
+            # leave the Mac.
+            if request.path == "/api/processes" and request.method == "GET":
+                census = getattr(self._daemon, "process_census_snapshot", None)
+                reply = (await asyncio.get_running_loop().run_in_executor(
+                    None, census)) if census is not None else {
+                    "available": False, "groups": []}
+                await self._respond(writer, 200, "application/json",
+                                    json.dumps(reply).encode())
                 return
             route_started = time.perf_counter()
             status, ctype, body = self._route(request)
@@ -2279,7 +2332,7 @@ class ApiServer:
             # action list.
             return self._flags_read(request)
         if request.path == "/api/analytics-review" and request.method == "GET":
-            # The open daily analytics review's digest, for Mission Control's
+            # The open daily analytics review's digest, for Lead Agents'
             # `curl` (`docs/analytics.md`, *The daily review*). An ungated
             # loopback read like `/api/flags`: past `_loopback_host`, on no
             # sealed door and no action list, served from a string held in
@@ -2291,9 +2344,9 @@ class ApiServer:
                     b"no analytics review is open right now\n"
             return 200, "text/markdown; charset=utf-8", text.encode("utf-8")
         if request.path == "/api/settings-list" and request.method == "GET":
-            # The Settings inventory the panel published, for Mission
-            # Control's `curl` (`docs/transport-contract.md`, *Mission
-            # Control's settings asks are loopback-only*). An ungated
+            # The Settings inventory the panel published, for Lead
+            # Agents' `curl` (`docs/transport-contract.md`, *Lead
+            # Agents' settings asks are loopback-only*). An ungated
             # loopback read like `/api/analytics-review`: past
             # `_loopback_host`, on no sealed door and no action list. Row
             # names and on/off only; never a value anybody typed.
@@ -2307,7 +2360,7 @@ class ApiServer:
             return 200, "text/plain; charset=utf-8", text.encode("utf-8")
         if request.path == "/api/state/pretty" and request.method == "GET":
             # The same picture, indented — for a reader that works in lines.
-            # `/api/state` is one line of ~100 KB, which Mission Control's
+            # `/api/state` is one line of ~100 KB, which Lead Agents'
             # `Read` refuses whole (a token ceiling, not a permission) and
             # whose only `Grep` hit is "[Omitted long matching line]"; the
             # brief's pre-approved curl (`mission.CURL_RULE`) cannot carry a
@@ -2356,6 +2409,12 @@ class ApiServer:
                   else "lt_800" if n < 800 else "gte_800")
         tracker("comm_message_sent", {"surface": "phone", "target": target,
                                       "chars_bucket": bucket}, source=source)
+        # The Chief Agent's **Status & next** button, matched by its fixed
+        # line (`chief.STATUS_LINE`); the words are never sent. Imported
+        # here, not at the top: `chief` pulls in the channel server.
+        from . import chief as chief_mod
+        if text == chief_mod.STATUS_LINE:
+            tracker("chief_status_pressed", {"surface": "phone"}, source=source)
 
     @staticmethod
     def _with_refusal_code(status: int, ctype: str, body: bytes) -> bytes:
@@ -3048,10 +3107,10 @@ class ApiServer:
         return 200, "application/json", json.dumps(
             report, allow_nan=False).encode()
 
-    #: The two Mission Control verbs, one name each.
+    #: The two Lead Agents verbs, one name each.
     MISSION_ACTIONS = ("mission_open", "mission_end",
                        "mission_tab_open", "mission_tab_close",
-                       "mission_tab_rename")
+                       "mission_tab_rename", "support_open", "chief_open")
 
     def _mission_request(self, request: _Request):
         """The action name if this is an authorised `mission_open` /
@@ -3071,7 +3130,7 @@ class ApiServer:
         return str(action)
 
     async def _mission(self, action: str, request: Optional[_Request] = None):
-        """Open or end Mission Control, or open or close one of its extra
+        """Open or end Lead Agents, or open or close one of its extra
         tabs. `_spawn_terminal`'s answer shape: 200 with the daemon's
         detail, 409 for a refusal in its own words. `mission_tab_close`
         reads one payload field, `tab` (the id `mission.tabs` publishes)."""
@@ -3092,6 +3151,22 @@ class ApiServer:
                     local_model=model)
             else:
                 ok, detail = await self._daemon.open_mission_tab()
+        elif action == "support_open":
+            # The rail's Support Agents tile: the daemon picks the local
+            # model itself; the one field read is `another` (a bool, the +
+            # on Support Agents' strip asking for a second tab).
+            payload = request.json() if request is not None else {}
+            another = (isinstance(payload, dict)
+                       and payload.get("another") is True)
+            if another:
+                ok, detail = await self._daemon.open_mission_tab(
+                    support=True, another=True)
+            else:
+                ok, detail = await self._daemon.open_mission_tab(support=True)
+        elif action == "chief_open":
+            # The rail's Chief Agent tile and the phone's Chief Agent tab: no
+            # payload field is read; at most one Chief Agent, found alive or opened.
+            ok, detail = await self._daemon.open_mission_tab(chief=True)
         elif action == "mission_tab_close":
             payload = request.json() if request is not None else {}
             tab = payload.get("tab") if isinstance(payload, dict) else None
@@ -3270,7 +3345,7 @@ class ApiServer:
         report = await self._daemon.pilot_lessons_report()
         return 200, "application/json", json.dumps(report).encode()
 
-    #: The panel's two bookkeeping posts for Mission Control's Settings
+    #: The panel's two bookkeeping posts for Lead Agents' Settings
     #: proposals. Desk token only; on neither `LAN_ACTIONS` nor
     #: `REMOTE_ACTIONS` nor `SESSION_ACTIONS`, so no phone and no agent. Neither
     #: carries a preference: the row's own toggle goes by the menu-bar app.
@@ -3812,6 +3887,14 @@ class ApiServer:
                                     json.dumps(
                                         {"error": HOME_UPDATE_REFUSAL}).encode())
                 return
+            if request.path == "/api/history-insights" and request.method == "GET":
+                # The insights ride the sealed `history_insights` kind on
+                # `/api/home`, never plaintext.
+                self._record_access("lan", peer, "plaintext")
+                await self._respond(writer, 426, "application/json",
+                                    json.dumps(
+                                        {"error": HOME_UPDATE_REFUSAL}).encode())
+                return
             if request.path == "/api/history-week" and request.method == "GET":
                 # The week rides the sealed `history_week` kind on
                 # `/api/home`, never plaintext. `/api/history` is not listed
@@ -4043,7 +4126,8 @@ class ApiServer:
                     "terminal", "conversation", "done", "knowledge",
                     "access_log", "bearings", "scout_reports",
                     "scout_report", "autopilot", "manual_checks", "plans", "plan", "image",
-                    "history_week", "card_changes", "scouting", "review_offer",
+                    "history_week", "history_insights", "card_changes", "scouting",
+                    "review_offer",
                     "worktrees", "project_git", "analytics", "action"):
             status, ctype, out = await self._sealed_run(
                 kind, payload, device_id, actions=self.LAN_ACTIONS,
@@ -4617,7 +4701,7 @@ class ApiServer:
         # `board_message` above all carry free text a person typed into a
         # live session — and this verb reaches a **narrower** set of
         # sessions than any of them: only ones Dark Army owns the pty of — a
-        # dispatched card, an ad-hoc terminal or Mission Control. A
+        # dispatched card, an ad-hoc terminal or Lead Agents. A
         # leading slash is typed, the same
         # way the desk types one. An open permission prompt is
         # `TERMINAL_PROMPT_REFUSAL`. A **control character** — any C0 byte
@@ -4680,7 +4764,7 @@ class ApiServer:
         # and can raise none; the log entry stays. No parenthesis in this
         # block.
         "access_alert_ack",
-        # Opening Mission Control from the phone's Comm tab. Strictly less
+        # Opening Lead Agents from the phone's Comm tab. Strictly less
         # than board_dispatch, which is on this tuple and starts arbitrary
         # card work: one fixed executable in one fixed enrolled folder with
         # one fixed brief and a constant opening prompt, at most one alive,
@@ -4692,7 +4776,7 @@ class ApiServer:
         # by identity at the moment it fires; a mistaken End costs one
         # reopen. No parenthesis in this block.
         "mission_end",
-        # One more Mission Control terminal, and closing one: mission_open
+        # One more Lead Agents terminal, and closing one: mission_open
         # and mission_end's reach exactly, the same fixed session in the
         # same folder, at most four extra, closed by identity. It may carry
         # one optional local model tag that the Mac checks against the list
@@ -4700,6 +4784,10 @@ class ApiServer:
         # parenthesis in this block.
         "mission_tab_open",
         "mission_tab_close",
+        # The Chief Agent: mission_tab_open's reach with no field
+        # read, at most one alive, found alive or opened. The phone's Chief Agent tab
+        # opens him. No parenthesis in this block.
+        "chief_open",
         # Starting a review run from the phone's Menu. It opens a session
         # that can act on the project, so its reach is bounded by
         # terminal_input and no lower: one provider in one enrolled folder
@@ -4940,7 +5028,7 @@ class ApiServer:
         # of the line above: answering an agent in its own words from
         # wherever you are is the whole point of the terminal stream, and
         # the verb reaches only sessions on a pty Dark Army hosts — a dispatched
-        # card, an ad-hoc terminal or Mission Control. A leading
+        # card, an ad-hoc terminal or Lead Agents. A leading
         # slash is typed, the same way the desk types one. An open
         # permission prompt is `TERMINAL_PROMPT_REFUSAL`; a control
         # character is `TERMINAL_CONTROL_REFUSAL`. Away it rides the lease
@@ -4991,8 +5079,8 @@ class ApiServer:
         # rides the lease like every other write. No parenthesis in this
         # block.
         "access_alert_ack",
-        # Away as well as at home, and its own decision: asking Mission
-        # Control what the agents are doing from the train is exactly what
+        # Away as well as at home, and its own decision: asking Lead
+        # Agents what the agents are doing from the train is exactly what
         # the relay exists for, and the verb can start nothing but that one
         # session in that one folder. Away it rides the lease, Face ID and
         # the receipt token like every write. No parenthesis in this block.
@@ -5009,6 +5097,10 @@ class ApiServer:
         # parenthesis in this block.
         "mission_tab_open",
         "mission_tab_close",
+        # Away as well as at home: the Chief Agent is who the person talks
+        # to from the train. mission_tab_open's reach, no field read, at most
+        # one alive. No parenthesis in this block.
+        "chief_open",
         # Away as well as at home, and its own decision: a review of what
         # is not yet on the remote is a thing to start from the train, and
         # the press can start nothing but that one provider in that one
@@ -5143,6 +5235,8 @@ class ApiServer:
     BOT_NEVER_ACTIONS = frozenset({
         "board_accept_outcome", "board_request_revision", "spawn_terminal",
         "autopilot_fix",
+        # Opening the Chief Agent, who starts cards, is the person's call.
+        "chief_open",
         # What to scout and which ideas to plan or drop is the person's call.
         "scouting_add", "scouting_plan", "scouting_delete",
         # Sending a link to Magpie and spending the person's Claude usage on
@@ -5530,7 +5624,7 @@ class ApiServer:
             return (200 if ok else 409), "application/json", json.dumps(
                 {"ok": ok, "detail": detail or ""}).encode()
         if action in ("mission_tab_open", "mission_tab_close",
-                      "mission_tab_rename"):
+                      "mission_tab_rename", "chief_open"):
             # The panel route's own handler: `tab` is the field read, and
             # `name` for a rename.
             return await self._mission(action, _PayloadOnly(payload))
@@ -6086,6 +6180,11 @@ class ApiServer:
             # branch — neither action tuple, no lease check, no
             # `remote_activity` record. It takes no query; the week is fixed.
             return await self._history_week_for(payload)
+        if kind == "history_insights":
+            # The phone's History insights: a **read**, above the `action`
+            # branch like `history_week` — neither action tuple, no lease
+            # check, no `remote_activity` record. Only `range` is read.
+            return await self._history_insights_for(payload)
         if kind == "action":
             action = str(payload.get("action") or "")
             # `board_create` alone is exempt: a card may be written *with*
@@ -7042,6 +7141,124 @@ class ApiServer:
         if limits is not None:
             body["limits"] = limits
         return 200, "application/json", self._history_week_page_bytes(body)
+
+    def _insight_board_cards(self):
+        """The few fields of the last published board snapshot the insight
+        rules read, copied on the loop."""
+        out = []
+        board = self._board if isinstance(self._board, dict) else {}
+        for card in board.get("cards") or []:
+            if not isinstance(card, dict) or not card.get("id"):
+                continue
+            out.append({
+                "id": str(card["id"]), "title": str(card.get("title") or ""),
+                "column": str(card.get("column_name") or card.get("column") or ""),
+                "root": str(card.get("root") or ""),
+                "worktree_branch": str(card.get("worktree_branch") or ""),
+                "review_merge_offered": bool(card.get("review_merge_offered")),
+                "review_merge_running": bool(card.get("review_merge_running")),
+            })
+        return out
+
+    async def _history_insights_loopback(self, query):
+        """`GET /api/history-insights?range=&root=`: the full composer answer."""
+        try:
+            params = parse_qs(query, keep_blank_values=True)
+            if any(len(v) != 1 for v in params.values()):
+                raise ValueError("report parameters must not repeat")
+            key = params.get("range", ["30d"])[0]
+            if key not in insights.RANGES:
+                return 400, "application/json", b'{"error":"unknown range"}'
+            root = params.get("root", [""])[0]
+            if len(root) > 1024:
+                return 400, "application/json", json.dumps(
+                    {"error": "a project root must be at most 1024 characters"}
+                ).encode()
+        except (ValueError, TypeError) as exc:
+            return 400, "application/json", json.dumps({"error": str(exc)}).encode()
+        if root:
+            root = str(Path(root).resolve())
+        handler = getattr(self._daemon, "insights_report", None)
+        if handler is None:
+            report = {"available": False, "range": key,
+                      "reason": "this Mac's Dark Army does not compose insights"}
+        else:
+            report = await handler(key, root, self._insight_board_cards())
+        return 200, "application/json", json.dumps(
+            report, allow_nan=False, default=str).encode()
+
+    async def _history_insights_for(self, payload=None):
+        """The sealed `history_insights` read: only `payload["range"]` is read
+        (closed set, `30d` otherwise); the project is always every project. The
+        answer is rebuilt from `HISTORY_INSIGHTS_*_KEYS`, finding verbs are
+        rewritten for a phone that has no write for them, and the page is
+        bounded at 64 KB (`tokens.days`, then `chart.markers`, are dropped and
+        `truncated: true` says so)."""
+        key = payload.get("range") if isinstance(payload, dict) else None
+        key = key if isinstance(key, str) and key in insights.RANGES else "30d"
+        handler = getattr(self._daemon, "insights_report", None)
+        report = None
+        if handler is not None:
+            report = await handler(key, "", self._insight_board_cards())
+        if not isinstance(report, dict) or not report.get("available"):
+            reason = report.get("reason") if isinstance(report, dict) else ""
+            body = {"available": False, "range": key,
+                    "reason": str(reason or "the insights could not be read")}
+            return 200, "application/json", json.dumps(body).encode()
+
+        def pick(row, keys):
+            out = {}
+            for name in keys:
+                value = row.get(name) if isinstance(row, dict) else None
+                if value is not None:
+                    out[name] = value
+            return out
+
+        def rows(items, keys):
+            return [pick(r, keys) for r in items or [] if isinstance(r, dict)]
+
+        body = pick(report, [k for k in HISTORY_INSIGHTS_BODY_KEYS
+                             if k not in ("figures", "chart", "findings",
+                                          "breakdown", "tokens")])
+        body["figures"] = rows(report.get("figures"), HISTORY_INSIGHTS_FIGURE_KEYS)
+        chart = report.get("chart") if isinstance(report.get("chart"), dict) else {}
+        out_chart = pick(chart, [k for k in HISTORY_INSIGHTS_CHART_KEYS
+                                 if k not in ("end_labels", "days", "markers", "spans")])
+        out_chart["end_labels"] = pick(chart.get("end_labels"),
+                                       HISTORY_INSIGHTS_END_LABEL_KEYS)
+        out_chart["days"] = rows(chart.get("days"), HISTORY_INSIGHTS_DAY_KEYS)
+        out_chart["markers"] = rows(chart.get("markers"), HISTORY_INSIGHTS_MARKER_KEYS)
+        out_chart["spans"] = rows(chart.get("spans"), HISTORY_INSIGHTS_SPAN_KEYS)
+        body["chart"] = out_chart
+        findings = rows(report.get("findings"), HISTORY_INSIGHTS_FINDING_KEYS)
+        for finding in findings:
+            # The phone's one button navigates to its own Board tab; every
+            # other verb is a Mac act and reads as text.
+            if finding.get("verb") == "review_merge_all":
+                finding["verb"], finding["verb_label"] = "open_board", "Open the board"
+            else:
+                finding["verb"], finding["verb_label"] = "", ""
+        body["findings"] = findings
+        breakdown = report.get("breakdown") if isinstance(
+            report.get("breakdown"), dict) else {}
+        out_break = pick(breakdown, [k for k in HISTORY_INSIGHTS_BREAKDOWN_KEYS
+                                     if k != "segments"])
+        out_break["segments"] = rows(breakdown.get("segments"),
+                                     HISTORY_INSIGHTS_SEGMENT_KEYS)
+        body["breakdown"] = out_break
+        tokens = report.get("tokens") if isinstance(report.get("tokens"), dict) else {}
+        out_tokens = pick(tokens, [k for k in HISTORY_INSIGHTS_TOKENS_KEYS if k != "days"])
+        out_tokens["days"] = rows(tokens.get("days"), HISTORY_INSIGHTS_TOKEN_DAY_KEYS)
+        body["tokens"] = out_tokens
+        out = json.dumps(body, allow_nan=False, default=str).encode()
+        if len(out) > HISTORY_INSIGHTS_MAX_BYTES:
+            body["truncated"] = True
+            body["tokens"]["days"] = []
+            out = json.dumps(body, allow_nan=False, default=str).encode()
+        if len(out) > HISTORY_INSIGHTS_MAX_BYTES:
+            body["chart"]["markers"] = []
+            out = json.dumps(body, allow_nan=False, default=str).encode()
+        return 200, "application/json", out
 
     async def _history_week_limits(self, pick):
         """Claude's limit pressure for the week, projected through

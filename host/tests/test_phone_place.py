@@ -195,7 +195,7 @@ def test_anything_waiting_wins_over_the_place(place_bin):
 
 
 def test_the_raw_terminal_comes_back_as_the_chat(place_bin):
-    # The chat is the `Conversation` screen (its chip reads Terminal); the raw
+    # The chat is the `Conversation` screen (its chip reads Chat); the raw
     # emulator is a live socket, so a restore lands on the chat instead.
     out = _run(place_bin, screens=["Terminal", "Conversation", "Details", "Main",
                                    "bogus", ""])

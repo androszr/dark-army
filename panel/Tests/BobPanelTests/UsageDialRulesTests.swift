@@ -1,0 +1,128 @@
+import XCTest
+@testable import BobPanel
+
+/// How the right column folds usage windows into one dial per account
+/// (`UsageDialRules`), over bars decoded through the panel's own `UsageBar`.
+final class UsageDialRulesTests: XCTestCase {
+    private func bars(_ json: String) throws -> [UsageBar] {
+        try JSONDecoder().decode([UsageBar].self, from: Data(json.utf8))
+    }
+
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func everyone() throws -> [UsageBar] {
+        try bars("""
+        [
+          {"kind":"session","provider":"claude","account":"main","account_label":"Main","title":"Current session","percent":100,"stale":true},
+          {"kind":"weekly_all","provider":"claude","account":"main","account_label":"Main","title":"Current week (all models)","percent":87},
+          {"kind":"weekly_scoped","provider":"claude","account":"main","account_label":"Main","title":"Current week (Fable)","percent":0},
+          {"kind":"codex_primary","provider":"codex","label":"5h","title":"Codex, 5h","percent":42},
+          {"kind":"codex_secondary","provider":"codex","label":"7d","title":"Codex, 7d","percent":61},
+          {"kind":"grok_weekly","provider":"grok","title":"Grok, this week","percent":23},
+          {"kind":"session","provider":"claude","account":"318aee24","account_label":"bob","title":"Current session · bob","percent":30},
+          {"kind":"weekly_all","provider":"claude","account":"318aee24","account_label":"bob","title":"Current week (all models) · bob","percent":14}
+        ]
+        """)
+    }
+
+    func testOneDialPerAccountWithTheOtherClaudeAccountBesideMain() throws {
+        let dials = UsageDialRules.dials(try everyone())
+        XCTAssertEqual(dials.map(\.name), ["Main", "bob", "Codex", "Grok"])
+    }
+
+    func testFiveHoursOutsideSevenDaysInsideFableMinor() throws {
+        let main = UsageDialRules.dials(try everyone())[0]
+        XCTAssertEqual(main.outer?.kind, "session")
+        XCTAssertEqual(main.inner?.kind, "weekly_all")
+        XCTAssertEqual(main.minor.map(\.kind), ["weekly_scoped"])
+        XCTAssertEqual(UsageDialRules.minorLine(main), "Fable 0%")
+    }
+
+    func testCodexWindowsAreSlottedByTheirLabel() throws {
+        let codex = UsageDialRules.dials(try everyone())[2]
+        XCTAssertEqual(codex.outer?.shortLabel, "5h")
+        XCTAssertEqual(codex.inner?.shortLabel, "7d")
+        XCTAssertEqual(UsageDialRules.length(codex.outer!), 5 * 3600)
+        XCTAssertEqual(UsageDialRules.length(codex.inner!), 7 * 86400)
+    }
+
+    func testGrokIsOneRing() throws {
+        let grok = UsageDialRules.dials(try everyone())[3]
+        XCTAssertEqual(grok.outer?.kind, "grok_weekly")
+        XCTAssertNil(grok.inner)
+        XCTAssertEqual(grok.rings.count, 1)
+    }
+
+    func testAProviderWithNoWindowGetsNoDial() throws {
+        let onlyClaude = try bars("""
+        [{"kind":"session","provider":"claude","title":"Current session","percent":18},
+         {"kind":"weekly_all","provider":"claude","title":"Current week (all models)","percent":42}]
+        """)
+        let dials = UsageDialRules.dials(onlyClaude)
+        XCTAssertEqual(dials.count, 1)
+        XCTAssertEqual(dials[0].name, "Main")
+    }
+
+    func testTheCentreIsTheFullerLiveWindowAndAStaleOneNeverCounts() throws {
+        let dials = UsageDialRules.dials(try everyone())
+        // Main's 5h says 100% but has already reset: the centre is the 7d.
+        XCTAssertEqual(UsageDialRules.centre(dials[0])?.kind, "weekly_all")
+        XCTAssertEqual(UsageDialRules.subline(dials[0]), "5h –")
+        XCTAssertEqual(UsageDialRules.centre(dials[1])?.kind, "session")
+        XCTAssertEqual(UsageDialRules.subline(dials[1]), "7d 14%")
+    }
+
+    func testTiers() {
+        XCTAssertEqual(UsageDialRules.tier(74.9), .calm)
+        XCTAssertEqual(UsageDialRules.tier(75), .tight)
+        XCTAssertEqual(UsageDialRules.tier(90), .critical)
+        XCTAssertEqual(UsageDialRules.tier(nil), .unknown)
+    }
+
+    func testElapsedAndPace() throws {
+        // A 5h window resetting in 1 h is 80% gone.
+        var bar = try bars("""
+        [{"kind":"session","provider":"claude","title":"Current session","percent":50}]
+        """)[0]
+        bar.resetsAt = now.timeIntervalSince1970 + 3600
+        XCTAssertEqual(UsageDialRules.elapsed(bar, now: now)!, 0.8, accuracy: 0.0001)
+        XCTAssertEqual(UsageDialRules.pace(bar, now: now), .behind)
+
+        // 95% used with 20% of the window gone: ahead, and it runs out
+        // before the reset.
+        bar.percent = 95
+        bar.resetsAt = now.timeIntervalSince1970 + 4 * 3600
+        if case .ahead(let full)? = UsageDialRules.pace(bar, now: now) {
+            XCTAssertNotNil(full)
+        } else {
+            XCTFail("expected ahead")
+        }
+
+        // Under 15% of the window gone is too early to call.
+        bar.resetsAt = now.timeIntervalSince1970 + 4.5 * 3600
+        XCTAssertEqual(UsageDialRules.pace(bar, now: now), .early)
+
+        // A stale window has no clock.
+        bar.stale = true
+        XCTAssertNil(UsageDialRules.elapsed(bar, now: now))
+        XCTAssertNil(UsageDialRules.pace(bar, now: now))
+    }
+
+    func testCountdownWords() {
+        let t = now.timeIntervalSince1970
+        XCTAssertEqual(UsageDialRules.countdown(to: t + 3 * 3600 + 50 * 60, now: now), "in 3 h 50 min")
+        XCTAssertEqual(UsageDialRules.countdown(to: t + 86400 + 19 * 3600, now: now), "in 1 d 19 h")
+        XCTAssertEqual(UsageDialRules.countdown(to: t + 12 * 60, now: now), "in 12 min")
+        XCTAssertEqual(UsageDialRules.countdown(to: t - 5, now: now), "now")
+    }
+
+    func testAnUnknownWindowIsMinorNotARing() throws {
+        let odd = try bars("""
+        [{"kind":"session","provider":"claude","title":"Current session","percent":10},
+         {"kind":"weekly_something","provider":"claude","title":"Something new","percent":5}]
+        """)
+        let dial = UsageDialRules.dials(odd)[0]
+        XCTAssertEqual(dial.rings.count, 1)
+        XCTAssertEqual(dial.minor.map(\.kind), ["weekly_something"])
+    }
+}

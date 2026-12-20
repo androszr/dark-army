@@ -475,8 +475,8 @@ def test_a_session_id_for_a_session_bob_does_not_have_resolves_to_nothing():
 def test_a_board_call_after_clear_resolves_to_the_successor_in_the_same_pid():
     """`/clear` gives the Claude process a new id but the channel keeps the
     one it announced at launch. Board calls must land on the live successor
-    — Mission Control's analytics review was refused as "not Mission
-    Control" because the dead id was trusted."""
+    — Lead Agents' analytics review was refused as "not Lead
+    Agents" because the dead id was trusted."""
     daemon = _daemon()
     _attach(daemon, pid=4242, session_id="before-clear")
     daemon._session_states["after-clear"] = {"pid": 4242, "provider": "claude",
@@ -796,11 +796,11 @@ def test_the_handshake_now_advertises_tools():
     assert "claude/channel" in caps["experimental"]
 
 
-def test_tools_list_names_exactly_the_twenty_five_verbs():
+def test_tools_list_names_exactly_the_twenty_seven_verbs():
     """Twenty-five — the board verbs, the goal thread's post and read, the two
-    knowledge ones, Mission Control's ask to start a card, a batch session's
-    move to its next card, Mission Control's new project and its daily-review
-    card, the pilot's route, the tidy verb and Mission Control's two Settings
+    knowledge ones, Lead Agents' ask to start a card, a batch session's
+    move to its next card, Lead Agents' new project and its daily-review
+    card, the pilot's route, the tidy verb and Lead Agents' two Settings
     verbs (propose a switch, open a row) and the two pilot-lessons ones — and the list is exhaustive on
     purpose: every name here is something an agent can do to Dark Army, and a
     twenty-third arriving unnoticed is the thing this assertion exists to
@@ -821,7 +821,10 @@ def test_tools_list_names_exactly_the_twenty_five_verbs():
         "dark_army_tidy_cards",
         "dark_army_propose_setting", "dark_army_open_setting",
         "dark_army_pilot_lessons_read", "dark_army_pilot_lessons_write",
-        "dark_army_report_step"]
+        "dark_army_report_step",
+        # The Chief Agent's own three (`daemon_chief.py`).
+        "dark_army_start_card", "dark_army_delegate",
+        "dark_army_review_merge"]
 
 
 def test_host_argument_defaults_to_claude_and_accepts_codex():

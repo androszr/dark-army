@@ -71,7 +71,7 @@ enum DashboardRules {
 
     /// The resources rows under the shared project choice, order kept: every
     /// row under ALL; under one project only its own sessions. Dark Army
-    /// itself and Mission Control are nobody's project, so a choice drops
+    /// itself and Lead Agents are nobody's project, so a choice drops
     /// them — the working tile's rule. `projects` maps a session to its
     /// agent's project; a session it lacks has ended and belongs to none.
     static func scopedOwners(_ owners: [VitalsOwner], chosen: String,
@@ -114,10 +114,10 @@ enum DashboardRules {
         return (helpers == 1 ? "incl. 1 helper" : "incl. \(helpers) helpers") + " · \(idle) idle"
     }
 
-    /// The working tile's line with Mission Control in it: "incl. 1 MC ·
-    /// 3 helpers · 1 idle". `missions` is Mission Control's working sessions,
+    /// The working tile's line with Lead Agents in it: "incl. 1 MC ·
+    /// 3 helpers · 1 idle". `missions` is Lead Agents' working sessions,
     /// `helpers` every counted row's live subagents (the fleet's and
-    /// Mission Control's); a zero half is left out.
+    /// Lead Agents'); a zero half is left out.
     static func workingLine(missions: Int, helpers: Int, idle: Int) -> String {
         var parts: [String] = []
         if missions > 0 { parts.append("\(missions) MC") }
@@ -134,26 +134,26 @@ enum DashboardRules {
         return (value, line)
     }
 
-    /// The Mission Control box's heading count.
+    /// The Lead Agents box's heading count.
     static func missionCount(_ n: Int) -> String {
         n == 0 ? "none open" : "\(n) active"
     }
 
-    /// What a Mission Control session is on: its title with the `[MC]:`
+    /// What a Lead Agents session is on: its title with the `[Lead]:`
     /// prefix taken off, else what its bucket says.
     static func missionLine(title: String, running: Bool) -> String {
         var text = title.trimmingCharacters(in: .whitespaces)
-        for prefix in ["[MC]:", "[MC]"] where text.hasPrefix(prefix) {
+        for prefix in ["[Lead]:", "[Lead]", "[MC]:", "[MC]"] where text.hasPrefix(prefix) {
             text = String(text.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
             break
         }
-        if text.isEmpty || text == "Mission Control" || text == "Mission Control - Ready" {
+        if text.isEmpty || text == "Lead Agents" || text == "Lead Agents - Ready" {
             return running ? "working on a request" : "waiting for a message"
         }
         return text
     }
 
-    /// The tab a Mission Control session sits in: the main terminal (its
+    /// The tab a Lead Agents session sits in: the main terminal (its
     /// given name, else "main"), or an extra tab (its name, else "tab N").
     static func missionTab(sessionId: String, mainSessionId: String,
                            mainName: String, tabs: [MissionTab]) -> String {
@@ -180,7 +180,7 @@ enum DashboardRules {
 
 /// The phone's dashboard: the first tab, the centre of the app and its
 /// gateway — the panel's dashboard on a phone's width. What needs a decision,
-/// the live fleet, Mission Control, the limits, the pipeline and a jump to
+/// the live fleet, Lead Agents, the limits, the pipeline and a jump to
 /// every other place, each box a door to where it is handled.
 ///
 /// It decides nothing (`DashboardRules`) and opens nothing its own way: a
@@ -300,7 +300,7 @@ struct DashboardView: View {
 
     // MARK: - the rows
 
-    /// The live fleet, Mission Control left out (`FleetView.rows`' rule).
+    /// The live fleet, Lead Agents left out (`FleetView.rows`' rule).
     private var liveRows: [FleetView.Row] {
         FleetView.rows(snapshot: snapshot).filter {
             $0.category == .waiting || $0.category == .running || $0.category == .sleeping
@@ -308,7 +308,7 @@ struct DashboardView: View {
         .sorted { ($0.agent.startedAt ?? 0) > ($1.agent.startedAt ?? 0) }
     }
 
-    /// Mission Control's own live sessions, its main terminal first.
+    /// Lead Agents' own live sessions, its main terminal first.
     private var missionRows: [FleetView.Row] {
         let a = snapshot.agents
         let main = snapshot.mission.sessionId
@@ -330,9 +330,9 @@ struct DashboardView: View {
             + rows.reduce(0) { $0 + max(0, $1.agent.subagents) }
     }
 
-    /// The fleet rows plus Mission Control's own, each session once: a
-    /// Mission Control with live helpers is on both lists. The working
-    /// count reads this, so Mission Control and its helpers are working too.
+    /// The fleet rows plus Lead Agents' own, each session once: a
+    /// Lead Agents with live helpers is on both lists. The working
+    /// count reads this, so Lead Agents and its helpers are working too.
     private func withMission(_ rows: [FleetView.Row]) -> [FleetView.Row] {
         let seen = Set(rows.map(\.agent.sessionId))
         return rows + missionRows.filter { !seen.contains($0.agent.sessionId) }
@@ -433,8 +433,8 @@ struct DashboardView: View {
                                            missions: Set(missionRows.map(\.agent.sessionId)))
     }
 
-    /// A Mission Control row on the resources list says which tab it is
-    /// and what that tab is on — the Mission Control box's own words.
+    /// A Lead Agents row on the resources list says which tab it is
+    /// and what that tab is on — the Lead Agents box's own words.
     private func missionWhat(_ session: String) -> String {
         let mission = snapshot.mission
         let tab = DashboardRules.missionTab(
@@ -443,7 +443,7 @@ struct DashboardView: View {
         let row = missionRows.first { $0.agent.sessionId == session }
         let line = row.map { DashboardRules.missionLine(title: $0.agent.name,
                                                         running: $0.category == .running) }
-        return ["Mission Control", tab, line].compactMap { $0 }.joined(separator: " · ")
+        return ["Lead Agents", tab, line].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func resourceRow(_ owner: VitalsOwner, peak: Double) -> some View {
@@ -508,7 +508,7 @@ struct DashboardView: View {
     private func tiles(inbox: [PhoneInboxItem], shownInbox: [PhoneInboxItem],
                        shownLive: [FleetView.Row]) -> some View {
         let waiting = shownInbox.count
-        // Mission Control is nobody's project: it counts under All only.
+        // Lead Agents is nobody's project: it counts under All only.
         let counted = narrowed ? shownLive : withMission(shownLive)
         let working = workingCount(counted)
         let idle = shownLive.filter { $0.category == .sleeping }.count
@@ -693,17 +693,17 @@ struct DashboardView: View {
         return agent.currentTool.isEmpty ? "—" : agent.currentTool
     }
 
-    // MARK: - Mission Control
+    // MARK: - Lead Agents
 
     private var missionControl: some View {
         let rows = missionRows
         let mission = snapshot.mission
-        return DashBox(title: "mission control · " + DashboardRules.missionCount(rows.count),
+        return DashBox(title: "lead agents · " + DashboardRules.missionCount(rows.count),
                        symbol: "dot.radiowaves.left.and.right", warn: false,
                        tag: narrowed ? "all projects" : nil,
                        trailing: "comm", onTrailing: { PhoneRouter.shared.go(.comm) }) {
             if rows.isEmpty {
-                DashEmpty(text: "No Mission Control is open.")
+                DashEmpty(text: "No Lead Agents is open.")
             } else {
                 ForEach(rows) { row in
                     let tab = DashboardRules.missionTab(
@@ -726,7 +726,7 @@ struct DashboardView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityElement(children: .combine)
-                    .accessibilityLabel("Mission Control \(tab), \(line)")
+                    .accessibilityLabel("Lead Agents \(tab), \(line)")
                 }
             }
         }

@@ -47,7 +47,7 @@ _TABLE: tuple[tuple[str, str], ...] = (
     ("that item is not waiting on you", "already"),
     ("already being worked on", "already"),
     ("that check already has an outcome", "already"),
-    ("mission control tab is already closed", "already"),
+    ("lead agents tab is already closed", "already"),
     ("low priority was already switched on", "already"),
     # Gone.
     ("no such card", "gone"),
@@ -61,7 +61,7 @@ _TABLE: tuple[tuple[str, str], ...] = (
     (" is not installed on this mac", "setup"),
     ("does not know that place to open a terminal", "setup"),
     ("is not enrolled with dark army", "setup"),
-    ("mission control is not running", "setup"),
+    ("lead agents is not running", "setup"),
     ("did not start this session's terminal", "setup"),
     # Not allowed.
     ("still has a live run", "not_allowed"),

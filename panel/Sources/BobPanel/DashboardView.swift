@@ -15,7 +15,7 @@ struct DashboardView: View {
     let inbox: [InboxItem]
     /// The live fleet across every project, as the Agents table sorts it.
     let live: [SectionRow]
-    /// Mission Control's own live sessions — its main terminal and the Comm
+    /// Lead Agents' own live sessions — its main terminal and the Comm
     /// tab's extra tabs — which `live` leaves out.
     var missions: [SectionRow] = []
     var onOpenItem: (InboxItem) -> Void
@@ -27,7 +27,7 @@ struct DashboardView: View {
     var onInbox: () -> Void
     var onTerminals: () -> Void
     var onPage: (PanelView.Tab) -> Void
-    /// Opens the Terminals view on Mission Control's terminals.
+    /// Opens the Terminals view on Lead Agents' terminals.
     var onMission: () -> Void = {}
     /// The project rail's choice (`BoardPanelMirror.projectFilter`): empty
     /// is All. The rail is covered while the dashboard is up, so the
@@ -43,10 +43,18 @@ struct DashboardView: View {
     /// The last hour of machine readings, polled from
     /// `/api/vitals-history` while the dashboard is on screen.
     @State private var history = VitalsHistory()
+    /// What is using the Mac, process by process, polled from
+    /// `/api/processes` every 5 s while the dashboard is on screen. Until
+    /// it answers (or from an older daemon) the per-session resources box
+    /// stands in.
+    @State private var census: ProcessCensus? = nil
     /// "show all" pressed on Decide now / the live fleet.
     @State private var inboxExpanded = false
     @State private var fleetExpanded = false
     @State private var resourcesExpanded = false
+    /// The *what is using this Mac* box opens folded: a chevron in its
+    /// header unfolds it.
+    @State private var processesFolded = true
     /// Test speed on the local-model box: pressed and waiting, and the
     /// daemon's own words when it declined.
     @State private var speedTesting = false
@@ -67,17 +75,17 @@ struct DashboardView: View {
         /// say they still cover every project.
         let narrowed: Bool
         /// Sessions working, counted from the same rows the live-fleet panel
-        /// lists — Mission Control and its tabs left out (`FleetFold.live`),
+        /// lists — Lead Agents and its tabs left out (`FleetFold.live`),
         /// so the tile and the list cannot disagree. Fleet-wide: it is the
         /// connection's light.
         let working: Int
         /// The working tile's count: the scoped rows, so tile and list agree.
         let scopedWorking: Int
-        /// Every working session and helper, Mission Control's included —
+        /// Every working session and helper, Lead Agents' included —
         /// the headline's number.
         let withMission: Int
-        /// The working tile: its number, Mission Control's working sessions
-        /// and the helpers in it (Mission Control counted under All only).
+        /// The working tile: its number, Lead Agents' working sessions
+        /// and the helpers in it (Lead Agents counted under All only).
         let tileWorking: Int
         let tileMissions: Int
         let tileHelpers: Int
@@ -95,9 +103,9 @@ struct DashboardView: View {
         let scopedWorking = scope.isEmpty ? working
             : DashboardRules.workingCount(shownLive.map(\.category),
                                           helpers: shownLive.map(\.agent.subagents))
-        // Mission Control and its helpers are working too: the headline and
+        // Lead Agents and its helpers are working too: the headline and
         // the tile count them under All (it is nobody's project), each
-        // session once — a Mission Control with helpers is on both lists.
+        // session once — a Lead Agents with helpers is on both lists.
         let seen = Set(live.map(\.id))
         let extra = scope.isEmpty ? missions.filter { !seen.contains($0.id) } : []
         let counted = (scope.isEmpty ? live : shownLive) + extra
@@ -130,10 +138,14 @@ struct DashboardView: View {
             VStack(alignment: .leading, spacing: 14) {
                 headline(f)
                 machine(f)
-                resources(f)
+                if let census, census.available {
+                    processes(f, census)
+                } else {
+                    resources(f)
+                }
                 tiles(f)
                 // What needs a person and what is running share the left
-                // column; Mission Control and the limits sit on the right.
+                // column; Lead Agents and the limits sit on the right.
                 HStack(alignment: .top, spacing: 14) {
                     VStack(spacing: 14) {
                         decisions(f)
@@ -163,6 +175,13 @@ struct DashboardView: View {
             while !Task.isCancelled {
                 if let fresh = await client.vitalsHistory() { history = fresh }
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
+            }
+        }
+        .task(id: client.visible) {
+            guard client.visible else { return }
+            while !Task.isCancelled {
+                if let fresh = await client.processCensus() { census = fresh }
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
             }
         }
     }
@@ -303,6 +322,41 @@ struct DashboardView: View {
         }
     }
 
+    // MARK: - processes: what is using the Mac, inside and outside
+
+    /// Every session's processes and Dark Army's own, and every other app
+    /// with its helpers folded under it (`process_census.py`). The whole
+    /// Mac, whatever the rail narrows.
+    private func processes(_ f: Figures, _ census: ProcessCensus) -> some View {
+        DashPanel(title: "what is using this Mac · now", symbol: "cpu",
+                  ink: Theme.phosphor, tag: f.narrowed ? "all projects" : nil,
+                  trailing: nil, onTrailing: nil, folded: $processesFolded) {
+            ProcessesBoxBody(census: census,
+                             gpuPct: f.snapshot.vitals.gpuPct,
+                             label: { ownerLabel($0) },
+                             onOpen: { openOwner($0) })
+        }
+    }
+
+    /// A session row's words on the processes box: the resources row's own.
+    private func ownerLabel(_ session: String) -> ProcessOwnerLabel {
+        let agent = client.snapshot.agents.row(session: session)?.0
+        let row = liveRow(session)
+        let isMission = row.map { r in missions.contains { $0.id == r.id } } ?? false
+        let card = cardCache.card(forSession: session, board: client.snapshot.board)
+            ?? client.snapshot.board.cards.first { $0.reviewSessionId == session }
+        let what = isMission ? missionWhat(session, row: row)
+            : card?.title ?? agent.map(doing) ?? "session ended"
+        return ProcessOwnerLabel(who: agent.map(name) ?? String(session.prefix(6)),
+                                 project: agent?.project ?? "",
+                                 what: what, canOpen: row != nil)
+    }
+
+    private func openOwner(_ session: String) {
+        guard let row = liveRow(session) else { return }
+        if missions.contains(where: { $0.id == row.id }) { onMission() } else { onOpenAgent(row) }
+    }
+
     /// The resources rows under the rail's choice (`DashboardRules.scopedOwners`).
     private func scopedOwners(_ snapshot: Snapshot) -> [VitalsOwner] {
         let owners = snapshot.vitals.top
@@ -317,15 +371,15 @@ struct DashboardView: View {
                                            missions: Set(missions.map(\.agent.sessionId)))
     }
 
-    /// The live row a resources line opens, from the fleet or Mission
-    /// Control's own sessions.
+    /// The live row a resources line opens, from the fleet or Lead
+    /// Agents' own sessions.
     private func liveRow(_ session: String) -> SectionRow? {
         live.first { $0.agent.sessionId == session }
             ?? missions.first { $0.agent.sessionId == session }
     }
 
-    /// A Mission Control row on the resources list says which tab it is
-    /// and what that tab is on — the Mission Control box's own words.
+    /// A Lead Agents row on the resources list says which tab it is
+    /// and what that tab is on — the Lead Agents box's own words.
     private func missionWhat(_ session: String, row: SectionRow?) -> String {
         let mission = client.snapshot.mission
         let tab = DashboardRules.missionTab(
@@ -333,7 +387,7 @@ struct DashboardView: View {
             mainName: mission.mainName, tabs: mission.tabs)
         let line = row.map { DashboardRules.missionLine(title: $0.agent.name,
                                                         activity: $0.agent.agentActivity) }
-        return ["Mission Control", tab, line].compactMap { $0 }.joined(separator: " · ")
+        return ["Lead Agents", tab, line].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func resourceRow(_ owner: VitalsOwner, peak: Double) -> some View {
@@ -682,18 +736,18 @@ struct DashboardView: View {
         }
     }
 
-    // MARK: - Mission Control (its own sessions, left out of the fleet)
+    // MARK: - Lead Agents (its own sessions, left out of the fleet)
 
     private func missionControl(_ f: Figures) -> some View {
         let mission = f.snapshot.mission
         let narrowed = f.narrowed
-        return DashPanel(title: "mission control · "
+        return DashPanel(title: "lead agents · "
                             + DashboardRules.missionCount(missions.count),
                          symbol: "dot.radiowaves.left.and.right", ink: Theme.phosphor,
                          tag: narrowed ? "all projects" : nil,
                          trailing: "open", onTrailing: onMission) {
             if missions.isEmpty {
-                Text("No Mission Control is open.")
+                Text("No Lead Agents is open.")
                     .font(Theme.mono(11)).foregroundStyle(Theme.dim)
                     .padding(12)
             } else {
@@ -724,7 +778,7 @@ struct DashboardView: View {
                     }
                     .buttonStyle(.plain)
                     .clickable()
-                    .accessibilityLabel("Mission Control \(tab), \(line)")
+                    .accessibilityLabel("Lead Agents \(tab), \(line)")
                 }
             }
         }
@@ -1227,11 +1281,22 @@ private struct DashPanel<Content: View>: View {
     var tag: String? = nil
     let trailing: String?
     let onTrailing: (() -> Void)?
+    /// A box that folds: a chevron leads its header, a press on the header
+    /// folds or unfolds it, and a folded box shows its header alone.
+    var folded: Binding<Bool>? = nil
     @ViewBuilder var content: Content
+
+    private var isFolded: Bool { folded?.wrappedValue ?? false }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
+                if folded != nil {
+                    Image(systemName: isFolded ? "chevron.right" : "chevron.down")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Theme.dim)
+                        .frame(width: 10)
+                }
                 IconBadge(symbol: symbol, tone: ink == Theme.amber ? .warn : .normal,
                           size: .header)
                 Text("> " + title).font(Theme.mono(12, weight: .bold)).foregroundStyle(ink)
@@ -1248,8 +1313,16 @@ private struct DashPanel<Content: View>: View {
                 }
             }
             .padding(.horizontal, 12).padding(.vertical, 9)
-            Divider()
-            content
+            .contentShape(Rectangle())
+            .onTapGesture {
+                guard let folded else { return }
+                withAnimation(.easeInOut(duration: 0.15)) { folded.wrappedValue.toggle() }
+            }
+            .help(folded == nil ? "" : (isFolded ? "Expand" : "Collapse"))
+            if !isFolded {
+                Divider()
+                content
+            }
         }
         .background(RoundedRectangle(cornerRadius: Theme.corner).fill(Theme.card))
         .overlay(RoundedRectangle(cornerRadius: Theme.corner).stroke(Theme.rule, lineWidth: 1))

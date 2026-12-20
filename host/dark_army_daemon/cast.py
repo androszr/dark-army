@@ -71,6 +71,9 @@ def character_for(nickname: str, session_id: str) -> str:
     that way since `character(forNickname:)` arrived.
     """
     nick = (nickname or "").lower()
+    if nick == "chief":
+        # The Chief Agent's own face (`identity.CHIEF_FACE`).
+        return nick
     for name in NAMES:
         if name.lower() == nick:
             return nick

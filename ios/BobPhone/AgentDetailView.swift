@@ -53,8 +53,8 @@ enum DetailTab: String, CaseIterable {
 ///
 /// A row without a hosted terminal is, almost always, a session in an
 /// editor window — but not when Dark Army itself opened its terminal
-/// (`originBy == "adhoc"`, the + TERMINAL press, or `"mission"`, Mission
-/// Control's standing terminal): that terminal was never
+/// (`originBy == "adhoc"`, the + TERMINAL press, or `"mission"`, Lead
+/// Agents' standing terminal): that terminal was never
 /// in an editor, and if the daemon no longer holds it the session inside
 /// died with it. Saying "find it in the editor yourself" about it sent a
 /// person looking for a tab that does not exist. The daemon retires such a
@@ -336,10 +336,10 @@ struct AgentDetailView: View {
                 ConversationScreen(
                     agent: agent, stopped: stopped, client: client,
                     retainedReply: sheetEntry?.replyDraft(for: agent.sessionId),
-                    ask: AgentSheetLead.questionText(agent.questionList.map(\.text)),
-                    running: liveCategory == .running,
-                    now: PhoneAgentFacts.head(agent: agent, category: liveCategory),
                     typing: keyboardUp,
+                    running: liveCategory == .running,
+                    ended: liveCategory == .finished || liveCategory == .abandoned,
+                    waiting: !prompts.isEmpty || !agent.questionList.isEmpty,
                     onRaw: AgentScreen.offersRaw(hosted: hostedTerminal)
                         ? { openRaw() } : nil,
                     close: agent.canClose
@@ -960,7 +960,7 @@ struct AgentDetailView: View {
 
     private var detailsScreen: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 20) {
                 if client.refreshing {
                     AgentChatterView(.line, wait: .refreshing, seed: "refresh",
                                      spoken: "Checking with the Mac")
@@ -981,31 +981,43 @@ struct AgentDetailView: View {
     }
 
     @ViewBuilder private var rest: some View {
-        CollaborationView(client: client, focus: .session(provider: agent.provider, id: agent.sessionId))
-        Rectangle().fill(Theme.hair).frame(height: 1)
-        header
-        originLead
-        // Secondary and always one line: a size smaller than the facts,
-        // shrinking to fit (the longest line is 52 characters, ~0.75 on a
-        // 375pt phone) and truncating only below that floor.
-        if !quote.isEmpty {
-            Text(quote)
-                .font(Theme.mono(Self.quoteSize))
-                .foregroundStyle(Theme.dim)
-                .lineLimit(1)
-                .minimumScaleFactor(Self.quoteMinScale)
-                .truncationMode(.tail)
+        PhoneDetailsSection(title: AgentSheetLead.DetailsSection.status.title) {
+            statusSummary
         }
-        facts
-        if !agent.name.isEmpty {
-            Text("cmd       \(agent.name)")
-                .font(Theme.mono(12))
-                .foregroundStyle(Theme.dim)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .textSelection(.enabled)
+        PhoneDetailsSection(title: AgentSheetLead.DetailsSection.latest.title, boxed: false) {
+            body(for: agent)
         }
-        elsewhereTerminal
-        body(for: agent)
+        PhoneDetailsSection(title: AgentSheetLead.DetailsSection.run.title) {
+            ForEach(runFacts, id: \.self) { fact in
+                PhoneFactRow(fact: fact, stacked: dynamicTypeSize.isAccessibilitySize)
+            }
+        }
+        PhoneDetailsSection(title: AgentSheetLead.DetailsSection.place.title) {
+            ForEach(placeFacts, id: \.self) { fact in
+                PhoneFactRow(fact: fact, stacked: dynamicTypeSize.isAccessibilitySize)
+            }
+            elsewhereTerminal
+        }
+        if !agent.originLine.isEmpty || !agent.handoffLine.isEmpty
+            || !agent.areaLine.isEmpty || !quote.isEmpty {
+            PhoneDetailsSection(title: AgentSheetLead.DetailsSection.origin.title) {
+                originLead
+                // Secondary and always one line: a size smaller than the facts,
+                // shrinking to fit (the longest line is 52 characters, ~0.75 on a
+                // 375pt phone) and truncating only below that floor.
+                if !quote.isEmpty {
+                    Text(quote)
+                        .font(Theme.mono(Self.quoteSize))
+                        .foregroundStyle(Theme.dim)
+                        .lineLimit(1)
+                        .minimumScaleFactor(Self.quoteMinScale)
+                        .truncationMode(.tail)
+                }
+            }
+        }
+        PhoneDetailsSection(title: AgentSheetLead.DetailsSection.collaboration.title, boxed: false) {
+            CollaborationView(client: client, focus: .session(provider: agent.provider, id: agent.sessionId))
+        }
     }
 
     /// The most of the screen the strip above the terminal may take, and
@@ -1148,24 +1160,28 @@ struct AgentDetailView: View {
         }
     }
 
-    private var header: some View {
-        HStack(spacing: 6) {
-            // An `HStack` cannot rewrap across its children, so each word-
-            // bearing cell wraps in place rather than ending in dots. The
-            // `·` separators are one character and need nothing.
-            Text("# stdout").foregroundStyle(Theme.faint)
-                .fixedSize(horizontal: false, vertical: true)
-            Text("·").foregroundStyle(Theme.faint)
-            Text(nickname).foregroundStyle(Theme.phosphorBright)
-                .fixedSize(horizontal: false, vertical: true)
-            Text("·").foregroundStyle(Theme.faint)
-            Text(liveCategory.rawValue)
-                .foregroundStyle(liveCategory == .waiting ? Theme.needsYou : Theme.dim)
+    /// The status box: the state mark, the name, the state word, then what
+    /// the agent is doing right now (including how long it has waited).
+    private var statusSummary: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                StateMarkView(mark: AgentStateMark(bucket: liveCategory.rawValue), size: 11)
+                Text(nickname)
+                    .font(Theme.Text.title.prose(.semibold))
+                    .foregroundStyle(Theme.phosphorBright)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(liveCategory.rawValue)
+                    .font(Theme.Text.meta.mono())
+                    .foregroundStyle(liveCategory == .waiting ? Theme.needsYou : Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text(PhoneAgentFacts.head(agent: agent, category: liveCategory))
+                .font(Theme.Text.body.prose())
+                .foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .font(Theme.mono(11))
-        // Five cells and two bare `·` separators read as seven fragments;
-        // this is one line about one agent, and a landmark to jump to.
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // One agent, one landmark to jump to.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(cardLine.isEmpty
                             ? "\(nickname), \(liveCategory.rawValue)"
@@ -1173,50 +1189,34 @@ struct AgentDetailView: View {
         .accessibilityAddTraits(.isHeader)
     }
 
-    private var facts: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            ForEach(factLines, id: \.self) { line in
-                Text(line)
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.dim)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-    }
-
-    private var factLines: [String] {
-        var lines: [String] = []
-        lines.append("project   \(agent.project.isEmpty ? "—" : agent.project)")
-        if !agent.branch.isEmpty {
-            lines.append("branch    \(agent.branch)")
-        }
-        lines.append("provider  \(agent.provider.isEmpty ? "—" : agent.provider)")
-        if !agent.stats.model.isEmpty {
-            lines.append("model     \(agent.stats.model)")
-        }
-        lines.append("elapsed   \(Self.elapsed(agent.stats.durationSeconds))")
-        if let cost = agent.metrics.costUsd {
-            lines.append(String(format: "cost      $%.2f", cost))
-        }
-        if let ctx = agent.metrics.ctxUsedPct {
-            lines.append(Self.contextLine(ctx: ctx, trend: agent.trend))
-        }
-        if !agent.currentTool.isEmpty {
-            lines.append("tool      \(agent.currentTool)")
-        }
+    private var runFacts: [AgentSheetLead.DetailFact] {
         let isLive = liveCategory == .waiting || liveCategory == .running || liveCategory == .sleeping
+        let helpers: String
         if isLive, agent.subagents > 0 {
             let names = agent.subagentRows.map(\.qualified).filter { !$0.isEmpty }
-            if names.isEmpty {
-                lines.append("helpers   \(agent.subagentSummary)")
-            } else {
-                lines.append("helpers   \(agent.subagents) · " + names.joined(separator: ", "))
-            }
+            helpers = AgentSheetLead.helpersValue(count: agent.subagents, names: names,
+                                                  summary: agent.subagentSummary)
+        } else {
+            helpers = ""
         }
-        if liveCategory == .waiting {
-            lines.append("waiting for you for \(Self.elapsed(agent.idleSeconds))")
-        }
-        return lines
+        return AgentSheetLead.facts([
+            ("time", Self.elapsed(agent.stats.durationSeconds)),
+            ("cost", agent.metrics.costUsd.map { String(format: "$%.2f", $0) } ?? ""),
+            ("context", agent.metrics.ctxUsedPct.map {
+                Self.contextLine(ctx: $0, trend: agent.trend) } ?? ""),
+            ("tool", agent.currentTool),
+            ("helpers", helpers),
+        ])
+    }
+
+    private var placeFacts: [AgentSheetLead.DetailFact] {
+        AgentSheetLead.facts([
+            ("project", agent.project.isEmpty ? "—" : agent.project),
+            ("branch", agent.branch),
+            ("provider", agent.provider.isEmpty ? "—" : agent.provider),
+            ("model", agent.stats.model),
+            ("command", agent.name),
+        ])
     }
 
     /// Where this session's terminal is, when the Mac does not host it.
@@ -1236,20 +1236,16 @@ struct AgentDetailView: View {
             let footnote = whereabouts == .gone || whereabouts == .lost
                 ? whereabouts.hint : "Its screen is on the Mac, not here."
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text("# terminal").foregroundStyle(Theme.faint)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text("·").foregroundStyle(Theme.faint)
-                    Text(whereabouts.label).foregroundStyle(Theme.dim)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .font(Theme.mono(11))
+                Text("terminal · \(whereabouts.label)")
+                    .font(Theme.Text.micro.mono())
+                    .foregroundStyle(Theme.faint)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(sentence)
-                    .font(Theme.mono(13))
-                    .foregroundStyle(Theme.phosphorBright)
+                    .font(Theme.prose(15))
+                    .foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(footnote)
-                    .font(Theme.mono(11))
+                    .font(Theme.prose(13))
                     .foregroundStyle(Theme.faint)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -1281,7 +1277,7 @@ struct AgentDetailView: View {
         if !summary.isEmpty {
             Text(summary)
                 .font(Theme.prose(17))
-                .foregroundStyle(Theme.dim)
+                .foregroundStyle(Theme.text)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
             workReport(for: agent, latest: summary)
@@ -1291,9 +1287,10 @@ struct AgentDetailView: View {
             let shown = agent.workReport?.labelled == true
                 ? WorkReport.prose(before: text) : text
             if !shown.isEmpty {
-                MarkdownText(source: shown, base: 13, mono: true)
+                MarkdownText(source: shown, base: 15)
                     .equatable()
-                    .foregroundStyle(Theme.dim)
+                    .lineSpacing(4)
+                    .foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)
             }
             workReport(for: agent, latest: text)
@@ -1301,8 +1298,8 @@ struct AgentDetailView: View {
             workReport(for: agent, latest: "")
             if agent.lastReport.trimmingCharacters(
                 in: .whitespacesAndNewlines).isEmpty {
-                Text("— no output —")
-                    .font(Theme.mono(11))
+                Text("No message yet.")
+                    .font(Theme.prose(15))
                     .foregroundStyle(Theme.faint)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -1327,9 +1324,11 @@ struct AgentDetailView: View {
                 onOpenCheck: flaggedCard.map { c in { sheets.show(.card(c)) } })
         } else if !report.isEmpty, !latest.contains("## Work done") {
             VStack(alignment: .leading, spacing: 6) {
-                Text("# work done")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.faint)
+                Text("WORK DONE")
+                    .font(Theme.Text.micro.mono(.semibold))
+                    .tracking(0.8)
+                    .foregroundStyle(Theme.phosphor)
+                    .accessibilityAddTraits(.isHeader)
                 MarkdownText(source: report, base: 13, mono: true)
                     .equatable()
                     .foregroundStyle(Theme.dim)
@@ -1998,7 +1997,7 @@ struct AgentDetailView: View {
     /// No rate means the bare percentage; nothing here ever prints a rate the
     /// Mac did not send.
     static func contextLine(ctx: Double, trend: Trend) -> String {
-        var line = "ctx       \(Int(ctx.rounded()))%"
+        var line = "\(Int(ctx.rounded()))%"
         guard let pace = trend.pace, let rate = trend.ctxPctPerMin else { return line }
         // The runway rides only a rising line: the Mac publishes one for any
         // positive slope, and a time-to-full beside "(steady)" contradicts itself.
@@ -2013,8 +2012,8 @@ struct AgentDetailView: View {
     }
 }
 
-/// The labels beneath every row's identity: **Main**, **Terminal** (the
-/// chat; its raw screen opens from inside it) and **Details**.
+/// The labels beneath every row's identity: **Main**, **Chat** (the
+/// old Terminal; its raw screen opens from inside it) and **Details**.
 ///
 /// `FleetView`'s chip idiom. A **file-scope** struct on purpose, not a
 /// member of `AgentDetailView`: the accessibility roster inside that struct
@@ -3074,5 +3073,64 @@ extension View {
             .background(RoundedRectangle(cornerRadius: Theme.cardRadius).fill(fill))
             .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius)
                 .strokeBorder(edge, lineWidth: width))
+    }
+}
+
+/// One boxed group on the Details page, in the card screen's raised-panel
+/// style: a small heading (none for the status box), then the rows. A
+/// **file-scope** struct, outside the counted accessibility roster.
+struct PhoneDetailsSection<Content: View>: View {
+    let title: String
+    var boxed: Bool = true
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !title.isEmpty {
+                Text(title)
+                    .font(Theme.Text.micro.mono(.semibold))
+                    .tracking(0.8)
+                    .foregroundStyle(Theme.phosphor)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            if boxed {
+                VStack(alignment: .leading, spacing: 8) { content }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12).fill(Theme.card))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .strokeBorder(Theme.hair, lineWidth: 1))
+            } else {
+                VStack(alignment: .leading, spacing: 8) { content }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// One labelled fact: a small grey label and its value. The label stacks
+/// above the value at an accessibility text size, and its column is a
+/// minimum width, never a fixed one, so nothing truncates.
+struct PhoneFactRow: View {
+    let fact: AgentSheetLead.DetailFact
+    let stacked: Bool
+
+    var body: some View {
+        AdaptiveStack(stacked: stacked, spacing: 2, rowAlignment: .firstTextBaseline) {
+            Text(fact.label)
+                .font(Theme.Text.micro.mono())
+                .foregroundStyle(Theme.faint)
+                .frame(minWidth: 72, alignment: .leading)
+            Text(fact.value)
+                .font(Theme.Text.meta.mono())
+                .foregroundStyle(Theme.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+        }
+        .accessibilityElement(children: .combine)
     }
 }

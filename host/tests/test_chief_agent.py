@@ -1,0 +1,480 @@
+"""The Chief Agent (`plans/2026-12-20-chief-agent.md`, `docs/chief-agent.md`):
+his tab, his two verbs and his briefing."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from unittest.mock import AsyncMock
+
+import pytest
+
+from dark_army_daemon import analytics, cast, channel_server, chief, identity
+from dark_army_daemon.api_server import ApiServer
+from tests.test_mission_control import (  # noqa: F401 — fixtures
+    _close_all, _enrol, _real_spawn, checkout, daemon)
+from tests.test_mission_local import _ready
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+@pytest.fixture
+def chief_checkout(checkout):
+    (checkout / "docs" / "chief-agent-brief.md").write_text(
+        (REPO / "docs" / "chief-agent-brief.md").read_text())
+    return checkout
+
+
+# --- the tab -----------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_chief_opens_once_with_his_own_brief_and_grant(
+        daemon, chief_checkout, monkeypatch):
+    d, _store = daemon
+    opened: list = []
+    _enrol(monkeypatch, chief_checkout)
+    _real_spawn(monkeypatch, d, opened)
+    diary: list = []
+    monkeypatch.setattr(d, "_log_event",
+                        lambda kind, **kw: diary.append((kind, kw)))
+    try:
+        await d.open_mission()
+        _ready(d)
+        n = len(opened)
+        ok, tab = await d.open_mission_tab(chief=True)
+        assert ok, tab
+        assert len(opened) == n + 1
+        argv = opened[-1]["argv"]
+        assert argv[-1] == chief.OPENING_PROMPT
+        assert argv[argv.index("--agent") + 1] == chief.AGENT_NAME
+        assert argv[argv.index("--name") + 1] == chief.DISPLAY_NAME
+        assert chief.CHANNEL_RULE in argv
+        assert not any(r.startswith(("Edit", "Write", "Bash(*"))
+                       for r in argv)
+        snap = d.mission_snapshot()
+        entry = next(t for t in snap["tabs"] if t["id"] == tab)
+        assert entry["chief"] is True and entry["support"] is False
+        assert ("mission_tab_opened", {"detail": {"kind": "chief"}}) in diary
+        # A second press finds him alive and spawns nothing.
+        _ready(d)
+        assert await d.open_mission_tab(chief=True) == (True, tab)
+        assert len(opened) == n + 1
+        # He is a Lead Agents session for the board verbs, and his own.
+        sid = entry["session_id"]
+        assert d._is_chief_session(sid)
+        assert d._is_mission_session(sid)
+        assert not d._is_chief_session(snap["session_id"])
+    finally:
+        await _close_all(d)
+
+
+@pytest.mark.asyncio
+async def test_the_verbs_refuse_every_session_but_his(daemon, monkeypatch):
+    d, _store = daemon
+    card, detail = await d.chief_start_card("someone-else", "abcdef12")
+    assert card is None and "Chief Agent" in detail
+    ok, detail = await d.chief_delegate("someone-else", "mission", "fix it")
+    assert not ok and "Chief Agent" in detail
+    card, detail = await d.chief_review_merge("someone-else", "abcdef12")
+    assert card is None and "Chief Agent" in detail
+
+
+@pytest.mark.asyncio
+async def test_a_review_is_the_ordinary_review_and_merge_press(daemon, monkeypatch):
+    d, _store = daemon
+    monkeypatch.setattr(d, "_is_chief_session", lambda sid: sid == "bob")
+    monkeypatch.setattr(d, "_board_call", AsyncMock(
+        return_value={"id": "c1", "title": "T", "project": "p"}))
+    press = AsyncMock(return_value=(True, "reviewing"))
+    monkeypatch.setattr(d, "review_merge_card", press)
+    card, detail = await d.chief_review_merge("bob", "c1")
+    assert card["id"] == "c1" and detail == "reviewing"
+    press.assert_awaited_once_with("c1")
+    press.return_value = (False, "nothing to merge")
+    card, detail = await d.chief_review_merge("bob", "c1")
+    assert card is None and detail == "nothing to merge"
+
+
+@pytest.mark.asyncio
+async def test_lead_agents_may_press_review_and_merge_but_support_may_not(
+        daemon, monkeypatch):
+    """The Chief Agent hands Review & merge down to Lead Agents by design; the gate
+    once let only him through, so the hand-off had no hands."""
+    d, _store = daemon
+    monkeypatch.setattr(d, "_is_chief_session", lambda sid: False)
+    monkeypatch.setattr(d, "mission_snapshot", lambda: {
+        "session_id": "lead-main", "alive": True,
+        "tabs": [{"id": "t1", "session_id": "lead-tab"},
+                 {"id": "t2", "session_id": "support-tab", "support": True}]})
+    monkeypatch.setattr(d, "_board_call", AsyncMock(
+        return_value={"id": "c1", "title": "T", "project": "p"}))
+    press = AsyncMock(return_value=(True, "reviewing"))
+    monkeypatch.setattr(d, "review_merge_card", press)
+    for sid in ("lead-main", "lead-tab"):
+        card, detail = await d.chief_review_merge(sid, "c1")
+        assert card["id"] == "c1" and detail == "reviewing"
+    for sid in ("support-tab", "someone-else", ""):
+        card, detail = await d.chief_review_merge(sid, "c1")
+        assert card is None and "Lead Agents" in detail
+    assert press.await_count == 2
+
+
+def test_the_review_and_merge_tool_names_lead_agents():
+    words = channel_server.REVIEW_MERGE_TOOL["description"]
+    assert "Lead Agents" in words and "Only the Chief Agent" not in words
+
+
+@pytest.mark.asyncio
+async def test_a_start_is_the_ordinary_dispatch(daemon, monkeypatch):
+    d, store = daemon
+    monkeypatch.setattr(d, "_is_chief_session", lambda sid: sid == "bob")
+    monkeypatch.setattr(d, "_board_call", AsyncMock(
+        return_value={"id": "c1", "title": "T", "project": "p"}))
+    dispatch = AsyncMock(return_value=(True, "starting"))
+    monkeypatch.setattr(d, "dispatch_card", dispatch)
+    card, detail = await d.chief_start_card("bob", "c1")
+    assert card["id"] == "c1" and detail == "starting"
+    dispatch.assert_awaited_once_with("c1")
+    dispatch.return_value = (False, "Dark Army is not allowed to start sessions")
+    card, detail = await d.chief_start_card("bob", "c1")
+    assert card is None and "not allowed" in detail
+
+
+def _pool(d, monkeypatch, tabs, cats, names=None):
+    """A Lead Agents pool of `tabs` ({tab: sid}), each session's category
+    and row name."""
+    monkeypatch.setattr(d, "_is_chief_session", lambda sid: sid == "bob")
+    monkeypatch.setattr(d, "_delegate_pool", lambda target: [
+        {"tab": t, "session_id": sid, "label": f"tab {t}"}
+        for t, sid in tabs.items()])
+    monkeypatch.setattr(d, "_reconciled_categories", lambda: dict(cats))
+    monkeypatch.setattr(d, "_prompts_by_session", lambda: {})
+    d._agents_snapshot_cache = {"sleeping": [
+        {"session_id": sid, "name": (names or {}).get(sid, "Lead Agents - Ready"),
+         "last_text": ""} for sid in tabs.values()]}
+
+
+@pytest.mark.asyncio
+async def test_a_delegation_is_the_persons_reply_lane(daemon, monkeypatch):
+    d, _store = daemon
+    _pool(d, monkeypatch, {"main": "lead-1"}, {"lead-1": "sleeping"})
+    reply = AsyncMock(return_value=(True, ""))
+    monkeypatch.setattr(d, "reply_to_session", reply)
+    ok, detail = await d.chief_delegate("bob", "mission", "run the tests")
+    assert ok, detail
+    sid, text = reply.await_args.args
+    assert sid == "lead-1"
+    assert text.startswith(f"From {chief.PERSONA}, the Chief Agent") and "run the tests" in text
+    assert chief.ASK_MARKER in text and "AskUserQuestion" in text
+    assert d._chief_state()["delegations"]["lead-1"]["label"] == "tab main"
+    ok, detail = await d.chief_delegate("bob", "elsewhere", "x")
+    assert not ok
+    ok, detail = await d.chief_delegate("bob", "mission", "")
+    assert not ok
+
+
+@pytest.mark.asyncio
+async def test_a_busy_tab_is_passed_over_for_a_free_one(daemon, monkeypatch):
+    d, _store = daemon
+    _pool(d, monkeypatch, {"main": "lead-1", "t2": "lead-2"},
+          {"lead-1": "running", "lead-2": "waiting"})
+    reply = AsyncMock(return_value=(True, ""))
+    monkeypatch.setattr(d, "reply_to_session", reply)
+    ok, detail = await d.chief_delegate("bob", "mission", "look at X")
+    assert ok and "t2" in detail
+    assert reply.await_args.args[0] == "lead-2"
+    # The tab now carries his hand-off, so the next piece goes elsewhere.
+    ok, detail = await d.chief_delegate("bob", "mission", "look at Y")
+    assert not ok
+
+
+@pytest.mark.asyncio
+async def test_a_used_tab_is_cleared_before_the_hand_off(daemon, monkeypatch):
+    d, _store = daemon
+    tabs = {"main": "lead-1"}
+    cats = {"lead-1": "sleeping"}
+    _pool(d, monkeypatch, tabs, cats, names={"lead-1": "[Lead]: Old work"})
+    monkeypatch.setattr(d, "_reconciled_categories", lambda: dict(cats))
+    wrap = AsyncMock(return_value=(True, ""))
+    monkeypatch.setattr(d, "wrap_up_session", wrap)
+    reply = AsyncMock(return_value=(True, ""))
+    monkeypatch.setattr(d, "reply_to_session", reply)
+    monkeypatch.setattr(chief, "DELIVERY_WAIT_SECONDS", 30)
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda s: real_sleep(0))
+    ok, detail = await d.chief_delegate("bob", "mission", "fix Z")
+    assert ok and "cleared" in detail
+    assert wrap.await_args.args == ("lead-1",)
+    assert not reply.await_count
+    # The /clear successor comes up in the same tab and takes the words.
+    tabs["main"] = "lead-1b"
+    cats["lead-1b"] = "sleeping"
+    task = d._chief_state()["pending"]["main"]
+    await task
+    assert reply.await_args.args[0] == "lead-1b"
+    assert "lead-1b" in d._chief_state()["delegations"]
+    assert "main" not in d._chief_state()["pending"]
+
+
+@pytest.mark.asyncio
+async def test_every_tab_busy_opens_one_more_up_to_four(daemon, monkeypatch):
+    d, _store = daemon
+    tabs = {"main": "l1", "a": "l2", "b": "l3"}
+    cats = {"l1": "running", "l2": "running", "l3": "running"}
+    _pool(d, monkeypatch, tabs, cats)
+    opened = AsyncMock(return_value=(True, "c"))
+    monkeypatch.setattr(d, "open_mission_tab", opened)
+    monkeypatch.setattr(d, "_delegate_later", lambda *a, **k: None)
+    ok, detail = await d.chief_delegate("bob", "mission", "do W")
+    assert ok and "opened a new one" in detail
+    assert opened.await_count == 1
+    tabs["c"] = "l4"
+    cats["l4"] = "running"
+    ok, detail = await d.chief_delegate("bob", "mission", "do V")
+    assert not ok and "all 4" in detail
+    assert opened.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_a_named_tab_continues_uncleared(daemon, monkeypatch):
+    d, _store = daemon
+    _pool(d, monkeypatch, {"main": "l1", "t2": "l2"},
+          {"l1": "sleeping", "l2": "sleeping"},
+          names={"l2": "[Lead]: Asked a question"})
+    wrap = AsyncMock(return_value=(True, ""))
+    monkeypatch.setattr(d, "wrap_up_session", wrap)
+    reply = AsyncMock(return_value=(True, ""))
+    monkeypatch.setattr(d, "reply_to_session", reply)
+    ok, detail = await d.chief_delegate("bob", "mission", "Push this", tab="t2")
+    assert ok, detail
+    assert reply.await_args.args[0] == "l2" and not wrap.await_count
+    ok, detail = await d.chief_delegate("bob", "mission", "x", tab="nope")
+    assert not ok
+
+
+def test_a_question_for_bob_is_carried_once(daemon, monkeypatch):
+    d, _store = daemon
+    _pool(d, monkeypatch, {"main": "l1"}, {"l1": "sleeping"})
+    state = d._chief_state()
+    d._chief_asks(state, baseline=True)
+    d._agents_snapshot_cache = {"sleeping": [{"session_id": "l1",
+        "last_text": "Done. Question for the Chief Agent: push? 1. Push this 2. Finish off"}]}
+    lines = d._chief_asks(state)
+    assert len(lines) == 1 and lines[0].startswith("\u2753")
+    assert "tab main" in lines[0] and lines[0].count("Question for the Chief Agent") == 1
+    assert d._chief_asks(state) == []
+
+
+def test_a_delegated_answer_with_a_question_splits_in_two():
+    from dark_army_daemon.daemon_chief import ChiefMixin
+    lines = ChiefMixin._delegate_lines(
+        "mission", "Built it. Question for the Chief Agent: push now?", "tab a")
+    assert lines[0].startswith("\u21a9") and "Built it." in lines[0]
+    assert lines[1].startswith("\u2753") and "push now?" in lines[1]
+
+
+# --- the briefing --------------------------------------------------------------
+
+
+def _card(cid, column, health="typical", title="A card"):
+    return {"id": cid, "column_name": column, "title": title, "project": "p",
+            "link_state": "", "run_health": {"class": health}}
+
+
+def test_the_diff_names_what_changed_and_what_is_urgent():
+    before = chief.card_marks([_card("a", "backlog"), _card("b", "in_progress"),
+                               _card("gone", "prep")])
+    after = chief.card_marks([_card("a", "in_progress"),
+                              _card("b", "done"), _card("c", "prep")])
+    lines, urgent = chief.diff(before, after, {}, {})
+    text = "\n".join(lines)
+    assert "Started: A card" in text and "Done: A card" in text
+    assert "New card in Prep" in text and "Removed" in text
+    assert not urgent
+    wait = chief.waiting_marks({"waiting": [
+        {"session_id": "s", "name": "fixer", "project": "p",
+         "question": {"text": "May I push?"}},
+        {"session_id": "bob"}]}, skip={"bob"})
+    lines, urgent = chief.diff(after, after, {}, wait)
+    assert urgent and "NEEDS YOU: fixer (p)" in lines[0]
+    worrying = chief.card_marks([_card("a", "in_progress", "worrying")])
+    lines, urgent = chief.diff(after, worrying, {}, {})
+    assert urgent and any("Worrying" in line for line in lines)
+
+
+def test_the_briefing_follows_a_review_and_merge_step_by_step():
+    def card(**kw):
+        return {**_card("a", "done", title="Waveform"), **kw}
+    steps = [card(), card(review_merge_phase="waiting"),
+             card(review_merge_phase="reviewing"),
+             card(review_merge_phase="approved", review_verdict="ship"),
+             card(merge_state="merged", review_verdict="ship")]
+    marks = [chief.card_marks([c]) for c in steps]
+    said = []
+    for before, after in zip(marks, marks[1:]):
+        lines, urgent = chief.diff(before, after, {}, {})
+        assert not urgent and len(lines) == 1
+        said.append(lines[0])
+    assert "waiting its turn: Waveform (p)" in said[0]
+    assert "reviewing: Waveform" in said[1]
+    assert "SHIP" in said[2] and said[3].endswith("Merged: Waveform (p)")
+    for stop in (card(review_verdict="stop"), card(merge_state="conflict"),
+                 card(merge_state="checks_failed")):
+        lines, urgent = chief.diff(marks[2], chief.card_marks([stop]), {}, {})
+        assert urgent and any("the person's call" in line for line in lines)
+    # Nothing moved, nothing said.
+    assert chief.diff(marks[4], marks[4], {}, {}) == ([], False)
+
+
+@pytest.mark.asyncio
+async def test_the_briefing_pushes_only_into_his_session(daemon, monkeypatch):
+    d, _store = daemon
+    pushed: list = []
+
+    async def push(sid, text, meta=None):
+        pushed.append((sid, text, meta))
+        return True
+
+    monkeypatch.setattr(d, "push_channel_event", push)
+    monkeypatch.setattr(d, "_mission_session_ids", lambda: set())
+    bob = {"sid": ""}
+    monkeypatch.setattr(d, "_chief_session_id", lambda: bob["sid"])
+    d._board_state = {"cards": [_card("a", "backlog")]}
+    d._agents_snapshot_cache = {"waiting": []}
+    # Not alive: nothing gathered, nothing pushed.
+    await d._chief_pass(1000.0)
+    d._board_state = {"cards": [_card("a", "done")]}
+    await d._chief_pass(1010.0)
+    assert pushed == []
+    # He appears: the first look is a baseline only.
+    bob["sid"] = "bob"
+    await d._chief_pass(1020.0)
+    assert pushed == []
+    # A session waits on the person: urgent, pushed after the minute.
+    d._agents_snapshot_cache = {"waiting": [
+        {"session_id": "s1", "name": "fixer", "project": "p"}]}
+    await d._chief_pass(1030.0)
+    assert pushed == []
+    await d._chief_pass(1020.0 + chief.URGENT_SECONDS)
+    assert len(pushed) == 1
+    sid, text, meta = pushed[0]
+    assert sid == "bob" and meta == {"kind": "fleet"}
+    assert text.startswith(chief.BRIEFING_HEAD) and "NEEDS YOU" in text
+    sent = 1020.0 + chief.URGENT_SECONDS
+    # Nothing new: nothing more.
+    await d._chief_pass(sent + 10)
+    assert len(pushed) == 1
+    # A new card: a digest, held for ten minutes after the last briefing.
+    d._board_state = {"cards": [_card("a", "done"), _card("b", "done")]}
+    await d._chief_pass(sent + 20)
+    assert len(pushed) == 1
+    await d._chief_pass(sent + chief.DIGEST_SECONDS)
+    assert len(pushed) == 2 and "New card" in pushed[1][1]
+
+
+@pytest.mark.asyncio
+async def test_the_briefing_is_typed_when_his_tab_has_no_channel(daemon, monkeypatch):
+    """The Chief Agent's tab is never started with the channel flag: the briefing goes
+    into his hosted terminal instead, and a refused line stays gathered."""
+    d, _store = daemon
+    typed: list = []
+    answer = {"reply": (False, "a permission prompt is open")}
+
+    async def no_channel(sid, text, meta=None):
+        return False
+
+    async def hosted(sid, text):
+        typed.append((sid, text))
+        return answer["reply"]
+
+    monkeypatch.setattr(d, "push_channel_event", no_channel)
+    monkeypatch.setattr(d, "_reply_to_hosted_terminal", hosted)
+    monkeypatch.setattr(d, "_mission_session_ids", lambda: set())
+    monkeypatch.setattr(d, "_chief_session_id", lambda: "bob")
+    d._board_state = {"cards": [_card("a", "backlog")]}
+    d._agents_snapshot_cache = {"waiting": []}
+    await d._chief_pass(1000.0)
+    d._agents_snapshot_cache = {"waiting": [
+        {"session_id": "s1", "name": "fixer", "project": "p"}]}
+    await d._chief_pass(1000.0 + chief.URGENT_SECONDS)
+    assert len(typed) == 1 and d._chief_state()["lines"]
+    answer["reply"] = (True, "")
+    await d._chief_pass(1010.0 + chief.URGENT_SECONDS)
+    assert len(typed) == 2 and typed[1][0] == "bob"
+    assert "NEEDS YOU" in typed[1][1] and d._chief_state()["lines"] == []
+
+
+@pytest.mark.asyncio
+async def test_a_delegates_answer_travels_back(daemon, monkeypatch):
+    d, _store = daemon
+    state = d._chief_state()
+    state["delegations"]["lead-1"] = {"target": "mission", "at": 100.0,
+                                      "seen_working": False, "before": ""}
+    d._agents_snapshot_cache = {"running": [{"session_id": "lead-1"}]}
+    assert d._chief_answers(state, 110.0) == []
+    d._agents_snapshot_cache = {"sleeping": [
+        {"session_id": "lead-1", "last_text": "All tests pass."}]}
+    lines = d._chief_answers(state, 140.0)
+    assert lines == ["\u21a9 Lead Agents answered: All tests pass."]
+    assert state["delegations"] == {}
+
+
+# --- the doors, the face, the words ----------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_chief_open_reads_no_field_and_the_bot_never_opens_him():
+    class _Daemon:
+        open_mission_tab = AsyncMock(return_value=(True, "abcd"))
+    server = ApiServer(_Daemon())
+    assert "chief_open" in ApiServer.MISSION_ACTIONS
+    status, _c, _b = await server._mission("chief_open", None)
+    assert status == 200
+    _Daemon.open_mission_tab.assert_awaited_once_with(chief=True)
+    assert "chief_open" in ApiServer.LAN_ACTIONS
+    assert "chief_open" in ApiServer.REMOTE_ACTIONS
+    assert "chief_open" in ApiServer.BOT_NEVER_ACTIONS
+
+
+def test_his_face_is_his_alone():
+    assert identity.CHIEF_FACE not in identity.NAMES
+    assert identity.CHIEF_FACE.lower() not in identity.ART_ONLY
+    assert cast.character_for(identity.CHIEF_FACE, "x") == "chief"
+    for tree in ("assets/brand", "panel/Sources/BobPanel/Resources/brand",
+                 "ios/BobPhone/Resources/brand"):
+        assert (REPO / tree / "chief-agent.png").is_file(), tree
+    for swift in ("panel/Sources/BobPanel/Cast.swift", "ios/BobPhone/Cast.swift"):
+        text = (REPO / swift).read_text()
+        assert 'if nick == "chief" { return nick }' in text
+        assert "chief-agent.png" in text
+
+
+def test_the_three_verbs_are_on_the_channel_and_measured():
+    verbs = ("dark_army_start_card", "dark_army_delegate", "dark_army_review_merge")
+    names = [t["name"] for t in channel_server.tools_for_host(channel_server.HOST_CLAUDE)]
+    assert all(v in names for v in verbs)
+    codex = [t["name"] for t in channel_server.tools_for_host(channel_server.HOST_CODEX)]
+    assert not any(v in codex for v in verbs)
+    for event in ("chief_card_started", "chief_card_reviewed",
+                  "chief_delegated", "chief_briefing_sent"):
+        assert analytics.DIARY_EVENTS[event] == event
+    catalogue = (REPO / "analytics" / "events.md").read_text()
+    for event in ("chief_card_started", "chief_card_reviewed", "chief_delegated",
+                  "chief_briefing_sent", "chief_opened"):
+        assert f"`{event}`" in catalogue
+
+
+def test_the_brief_says_he_never_writes_code():
+    brief = (REPO / "docs" / "chief-agent-brief.md").read_text()
+    assert "never write code" in brief
+    assert len(brief.encode()) < 32768
+    assert "dark_army_delegate" in brief and "dark_army_start_card" in brief
+    assert "dark_army_review_merge" in brief
+
+
+def test_every_status_ends_in_a_next_steps_interview():
+    for text in (chief.OPENING_PROMPT, chief.render(["\u2713 Done: x"])):
+        assert "AskUserQuestion" in text and chief.STAND_BY in text
+    brief = (REPO / "docs" / "chief-agent-brief.md").read_text()
+    assert chief.STAND_BY in brief and "AskUserQuestion" in brief

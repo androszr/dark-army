@@ -294,10 +294,18 @@ or do (mirror the plan's `## What this does` register), then report:
 requires before a commit, commit with a real message — what changed and why.
 On a `card/` or `batch/` branch inside a `.worktrees/` folder (Phase 0 step
 1), `git add -A`. Anywhere else, `main` included, stage **by path** only this
-run's delta — `$SCRATCH/ship-delta-paths.txt` plus the plan and the check
-file — never `-A`: other sessions edit the same checkout at once. In a batch,
+run's delta — `$SCRATCH/ship-delta-paths.txt`, never the plan or the check file (both are git-ignored and never committed), and never `-A`: other sessions edit the same checkout at once. In a batch,
 one commit per card, after that card's close. A run left open commits
 nothing. Never push, merge or tag; the person merges the branch.
+
+**The plan's Status line is the handoff's, at the main checkout.** Once the card has
+closed to Done and its commit is made, set the plan's `- **Status:**` header to
+`implemented` in the file at the card's `plan_path`. That is the main checkout's
+absolute path, from a card worktree too. Like every edit to the plan (Phase 6),
+it is made there: the plan is the one file outside its card folder a run writes. It is allowed because `plans/` is crew output the
+pack's ignore list keeps out of git, so no branch, merge or review delta carries it.
+Never copy the plan into the folder to make the edit, and never stage it. A run
+left open leaves the line as it was.
 
 Run `loop.py close` (`python3 .claude/skills/buildidea/loop.py close --help`
 is the procedure; `--friction` is what slowed the run, or `none`; one `--rule`
@@ -438,7 +446,7 @@ order, one at a time:
 2. Print that card's `## Work done` **first** — Dark Army records it as
    that card's report when you move on — then close as Phase 7b says:
    `dark_army_close_card`, then commit that card's work on the batch's
-   branch (Phase 7), then `dark_army_next_card`.
+   branch (Phase 7), then set its plan's Status line to `implemented` at its `plan_path` (Phase 7), then `dark_army_next_card`.
 3. A run that stops short (a spent budget answered `stop`, `hand back`, a
    missing role, an `ESCALATE` answered `stop`) prints its report with
    `**Card:** Left open: …`, leaves that card unclosed and still calls

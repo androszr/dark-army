@@ -53,8 +53,8 @@ enum DetailTab: String, CaseIterable {
 ///
 /// A row without a hosted terminal is, almost always, a session in an
 /// editor window — but not when Dark Army itself opened its terminal
-/// (`originBy == "adhoc"`, the + TERMINAL press, or `"mission"`, Mission
-/// Control's standing terminal): that terminal was never
+/// (`originBy == "adhoc"`, the + TERMINAL press, or `"mission"`, Lead
+/// Agents' standing terminal): that terminal was never
 /// in an editor, and if the daemon no longer holds it the session inside
 /// died with it. Saying "find it in the editor yourself" about it sent a
 /// person looking for a tab that does not exist. The daemon retires such a

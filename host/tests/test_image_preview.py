@@ -668,15 +668,14 @@ def test_closing_a_picture_returns_to_the_same_conversation():
     host = _phone("PhoneSheetHost.swift")
     assert "sheets.show(.image" not in view + comm
     assert "case image" not in host and "PhoneImageSheetView" not in host
-    screen = view[view.index("struct ConversationScreen"):
-                  view.index("struct ConversationTurnRow")]
-    assert "@State private var picture: PicturePick?" in screen
-    assert ".picturePopup($picture, client: client)" in screen
-    # On the screen's outer stack, beside the reply box, not inside the
-    # scrolling page whose onAppear jumps to the bottom.
-    body = screen[screen.index("var body: some View"):]
+    # The Chat page is `CommChatView`, which owns the picture state.
+    chat = _phone("CommChatView.swift")
+    assert "@State private var picture: PicturePick?" in chat
+    body = chat[chat.index("var body: some View"):]
     body = body[:body.index("private var page")]
-    assert ".picturePopup($picture, client: client)" in body
+    assert "page.picturePopup($picture, client: client)" in body
+    assert "picture" not in view[view.index("struct ConversationScreen"):
+                                  view.index("struct ConversationClose")]
     chips = view[view.index("struct ConversationImageChips"):]
     chips = chips[:chips.index("\n}\n")]
     assert "resignFirstResponder" in chips
@@ -700,7 +699,6 @@ def test_the_chats_show_pictures_as_thumbnails_both_sides():
     row = row[:row.index("private var message")]
     assert '(turn.kind == "agent" || turn.kind == "user")' in row
     assert "ChatThumbnails(client: client, sessionId: sessionId" in row
-    assert "client: client, sessionId: agent.sessionId" in view
     assert "client: client, sessionId: session)" in comm
     assert ".picturePopup($picture, client: client)" in chat
     assert "ChatPersonBubble(text: ImageLinks.withoutAttachedTail(bubble.text))" in chat

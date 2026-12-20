@@ -1,4 +1,4 @@
-"""Mission Control proposing a Settings change, and opening a Settings row.
+"""Lead Agents proposing a Settings change, and opening a Settings row.
 
 `SettingAsksMixin` is `BobDaemon`'s half of `dark_army_propose_setting` and
 `dark_army_open_setting` (`docs/channel-tools.md`). **A proposal changes
@@ -65,7 +65,7 @@ class SettingAsksMixin:
 
     async def propose_setting(self, session_id: str, setting, on) -> tuple:
         """`(proposal | None, detail, reason)`. Refuses in this order: not
-        Mission Control, not on the list, not a bool, already set."""
+        Lead Agents, not on the list, not a bool, already set."""
         if not self._is_mission_session(session_id):
             return None, setting_asks.NOT_MISSION_REFUSAL, "not_mission"
         item = setting_asks.proposable(setting)
@@ -114,7 +114,7 @@ class SettingAsksMixin:
             "setting": proposal["setting"],
             "status": "replaced" if proposal.get("replaced") else "proposed",
             "reason": "none"})
-        logger.info("Mission Control proposed a setting change: %s",
+        logger.info("Lead Agents proposed a setting change: %s",
                     proposal["setting"])
         return {"ok": True, "detail": detail, "sentence": detail}
 
@@ -176,7 +176,7 @@ class SettingAsksMixin:
     # -- opening a row ---------------------------------------------------
 
     async def open_setting_row(self, session_id: str, row_id) -> tuple:
-        """`(ok, detail, reason, section)`. Refuses: not Mission Control, no
+        """`(ok, detail, reason, section)`. Refuses: not Lead Agents, no
         list, an unknown row. Not showing on the Mac is an ok that opens
         nothing and says where the row is, in words."""
         if not self._is_mission_session(session_id):

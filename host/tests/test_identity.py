@@ -43,7 +43,7 @@ def test_a_name_freed_by_a_finished_agent_returns_to_the_cast(store):
 
 def test_first_picks_come_from_the_main_cast(store):
     taken = set()
-    for i in range(PRIMARY_CAST - 1):     # Captcha is Mission Control's
+    for i in range(PRIMARY_CAST - 1):     # Captcha is Lead Agents'
         name = store.name_for(f"s{i}", taken)
         assert name in NAMES[:PRIMARY_CAST]
         taken.add(name)
@@ -345,7 +345,7 @@ FRESH_IDS = {
 def test_a_newcomer_is_an_ordinary_first_pick(store, name, session_id):
     """No manual choice and no special case: the newcomers are reached by the
     same hash every other name is reached by. Captcha is the one exception,
-    reserved for Mission Control (`MISSION_FACE`, tested below)."""
+    reserved for Lead Agents (`MISSION_FACE`, tested below)."""
     assert NAMES[proposed_index(session_id)] == name
     assert store.name_for(session_id) == name
 
@@ -353,7 +353,7 @@ def test_a_newcomer_is_an_ordinary_first_pick(store, name, session_id):
 def test_nineteen_agents_at_once_each_get_a_whole_name(store):
     """The collision walk has to have somewhere to go for every agent name:
     with all but one taken the last is still a plain cast name, not
-    overflow. Captcha is Mission Control's alone (`MISSION_FACE`)."""
+    overflow. Captcha is Lead Agents' alone (`MISSION_FACE`)."""
     taken = set()
     for i in range(len(NAMES) - 1):
         taken.add(store.name_for(f"cap{i}", taken))
@@ -650,7 +650,7 @@ def test_a_crew_recorded_with_the_old_accent_reads_back_plain():
         "build": "ptys", "plan": "vex"}
 
 
-# ── Captcha is Mission Control's face, and no one else's ────────────────────
+# ── Captcha is Lead Agents' face, and no one else's ────────────────────
 
 def test_mission_control_always_wears_its_face(store):
     from dark_army_daemon.identity import MISSION_FACE

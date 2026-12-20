@@ -140,15 +140,14 @@ def test_escape_ladder_reads_rail_layout_in_order():
     assert main.count("RailLayout.escapeRung(") == 1
     ladder = _block(main, "switch RailLayout.escapeRung(")
     ending = ladder.index("case .endEditing")
-    close_run = ladder.index("case .closeHistoryRun")
-    close_day = ladder.index("case .closeHistoryDay")
     leave = ladder.index("case .leaveHistory")
     deselect = ladder.index("case .deselect")
     back = ladder.index("case .back")
     hide = ladder.index("case .hide")
-    assert ending < close_run < close_day < leave < deselect < back < hide
+    assert ending < leave < deselect < back < hide
+    # History holds no day or run to close first (20 Dec 2026).
+    assert "closeHistory" not in ladder
     assert "self.keys.send(.deselect)" in ladder
-    assert "self.keys.send(.closeHistoryRun)" in ladder
     assert "self.keys.send(.leaveHistory)" in ladder
 
 
@@ -440,7 +439,7 @@ def test_jump_to_a_hosted_terminal_opens_the_terminal_tab():
     assert receive.index("show(row)") < receive.index("terminalRequest = TerminalRequest(")
     # A Jump steers the open Terminals view itself: a Jump to the row that
     # is already selected changes nothing, so `onChange(of: selected)` alone
-    # left Mission Control on screen.
+    # left Lead Agents on screen.
     assert receive.index("terminalRequest = TerminalRequest(") \
         < receive.index("routeTerminals(to: row.agent.id)")
     route = _block(view, "private func routeTerminals(to now: String?)")

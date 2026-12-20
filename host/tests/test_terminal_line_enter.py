@@ -141,7 +141,7 @@ def test_a_prompt_that_appears_in_the_pause_gets_no_enter(tmp_path, monkeypatch)
     assert [e[1] for e in d._pty.events if e[0] == "write"] == ["hello"]
 
 
-# 7 Dec 2026: a Comm line to a Mission Control tab started with Remote
+# 7 Dec 2026: a Comm line to a Lead Agents tab started with Remote
 # Control on was typed and entered, then Claude Code reloaded the same session
 # (`SessionStart`, `source=resume`) 1.7 s later and the line was gone with no
 # `UserPromptSubmit`, while the chat said *sent*. The line is typed again once.

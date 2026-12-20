@@ -87,7 +87,7 @@ def test_offer_flag_is_absent_for_mission_and_a_goal_pilot_and_a_move_in_flight(
     _limit(w)
     refusal, _tag, _kind = w.d._switch_local_facts("old")
     assert refusal == ah.LOCAL_REFUSALS["kind"]
-    # Mission Control
+    # Lead Agents
     w2 = w.d
     w2._board_state = {"cards": []}
     w2._mission = {"handle": "h1", "root": str(w.root), "session_id": "old"}

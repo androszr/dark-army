@@ -40,6 +40,8 @@ import pytest
 #: Whole files: every test in them is slow.
 SLOW_MODULES: frozenset[str] = frozenset({
     "test_agent_pack_commit.py",
+    "test_chief_agent.py",
+    "test_scouting_ocr_vision.py",
     "test_agent_pack_gate.py",
     "test_agent_pack_gitignore.py",
     "test_board_batch_start.py",
@@ -51,6 +53,7 @@ SLOW_MODULES: frozenset[str] = frozenset({
     "test_ci_panel_job.py",
     "test_ci_phone_job.py",
     "test_conftest_dock.py",
+    "test_daemon_insights.py",
     "test_dispatch.py",
     "test_docs_current_worktree.py",
     "test_enrollment.py",
@@ -138,6 +141,7 @@ SLOW_FIXTURES: frozenset[tuple[str, str]] = frozenset({
     ("test_merge_batch.py", "_second_template"),
     # A Swift program built through tests/swift_build.py, once per module.
     ("test_comm_chat.py", "ran"),
+    ("test_comm_receipt_helpers.py", "ran"),
     ("test_agent_state_mark.py", "table"),
     ("test_comm_rules.py", "probe"),
     ("test_prepare_clock.py", "probe"),

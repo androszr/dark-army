@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// One reading of Mission Control off `/api/state`: the section, the bucket
+/// One reading of Lead Agents off `/api/state`: the section, the bucket
 /// its row sits in (`""` when the row is not on the snapshot) and whether it
 /// is on the snapshot at all.
 struct TalkMissionReading {
@@ -48,7 +48,7 @@ struct TalkViewState: Equatable {
 }
 
 /// Drives `TalkRules` over a transport and a listener: hold → words → one
-/// line into Mission Control's chat → its answer in a bubble.
+/// line into Lead Agents' chat → its answer in a bubble.
 ///
 /// All state is main-actor. A new press, `closeWindows()` and every terminal
 /// phase end the old hold through `generation`: a stale flow notices after its
@@ -193,7 +193,7 @@ final class TalkController: ObservableObject {
         state.words = line
         publish()
 
-        // Decide: read Mission Control once, then send, open or wait.
+        // Decide: read Lead Agents once, then send, open or wait.
         guard let first = await transport.fetchMission() else {
             if alive(mine) { finishRefused("Dark Army did not answer.", tracking: true) }
             return
@@ -219,7 +219,7 @@ final class TalkController: ObservableObject {
                 guard alive(mine) else { return }
                 if !result.ok {
                     state.phase = TalkRules.next(state.phase, .openRefused)
-                    finishRefused(result.detail.isEmpty ? "Mission Control did not open." : result.detail,
+                    finishRefused(result.detail.isEmpty ? "Lead Agents did not open." : result.detail,
                                   tracking: true)
                     return
                 }
@@ -264,7 +264,7 @@ final class TalkController: ObservableObject {
         guard alive(mine) else { return }
         if !result.ok {
             state.phase = TalkRules.next(state.phase, .sendRefused)
-            finishRefused(result.detail.isEmpty ? "Mission Control did not take it." : result.detail,
+            finishRefused(result.detail.isEmpty ? "Lead Agents did not take it." : result.detail,
                           tracking: true)
             return
         }
@@ -348,8 +348,8 @@ final class TalkController: ObservableObject {
         publish()
     }
 
-    /// `talk_used` fires once per hold: the outcome and whether Mission
-    /// Control had to be started. Never the words.
+    /// `talk_used` fires once per hold: the outcome and whether Lead
+    /// Agents had to be started. Never the words.
     private func trackOnce(outcome: String) {
         guard !tracked else { return }
         tracked = true
@@ -365,7 +365,7 @@ final class TalkController: ObservableObject {
         windows?.close()
     }
 
-    /// The bubble's **Open Comm**: show the window on Mission Control's chat
+    /// The bubble's **Open Comm**: show the window on Lead Agents' chat
     /// and put the bubble away.
     func openComm() {
         NotificationCenter.default.post(name: .panelOpenComm, object: nil)

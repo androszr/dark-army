@@ -129,6 +129,11 @@ PANEL_EVENTS: dict = {
                                             "mission")),
                            "backend": _set(("ollama", "router"))},
     "autopilot_fix_pressed": {"ok": bool},
+    # A row of the dashboard's processes box opened to its processes
+    # (`process_census.py`): which kind of row, under which sort.
+    "machine_processes_expanded": {
+        "kind": _set(("session", "dark_army", "app")),
+        "sort": _set(("cpu", "ram", "gpu"))},
     # The Hard rules window opened (`docs/goal-readiness.md`); counts only.
     "hard_rules_opened": {"via": _set(HARD_RULES_VIA),
                           "prose_only": (0, 1000)},
@@ -171,6 +176,11 @@ PANEL_EVENTS: dict = {
                           "target": _set(COMM_TARGETS),
                           "chars_bucket": _set(CHARS_BUCKETS)},
     "comm_stop_pressed": {"surface": _set(COMM_SURFACES)},
+    # The Chief Agent's door pressed open (`plans/2026-12-20-chief-agent.md`).
+    "chief_opened": {"surface": _set(("rail",))},
+    # The Chief Agent's one-press status check-in
+    # (`plans/2026-12-20-chief-status-button.md`).
+    "chief_status_pressed": {"surface": _set(COMM_SURFACES)},
     "comm_link_lost_shown": {"surface": _set(COMM_SURFACES)},
     "comm_completion_used": {"kind": _set(COMM_COMPLETIONS)},
     "comm_copy_pressed": {"surface": _set(COMM_SURFACES),
@@ -181,12 +191,28 @@ PANEL_EVENTS: dict = {
                            "state": _set(("running", "done", "unknown"))},
     "panel_connection_restored": {"duration_seconds": (0, 86400),
                                   "failed": (0, 10000)},
-    # Hold to talk to Mission Control: one per hold, never the words.
+    # Hold to talk to Lead Agents: one per hold, never the words.
     "talk_used": {"outcome": _set(TALK_OUTCOMES), "opened": bool},
+    # The right column's usage dials: which account's details were opened,
+    # by hover or a pinning click, and how full its rings were.
+    "usage_dial_opened": {"provider": _set(("claude", "codex", "grok", "other")),
+                          "pinned": bool,
+                          "worst": _set(("calm", "tight", "critical", "unknown"))},
     # A file opened in a Done card's CHANGES list: whether it is a test, its
     # listing index (tests sit lowest) and how many tests the page listed.
     "card_change_opened": {"is_test": bool, "position": (0, 200),
                            "tests": (0, 200)},
+    # History's insights page (`docs/context-panel.md`, *History*): opened once
+    # per visit when its answer lands, a range chip pressed, a to-do line's
+    # button pressed. Closed sets mirror `insights.py`; never a card's words.
+    "history_viewed": {"range": _set(("7d", "30d", "90d")), "findings": (0, 20),
+                       "headline": _set(("thin", "wait", "rework", "steady"))},
+    "history_range_changed": {"range": _set(("7d", "30d", "90d"))},
+    "history_finding_pressed": {
+        "kind": _set(("unmerged", "backlog", "second_runs", "slow_runs",
+                      "compactions", "model_share")),
+        "verb": _set(("review_merge_all", "mission_control", "show_cards",
+                      "model_router"))},
 }
 
 

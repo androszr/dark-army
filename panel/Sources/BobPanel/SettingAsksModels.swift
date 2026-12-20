@@ -1,11 +1,11 @@
 import Foundation
 
-// Mission Control's Settings proposals and open request, as the daemon
+// Lead Agents' Settings proposals and open request, as the daemon
 // publishes them (`setting_asks` on the loopback door only; the phone gets
 // nothing). Every key goes through the tolerant helpers in `Models.swift`:
 // one absent key never throws and never blanks the panel.
 
-/// One proposal: Mission Control suggesting one switch be turned on or off.
+/// One proposal: Lead Agents suggesting one switch be turned on or off.
 /// The daemon composes `sentence`; the panel draws it verbatim.
 struct SettingProposal: Decodable, Equatable, Identifiable, Hashable {
     var id = ""
@@ -50,7 +50,7 @@ struct SettingProposal: Decodable, Equatable, Identifiable, Hashable {
     }
 }
 
-/// The open request: which row Mission Control asked Settings to open, and
+/// The open request: which row Lead Agents asked Settings to open, and
 /// the serial that steps once per request (`SettingsOpenWatcher`).
 struct SettingOpenRequest: Decodable, Equatable {
     var rowId = ""

@@ -20,8 +20,9 @@ it. The list's checker is `scouting_check.py` beside this file:
 `python3 .claude/skills/scout/scout_check.py <report.md>`.
 
 A YouTube link is watched, not fetched: `youtube_read.py` beside this file
-downloads the video, transcribes its voice on this Mac and cuts its key
-frames, and the run reads the transcript and every frame (the reference's
+downloads the video, transcribes its voice on this Mac, cuts its key
+frames and reads their words on this Mac into `slides.md`; the run reads the
+transcript and `slides.md` and opens at most 48 frames (the reference's
 *Phase 1V*).
 
 Read for the big picture first (the reference's *Phase 1B*): the source's

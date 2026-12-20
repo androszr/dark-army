@@ -98,6 +98,11 @@ DIARY_EVENTS = {
     "local_run_ended": "local_run_ended",
     "local_launch_refused": "local_launch_refused",
     "mission_tab_opened": "mission_tab_opened",
+    # The Chief Agent (`daemon_chief.py`): enums and counts only.
+    "chief_card_started": "chief_card_started",
+    "chief_card_reviewed": "chief_card_reviewed",
+    "chief_delegated": "chief_delegated",
+    "chief_briefing_sent": "chief_briefing_sent",
     "local_speed_tested": "local_speed_tested",
     # The model router (`docs/local-model.md`): enums and counts only, never
     # a model name, key or address.
