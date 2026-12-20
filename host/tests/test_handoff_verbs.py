@@ -1,0 +1,207 @@
+"""Lead Agents' presses on a Chief Agent hand-off
+(`daemon_handoff_verbs.py`, `docs/chief-agent.md`)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from dark_army_daemon import channel_server, daemon_handoff_verbs as hv
+from tests.test_mission_control import (  # noqa: F401 — fixtures
+    checkout, daemon)
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+def _lead_on_handoff(d, monkeypatch, card=None):
+    monkeypatch.setattr(d, "_is_chief_session", lambda sid: sid == "bob")
+    monkeypatch.setattr(d, "mission_snapshot", lambda: {
+        "session_id": "lead-main", "alive": True, "tabs": []})
+    monkeypatch.setattr(d, "_board", object())
+    monkeypatch.setattr(d, "_board_call", AsyncMock(return_value=card or {
+        "id": "c1", "title": "T", "column_name": "backlog",
+        "session_id": "s-card", "decision_question": "Which one?"}))
+    events: list = []
+    monkeypatch.setattr(d, "track_event",
+                        lambda e, p=None, **kw: events.append((e, p)))
+    diary: list = []
+    monkeypatch.setattr(d, "_log_event",
+                        lambda kind, **kw: diary.append((kind, kw)))
+    d._chief_state()["delegations"]["lead-main"] = {"target": "mission"}
+    return events, diary
+
+
+@pytest.mark.asyncio
+async def test_every_action_refuses_without_a_live_hand_off(daemon, monkeypatch):
+    d, _store = daemon
+    events, _ = _lead_on_handoff(d, monkeypatch)
+    start = AsyncMock(return_value=(True, "starting"))
+    monkeypatch.setattr(d, "dispatch_card", start)
+    for sid in ("lead-tab-without-handoff", "bob", "someone-else", ""):
+        for action in hv.ACTIONS:
+            ok, detail, _ = await d.handoff_action(sid, action, {"card_id": "c1"})
+            assert not ok and detail == hv.HANDOFF_REFUSAL
+    assert start.await_count == 0
+    assert events == []
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_action_is_refused(daemon, monkeypatch):
+    d, _store = daemon
+    _lead_on_handoff(d, monkeypatch)
+    ok, detail, _ = await d.handoff_action("lead-main", "merge_by_hand", {})
+    assert not ok and detail == hv.UNKNOWN_ACTION_REFUSAL
+
+
+@pytest.mark.asyncio
+async def test_card_actions_are_the_persons_own_verbs(daemon, monkeypatch):
+    d, _store = daemon
+    events, diary = _lead_on_handoff(d, monkeypatch)
+    verbs = {
+        "dispatch_card": AsyncMock(return_value=(True, "starting")),
+        "refine_card": AsyncMock(return_value=(True, "refining")),
+        "update_card": AsyncMock(return_value=({"id": "c1"}, "saved")),
+        "delete_card": AsyncMock(return_value=(True, "deleted")),
+        "run_card_review": AsyncMock(return_value=(True, "review started")),
+        "message_card": AsyncMock(return_value=(True, "typed")),
+        "answer_card_decision": AsyncMock(return_value=(True, "answered")),
+        "close_session_terminal": AsyncMock(return_value=(True, "closed")),
+        "ask_start": AsyncMock(return_value=({"id": "c1"}, "asked")),
+    }
+    for name, mock in verbs.items():
+        monkeypatch.setattr(d, name, mock)
+    base = {"card_id": "c1"}
+    assert (await d.handoff_action("lead-main", "start", base))[0]
+    verbs["dispatch_card"].assert_awaited_with("c1")
+    assert (await d.handoff_action("lead-main", "start_new_tab", base))[0]
+    verbs["dispatch_card"].assert_awaited_with("c1", own_terminal=True)
+    assert (await d.handoff_action("lead-main", "refine", base))[0]
+    assert (await d.handoff_action("lead-main", "edit",
+                                   {**base, "title": "New", "notes": "Do it"}))[0]
+    verbs["update_card"].assert_awaited_with("c1", {"title": "New", "prompt": "Do it"})
+    assert (await d.handoff_action("lead-main", "priority", {**base, "priority": 80}))[0]
+    verbs["update_card"].assert_awaited_with("c1", {"priority": "80"})
+    ok, detail, _ = await d.handoff_action("lead-main", "priority",
+                                           {**base, "priority": 101})
+    assert not ok
+    assert (await d.handoff_action("lead-main", "remove", base))[0]
+    assert (await d.handoff_action("lead-main", "review_only", base))[0]
+    assert (await d.handoff_action("lead-main", "message", {**base, "text": "hi"}))[0]
+    verbs["message_card"].assert_awaited_with("c1", "hi")
+    assert (await d.handoff_action("lead-main", "answer", {**base, "text": "A"}))[0]
+    verbs["answer_card_decision"].assert_awaited_with("c1", "A", "Which one?")
+    assert (await d.handoff_action("lead-main", "close", base))[0]
+    verbs["close_session_terminal"].assert_awaited_with("s-card", by_person=True)
+    assert (await d.handoff_action("lead-main", "request_start", base))[0]
+    verbs["ask_start"].assert_awaited_with("lead-main", "c1")
+    assert all(e == "handoff_action_used" for e, _ in events)
+    assert events[0][1] == {"action": "start", "outcome": "done"}
+    assert all(set(p) == {"action", "outcome"} for _, p in events)
+    assert diary[0][0] == "handoff_action"
+
+
+@pytest.mark.asyncio
+async def test_remove_touches_only_prep_and_backlog(daemon, monkeypatch):
+    d, _store = daemon
+    _lead_on_handoff(d, monkeypatch, card={
+        "id": "c1", "title": "T", "column_name": "in_progress"})
+    delete = AsyncMock(return_value=(True, "deleted"))
+    monkeypatch.setattr(d, "delete_card", delete)
+    ok, detail, _ = await d.handoff_action("lead-main", "remove", {"card_id": "c1"})
+    assert not ok and detail == hv.REMOVE_COLUMN_REFUSAL
+    assert delete.await_count == 0
+
+
+@pytest.mark.asyncio
+async def test_a_guard_refusal_comes_back_in_its_own_words(daemon, monkeypatch):
+    d, _store = daemon
+    events, _ = _lead_on_handoff(d, monkeypatch)
+    monkeypatch.setattr(d, "dispatch_card", AsyncMock(
+        return_value=(False, "the parallel limit is reached")))
+    ok, detail, _ = await d.handoff_action("lead-main", "start", {"card_id": "c1"})
+    assert not ok and detail == "the parallel limit is reached"
+    assert events[-1][1] == {"action": "start", "outcome": "refused"}
+
+
+@pytest.mark.asyncio
+async def test_deploys_need_the_persons_word(daemon, monkeypatch):
+    d, _store = daemon
+    _lead_on_handoff(d, monkeypatch)
+    deploy = AsyncMock(return_value=(True, "deploy started"))
+    monkeypatch.setattr(d, "start_deploy", deploy)
+    rebuild = MagicMock(return_value=(True, "rebuilding"))
+    monkeypatch.setattr(d, "request_rebuild", rebuild)
+    for action in ("deploy", "rebuild"):
+        ok, detail, _ = await d.handoff_action("lead-main", action, {"root": "/r"})
+        assert not ok and detail == hv.WORD_REFUSAL
+    assert deploy.await_count == 0 and rebuild.call_count == 0
+    word = {"root": "/c/recap", "persons_word": "push and ship it to TestFlight"}
+    assert (await d.handoff_action("lead-main", "deploy", word))[0]
+    deploy.assert_awaited_once_with("/c/recap")
+    assert (await d.handoff_action("lead-main", "rebuild", word))[0]
+    rebuild.assert_called_once_with()
+
+
+@pytest.mark.asyncio
+async def test_enrol_and_unenrol_use_the_modules_checks(daemon, monkeypatch):
+    d, _store = daemon
+    _lead_on_handoff(d, monkeypatch)
+    calls: list = []
+    monkeypatch.setattr(hv.enrollment, "enroll",
+                        lambda root: (calls.append(("in", root)), (True, "enrolled"))[1])
+    monkeypatch.setattr(hv.enrollment, "unenroll",
+                        lambda root: (calls.append(("out", root)), (False, "not enrolled"))[1])
+    monkeypatch.setattr(d, "set_board_project_shown", AsyncMock(return_value=(True, "")))
+    monkeypatch.setattr(d, "_publish_board", AsyncMock())
+    assert (await d.handoff_action("lead-main", "enroll", {"root": "/c/new"}))[0]
+    ok, detail, _ = await d.handoff_action("lead-main", "unenroll", {"root": "/c/x"})
+    assert not ok and detail == "not enrolled"
+    assert calls == [("in", "/c/new"), ("out", "/c/x")]
+    ok, detail, _ = await d.handoff_action("lead-main", "enroll", {})
+    assert not ok and detail == hv.NO_ROOT_REFUSAL
+
+
+@pytest.mark.asyncio
+async def test_a_setting_press_is_published_for_the_panel(daemon, monkeypatch):
+    d, _store = daemon
+    _lead_on_handoff(d, monkeypatch)
+    monkeypatch.setattr(d, "_wake_surfaces", AsyncMock())
+    monkeypatch.setattr(d, "_setting_inventory_entries", lambda: [
+        {"id": "toggle:set_board_compact", "title": "Compact cards",
+         "crumb": "Board", "section": "board", "kind": "toggle"},
+        {"id": "custom:killSwitch", "title": "Kill switch", "crumb": "",
+         "section": "security", "kind": "custom"},
+        {"id": "submenu:x", "title": "More", "crumb": "", "section": "board",
+         "kind": "submenu"}])
+    ok, _, _ = await d.handoff_action("lead-main", "setting",
+                                      {"row": "toggle:set_board_compact", "on": False})
+    assert ok
+    press = d.setting_asks_snapshot()["press"]
+    assert press["row_id"] == "toggle:set_board_compact" and press["wanted"] == "off"
+    first = press["serial"]
+    ok, detail, _ = await d.handoff_action("lead-main", "setting",
+                                           {"row": "custom:killSwitch"})
+    assert not ok and detail == hv.WORD_REFUSAL
+    ok, _, _ = await d.handoff_action("lead-main", "setting",
+                                      {"row": "custom:killSwitch",
+                                       "persons_word": "stop everything"})
+    assert ok and d.setting_asks_snapshot()["press"]["serial"] > first
+    ok, detail, _ = await d.handoff_action("lead-main", "setting", {"row": "submenu:x"})
+    assert not ok and detail == hv.SETTING_KIND_REFUSAL
+    ok, detail, _ = await d.handoff_action("lead-main", "setting", {"row": "nope"})
+    assert not ok
+
+
+def test_the_tool_is_on_the_channel_and_names_its_limits():
+    names = [t["name"] for t in channel_server.tools_for_host(channel_server.HOST_CLAUDE)]
+    assert "dark_army_handoff_action" in names
+    words = channel_server.HANDOFF_TOOL["description"]
+    assert "Lead Agents" in words and "hand-off" in words
+    assert "permission prompt" in words and "pty broker" in words
+    assert tuple(channel_server.HANDOFF_ACTIONS) == hv.ACTIONS
+    catalogue = (REPO / "analytics" / "events.md").read_text()
+    assert "`handoff_action_used`" in catalogue
+    for action in hv.ACTIONS:
+        assert f"`{action}`" in catalogue

@@ -198,9 +198,15 @@ stated in full, with its reasons, in the subject document named.
   `dark_army_delegate` is the person's own reply into Lead Agents or
   Support Agents; no other session may call them, except that Lead Agents
   may press Review & merge, and, while it carries his live hand-off,
-  `dark_army_done_card`, the person's Done press on a named card. He never
-  pushes, merges by hand or answers a permission prompt
-  (`docs/chief-agent.md`).
+  `dark_army_done_card`, the person's Done press on a named card, and
+  `dark_army_handoff_action`: every other press of the person's — Start,
+  Refine, edit, priority, remove, attach, Review, Message, Answer, Close,
+  request start, enrol, any Settings row, and Deploy or Rebuild & restart
+  on the person's quoted word — each the press's own method with its
+  guards, re-checked as it fires. He never pushes, merges by hand or
+  answers a permission prompt, and no hand-off answers a permission prompt,
+  merges by hand or kills the pty broker (`docs/chief-agent.md`, *What a
+  hand-off may do*).
 - **Who may write what is the design of `board.py`**: three rings, the
   single-writer verbs guarded in their own `WHERE`, `revision` stepping on a
   person's change only, forward-compatible reads and writes
@@ -253,7 +259,9 @@ stated in full, with its reasons, in the subject document named.
   `-A` on its own card branch, by path on `main` — and still never pushes,
   merges, tags, installs or releases (`docs/card-worktrees.md`); a Fix on
   unsaved edits on main also commits those edits on main, once, at the
-  person's press. Never kill
+  person's press. A Chief Agent hand-off's Deploy or Rebuild & restart
+  (`dark_army_handoff_action`, the person's quoted word required) is the
+  person's own press, not an agent's push. Never kill
   the pty broker (`docs/pty-broker-contract.md`).
 
 ## What to read

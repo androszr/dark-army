@@ -1,7 +1,7 @@
 """A hand-off to a named, busy tab waits in that tab's line and goes out
 when the tab finishes (`docs/chief-agent.md`, *dark_army_delegate*).
 
-20 Dec 2026: the busy tab refused "still busy; try again", Bob told the
+20 Dec 2026: the busy tab refused "still busy; try again", the Chief Agent told the
 person the work was queued, and nothing was queued anywhere."""
 
 from __future__ import annotations
@@ -56,7 +56,7 @@ async def test_a_busy_named_tab_queues_and_delivers_when_it_finishes(
     await _until(lambda: reply.await_count == 1)
     assert reply.await_args.args[0] == "l1"
     assert "add enrolling" in reply.await_args.args[1]
-    # The second waits for the first's answer to be taken for Bob.
+    # The second waits for the first's answer to be taken for the Chief Agent.
     for _ in range(20):
         await asyncio.sleep(0)
     assert reply.await_count == 1

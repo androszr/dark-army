@@ -52,3 +52,56 @@ final class SettingsOpenWatcher {
         NotificationCenter.default.post(name: .panelOpenSettingsRow, object: row)
     }
 }
+
+/// Decides when a row pressed on a Chief Agent hand-off is pressed here:
+/// `SettingsOpenWatcherRule`'s rule exactly — the first frame records the
+/// serial and acts on nothing, a later, increasing and fresh serial acts.
+struct SettingsPressWatcherRule: Equatable {
+    private(set) var seenSerial: Int?
+
+    mutating func rowToPress(_ press: SettingPressRequest,
+                             now: Double) -> SettingPressRequest? {
+        guard let seen = seenSerial else {
+            seenSerial = press.serial
+            return nil
+        }
+        guard press.serial > seen else { return nil }
+        seenSerial = press.serial
+        guard !press.rowId.isEmpty,
+              now - press.at <= SettingsOpenWatcherRule.freshSeconds else {
+            return nil
+        }
+        return press
+    }
+}
+
+/// Watches `snapshot.settingAsks.press` and presses the row through
+/// `SettingsActions.pressRow`, the row's own code: the same verb the
+/// person's click runs, arming included.
+@MainActor
+final class SettingsPressWatcher {
+    private var rule = SettingsPressWatcherRule()
+    private var sink: AnyCancellable?
+    private let actions: SettingsActions
+
+    init(client: DaemonClient, actions: SettingsActions) {
+        self.actions = actions
+        sink = client.$snapshot.sink { [weak self] snapshot in
+            MainActor.assumeIsolated {
+                self?.apply(snapshot.settingAsks)
+            }
+        }
+    }
+
+    private func apply(_ asks: SettingAsksSection) {
+        guard asks.available else { return }
+        guard let press = rule.rowToPress(asks.press,
+                                          now: Date().timeIntervalSince1970) else {
+            return
+        }
+        let wanted: Bool? = press.wanted == "on" ? true
+            : press.wanted == "off" ? false : nil
+        let pressed = actions.pressRow(id: press.rowId, wanted: wanted)
+        Trace.log("handoff setting press \(pressed ? "ran" : "found no row")")
+    }
+}

@@ -149,6 +149,7 @@ from .daemon_merge_trip import MergeTripMixin
 from .daemon_pilot_lessons import PilotLessonsMixin
 from .daemon_goal_thread import GoalThreadMixin
 from .daemon_setting_asks import SettingAsksMixin
+from .daemon_handoff_verbs import HandoffVerbsMixin
 
 @dataclass(frozen=True)
 class RefinementCloseReceipt:
@@ -1580,6 +1581,9 @@ CHANNEL_MESSAGE_TYPES = (
     # Lead Agents' Done press on a card, only while it carries a hand-off of
     # the Chief Agent's (`ChiefMixin.chief_done_card`).
     "chief_done_request",
+    # Every other press Lead Agents may make on a Chief Agent hand-off
+    # (`HandoffVerbsMixin.handoff_action`).
+    "handoff_action_request",
 )
 LIFECYCLE_EVENTS = frozenset({
     "session_start", "add", "dismiss", "compact",
@@ -1968,7 +1972,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 SteeringMixin, FlagsMixin, HandoffMixin, ScoutingVerbsMixin,
                 MergeTripMixin, GoalThreadMixin, LoopsMixin,
                 SettingAsksMixin, PilotLessonsMixin, LocalModelMixin, RouterModelMixin,
-                LocalSplitMixin, MagpieMixin, InsightsMixin, ChiefMixin):
+                LocalSplitMixin, MagpieMixin, InsightsMixin, ChiefMixin,
+                HandoffVerbsMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -3617,6 +3622,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                         "setting_propose_request", "setting_open_request",
                         "chief_start_request", "chief_delegate_request",
                         "chief_review_request", "chief_done_request",
+                        "handoff_action_request",
                         "pilot_lessons_read_request",
                         "pilot_lessons_write_request"):
                 # These ride a `tools/call`. Refused *with a reply*: an
@@ -3712,6 +3718,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             return await self._handle_chief_review_request(msg)
         if msg.get("type") == "chief_done_request":
             return await self._handle_chief_done_request(msg)
+        if msg.get("type") == "handoff_action_request":
+            return await self._handle_handoff_action_request(msg)
         if msg.get("event") == "statusline":
             return self._handle_statusline(msg)
         return None

@@ -139,6 +139,18 @@ ledger, the cooldown and launch bounds) applies. The prompt goes through
 gesture: a schedule the person switched on opens card-less read-only chores at
 night, once a day each, under the Light share, one Prep card a day per chore.
 
+**A Chief Agent hand-off lends the person's presses** (20 Dec 2026,
+`daemon_handoff_verbs.py`, `docs/chief-agent.md`, *What a hand-off may do*).
+A Lead Agents tab carrying a live hand-off of the Chief Agent's may call
+`dark_army_handoff_action`: Start (`dispatch_card`, so `dispatch.guard` runs
+again under `_dispatch_lock`), Start in a new tab, Refine, the card sheet's
+Save (title, summary, notes, priority), Delete on Prep and Backlog, attach a
+plan or report, Review, Message, Answer, Close, request start, Deploy,
+Rebuild & restart, enrol and un-enrol, and any Settings row. Each is the
+method the person's own press calls, with every guard; deploys and the
+Security and Devices rows also need the person's quoted word. It never
+answers a permission prompt, merges by hand or kills the pty broker.
+
 **Goals and autopilot** (5 Dec 2026,
 `plans/2026-12-05-autopilot-goals.md`, `goals.py`). A card of kind `goal`
 (v35; `normalise_kind` accepts it) is filed by `/goal` with its **charter**
