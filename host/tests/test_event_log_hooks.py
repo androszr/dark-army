@@ -502,7 +502,7 @@ def test_the_diarys_kind_tuple_is_unchanged_by_the_auto_start():
         # A pilot's wake delivered and a route call answered: enums only.
         "autopilot_pilot_woken", "autopilot_route_filed",
         # A goal's thread: a post stored and a held wake settled.
-        "goal_thread_post", "goal_thread_wake",
+        "goal_thread_post", "goal_thread_refused", "goal_thread_wake",
         # An account hand-off (`account_handoff.py`): words only.
         "session_handed_off", "session_handoff_failed",
         # The local model (`local_usage.py`): a session that left the fleet,
