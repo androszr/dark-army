@@ -110,8 +110,9 @@ def test_the_group_words(rules_bin):
     assert got["ALL"] == ["Deploy all (2)"]
     assert got["ALLARMED"] == ["Deploy all 1 project to their remotes?"]
     assert got["ONE"] == ["Deploy"]  # sentence case (UI audit F6)
-    assert got["SIG"] == ["/p|true|3|2|||false||||,"
-                          "/q|false|3|0|r1|fixing|false||||"]
+    # The merge queue's length rides the signature (REVIEW & MERGE ALL).
+    assert got["SIG"] == ["/p|true|3|2|||false||||0|,"
+                          "/q|false|3|0|r1|fixing|false||||0|"]
     assert got["HELD"] == ["-", "-"]      # an older daemon sends no held_run
     assert got["REMOTE"] == ["→ origin · main · private",
                              "→ origin · main · not marked — checked as public"]
@@ -204,7 +205,7 @@ def test_the_branch_words(rules_bin):
     assert got["MTONE"] == ["good"]
     assert got["MERGE"] == ["REVIEW & MERGE"]
     assert got["MERGEARMED"] == ["Review, fix and merge?"]
-    assert got["SIG"] == ["/p|false|0|0|||true|m1|done||"
+    assert got["SIG"] == ["/p|false|0|0|||true|m1|done||0|"
                           "idea/one@abcdef012345,solo@1234567890ab"]
 
 
