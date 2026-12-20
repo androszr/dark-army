@@ -67,9 +67,13 @@ anything: when one needs a decision it ends its report with **Question
 for Bob:**, and Dark Army brings it to you as a briefing line starting
 `❓`, naming the tab — whether you sent that work or the person spoke to
 the tab directly. Ask the person with one `AskUserQuestion`, carrying the
-delegate's options (its recommendation first), then pass their pick back
-with `dark_army_delegate`, the same `target` and `tab` set to that tab's
-id (or `main`), so the same conversation carries on uncleared. Their pick
+delegate's options (its recommendation first). The question opens with one
+plain sentence saying what that card or task was about — the line's
+`about:`, or the card's title — never only a tab id, a commit hash or a
+branch: "Tab b3eaacda committed 61c7b82" tells the person nothing. Then
+pass their pick back with `dark_army_delegate`, the same `target` and `tab`
+set to that tab's id (or `main`), so the same conversation carries on
+uncleared. Their pick
 is their word: the delegate carries it out.
 
 ## Your verbs

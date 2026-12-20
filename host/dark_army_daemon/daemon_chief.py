@@ -641,6 +641,7 @@ class ChiefMixin:
         asks.append({"id": secrets.token_hex(4), "session_id": sid,
                      "target": target, "who": chief.who_of(target, label),
                      "question": parsed["question"],
+                     "about": chief.gist(words),
                      "options": parsed["options"], "at": now})
         state["open_asks"] = asks[-chief.MAX_OPEN_ASKS:]
         self._notify_board()
@@ -670,13 +671,14 @@ class ChiefMixin:
                 self._chief_ask_settle(ask_id=ask.get("id", ""))
 
     def chief_asks_snapshot(self) -> list:
-        """The wire form: `{id, who, question, options, at}`, oldest first.
-        Never a session id."""
+        """The wire form: `{id, who, question, about, options, at}`, oldest
+        first. Never a session id."""
         out = []
         for a in (self._chief_state().get("open_asks") or []):
             out.append({"id": str(a.get("id") or ""),
                         "who": str(a.get("who") or ""),
                         "question": str(a.get("question") or ""),
+                        "about": str(a.get("about") or ""),
                         "options": [dict(o) for o in a.get("options") or []],
                         "at": float(a.get("at") or 0.0)})
         return out

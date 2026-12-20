@@ -81,12 +81,14 @@ struct SettingAsksSection: Decodable, Equatable {
     var available = false
     var proposals: [SettingProposal] = []
     var open = SettingOpenRequest()
+    /// A row pressed on a Chief Agent hand-off (`SettingsPressWatcher`).
+    var press = SettingPressRequest()
     /// The digest of the Settings list the daemon holds, echoed so the
     /// publisher posts only on a change.
     var inventoryDigest = ""
 
     enum CodingKeys: String, CodingKey {
-        case available, proposals, open
+        case available, proposals, open, press
         case inventoryDigest = "inventory_digest"
     }
 
@@ -96,6 +98,7 @@ struct SettingAsksSection: Decodable, Equatable {
         let rows: [ReviewLossy<SettingProposal>] = c.value(.proposals, [])
         proposals = rows.compactMap(\.value)
         open = c.value(.open, SettingOpenRequest())
+        press = c.value(.press, SettingPressRequest())
         inventoryDigest = c.value(.inventoryDigest, "")
     }
 
@@ -110,5 +113,36 @@ struct SettingAsksSection: Decodable, Equatable {
 
     func proposal(setting: String) -> SettingProposal? {
         proposals.first { $0.setting == setting }
+    }
+}
+
+/// A Settings row Lead Agents pressed on a Chief Agent hand-off
+/// (`daemon_handoff_verbs.py`): the row, the wanted state of a switch
+/// (`on` / `off` / `""` for a flip or a non-switch) and the serial that steps
+/// once per press. Absent from an older daemon: serial 0, nothing pressed.
+struct SettingPressRequest: Decodable, Equatable {
+    var rowId = ""
+    var wanted = ""
+    var serial = 0
+    var at: Double = 0
+
+    enum CodingKeys: String, CodingKey {
+        case wanted, serial, at
+        case rowId = "row_id"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        rowId = c.value(.rowId, "")
+        wanted = c.value(.wanted, "")
+        serial = c.value(.serial, 0)
+        at = c.value(.at, 0)
+    }
+
+    init(rowId: String = "", wanted: String = "", serial: Int = 0, at: Double = 0) {
+        self.rowId = rowId
+        self.wanted = wanted
+        self.serial = serial
+        self.at = at
     }
 }

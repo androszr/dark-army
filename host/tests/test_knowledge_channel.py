@@ -107,7 +107,9 @@ def test_claude_lists_exactly_twenty_seven_tools_in_order():
         "dark_army_start_card", "dark_army_delegate",
         "dark_army_review_merge",
         # Lead Agents' Done press on a Chief Agent hand-off.
-        "dark_army_done_card"]
+        "dark_army_done_card",
+        # Every other press on a Chief Agent hand-off.
+        "dark_army_handoff_action"]
 
 
 def test_codex_lists_the_board_verbs_and_the_lessons_pair():
