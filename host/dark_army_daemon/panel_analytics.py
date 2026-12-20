@@ -178,6 +178,10 @@ PANEL_EVENTS: dict = {
     "comm_stop_pressed": {"surface": _set(COMM_SURFACES)},
     # The Chief Agent's door pressed open (`plans/2026-12-20-chief-agent.md`).
     "chief_opened": {"surface": _set(("rail", "banner", "chief_tab"))},
+    # A portrait on the Map tab's org chart pressed
+    # (`plans/2026-12-20-map-factory-org-chart.md`).
+    "fleet_map_portrait_pressed": {
+        "tier": _set(("chief", "lead", "support", "agent"))},
     # The Chief Agent's one-press status check-in
     # (`plans/2026-12-20-chief-status-button.md`).
     "chief_status_pressed": {"surface": _set(COMM_SURFACES)},
