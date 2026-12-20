@@ -1524,7 +1524,7 @@ CHANNEL_MESSAGE_TYPES = (
     "board_papercut_request", "board_route_request",
     "board_attach_request", "board_attach_report_request",
     "board_manual_request", "board_decision_request", "board_answer_request",
-    "board_no_work_request",
+    "board_no_work_request", "board_run_step_request",
     # A goal's thread (`daemon_goal_thread.py`): a post and a read, both
     # answered, both attributed from the port alone.
     "goal_post_request", "goal_read_request",
@@ -3560,6 +3560,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                         "board_attach_request", "board_attach_report_request",
                         "board_manual_request", "board_decision_request",
                         "board_answer_request", "board_no_work_request",
+                        "board_run_step_request",
                         "knowledge_read_request", "knowledge_write_request",
                         "board_start_ask_request", "board_next_request",
                         "project_create_request", "board_propose_request",
@@ -3617,6 +3618,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             return await self._handle_board_attach_request(msg)
         if msg.get("type") == "board_no_work_request":
             return await self._handle_board_no_work_request(msg)
+        if msg.get("type") == "board_run_step_request":
+            return await self._handle_board_run_step_request(msg)
         if msg.get("type") == "board_attach_report_request":
             return await self._handle_board_attach_report_request(msg)
         if msg.get("type") == "board_manual_request":

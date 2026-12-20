@@ -111,6 +111,17 @@ ids, no evidence text — composed by `card_timeline.compose` into the
 `timeline` the two on-open card reads carry (the *card timeline* plan).
 Nothing here rides SSE, and the phone's background sweep never asks for it.
 
+**A build run's own path rides the same read, declared and not observed.**
+`card_run_steps` rows (`board_run_steps_store.py`, written by
+`dark_army_report_step`) are read in the same `card_timeline_facts` lock and
+become `run_*` steps and a `run_path` (`marks` plus one summary line, composed
+once in `card_run_steps.run_path`) on the `timeline`. The daemon stamps only
+when each report arrived and which session sent it; the verdict is the run's
+statement, so nothing is interpolated and a run that reports nothing draws
+nothing. The `run_*` kinds map to no journey stage, so stage times do not move;
+the board frame carries one integer per card (`run_step_count`) so an open rail
+reads the timeline again when a report arrives.
+
 ## Validation
 
 Host lifecycle tests 70 passed; related outcome/queue/agent-report 201

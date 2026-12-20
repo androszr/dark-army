@@ -898,6 +898,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// rides the per-card fetch as `messages`. Default 0 on a daemon that
     /// predates the field, so one absent key cannot blank the board.
     var threadCount = 0
+    /// How many steps the card's build run reported about itself
+    /// (`card_run_steps.py`): a count only, so the card's open timeline is
+    /// read again when a new one arrives. Default 0 on a daemon without it.
+    var runStepCount = 0
     /// The thread itself, populated only on the per-card fetch. Empty on
     /// snapshot cards; the sheet fetches rather than reading this off the
     /// live board.
@@ -1275,6 +1279,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case donePreview = "done_preview"
         case attachments
         case threadCount = "thread_count"
+        case runStepCount = "run_step_count"
         case messages
         case workRecord = "work_record"
         case issue
@@ -1441,6 +1446,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         // cannot blank the board.
         attachments = BoardCard.stages(c.value(.attachments, ""))
         threadCount = c.value(.threadCount, 0)
+        runStepCount = c.value(.runStepCount, 0)
         messages = c.value(.messages, [])
         // `maybe`, deliberately, and the comment is the design: an absent key
         // must decode to **nil**, not to an empty record. A daemon that
