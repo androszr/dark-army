@@ -20,6 +20,7 @@ import json
 import logging
 import time
 
+from . import dispatch
 from . import paths
 from . import router_models
 
@@ -120,6 +121,9 @@ class RouterModelMixin:
             logger.debug("router takeover check failed", exc_info=True)
             found = cached or []
         self._router_takeover_at = now
+        # Both spawners read it: no ordinary start runs on a router that
+        # took the agent's settings over (`dispatch.takeover_refusal`).
+        dispatch.ROUTER_TAKEOVER = list(found)
         if found != (cached or []):
             self._router_takeover = found
             if found:
