@@ -1197,8 +1197,8 @@ DELEGATE_TOOL = {
     },
 }
 
-#: **This presses Review & merge** on one finished card, and only the
-#: Chief Agent may call it, on the person's word. It is the ordinary
+#: **This presses Review & merge** on one finished card; the Chief Agent or
+#: Lead Agents may call it, on the person's word. It is the ordinary
 #: `review_merge_card`: one Claude helper reviews the card's branch, repairs
 #: it and merges on `VERDICT: SHIP`; a STOP, a conflict or a failed check
 #: stays the person's. The daemon resolves the caller from the port.
@@ -1208,8 +1208,10 @@ REVIEW_MERGE_TOOL = {
         "Press Review & merge on one finished Dark Army board card, as the "
         "person's press would: a Claude helper reviews the card's branch, "
         "fixes what it finds and merges when its verdict is SHIP. Every "
-        "guard still applies. Only the Chief Agent may call it, and only "
-        "when the person asked for it. Give the card's id."
+        "guard still applies, and presses on one project wait their turn "
+        "in its line, one card at a time. The Chief Agent or Lead Agents "
+        "may call it, only when the person asked for it; each step reaches "
+        "the Chief Agent in his briefings. Give the card's id."
     ),
     "inputSchema": {
         "type": "object",
