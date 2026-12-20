@@ -84,6 +84,8 @@ anything already tried and reverted.>
 
 ## Files to change
 
+<!-- The plan itself is never a row: the implement run sets its Status line at the handoff, in the main checkout, and the file is never committed. -->
+
 | File | Change |
 |---|---|
 | `host/...` | <what and why> |
