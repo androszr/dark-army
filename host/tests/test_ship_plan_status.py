@@ -80,4 +80,6 @@ def test_planner_briefs_say_the_plan_is_not_a_file_to_change(rel):
 
 
 def test_card_worktrees_records_the_one_exception():
-    assert "the one write a run makes outside its card folder" in _read("docs/card-worktrees.md")
+    assert "the plan is the one file outside its card folder a run writes" in _read(
+        "docs/card-worktrees.md"
+    )

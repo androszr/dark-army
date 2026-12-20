@@ -301,8 +301,8 @@ nothing. Never push, merge or tag; the person merges the branch.
 **The plan's Status line is the handoff's, at the main checkout.** Once the card has
 closed to Done and its commit is made, set the plan's `- **Status:**` header to
 `implemented` in the file at the card's `plan_path`. That is the main checkout's
-absolute path, from a card worktree too. It is the one write an implement run
-makes outside its card folder. It is allowed because `plans/` is crew output the
+absolute path, from a card worktree too. Like every edit to the plan (Phase 6),
+it is made there: the plan is the one file outside its card folder a run writes. It is allowed because `plans/` is crew output the
 pack's ignore list keeps out of git, so no branch, merge or review delta carries it.
 Never copy the plan into the folder to make the edit, and never stage it. A run
 left open leaves the line as it was.
