@@ -275,18 +275,33 @@ class LocalModelMixin:
         self._mission_local_enabled = bool(value)
 
     def set_mission_local_model(self, value) -> None:
-        """The person's chosen tag for those conversations (`""` is the
-        suggestion). A bad shape reads as unpicked."""
+        """The person's chosen model for Support Control (`""` is the
+        suggestion): `local:<tag>` (Ollama) or `router:<name>` (the model
+        router). A bad shape reads as unpicked."""
         self._mission_local_choice = (
-            str(value or "") if dispatch.local_tag(value) else "")
+            str(value or "") if (dispatch.local_tag(value)
+                                 or dispatch.router_name(value)) else "")
+
+    def _mission_router_choice(self) -> str:
+        """The router name Support Control runs on, `""` unless the choice is
+        `router:<name>` and the router currently lists that name."""
+        name = dispatch.router_name(
+            str(self.__dict__.get("_mission_local_choice") or ""))
+        return name if name and name in self._router_choices() else ""
 
     def _mission_local_offer(self) -> dict:
-        """The + choice, composed once for both clients. Loop, memory only."""
+        """The + choice, composed once for both clients. Loop, memory only.
+        A listed router choice replaces the Ollama model (`router` true)."""
         choice = dispatch.local_tag(
             str(self.__dict__.get("_mission_local_choice") or ""))
-        return local_models.mission_offer(
+        offer = local_models.mission_offer(
             self.__dict__.get("_mission_local_enabled", False),
             self._local_tags(), self._local_choice_tags(), choice)
+        name = self._mission_router_choice()
+        if name:
+            offer.update({"model": name, "label": f"Router \u00b7 {name}",
+                          "router": True})
+        return offer
 
     def _helper_local_tag(self) -> str:
         """The tag a helper runs on right now, `""` for Claude: the Settings

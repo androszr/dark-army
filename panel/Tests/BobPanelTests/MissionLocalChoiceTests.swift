@@ -95,4 +95,18 @@ final class MissionLocalChoiceTests: XCTestCase {
         XCTAssertFalse(flat.contains { $0.id == "toggle:set_mission_local_enabled" })
         XCTAssertFalse(flat.contains { $0.id == "submenu:mission-local-model" })
     }
+
+    func testRouterModelsAreListedBesideOllamas() {
+        let flat = SettingsMenuModel.flattened(SettingsMenuModel.rows(
+            settings: DaemonClient.Settings(), context: DaemonClient.PanelContext(),
+            enrollment: Enrollment(), recordingShortcut: false, unenrolArmed: nil,
+            localModels: ["local:qwen3.8:27b"], routerModels: ["router:bocian"],
+            missionLocal: offer))
+        guard let submenu = flat.first(where: { $0.id == "submenu:mission-local-model" }),
+              case .submenu(_, let picks) = submenu.kind else {
+            return XCTFail("the model chooser is missing")
+        }
+        XCTAssertEqual(picks.count, 3)
+        XCTAssertEqual(picks.last?.title, Board.modelLabel("router:bocian"))
+    }
 }
