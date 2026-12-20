@@ -88,6 +88,20 @@ enum BoardFacets {
 
     // MARK: who added it
 
+    /// A card's `author` marker when Dark Army itself filed it (`card_source`'s
+    /// `AUTHOR_DARK_ARMY`).
+    static let darkArmyAuthor = "dark-army"
+
+    /// Dark Army's own art-only face (`identity.ART_ONLY`).
+    static let darkArmyFace = "overwatch"
+
+    /// The face a card's author wears when Dark Army wrote it itself, else
+    /// `""`, which means "the caller keeps its own choice". Exact and
+    /// case-sensitive; `bob` is a message author and never a card's.
+    static func authorFace(_ author: String) -> String {
+        author == darkArmyAuthor ? darkArmyFace : ""
+    }
+
     /// The four sources, in the order the menu lists them.
     static let sources = ["owner", "workflow", "analytics", "papercut"]
 
