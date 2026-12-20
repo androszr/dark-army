@@ -947,6 +947,18 @@ not there yet, skips everything while the table's `src_dir` is not there
 yet, and exits 0 saying "nothing was checked" when no gate is declared. The folder must still
 be clean afterwards.
 
+**Which check is running.** The default first prints `merge check: N
+gate(s) to check`, then `merge check: <key>` as each gate starts (an
+unedited first default is replaced by this one, `project_scripts._TEXTS`).
+While the script runs, `_merge_check_watch` reads the log every
+`CHECK_WATCH_SECONDS` (the script sends no event), from where it left off
+and never the last run's file (older than the start), and
+`merges.CheckProgress` turns those lines into the card's merge line,
+`MERGE_CHECKING_NOTE` ("Merging: running check 3 of 8, iOS accessibility…";
+a skipped gate keeps its place; a script that prints no total reads
+"running check 3, …"). The board is published only when the line changes,
+and the line falls back to `MERGING_NOTE` when the checks end.
+
 **Moving the trunk** (`_merge_checkout_gate`), after the card is judged once
 more (`_merge_recheck_sync`: still Done, hand-check still settled, branch still
 at the tip the commit was built from): (a) the trunk's tip is still the one the

@@ -18436,11 +18436,17 @@ class BoardVerbsMixin:
                 await self._merge_abandon(cid, path, branch, "blocked", refusal)
                 return
             log_path = merges.merge_log_path(root, cid)
-            refusal, failure, log = await loop.run_in_executor(
-                None, functools.partial(
-                    self._exec_setup_script, root, path, cid, branch,
-                    rel=merges.MERGE_CHECK_SCRIPT, log_path=log_path,
-                    timeout=merges.MERGE_CHECK_TIMEOUT_SECONDS))
+            watch = asyncio.ensure_future(
+                self._merge_check_watch(cid, log_path, time.time()))
+            try:
+                refusal, failure, log = await loop.run_in_executor(
+                    None, functools.partial(
+                        self._exec_setup_script, root, path, cid, branch,
+                        rel=merges.MERGE_CHECK_SCRIPT, log_path=log_path,
+                        timeout=merges.MERGE_CHECK_TIMEOUT_SECONDS))
+            finally:
+                watch.cancel()
+                self._merge_check_note_set(cid, "")
             if refusal:
                 await self._merge_abandon(cid, path, branch, "blocked", refusal)
                 return
@@ -20037,6 +20043,68 @@ class BoardVerbsMixin:
             return "waiting"
         return ""
 
+    def _merge_check_note_set(self, card_id: str, note: str) -> None:
+        """Set (or, with `""`, drop) the card's running-check line. Replace,
+        never mutate: `_merge_line` reads the map on the executor."""
+        current = dict(getattr(self, "_merge_check_notes", None) or {})
+        if note:
+            current[card_id] = note
+        else:
+            current.pop(card_id, None)
+        self._merge_check_notes = current
+
+    @staticmethod
+    def _merge_check_read(log_path: str, since: float, pos: int) -> tuple:
+        """`(chunk, new_pos, restarted)`: the log's bytes past `pos`, at most
+        `merges.CHECK_WATCH_READ_BYTES`. Nothing while the file is the last
+        run's (older than `since`); `restarted` when it shrank (truncated
+        afresh). Blocking; executor. Never through a link."""
+        try:
+            fd = os.open(log_path, os.O_RDONLY | os.O_NOFOLLOW)
+        except OSError:
+            return b"", pos, False
+        try:
+            info = os.fstat(fd)
+            if info.st_mtime < since:
+                return b"", pos, False
+            restarted = info.st_size < pos
+            if restarted:
+                pos = 0
+            os.lseek(fd, pos, os.SEEK_SET)
+            chunk = os.read(fd, merges.CHECK_WATCH_READ_BYTES)
+            return chunk, pos + len(chunk), restarted
+        except OSError:
+            return b"", pos, False
+        finally:
+            os.close(fd)
+
+    async def _merge_check_watch(self, card_id: str, log_path: str,
+                                 since: float) -> None:
+        """While a merge's checks run, read their log every
+        `merges.CHECK_WATCH_SECONDS` and publish the board when a new check
+        starts, so the card says which one ("check 3 of 8, iOS tests")
+        rather than only "Merging". The script sends no event; this look is
+        the only way to see it. Cancelled by `_merge_run` when the checks
+        end; never raises."""
+        loop = asyncio.get_running_loop()
+        progress = merges.CheckProgress()
+        pos = 0
+        while True:
+            await asyncio.sleep(merges.CHECK_WATCH_SECONDS)
+            try:
+                chunk, pos, restarted = await loop.run_in_executor(
+                    None, self._merge_check_read, log_path, since, pos)
+                if restarted:
+                    progress = merges.CheckProgress()
+                if chunk and progress.feed(chunk):
+                    self._merge_check_note_set(card_id, progress.note())
+                    await self._publish_board()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.debug("could not read the merge checks' log %s",
+                             log_path, exc_info=True)
+
     def _merge_line(self, card: dict) -> str:
         """The sentence a card draws about its merge, or `""`. **Executor.**
         Composed here and drawn verbatim by both clients: the running words
@@ -20045,7 +20113,8 @@ class BoardVerbsMixin:
         folder."""
         cid = str(card.get("id") or "")
         if cid in (getattr(self, "_merging", None) or {}):
-            return merges.MERGING_NOTE
+            return ((getattr(self, "_merge_check_notes", None) or {}).get(cid)
+                    or merges.MERGING_NOTE)
         batch = getattr(self, "_merge_batch", None) or {}
         queue = list(batch.get("queue") or [])
         if cid in queue:

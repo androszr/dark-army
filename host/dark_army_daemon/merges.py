@@ -153,6 +153,15 @@ _MARKDOWN_LEAD = re.compile(
 
 #: What the card says while a merge runs, and the press's reply.
 MERGING_NOTE = "Merging this card's branch into main…"
+#: While the project's merge checks run: `.format(n, total, label)` when the
+#: script said how many it runs (Dark Army's default does), else the second.
+MERGE_CHECKING_NOTE = "Merging: running check {0} of {1}, {2}…"
+MERGE_CHECKING_OPEN_NOTE = "Merging: running check {0}, {1}…"
+#: How often the merge log is read while the checks run. The script sends no
+#: event, so this is the one way to see a new check start.
+CHECK_WATCH_SECONDS = 3.0
+#: The most of the log one look reads; the rest waits for the next look.
+CHECK_WATCH_READ_BYTES = 1_000_000
 #: `.format(trunk, files)` — the files named, clamped (`listed`).
 CONFLICT_NOTE = ("Merge needs you: merging {0} into this card's branch stopped "
                  "on conflicts in {1}.")
@@ -462,6 +471,71 @@ def merge_log_path(root: str, card_id) -> str:
     return os.path.join(str(root), worktrees.WORKTREES_DIR,
                         f"{worktrees.FOLDER_PREFIX}"
                         f"{worktrees.short_id(card_id)}.merge.log")
+
+
+_CHECK_TOTAL_RE = re.compile(r"^merge check: (\d+) gate\(s\) to check$")
+_CHECK_RUN_RE = re.compile(r"^merge check: ([A-Za-z0-9_.-]+)$")
+_CHECK_SKIP_RE = re.compile(r"^merge check: skipped ([A-Za-z0-9_.-]+)\b")
+#: Words in a gate's key that read better spelled out.
+_CHECK_WORDS = {"ios": "iOS", "a11y": "accessibility", "ui": "UI",
+                "api": "API", "e2e": "end-to-end", "test": "tests",
+                "macos": "macOS", "swift": "Swift", "xcode": "Xcode"}
+
+
+def check_label(key) -> str:
+    """A gate's key as words: `ios_a11y_gate` → `iOS accessibility`,
+    `ios_test_gate` → `iOS tests`. Pure."""
+    words = [w for w in str(key or "").lower().split("_") if w]
+    if words and words[-1] == "gate":
+        words = words[:-1]
+    return " ".join(_CHECK_WORDS.get(w, w) for w in words) or "a check"
+
+
+class CheckProgress:
+    """Which of the project's merge checks is running, read off the merge
+    log's `merge check: …` lines as they are written (Dark Army's default
+    script's vocabulary, `project_scripts.MERGE_CHECK_TEXT`). Fed raw bytes
+    in order; a partial last line waits for the rest. A skipped gate counts
+    toward the place, so "of N" stays the declared count. Pure."""
+
+    def __init__(self) -> None:
+        self.place = 0
+        self.total = 0
+        self.key = ""
+        self._carry = b""
+
+    def feed(self, chunk: bytes) -> bool:
+        """Take the next bytes of the log. True when the note changed."""
+        before = self.note()
+        data = self._carry + (chunk or b"")
+        lines = data.split(b"\n")
+        self._carry = lines.pop()[-4096:]
+        for raw in lines:
+            line = raw.decode("utf-8", "replace").strip()
+            if not line.startswith("merge check: "):
+                continue
+            m = _CHECK_TOTAL_RE.match(line)
+            if m:
+                self.total = int(m.group(1))
+                continue
+            m = _CHECK_SKIP_RE.match(line)
+            if m:
+                self.place += 1
+                continue
+            m = _CHECK_RUN_RE.match(line)
+            if m:
+                self.place += 1
+                self.key = m.group(1)
+        return self.note() != before
+
+    def note(self) -> str:
+        """The card's merge line while a check runs, or `""` before any."""
+        if not self.key:
+            return ""
+        label = check_label(self.key)
+        if self.total >= self.place:
+            return MERGE_CHECKING_NOTE.format(self.place, self.total, label)
+        return MERGE_CHECKING_OPEN_NOTE.format(self.place, label)
 
 
 def merge_subject(card) -> str:
