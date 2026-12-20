@@ -418,6 +418,21 @@ def finished_clean(run: dict) -> bool:
             and all(v in ("done", "skipped") for v in status.values()))
 
 
+def merge_finished_clean(run: dict) -> bool:
+    """Whether a `done` merge run (`branch_merges.MODE`) left nothing to
+    read: its merge step is `done` and every authorised step and every
+    ledger line is `done` or `skipped`. Only Merge all acts on it — a
+    chain waiting on the project closes such a terminal so the next branch
+    can start; a lone merge keeps its terminal for the person."""
+    if run.get("mode") != "merge" or run.get("state") != "done":
+        return False
+    status = {str(ln.get("id") or ""): ln.get("status")
+              for ln in run.get("ledger") or []}
+    wanted = {str(s.get("id") or "") for s in run.get("steps") or []}
+    return (status.get("merge") == "done" and wanted <= set(status)
+            and all(v in ("done", "skipped") for v in status.values()))
+
+
 def new_record(*, run_id: str, root: str, project: str, tool: str, scope: str,
                scope_line: str, upstream: str, steps: list, now: float) -> dict:
     rec = dict(RECORD_DEFAULTS)
