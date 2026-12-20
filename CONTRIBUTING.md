@@ -22,7 +22,7 @@ xcode-select --install          # if you don't have it already
 # 1. The panel
 cd panel && swift build -c release && cd ..
 
-# 2. Host venv
+# 2. Host venv (python3 --version must say 3.11 or newer first)
 cd host && python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt && cd ..
 ```
 
@@ -43,6 +43,27 @@ panel binary itself. To run the daemon alone (no UI):
 cd host && .venv/bin/python -m dark_army_daemon.daemon
 ```
 
+A source launch writes into your **real** home folder, so read this first:
+
+- `~/.dark-army/`: the notify and shunt scripts and Dark Army's own state.
+- `~/.claude/settings.json`: the hook groups, the `statusLine` command and the
+  title environment key.
+- `~/.codex/hooks.json`, and
+- `~/.grok/hooks/dark-army.json`, plus
+  `~/.grok/rules/dark-army.md`: written whether or not Codex or Grok is
+  installed (inert until it is), and the title keys in `~/.codex/config.toml`
+  and `~/.grok/config.toml`.
+- Dark Army's board server, registered with Claude Code at user scope
+  (`claude mcp add -s user dark-army`) and with Codex (`codex mcp add
+  dark-army-board`) when it is installed; every new session starts it.
+- `~/Library/Logs/DarkArmy`: the log folder.
+- `~/Library/LaunchAgents/com.dark-army.menubar.plist`: the login item, which
+  names the clone's venv Python when run from source.
+- The clone itself is enrolled as a project.
+
+For a throwaway-home try, use `tools/first_run_walkthrough.py`; the README's
+`## Uninstall` removes all of it.
+
 To exercise the real hook path, install the hooks (`cd host && ./install-hooks.sh`)
 and **restart any running Claude Code sessions** — hooks are read at session start.
 
@@ -51,7 +72,7 @@ and **restart any running Claude Code sessions** — hooks are read at session s
 ```bash
 cd host && .venv/bin/pytest -q      # the host suite
 cd panel && swift test              # the panel's own unit tests
-ruff check .                        # from the repo root; error-class rules only
+host/.venv/bin/ruff check .         # from the repo root; error-class rules only
 
 # the phone's own tests — both bundles, on a simulator you have; only when you
 # changed something under `ios/`, otherwise the path-gated `Phone (xcodebuild test)` job covers it;
@@ -74,6 +95,10 @@ the same run; a failure in a file it touched is its own.
 `Phone (xcodebuild test)`, builds the iPhone app plus its home-screen tile
 and runs both test bundles; it is **path-gated** and runs only when the push
 touched something under `ios/` or the workflow file itself.
+
+Working from a fork: enable Actions on your fork. Upstream's checks run on
+pushes to this repository only, so a pull request from a fork is not tested
+here; your fork's own pushes run the same checks once Actions is on.
 
 ## Rolling back a build
 
@@ -126,18 +151,19 @@ is stale: acceptance deliberately does not move cards between columns.
 
 ## Commits
 
-Conventional-commit style, matching the existing history:
+A plain sentence about what changed, optionally prefixed by the surface it
+touches, as the existing history reads:
 
 ```
-feat(menubar): expandable per-agent menu rows with model + tool breakdown
-fix(daemon): evict PID-less ghost sessions after 90s grace
-docs: align README with the machine-only build
+Board: card_messages' comment moves above the table so older SQLite can drop its last column
+Phone: the Dashboard's top bar scrolls away with the page instead of staying pinned
 ```
 
 ## Releases
 
-Tagging and packaging are described in `.claude/skills/releasing/SKILL.md`. There is
-no CI runner for macOS, so release artifacts are built locally with
+Tagging and packaging are described in `.claude/skills/releasing/SKILL.md`. CI
+runs the tests but never builds or signs a release, which is why release
+artifacts are built locally with
 `cd host && ./build.sh`. That build is **strict by default**: it refuses to
 produce an app from a panel that did not compile in this run or is older than
 its sources. `--dev` brings back the old warn-and-continue

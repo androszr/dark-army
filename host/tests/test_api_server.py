@@ -115,6 +115,22 @@ async def fetch_headers(*args, **kwargs):
     return await asyncio.to_thread(_fetch_headers, *args, **kwargs)
 
 
+@pytest.mark.asyncio
+async def test_the_startup_line_says_it_is_the_local_api_not_the_panel(
+        token_path, brisk_floor, caplog):
+    """The port serves the window's data, not a web page: calling it "the
+    panel" sent people to a browser and a not-found page."""
+    srv = ApiServer(BobDaemon(), port=PORT)
+    with caplog.at_level("INFO", logger="dark-army.api"):
+        await srv.start()
+    try:
+        messages = [r.getMessage() for r in caplog.records]
+    finally:
+        await srv.stop()
+    assert any(m.startswith("local API on http://") for m in messages)
+    assert not any("the panel on http" in m for m in messages)
+
+
 # --- token -------------------------------------------------------------------
 
 
