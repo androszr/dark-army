@@ -53,7 +53,8 @@ enum Markdown {
             case quote
             case rule
             /// A run of `|`-delimited rows. Drawn as a real grid — header
-            /// row, alignment row dropped, each cell rendered inline — because
+            /// row, alignment row dropped from the cells (and read by
+            /// `tableAlignments`), each cell rendered inline — because
             /// verbatim rows on a phone-wide pane were a wall of pipes with
             /// the backticks still in them. `tableRows` does the split.
             case table
@@ -450,23 +451,133 @@ enum Markdown {
     // MARK: - Tables
 
     /// A table block's rows as cells, header first. The `|---|:--:|`
-    /// alignment row is syntax rather than content and is dropped; every
+    /// alignment row is syntax rather than content and is dropped from the
+    /// cells (`tableAlignments` reads it); every
     /// cell is trimmed, so `| a | b |` and `|a|b|` are one row; and ragged
     /// rows are padded to the widest, because a `Grid` needs every row the
     /// same width. An escaped `\|` inside a cell is not handled.
     static func tableRows(_ text: String) -> [[String]] {
         var rows: [[String]] = []
         for line in text.components(separatedBy: "\n") {
-            var body = Substring(line.trimmingCharacters(in: .whitespaces))
-            if body.hasPrefix("|") { body = body.dropFirst() }
-            if body.hasSuffix("|") { body = body.dropLast() }
-            let cells = body.split(separator: "|", omittingEmptySubsequences: false)
-                .map { $0.trimmingCharacters(in: .whitespaces) }
+            let cells = tableCells(line)
             if isAlignmentRow(cells) { continue }
             rows.append(cells)
         }
         let width = rows.map(\.count).max() ?? 0
         return rows.map { $0 + Array(repeating: "", count: width - $0.count) }
+    }
+
+    private static func tableCells(_ line: String) -> [String] {
+        var body = Substring(line.trimmingCharacters(in: .whitespaces))
+        if body.hasPrefix("|") { body = body.dropFirst() }
+        if body.hasSuffix("|") { body = body.dropLast() }
+        return body.split(separator: "|", omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+    }
+
+    /// Which side of its column a table's cells sit on.
+    enum ColumnAlignment: Equatable { case leading, center, trailing }
+
+    /// The side each cell of an alignment row asks for; `nil` for plain
+    /// dashes, which ask for nothing. Call on a line `isAlignmentRow` accepts.
+    static func alignmentRow(_ cells: [String]) -> [ColumnAlignment?] {
+        cells.map { raw in
+            let cell = raw.trimmingCharacters(in: .whitespaces)
+            let head = cell.hasPrefix(":"), tail = cell.hasSuffix(":")
+            if head && tail && cell.count > 1 { return .center }
+            if head { return .leading }
+            if tail { return .trailing }
+            return nil
+        }
+    }
+
+    private static let figureUnits: Set<String> = [
+        "ms", "s", "sec", "m", "min", "mins", "h", "hr", "hrs", "d", "k", "tokens", "tok",
+        "pt", "x", "×", "kb", "mb", "gb",
+    ]
+
+    /// A figure: a number, an amount, a percentage, or a count or duration
+    /// with a short unit from a closed list (`$1.20`, `42 min`, `1h 42m`).
+    /// Dates, versions, hashes, ranges and words are not.
+    static func isNumberLike(_ raw: String) -> Bool {
+        var cell = raw.trimmingCharacters(in: .whitespaces)
+        for wrapper in ["**", "__", "*", "_", "`"] {
+            while cell.count > 2 * wrapper.count, cell.hasPrefix(wrapper), cell.hasSuffix(wrapper) {
+                cell = String(cell.dropFirst(wrapper.count).dropLast(wrapper.count))
+                    .trimmingCharacters(in: .whitespaces)
+            }
+        }
+        let groups = cell.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
+        guard !groups.isEmpty else { return false }
+        var index = 0
+        var first = true
+        while index < groups.count {
+            let chars = Array(groups[index])
+            var i = 0
+            if first {
+                if i < chars.count, "+-−".contains(chars[i]) { i += 1 }
+                if i < chars.count, "$€£¥".contains(chars[i]) { i += 1 }
+            }
+            let digitsStart = i
+            while i < chars.count, chars[i].isASCII, chars[i].isNumber { i += 1 }
+            let lead = i - digitsStart
+            guard lead > 0 else { return false }
+            if first, i < chars.count, chars[i] == "," {
+                // Thousands: a 1-3 digit lead, then groups of exactly three.
+                guard lead <= 3 else { return false }
+                while i < chars.count, chars[i] == "," {
+                    let start = i + 1
+                    var j = start
+                    while j < chars.count, chars[j].isASCII, chars[j].isNumber { j += 1 }
+                    guard j - start == 3 else { return false }
+                    i = j
+                }
+            }
+            if first, i < chars.count, chars[i] == "." {
+                let start = i + 1
+                var j = start
+                while j < chars.count, chars[j].isASCII, chars[j].isNumber { j += 1 }
+                guard j > start else { return false }
+                i = j
+            }
+            var rest = String(chars[i...]).lowercased()
+            var unitFollows = false
+            if rest.isEmpty, first, index + 1 < groups.count,
+               figureUnits.contains(groups[index + 1].lowercased()) {
+                // "42 min": the unit stands in the next space-separated word.
+                unitFollows = true
+            }
+            if rest == "%" && first { rest = "" }
+            if !rest.isEmpty {
+                guard figureUnits.contains(rest) else { return false }
+            } else if !first {
+                return false
+            }
+            index += unitFollows ? 2 : 1
+            first = false
+        }
+        return true
+    }
+
+    /// One alignment per column of `tableRows(text)`. The table's own alignment
+    /// row wins (`:---`, `:---:`, `---:`); a column it leaves unmarked goes
+    /// trailing when every filled body cell is a figure and leading otherwise.
+    /// A dash or an empty cell is no evidence, the header is never tested.
+    static func tableAlignments(_ text: String) -> [ColumnAlignment] {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
+        let rows = tableRows(text)
+        guard let width = rows.first?.count else { return [] }
+        var explicit: [ColumnAlignment?] = []
+        for line in text.components(separatedBy: "\n") {
+            let cells = tableCells(line)
+            if isAlignmentRow(cells) { explicit = alignmentRow(cells); break }
+        }
+        return (0..<width).map { column in
+            if column < explicit.count, let chosen = explicit[column] { return chosen }
+            let cells = rows.dropFirst().map { $0[column] }
+                .filter { !$0.isEmpty && !["—", "–", "-"].contains($0) }
+            return !cells.isEmpty && cells.allSatisfy(isNumberLike) ? .trailing : .leading
+        }
     }
 
     /// `---`, `:---`, `---:` or `:---:` in every cell, and at least one dash.
@@ -563,12 +674,16 @@ struct MarkdownText: View, Equatable {
             // at, so a long cell reported too short a row and painted over
             // whatever came after the table.
             let rows = Markdown.tableRows(block.text)
+            let alignments = Markdown.tableAlignments(block.text)
             MarkdownTableLayout(columnSpacing: 12, rowSpacing: 5) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                     ForEach(Array(row.enumerated()), id: \.offset) { column, cell in
+                        let align = column < alignments.count ? alignments[column] : .leading
                         Text(Markdown.inline(cell))
                             .font(face(base - 0.5, index == 0 ? .semibold : .regular))
-                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                            .monospacedDigit(align == .trailing)
+                            .multilineTextAlignment(align.text)
+                            .frame(maxWidth: .infinity, alignment: align.frame)
                             .layoutValue(key: MarkdownTableSlot.self,
                                          value: MarkdownTableSlot.Value(row: index, column: column))
                     }
@@ -1121,5 +1236,32 @@ struct AgentBannerMonitor: View {
             .clipShape(Capsule())
         }
         .frame(height: 4)
+    }
+}
+
+extension Markdown.ColumnAlignment {
+    /// Where a cell sits inside the column it fills.
+    var frame: Alignment {
+        switch self {
+        case .leading: return .topLeading
+        case .center: return .top
+        case .trailing: return .topTrailing
+        }
+    }
+
+    /// Where a wrapped cell's lines sit against each other.
+    var text: TextAlignment {
+        switch self {
+        case .leading: return .leading
+        case .center: return .center
+        case .trailing: return .trailing
+        }
+    }
+}
+
+private extension View {
+    /// Equal-width digits when asked, so decimal points line up.
+    @ViewBuilder func monospacedDigit(_ on: Bool) -> some View {
+        if on { self.monospacedDigit() } else { self }
     }
 }
