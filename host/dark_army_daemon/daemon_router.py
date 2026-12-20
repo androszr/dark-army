@@ -70,7 +70,9 @@ class RouterModelMixin:
 
     def _router_refresh(self) -> dict:
         """The router's reading, re-probed at most once per interval and
-        only while switched on. Executor only. Never raises."""
+        only while switched on. Executor only. Never raises.
+        The global-takeover check runs whatever the switch says."""
+        self._router_takeover_refresh()
         if not self._router_on():
             if self.__dict__.get("_router_diaried_state") not in (None, "off"):
                 self._router_diary_state()
@@ -100,6 +102,36 @@ class RouterModelMixin:
             self._router_publish_soon()
         self._router_diary_state()
         return reading
+
+    def _router_takeover_refresh(self) -> list:
+        """Whether a router has rewritten Claude Code's or Codex's own
+        settings to send every session through it, re-read at most once per
+        probe interval. Executor only. Never raises; a change is logged and
+        republished."""
+        at = self.__dict__.get("_router_takeover_at")
+        now = time.monotonic()
+        cached = self.__dict__.get("_router_takeover")
+        if (cached is not None and at is not None
+                and 0 <= now - at < router_models.PROBE_INTERVAL_SECONDS):
+            return cached
+        try:
+            found = router_models.takeover()
+        except Exception:
+            logger.debug("router takeover check failed", exc_info=True)
+            found = cached or []
+        self._router_takeover_at = now
+        if found != (cached or []):
+            self._router_takeover = found
+            if found:
+                logger.warning("Model router takeover: every %s session goes "
+                               "through %s", " and ".join(found),
+                               router_models.ROUTER_URL)
+            elif cached:
+                logger.info("Model router takeover cleared")
+            self._router_publish_soon()
+        else:
+            self._router_takeover = found
+        return found
 
     def _router_reading_now(self) -> dict:
         reading = self.__dict__.get("_router_reading")
@@ -201,7 +233,8 @@ class RouterModelMixin:
         return router_models.compose_section(
             self._router_on(), self._router_reading_now(),
             self.__dict__.get("_router_typed") or [],
-            bool(self.__dict__.get("_router_key_set")))
+            bool(self.__dict__.get("_router_key_set")),
+            self.__dict__.get("_router_takeover") or [])
 
     # --- launches -----------------------------------------------------------
 
