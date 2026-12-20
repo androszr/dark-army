@@ -57,6 +57,13 @@ NEXT_QUESTION = (
     "— your recommendation first, and \"" + STAND_BY + "\" as the last "
     "option.")
 
+#: Said in a briefing that carries a delegate's question: the person is
+#: told what the work was about, not only a tab, a commit or a branch.
+ABOUT_RULE = (
+    "When you put a \u2753 question to the person, open it with one plain "
+    "sentence saying what that card or task was about (the line's "
+    "\"about:\"), never only a tab id, a commit hash or a branch.")
+
 OPENING_PROMPT = (
     "Introduce yourself as Bob, the Chief Agent, in one line, then give "
     "the person a short briefing of what is happening right now from the "
@@ -308,14 +315,48 @@ def asks(words: str) -> bool:
     return ASK_MARKER.lower() in str(words or "").lower()
 
 
+#: The longest gist of what a delegate's work was about.
+GIST_CHARS = 200
+_ASKED_RE = re.compile(r"\*\*Asked:\*\*\s*(.+)")
+_SENTENCE_END_RE = re.compile(r"(?<=[.!?])\s")
+
+
+def gist(words) -> str:
+    """One plain sentence saying what a delegate's work was about, from the
+    report above its question: the `**Asked:**` line of a `## Work done`
+    report, else the report's first prose line, cut at its first sentence.
+    Empty when the report has nothing above the question. Pure.
+
+    20 Dec 2026: the quote started at the marker, so Bob asked the person
+    about "61c7b82 on main" with no word of what the work was."""
+    text = str(words or "")
+    at = text.lower().find(ASK_MARKER.lower())
+    report = text[:at] if at >= 0 else text
+    m = _ASKED_RE.search(report)
+    if m:
+        line = m.group(1)
+    else:
+        line = next((row.strip() for row in report.splitlines()
+                     if row.strip() and not row.strip().startswith(
+                         ("#", "|", "```", "---", "<!--"))), "")
+    line = line.replace("**", "").replace("`", "").strip()
+    line = _SENTENCE_END_RE.split(line, 1)[0]
+    return _clip(line, GIST_CHARS)
+
+
 def ask_line(target: str, words: str, label: str = "") -> str:
     """A delegate the person spoke to directly ends on a question: carried to
-    Bob, who alone asks the person. The quote starts at the marker."""
+    Bob, who alone asks the person. The quote starts at the marker, after one
+    sentence of what the work was about (`gist`), so his question can say it."""
     text = str(words or "")
+    about = gist(text)
     at = text.lower().find(ASK_MARKER.lower())
     if at > 0:
         text = text[at:]
-    return f"\u2753 {who_of(target, label)} asks: {_one_line(text, QUOTE_CHARS)}"
+    head = f"\u2753 {who_of(target, label)} asks"
+    if about:
+        head += f" (about: {about})"
+    return f"{head}: {_one_line(text, QUOTE_CHARS)}"
 
 
 #: The queue of questions waiting on the person (`state["open_asks"]`).
@@ -375,7 +416,9 @@ def render(lines: list) -> str:
     more = len(lines) - len(shown)
     if more > 0:
         shown.append(f"\u2026 and {more} more")
+    about = (" " + ABOUT_RULE) if any(
+        str(line).startswith("\u2753") for line in shown) else ""
     return (f"{BRIEFING_HEAD} from Dark Army \u2014 tell the person what "
             "changed, formatted for reading, needs-you first. "
-            + NEXT_QUESTION + "\n"
+            + NEXT_QUESTION + about + "\n"
             + "\n".join(shown))

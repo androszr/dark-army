@@ -60,15 +60,20 @@ struct ChiefAsk: Decodable, Equatable, Identifiable {
     var id = ""
     var who = ""
     var question = ""
+    /// One sentence of what the asker's work was about (`chief.gist`);
+    /// empty from an older daemon.
+    var about = ""
     var options: [Option] = []
     var at: Double = 0
 
-    enum CodingKeys: String, CodingKey { case id, who, question, options, at }
+    enum CodingKeys: String, CodingKey { case id, who, question, about, options, at }
 
-    init(id: String, who: String, question: String, options: [Option] = [], at: Double = 0) {
+    init(id: String, who: String, question: String, about: String = "",
+         options: [Option] = [], at: Double = 0) {
         self.id = id
         self.who = who
         self.question = question
+        self.about = about
         self.options = options
         self.at = at
     }
@@ -80,6 +85,7 @@ struct ChiefAsk: Decodable, Equatable, Identifiable {
         id = c.value(.id, "")
         who = c.value(.who, "")
         question = c.value(.question, "")
+        about = c.value(.about, "")
         at = c.value(.at, 0)
         let raw: [ChiefAskOptionLossy] = c.value(.options, [])
         options = raw.compactMap(\.option).filter { !$0.label.isEmpty }
@@ -149,6 +155,12 @@ struct ChiefAsksList: View {
                         Text(ask.who)
                             .font(Theme.mono(10))
                             .foregroundStyle(Theme.dim)
+                        if !ask.about.isEmpty {
+                            Text(ask.about)
+                                .font(Theme.mono(11))
+                                .foregroundStyle(Theme.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                         Text(ask.question)
                             .font(Theme.mono(12))
                             .foregroundStyle(Theme.text)

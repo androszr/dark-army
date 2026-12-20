@@ -128,7 +128,8 @@ async def test_the_wire_carries_no_session_id(daemon, monkeypatch):
     await _queued(d, monkeypatch)
     wire = d.mission_snapshot()["chief_asks"]
     assert len(wire) == 2
-    assert set(wire[0]) == {"id", "who", "question", "options", "at"}
+    assert set(wire[0]) == {"id", "who", "question", "about", "options", "at"}
+    assert wire[0]["about"] == "Done."
     assert "l1" not in json.dumps(wire) and "session" not in json.dumps(wire)
 
 

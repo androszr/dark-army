@@ -25,6 +25,17 @@ final class ChiefAsksTests: XCTestCase {
         XCTAssertEqual(s.chiefAsks[1].options, [])
     }
 
+    func testWhatTheWorkWasAboutDecodesAndIsEmptyFromAnOlderDaemon() throws {
+        let s = try section(#"""
+            {"available": true, "chief_asks": [
+              {"id": "a1", "who": "Lead Agents", "question": "Push?",
+               "about": "Put an icon in the Chief Agent banner."},
+              {"id": "b2", "who": "Lead Agents", "question": "Ship?"}]}
+            """#)
+        XCTAssertEqual(s.chiefAsks.map(\.about),
+                       ["Put an icon in the Chief Agent banner.", ""])
+    }
+
     func testTheWordsTypedForTheChief() {
         let ask = ChiefAsk(id: "a1", who: "Lead Agents (main tab)", question: "Ship it?")
         XCTAssertEqual(ChiefAsks.answer(ask, "Yes"),
