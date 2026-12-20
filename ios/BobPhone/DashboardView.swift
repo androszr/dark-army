@@ -907,7 +907,8 @@ struct DashboardView: View {
                 awayAllowed: snapshot.board.rebuildAwaySupported),
             files: snapshot.board.projectGitSupported,
             flags: FlagsScreen.published(snapshot.flags),
-            autopilot: snapshot.board.autopilotSupported)
+            autopilot: snapshot.board.autopilotSupported,
+            magpie: snapshot.magpie.supported)
     }
 }
 

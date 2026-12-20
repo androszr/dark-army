@@ -49,7 +49,7 @@ def test_every_kind_has_a_sentence_case_here():
         "card_diff_notes", "card_seeded", "card_taste_canvas",
         "card_partner_switched", "card_partner_handoffs",
         "merge_trip", "merge_trip_resumed", "branch_merge_all", "board_tidy",
-        "goal_thread_post", "goal_thread_wake",
+        "goal_thread_post", "goal_thread_refused", "goal_thread_wake",
         "loop_renewed", "loop_lapsed", "loop_reading", "loop_card_refused",
         "local_run_ended", "local_launch_refused", "local_speed_tested",
         "model_router_changed", "router_launch_started",
@@ -547,3 +547,12 @@ def test_goal_thread_sentences_hold_counts_and_words_only():
         == "A person posted on the thread of Goal: X, woke 0 and told 1"
     assert "gave up" in sentence("goal_thread_wake", title="Goal: X",
                                  detail={"outcome": "gave_up"})
+
+
+def test_goal_thread_refused_sentence_names_the_goal_and_holds_no_text():
+    assert sentence("goal_thread_refused", title="Goal: X",
+                    detail={"poster": "card"}) \
+        == ("A card's post on the thread of Goal: X was refused: it was "
+            "over its hourly limit")
+    assert sentence("goal_thread_refused", title="Goal: X",
+                    detail={"poster": "pilot"}).startswith("The pilot's post")

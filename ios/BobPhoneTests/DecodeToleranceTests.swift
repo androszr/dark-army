@@ -714,4 +714,49 @@ extension DecodeToleranceTests {
         XCTAssertEqual(PhoneAdhocTerminal.note(picked: "router:a/b", localNote: "L",
                                                routerNote: "R"), "R")
     }
+
+    // MARK: A goal's thread on the card screen
+
+    func testACardReadWithoutAThreadHasNone() throws {
+        let empty = try JSONDecoder().decode(CardFull.self, from: Data("{}".utf8))
+        XCTAssertNil(empty.thread)
+        let plain = try JSONDecoder().decode(
+            CardFull.self, from: Data(#"{"available": true, "cards": []}"#.utf8))
+        XCTAssertNil(plain.thread)
+    }
+
+    func testAPostMissingItsOptionalKeysStillDecodes() throws {
+        let page = try JSONDecoder().decode(CardFull.self, from: Data("""
+        {"available": true, "thread": {"available": true, "total": 1,
+         "posts": [{"id": "m1", "author": "agent", "kind": "post",
+                    "via": "goal_thread", "text": "look", "created_at": 3}]}}
+        """.utf8))
+        let post = try XCTUnwrap(page.thread?.posts.first)
+        XCTAssertEqual(post.delivery, "")
+        XCTAssertEqual(post.authorName, "")
+        XCTAssertEqual(post.text, "look")
+        XCTAssertEqual(page.thread?.more, false)
+    }
+
+    func testABoardCardWithoutAThreadCountReadsZero() throws {
+        let card = try JSONDecoder().decode(BoardCard.self, from: Data("{}".utf8))
+        XCTAssertEqual(card.threadCount, 0)
+        let counted = try JSONDecoder().decode(
+            BoardCard.self, from: Data(#"{"thread_count": 4}"#.utf8))
+        XCTAssertEqual(counted.threadCount, 4)
+    }
+
+    func testThePhoneCopyOfTheGoalThreadRuleGivesThePanelsAnswers() {
+        XCTAssertTrue(GoalThreadRule.isPost(via: "goal_thread", kind: "post"))
+        XCTAssertFalse(GoalThreadRule.isPost(via: "goal_thread", kind: "note"))
+        XCTAssertFalse(GoalThreadRule.isPost(via: "terminal", kind: "question"))
+        XCTAssertEqual(GoalThreadRule.name(author: "user", authorName: ""), "You")
+        XCTAssertEqual(GoalThreadRule.name(author: "agent", authorName: ""), "agent")
+        XCTAssertEqual(GoalThreadRule.name(author: "agent", authorName: "Mira"), "Mira")
+        XCTAssertEqual(GoalThreadRule.verb, "posted")
+    }
+
+    func testANicknameWearsTheFaceOfItsStem() {
+        XCTAssertEqual(Cast.character(forNickname: "Cipher-ab12"), "cipher")
+    }
 }

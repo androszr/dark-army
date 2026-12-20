@@ -17,8 +17,12 @@
 - `_goal_thread_copy_person` — a person's message to a card of a goal,
   copied onto the thread as fyi for the pilot. It wakes nobody.
 
-Held wakes and the per-card wake times are **memory-only**: a restart loses
-them and the post stays on the thread.
+Held wakes, the per-card wake times and the per-card post times are
+**memory-only**: a restart loses them and the post stays on the thread. A
+card's posts are rate-limited (`goal_thread.POSTS_PER_HOUR`); a person's copy
+and Dark Army's held-wake notes are not, and the thread's own room is a
+rolling window (`board.GOAL_THREAD_MAX_ROWS`), so neither is ever refused for
+room.
 
 This module must not import `daemon` at import time (`daemon.py` imports it to
 build the class); `_D` resolves its module-level names at call time.
@@ -61,6 +65,24 @@ class GoalThreadMixin:
 
     def _goal_thread_times(self) -> dict:
         return self.__dict__.setdefault("_goal_thread_wake_times", {})
+
+    def _goal_thread_post_times(self) -> dict:
+        return self.__dict__.setdefault("_goal_thread_post_times_map", {})
+
+    def _goal_thread_post_allows(self, card_id: str) -> tuple:
+        """Check and record one post for `card_id` in one synchronous step
+        (no `await` between, so two concurrent posts cannot both take the last
+        slot). Keyed on the card, not the session, so a fresh session on the
+        same card shares the budget. A post that later fails to store keeps its
+        slot: conservative on purpose."""
+        now = _now()
+        times = self._goal_thread_post_times().setdefault(str(card_id), [])
+        times[:] = [t for t in times
+                    if now - t < goal_thread.POST_WINDOW_SECONDS]
+        if not goal_thread.post_rate_allows(times, now):
+            return False, goal_thread.post_rate_refusal(times, now)
+        times.append(now)
+        return True, ""
 
     def _goal_thread_held_map(self) -> dict:
         return self.__dict__.setdefault("_goal_thread_held", {})
@@ -138,6 +160,12 @@ class GoalThreadMixin:
             return {"ok": False, "detail": refusal}
         gid = str(goal["id"])
         caller_id = str((caller or {}).get("id") or "")
+        allowed, rate_refusal = self._goal_thread_post_allows(caller_id)
+        if not allowed:
+            self._log_card_event(
+                goal, "goal_thread_refused", session_id=sid,
+                poster="pilot" if caller_id == gid else "card")
+            return {"ok": False, "detail": rate_refusal}
         roster, _cards = await self._goal_thread_roster(goal)
         me = next((m for m in roster if m.card_id == caller_id), None)
         pilot = caller_id == gid
@@ -196,7 +224,8 @@ class GoalThreadMixin:
             goal, "goal_thread_post", session_id=sid, woken=len(woken),
             told=len(told), unmatched=len(unmatched) + len(ambiguous),
             capped=len(capped), poster="pilot" if pilot else "card",
-            running=bool(running))
+            running=bool(running),
+            pruned=int((row or {}).get("pruned") or 0))
         return {"ok": True, "detail": reply}
 
     async def _goal_thread_decide(self, member, goal: dict, running: bool,
@@ -333,6 +362,8 @@ class GoalThreadMixin:
     # --- held wakes -----------------------------------------------------
 
     async def _goal_thread_note(self, goal_id: str, text: str) -> None:
+        # Unrated on purpose: a note is bounded by held wakes, at most one per
+        # target and each under `WAKES_PER_HOUR`.
         await self._board_call("add_message", goal_id, "bob", text, "note",
                                "goal_thread")  # `card_messages`' author
 
@@ -454,10 +485,14 @@ class GoalThreadMixin:
             nick = (self._nicknames_shown.get(sid) or "").strip() if sid else ""
             code = worktrees.short_id(card.get("id"))
             where = f"{code} ({nick})" if nick else code
-            row, _detail = await self._board_call(
+            # Unrated on purpose: bounded by a person's typing, and the
+            # original stays on the card it was typed to.
+            row, detail = await self._board_call(
                 "add_message", gid, "user", text, "post", "goal_thread",
                 f"Typed to {where} by you · Told the pilot")
             if row is None:
+                logger.info("goal thread: the person's copy was not stored "
+                            "(%s)", detail)
                 return
             await self._publish_board()
             goal = await self._board_call("get", gid)
@@ -465,7 +500,8 @@ class GoalThreadMixin:
                 self._log_card_event(
                     goal, "goal_thread_post", woken=0, told=1, unmatched=0,
                     capped=0, poster="person",
-                    running=bool(goals.goal_running(goal)))
+                    running=bool(goals.goal_running(goal)),
+                    pruned=int(row.get("pruned") or 0))
         except Exception:
             logger.debug("goal thread: the person's copy failed",
                          exc_info=True)

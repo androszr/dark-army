@@ -3484,6 +3484,10 @@ enum PrepareClock {
 
 struct BoardCard: Decodable, Identifiable, Equatable {
     var outcomeRevision = 0
+    /// How many messages the card's thread holds (`thread_count` on the
+    /// snapshot). The card screen refetches a goal card when it moves. `0`
+    /// from an older Mac.
+    var threadCount = 0
     var outcomeStatus = "unaccepted"
     var id = ""
     var title = ""
@@ -3607,6 +3611,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// (`review_merge_phase`): `waiting`, `reviewing` or `approved` (SHIP
     /// recorded, the merge waiting). Absent — none, or an older daemon — is "".
     var reviewMergePhase = ""
+    /// How many steps the card's build run reported about itself
+    /// (`run_step_count`), so a journey on screen is read again when one
+    /// arrives. Default 0 from a Mac without it.
+    var runStepCount = 0
     /// Its place in the project's Review & merge line
     /// (`review_merge_place`, 1 = next to start); 0 when it is not
     /// waiting, or from an older daemon. Keys "Take out of the line".
@@ -3842,6 +3850,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
+        case threadCount = "thread_count"
         case outcomeRevision = "outcome_revision"
         case outcomeStatus = "outcome_status"
         case id, title, summary, project, tool, model, effort, prompt, root
@@ -3876,6 +3885,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case reviewMergeOffered = "review_merge_offered"
         case reviewMergeRunning = "review_merge_running"
         case reviewMergePhase = "review_merge_phase"
+        case runStepCount = "run_step_count"
         case reviewMergePlace = "review_merge_place"
         case mergeFixRunning = "merge_fix_running"
         case needsYou = "needs_you"
@@ -3932,6 +3942,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     init(from decoder: Decoder) throws {
         try AreaWireFields.validate(decoder)
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        threadCount = c.value(.threadCount, 0)
         outcomeRevision = c.value(.outcomeRevision, 0)
         outcomeStatus = c.value(.outcomeStatus, "unaccepted")
         id = c.value(.id, "")
@@ -3959,6 +3970,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         reviewMergeOffered = c.value(.reviewMergeOffered, false)
         reviewMergeRunning = c.value(.reviewMergeRunning, false)
         reviewMergePhase = c.value(.reviewMergePhase, "")
+        runStepCount = c.value(.runStepCount, 0)
         reviewMergePlace = c.value(.reviewMergePlace, 0)
         mergeFixRunning = c.value(.mergeFixRunning, false)
         manualSteps = c.value(.manualSteps, "")
@@ -4581,9 +4593,13 @@ struct CardFull: Decodable {
     /// files by name (the pictures are not sent to the phone). Nil from an
     /// older Mac.
     var evidence: CardPlan?
+    /// A goal card's thread (`thread=1` on the on-open read, goal cards only):
+    /// nil from an older Mac, from a card that is not a goal, or from a read
+    /// that did not ask. A missing piece is "nothing to show", never an error.
+    var thread: GoalThread?
 
     enum CodingKeys: String, CodingKey {
-        case available, cards, plan, report, timeline, evidence
+        case available, cards, plan, report, timeline, evidence, thread
         case manualCheck = "manual_check"
     }
 
@@ -4597,6 +4613,67 @@ struct CardFull: Decodable {
         timeline = c.maybe(.timeline)
         manualCheck = c.maybe(.manualCheck)
         evidence = c.maybe(.evidence)
+        thread = c.maybe(.thread)
+    }
+
+    init() {}
+}
+
+/// One post on a goal's thread, as the Mac projected it: a closed set of
+/// keys, the writer reduced to `user` / `bob` / `agent`, the name already
+/// resolved. Every field is tolerant; a post with a missing key is still a
+/// post.
+struct GoalThreadPost: Decodable, Identifiable, Equatable {
+    var id = ""
+    var author = ""
+    var authorName = ""
+    var kind = ""
+    var via = ""
+    var text = ""
+    var delivery = ""
+    var createdAt: Double = 0
+
+    enum CodingKeys: String, CodingKey {
+        case id, author, kind, via, text, delivery
+        case authorName = "author_name"
+        case createdAt = "created_at"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = c.value(.id, "")
+        author = c.value(.author, "")
+        authorName = c.value(.authorName, "")
+        kind = c.value(.kind, "")
+        via = c.value(.via, "")
+        text = c.value(.text, "")
+        delivery = c.value(.delivery, "")
+        createdAt = c.value(.createdAt, 0)
+    }
+
+    init() {}
+}
+
+/// A goal's thread: the newest posts the Mac sent, oldest first, and how
+/// many the goal holds (`total`); `more` says earlier ones stayed on the Mac.
+struct GoalThread: Decodable, Equatable {
+    var available = false
+    var posts = [GoalThreadPost]()
+    var total = 0
+    var more = false
+    var reason = ""
+
+    enum CodingKeys: String, CodingKey {
+        case available, posts, total, more, reason
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        available = c.value(.available, false)
+        posts = c.value(.posts, [GoalThreadPost]())
+        total = c.value(.total, 0)
+        more = c.value(.more, false)
+        reason = c.value(.reason, "")
     }
 
     init() {}
@@ -4737,9 +4814,11 @@ struct CardTimelineReport: Decodable {
     var truncated = false
     var steps: [CardTimelineStep] = []
     var open: CardTimelineOpen?
+    var runPath: CardRunPath?
 
     enum CodingKeys: String, CodingKey {
         case available, reason, steps, open, truncated
+        case runPath = "run_path"
         case generatedAt = "generated_at"
         case trackingSince = "tracking_since"
         case leftCensored = "left_censored"
@@ -4757,17 +4836,67 @@ struct CardTimelineReport: Decodable {
         truncated = c.value(.truncated, false)
         steps = c.value(.steps, [])
         open = c.maybe(.open)
+        runPath = c.maybe(.runPath)
     }
 
     init(available: Bool = true, generatedAt: Double = 0,
          steps: [CardTimelineStep] = [], open: CardTimelineOpen? = nil,
-         recentOnlyNote: String = "", reason: String = "") {
+         recentOnlyNote: String = "", reason: String = "",
+         runPath: CardRunPath? = nil) {
         self.available = available
         self.generatedAt = generatedAt
         self.steps = steps
         self.open = open
+        self.runPath = runPath
         self.recentOnlyNote = recentOnlyNote
         self.reason = reason
+    }
+}
+
+/// One mark of the run's own path (`card_run_steps.run_path`): the step, its
+/// verdict (`repair` for a repair round) and the daemon's words. Declared by
+/// the run, not observed; drawn through `CardJourney.checkMarks`.
+struct CardRunMark: Decodable, Equatable {
+    var step = ""
+    var verdict = ""
+    var round = 0
+    var label = ""
+
+    enum CodingKeys: String, CodingKey { case step, verdict, round, label }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        step = c.value(.step, "")
+        verdict = c.value(.verdict, "")
+        round = c.value(.round, 0)
+        label = c.value(.label, "")
+    }
+
+    init(step: String = "", verdict: String = "", round: Int = 0, label: String = "") {
+        self.step = step
+        self.verdict = verdict
+        self.round = round
+        self.label = label
+    }
+}
+
+/// The marks and the one line the daemon composed under the closing note,
+/// drawn verbatim.
+struct CardRunPath: Decodable, Equatable {
+    var marks: [CardRunMark] = []
+    var line = ""
+
+    enum CodingKeys: String, CodingKey { case marks, line }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        marks = c.value(.marks, [])
+        line = c.value(.line, "")
+    }
+
+    init(marks: [CardRunMark] = [], line: String = "") {
+        self.marks = marks
+        self.line = line
     }
 }
 

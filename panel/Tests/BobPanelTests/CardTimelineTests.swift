@@ -28,6 +28,28 @@ final class CardTimelineTests: XCTestCase {
         XCTAssertEqual(CardTimeline.elapsed(.nan), "")
     }
 
+    func testARunPathDecodesAndAMalformedOneNeverBlanksTheReport() throws {
+        let good = try decode(CardTimelineReport.self, """
+            {"available": true, "steps": [], "run_path": {"marks": [
+              {"step": "verify", "verdict": "pass", "round": 0, "label": "Blind verify: PASS"},
+              {"step": "repair", "verdict": "repair", "round": 2, "label": "Repair round 2"}],
+             "line": "Verify PASS \u{00B7} 1 repair round"}}
+            """)
+        XCTAssertEqual(good.runPath?.marks.count, 2)
+        XCTAssertEqual(good.runPath?.marks.last?.round, 2)
+        XCTAssertEqual(good.runPath?.line, "Verify PASS \u{00B7} 1 repair round")
+        let absent = try decode(CardTimelineReport.self, #"{"available": true, "steps": []}"#)
+        XCTAssertNil(absent.runPath)
+        XCTAssertTrue(absent.available)
+        let junk = try decode(CardTimelineReport.self,
+                              #"{"available": true, "run_path": "oops"}"#)
+        XCTAssertNil(junk.runPath)
+        XCTAssertTrue(junk.available)
+        let partial = try decode(CardTimelineReport.self,
+                                 #"{"available": true, "run_path": {"marks": "x"}}"#)
+        XCTAssertEqual(partial.runPath?.marks.count, 0)
+    }
+
     func testRowsKeepTheDaemonsOrderAndWordTheGaps() {
         let report = CardTimelineReport(generatedAt: 1_000, steps: [
             CardTimelineStep(kind: "created", label: "Written down", at: 100),

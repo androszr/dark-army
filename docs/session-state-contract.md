@@ -263,7 +263,7 @@ read-only layers.
 
 The sixth place the daemon acts on a session (`daemon_goal_thread.py`; the pure
 rules are `goal_thread.py`). A goal card's own `card_messages` is one
-append-only thread its cards post on; naming a card in a post makes Dark Army
+rolling thread its cards post on; naming a card in a post makes Dark Army
 type **one fixed line** into that card's session.
 
 - **Who may post.** `dark_army_goal_post` / `dark_army_goal_read` (Claude
@@ -312,8 +312,27 @@ type **one fixed line** into that card's session.
 - **Rows and measures.** A post is `kind "post"`, `via "goal_thread"` with the
   daemon's own `delivery` words (`card_messages.delivery`, added without a
   version of its own); a held wake's outcome is `kind "note"`, author `bob`.
-  The diary lines `goal_thread_post` and `goal_thread_wake` carry counts and
-  enums only, never a word anybody wrote (`analytics/events.md`).
+  The diary lines `goal_thread_post`, `goal_thread_refused` and
+  `goal_thread_wake` carry counts and enums only, never a word anybody wrote
+  (`analytics/events.md`); `goal_thread_post` also carries `pruned`, the
+  number of older rows the write cleared.
+- **The thread's own room.** Goal-thread rows (`via "goal_thread"`) are
+  counted apart from the card's ordinary messages: `MAX_THREAD_MESSAGES` still
+  bounds those, and `GOAL_THREAD_MAX_ROWS` (200) bounds the thread. A full
+  thread never refuses a write: at 200 the oldest goal-thread rows are deleted
+  in one batch until `GOAL_THREAD_KEEP_ROWS` (150) remain. The delete's own
+  `WHERE ... via = 'goal_thread'` is the guard that no other row is touched.
+  It is a batch so `thread_count` moves on every write: the card sheet
+  refetches on that count (`threadFetchKey`) and a one-out-one-in window would
+  freeze it. Trimmed rows are gone (the originals of a person's messages stay
+  on the card they were typed to); reverting the code restores the old cap.
+- **A poster's rate.** Each posting card, the pilot included, may post
+  `POSTS_PER_HOUR` (20) times in a rolling hour (`post_rate_allows`), keyed on
+  the card so a fresh session shares the budget. Over it, the post is refused
+  in words (`post_rate_refusal`) before any wake is decided, stores nothing and
+  wakes nobody. The person's copies and the held-wake notes are exempt: a
+  person's typing and held wakes bound them, and neither may be dropped
+  because the thread is busy. Memory-only, like the wake cap.
 - **Memory-only.** The wake times and the held wakes are lost on a restart;
   the posts stay on the thread, and the cap resets.
 - **A limit.** A goal runs one card at a time (`_decide_goal_starts`), so
