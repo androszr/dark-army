@@ -119,6 +119,7 @@ KINDS = (
     # wake that landed, gave up or was dropped. Counts and fixed words only,
     # never the post's text.
     "goal_thread_post",
+    "goal_thread_refused",
     "goal_thread_wake",
     # An account hand-off (`account_handoff.py`): a session replaced by one
     # on another Claude account, and one that gave up. Words only.
@@ -447,6 +448,11 @@ def sentence(kind: str, **fields) -> str:
         if woken or told:
             text += f", woke {woken} and told {told}"
         return text
+    if kind == "goal_thread_refused":
+        who = "The pilot's" if str(merged.get("poster") or "") == "pilot" \
+            else "A card's"
+        return (f"{who} post on the thread of {title or 'a goal'} was "
+                "refused: it was over its hourly limit")
     if kind == "goal_thread_wake":
         outcome = str(merged.get("outcome") or "")
         return {

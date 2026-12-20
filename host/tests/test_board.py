@@ -2581,6 +2581,93 @@ def test_the_per_card_thread_cap_is_refused_at_the_store(store):
     assert len(store.messages(card["id"])) == MAX_THREAD_MESSAGES
 
 
+def _goal_rows(store, card_id):
+    return [m for m in store.messages(card_id) if m["via"] == "goal_thread"]
+
+
+def _tick(monkeypatch):
+    """A strictly rising clock, so 'oldest' is never a same-instant tie."""
+    clock = [time.time()]
+
+    def now():
+        clock[0] += 0.001
+        return clock[0]
+    monkeypatch.setattr(board_mod.time, "time", now)
+
+
+def test_goal_thread_rows_keep_their_own_room_beside_the_card_thread(store):
+    full = _card(store)
+    for i in range(MAX_THREAD_MESSAGES):
+        assert store.add_message(full["id"], "user", f"q{i}", "question")[0]
+    made, detail = store.add_message(full["id"], "S-a", "hello", "post",
+                                     "goal_thread")
+    assert made is not None, detail
+    other = _card(store, title="second")
+    for i in range(board_mod.GOAL_THREAD_MAX_ROWS):
+        assert store.add_message(other["id"], "S-a", f"p{i}", "post",
+                                 "goal_thread")[0]
+    q, detail = store.add_message(other["id"], "user", "q", "question")
+    assert q is not None, detail
+
+
+def test_a_full_goal_thread_trims_to_its_newest_rows(store, monkeypatch):
+    _tick(monkeypatch)
+    card = _card(store)
+    for i in range(board_mod.GOAL_THREAD_MAX_ROWS):
+        assert store.add_message(card["id"], "S-a", f"p{i}", "post",
+                                 "goal_thread")[0]
+    made, detail = store.add_message(card["id"], "S-a", "newest", "post",
+                                     "goal_thread")
+    assert made is not None, detail
+    assert made["pruned"] == 51
+    rows = _goal_rows(store, card["id"])
+    assert len(rows) == board_mod.GOAL_THREAD_KEEP_ROWS
+    assert [r["text"] for r in rows] == (
+        [f"p{i}" for i in range(51, 200)] + ["newest"])
+
+
+def test_trimming_never_deletes_a_row_from_another_thread(store, monkeypatch):
+    _tick(monkeypatch)
+    card = _card(store)
+    keep = []
+    shapes = [("question", ""), ("answer", "session"), ("note", "terminal")]
+    for i in range(30):
+        kind, via = shapes[i % 3]
+        made, detail = store.add_message(card["id"], "user", f"k{i}", kind, via)
+        assert made is not None, detail
+        keep.append(made["id"])
+    for i in range(board_mod.GOAL_THREAD_MAX_ROWS):
+        assert store.add_message(card["id"], "S-a", f"p{i}", "post",
+                                 "goal_thread")[0]
+    made, _ = store.add_message(card["id"], "S-a", "trigger", "post",
+                                "goal_thread")
+    assert made["pruned"] > 0
+    ids = {m["id"] for m in store.messages(card["id"])}
+    assert set(keep) <= ids
+
+
+def test_the_thread_count_moves_on_every_goal_thread_write(store):
+    card = _card(store)
+    last = store.message_counts().get(card["id"], 0)
+    for i in range(400):
+        assert store.add_message(card["id"], "S-a", f"p{i}", "post",
+                                 "goal_thread")[0]
+        now = store.message_counts()[card["id"]]
+        assert now != last, i
+        last = now
+
+
+def test_a_card_message_still_refuses_its_201st_non_thread_row(store):
+    card = _card(store)
+    for i in range(MAX_THREAD_MESSAGES):
+        assert store.add_message(card["id"], "user", f"q{i}", "question")[0]
+    for i in range(50):
+        assert store.add_message(card["id"], "S-a", f"p{i}", "post",
+                                 "goal_thread")[0]
+    extra, detail = store.add_message(card["id"], "user", "more", "question")
+    assert extra is None and "200" in detail
+
+
 def test_delete_cascades_to_messages(store):
     card = _card(store)
     store.add_message(card["id"], "user", "hello", "question")

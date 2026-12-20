@@ -336,9 +336,14 @@ async def test_the_read_returns_posts_and_names_and_writes_nothing(w):
 
 @pytest.mark.asyncio
 async def test_a_full_thread_says_so_and_names_who_was_woken(w):
-    from dark_army_daemon import board as b
-    for n in range(b.MAX_THREAD_MESSAGES):
-        w.store.add_message(w.goal["id"], "user", f"x{n}")
+    # A full card no longer refuses a post, so reach the store-refusal
+    # branch by stubbing the store.
+    async def refuse(name, *args):
+        if name == "add_message":
+            return None, "x"
+        return getattr(w.store, name)(*args)
+
+    w.d._board_call = refuse
     reply = await _post(w, f"@{w.a8} hi")
     assert reply["ok"] is False
     assert "could not be stored" in reply["detail"] and w.a8 in reply["detail"]
@@ -363,7 +368,7 @@ async def test_the_diary_lines_carry_counts_and_enums_never_the_words(w):
     event, props = mapped
     assert event == "goal_thread_posted"
     assert props == {"woken": 1, "told": 1, "unmatched": 0, "capped": 0,
-                     "poster": "card", "running": True}
+                     "poster": "card", "running": True, "pruned": 0}
     assert "secret-words-here" not in repr(lines[0])
 
 
@@ -421,3 +426,80 @@ async def test_a_codex_poster_is_refused(w):
     reply = await _post(w, f"@{w.a8} hi")
     assert reply == {"ok": False, "detail": w.d.GOAL_POST_CODEX_REFUSAL}
     assert w.sent == [] and _rows(w) == []
+
+
+# --- the room and the rate -------------------------------------------------------
+
+
+def _fill_posts(w, n):
+    for i in range(n):
+        assert w.store.add_message(w.goal["id"], "S-a", f"p{i}", "post",
+                                   "goal_thread")[0]
+
+
+@pytest.mark.asyncio
+async def test_a_card_over_its_post_rate_is_refused_and_wakes_nobody(w):
+    for i in range(goal_thread.POSTS_PER_HOUR):
+        assert (await _post(w, f"point {i}"))["ok"]
+    before = len(_rows(w))
+    reply = await _post(w, f"@{w.a8} one more")
+    assert reply["ok"] is False
+    assert reply["detail"] == goal_thread.post_rate_refusal(
+        w.d._goal_thread_post_times()[w.r["id"]], w.clock[0])
+    assert len(_rows(w)) == before
+    assert w.sent == [] and not w.d._goal_thread_held_map()
+    w.clock[0] += 3601
+    assert (await _post(w, "later"))["ok"]
+
+
+@pytest.mark.asyncio
+async def test_the_post_rate_is_per_posting_card(w):
+    for i in range(goal_thread.POSTS_PER_HOUR):
+        assert (await _post(w, f"point {i}"))["ok"]
+    assert (await _post(w, "again"))["ok"] is False
+    w.caller = "S-pilot"
+    assert (await _post(w, "pilot speaks"))["ok"]
+    w.caller = "S-a"
+    assert (await _post(w, "author speaks"))["ok"]
+
+
+@pytest.mark.asyncio
+async def test_a_person_copy_and_held_notes_are_not_rate_limited(w):
+    for i in range(goal_thread.POSTS_PER_HOUR):
+        assert (await _post(w, f"point {i}"))["ok"]
+    assert (await _post(w, "over"))["ok"] is False
+    before = len(_rows(w))
+    await w.d._goal_thread_copy_person(w.r, "hi")
+    await w.d._goal_thread_note(w.goal["id"], "Woke X")
+    assert len(_rows(w)) == before + 2
+
+
+@pytest.mark.asyncio
+async def test_a_busy_goal_thread_still_stores_a_post_and_trims(w):
+    _fill_posts(w, 200)
+    reply = await _post(w, "the 201st")
+    assert reply["ok"], reply
+    rows = _rows(w)
+    assert len(rows) == 150
+    assert rows[-1]["text"] == "the 201st"
+    lines = [f for k, f in w.events if k == "goal_thread_post"]
+    assert lines[-1]["detail"]["pruned"] == 51
+
+
+@pytest.mark.asyncio
+async def test_a_person_question_on_the_goal_card_survives_a_full_thread(w):
+    _fill_posts(w, 200)
+    made, detail = w.store.add_message(w.goal["id"], "user", "q", "question")
+    assert made is not None, detail
+
+
+@pytest.mark.asyncio
+async def test_the_refused_diary_line_carries_the_poster_only(w):
+    for i in range(goal_thread.POSTS_PER_HOUR):
+        await _post(w, f"point {i}")
+    await _post(w, "secret-words")
+    lines = [(k, f) for k, f in w.events if k == "goal_thread_refused"]
+    assert len(lines) == 1
+    assert "secret-words" not in repr(lines[0])
+    assert analytics.event_from_diary(*lines[0]) == (
+        "goal_thread_post_refused", {"poster": "card"})

@@ -231,7 +231,9 @@ they did not have:
   caller from the port (`_board_request_session_fresh`), then to the one goal
   whose card the session works (`_goal_for_session`), and refuses a caller
   that works no card of exactly one goal. A post is clamped to 2000
-  characters and written on the goal card's thread; `@<id8>`, `@<nickname>`
+  characters and written on the goal card's thread, which keeps its newest
+  rows; a card posts at most `POSTS_PER_HOUR` (20) times per rolling hour,
+  and an over-rate post is refused in words, stored nowhere and wakes nobody; `@<id8>`, `@<nickname>`
   and `@pilot` name a card of that goal only, and a name written after `fyi`
   only informs. Naming a card types **Dark Army's own fixed line, never the
   post's text**, through the target's steering lane, behind the guards a
