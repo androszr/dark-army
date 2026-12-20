@@ -48,6 +48,7 @@ from . import board_queue
 from . import board_workflow
 from . import card_epics
 from . import card_line_notes
+from . import card_run_steps
 from . import card_source
 from . import card_priority
 from . import change_risk
@@ -991,6 +992,7 @@ class BoardVerbsMixin:
             # are two chances to publish a card as lost and working at once.
             mid_turn = self._mid_turn_quiet_ids()
             thread_counts = self._board.message_counts()
+            run_step_counts = self._board.run_step_counts()
             # One reading of every finished run's headline for the whole
             # frame — eight scalars per card, ~110 bytes of JSON, and the
             # report text and file list deliberately not among them. Nothing
@@ -1046,6 +1048,8 @@ class BoardVerbsMixin:
             for card in cards:
                 card["thread_count"] = int(
                     thread_counts.get(card.get("id") or "", 0))
+                card["run_step_count"] = int(
+                    run_step_counts.get(card.get("id") or "", 0))
             # Goals (`goals.py`): one five-hour reading for the frame, and
             # only when the board holds a goal at all.
             if any(str(c.get("kind") or "") == goals.KIND_GOAL
@@ -2247,6 +2251,7 @@ class BoardVerbsMixin:
         figure_parts = self._board.run_figures()
         issue_heads = self._board.issue_heads()
         thread_counts = self._board.message_counts()
+        run_step_counts = self._board.run_step_counts()
         run_counts = self._board.run_health_counts(
             [c.get("id") for c in rows])
         run_ledger = run_health.Ledger.load()
@@ -2270,6 +2275,8 @@ class BoardVerbsMixin:
                 issue_heads=issue_heads)
             card["thread_count"] = int(
                 thread_counts.get(card.get("id") or "", 0))
+            card["run_step_count"] = int(
+                run_step_counts.get(card.get("id") or "", 0))
             cards.append(card)
         return {"available": True, "generated_at": time.time(),
                 "cards": cards, "count": count, "more": more,
@@ -4557,6 +4564,94 @@ class BoardVerbsMixin:
         logger.info("session %s reported board card %s needs no work",
                     session_id[:12], card["id"][:8])
         return {"ok": True, "detail": "flagged — the card waits in Prep for a delete",
+                "card_id": card["id"], "column": card["column_name"],
+                "title": card["title"]}
+
+    async def run_step_by_session(self, session_id: str, fields: dict) -> tuple:
+        """Keep one report of a build run's own path on the card this session
+        is working on. `(card_or_None, detail)`.
+
+        `close_card_by_session`'s resolution, and deliberately so: the card is
+        resolved from the session and never named by the caller, an open card
+        is the one the session is bound to (`_narrow_batch_open`, exactly
+        one), and zero or several fail closed in words. One rung more, for a
+        `preflight` report alone: `nothing_to_plan_by_session`'s refinement
+        rung (`by_refine_session`, exactly one card, in Prep), because a plan
+        check runs before the plan is attached. A maintenance session is
+        refused first. The fields go through `card_run_steps.clean` here as
+        well; the channel's own clamp is defence in depth, never trusted.
+        What is stored is the run's statement: the daemon vouches only for
+        when it arrived and which session sent it.
+        """
+        if self._board is None:
+            return None, "the board is not open"
+        if not session_id:
+            return None, "Dark Army could not tell which session asked"
+        if self._maintenance_stamped(session_id):
+            return None, _MAINTENANCE_PREP_ONLY
+        cleaned, refusal = card_run_steps.clean(fields)
+        if cleaned is None:
+            return None, refusal
+        cards = await self._board_call("by_session", session_id) or []
+        open_cards = self._narrow_batch_open(
+            [c for c in cards if c.get("column_name") != "done"])
+        card = None
+        if len(open_cards) > 1:
+            return None, ("this session is on more than one card — "
+                          "a human has to sort that out on the board")
+        if open_cards:
+            card = open_cards[0]
+        elif cleaned["step"] == "preflight":
+            refined = await self._board_call(
+                "by_refine_session", session_id) or []
+            if len(refined) > 1:
+                return None, ("this session matches more than one Prep card"
+                              " — a human has to sort that out on the board")
+            if refined and str(refined[0].get("column_name") or "") == "prep":
+                card = refined[0]
+        if card is None:
+            if cards:
+                return None, "that card is already done — nothing to record"
+            return None, "no card on Dark Army's board names this session"
+        row, detail = await self._board_call(
+            "record_run_step", card["id"], session_id, cleaned)
+        if row is None:
+            return None, detail
+        await self._publish_board()
+        props = {k: cleaned[k] for k in ("step", "verdict", "round", "cause",
+                                         "reason")}
+        for key in ("repairs", "gate_attempts"):
+            if cleaned[key] is not None:
+                props[key] = cleaned[key]
+        if cleaned["step"] == "repair":
+            props["verdict"] = "repair"
+        self.analytics().track("card_run_step_recorded", props)
+        return card, "recorded"
+
+    async def _handle_board_run_step_request(self, msg: dict) -> dict:
+        """`dark_army_report_step`, through Dark Army's channel.
+
+        `_handle_board_close_request`'s scope argument: the message carries
+        **no card id** and the schema has no property for one, so a forger who
+        reaches the port can only add a mark to the card that session already
+        runs (or, for a plan check, the Prep card it is already refining) —
+        a closed word on a card, nothing runs, nothing moves, nothing is
+        typed. Anyone loosening it to take a card id has deleted the
+        justification. A refusal is words for the agent and never fails a run.
+        """
+        port = int(msg.get("port") or 0)
+        session_id = (await self._board_request_session_fresh(port) or "") if port else ""
+        if not session_id:
+            return {"ok": False, "detail": "Dark Army could not tell which session asked"}
+        if self._board is None:
+            return {"ok": False, "detail": "the board is not open"}
+        card, detail = await self.run_step_by_session(session_id, {
+            k: msg.get(k) for k in ("step", "verdict", "round", "cause",
+                                    "reason", "repairs", "gate_attempts")
+            if k in msg})
+        if card is None:
+            return {"ok": False, "detail": detail}
+        return {"ok": True, "detail": detail,
                 "card_id": card["id"], "column": card["column_name"],
                 "title": card["title"]}
 
@@ -17431,6 +17526,33 @@ class BoardVerbsMixin:
             root)
         return bool(contained)
 
+    def _nothing_to_merge_sync(self, card, root: str, branch: str,
+                               path: str) -> bool:
+        """Whether this Done card's branch brings nothing the trunk lacks.
+        **Executor.** True when the branch's tip is already on the trunk,
+        or when the branch and its folder are both gone and the tip last
+        reviewed (`review_tip`) is on the trunk — a run that changed
+        nothing, its empty branch tidied away. False on any doubt: the
+        fail-safe answer keeps the press a review."""
+        if not root or not branch:
+            return False
+        if self._branch_contained_sync(root, branch):
+            return True
+        ok, out, _why = self._git_blocking(
+            merges.argv_tip(root, f"refs/heads/{branch}"), root)
+        if ok and merges.is_tip(out.decode("utf-8", "replace").strip()):
+            return False  # the branch exists and has commits of its own
+        if path and os.path.lexists(path):
+            return False
+        reviewed = str((card or {}).get("review_tip") or "")
+        trunk = self._merge_trunk_sync(root)
+        if not trunk or not merges.is_tip(reviewed):
+            return False
+        contained, _o, _w = self._git_blocking(
+            worktrees.argv_is_ancestor(root, reviewed, f"refs/heads/{trunk}"),
+            root)
+        return bool(contained)
+
     async def _merge_trunk(self, root: str) -> str:
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(None, self._merge_trunk_sync, root)
@@ -18676,6 +18798,21 @@ class BoardVerbsMixin:
                 if closed is not None:
                     return closed
             return False, refusal
+        if _branch and _root and not str(
+                (_card or {}).get("merge_state") or ""):
+            # Nothing ahead of the trunk (a run that changed nothing, its
+            # work already on main): no reviewer — it could only say STOP on
+            # an empty branch. Recorded merged as a batch MERGE records it,
+            # so the card stops offering Review & merge.
+            loop = asyncio.get_running_loop()
+            if await loop.run_in_executor(
+                    None, self._nothing_to_merge_sync, _card, _root,
+                    _branch, _path):
+                await self._board_call(
+                    "record_merge", str(card_id), "merged",
+                    merges.ALREADY_MERGED_NOTE)
+                await self._publish_board()
+                return True, merges.NOTHING_TO_MERGE_REFUSAL
         if merges.one_way_ship(_card) and _branch and _root:
             # A one-way SHIP stored before the press armed its own merge (or
             # whose pending merge was lost): the version that was reviewed

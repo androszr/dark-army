@@ -294,6 +294,7 @@ struct DeployGroupView: View {
                 } else if !project.mergeQueue.isEmpty {
                     Button("Stop after this one") { mergeAllStop(project.root) }
                         .buttonStyle(.plain)
+                        .clickable()
                         .font(Theme.mono(10, weight: .medium))
                         .foregroundStyle(Theme.muted)
                         .disabled(sending)

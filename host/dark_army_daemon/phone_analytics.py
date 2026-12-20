@@ -87,6 +87,7 @@ PHONE_EVENTS: dict = {
     "phone_card_opened": {
         "column": frozenset({"prep", "backlog", "in_progress", "done", "other"}),
         "via": frozenset({"tap", "swipe", "restore", "notification"})},
+    "phone_goal_thread_viewed": {"posts": (0, 200), "more": bool},
     "phone_sheet_closed": {
         "kind": frozenset({"agent", "card", "catch_up", "decision",
                            "work_file", "notification"}),
