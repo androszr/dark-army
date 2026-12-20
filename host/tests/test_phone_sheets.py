@@ -145,10 +145,13 @@ def test_question_and_actions_precede_full_detail():
     question = _code(_block(src, "private var questionLead: some View"))
     assert "agent.questionList" in question
     rest = _code(_block(src, "private var rest: some View"))
-    for needle in ["header", "originLead", "Text(quote)", "facts", 'Text("cmd',
-                   "elsewhereTerminal", "body(for: agent)"]:
+    needles = ["statusSummary", "body(for: agent)", "runFacts", "placeFacts",
+               "elsewhereTerminal", "originLead", "Text(quote)", "CollaborationView("]
+    for needle in needles:
         assert needle in rest
-    assert rest.index("header") < rest.index("originLead") < rest.index("facts")
+    positions = [rest.index(n) for n in needles]
+    assert positions == sorted(positions)
+    assert '"command"' in _code(_block(src, "private var placeFacts"))
 
 
 def test_notification_retains_generation_guards_and_dismissal_policy():

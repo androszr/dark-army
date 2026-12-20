@@ -183,26 +183,22 @@ def test_sheet_stills_and_arrivals_only_chrome():
     assert "size: 40" in hosted
     terminal = agent.split("private var terminalScreen: some View", 1)[1]
     assert "hostedIdentity" in terminal.split("PhoneTerminalPane", 1)[0]
-    # The conversation is one scrolling page — status, header, turns, then
-    # the ask and its answer buttons — over a message composer pinned
-    # beneath it as a stack sibling (26 Sep 2026), never an overlay, so no
-    # part can paint over another. It opens at the foot and a new turn or
-    # the keyboard scrolls back to the answer buttons.
+    # The Chat page is the Comm tab's chat (`CommChatView`, which owns the
+    # one scrolling page) over a message composer pinned beneath it as a
+    # stack sibling (26 Sep 2026), never an overlay, so no part can paint
+    # over another. The answer buttons live in the chat's `askBlock`.
     conv = (PHONE / "ConversationView.swift").read_text()
-    conv_body = conv.split("var body: some View", 1)[1].split(
-        "@ViewBuilder private func rowView", 1)[0]
-    assert conv_body.count("ScrollView {") == 1
+    conv_body = conv.split("struct ConversationScreen: View", 1)[1].split(
+        "struct ConversationClose", 1)[0]
+    assert "ScrollView {" not in conv_body
     assert "ConversationColumn" not in conv and "BoundedAnswer" not in conv
-    assert conv_body.index("statusLines") < conv_body.index("header")
-    assert conv_body.index("header") < conv_body.index("ForEach(rows)")
-    assert conv_body.index("ForEach(rows)") < conv_body.index("part: .choices")
-    assert conv_body.index("page\n") < conv_body.index("part: .composer")
-    assert ".defaultScrollAnchor(.bottom)" in conv_body
-    # Open, new turn at the foot, keyboard up, and one `jump` for a message
-    # just sent or "↓ n new" pressed (26 Sep 2026).
-    assert conv_body.count("scrollTo(Self.answerAnchor, anchor: .bottom)") == 4
+    assert conv_body.index("CommChatView(") < conv_body.index("part: .composer")
+    assert "part: .choices" not in conv_body
+    chat = (PHONE / "CommChatView.swift").read_text()
+    ask = chat.split("private var askBlock: some View", 1)[1].split("\n    }\n", 1)[0]
+    assert "part: .choices" in ask
     assert "messageWindow" not in conv
-    assert conv.count("AnswerBox(") == 2
+    assert conv.count("AnswerBox(") == 1
     ui = (PHONE / "DecryptFeedback.swift").read_text()
     activate = ui.split("func activate(", 1)[1].split("func cancel(", 1)[0]
     assert "begin(kind: .button)" not in activate
@@ -290,11 +286,11 @@ def test_the_answer_box_can_never_paint_over_the_tabs():
     from pathlib import Path
     conv = (Path(__file__).resolve().parents[2]
             / "ios" / "BobPhone" / "ConversationView.swift").read_text()
-    body = conv.split("var body: some View", 1)[1].split(
-        "@ViewBuilder private func rowView", 1)[0]
-    head, scroll = body.split("ScrollView {", 1)
-    assert "part: .choices" in scroll and "part: .choices" not in head
-    assert "part: .composer" in head and "part: .composer" not in scroll
-    assert "VStack(spacing: 0) {\n            page" in head
-    assert "offset(" not in body and "overlay" not in body
-    assert conv.count("AnswerBox(") == 2
+    body = conv.split("struct ConversationScreen: View", 1)[1].split(
+        "struct ConversationClose", 1)[0]
+    assert "ScrollView {" not in body
+    assert body.index("CommChatView(") < body.index("part: .composer")
+    assert "part: .choices" not in body
+    stack = body.split("var body: some View", 1)[1].split("olderMacLine", 2)[1]
+    assert "offset(" not in stack and "overlay" not in stack
+    assert conv.count("AnswerBox(") == 1

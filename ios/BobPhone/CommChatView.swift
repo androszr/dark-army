@@ -24,6 +24,15 @@ struct CommChatView: View {
     let status: String
     /// What the person sent that the journal has not recorded yet.
     let echoes: [CommChat.Echo]
+    /// Whose chat this is: Mission Control by default; an agent's sheet
+    /// passes "nickname · provider".
+    var name: String = CommChat.title
+    /// The word under a message the Mac took but the journal has not shown.
+    var takenMark: String = CommChat.takenMark
+    /// The keyboard is up over this chat: it scrolls to the foot.
+    var typing: Bool = false
+
+    private var isMission: Bool { name == CommChat.title }
 
     @State private var baseline = -1
     @State private var arrived: [Int: Date] = [:]
@@ -168,7 +177,7 @@ struct CommChatView: View {
                     }
                     ForEach(echoes) { echo in echoView(echo) }
                     if running {
-                        ChatWorkingLine(step: CommChat.liveStep(chatTurns), ticking: selected)
+                        ChatWorkingLine(step: CommChat.liveStep(chatTurns), ticking: selected, name: name)
                     }
                     ForEach(helpers) { helper in
                         ChatHelperLine(helper: helper, open: openHelpers.contains(helper.id)) {
@@ -233,6 +242,10 @@ struct CommChatView: View {
             }
             .onChange(of: jump) { _, _ in
                 unseen = 0
+                scrollDown(proxy)
+            }
+            .onChange(of: typing) { _, up in
+                guard up else { return }
                 scrollDown(proxy)
             }
         }
@@ -338,8 +351,15 @@ struct CommChatView: View {
 
     private var empty: some View {
         VStack(spacing: 12) {
-            CommPhoneBadge(size: 44)
-            Text(CommChat.emptyTitle)
+            if isMission {
+                CommPhoneBadge(size: 44)
+            } else {
+                Text("✻")
+                    .font(Theme.Text.title.mono())
+                    .foregroundStyle(Theme.phosphor)
+                    .accessibilityHidden(true)
+            }
+            Text(isMission ? CommChat.emptyTitle : name)
                 .font(Theme.Text.body.mono(.semibold))
                 .foregroundStyle(Theme.text)
                 .multilineTextAlignment(.center)
@@ -398,7 +418,7 @@ struct CommChatView: View {
 
     private var emptyHint: String {
         if let reason = client.conversationUnavailable[session], !reason.isEmpty { return reason }
-        return CommChat.emptyHint
+        return isMission ? CommChat.emptyHint : "Nothing said here yet."
     }
 
     /// The Claude app's shape: the person's words in a soft bubble on the
@@ -421,13 +441,13 @@ struct CommChatView: View {
             // each is its own button.
             VStack(alignment: .leading, spacing: 6) {
                 VStack(alignment: .leading, spacing: 6) {
-                    if opens { ChatAgentHeader(name: CommChat.title) }
+                    if opens { ChatAgentHeader(name: name) }
                     agentText(bubble, edged: bubble.id == edgedId)
                         .foregroundStyle(Theme.text)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel("Mission Control: \(bubble.text)")
+                .accessibilityLabel("\(name): \(bubble.text)")
                 .contentShape(Rectangle())
                 .onTapGesture { revealTime(bubble.id) }
                 .contextMenu {
@@ -537,7 +557,7 @@ struct CommChatView: View {
     private func echoView(_ echo: CommChat.Echo) -> some View {
         ChatPersonBubble(text: echo.text,
                          mark: echo.refusal.isEmpty
-                             ? (echo.taken ? CommChat.takenMark : CommChat.sendingMark)
+                             ? (echo.taken ? takenMark : CommChat.sendingMark)
                              : echo.refusal,
                          refused: !echo.refusal.isEmpty, pending: true)
     }
@@ -545,7 +565,7 @@ struct CommChatView: View {
     /// The question or permission ask, and `AnswerBox`'s buttons for it.
     private var askBlock: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(CommChat.askLead.uppercased())
+            Text((isMission ? CommChat.askLead : "\(name) is waiting on you").uppercased())
                 .font(Theme.Text.micro.mono(.semibold))
                 .foregroundStyle(Theme.attention)
                 .fixedSize(horizontal: false, vertical: true)
@@ -711,6 +731,7 @@ struct CommPhoneSweep: View {
 struct ChatWorkingLine: View {
     let step: CommChat.LiveStep
     var ticking: Bool = true
+    var name: String = CommChat.title
     @State private var appeared = Date()
 
     private var start: Date {
@@ -737,8 +758,8 @@ struct ChatWorkingLine: View {
         }
         .padding(.top, 2)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(step.line.isEmpty ? "Mission Control is working"
-                            : "Mission Control is working: \(step.line), \(CommChat.stepCount(step.count))")
+        .accessibilityLabel(step.line.isEmpty ? "\(name) is working"
+                            : "\(name) is working: \(step.line), \(CommChat.stepCount(step.count))")
         .onAppear { appeared = Date() }
     }
 }
