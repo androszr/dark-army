@@ -21,6 +21,7 @@ stand only in the closed list of files that draw him.
 from __future__ import annotations
 
 import re
+from typing import NamedTuple
 from pathlib import Path
 
 from . import channel_server, mission
@@ -115,8 +116,13 @@ QUEUED_WAIT_SECONDS = 3 * 3600
 MAX_QUEUED_PER_TAB = 6
 #: How a delegate asks the person anything: never `AskUserQuestion` (only
 #: Bob interviews the person), but a block at the end of its report that
-#: starts with this, which Dark Army carries to Bob as an urgent line.
+#: starts with this, which Dark Army carries to Bob as an urgent line. Only a
+#: report that *ends on* the block counts (`ask_block`); one that merely
+#: mentions or quotes the words is an ordinary answer.
 ASK_MARKER = "Question for the Chief Agent:"
+#: The older wording, naming him by his persona; accepted for older sessions.
+LEGACY_ASK_MARKER = "Question for Bob:"
+ASK_MARKERS = (ASK_MARKER, LEGACY_ASK_MARKER)
 
 #: The briefing's pacing: a person-waiting change goes out after at most
 #: `URGENT_SECONDS`, everything else is gathered for `DIGEST_SECONDS`.
@@ -340,9 +346,141 @@ def answer_line(target: str, words: str, label: str = "") -> str:
             f"{_one_line(words, QUOTE_CHARS)}")
 
 
+class AskBlock(NamedTuple):
+    """Where a report's closing question block sits in its text."""
+    report_end: int   # the report above the block ends here
+    start: int        # the block's first character (the marker, or its quote)
+    after: int        # just past the marker
+    end: int          # the block's end: past its text, before a closing
+    #                 fence and any trailing HTML comment
+
+
+_FENCE_RE = re.compile(r"^\s{0,3}(```|~~~)")
+_OPT_LINE_RE = re.compile(r"^\s*(\d+[.)]|[-*+])\s")
+_SENTENCE_ENDS = (".", "!", "?")
+
+
+def _marker_hits(line: str) -> list:
+    """`(index, length)` of every marker spelling in a line, in order."""
+    low, hits = line.lower(), []
+    for marker in ASK_MARKERS:
+        m, at = marker.lower(), 0
+        while True:
+            at = low.find(m, at)
+            if at < 0:
+                break
+            hits.append((at, len(m)))
+            at += len(m)
+    return sorted(hits)
+
+
+def _closing_candidate(lines: list, offs: list, first: int, last: int,
+                       skip: set, end: int):
+    """The last marker in lines[first:last] that opens a closing block, as
+    `(start, after)`, else None."""
+    for i in range(last - 1, first - 1, -1):
+        if i in skip:
+            continue
+        line = lines[i]
+        if line.lstrip().startswith((">", "|")):
+            continue
+        for at, size in reversed(_marker_hits(line)):
+            before = line[:at]
+            if before.count("`") % 2:
+                continue
+            pre = before.lstrip().lstrip("#").strip().rstrip("*_ \t")
+            if pre and not pre.endswith(_SENTENCE_ENDS):
+                continue
+            if not pre and not before.strip().lstrip("#").strip("*_ \t"):
+                prev = lines[i - 1].strip() if i - 1 >= first else ""
+                if (i - 1 >= first and i - 1 not in skip and prev
+                        and not prev.startswith("#")
+                        and not prev.rstrip("*_` ").endswith(_SENTENCE_ENDS)):
+                    continue
+            if _tail_ok(lines, i, last, at + size):
+                return offs[i] + at, offs[i] + at + size
+    return None
+
+
+def _tail_ok(lines: list, i: int, last: int, col: int) -> bool:
+    """Whether everything from the marker on is the question and its options."""
+    need_q = not lines[i][col:].strip("*_ \t\r\n")
+    in_opts = False
+    for row in lines[i + 1:last]:
+        if not row.strip():
+            if not need_q:
+                in_opts = True
+            continue
+        if need_q:
+            need_q = False
+            continue
+        if _OPT_LINE_RE.match(row):
+            in_opts = True
+        elif in_opts and not (row.startswith("  ") or row.startswith("\t")):
+            return False
+    return True
+
+
+def ask_block(words):
+    """The closing question block of a delegate's report as an `AskBlock`, or
+    None when it does not end on one. The rule, in one place:
+
+    * trailing HTML comments and whitespace are dropped;
+    * fenced blocks are paired from the end (`_tail_prose` can cut the opening
+      fence), and a marker inside one does not count, except a fenced block
+      that is the final element and opens with the marker;
+    * the last marker (either spelling) wins, if it is outside an inline code
+      span and a quote or table row, begins a sentence on its line, and does
+      not begin a line that wrapped mid-sentence;
+    * what follows it is the question, its continuation, then only blank,
+      numbered, bullet or indented lines. Any other prose means the marker was
+      only mentioned. Pure; never raises."""
+    try:
+        text = str(words or "")
+        end = len(text.rstrip())
+        while text[:end].endswith("-->"):
+            at = text.rfind("<!--", 0, end)
+            if at < 0:
+                break
+            end = len(text[:at].rstrip())
+        body = text[:end]
+        if not body.strip():
+            return None
+        lines = body.splitlines(keepends=True)
+        offs, pos = [], 0
+        for row in lines:
+            offs.append(pos)
+            pos += len(row)
+        fences = [i for i, row in enumerate(lines) if _FENCE_RE.match(row)]
+        pairs = []
+        if len(fences) % 2:
+            pairs.append((-1, fences[0]))
+            fences = fences[1:]
+        pairs += list(zip(fences[::2], fences[1::2]))
+        skip = set()
+        for o, c in pairs:
+            skip.update(range(max(o, 0), c + 1))
+        n = len(lines)
+        if pairs and pairs[-1][1] == n - 1:
+            o, c = pairs[-1]
+            inner = [i for i in range(o + 1, c) if lines[i].strip()]
+            if inner and _marker_hits(lines[inner[0]]):
+                got = _closing_candidate(lines, offs, o + 1, c, set(), end)
+                if got:
+                    cut = len(body[:offs[c]].rstrip())
+                    return AskBlock(offs[o] if o >= 0 else 0, got[0],
+                                    got[1], cut)
+        got = _closing_candidate(lines, offs, 0, n, skip, end)
+        if got:
+            return AskBlock(got[0], got[0], got[1], end)
+        return None
+    except Exception:
+        return None
+
+
 def asks(words: str) -> bool:
     """Whether a delegate's last words end on a question for Bob."""
-    return ASK_MARKER.lower() in str(words or "").lower()
+    return ask_block(words) is not None
 
 
 #: The longest gist of what a delegate's work was about.
@@ -360,8 +498,8 @@ def gist(words) -> str:
     20 Dec 2026: the quote started at the marker, so Bob asked the person
     about "61c7b82 on main" with no word of what the work was."""
     text = str(words or "")
-    at = text.lower().find(ASK_MARKER.lower())
-    report = text[:at] if at >= 0 else text
+    b = ask_block(text)
+    report = text[:b.report_end] if b else text
     m = _ASKED_RE.search(report)
     if m:
         line = m.group(1)
@@ -380,9 +518,9 @@ def ask_line(target: str, words: str, label: str = "") -> str:
     sentence of what the work was about (`gist`), so his question can say it."""
     text = str(words or "")
     about = gist(text)
-    at = text.lower().find(ASK_MARKER.lower())
-    if at > 0:
-        text = text[at:]
+    b = ask_block(text)
+    if b:
+        text = text[b.start:b.end]
     head = f"\u2753 {who_of(target, label)} asks"
     if about:
         head += f" (about: {about})"
@@ -401,20 +539,20 @@ def _clip(text: str, limit: int) -> str:
 
 
 def parse_ask(words) -> dict:
-    """`{question, options:[{label, detail}]}` from the block that starts at
-    `ASK_MARKER`. The question is the first line after the marker; options are
+    """`{question, options:[{label, detail}]}` from the closing block
+    (`ask_block`). The question is the first line after the marker; options are
     the numbered lines after it (at most `MAX_ASK_OPTIONS`), each split on the
     first ` \u2014 ` or ` - ` into a label and its detail. Pure; garbage gives
     `{question: "", options: []}`, never a raise."""
     empty = {"question": "", "options": []}
     try:
         text = str(words or "")
-        at = text.lower().find(ASK_MARKER.lower())
-        if at < 0:
+        b = ask_block(text)
+        if b is None:
             return empty
-        body = text[at + len(ASK_MARKER):]
+        body = text[b.after:b.end]
         rows = body.splitlines()
-        inline = rows[0].strip() if rows else ""
+        inline = rows[0].strip().lstrip("*_ ") if rows else ""
         rest = rows[1:]
         if not inline:
             while rest and not rest[0].strip():
