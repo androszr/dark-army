@@ -9,6 +9,9 @@ import SwiftUI
 /// own disk, never fetched; one that is gone reads as its name, struck out.
 struct CommSentFiles: View {
     let files: [String]
+    /// `.leading` under an agent's words; `.trailing` under the person's
+    /// own message, for the pictures they pasted.
+    var alignment: HorizontalAlignment = .leading
 
     static let thumbHeight: CGFloat = 240
 
@@ -19,18 +22,27 @@ struct CommSentFiles: View {
     var body: some View {
         let pictures = files.filter(Self.isPicture)
         let others = files.filter { !Self.isPicture($0) }
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: alignment, spacing: 8) {
             if !pictures.isEmpty {
-                ScrollView(.horizontal, showsIndicators: true) {
-                    HStack(alignment: .top, spacing: 10) {
-                        ForEach(pictures, id: \.self) { CommSentPicture(path: $0) }
+                // Laid out whole when the row fits, so the person's pictures
+                // sit against the right edge; scrolled sideways when it does not.
+                ViewThatFits(in: .horizontal) {
+                    row(pictures)
+                    ScrollView(.horizontal, showsIndicators: true) {
+                        row(pictures)
                     }
-                    .padding(.bottom, 4)
                 }
             }
             ForEach(others, id: \.self) { CommSentFileRow(path: $0) }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: alignment == .trailing ? .trailing : .leading)
+    }
+
+    private func row(_ pictures: [String]) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            ForEach(pictures, id: \.self) { CommSentPicture(path: $0) }
+        }
+        .padding(.bottom, 4)
     }
 }
 

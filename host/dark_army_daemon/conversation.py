@@ -174,6 +174,71 @@ def sent_files(payload) -> tuple[str, list[str]]:
     return caption, files
 
 
+#: Pictures one of the person's messages carries; more are cut, not refused.
+PASTED_PICTURES_MAX = SENT_FILES_MAX
+#: A pasted picture larger than this (decoded) is not written out.
+PASTED_PICTURE_BYTES_MAX = 20 * 1024 * 1024
+_PICTURE_EXTENSIONS = {
+    "image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg",
+    "image/gif": "gif", "image/webp": "webp",
+}
+
+
+def _pictures_dir() -> str:
+    from . import paths
+    return str(paths.PASTED_PICTURES_DIR)
+
+
+def pasted_pictures(content, folder: str | None = None) -> list[str]:
+    """The pictures the person pasted into a Claude Code message, as files on
+    this Mac. Claude Code keeps a pasted picture only as base64 inside the
+    journal line (an ``image`` block beside the ``[Image #1]`` text), so the
+    chat drew the words and never the picture (20 Dec 2026). Each is written
+    once, 0600 inside a 0700 folder, named by a digest of its bytes, so a
+    re-read of the journal finds the file already there; the paths ride the
+    turn's ``files`` exactly as a sent file's do. Unreadable or oversized
+    blocks are skipped, never raised."""
+    if not isinstance(content, list):
+        return []
+    import base64
+    import hashlib
+    out: list[str] = []
+    for item in content:
+        if len(out) >= PASTED_PICTURES_MAX:
+            break
+        if not isinstance(item, dict) or item.get("type") != "image":
+            continue
+        source = item.get("source")
+        if not isinstance(source, dict) or source.get("type") != "base64":
+            continue
+        ext = _PICTURE_EXTENSIONS.get(str(source.get("media_type") or "").lower())
+        data = source.get("data")
+        if ext is None or not isinstance(data, str) or not data:
+            continue
+        if len(data) > PASTED_PICTURE_BYTES_MAX * 4 // 3 + 4:
+            continue
+        try:
+            raw = base64.b64decode(data, validate=False)
+        except (ValueError, TypeError):
+            continue
+        if not raw:
+            continue
+        base = folder or _pictures_dir()
+        path = os.path.join(base, f"{hashlib.sha256(raw).hexdigest()[:24]}.{ext}")
+        if not os.path.exists(path):
+            try:
+                os.makedirs(base, mode=0o700, exist_ok=True)
+                tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                with os.fdopen(fd, "wb") as fh:
+                    fh.write(raw)
+                os.replace(tmp, path)
+            except OSError:
+                continue
+        out.append(path)
+    return out
+
+
 def result_summary(text: str) -> str:
     for line in str(text or "").splitlines():
         collapsed = _collapse(line)
@@ -356,8 +421,10 @@ def fold_claude(obj: dict, acc: _Accum, *, sidechain: bool = False) -> None:
             return
         prompt = att.get("prompt")
         text = prompt if isinstance(prompt, str) else _join_text_blocks(prompt)
-        if isinstance(text, str) and text.strip():
-            _push(acc, "user", ts or _ts_epoch(att.get("timestamp")), text=text)
+        pictures = pasted_pictures(prompt)
+        if (isinstance(text, str) and text.strip()) or pictures:
+            _push(acc, "user", ts or _ts_epoch(att.get("timestamp")),
+                  text=text if isinstance(text, str) else "", files=pictures)
         return
     if otype == "user":
         if _is_tool_result(content):
@@ -402,8 +469,9 @@ def fold_claude(obj: dict, acc: _Accum, *, sidechain: bool = False) -> None:
             return
         if lead.startswith(_SYNTHETIC_PROMPT_PREFIXES):
             return
-        if text.strip():
-            _push(acc, "user", ts, text=text)
+        pictures = pasted_pictures(content)
+        if text.strip() or pictures:
+            _push(acc, "user", ts, text=text, files=pictures)
         return
     if otype != "assistant":
         return

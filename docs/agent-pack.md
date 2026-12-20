@@ -309,6 +309,11 @@ after a confirmed press per project.
   `xcrun simctl` verbs, never `dlx`, install, `erase` or `delete`; a project
   without the tool answers `no-driver:` and files a Prep follow-up, never an
   install. `docs/agent-checks.md`.
+- **Profile standing-check rows** (`fragments/conventions.md`, `{{CONVENTIONS}}`
+  in the verifier brief) open with the test of the tree they inspect
+  (`test -d ios`, `test -f package.json && test -d src`) and report `N/A` when
+  it is absent; the verifier's `N/A` never moves `VERIFY VERDICT`. With the
+  tree present a missing file stays a FAIL.
 - **A leftover check is a file with a checker** (25 Sep 2026, the *manual
   check folder* plan). The implement reference's Phase 7b and the
   implementer brief write each manual check as

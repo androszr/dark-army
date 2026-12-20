@@ -227,6 +227,11 @@ BACKUPS_DIR = STATE_DIR / "backups"
 # one Markdown file per hand-off, written 0600. A directory, so narrowed to
 # 0700 in ensure_state_dir() and **not** in _PRIVATE_FILES.
 HANDOFFS_DIR = STATE_DIR / "handoffs"
+# Pictures the person pasted into a Claude Code message, written out of the
+# journal's base64 so the chat can draw them under the person's words
+# (`conversation.pasted_pictures`). A directory, created 0700 by its writer;
+# every file inside is 0600. **Not** in _PRIVATE_FILES.
+PASTED_PICTURES_DIR = STATE_DIR / "pasted-pictures"
 # The GitHub issue body `daemon_issues` hands `gh issue create --body-file`
 # (`docs/agent-issues.md`): one 0600 file per press, deleted in a `finally`.
 # A directory, narrowed to 0700 in ensure_state_dir() and **not** in
