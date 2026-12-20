@@ -737,7 +737,9 @@ struct PhoneCardDetailView: View {
     }
 
     /// Sections whose body already draws its own heading.
-    private static let selfTitled: Set<CardSections.Section> = [.manualCheck, .decision, .crew, .plan]
+    /// WHAT CHANGED and PLAN are titled here, by the tab body, and draw no
+    /// heading of their own: their own copy under the tab's would say it twice.
+    private static let selfTitled: Set<CardSections.Section> = [.manualCheck, .decision, .crew]
 
     /// Where the card stands, DONE & CLOSE where a run has finished, and the
     /// message box while it is worked — in one raised panel atop Summary.
@@ -768,7 +770,7 @@ struct PhoneCardDetailView: View {
     private var tabBar: some View {
         let tabs = CardSections.tabs(for: stage).filter { availableTabs.contains($0) }
         let current = shownTab
-        return BoardFilterFlow(spacing: 6) {
+        return BoardFilterFlow(spacing: 2) {
             ForEach(tabs, id: \.self) { tab in
                 PhoneCardTab(label: CardSections.tabText(tab, facts: foldFacts),
                              selected: tab == current) {
@@ -776,8 +778,7 @@ struct PhoneCardDetailView: View {
                 }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 4)
+        .padding(.horizontal, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.bg)
         .overlay(alignment: .bottom) {
@@ -2685,6 +2686,15 @@ struct PhoneCardDetailView: View {
                         .glassBar(fallback: Theme.bg, fallbackStroke: nil)
                         .padding(.horizontal, 10)
                         .padding(.bottom, 4)
+                        // The text scrolling under the plate fades out
+                        // rather than showing a line of words below it.
+                        .background(alignment: .bottom) {
+                            LinearGradient(colors: [Theme.bg.opacity(0), Theme.bg],
+                                           startPoint: .top, endPoint: .center)
+                                .ignoresSafeArea(edges: .bottom)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
                 } else {
                     bar
                         .background(Theme.bg)
@@ -3476,12 +3486,9 @@ struct PhoneCardDetailView: View {
     /// person needs told, because the Mac's plan gate treats it as unplanned.
     @ViewBuilder
     private var planSection: some View {
+        // Titled by the tab body where the tab holds more than the plan;
+        // under the Plan tab alone, the tab is its name.
         if !card.planPath.isEmpty, let plan {
-            Rectangle().fill(Theme.hair).frame(height: 1)
-            Text("PLAN")
-                .font(Theme.Text.micro.mono())
-                .foregroundStyle(Theme.faint)
-                .tracking(0.8)
             if plan.available {
                 let split = PlanSplitMemo.split(plan.text)
                 MarkdownText(source: split.summary, base: 12, mono: true)
@@ -4166,24 +4173,59 @@ struct PhoneCardDetailView: View {
     }
 }
 
-/// One tab of the card screen at touch measure: a pill, filled phosphor
-/// when it is the one on screen. Spoken as a selected or unselected tab.
+/// One tab of the card screen at touch measure: the tab's name over a
+/// phosphor underline when it is the one on screen, its tail as a small
+/// badge beside the name (a count, ✓ for an approved plan, ! for a missing
+/// one) so five tabs fit one row on a phone. Spoken whole, from the
+/// shared `tabText`, as a selected or unselected tab.
 struct PhoneCardTab: View {
     let label: String
     let selected: Bool
     let pick: () -> Void
 
+    /// `"Work · 35"` → ("Work", "35"); a bare label has no tail.
+    private var parts: (name: String, tail: String) {
+        guard let r = label.range(of: " · ") else { return (label, "") }
+        return (String(label[..<r.lowerBound]), String(label[r.upperBound...]))
+    }
+
+    /// The badge's glyph and whether it warns: a count stays a count, the
+    /// plan's two words become a mark.
+    private var badge: (text: String, warn: Bool)? {
+        switch parts.tail {
+        case "": return nil
+        case "approved": return ("\u{2713}", false)
+        case "missing": return ("!", true)
+        default: return (parts.tail, false)
+        }
+    }
+
     var body: some View {
         DecryptButton(action: pick) {
-            Text(label)
-                .font(Theme.Text.meta.prose(selected ? .semibold : .medium))
-                .foregroundStyle(selected ? Theme.bg : Theme.muted)
-                .padding(.horizontal, 14)
-                .frame(minHeight: 44)
-                .background(Capsule().fill(selected ? Theme.phosphor : Theme.card))
-                .overlay(Capsule().strokeBorder(selected ? Color.clear : Theme.hair,
-                                                lineWidth: 1))
-                .contentShape(Capsule())
+            HStack(spacing: 5) {
+                Text(parts.name)
+                    .font(Theme.Text.body.prose(selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? Theme.phosphorBright : Theme.dim)
+                if let badge {
+                    Text(badge.text)
+                        .font(Theme.Text.micro.mono(.medium))
+                        .foregroundStyle(badge.warn ? Theme.bg
+                                         : (selected ? Theme.bg : Theme.dim))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(badge.warn ? Theme.attention
+                                                   : (selected ? Theme.phosphor : Theme.card)))
+                }
+            }
+            .padding(.horizontal, 8)
+            .frame(minHeight: 44)
+            .overlay(alignment: .bottom) {
+                Capsule()
+                    .fill(selected ? Theme.phosphor : Color.clear)
+                    .frame(height: 2)
+                    .padding(.horizontal, 4)
+            }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
