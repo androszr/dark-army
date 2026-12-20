@@ -17514,6 +17514,33 @@ class BoardVerbsMixin:
             root)
         return bool(contained)
 
+    def _nothing_to_merge_sync(self, card, root: str, branch: str,
+                               path: str) -> bool:
+        """Whether this Done card's branch brings nothing the trunk lacks.
+        **Executor.** True when the branch's tip is already on the trunk,
+        or when the branch and its folder are both gone and the tip last
+        reviewed (`review_tip`) is on the trunk — a run that changed
+        nothing, its empty branch tidied away. False on any doubt: the
+        fail-safe answer keeps the press a review."""
+        if not root or not branch:
+            return False
+        if self._branch_contained_sync(root, branch):
+            return True
+        ok, out, _why = self._git_blocking(
+            merges.argv_tip(root, f"refs/heads/{branch}"), root)
+        if ok and merges.is_tip(out.decode("utf-8", "replace").strip()):
+            return False  # the branch exists and has commits of its own
+        if path and os.path.lexists(path):
+            return False
+        reviewed = str((card or {}).get("review_tip") or "")
+        trunk = self._merge_trunk_sync(root)
+        if not trunk or not merges.is_tip(reviewed):
+            return False
+        contained, _o, _w = self._git_blocking(
+            worktrees.argv_is_ancestor(root, reviewed, f"refs/heads/{trunk}"),
+            root)
+        return bool(contained)
+
     async def _merge_trunk(self, root: str) -> str:
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(None, self._merge_trunk_sync, root)
@@ -18759,6 +18786,21 @@ class BoardVerbsMixin:
                 if closed is not None:
                     return closed
             return False, refusal
+        if _branch and _root and not str(
+                (_card or {}).get("merge_state") or ""):
+            # Nothing ahead of the trunk (a run that changed nothing, its
+            # work already on main): no reviewer — it could only say STOP on
+            # an empty branch. Recorded merged as a batch MERGE records it,
+            # so the card stops offering Review & merge.
+            loop = asyncio.get_running_loop()
+            if await loop.run_in_executor(
+                    None, self._nothing_to_merge_sync, _card, _root,
+                    _branch, _path):
+                await self._board_call(
+                    "record_merge", str(card_id), "merged",
+                    merges.ALREADY_MERGED_NOTE)
+                await self._publish_board()
+                return True, merges.NOTHING_TO_MERGE_REFUSAL
         if merges.one_way_ship(_card) and _branch and _root:
             # A one-way SHIP stored before the press armed its own merge (or
             # whose pending merge was lost): the version that was reviewed

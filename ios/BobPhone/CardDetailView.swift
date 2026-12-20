@@ -74,6 +74,9 @@ struct PhoneCardDetailView: View {
         get { retained.note }
         nonmutating set { retained.note = newValue }
     }
+    /// The card id whose GOAL THREAD block was last counted, so the event
+    /// fires once per card open and not on every redraw.
+    @State private var threadCountedFor = ""
     @State private var pendingSkip = false
     /// Confirm should retry `board_update` (launcher off / already has a
     /// session), not `board_dispatch`. Mac's `pendingUnplanned` with
@@ -196,7 +199,8 @@ struct PhoneCardDetailView: View {
     }
     /// Whether a message has been written into the queue from this screen
     /// — its own slot rather than `note` because `note` is the orange
-    /// refusal line. The phone carries no card conversation, so without
+    /// refusal line. The phone carries no conversation for a card that is not a
+    /// goal, so without
     /// this a press leaves no positive evidence at all that the keystrokes
     /// reached a terminal. Set on the press; what is drawn is `sendLine`,
     /// read off the receipt, never a stored word.
@@ -612,6 +616,11 @@ struct PhoneCardDetailView: View {
         // rule for where it is now.
         .onChange(of: stage) { _, _ in pickedTab = nil }
         .task(id: seed.id) { await loadFull() }
+        // A goal's thread stays current while its card is open: the count
+        // moving on the snapshot asks for the card again.
+        .onChange(of: card.threadCount) { _, _ in
+            if card.kind == "goal" { Task { await loadFull(force: true) } }
+        }
         // The branch against the main line, read when CHANGES opens and
         // again only when a merge or a review moves the card — never from
         // the poll, `backgroundRefresh` or the widget.
@@ -642,6 +651,7 @@ struct PhoneCardDetailView: View {
         f.reportAttached = !card.reportPath.isEmpty
         f.isScout = card.isScout
         f.manualNote = !card.manualSteps.isEmpty
+        f.messages = card.kind == "goal" ? (cardFull?.thread?.total ?? 0) : 0
         f.crewStages = Specialists.parse(card.workflow).count
         if let report = cardFull?.timeline, let first = report.steps.first,
            let at = first.at {
@@ -695,7 +705,9 @@ struct PhoneCardDetailView: View {
                 || !Specialists.parse(card.agentTrail).isEmpty
         // The band draws the box while the card is being worked
         // (`messageSection`'s own gate), so the row would open on nothing.
-        case .thread: return canMessageSession && nextAction != .reply
+        case .thread:
+            return (canMessageSession && nextAction != .reply)
+                || !goalPosts.isEmpty
         case .queue: return card.queueState == "queued"
         // The rows and the Unblocks line; the Add picker lives under EDIT
         // CARD, so a card with no links draws no empty section here.
@@ -725,7 +737,9 @@ struct PhoneCardDetailView: View {
     }
 
     /// Sections whose body already draws its own heading.
-    private static let selfTitled: Set<CardSections.Section> = [.manualCheck, .decision, .crew, .plan]
+    /// WHAT CHANGED and PLAN are titled here, by the tab body, and draw no
+    /// heading of their own: their own copy under the tab's would say it twice.
+    private static let selfTitled: Set<CardSections.Section> = [.manualCheck, .decision, .crew]
 
     /// Where the card stands, DONE & CLOSE where a run has finished, and the
     /// message box while it is worked — in one raised panel atop Summary.
@@ -756,7 +770,7 @@ struct PhoneCardDetailView: View {
     private var tabBar: some View {
         let tabs = CardSections.tabs(for: stage).filter { availableTabs.contains($0) }
         let current = shownTab
-        return BoardFilterFlow(spacing: 6) {
+        return BoardFilterFlow(spacing: 2) {
             ForEach(tabs, id: \.self) { tab in
                 PhoneCardTab(label: CardSections.tabText(tab, facts: foldFacts),
                              selected: tab == current) {
@@ -764,8 +778,7 @@ struct PhoneCardDetailView: View {
                 }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 4)
+        .padding(.horizontal, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.bg)
         .overlay(alignment: .bottom) {
@@ -2681,6 +2694,15 @@ struct PhoneCardDetailView: View {
                         .glassBar(fallback: Theme.bg, fallbackStroke: nil)
                         .padding(.horizontal, 10)
                         .padding(.bottom, 4)
+                        // The text scrolling under the plate fades out
+                        // rather than showing a line of words below it.
+                        .background(alignment: .bottom) {
+                            LinearGradient(colors: [Theme.bg.opacity(0), Theme.bg],
+                                           startPoint: .top, endPoint: .center)
+                                .ignoresSafeArea(edges: .bottom)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
                 } else {
                     bar
                         .background(Theme.bg)
@@ -3472,12 +3494,9 @@ struct PhoneCardDetailView: View {
     /// person needs told, because the Mac's plan gate treats it as unplanned.
     @ViewBuilder
     private var planSection: some View {
+        // Titled by the tab body where the tab holds more than the plan;
+        // under the Plan tab alone, the tab is its name.
         if !card.planPath.isEmpty, let plan {
-            Rectangle().fill(Theme.hair).frame(height: 1)
-            Text("PLAN")
-                .font(Theme.Text.micro.mono())
-                .foregroundStyle(Theme.faint)
-                .tracking(0.8)
             if plan.available {
                 let split = PlanSplitMemo.split(plan.text)
                 MarkdownText(source: split.summary, base: 12, mono: true)
@@ -3602,7 +3621,7 @@ struct PhoneCardDetailView: View {
             cardFull = nil
         }
         if cardFull != nil && !force { return }
-        let answer = await client.fetchCard(id)
+        let answer = await client.fetchCard(id, thread: card.kind == "goal")
         guard card.id == id else { return }
         // A forced re-read that fails keeps the read already held: nil would
         // drop the full text and the revision a Save is judged against.
@@ -3665,11 +3684,96 @@ struct PhoneCardDetailView: View {
     /// two-line message would be typed at a prompt that had already moved on.
     @ViewBuilder
     private var messageSection: some View {
+        if !goalPosts.isEmpty { goalThreadBlock }
         // The band draws the box while the card is being worked; here it
         // stays for a stage the band leads with something else.
         if canMessageSession, nextAction != .reply {
             Rectangle().fill(Theme.hair).frame(height: 1)
             messageBox
+        }
+    }
+
+    /// A goal card's posts, newest fifty or fewer as the Mac sent them. Empty
+    /// for a card that is not a goal, and from an older Mac.
+    private var goalPosts: [GoalThreadPost] {
+        card.kind == "goal" ? (cardFull?.thread?.posts ?? []) : []
+    }
+
+    /// The goal's shared conversation, read-only: who said what and the
+    /// Mac's own line about who each post woke. Posting stays with the agents.
+    @ViewBuilder
+    private var goalThreadBlock: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("GOAL THREAD")
+                .font(Theme.Text.micro.mono())
+                .foregroundStyle(Theme.dim)
+            Text("The goal's cards talking to each other. Read-only here.")
+                .font(Theme.Text.micro.mono())
+                .foregroundStyle(Theme.faint)
+            ForEach(goalPosts) { post in
+                if GoalThreadRule.isPost(via: post.via, kind: post.kind) {
+                    goalPostRow(post)
+                } else {
+                    Text(post.text)
+                        .font(Theme.Text.micro.prose())
+                        .foregroundStyle(Theme.faint)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if let thread = cardFull?.thread, thread.more {
+                Text("Showing the latest \(goalPosts.count) of \(thread.total) "
+                     + "posts — the rest are on the Mac.")
+                    .font(Theme.Text.micro.mono())
+                    .foregroundStyle(Theme.faint)
+            }
+        }
+        .task(id: card.id) {
+            guard threadCountedFor != card.id else { return }
+            threadCountedFor = card.id
+            PhoneAnalytics.shared.goalThreadViewed(
+                posts: goalPosts.count, more: cardFull?.thread?.more ?? false)
+        }
+    }
+
+    @ViewBuilder
+    private func goalPostRow(_ post: GoalThreadPost) -> some View {
+        let isPerson = GoalThreadRule.isPerson(author: post.author)
+        let name = GoalThreadRule.name(author: post.author,
+                                       authorName: post.authorName)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 6) {
+                if !isPerson {
+                    PixelMark(character: Cast.character(forNickname: name),
+                              state: .sleep, size: 20)
+                }
+                Text(name)
+                    .font(Theme.Text.meta.prose(.semibold))
+                    .foregroundStyle(isPerson ? Theme.text : Theme.phosphor)
+                Text(GoalThreadRule.verb)
+                    .font(Theme.Text.meta.prose())
+                    .foregroundStyle(Theme.muted)
+                Spacer(minLength: 8)
+                if post.createdAt > 0 {
+                    Text(Date(timeIntervalSince1970: post.createdAt),
+                         format: .dateTime.month(.abbreviated).day().hour().minute())
+                        .font(Theme.Text.micro.prose())
+                        .foregroundStyle(Theme.subtle)
+                }
+            }
+            MarkdownText(source: post.text, base: 12, mono: true)
+            if !post.delivery.isEmpty {
+                Text(post.delivery)
+                    .font(Theme.Text.micro.prose())
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.card))
+        .overlay(alignment: .leading) {
+            Rectangle().fill(isPerson ? Theme.subtle : Theme.phosphor)
+                .frame(width: 2)
         }
     }
 
@@ -3733,8 +3837,8 @@ struct PhoneCardDetailView: View {
             messageOpen = false
             // A message is in the queue: `sendLine` reads its receipt from
             // here on — the queue's line, then "Sent." — the whole
-            // confirmation on this screen, since the phone carries no card
-            // conversation to scroll back through.
+            // confirmation on this screen, since the phone carries no
+            // conversation for a card that is not a goal to scroll back through.
             sendNote = "queued"
         }
     }
@@ -4077,24 +4181,59 @@ struct PhoneCardDetailView: View {
     }
 }
 
-/// One tab of the card screen at touch measure: a pill, filled phosphor
-/// when it is the one on screen. Spoken as a selected or unselected tab.
+/// One tab of the card screen at touch measure: the tab's name over a
+/// phosphor underline when it is the one on screen, its tail as a small
+/// badge beside the name (a count, ✓ for an approved plan, ! for a missing
+/// one) so five tabs fit one row on a phone. Spoken whole, from the
+/// shared `tabText`, as a selected or unselected tab.
 struct PhoneCardTab: View {
     let label: String
     let selected: Bool
     let pick: () -> Void
 
+    /// `"Work · 35"` → ("Work", "35"); a bare label has no tail.
+    private var parts: (name: String, tail: String) {
+        guard let r = label.range(of: " · ") else { return (label, "") }
+        return (String(label[..<r.lowerBound]), String(label[r.upperBound...]))
+    }
+
+    /// The badge's glyph and whether it warns: a count stays a count, the
+    /// plan's two words become a mark.
+    private var badge: (text: String, warn: Bool)? {
+        switch parts.tail {
+        case "": return nil
+        case "approved": return ("\u{2713}", false)
+        case "missing": return ("!", true)
+        default: return (parts.tail, false)
+        }
+    }
+
     var body: some View {
         DecryptButton(action: pick) {
-            Text(label)
-                .font(Theme.Text.meta.prose(selected ? .semibold : .medium))
-                .foregroundStyle(selected ? Theme.bg : Theme.muted)
-                .padding(.horizontal, 14)
-                .frame(minHeight: 44)
-                .background(Capsule().fill(selected ? Theme.phosphor : Theme.card))
-                .overlay(Capsule().strokeBorder(selected ? Color.clear : Theme.hair,
-                                                lineWidth: 1))
-                .contentShape(Capsule())
+            HStack(spacing: 5) {
+                Text(parts.name)
+                    .font(Theme.Text.body.prose(selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? Theme.phosphorBright : Theme.dim)
+                if let badge {
+                    Text(badge.text)
+                        .font(Theme.Text.micro.mono(.medium))
+                        .foregroundStyle(badge.warn ? Theme.bg
+                                         : (selected ? Theme.bg : Theme.dim))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(badge.warn ? Theme.attention
+                                                   : (selected ? Theme.phosphor : Theme.card)))
+                }
+            }
+            .padding(.horizontal, 8)
+            .frame(minHeight: 44)
+            .overlay(alignment: .bottom) {
+                Capsule()
+                    .fill(selected ? Theme.phosphor : Color.clear)
+                    .frame(height: 2)
+                    .padding(.horizontal, 4)
+            }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -4738,3 +4877,24 @@ struct PhoneReviewMergeRunning: View {
     }
 }
 
+/// A goal's thread: which rows are posts and what a post calls its writer.
+/// **Byte-identical to `panel/Sources/BobPanel/GoalThreadRule.swift`** from
+/// the line below, pinned by `host/tests/test_goal_thread_phone.py`: edit the
+/// panel's copy and paste.
+enum GoalThreadRule {
+    static let via = "goal_thread"
+    static let verb = "posted"
+
+    static func isPost(via: String, kind: String) -> Bool {
+        via == Self.via && kind != "note"
+    }
+
+    static func isPerson(author: String) -> Bool {
+        author == "user"
+    }
+
+    static func name(author: String, authorName: String) -> String {
+        if isPerson(author: author) { return "You" }
+        return authorName.isEmpty ? author : authorName
+    }
+}

@@ -83,7 +83,8 @@ anonymous `distinct_id`.
 | `loop_lapsed` | a running standing loop's week ran out (diary `loop_lapsed`) | `count` | Is a lapse followed by a renewal within a few days, and how many cards were open when it lapsed? | mapped |
 | `loop_reading_taken` | a day's reading is stored for a project that has a loop on that number (diary `loop_reading`) | `kind`, `count` | Does a loop's number fall after its cards merge? | mapped |
 | `loop_card_refused` | a standing loop's pilot is refused a card (diary `loop_card_refused`) | `reason` | Do loops mostly hit their cap or run out of readings, so is the daily review rarely running? | mapped |
-| `goal_thread_posted` | a post is stored on a goal's thread | `woken`, `told`, `unmatched`, `capped`, `poster`, `running` | Do a goal's cards use the thread to hand work to each other, and does naming a card reach it? | mapped |
+| `goal_thread_posted` | a post is stored on a goal's thread | `woken`, `told`, `unmatched`, `capped`, `poster`, `running`, `pruned` | Do a goal's cards use the thread to hand work to each other, and does naming a card reach it? | mapped |
+| `goal_thread_post_refused` | a goal-thread post is refused for the card's hourly post limit | `poster` | Do busy goals or looping cards hit the hourly post limit, and is 20 an hour too tight? | mapped |
 | `goal_thread_wake_landed` | a held goal-thread wake is typed, given up or dropped | `outcome`, `duration_seconds` | How often is a named card busy for so long that its wake gives up? | mapped |
 | `card_setup_ran` | a Start's own setup script finishes or fails (not a merge check) | `status`, `duration_seconds`, `resumed` | How long do setup scripts keep people waiting, and how often does a long one fail? | live |
 
@@ -135,6 +136,7 @@ anonymous `distinct_id`.
 | `phone_app_opened` | the phone app comes forward and unlocks | `entry`, `cold`, `ui_look` (`glass` \| `classic`) | How is the app opened: icon, widget, Lock Screen card, Control Centre, notification or link? | live |
 | `phone_screen_viewed` | a phone screen leaves the front | `screen`, `previous`, `via`, `duration_seconds` | Which tabs, menu pages and sheets are used, in what order and for how long? | live |
 | `phone_card_opened` | a card sheet opens on the phone | `column`, `via` | From which column are cards opened, and how? | live |
+| `phone_goal_thread_viewed` | a goal card's GOAL THREAD block first appears on the phone's card screen | `posts`, `more` | Do people follow a goal's conversation from the phone, and how long are the conversations they open there? | live |
 | `phone_sheet_closed` | the phone's sheet stack empties | `kind`, `acted`, `duration_seconds` | Are sheets opened and closed without doing anything? | live |
 | `phone_composer_closed` | the new-card composer closes | `outcome`, `prepared`, `duration_seconds` | Are new cards saved, kept as drafts or abandoned? | live |
 | `phone_refreshed` | a pull to refresh on the phone | `screen` | Which screens need a manual refresh? | live |

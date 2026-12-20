@@ -424,6 +424,16 @@ MAX_CARD_ID_CHARS = 64
 #: short of a dump; 4000 characters is the question about to be handed to an
 #: agent (refused over the limit) and Dark Army's record of an answer (clamped).
 MAX_THREAD_MESSAGES = 200
+#: A goal card's own thread (`via == "goal_thread"`, `daemon_goal_thread.py`)
+#: is counted apart from the card's ordinary messages, so each keeps its own
+#: room of 200 and the thread can never crowd out a person's question. A full
+#: one trims its oldest rows in a **batch**, down to `GOAL_THREAD_KEEP_ROWS`,
+#: never refusing a post. A batch rather than one-out-one-in on purpose: the
+#: panel refetches the thread when `thread_count` changes
+#: (`BoardCardSheet.threadFetchKey`), and a steady-state window would freeze
+#: it. The trim's own `WHERE` is the guard that no other row is ever touched.
+GOAL_THREAD_MAX_ROWS = 200
+GOAL_THREAD_KEEP_ROWS = 150
 MAX_MESSAGE_CHARS = 4000
 #: `"post"` is a goal-thread post (`daemon_goal_thread.py`): a card's, the
 #: pilot's or the person's words on the goal card's own thread.
@@ -2164,12 +2174,19 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             if not text:
                 return None, "a message needs some text"
         with self._lock:
-            n = self._conn.execute(
-                "SELECT COUNT(*) FROM card_messages WHERE card_id = ?",
-                (str(card_id),)).fetchone()[0]
-            if n >= MAX_THREAD_MESSAGES:
-                return None, (f"this card already has {MAX_THREAD_MESSAGES} "
-                              "messages")
+            pruned = 0
+            if via == "goal_thread":
+                n = self._conn.execute(
+                    "SELECT COUNT(*) FROM card_messages WHERE card_id = ? "
+                    "AND via = 'goal_thread'", (str(card_id),)).fetchone()[0]
+            else:
+                n = self._conn.execute(
+                    "SELECT COUNT(*) FROM card_messages WHERE card_id = ? "
+                    "AND via <> 'goal_thread'",
+                    (str(card_id),)).fetchone()[0]
+                if n >= MAX_THREAD_MESSAGES:
+                    return None, (f"this card already has "
+                                  f"{MAX_THREAD_MESSAGES} messages")
             now = time.time()
             made = {
                 "id": uuid.uuid4().hex,
@@ -2181,6 +2198,16 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 "created_at": now,
                 "delivery": _clamp(str(delivery or ""), 600),
             }
+            if via == "goal_thread":
+                if n >= GOAL_THREAD_MAX_ROWS:
+                    cur = self._conn.execute(
+                        "DELETE FROM card_messages WHERE id IN ("
+                        "SELECT id FROM card_messages WHERE card_id = ? "
+                        "AND via = 'goal_thread' ORDER BY created_at, id "
+                        "LIMIT ?)",
+                        (str(card_id), n - (GOAL_THREAD_KEEP_ROWS - 1)))
+                    pruned = int(cur.rowcount or 0)
+                made["pruned"] = pruned
             self._conn.execute(
                 "INSERT INTO card_messages "
                 "(id, card_id, author, kind, via, text, created_at, delivery) "

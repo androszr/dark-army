@@ -1,7 +1,7 @@
 """A goal's thread: the pure rules (`docs/session-state-contract.md`, *A goal's
 thread wakes a card by name*).
 
-A goal card's own `card_messages` is one append-only thread its cards post on.
+A goal card's own `card_messages` is one rolling thread its cards post on.
 A post may name cards: `@name` wakes that card's live session with one fixed
 line, `fyi @name` only tells it. This module holds the words and the
 decisions that need no board, no session and no clock of their own:
@@ -9,6 +9,8 @@ decisions that need no board, no session and no clock of their own:
 - `parse` — the `@name` tokens of a post, split at the word `fyi`;
 - `members` / `resolve` — who a name reaches inside one goal;
 - `cap_allows` — the rolling-hour wake limit;
+- `post_rate_allows` / `post_rate_refusal` — the rolling-hour post limit per
+  posting card, and the words a refused poster reads;
 - `wake_line` — the one line Dark Army types. **It takes no post text, ever**:
   the signature is the argument, and a test pins it;
 - `delivery_words`, `reply_words`, `render_read` — what the Mac draws under a
@@ -29,6 +31,12 @@ from typing import Iterable, Mapping, Optional, Sequence
 #: Past it a post is still written, as told-only for that card.
 WAKES_PER_HOUR = 3
 WAKE_WINDOW_SECONDS = 3600.0
+
+#: At most this many posts per posting card (the pilot included) per rolling
+#: `POST_WINDOW_SECONDS`. Past it a post is refused in words, stored nowhere
+#: and wakes nobody. A person's copies and Dark Army's notes are not counted.
+POSTS_PER_HOUR = 20
+POST_WINDOW_SECONDS = 3600.0
 
 #: A wake held for a busy card is given up after this long.
 HELD_WAKE_SECONDS = 1800.0
@@ -156,6 +164,32 @@ def cap_allows(times: Iterable[float], now: Optional[float] = None) -> bool:
     now = time.time() if now is None else float(now)
     recent = [t for t in times or () if now - float(t) < WAKE_WINDOW_SECONDS]
     return len(recent) < WAKES_PER_HOUR
+
+
+def post_rate_allows(times: Iterable[float],
+                     now: Optional[float] = None) -> bool:
+    """Whether another post fits: fewer than `POSTS_PER_HOUR` in the last
+    `POST_WINDOW_SECONDS`."""
+    now = time.time() if now is None else float(now)
+    recent = [t for t in times or () if now - float(t) < POST_WINDOW_SECONDS]
+    return len(recent) < POSTS_PER_HOUR
+
+
+def post_rate_refusal(times: Iterable[float],
+                      now: Optional[float] = None) -> str:
+    """The plain words a card over its post rate reads: it was not stored,
+    woke nobody, and when to try again (the minutes until the oldest counted
+    post leaves the window, rounded up, at least one)."""
+    now = time.time() if now is None else float(now)
+    recent = sorted(float(t) for t in times or ()
+                    if now - float(t) < POST_WINDOW_SECONDS)
+    wait = (recent[0] + POST_WINDOW_SECONDS - now) if recent else 0.0
+    minutes = max(int(-(-wait // 60)), 1)
+    unit = "minute" if minutes == 1 else "minutes"
+    return (f"This card has already posted {POSTS_PER_HOUR} times in the "
+            "last hour, the most one card may. The post was not stored and "
+            "woke nobody. Put several points in one post, or post again in "
+            f"about {minutes} {unit}.")
 
 
 def wake_line(poster_name: str, poster_id8: str, goal_title: str) -> str:
