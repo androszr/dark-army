@@ -1643,19 +1643,43 @@ def _origin_raw(raw, stub: dict, own_root: str) -> str:
 # characters — "shop-front-00", "demo-app-63", "t-f3". `claude agents --json`
 # reports it as `name`, indistinguishable by type from a real one.
 _DEFAULT_SLUG_SUFFIX = re.compile(r"-[0-9a-f]{2}$", re.IGNORECASE)
+# Since Claude Code 2.1.35x the default is the Mac's host name plus two
+# lower-case words instead — "mbp-sample-hidden-charm" on host `MBP-Sample`
+# (`nameSource: "derived"` in its session file). Matched against this Mac's
+# host name, not by shape alone, for the same reason as above.
+_DEFAULT_WORD_PAIR = re.compile(r"-[a-z]+-[a-z]+$")
 
 
-def _is_default_slug(name: str, project: str) -> bool:
-    """True if `name` is Claude Code's auto-generated display name for `project`.
+@functools.lru_cache(maxsize=1)
+def _host_slug() -> str:
+    """This Mac's host name the way Claude Code folds it into a session's
+    default name: lower case, without `.local`, anything but a letter or a
+    digit a dash. "" when the host name cannot be read."""
+    try:
+        host = socket.gethostname()
+    except OSError:
+        return ""
+    host = host.strip().casefold()
+    if host.endswith(".local"):
+        host = host[: -len(".local")]
+    return re.sub(r"[^a-z0-9]+", "-", host).strip("-")
 
-    Matched against the project rather than by shape alone, so a session someone
-    genuinely called "release-4f" keeps its name."""
-    if not project:
-        return False
+
+def _is_default_slug(name: str, project: str, host: Optional[str] = None) -> bool:
+    """True if `name` is Claude Code's auto-generated display name for `project`
+    — the older `<project>-<two hex>` or the newer `<host>-<word>-<word>`.
+
+    Matched against the project (or this Mac's host name) rather than by shape
+    alone, so a session someone genuinely called "release-4f" keeps its name.
+    `host` is for tests; None reads this Mac's own."""
     match = _DEFAULT_SLUG_SUFFIX.search(name)
-    if not match:
-        return False
-    return name[: match.start()].casefold() == project.casefold()
+    if project and match and \
+            name[: match.start()].casefold() == project.casefold():
+        return True
+    host_slug = _host_slug() if host is None else host
+    pair = _DEFAULT_WORD_PAIR.search(name)
+    return bool(host_slug and pair
+                and name[: pair.start()].casefold() == host_slug)
 
 # How long a session may go silent before it is presumed dead. Startup prune
 # and the runtime loop both read this; the menu bar may overwrite it at
@@ -13312,7 +13336,13 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 return derived
 
         cli_name = (stub.get("cli_name") or "").strip()
-        if cli_name and not _is_default_slug(cli_name, stub.get("project", "")):
+        # An interactive session's file marks its own default `derived`: the
+        # same name is never a chosen one, whatever shape Claude Code gives it.
+        derived_default = (reg is not None and reg.kind == "interactive"
+                           and reg.name_source == "derived"
+                           and reg.name.strip() == cli_name)
+        if cli_name and not derived_default \
+                and not _is_default_slug(cli_name, stub.get("project", "")):
             return cli_name
         return UNNAMED_SESSION
 

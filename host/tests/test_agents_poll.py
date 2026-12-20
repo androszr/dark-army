@@ -2183,3 +2183,53 @@ async def test_a_dead_poller_is_restarted_by_poll_soon(monkeypatch):
 
 def test_a_poller_never_started_is_not_stale():
     assert AgentsPoller(on_records=lambda r: None).stale() is False
+
+
+# --- Claude Code 2.1.35x's default name: `<host>-<word>-<word>` --------------
+
+@pytest.mark.parametrize("cli_name,host,is_slug", [
+    ("mbp-sample-hidden-charm", "mbp-sample", True),
+    ("MBP-Sample-optimized-hellman", "mbp-sample", True),
+    ("mbp-sample-hidden-charm", "other-mac", False),   # not this Mac's
+    ("mbp-sample-hidden", "mbp-sample", False),        # one word, not two
+    ("mbp-sample-fix-2", "mbp-sample", False),         # a digit is no word
+    ("mbp-sample-hidden-charm", "", False),            # host unreadable
+])
+def test_the_host_word_pair_default_is_a_slug(cli_name, host, is_slug):
+    assert _is_default_slug(cli_name, "magpie", host=host) is is_slug
+
+
+def test_a_host_word_pair_name_reads_as_unnamed(tmp_path, monkeypatch):
+    from dark_army_daemon import daemon as daemon_mod
+    monkeypatch.setattr(daemon_mod, "_host_slug", lambda: "mbp-sample")
+    d = BobDaemon()
+    stub = _stub("s1", project="magpie", cli_name="mbp-sample-hidden-charm")
+    assert _name(d, stub, None, monkeypatch) == UNNAMED_SESSION
+
+
+def test_a_name_the_registry_marks_derived_is_no_name(tmp_path, monkeypatch):
+    """Whatever shape Claude Code's default takes, its session file marks it
+    `derived`; such a name never outranks the placeholder."""
+    from dark_army_daemon import daemon as daemon_mod
+    from dark_army_daemon.session_registry import RegistryEntry
+    monkeypatch.setattr(daemon_mod, "_host_slug", lambda: "")
+    d = BobDaemon()
+    reg = {"s1": RegistryEntry(session_id="s1", name="some-new-shape",
+                               name_source="derived", kind="interactive")}
+    monkeypatch.setattr(d, "_registry_cached", lambda: reg)
+    stub = _stub("s1", project="magpie", cli_name="some-new-shape")
+    assert _name(d, stub, None, monkeypatch) == UNNAMED_SESSION
+
+
+def test_a_merge_run_with_the_new_default_name_says_merge(tmp_path, monkeypatch):
+    """The reported bug: a branch-merge terminal wore Claude Code's
+    `mbp-sample-hidden-charm` instead of `Merge session`."""
+    from dark_army_daemon import daemon as daemon_mod
+    from dark_army_daemon import origin
+    monkeypatch.setattr(daemon_mod, "_host_slug", lambda: "mbp-sample")
+    d = BobDaemon()
+    d._review_runs = [{"id": "r1", "mode": "merge", "state": "running",
+                       "project": "magpie"}]
+    stub = _stub("s1", project="magpie", cli_name="mbp-sample-hidden-charm",
+                 origin=origin.stamp("review", "r1"))
+    assert _name(d, stub, None, monkeypatch) == "Merge session"
