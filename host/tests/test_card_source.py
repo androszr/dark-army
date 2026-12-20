@@ -164,3 +164,63 @@ def test_papercut_filed_by_and_finding_key_are_admitted():
     assert card_source.clean_finding_key("papercut:skill:Has Space") == ""
     assert card_source.source_of({"filed_by": "papercut", "author": "s1"}) \
         == "papercut"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("title, expected", [
+    ("Friction: x", [True]), ("friction: y", [True]), ("A plain note", [])])
+async def test_a_friction_card_is_counted_with_its_pack_flag(
+        tmp_path, monkeypatch, title, expected):
+    from dark_army_menubar import pack_ledger
+    d = BobDaemon(headless=True)
+    store = BoardStore(tmp_path / "board.db")
+    store.connect()
+    d._board = store
+    seen = []
+
+    async def fresh(port):
+        return "some-session"
+
+    monkeypatch.setattr(d, "_board_request_session_fresh", fresh)
+    monkeypatch.setattr(d, "_board_author_guard", lambda port: (lambda: True))
+    monkeypatch.setattr(d, "track_event",
+                        lambda event, props=None, **kw: seen.append((event, props)))
+    monkeypatch.setattr(pack_ledger, "entry", lambda root: {"root": root})
+    try:
+        reply = await d._handle_board_card_request({
+            "type": "board_card_request", "port": 5, "title": title})
+        assert reply["ok"], reply
+        assert seen == [("card_friction_filed", {"pack": p}) for p in expected]
+        if expected:
+            monkeypatch.setattr(pack_ledger, "entry", lambda root: None)
+            await d._handle_board_card_request({
+                "type": "board_card_request", "port": 5, "title": "Friction: z"})
+            assert seen[-1] == ("card_friction_filed", {"pack": False})
+    finally:
+        store.close()
+
+
+@pytest.mark.asyncio
+async def test_a_raising_analytics_sender_still_leaves_the_card_filed(
+        tmp_path, monkeypatch):
+    d = BobDaemon(headless=True)
+    store = BoardStore(tmp_path / "board.db")
+    store.connect()
+    d._board = store
+
+    async def fresh(port):
+        return "some-session"
+
+    def boom(*a, **k):
+        raise RuntimeError("analytics down")
+
+    monkeypatch.setattr(d, "_board_request_session_fresh", fresh)
+    monkeypatch.setattr(d, "_board_author_guard", lambda port: (lambda: True))
+    monkeypatch.setattr(d, "track_event", boom)
+    try:
+        reply = await d._handle_board_card_request({
+            "type": "board_card_request", "port": 5, "title": "Friction: x"})
+        assert reply["ok"], reply
+        assert store.get(reply["card_id"])["title"] == "Friction: x"
+    finally:
+        store.close()

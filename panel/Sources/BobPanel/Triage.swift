@@ -217,6 +217,7 @@ final class RowActions: ObservableObject {
     /// And once more for Low priority, which types a *toggle* into a live
     /// session. Its own slot for the same reason as the three above.
     @Published private(set) var armedLowPriority: String?
+    @Published private(set) var armedSwitchLocal: String?
     /// The daemon's own words for the last refusal, per row. Held until the next
     /// press on that row rather than flashed: on a refusal nothing else on the
     /// row moves, so the message is the only evidence the press was received.
@@ -297,6 +298,7 @@ final class RowActions: ObservableObject {
         armedStop = agent.id
         armedRetire = nil
         armedLowPriority = nil
+        armedSwitchLocal = nil
         disarmTask?.cancel()
         disarmTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(6))
@@ -326,6 +328,7 @@ final class RowActions: ObservableObject {
         armedRetire = agent.id
         armedStop = nil
         armedLowPriority = nil
+        armedSwitchLocal = nil
         disarmTask?.cancel()
         disarmTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(6))
@@ -365,6 +368,7 @@ final class RowActions: ObservableObject {
         armedStop = nil
         armedRetire = nil
         armedLowPriority = nil
+        armedSwitchLocal = nil
         disarmTask?.cancel()
         disarmTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(6))
@@ -400,11 +404,43 @@ final class RowActions: ObservableObject {
         armedStop = nil
         armedRetire = nil
         armedWrapUp = nil
+        armedSwitchLocal = nil
         disarmTask?.cancel()
         disarmTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(6))
             guard !Task.isCancelled else { return }
             self?.armedLowPriority = nil
+        }
+    }
+
+    /// Replace a session stopped on its usage limit by one on the local
+    /// model. Armed then confirmed, because it closes this terminal. The
+    /// daemon's refusal comes back in words and shows as the row's note.
+    func switchLocal(_ agent: Agent, client: DaemonClient) {
+        guard !stopping.contains(agent.id) else { return }
+        guard agent.canSwitchLocal else {
+            note(agent, "Dark Army cannot switch this session to the local model from here.")
+            return
+        }
+        if armedSwitchLocal == agent.id {
+            disarm()
+            PanelUsage.shared.sessionVerb(.switchLocal)
+            Task {
+                let result = await client.switchLocal(agent.sessionId)
+                note(agent, result.ok ? "" : result.detail)
+            }
+            return
+        }
+        armedSwitchLocal = agent.id
+        armedStop = nil
+        armedRetire = nil
+        armedWrapUp = nil
+        armedLowPriority = nil
+        disarmTask?.cancel()
+        disarmTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(6))
+            guard !Task.isCancelled else { return }
+            self?.armedSwitchLocal = nil
         }
     }
 
@@ -415,6 +451,7 @@ final class RowActions: ObservableObject {
         armedRetire = nil
         armedWrapUp = nil
         armedLowPriority = nil
+        armedSwitchLocal = nil
     }
 
     /// Answer a tool-approval prompt relayed out of a session.

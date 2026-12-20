@@ -474,6 +474,7 @@ final class DaemonClient: ObservableObject {
         case .accounts: target.accounts = source.accounts
         case .maintenance: target.maintenance = source.maintenance
         case .settingAsks: target.settingAsks = source.settingAsks
+        case .modelRouter: target.modelRouter = source.modelRouter
         }
     }
 
@@ -768,6 +769,12 @@ final class DaemonClient: ObservableObject {
     /// input line, then the card dropped. A 409 carries the refusal in words.
     func lowPriority(_ session: String) async -> ActionResult {
         await post(["action": "low_priority", "session_id": session])
+    }
+
+    /// Replace a session stopped on its usage limit by one on the local model
+    /// (`BobDaemon.switch_to_local`). A 409 carries the refusal in words.
+    func switchLocal(_ session: String) async -> ActionResult {
+        await post(["action": "switch_local", "session_id": session])
     }
 
     /// Choose an option of the `AskUserQuestion` a session is stopped on. The

@@ -898,6 +898,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// rides the per-card fetch as `messages`. Default 0 on a daemon that
     /// predates the field, so one absent key cannot blank the board.
     var threadCount = 0
+    /// How many steps the card's build run reported about itself
+    /// (`card_run_steps.py`): a count only, so the card's open timeline is
+    /// read again when a new one arrives. Default 0 on a daemon without it.
+    var runStepCount = 0
     /// The thread itself, populated only on the per-card fetch. Empty on
     /// snapshot cards; the sheet fetches rather than reading this off the
     /// live board.
@@ -1275,6 +1279,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case donePreview = "done_preview"
         case attachments
         case threadCount = "thread_count"
+        case runStepCount = "run_step_count"
         case messages
         case workRecord = "work_record"
         case issue
@@ -1441,6 +1446,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         // cannot blank the board.
         attachments = BoardCard.stages(c.value(.attachments, ""))
         threadCount = c.value(.threadCount, 0)
+        runStepCount = c.value(.runStepCount, 0)
         messages = c.value(.messages, [])
         // `maybe`, deliberately, and the comment is the design: an absent key
         // must decode to **nil**, not to an empty record. A daemon that
@@ -1880,6 +1886,12 @@ struct Board: Decodable, Equatable {
     /// (`docs/local-model.md`). Both empty from an older daemon.
     var localModels: [String] = []
     var localNote = ""
+    /// The model router's choices (`router:<name>`, already inside
+    /// `models["claude"]`) and the caveat drawn under them
+    /// (`docs/local-model.md`, *The model router*). Both empty from an older
+    /// daemon, and while the router is switched off.
+    var routerModels: [String] = []
+    var routerNote = ""
 
     /// The effort levels on offer for one assistant on one model: the model's
     /// own entry, else the assistant's `""` entry, else nothing — in which
@@ -1902,11 +1914,17 @@ struct Board: Decodable, Equatable {
         if model.hasPrefix("local:"), model.count > 6 {
             return "Local \u{00B7} " + model.dropFirst(6)
         }
+        if model.hasPrefix("router:"), model.count > 7 {
+            return "Router \u{00B7} " + model.dropFirst(7)
+        }
         return model == "gpt-6-astra" ? "Astra 6" : model
     }
 
     /// Whether a model id names a local choice the daemon listed.
     func isLocal(_ model: String) -> Bool { localModels.contains(model) }
+
+    /// Whether a model id names a model router choice the daemon listed.
+    func isRouter(_ model: String) -> Bool { routerModels.contains(model) }
 
     /// Every open project (an enrolled folder with a live session) as name + folder, which is the same list the
     /// dispatch guard checks a card's root against. Offered rather than typed:
@@ -2171,6 +2189,8 @@ struct Board: Decodable, Equatable {
         case cards, counts, available, tools, installed, models, efforts, projects
         case localModels = "local_models"
         case localNote = "local_note"
+        case routerModels = "router_models"
+        case routerNote = "router_note"
         case defaultTool = "default_tool"
         case cardSourceSupported = "card_source_supported"
         case openCounts = "open_counts"
@@ -2232,6 +2252,8 @@ struct Board: Decodable, Equatable {
         efforts = c.value(.efforts, [:])
         localModels = c.value(.localModels, [])
         localNote = c.value(.localNote, "")
+        routerModels = c.value(.routerModels, [])
+        routerNote = c.value(.routerNote, "")
         projects = c.value(.projects, [])
         addableProjects = c.value(.addableProjects, [])
         mergeTrips = c.value(.mergeTrips, [])

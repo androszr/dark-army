@@ -75,13 +75,14 @@ final class SnapshotStreamTests: XCTestCase {
         (.maintenance, "maintenance", #"{"available": true, "chores": []}"#),
         (.settingAsks, "setting_asks", #"{"available": true, "proposals": []}"#),
         (.localModel, "local_model", #"{"state": "up", "headline": "Ollama is running"}"#),
+        (.modelRouter, "model_router", #"{"enabled": true, "state": "up", "headline": "Model router answering"}"#),
     ]
 
     func testEverySectionIsCoveredByTheCarryRule() {
         // The set the decoder marks and the set the client copies are the
-        // same twenty-two — the daemon's `_OMITTABLE_SECTIONS` minus `mesh` and
+        // same twenty-three — the daemon's `_OMITTABLE_SECTIONS` minus `mesh` and
         // `rebuild`, which the panel does not decode as sections.
-        XCTAssertEqual(Snapshot.Section.allCases.count, 22)
+        XCTAssertEqual(Snapshot.Section.allCases.count, 23)
         XCTAssertEqual(Set(Self.sectionSamples.map(\.0)),
                        Set(Snapshot.Section.allCases))
     }
@@ -93,8 +94,8 @@ final class SnapshotStreamTests: XCTestCase {
             """.utf8))
             XCTAssertFalse(snap.carried.contains(section),
                            "\(key) was present and must not be carried")
-            // The other twenty-one were absent, so they are.
-            XCTAssertEqual(snap.carried.count, 21, key)
+            // The other twenty-two were absent, so they are.
+            XCTAssertEqual(snap.carried.count, 22, key)
         }
     }
 
@@ -221,7 +222,7 @@ final class SnapshotStreamTests: XCTestCase {
          "permissions": [], "board": {}, "enrollment": {}, "devices": {}, "inbox": {},
          "security": {}, "mission": {}, "power": {}, "vitals": {},
          "review": {}, "fleet_activity": {}, "spend": {}, "flags": {}, "accounts": {},
-         "maintenance": {}, "setting_asks": {}, "local_model": {}}
+         "maintenance": {}, "setting_asks": {}, "local_model": {}, "model_router": {}}
         """.utf8))
         let applied = fill(frame, store: &store, stamps: &stamps)
         XCTAssertTrue(applied.carried.isEmpty)

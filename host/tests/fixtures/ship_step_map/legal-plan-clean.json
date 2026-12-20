@@ -1,0 +1,8 @@
+{
+ "steps": [
+  {
+   "step": "preflight",
+   "verdict": "pass"
+  }
+ ]
+}

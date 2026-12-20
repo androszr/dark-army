@@ -48,6 +48,7 @@ from . import board_queue
 from . import board_workflow
 from . import card_epics
 from . import card_line_notes
+from . import card_run_steps
 from . import card_source
 from . import card_priority
 from . import change_risk
@@ -58,6 +59,7 @@ from . import channel_server
 from . import dispatch
 from . import enrollment
 from . import local_models
+from . import router_models
 from . import fleet_load
 from . import goals
 from . import hard_rules
@@ -918,6 +920,11 @@ class BoardVerbsMixin:
                     "local_models": [dispatch.LOCAL_PREFIX + t for t in
                                      self._local_choice_tags()],
                     "local_note": local_models.CAVEAT,
+                    # The model router's choices and its one caveat
+                    # sentence (names only; `docs/local-model.md`).
+                    "router_models": [dispatch.ROUTER_PREFIX + n for n in
+                                      self._router_choices()],
+                    "router_note": router_models.ROUTER_CAVEAT,
                     "done_clear_token": "",
                     "done_view_token": "",
                     "epics": [], "epic_regroup": self._epic_regroup_status(),
@@ -989,6 +996,7 @@ class BoardVerbsMixin:
             # are two chances to publish a card as lost and working at once.
             mid_turn = self._mid_turn_quiet_ids()
             thread_counts = self._board.message_counts()
+            run_step_counts = self._board.run_step_counts()
             # One reading of every finished run's headline for the whole
             # frame — eight scalars per card, ~110 bytes of JSON, and the
             # report text and file list deliberately not among them. Nothing
@@ -1044,6 +1052,8 @@ class BoardVerbsMixin:
             for card in cards:
                 card["thread_count"] = int(
                     thread_counts.get(card.get("id") or "", 0))
+                card["run_step_count"] = int(
+                    run_step_counts.get(card.get("id") or "", 0))
             # Goals (`goals.py`): one five-hour reading for the frame, and
             # only when the board holds a goal at all.
             if any(str(c.get("kind") or "") == goals.KIND_GOAL
@@ -1167,6 +1177,11 @@ class BoardVerbsMixin:
             "local_models": [dispatch.LOCAL_PREFIX + t for t in
                              self._local_choice_tags()],
             "local_note": local_models.CAVEAT,
+            # The model router's choices, already inside `models["claude"]`,
+            # and the sentence drawn under them (`docs/local-model.md`).
+            "router_models": [dispatch.ROUTER_PREFIX + n for n in
+                              self._router_choices()],
+            "router_note": router_models.ROUTER_CAVEAT,
             # The projects a card may be filed against, with the folder each
             # would dispatch into. Published rather than left to the board to
             # guess, because the guard refuses a root it does not recognise —
@@ -2240,6 +2255,7 @@ class BoardVerbsMixin:
         figure_parts = self._board.run_figures()
         issue_heads = self._board.issue_heads()
         thread_counts = self._board.message_counts()
+        run_step_counts = self._board.run_step_counts()
         run_counts = self._board.run_health_counts(
             [c.get("id") for c in rows])
         run_ledger = run_health.Ledger.load()
@@ -2263,6 +2279,8 @@ class BoardVerbsMixin:
                 issue_heads=issue_heads)
             card["thread_count"] = int(
                 thread_counts.get(card.get("id") or "", 0))
+            card["run_step_count"] = int(
+                run_step_counts.get(card.get("id") or "", 0))
             cards.append(card)
         return {"available": True, "generated_at": time.time(),
                 "cards": cards, "count": count, "more": more,
@@ -4553,6 +4571,94 @@ class BoardVerbsMixin:
                 "card_id": card["id"], "column": card["column_name"],
                 "title": card["title"]}
 
+    async def run_step_by_session(self, session_id: str, fields: dict) -> tuple:
+        """Keep one report of a build run's own path on the card this session
+        is working on. `(card_or_None, detail)`.
+
+        `close_card_by_session`'s resolution, and deliberately so: the card is
+        resolved from the session and never named by the caller, an open card
+        is the one the session is bound to (`_narrow_batch_open`, exactly
+        one), and zero or several fail closed in words. One rung more, for a
+        `preflight` report alone: `nothing_to_plan_by_session`'s refinement
+        rung (`by_refine_session`, exactly one card, in Prep), because a plan
+        check runs before the plan is attached. A maintenance session is
+        refused first. The fields go through `card_run_steps.clean` here as
+        well; the channel's own clamp is defence in depth, never trusted.
+        What is stored is the run's statement: the daemon vouches only for
+        when it arrived and which session sent it.
+        """
+        if self._board is None:
+            return None, "the board is not open"
+        if not session_id:
+            return None, "Dark Army could not tell which session asked"
+        if self._maintenance_stamped(session_id):
+            return None, _MAINTENANCE_PREP_ONLY
+        cleaned, refusal = card_run_steps.clean(fields)
+        if cleaned is None:
+            return None, refusal
+        cards = await self._board_call("by_session", session_id) or []
+        open_cards = self._narrow_batch_open(
+            [c for c in cards if c.get("column_name") != "done"])
+        card = None
+        if len(open_cards) > 1:
+            return None, ("this session is on more than one card — "
+                          "a human has to sort that out on the board")
+        if open_cards:
+            card = open_cards[0]
+        elif cleaned["step"] == "preflight":
+            refined = await self._board_call(
+                "by_refine_session", session_id) or []
+            if len(refined) > 1:
+                return None, ("this session matches more than one Prep card"
+                              " — a human has to sort that out on the board")
+            if refined and str(refined[0].get("column_name") or "") == "prep":
+                card = refined[0]
+        if card is None:
+            if cards:
+                return None, "that card is already done — nothing to record"
+            return None, "no card on Dark Army's board names this session"
+        row, detail = await self._board_call(
+            "record_run_step", card["id"], session_id, cleaned)
+        if row is None:
+            return None, detail
+        await self._publish_board()
+        props = {k: cleaned[k] for k in ("step", "verdict", "round", "cause",
+                                         "reason")}
+        for key in ("repairs", "gate_attempts"):
+            if cleaned[key] is not None:
+                props[key] = cleaned[key]
+        if cleaned["step"] == "repair":
+            props["verdict"] = "repair"
+        self.analytics().track("card_run_step_recorded", props)
+        return card, "recorded"
+
+    async def _handle_board_run_step_request(self, msg: dict) -> dict:
+        """`dark_army_report_step`, through Dark Army's channel.
+
+        `_handle_board_close_request`'s scope argument: the message carries
+        **no card id** and the schema has no property for one, so a forger who
+        reaches the port can only add a mark to the card that session already
+        runs (or, for a plan check, the Prep card it is already refining) —
+        a closed word on a card, nothing runs, nothing moves, nothing is
+        typed. Anyone loosening it to take a card id has deleted the
+        justification. A refusal is words for the agent and never fails a run.
+        """
+        port = int(msg.get("port") or 0)
+        session_id = (await self._board_request_session_fresh(port) or "") if port else ""
+        if not session_id:
+            return {"ok": False, "detail": "Dark Army could not tell which session asked"}
+        if self._board is None:
+            return {"ok": False, "detail": "the board is not open"}
+        card, detail = await self.run_step_by_session(session_id, {
+            k: msg.get(k) for k in ("step", "verdict", "round", "cause",
+                                    "reason", "repairs", "gate_attempts")
+            if k in msg})
+        if card is None:
+            return {"ok": False, "detail": detail}
+        return {"ok": True, "detail": detail,
+                "card_id": card["id"], "column": card["column_name"],
+                "title": card["title"]}
+
     async def attach_report_by_session(self, session_id: str, path: str, *,
                                        _author_guard=None) -> tuple:
         """Attach a report to the scout this session is working on.
@@ -5628,7 +5734,12 @@ class BoardVerbsMixin:
         ok, detail = dispatch.guard(
             card, roots=roots, in_flight=in_flight, now=time.time(),
             last_attempt=self._dispatch_attempts.get(str(card_id)),
-            local_tags=self._local_tags())
+            local_tags=self._local_tags(),
+            router_models=self._router_choices_if_answering())
+        if not ok and card is not None and dispatch.is_router_choice(
+                card.get("model")) and detail.startswith(
+                "the model router "):
+            self._router_launch_refused("card")
         if not ok and card is not None and dispatch.is_local_choice(
                 card.get("model")) and detail.startswith(
                 "the local model "):
@@ -5943,7 +6054,12 @@ class BoardVerbsMixin:
             card["tool"], argv, ceiling=account_ceiling,
             unknown_holds=account_ceiling is not None,
             local=dispatch.local_tag(launch_model)
+            if card["tool"] == "claude" else "",
+            router=dispatch.router_name(launch_model)
             if card["tool"] == "claude" else "")
+        if card["tool"] == "claude" and dispatch.router_name(launch_model):
+            self._router_launch_started("card", dispatch.router_name(
+                launch_model))
         # Everything the fleet already had. The session this launch produces is
         # the first one that is *not* in here — see `_bind_dispatched_card`.
         # Taken *before* the spawn await: the extension's reply can lose the
@@ -7367,7 +7483,8 @@ class BoardVerbsMixin:
                 ok, detail = dispatch.guard(
                     card, roots=roots, in_flight=in_flight, now=now,
                     last_attempt=self._dispatch_attempts.get(str(card["id"])),
-                    local_tags=self._local_tags())
+                    local_tags=self._local_tags(),
+                    router_models=self._router_choices_if_answering())
                 # A transient refusal is a skip too, never an enqueue: a
                 # queue of a batch is not a thing the drain can start.
                 refusal = "" if ok else detail
@@ -7582,7 +7699,9 @@ class BoardVerbsMixin:
                 member = await self._with_default_tool(member)
                 ok, detail = dispatch.guard(member, roots=roots, in_flight=[],
                                             now=now, last_attempt=None,
-                                            local_tags=self._local_tags())
+                                            local_tags=self._local_tags(),
+                                            router_models=(
+                                                self._router_choices_if_answering()))
                 refusal = "" if ok else detail
             if not refusal:
                 unmet = await loop.run_in_executor(
@@ -8208,7 +8327,11 @@ class BoardVerbsMixin:
         """
         prompt = str(prompt or "")
         local_model = str(local_model or "")
-        if local_model and str(tool or "") != "claude":
+        router = ""
+        if local_model.startswith(dispatch.ROUTER_PREFIX):
+            router = local_model
+            local_model = ""
+        if (local_model or router) and str(tool or "") != "claude":
             return False, ("the local model runs through Claude Code; pick "
                            "Claude to use it")
         if prompt:
@@ -8253,7 +8376,15 @@ class BoardVerbsMixin:
                 return False, dispatch.NOT_INSTALLED_REFUSAL.format(tool=tool)
             argv = (dispatch.argv_for(str(tool), executable, prompt)
                     if prompt else dispatch.adhoc_argv(str(tool), executable))
-            if local_model:
+            if router:
+                name = dispatch.router_name(router)
+                if not name or name not in self._router_choices_if_answering():
+                    self._router_launch_refused("terminal")
+                    return False, dispatch.ROUTER_MODEL_UNAVAILABLE_REFUSAL.format(
+                        name=name or router[:40])
+                argv = [executable, "--model", name, *argv[1:]]
+                router = name
+            elif local_model:
                 tag = dispatch.local_tag(f"{dispatch.LOCAL_PREFIX}{local_model}")
                 if not tag or tag not in self._local_tags():
                     self._local_launch_refused("terminal", tag)
@@ -8264,7 +8395,9 @@ class BoardVerbsMixin:
             # + TERMINAL with Claude follows "Sessions start on" too; Codex
             # and Grok come back untouched (`docs/launch-accounts.md`).
             argv, _account = await self._account_wrap(
-                str(tool), argv, local=local_model)
+                str(tool), argv, local=local_model, router=router)
+            if router:
+                self._router_launch_started("terminal", router)
             name = f"{tool} · {label or 'terminal'}"[:40]
             # A terminal Dark Army opened on a press, and it says so too. There is
             # no card here — this is the one kind that names none — but a row
@@ -11170,6 +11303,18 @@ class BoardVerbsMixin:
                 else:
                     card = linked
                     await self._publish_board()
+        if str(card.get("title") or "").strip().lower().startswith("friction: "):
+            # Counted, never a reason to refuse the card (the improvement
+            # loop's friction card; `pack` says whether its project has the
+            # agent pack). The ledger read runs off the loop.
+            try:
+                from dark_army_menubar import pack_ledger
+                entry = await loop.run_in_executor(
+                    None, pack_ledger.entry, str(card.get("root") or ""))
+                self.track_event("card_friction_filed",
+                                 {"pack": entry is not None})
+            except Exception:  # noqa: BLE001 - analytics never refuses a card
+                logger.debug("friction card not counted", exc_info=True)
         return {"ok": True, "detail": "added to the board",
                 "card_id": card["id"], "column": card["column_name"],
                 "project": card["project"],
@@ -17428,6 +17573,33 @@ class BoardVerbsMixin:
             root)
         return bool(contained)
 
+    def _nothing_to_merge_sync(self, card, root: str, branch: str,
+                               path: str) -> bool:
+        """Whether this Done card's branch brings nothing the trunk lacks.
+        **Executor.** True when the branch's tip is already on the trunk,
+        or when the branch and its folder are both gone and the tip last
+        reviewed (`review_tip`) is on the trunk — a run that changed
+        nothing, its empty branch tidied away. False on any doubt: the
+        fail-safe answer keeps the press a review."""
+        if not root or not branch:
+            return False
+        if self._branch_contained_sync(root, branch):
+            return True
+        ok, out, _why = self._git_blocking(
+            merges.argv_tip(root, f"refs/heads/{branch}"), root)
+        if ok and merges.is_tip(out.decode("utf-8", "replace").strip()):
+            return False  # the branch exists and has commits of its own
+        if path and os.path.lexists(path):
+            return False
+        reviewed = str((card or {}).get("review_tip") or "")
+        trunk = self._merge_trunk_sync(root)
+        if not trunk or not merges.is_tip(reviewed):
+            return False
+        contained, _o, _w = self._git_blocking(
+            worktrees.argv_is_ancestor(root, reviewed, f"refs/heads/{trunk}"),
+            root)
+        return bool(contained)
+
     async def _merge_trunk(self, root: str) -> str:
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(None, self._merge_trunk_sync, root)
@@ -18673,6 +18845,21 @@ class BoardVerbsMixin:
                 if closed is not None:
                     return closed
             return False, refusal
+        if _branch and _root and not str(
+                (_card or {}).get("merge_state") or ""):
+            # Nothing ahead of the trunk (a run that changed nothing, its
+            # work already on main): no reviewer — it could only say STOP on
+            # an empty branch. Recorded merged as a batch MERGE records it,
+            # so the card stops offering Review & merge.
+            loop = asyncio.get_running_loop()
+            if await loop.run_in_executor(
+                    None, self._nothing_to_merge_sync, _card, _root,
+                    _branch, _path):
+                await self._board_call(
+                    "record_merge", str(card_id), "merged",
+                    merges.ALREADY_MERGED_NOTE)
+                await self._publish_board()
+                return True, merges.NOTHING_TO_MERGE_REFUSAL
         if merges.one_way_ship(_card) and _branch and _root:
             # A one-way SHIP stored before the press armed its own merge (or
             # whose pending merge was lost): the version that was reviewed
@@ -21518,7 +21705,7 @@ class BoardVerbsMixin:
 
     async def _account_wrap(self, tool: str, argv: list, *, ceiling=None,
                             unknown_holds: bool = False,
-                            local: str = "") -> tuple:
+                            local: str = "", router: str = "") -> tuple:
         """`(argv, label)` — the launch's argv led by the chosen account's
         `CLAUDE_CONFIG_DIR` (`dispatch.account_argv`), and the label a card
         records (`""` while the switch is off, `Main` for Main once it is on).
@@ -21533,8 +21720,21 @@ class BoardVerbsMixin:
         `~/.claude` (where the hooks and the status line are installed),
         Remote Control is not added (it needs Anthropic) and no account is
         recorded. The argv is led by `dispatch.local_argv` — added last, here,
-        after every insert that follows `argv[0]` (`docs/local-model.md`)."""
+        after every insert that follows `argv[0]` (`docs/local-model.md`).
+
+        **A router launch (`router` is a model router name) is the same
+        shape**: no account, no Remote Control, Main's `~/.claude`, the argv
+        led by `dispatch.router_argv`, which also adds `--settings <path>`
+        when the private client-key file exists (checked on the executor).
+        Checked before the local branch."""
         argv = list(argv)
+        if router and str(tool or "") == "claude":
+            logger.info("launch on the model router")
+            present = await asyncio.get_running_loop().run_in_executor(
+                None, os.path.isfile, str(paths.ROUTER_SETTINGS_PATH))
+            return dispatch.router_argv(
+                argv, router,
+                str(paths.ROUTER_SETTINGS_PATH) if present else ""), ""
         if local and str(tool or "") == "claude":
             logger.info("launch on the local model: %s", local)
             return dispatch.local_argv(argv, local), ""

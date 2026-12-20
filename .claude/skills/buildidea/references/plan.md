@@ -6,6 +6,8 @@ Kanban board, close out with `--plan` (Phase 5b). It **stops there**. It does no
 implement, and it does not end its turn asking whether it may. A session that
 is told to build it now loads `references/implement.md` before Phase 6.
 
+The steps and branches below are also declared in `.claude/skills/buildidea/step-map.json`; `python3 .claude/skills/buildidea/step_map.py next` answers what is next, advisory only. Where the map and this file disagree this file wins, and `host/tests/test_ship_step_map.py` fails.
+
 ## Phase 1: interview
 
 Load `templates/questions.md` before assessing the idea. Resolve branches from
@@ -103,6 +105,12 @@ Read `PREFLIGHT-CHECKLIST.md` and run every check against the plan file using
 - **Any BLOCK** → do not proceed to Phase 5. Show the abstract plus the BLOCK
   findings with fix hints, and offer `iterate` or `stop`.
 - WARN-only → carry the warnings into the Phase 5 summary and continue.
+
+When `mcp__dark-army__dark_army_report_step` is callable, report the outcome
+once the checks are classified: `step: "preflight"` with `verdict: "pass"`,
+`"warn"` or `"block"`. The card is still in Prep under this session, which is
+the one place that call may reach it. On a refusal or an absent tool, carry
+on; never retry.
 
 This is the one place plan mode is allowed to end on a question. A preflight
 BLOCK means the plan is not fit to be filed, and a card carrying a plan nobody

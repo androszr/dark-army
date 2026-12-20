@@ -1,0 +1,8 @@
+{
+ "steps": [
+  {
+   "step": "verify",
+   "verdict": "block"
+  }
+ ]
+}

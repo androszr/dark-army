@@ -1,0 +1,76 @@
+{
+ "steps": [
+  {
+   "step": "verify",
+   "verdict": "block"
+  },
+  {
+   "step": "repair",
+   "round": 1
+  },
+  {
+   "step": "verify",
+   "verdict": "block"
+  },
+  {
+   "step": "repair",
+   "round": 2
+  },
+  {
+   "step": "verify",
+   "verdict": "pass"
+  },
+  {
+   "step": "audit",
+   "verdict": "block"
+  },
+  {
+   "step": "repair",
+   "round": 3
+  },
+  {
+   "step": "verify",
+   "verdict": "pass"
+  },
+  {
+   "step": "audit",
+   "verdict": "block"
+  },
+  {
+   "step": "repair",
+   "round": 4
+  },
+  {
+   "step": "verify",
+   "verdict": "pass"
+  },
+  {
+   "step": "audit",
+   "verdict": "block"
+  },
+  {
+   "step": "repair",
+   "round": 5
+  },
+  {
+   "step": "verify",
+   "verdict": "pass"
+  },
+  {
+   "step": "security",
+   "verdict": "block"
+  },
+  {
+   "step": "repair",
+   "round": 6
+  },
+  {
+   "step": "verify",
+   "verdict": "pass"
+  },
+  {
+   "step": "security",
+   "verdict": "pass"
+  }
+ ]
+}

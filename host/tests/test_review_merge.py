@@ -739,3 +739,74 @@ async def test_no_snapshot_or_archive_page_carries_the_rubric(
     assert rows[0]["merge_line"] == merges.REVIEW_ONE_WAY_LINE
 
 
+
+
+async def _empty_done_card(d, store, repo, title="already on main"):
+    """A Done card whose branch was cut and never committed to: its run
+    found the work already on main."""
+    from tests.test_merge_card import _make, _settle_checks
+    card = _make(store, repo, title=title)
+    path, branch, error = await d._prepare_worktree(card, repo)
+    assert not error, error
+    store.record_worktree(card["id"], path, branch)
+    await _settle_checks(d, store, card["id"], repo,
+                         folder=f"2026-12-20-{card['id'][:8]}")
+    return store.get(card["id"])
+
+
+@pytest.mark.asyncio
+async def test_an_empty_branch_is_recorded_merged_and_no_reviewer_starts(
+        daemon, repo, monkeypatch):
+    """A run that changed nothing leaves a branch with nothing ahead of
+    main: the press records it merged instead of sending a reviewer that
+    can only answer STOP (card b5ec1c3c, 20 Dec 2026)."""
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, repo, opened)
+    card = await _empty_done_card(d, store, repo)
+    ok, detail = await d.review_merge_card(card["id"])
+    assert (ok, detail) == (True, merges.NOTHING_TO_MERGE_REFUSAL)
+    assert opened == []
+    got = store.get(card["id"])
+    assert got["merge_state"] == "merged"
+    assert got["merge_note"] == merges.ALREADY_MERGED_NOTE
+    snap = d._decorate_card_for_snapshot(d._trim_card_for_snapshot(got), {})
+    assert snap.get("review_merge_offered") is not True
+
+
+@pytest.mark.asyncio
+async def test_a_tidied_empty_branch_whose_reviewed_tip_is_on_main_is_merged(
+        daemon, repo, monkeypatch):
+    """The empty branch and its folder deleted after a STOP: the reviewed
+    tip is on main, so there is still nothing to merge."""
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, repo, opened)
+    card = await _empty_done_card(d, store, repo)
+    tip = _rev(repo, card["worktree_branch"])
+    _git(repo, "worktree", "remove", "--force", card["worktree_path"])
+    _git(repo, "branch", "-D", card["worktree_branch"])
+    store.clear_worktree(card["id"])
+    store.record_review_verdict(card["id"], "stop", tip)
+    ok, detail = await d.review_merge_card(card["id"])
+    assert (ok, detail) == (True, merges.NOTHING_TO_MERGE_REFUSAL)
+    assert opened == []
+    assert store.get(card["id"])["merge_state"] == "merged"
+
+
+@pytest.mark.asyncio
+async def test_a_gone_branch_whose_reviewed_tip_is_not_on_main_is_not_merged(
+        daemon, repo):
+    """Work main never received is never recorded merged on a guess."""
+    d, store = daemon
+    card = await _done_card(d, store, repo, title="real work")
+    tip = _rev(repo, card["worktree_branch"])
+    _git(repo, "worktree", "remove", "--force", card["worktree_path"])
+    _git(repo, "branch", "-D", card["worktree_branch"])
+    card = {**card, "review_tip": tip, "worktree_path": ""}
+    assert d._nothing_to_merge_sync(card, repo, card["worktree_branch"],
+                                    "") is False
+    # A live branch with a commit of its own is never "nothing" either.
+    other = await _done_card(d, store, repo, title="more work", file="d.txt")
+    assert d._nothing_to_merge_sync(other, repo, other["worktree_branch"],
+                                    other["worktree_path"]) is False

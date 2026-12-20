@@ -276,10 +276,48 @@ struct DeployGroupView: View {
     @ViewBuilder
     private func branchesBlock(_ project: DeployProject) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(DeployRules.branchesHeading(project))
-                .font(Theme.prose(11, weight: .semibold))
-                .foregroundStyle(Theme.muted)
-                .padding(.top, 6)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(DeployRules.branchesHeading(project))
+                    .font(Theme.prose(11, weight: .semibold))
+                    .foregroundStyle(Theme.muted)
+                Spacer()
+                if DeployRules.mergeAllOffered(project) {
+                    let allKey = project.root + "\n*"
+                    let armed = armedBranch == allKey
+                    ArmedPress(title: DeployRules.mergeAllLabel(project, armed: armed),
+                               armed: armed, disabled: sending,
+                               onPress: {
+                                   if armed { mergeAll(project.root) }
+                                   else { armedBranch = allKey; armedRoot = nil; allArmed = false; armedEnd = nil }
+                               },
+                               onCancel: { armedBranch = nil })
+                } else if !project.mergeQueue.isEmpty {
+                    Button("Stop after this one") { mergeAllStop(project.root) }
+                        .buttonStyle(.plain)
+                        .clickable()
+                        .font(Theme.mono(10, weight: .medium))
+                        .foregroundStyle(Theme.muted)
+                        .disabled(sending)
+                }
+            }
+            .padding(.top, 6)
+            if let line = DeployRules.mergeQueueLine(project) {
+                Text(line)
+                    .font(Theme.mono(10, weight: .medium))
+                    .foregroundStyle(Theme.amber)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if !project.mergeAllNote.isEmpty {
+                Text(project.mergeAllNote)
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.alarm)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let refusal = refusals[project.root + "\n*"], !refusal.isEmpty {
+                Text(refusal)
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.alarm)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             ForEach(project.branches) { branch in
                 let key = project.root + "\n" + branch.name
                 let armed = armedBranch == key
@@ -420,6 +458,28 @@ struct DeployGroupView: View {
             let result = await client.branchMergeStart(root: root, branch: branch)
             sending = false
             if !result.ok { refusals[key] = result.detail }
+            await client.refresh()
+        }
+    }
+
+    private func mergeAll(_ root: String) {
+        let key = root + "\n*"
+        armedBranch = nil
+        sending = true
+        refusals[key] = ""
+        Task { @MainActor in
+            let result = await client.branchMergeAll(root: root)
+            sending = false
+            if !result.ok { refusals[key] = result.detail }
+            await client.refresh()
+        }
+    }
+
+    private func mergeAllStop(_ root: String) {
+        sending = true
+        Task { @MainActor in
+            _ = await client.branchMergeAllStop(root: root)
+            sending = false
             await client.refresh()
         }
     }

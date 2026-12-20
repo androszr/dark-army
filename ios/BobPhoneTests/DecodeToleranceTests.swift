@@ -666,3 +666,97 @@ extension DecodeToleranceTests {
         XCTAssertTrue(thin.mergeTrips[0].cards.isEmpty)
     }
 }
+
+// MARK: - the Switch to local model offer
+
+extension DecodeToleranceTests {
+    func testTheSwitchLocalOfferDecodesAndDefaultsToNothing() throws {
+        let on = try JSONDecoder().decode(Agent.self, from: Data(
+            #"{"session_id":"s1","can_switch_local":true,"switch_local_offer":"Or carry on now with the local model qwen3:8b."}"#.utf8))
+        XCTAssertTrue(on.canSwitchLocal)
+        XCTAssertTrue(on.switchLocalOffer.contains("qwen3:8b"))
+        let off = try JSONDecoder().decode(Agent.self, from: Data(
+            #"{"session_id":"s1"}"#.utf8))
+        XCTAssertFalse(off.canSwitchLocal)
+        XCTAssertEqual(off.switchLocalOffer, "")
+    }
+}
+
+// MARK: - the model router
+
+extension DecodeToleranceTests {
+    func testTheRouterKeysDecodeAndDefaultToNothing() throws {
+        let row = try JSONDecoder().decode(Agent.self, from: Data(
+            #"{"session_id":"s1","router_model":"deepseek/deepseek-chat"}"#.utf8))
+        XCTAssertEqual(row.routerModel, "deepseek/deepseek-chat")
+        XCTAssertTrue(LocalMark.shown(row))
+        XCTAssertEqual(LocalMark.word(row), "ROUTER")
+        let plain = try JSONDecoder().decode(Agent.self, from: Data(
+            #"{"session_id":"s1"}"#.utf8))
+        XCTAssertEqual(plain.routerModel, "")
+        XCTAssertFalse(LocalMark.shown(plain))
+        let board = try JSONDecoder().decode(Board.self, from: Data(
+            #"{"router_models":["router:a/b"],"router_note":"Not measured."}"#.utf8))
+        XCTAssertEqual(board.routerModels, ["router:a/b"])
+        XCTAssertEqual(board.routerNote, "Not measured.")
+        XCTAssertEqual(Board.modelLabel("router:a/b"), "Router \u{00B7} a/b")
+        let older = try JSONDecoder().decode(Board.self, from: Data("{}".utf8))
+        XCTAssertEqual(older.routerModels, [])
+        XCTAssertEqual(older.routerNote, "")
+    }
+
+    func testTheNewTerminalPressKeepsTheRouterPrefix() {
+        let models = ["local:qwen3:8b", "router:a/b"]
+        XCTAssertEqual(PhoneAdhocTerminal.model(tool: "claude", picked: "router:a/b",
+                                                models: models), "router:a/b")
+        XCTAssertEqual(PhoneAdhocTerminal.model(tool: "claude", picked: "local:qwen3:8b",
+                                                models: models), "qwen3:8b")
+        XCTAssertEqual(PhoneAdhocTerminal.note(picked: "router:a/b", localNote: "L",
+                                               routerNote: "R"), "R")
+    }
+
+    // MARK: A goal's thread on the card screen
+
+    func testACardReadWithoutAThreadHasNone() throws {
+        let empty = try JSONDecoder().decode(CardFull.self, from: Data("{}".utf8))
+        XCTAssertNil(empty.thread)
+        let plain = try JSONDecoder().decode(
+            CardFull.self, from: Data(#"{"available": true, "cards": []}"#.utf8))
+        XCTAssertNil(plain.thread)
+    }
+
+    func testAPostMissingItsOptionalKeysStillDecodes() throws {
+        let page = try JSONDecoder().decode(CardFull.self, from: Data("""
+        {"available": true, "thread": {"available": true, "total": 1,
+         "posts": [{"id": "m1", "author": "agent", "kind": "post",
+                    "via": "goal_thread", "text": "look", "created_at": 3}]}}
+        """.utf8))
+        let post = try XCTUnwrap(page.thread?.posts.first)
+        XCTAssertEqual(post.delivery, "")
+        XCTAssertEqual(post.authorName, "")
+        XCTAssertEqual(post.text, "look")
+        XCTAssertEqual(page.thread?.more, false)
+    }
+
+    func testABoardCardWithoutAThreadCountReadsZero() throws {
+        let card = try JSONDecoder().decode(BoardCard.self, from: Data("{}".utf8))
+        XCTAssertEqual(card.threadCount, 0)
+        let counted = try JSONDecoder().decode(
+            BoardCard.self, from: Data(#"{"thread_count": 4}"#.utf8))
+        XCTAssertEqual(counted.threadCount, 4)
+    }
+
+    func testThePhoneCopyOfTheGoalThreadRuleGivesThePanelsAnswers() {
+        XCTAssertTrue(GoalThreadRule.isPost(via: "goal_thread", kind: "post"))
+        XCTAssertFalse(GoalThreadRule.isPost(via: "goal_thread", kind: "note"))
+        XCTAssertFalse(GoalThreadRule.isPost(via: "terminal", kind: "question"))
+        XCTAssertEqual(GoalThreadRule.name(author: "user", authorName: ""), "You")
+        XCTAssertEqual(GoalThreadRule.name(author: "agent", authorName: ""), "agent")
+        XCTAssertEqual(GoalThreadRule.name(author: "agent", authorName: "Mira"), "Mira")
+        XCTAssertEqual(GoalThreadRule.verb, "posted")
+    }
+
+    func testANicknameWearsTheFaceOfItsStem() {
+        XCTAssertEqual(Cast.character(forNickname: "Cipher-ab12"), "cipher")
+    }
+}

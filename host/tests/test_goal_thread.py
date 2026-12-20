@@ -136,3 +136,19 @@ def test_a_read_keeps_only_the_last_twenty():
 ])
 def test_the_mention_pattern(text, names):
     assert gt.parse(text)[0] == names
+
+
+def test_post_rate_allows_twenty_an_hour_and_not_twenty_one():
+    now = 100000.0
+    assert gt.post_rate_allows([now - 10] * 19, now)
+    assert not gt.post_rate_allows([now - 10] * 20, now)
+    assert gt.post_rate_allows([now - 3601] * 20, now)
+
+
+def test_post_rate_refusal_says_when_to_try_again_in_plain_words():
+    now = 100000.0
+    words = gt.post_rate_refusal([now - 3000] + [now - 10] * 19, now)
+    assert "20" in words and "not stored" in words
+    assert "woke nobody" in words and "about 10 minutes" in words
+    edge = gt.post_rate_refusal([now - 3599.9] * 20, now)
+    assert "about 1 minute" in edge

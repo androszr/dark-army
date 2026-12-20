@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import logging
+import os
 import threading
 import time
 from collections.abc import Mapping
@@ -48,6 +49,16 @@ MAX_REFRESH_PER_PASS = 3
 DEPLOY_ALL_NOTHING = "Nothing to deploy."
 #: How many times Deploy all tries one project against a transient refusal.
 DEPLOY_RETRIES = 6
+#: Merge all (`merge_all_branches`): how often the chain looks whether the
+#: project is free for the next branch, and how long it waits a branch.
+MERGE_ALL_POLL_SECONDS = 20.0
+MERGE_ALL_WAIT_SECONDS = 3 * 3600.0
+MERGE_ALL_NOTHING = "No branch is waiting to be merged."
+MERGE_ALL_BUSY = "Merge all is already working through this project's branches"
+#: The refusals Merge all waits out: the run before is still at work, or
+#: its session is still busy in the terminal it left open.
+MERGE_ALL_WAIT_REFUSALS = frozenset({
+    deploys.BUSY_REFUSAL, deploys.TERMINAL_OPEN_REFUSAL})
 
 
 class DeployVerbsMixin:
@@ -592,6 +603,12 @@ class DeployVerbsMixin:
             entry.setdefault("next_version", "")
             entry["merge_run"] = (branch_merges.run_line(mrun)
                                   if (mlive or mrecent) else {})
+            # Merge all's queue (`merge_all_branches`): the branches still
+            # to start, and why a chain stopped.
+            entry["merge_queue"] = list(
+                (getattr(self, "_merge_all_queue", None) or {}).get(root) or [])
+            entry["merge_all_note"] = str(
+                (getattr(self, "_merge_all_note", None) or {}).get(root) or "")
             if live or mlive:
                 entry["merge_offered"] = False
                 entry["merge_reason"] = branch_merges.BUSY_REFUSAL
@@ -847,6 +864,121 @@ class DeployVerbsMixin:
             except Exception:
                 logger.debug("merge republish failed", exc_info=True)
         return ok, detail
+
+    async def merge_all_branches(self, root) -> tuple:
+        """REVIEW & MERGE ALL on a project's unmerged branches: the first
+        branch's merge run now, the rest one after another as each run
+        finishes — a detached task that waits while the project is busy
+        and moves on past a branch that is no longer listed. `(ok,
+        detail)`."""
+        canonical = dispatch.normalise_root(str(root or ""))
+        if not canonical:
+            return False, "Dark Army needs an enrolled project"
+        queues = self._merge_all_queues()
+        if queues.get(canonical):
+            return False, MERGE_ALL_BUSY
+        loop = asyncio.get_running_loop()
+        reading = await loop.run_in_executor(
+            None, self._deploy_reading_sync, canonical)
+        names = [str(b.get("name") or "")
+                 for b in reading.get("branches") or [] if b.get("name")]
+        if not names:
+            return False, MERGE_ALL_NOTHING
+        ok, detail = await self.start_branch_merge(canonical, names[0])
+        if not ok:
+            return False, detail
+        rest = names[1:]
+        self._merge_all_notes().pop(canonical, None)
+        self._log_event("branch_merge_all",
+                        project=os.path.basename(canonical) or "",
+                        detail={"count": len(names)})
+        if rest:
+            queues[canonical] = list(rest)
+            task = asyncio.ensure_future(self._merge_all_rest(canonical))
+            tasks = getattr(self, "_deploy_tasks", None)
+            if tasks is None:
+                tasks = self._deploy_tasks = set()
+            tasks.add(task)
+            task.add_done_callback(tasks.discard)
+            await self._merge_all_republish()
+            return True, (f"Merging {names[0]}; then {len(rest)} more, "
+                          "one after another.")
+        return True, f"Merging {names[0]}."
+
+    def _merge_all_queues(self) -> dict:
+        """`{root: [branch names still to start]}` for Merge all."""
+        queues = getattr(self, "_merge_all_queue", None)
+        if queues is None:
+            queues = self._merge_all_queue = {}
+        return queues
+
+    def _merge_all_notes(self) -> dict:
+        """`{root: why Merge all stopped}`, kept until the next press."""
+        notes = getattr(self, "_merge_all_note", None)
+        if notes is None:
+            notes = self._merge_all_note = {}
+        return notes
+
+    async def _merge_all_republish(self) -> None:
+        try:
+            loop = asyncio.get_running_loop()
+            await loop.run_in_executor(
+                None, functools.partial(self._reconcile_deploy, True))
+            await self._publish_board()
+        except Exception:
+            logger.debug("merge-all republish failed", exc_info=True)
+
+    async def _merge_all_rest(self, canonical: str) -> None:
+        """Start each queued branch once the project is free. A busy
+        project is waited on (at most `MERGE_ALL_WAIT_SECONDS` a branch);
+        a branch no longer listed is skipped; any other refusal stops the
+        chain and is kept, so the group says why."""
+        queues = self._merge_all_queues()
+        try:
+            while queues.get(canonical):
+                name = queues[canonical][0]
+                waited = 0.0
+                ok, detail = False, ""
+                while waited < MERGE_ALL_WAIT_SECONDS:
+                    await asyncio.sleep(MERGE_ALL_POLL_SECONDS)
+                    waited += MERGE_ALL_POLL_SECONDS
+                    if canonical not in queues:
+                        return
+                    try:
+                        self._deploy_note_terminals()
+                        ok, detail = await self.start_branch_merge(
+                            canonical, name)
+                    except Exception:
+                        logger.warning("merge of %s failed to start", name,
+                                       exc_info=True)
+                        ok, detail = False, "the merge could not be started"
+                    if ok or not (detail in MERGE_ALL_WAIT_REFUSALS
+                                  or dispatch.is_transient(detail)):
+                        break
+                left = queues.get(canonical) or []
+                if left and left[0] == name:
+                    left.pop(0)
+                if ok or detail == branch_merges.NOT_LISTED_REFUSAL:
+                    await self._merge_all_republish()
+                    continue
+                logger.info("merge all in %s stopped at %s: %s",
+                            canonical, name, detail)
+                self._merge_all_notes()[canonical] = (
+                    f"Merge all stopped at {name}: "
+                    f"{detail or 'it waited too long'}")
+                break
+        finally:
+            queues.pop(canonical, None)
+            await self._merge_all_republish()
+
+    def merge_all_stop(self, root) -> tuple:
+        """Drop the branches Merge all has not started yet; a run already
+        under way carries on."""
+        canonical = dispatch.normalise_root(str(root or ""))
+        left = self._merge_all_queues().pop(canonical, None)
+        if not left:
+            return False, "nothing is queued for this project"
+        return True, f"{len(left)} queued {'merge' if len(left) == 1 else 'merges'} dropped."
 
     async def deploy_all(self, roots=None) -> tuple:
         """Deploy every project the group offers, one after another, the

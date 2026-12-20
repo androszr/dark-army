@@ -119,17 +119,28 @@ KINDS = (
     # wake that landed, gave up or was dropped. Counts and fixed words only,
     # never the post's text.
     "goal_thread_post",
+    "goal_thread_refused",
     "goal_thread_wake",
     # An account hand-off (`account_handoff.py`): a session replaced by one
     # on another Claude account, and one that gave up. Words only.
     "session_handed_off",
     "session_handoff_failed",
+    # A person's switch of a limited session to the local model: moved, and
+    # gave up. Words only.
+    "session_switched_local",
+    "session_switch_local_failed",
     # The local model (`local_usage.py`, `docs/local-model.md`): a local
     # session that left the fleet, a start refused because Ollama could not
     # serve it, and a finished speed test. Fixed words and numbers only.
     "local_run_ended",
     "local_launch_refused",
     "local_speed_tested",
+    # The model router (`router_models.py`, `docs/local-model.md`): its
+    # reading changed, a start went through it, a start was refused. Fixed
+    # words and numbers only.
+    "model_router_changed",
+    "router_launch_started",
+    "router_launch_refused",
     # The daily analytics review (`analytics_review.py`): the day's review
     # sent, closed or missed, and each card Mission Control proposed with its
     # outcome. Counts and fixed words only, never an event name or a title.
@@ -158,6 +169,9 @@ KINDS = (
     # paused and let go again. A project and counts only, never a title.
     "merge_trip",
     "merge_trip_resumed",
+    # Review & merge all on a project's unmerged branches
+    # (`DeployVerbsMixin.merge_all_branches`): a count only, never a name.
+    "branch_merge_all",
     # Mission Control tidying the board at the person's word
     # (`BoardVerbsMixin.tidy_cards`): counts only, never an id or a title.
     "board_tidy",
@@ -447,6 +461,11 @@ def sentence(kind: str, **fields) -> str:
         if woken or told:
             text += f", woke {woken} and told {told}"
         return text
+    if kind == "goal_thread_refused":
+        who = "The pilot's" if str(merged.get("poster") or "") == "pilot" \
+            else "A card's"
+        return (f"{who} post on the thread of {title or 'a goal'} was "
+                "refused: it was over its hourly limit")
     if kind == "goal_thread_wake":
         outcome = str(merged.get("outcome") or "")
         return {
@@ -491,6 +510,14 @@ def sentence(kind: str, **fields) -> str:
             count = 0
         return (f"Automatic starts in {where} paused: {count} of the last 5 "
                 "merges stopped")
+    if kind == "branch_merge_all":
+        where = str(project or "").strip() or "a project"
+        try:
+            count = int(merged.get("count") or 0)
+        except (TypeError, ValueError):
+            count = 0
+        noun = "branch" if count == 1 else "branches"
+        return f"A person started merging all {count} {noun} in {where}"
     if kind == "board_tidy":
         def _n(key):
             try:
@@ -560,10 +587,32 @@ def sentence(kind: str, **fields) -> str:
                if str(merged.get("reason") or "") == "down"
                else "Ollama did not list that model")
         return f"A start on the local model was refused: {why}"
+    if kind == "model_router_changed":
+        state = str(merged.get("state") or "")
+        words = {"off": "The model router was switched off",
+                 "down": "The model router is not answering",
+                 "needs_key": "The model router asks for a client key",
+                 "no_model": "The model router answers but lists no model",
+                 "up": "The model router is answering"}
+        return words.get(state, "The model router changed")
+    if kind == "router_launch_started":
+        return "An agent was started through the model router"
+    if kind == "router_launch_refused":
+        why = {"off": "it is switched off",
+               "down": "it was not answering"}.get(
+                   str(merged.get("reason") or ""),
+                   "it did not offer that model")
+        return f"A start through the model router was refused: {why}"
     if kind == "local_speed_tested":
         if str(merged.get("status") or "") == "ok":
             return "The local model's speed was measured"
         return "The local model's speed test did not finish"
+    if kind == "session_switched_local":
+        return f"{_who(merged)} was moved to the local model after its usage limit"
+    if kind == "session_switch_local_failed":
+        reason = str(merged.get("reason") or "").replace("_", " ")
+        text = f"The switch of {_who(merged)} to the local model stopped"
+        return f"{text} ({reason})" if reason else text
     if kind in ("session_handed_off", "session_handoff_failed"):
         mode = str(merged.get("mode") or "")
         why = {"five_hour": "its five-hour limit",

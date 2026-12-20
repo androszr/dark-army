@@ -2584,9 +2584,11 @@ struct PanelView: View {
                 installed: snapshot.board.installed,
                 root: $adhocRoot, tool: $adhocTool,
                 localChoices: AdhocSpawn.localChoices(
-                    tool: adhocTool, models: snapshot.board.localModels,
+                    tool: adhocTool,
+                    models: snapshot.board.localModels + snapshot.board.routerModels,
                     terminalSupported: snapshot.localModel.terminalSupported),
                 localNote: snapshot.board.localNote,
+                routerNote: snapshot.board.routerNote,
                 localModel: $adhocLocalModel,
                 refusal: adhocRefusal, working: adhocWorking,
                 start: spawnAdhocTerminal)
@@ -2642,10 +2644,12 @@ struct PanelView: View {
             // still lists: anything else opens on Claude's servers.
             let model = AdhocSpawn.model(
                 tool: adhocTool, picked: adhocLocalModel,
-                models: snapshot.board.localModels)
+                models: snapshot.board.localModels + snapshot.board.routerModels)
             if !model.isEmpty {
                 PanelAnalytics.track("local_model_chosen",
-                                     ["surface": "terminal"])
+                                     ["surface": "terminal",
+                                      "backend": model.hasPrefix("router:")
+                                          ? "router" : "ollama"])
             }
             let result = await client.spawnTerminal(root: adhocRoot,
                                                     tool: adhocTool,

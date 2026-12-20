@@ -379,7 +379,7 @@ struct CommView: View {
                         .fixedSize(horizontal: false, vertical: true)
                     if MissionLocalChoice.isLocal(terminalTab, mission: mission) {
                         // The Mac's record says this page runs locally.
-                        Text(LocalMark.word)
+                        Text(LocalMark.local)
                             .font(Theme.mono(9, weight: .bold))
                             .foregroundStyle(Theme.phosphor)
                             .padding(.horizontal, 3)

@@ -6,6 +6,7 @@ import json
 import logging
 import math
 import os
+import secrets
 import shlex
 import subprocess
 import sys
@@ -633,6 +634,30 @@ def _ci_reruns(value) -> int:
         return 2
 
 
+def _router_names(value) -> list:
+    """The typed model router names out of a string (comma or newline
+    separated) or a list: only well-formed, deduplicated, at most 50. Any
+    other type reads as none."""
+    from dark_army_daemon import router_models
+    if isinstance(value, str):
+        value = [part.strip() for part in value.replace("\n", ",").split(",")]
+    if not isinstance(value, (list, tuple)):
+        return []
+    out = []
+    for name in value:
+        if router_models.valid_name(name) and name not in out:
+            out.append(name)
+        if len(out) >= router_models.MAX_MODELS:
+            break
+    return out
+
+
+def _router_key_present() -> bool:
+    """Whether the model router's client key file exists (a stat)."""
+    from dark_army_daemon import paths
+    return os.path.isfile(paths.ROUTER_SETTINGS_PATH)
+
+
 def _load_ceiling(value) -> int:
     """A stored or chosen load ceiling as an int percent; 0 is off and
     anything unparseable is the default, 50. The daemon's setter is the one
@@ -870,6 +895,11 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # Comm's + may offer Mission Control on the local model.
             "mission_local_enabled": prefs.get("mission_local_enabled") is True,
             "mission_local_model": str(prefs.get("mission_local_model") or ""),
+            # The model router: the switch and the typed names, tolerant of
+            # any other type (`docs/local-model.md`).
+            "model_router_enabled": prefs.get("model_router_enabled") is True,
+            "model_router_models": _router_names(
+                prefs.get("model_router_models")),
             # Re-runs of a GitHub run no runner picked up; the daemon clamps.
             "deploy_ci_reruns": _ci_reruns(prefs.get("deploy_ci_reruns", 2)),
             # And the projects that say otherwise. Unclamped here for
@@ -1134,6 +1164,11 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._settings.get("mission_local_enabled", False))
         self._daemon.set_mission_local_model(
             self._settings.get("mission_local_model", ""))
+        # And the model router's switch and names (a whole-attribute swap).
+        self._daemon.set_model_router(
+            self._settings.get("model_router_enabled", False),
+            self._settings.get("model_router_models", []),
+            _router_key_present())
         # And the deploy watch's re-run count, through its clamping setter.
         self._daemon.set_deploy_ci_reruns(
             self._settings.get("deploy_ci_reruns", 2))
@@ -2712,6 +2747,86 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 asyncio.run_coroutine_threadsafe(
                     self._daemon._publish_board(), self._loop)
 
+    def _republish_board(self) -> None:
+        if self._daemon and self._loop:
+            asyncio.run_coroutine_threadsafe(
+                self._daemon._publish_board(), self._loop)
+
+    def _set_model_router(self, value) -> None:
+        """Settings → Board → Model router: the switch. On the AppKit thread;
+        stored, handed to the daemon as a whole-attribute swap (no wait) and
+        the board republished through `run_coroutine_threadsafe`."""
+        enabled = value is True
+        self._settings["model_router_enabled"] = enabled
+        save_preferences(updates={"model_router_enabled": enabled})
+        if self._daemon:
+            self._daemon.set_model_router(
+                enabled, self._settings.get("model_router_models", []),
+                _router_key_present())
+        self._republish_board()
+
+    def _set_model_router_models(self, value) -> None:
+        """The model names typed when the router lists none: a string
+        (comma or newline separated) or a list; only well-formed names are
+        kept."""
+        names = _router_names(value)
+        self._settings["model_router_models"] = names
+        save_preferences(updates={"model_router_models": names})
+        if self._daemon:
+            self._daemon.set_model_router(
+                self._settings.get("model_router_enabled", False), names,
+                _router_key_present())
+        self._republish_board()
+
+    def _set_model_router_key(self, value) -> None:
+        """The router's client key: validated, written atomically at 0600 to
+        the private settings file (`paths.ROUTER_SETTINGS_PATH`), and never
+        logged, stored as a preference or sent anywhere else. `""` deletes
+        the file. A key that fails validation is refused with a log line that
+        names no value."""
+        from dark_army_daemon import paths, router_models
+        key = value if isinstance(value, str) else ""
+        key = key.strip()
+        if key and not router_models.valid_key(key):
+            logger.warning("model router client key refused: not a "
+                           "well-formed key")
+            return
+        path = paths.ROUTER_SETTINGS_PATH
+        try:
+            if not key:
+                try:
+                    os.unlink(path)
+                except FileNotFoundError:
+                    pass
+            else:
+                paths.ensure_state_dir()
+                tmp = f"{path}.{secrets.token_hex(8)}.tmp"
+                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                             | getattr(os, "O_NOFOLLOW", 0), 0o600)
+                try:
+                    os.fchmod(fd, 0o600)
+                    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                        fd = -1
+                        fh.write(json.dumps(router_models.settings_body(key)))
+                    os.replace(tmp, path)
+                except BaseException:
+                    if fd >= 0:
+                        os.close(fd)
+                    try:
+                        os.unlink(tmp)
+                    except OSError:
+                        pass
+                    raise
+        except OSError:
+            logger.warning("could not write the model router key file",
+                           exc_info=False)
+            return
+        if self._daemon:
+            self._daemon.set_model_router(
+                self._settings.get("model_router_enabled", False),
+                self._settings.get("model_router_models", []), bool(key))
+        self._republish_board()
+
     def _set_board_load_ceiling(self, percent: int) -> None:
         """The share of this Mac Dark Army's processes may use before no
         further card starts (`fleet_load.py`); 0 is off. Stored as sent,
@@ -4255,6 +4370,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_helpers_local_model":    lambda app, v: app._set_helpers_local_model(str(v)),
         "set_mission_local_enabled":  lambda app, v: app._set_mission_local_enabled(v),
         "set_mission_local_model":    lambda app, v: app._set_mission_local_model(str(v)),
+        "set_model_router":           lambda app, v: app._set_model_router(v),
+        "set_model_router_models":    lambda app, v: app._set_model_router_models(v),
+        "set_model_router_key":       lambda app, v: app._set_model_router_key(v),
         "set_deploy_ci_reruns":       lambda app, v: app._set_deploy_ci_reruns(int(v)),
         "set_board_parallel_root":    lambda app, v: app._set_board_parallel_root(v),
         "set_board_isolation_root":   lambda app, v: app._set_board_isolation_root(v),
@@ -4454,6 +4572,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             grok_resets_at=float(resets) if isinstance(resets, (int, float)) else None,
             settings={
                 **self._settings,
+                # Whether a client key file exists; never the key itself.
+                "model_router_key_set": _router_key_present(),
                 # Two in-flight jobs, not preferences: the panel greys and
                 # relabels their rows on these, so a click that starts minutes
                 # of work is not indistinguishable from a click that missed.

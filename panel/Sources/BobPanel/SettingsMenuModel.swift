@@ -85,6 +85,14 @@ struct SettingsRow: Equatable, Identifiable {
         case hardRules(root: String, via: String = "settings")
         /// Open the Checks window on this enrolled project's manual checks.
         case manualChecks(root: String)
+        /// Settings ▸ Board ▸ Model router ▸ Model names…: a text prompt for
+        /// the names to offer when the router lists none, sent as
+        /// `set_model_router_models` (`current` is the stored list, comma
+        /// separated).
+        case routerModels(current: String)
+        /// … and Client key…: a secure prompt, sent as `set_model_router_key`
+        /// and never shown, logged or tracked.
+        case routerKey
         /// Settings ▸ Projects ▸ Deploy ▸ Set the remote…: a text prompt for a
         /// git remote name or URL, sent as `set_deploy_remote_root`.
         case deployRemote(root: String, current: String)
@@ -218,6 +226,45 @@ enum SettingsMenuModel {
         ]
     }
 
+    /// Settings ▸ Board ▸ Model router (`docs/local-model.md`, *The model
+    /// router*): the switch, the daemon's own status line and set-up words,
+    /// and the two verbs. The words come from the `model_router` section and
+    /// are drawn verbatim.
+    static func modelRouterSubmenu(settings s: DaemonClient.Settings,
+                                   section: ModelRouterSection) -> SettingsRow {
+        var rows: [SettingsRow] = [
+            toggle("Use a model router", action: "set_model_router",
+                   isOn: s.modelRouterEnabled,
+                   tooltip: "Run agents on other models through Claude Code "
+                       + "Router or a similar gateway on this Mac. Off, "
+                       + "Dark Army never contacts it."),
+            info(section.headline.isEmpty ? "Model router off" : section.headline,
+                 id: "info:model-router-status"),
+        ]
+        if !section.howTo.isEmpty {
+            rows.append(info(section.howTo, id: "info:model-router-how-to"))
+        }
+        rows.append(SettingsRow(
+            id: "custom:model-router-models", title: "Model names…",
+            kind: .custom(.routerModels(
+                current: s.modelRouterModels.joined(separator: ", "))),
+            tooltip: "Type the model names to offer when the router lists "
+                + "none, exactly as the router shows them."))
+        rows.append(SettingsRow(
+            id: "custom:model-router-key",
+            title: s.modelRouterKeySet ? "Client key… (set)" : "Client key…",
+            kind: .custom(.routerKey),
+            tooltip: "Only if the router asks for a client key. Kept in a "
+                + "file only you can read; never shown or sent anywhere."))
+        if s.modelRouterKeySet {
+            rows.append(send("Forget client key", action: "set_model_router_key",
+                             value: .string("")))
+        }
+        return submenu("Model router", id: "submenu:model-router",
+                       tooltip: "Start agents on the models a router offers.",
+                       rows: rows)
+    }
+
     /// The deploy watch's re-run rungs (`set_deploy_ci_reruns`): how many
     /// times a GitHub run no runner picked up is run again; 0 is off.
     static let ciRerunOptions: [(label: String, value: Int)] = [
@@ -259,6 +306,7 @@ enum SettingsMenuModel {
         "set_stuck_nudge_enabled",
         "set_board_dispatch",
         "set_board_autostart",
+        "set_model_router",
         "set_launch_accounts_enabled",
         "set_account_handoff_enabled",
         "set_maintenance",
@@ -318,7 +366,8 @@ enum SettingsMenuModel {
         talkRegistrationRefusal: String = "",
         githubNotes: [String: String] = [:],
         localModels: [String] = [],
-        missionLocal: MissionLocalOffer = MissionLocalOffer()
+        missionLocal: MissionLocalOffer = MissionLocalOffer(),
+        modelRouter: ModelRouterSection = ModelRouterSection()
     ) -> [SettingsRow] {
         let s = settings
         // The table rides the settings push; a caller may hand a different
@@ -501,6 +550,10 @@ enum SettingsMenuModel {
             ].compactMap { $0 }
                 + missionLocalRows(settings: s, localModels: localModels,
                                    offer: missionLocal)))
+
+        // The model router (`docs/local-model.md`, *The model router*): its
+        // own group on Board, after Pipeline's helpers choice.
+        out.append(modelRouterSubmenu(settings: s, section: modelRouter))
 
         // Which Claude account the sessions Dark Army opens use
         // (`docs/launch-accounts.md`); drawn on Board after Pipeline.

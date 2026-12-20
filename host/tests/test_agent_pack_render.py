@@ -882,3 +882,25 @@ def test_effort_pin_toml_effort_replaces_inserts_and_removes():
     assert pack_render.pin_toml_effort(removed, "") == removed
     assert pack_render.codex_shim("xx-a", {"description": "d"}, "read-only",
                                   model="gpt-6-sol", effort="") == removed
+
+
+def test_template_loop_is_the_repo_helper():
+    template = (_REPO / "host" / "dark_army_menubar" / "agent_pack" / "template"
+                / ".claude" / "skills" / "buildidea" / "loop.py")
+    repo = _REPO / ".claude" / "skills" / "buildidea" / "loop.py"
+    assert template.read_bytes() == repo.read_bytes(), (
+        "copy .claude/skills/buildidea/loop.py over the template's loop.py")
+
+
+@pytest.mark.parametrize("profile", pack_render.PROFILES)
+def test_the_loop_helper_renders_mirrors_and_is_allowed(profile):
+    """`loop.py` ships on both trees, byte-equal to Dark Army's, 0644, with its
+    own allow row."""
+    mapping = _mapping(profile)
+    module = (_REPO / ".claude" / "skills" / "buildidea" / "loop.py").read_bytes()
+    for key in (".claude/skills/buildidea/loop.py",
+                ".agents/skills/buildidea/loop.py"):
+        assert mapping[key] == module, key
+        assert key not in pack_render.executable_keys(mapping), key
+    rows = pack_render.settings_allow_rows(mapping[pack_render.SETTINGS_KEY])
+    assert "Bash(python3 .claude/skills/buildidea/loop.py:*)" in rows

@@ -37,4 +37,15 @@ final class GoalThreadMessageTests: XCTestCase {
         XCTAssertEqual(msg.delivery, "")
         XCTAssertEqual(msg.text, "Woke X for Y's post")
     }
+
+    func testTheRuleNamesWhatIsAPostAndWhoWroteIt() {
+        XCTAssertTrue(GoalThreadRule.isPost(via: "goal_thread", kind: "post"))
+        XCTAssertFalse(GoalThreadRule.isPost(via: "goal_thread", kind: "note"))
+        XCTAssertFalse(GoalThreadRule.isPost(via: "terminal", kind: "question"))
+        XCTAssertEqual(GoalThreadRule.name(author: "user", authorName: ""), "You")
+        XCTAssertEqual(GoalThreadRule.name(author: "s-1", authorName: ""), "s-1")
+        XCTAssertEqual(GoalThreadRule.name(author: "s-1", authorName: "Trinity"),
+                       "Trinity")
+        XCTAssertEqual(GoalThreadRule.verb, "posted")
+    }
 }
