@@ -148,8 +148,62 @@ enum CardJourney {
          String(card.manualSteps.isEmpty), card.closedBy,
          card.reviewedAt.map { String($0) } ?? "",
          card.queuedAt.map { String($0) } ?? "",
-         card.outcomeStatus, String(card.outcomeRevision)]
+         card.outcomeStatus, String(card.outcomeRevision),
+         String(card.runStepCount)]
             .joined(separator: "|")
+    }
+
+    /// What the run reported about itself, as the rail draws it
+    /// (`card_run_steps.py`): a check's verdict, or a repair round. Declared
+    /// by the run, never observed; an unknown verdict reads hollow.
+    enum Tone: Equatable { case pass, warn, block, skipped, repair }
+
+    struct CheckMark: Identifiable, Equatable {
+        let id: Int
+        let step: String
+        let tone: Tone
+        /// A repair round's digit; empty on every check.
+        let text: String
+        /// The daemon's own words for the mark.
+        let label: String
+    }
+
+    /// One mark per reported check under Check, in the order they happened,
+    /// from the timeline's `run_path` alone. The handoff is the summary
+    /// line's, never a dot. Empty when the run reported nothing.
+    static func checkMarks(_ report: CardTimelineReport?) -> [CheckMark] {
+        var out: [CheckMark] = []
+        for mark in report?.runPath?.marks ?? [] where mark.step != "handoff" {
+            let tone: Tone
+            switch mark.verdict {
+            case "pass": tone = .pass
+            case "warn": tone = .warn
+            case "block": tone = .block
+            case "repair": tone = .repair
+            default: tone = .skipped
+            }
+            out.append(CheckMark(id: out.count, step: mark.step, tone: tone,
+                                 text: tone == .repair ? String(mark.round) : "",
+                                 label: mark.label))
+        }
+        return out
+    }
+
+    /// The marks as one sentence for a screen reader.
+    static func spokenMarks(_ marks: [CheckMark]) -> String {
+        guard !marks.isEmpty else { return "" }
+        let parts = marks.map { mark -> String in
+            let name = String(mark.step.prefix(1)).uppercased()
+                + String(mark.step.dropFirst())
+            switch mark.tone {
+            case .pass: return name + " pass"
+            case .warn: return name + " warn"
+            case .block: return name + " block"
+            case .skipped: return name + " skipped"
+            case .repair: return "repair round " + mark.text
+            }
+        }
+        return "Checks: " + parts.joined(separator: "; ")
     }
 
     /// The word under a stop: the passed stop's time, "now" on the current
@@ -483,7 +537,8 @@ struct CardJourneyRail: View {
                             report,
                             now: report.generatedAt
                                 + max(0, context.date.timeIntervalSince(fetchedAt)))
-                    })
+                    },
+                    marks: CardJourney.checkMarks(read))
             }
             ForEach(CardJourney.runRails(card: card,
                                          planner: card.agentTrail.contains("bc-planner"),
@@ -515,6 +570,7 @@ struct CardJourneyRail: View {
 struct JourneyRailFace: View {
     let steps: [CardJourney.Step]
     let caption: String?
+    var marks: [CardJourney.CheckMark] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -543,6 +599,9 @@ struct JourneyRailFace: View {
                             Text(CardJourney.timeWords(step))
                                 .font(Theme.mono(10))
                                 .foregroundStyle(step.mark == .current ? Theme.phosphorBright : Theme.dim)
+                            if step.stage == .check && !marks.isEmpty {
+                                CheckMarksRow(marks: marks)
+                            }
                         } else {
                             // Turned off before Done: the stem runs down
                             // beside Check's words, then out to NOT DONE.
@@ -558,6 +617,7 @@ struct JourneyRailFace: View {
                                     Text(CardJourney.timeWords(step))
                                         .font(Theme.mono(10))
                                         .foregroundStyle(step.mark == .current ? Theme.phosphorBright : Theme.dim)
+                                    if !marks.isEmpty { CheckMarksRow(marks: marks) }
                                 }
                             }
                             .fixedSize(horizontal: false, vertical: true)
@@ -577,6 +637,7 @@ struct JourneyRailFace: View {
         .padding(.vertical, 4)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(CardJourney.spoken(steps)
+                            + (marks.isEmpty ? "" : ". " + CardJourney.spokenMarks(marks))
                             + ((caption ?? "").isEmpty ? "" : ". " + (caption ?? "")))
     }
 
@@ -601,6 +662,38 @@ struct JourneyRailFace: View {
         case .current: return Theme.phosphorBright
         case .ahead, .skipped: return Theme.faint
         case .stopped: return Theme.amber
+        }
+    }
+}
+
+/// The run's own marks under Check: a 6-pt dot per check, green for pass,
+/// amber for a warning, red for a block and hollow for a skipped one, and a
+/// small amber digit for each repair round. Wraps at six a line so Check's
+/// column is never widened; draws nothing when the run reported nothing.
+struct CheckMarksRow: View {
+    let marks: [CardJourney.CheckMark]
+    private let perLine = 6
+
+    var body: some View {
+        let lines = stride(from: 0, to: marks.count, by: perLine).map {
+            Array(marks[$0..<min($0 + perLine, marks.count)])
+        }
+        VStack(alignment: .leading, spacing: 3) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                HStack(spacing: 3) {
+                    ForEach(line) { mark in glyph(mark) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func glyph(_ mark: CardJourney.CheckMark) -> some View {
+        switch mark.tone {
+        case .pass: Circle().fill(Theme.phosphor).frame(width: 6, height: 6)
+        case .warn: Circle().fill(Theme.amber).frame(width: 6, height: 6)
+        case .block: Circle().fill(Theme.alarm).frame(width: 6, height: 6)
+        case .skipped: Circle().stroke(Theme.faint, lineWidth: 1).frame(width: 6, height: 6)
+        case .repair: Text(mark.text).font(Theme.mono(9)).foregroundStyle(Theme.amber)
         }
     }
 }

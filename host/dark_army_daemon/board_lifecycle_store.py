@@ -927,9 +927,19 @@ class LifecycleStoreMixin:
                 (card_id,))]
             session_ids = [str(r["session_id"]) for r in self._conn.execute(
                 "SELECT session_id FROM outcome_runs WHERE card_id=?", (card_id,))]
+            # The steps the run reported about itself (`card_run_steps.py`):
+            # declared, not observed. A build without the table reads none.
+            try:
+                run_steps = [dict(r) for r in self._conn.execute(
+                    "SELECT ts, session_id, step, verdict, round, cause, "
+                    "reason, repairs, gate_attempts FROM card_run_steps "
+                    "WHERE card_id=? ORDER BY ts, rowid", (card_id,))]
+            except sqlite3.OperationalError:
+                run_steps = []
         meta = dict(ledger) if ledger is not None else None
         return {
             "ledger": meta,
+            "run_steps": run_steps,
             "boundaries": boundaries,
             "outcome_events": events,
             "session_ids": session_ids,
