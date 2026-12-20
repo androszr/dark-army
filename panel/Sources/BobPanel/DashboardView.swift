@@ -1285,6 +1285,7 @@ private struct DashPanel<Content: View>: View {
     /// folds or unfolds it, and a folded box shows its header alone.
     var folded: Binding<Bool>? = nil
     @ViewBuilder var content: Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var isFolded: Bool { folded?.wrappedValue ?? false }
 
@@ -1316,8 +1317,11 @@ private struct DashPanel<Content: View>: View {
             .contentShape(Rectangle())
             .onTapGesture {
                 guard let folded else { return }
-                withAnimation(.easeInOut(duration: 0.15)) { folded.wrappedValue.toggle() }
+                Motion.animate(.easeInOut(duration: 0.15), reduced: reduceMotion) {
+                    folded.wrappedValue.toggle()
+                }
             }
+            .clickable(folded != nil)
             .help(folded == nil ? "" : (isFolded ? "Expand" : "Collapse"))
             if !isFolded {
                 Divider()
