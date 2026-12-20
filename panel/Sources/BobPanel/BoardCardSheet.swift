@@ -4303,7 +4303,7 @@ struct BoardCardSheet: View {
         // face and the daemon's own words about who it woke. A held wake's
         // note (`kind == "note"`) takes the muted branch below, and an older
         // panel draws every one of these as that plain muted text.
-        if msg.via == "goal_thread", msg.kind != "note" {
+        if GoalThreadRule.isPost(via: msg.via, kind: msg.kind) {
             goalPostRow(msg)
         } else if msg.kind == "question" || msg.kind == "answer" {
             let asked = msg.kind == "question"
@@ -4366,9 +4366,9 @@ struct BoardCardSheet: View {
     /// them (who it woke, who it only told).
     @ViewBuilder
     private func goalPostRow(_ msg: CardMessage) -> some View {
-        let isPerson = msg.author == "user"
-        let name = isPerson ? "You"
-            : (msg.authorName.isEmpty ? msg.author : msg.authorName)
+        let isPerson = GoalThreadRule.isPerson(author: msg.author)
+        let name = GoalThreadRule.name(author: msg.author,
+                                       authorName: msg.authorName)
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 6) {
                 if !isPerson {
@@ -4378,7 +4378,7 @@ struct BoardCardSheet: View {
                 Text(name)
                     .font(Theme.Text.meta.prose(.semibold))
                     .foregroundStyle(isPerson ? Theme.text : Theme.phosphor)
-                Text("posted")
+                Text(GoalThreadRule.verb)
                     .font(Theme.Text.meta.prose())
                     .foregroundStyle(Theme.muted)
                 Spacer(minLength: 8)

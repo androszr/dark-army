@@ -644,6 +644,10 @@ real columns and to what the prompt builders send.
   `_cards_sync_page` or SSE; marker `card_timeline_supported`,
   `CardTimeline` the third byte-pinned card rule (`test_card_timeline.py`).
 
+  A goal card's on-open read asked with `thread=1` also carries the goal's
+  thread (`docs/phone-contract.md`, *A goal's thread is drawn on the card
+  screen*).
+
   **Bounds are refused at the store**: `MAX_CARDS` (500), `MAX_PROMPT_CHARS`
   (8000), `MAX_SUMMARY_CHARS` (400) were the three; `MAX_CARDS` is retired
   (18 Dec 2026) and the number of cards is not bounded — filing a card or a
