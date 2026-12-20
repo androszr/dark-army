@@ -22,6 +22,11 @@ hold a place in the line either: `eligible` drops it before `slot_head` picks
 and before the "no overtaking" rung counts who is ahead. Otherwise A, waiting
 on B and queued first, would hold B for ever — the 23 Aug deadlock argument
 one rung on. Among eligible cards the order is `queue_key`, unchanged.
+
+**A scout card has its own lane.** It edits no tree, so it holds no place,
+waits for none and is never "queued ahead" of a code card; a queued scout
+goes as soon as the account it would run on is under its usage limit
+(`is_scout`, `docs/scouting.md`).
 """
 
 from __future__ import annotations
@@ -183,7 +188,19 @@ def holds(card: Optional[Mapping],
             # A goal's pilot plans and files cards and waits for them; it
             # edits nothing they edit. Holding a place would wedge a project
             # at a limit of 1 behind its own goal (`goals.py`).
-            and str((card or {}).get("kind") or "") != "goal")
+            and str((card or {}).get("kind") or "") != "goal"
+            # A scouting run reads a page and writes only its own folder
+            # under `scout/`: it has its own lane (`is_scout`) and holds no
+            # place in the project's line.
+            and not is_scout(card))
+
+
+def is_scout(card: Optional[Mapping]) -> bool:
+    """Whether this card runs in the scouting lane (`docs/scouting.md`,
+    *The scouting lane*): a scout card never waits for a free place, never
+    holds one and never stands in a code card's line. Only usage limits hold
+    it. Pure."""
+    return str((card or {}).get("kind") or "") == "scout"
 
 
 #: The session states that mean *this turn is not over*. A session Dark Army loses

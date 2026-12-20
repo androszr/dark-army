@@ -1017,6 +1017,18 @@ def _queue_reason(count: int, autostart: bool) -> str:
             "finishes")
 
 
+def _scout_queue_reason(usage_held: bool, autostart: bool) -> str:
+    """What a queued scout card says about its wait. Scouts have their own
+    lane (`board_queue.is_scout`): they never wait for an agent's place, so
+    the only reason named is the usage limit; otherwise the short transient
+    wait (a launch in flight) reads as "shortly"."""
+    head = ("Queued — Dark Army will start it" if autostart
+            else "Queued — press Start")
+    if usage_held:
+        return f"{head} when usage is back under the limit"
+    return f"{head} shortly" if autostart else head
+
+
 #: How many lines of "this one was left alone" one `start_project` reply may
 #: carry before it stops being a report and becomes a log. Eight is
 #: `MAX_QUEUED_PER_PROJECT`, deliberately: past the point where the queue

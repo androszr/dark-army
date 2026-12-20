@@ -357,6 +357,33 @@ def near_limit(reading_: Optional[Mapping], ceiling: Optional[float],
     return False if known else None
 
 
+def every_choice_near_limit(accounts: Iterable[Mapping], readings: Mapping, *,
+                            choice: str, ceiling: Optional[float] = None,
+                            seven_day_ceiling: Optional[float] = None,
+                            now: Optional[float] = None) -> bool:
+    """True when every account a launch could run on reads at or above its
+    limit — the scouting lane's one hold (`docs/scouting.md`).
+
+    `accounts` are the registered ones with `ready` set, empty while the
+    switch is off (Main alone). A pinned account is judged alone (Main when
+    it is not ready); Automatic walks Main and every ready account. An
+    account with no reading never holds: no number is not a limit. Pure."""
+    now = time.time() if now is None else now
+    accounts = [a for a in accounts if isinstance(a, Mapping)]
+    choice = normalise_choice(choice, accounts)
+    if choice == CHOICE_MAIN:
+        ids = [MAIN_ID]
+    elif choice != CHOICE_AUTO:
+        pinned = next((a for a in accounts if a.get("id") == choice), {})
+        ids = [choice] if pinned.get("ready") else [MAIN_ID]
+    else:
+        ids = [MAIN_ID] + [str(a.get("id") or "") for a in accounts
+                           if a.get("ready")]
+    return all(near_limit(readings.get(i), ceiling, now,
+                          seven_day_ceiling=seven_day_ceiling) is True
+               for i in ids)
+
+
 def reading_key(reading_: Optional[Mapping]) -> tuple:
     """What a remembered reading is compared on: whole percents and resets."""
     if not isinstance(reading_, Mapping):
