@@ -11632,7 +11632,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         if transcript:
             try:
                 request = first_user_prompt(
-                    transcript, skip_prefixes=(mission.OPENING_PROMPT,))
+                    transcript, skip_prefixes=mission.OPENING_PROMPTS)
             except Exception:                       # a transcript we cannot read
                 request = ""
         if request:
