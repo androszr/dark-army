@@ -476,9 +476,20 @@ struct PhoneCardDetailView: View {
         // Who added it, in words (`BoardFacets.addedLine`); nothing from a
         // Mac older than the column.
         if !BoardFacets.addedLine(card.source).isEmpty {
-            Text(BoardFacets.addedLine(card.source))
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.dim)
+            if !BoardFacets.authorFace(card.author).isEmpty {
+                // Dark Army's own card wears Dark Army's own face.
+                HStack(spacing: 6) {
+                    PixelMark(character: BoardFacets.authorFace(card.author),
+                              state: .sleep, size: 20)
+                    Text(BoardFacets.addedLine(card.source))
+                        .font(Theme.Text.meta.mono())
+                        .foregroundStyle(Theme.dim)
+                }
+            } else {
+                Text(BoardFacets.addedLine(card.source))
+                    .font(Theme.Text.meta.mono())
+                    .foregroundStyle(Theme.dim)
+            }
         }
         // When it was added, so an old card reads as old.
         if !BoardFacets.addedWhen(card.createdAt).isEmpty {

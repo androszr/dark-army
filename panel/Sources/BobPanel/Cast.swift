@@ -89,6 +89,13 @@ enum Cast {
         return names[abs(hash) % names.count].lowercased()
     }
 
+    /// The face beside a card's author: Dark Army's own cards wear its art-only
+    /// face (`BoardFacets.authorFace`), every other author the nickname's.
+    static func character(forAuthor author: String, name: String) -> String {
+        let own = BoardFacets.authorFace(author)
+        return own.isEmpty ? character(forNickname: name) : own
+    }
+
     /// The face pose for a snapshot bucket name — the string form the board
     /// and the pipeline band carry instead of a `Category`. One convention,
     /// three callers: hoisted out of `BoardCardView.liveMarkState` when the
