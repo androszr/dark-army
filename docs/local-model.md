@@ -377,7 +377,8 @@ defaulted on read.
   `127.0.0.1:19877`, started by `daemon_split.py` on the daemon's loop the
   first time the mode is not `off`, then kept until the daemon shuts down so
   sessions started earlier keep working) reads each request's JSON `model`. Exactly the split
-  model goes to Ollama (`local_models.OLLAMA_URL`) with `Authorization`,
+  model (or another tag Ollama lists, which a session started before the
+  model changed still names) goes to Ollama (`local_models.OLLAMA_URL`) with `Authorization`,
   `x-api-key` and `cookie` removed and `Authorization: Bearer ollama` set —
   the login never reaches Ollama. Anything else goes to
   `https://api.anthropic.com` (TLS-verified, no environment proxy, no redirect
