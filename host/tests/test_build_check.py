@@ -365,7 +365,12 @@ def test_build_sh_greps():
     # its footer must name the escape that keeps every staleness gate strict
     # rather than the one that reinstates the warn-and-continue fallbacks.
     assert "${DIE_HINT:---dev}" in text
-    assert 'DIE_HINT="--allow-untagged" die "version:' in text
+    # ...and the refusal says the source builder's option before the reason.
+    branch = text[text.index('*"tag"*|*"work tree"*'):]
+    assert branch.index("Building from source?") < branch.index("(version:")
+    assert "./build.sh --allow-untagged" in branch
+    assert "never pass --allow-untagged for a release" in branch
+    assert "build_check strip-notes" in text
 
 
 # --- build.sh under --check-only -------------------------------------------
@@ -520,6 +525,10 @@ def test_strict_refuses_an_untagged_tree(fake_repo):
     # every ordinary day, and --dev would also switch off the staleness gates.
     assert "--allow-untagged" in result.stderr
     assert "Checks passed" not in result.stdout
+    # The option a source builder needs comes before the reason, and the
+    # warning against using it for a release stays.
+    assert result.stderr.index("--allow-untagged") < result.stderr.index("tag the release first")
+    assert "never" in result.stderr
 
 
 def test_strict_refuses_a_dirty_tree_and_names_a_path(fake_repo):
@@ -777,3 +786,101 @@ def test_a_bundle_in_the_xcode_27_nested_layout_passes_and_is_still_checked(tmp_
     verdict = panel_freshness(tmp_path)
     assert not verdict.ok
     assert "absent from the bundle" in verdict.reason
+
+
+# --- the first build on a fresh clone -------------------------------------
+
+
+def _venv_stub(repo, version="3.11", py2app=True):
+    """Replace the venv's python with a stub that answers the version query
+    (and optionally refuses `import py2app`), and runs everything else for real."""
+    link = repo["host"] / ".venv" / "bin" / "python"
+    link.unlink()
+    refuse = "" if py2app else '*"import py2app"*) exit 1 ;;\n'
+    _stub(link, "#!/bin/bash\ncase \"$*\" in\n"
+                f'*version_info*) echo {version} ;;\n{refuse}'
+                '*) exec "$FAKE_PY" "$@" ;;\nesac\n')
+
+
+def test_an_old_venv_python_is_refused_before_anything_runs(fake_repo):
+    _venv_stub(fake_repo, "3.9")
+    result = _run(fake_repo, "--allow-untagged")
+    assert result.returncode == 1
+    assert "3.9" in result.stderr and "3.11" in result.stderr
+    assert "brew install python" in result.stderr
+    assert "Building the panel" not in result.stdout
+    assert not (fake_repo["tree"] / "panel" / ".build").exists()
+
+
+def test_a_missing_venv_names_the_python_it_needs(fake_repo):
+    shutil.rmtree(fake_repo["host"] / ".venv")
+    result = _run(fake_repo, "--allow-untagged")
+    assert result.returncode == 1
+    assert "3.11" in result.stderr and "brew install python" in result.stderr
+
+
+def test_a_venv_without_py2app_is_refused_before_the_panel_compile(fake_repo):
+    _venv_stub(fake_repo, "3.12", py2app=False)
+    marker = fake_repo["tree"] / "swift-ran"
+    _stub(fake_repo["bin"] / "swift", f"#!/bin/bash\ntouch {marker}\nexit 0\n")
+    result = _run(fake_repo, "--allow-untagged")
+    assert result.returncode == 1
+    assert "py2app is not installed" in result.stderr
+    assert not marker.exists()
+
+
+def test_a_first_panel_build_says_how_long_it_takes(fake_repo):
+    first = _run(fake_repo, "--check-only")
+    assert first.returncode == 0, first.stderr
+    assert "10 to 20 minutes" in first.stdout
+    second = _run(fake_repo, "--check-only")
+    assert second.returncode == 0, second.stderr
+    assert "10 to 20 minutes" not in second.stdout
+
+
+def test_strip_warnings_fold_into_one_line(capsys):
+    import io
+
+    from dark_army_menubar import build_check
+    warning = ("/x/strip: warning: changes being made to the file will "
+               "invalidate the code signature in: /x/lib-dynload/a%d.so")
+    others = ["Copying files", "error: a real problem", "Done"]
+    lines = []
+    for i in range(62):
+        lines.append(warning % i)
+        if i in (10, 30, 50):
+            lines.append(others[(i - 10) // 20])
+    out = io.StringIO()
+    assert build_check.fold_strip_warnings(lines, out) == 62
+    assert out.getvalue().splitlines() == others
+
+    stream = "\n".join(lines) + "\n"
+    import sys
+    saved = sys.stdin
+    sys.stdin = io.StringIO(stream)
+    try:
+        assert build_check.main(["strip-notes"]) == 0
+    finally:
+        sys.stdin = saved
+    err = capsys.readouterr().err
+    assert err.count("warned 62 times") == 1 and "strip: warning" not in err
+    sys.stdin = io.StringIO("quiet\n")
+    try:
+        assert build_check.main(["strip-notes"]) == 0
+    finally:
+        sys.stdin = saved
+    assert capsys.readouterr().err == "quiet\n"
+
+
+def test_strip_notes_survives_output_that_is_not_utf8(capsys, monkeypatch):
+    """A stray non-UTF-8 byte from py2app must pass through, not crash the
+    filter: build.sh runs it under pipefail, so a crash fails the build."""
+    import io
+
+    from dark_army_menubar import build_check
+    raw = io.BytesIO(b"before\n\xff\xfe odd\nafter\n")
+    monkeypatch.setattr(sys, "stdin",
+                        io.TextIOWrapper(raw, encoding="utf-8", errors="strict"))
+    assert build_check.main(["strip-notes"]) == 0
+    err = capsys.readouterr().err
+    assert "before" in err and "odd" in err and "after" in err
