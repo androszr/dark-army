@@ -1171,11 +1171,16 @@ DELEGATE_TOOL = {
     "name": DELEGATE_TOOL_NAME,
     "description": (
         "Hand one piece of work to Lead Agents ('mission', on Claude) or "
-        "Support Agents ('support', on the local model). The message "
+        "Support Agents ('support', on the local model). It goes to a free "
+        "tab, cleared first when it holds an earlier conversation; when "
+        "every Lead Agents tab is busy and fewer than four are open, Dark "
+        "Army opens one more and delivers it once it is up. The message "
         "arrives as the person's own words, prefixed as coming from you; "
-        "its answer comes back to you in a Dark Army briefing. A delegate "
-        "that is not running is opened first — try again a minute later. "
-        "Only the Chief Agent may call it."
+        "its answer, or its question for the person, comes back to you in a "
+        "Dark Army briefing naming the tab. Give `tab` (that id, or 'main') "
+        "to continue one conversation, uncleared — how you pass the "
+        "person's answer back to a delegate that asked. Only the Chief "
+        "Agent may call it."
     ),
     "inputSchema": {
         "type": "object",
@@ -1184,6 +1189,9 @@ DELEGATE_TOOL = {
                        "description": "Who does the work."},
             "message": {"type": "string", "maxLength": 2000,
                         "description": "What to do, in plain words."},
+            "tab": {"type": "string", "maxLength": 32,
+                    "description": "Optional: the tab to continue (its id "
+                                   "from a briefing, or 'main')."},
         },
         "required": ["target", "message"],
     },
@@ -2672,6 +2680,7 @@ class ChannelServer:
             "pid": os.getppid(),
             "target": target,
             "message": message,
+            "tab": str(args.get("tab") or "").strip()[:32],
         })
         if reply is None:
             return self._tool_result(
