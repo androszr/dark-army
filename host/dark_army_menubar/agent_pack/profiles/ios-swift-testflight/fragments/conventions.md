@@ -1,3 +1,11 @@
+**iPhone app checks: only where there is an iPhone app.** Every row in the next
+table inspects `ios/` (the three guard scripts read `ios/Config/`). First run
+`test -d ios`. If it fails, report each row as `N/A — no ios/ folder` and run
+none of their commands. With `ios/` present every row applies, and a missing
+file or script a row names is a FAIL.
+
+| Check | Command | Pass condition |
+|---|---|---|
 | No Double near money | `grep -rn 'Double(' ios --include='*.swift' \| grep -v '<the one sanctioned chart-geometry file from docs/context.md>'` | no output |
 | No minute without both digits | `grep -rn --include='*.swift' -e '\.minute()' ios` | no output |
 | No ATS exception in a shipping plist | `grep -l 'NSAppTransportSecurity' ios/Config/Info.plist ios/Config/Info-*.plist \| grep -v -- '-Debug'` | no output |

@@ -401,3 +401,52 @@ def test_the_briefs_carry_the_try_first_rule_in_every_profile():
         text = mapping[_IMPLEMENTER].decode()
         assert "Drive it first" in text and "no-driver:" in text
         assert "feel:" in text and "evidence.md" in text
+
+
+# --- standing checks apply only where the tree they inspect exists ---
+
+_HEADER = "| Check | Command | Pass condition |"
+_IOS_NA = "N/A — no ios/ folder"
+_WEB_NA = "N/A — no package.json or src/ folder"
+_WEB_TEST = "test -f package.json && test -d src"
+
+
+def _verifier(profile):
+    return pack_render.render(profile, "xx", "app")[_VERIFIER].decode()
+
+
+def test_ios_standing_checks_apply_only_with_an_ios_folder():
+    text = _verifier("ios")
+    assert "test -d ios" in text and _IOS_NA in text
+    start = text.index("test -d ios")
+    assert start < text.index(_HEADER, start) < text.index("No Double near money")
+
+
+def test_web_standing_checks_apply_only_with_a_web_app():
+    text = _verifier("web")
+    assert _WEB_TEST in text and _WEB_NA in text
+    start = text.index(_WEB_TEST)
+    assert (start < text.index(_HEADER, start)
+            < text.index("No raw hex outside the tokens file"))
+
+
+def test_both_carries_both_conditions():
+    text = _verifier("both")
+    for needle in ("test -d ios", _WEB_TEST, _IOS_NA, _WEB_NA):
+        assert needle in text
+
+
+def test_self_check_does_not_apply_without_the_app():
+    for profile, phrase in (("ios", "has no phone to drive"),
+                            ("web", "is not a web app")):
+        mapping = pack_render.render(profile, "xx", "app")
+        for key in (_IMPLEMENTER, _VERIFIER):
+            assert phrase in mapping[key].decode()
+    assert "pnpm exec playwright" in _verifier("web")
+
+
+def test_verifier_output_names_na_and_keeps_it_out_of_the_verdict():
+    for profile in ("web", "ios", "both"):
+        text = _verifier(profile)
+        assert "PASS/FAIL/MANUAL/N/A" in text
+        assert "never moves\n`VERIFY VERDICT`" in text

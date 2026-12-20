@@ -595,6 +595,35 @@ class _StatusClickHandler(NSObject):
             self._app._on_open_panel(None)
 
 
+#: The distributed notification a panel posts when a pinned Dock icon was
+#: clicked with no panel running (`DockLaunch.showRequest` in Lifecycle.swift).
+DOCK_OPEN_NOTIFICATION = "com.bob-companion.panel.dock-open"
+#: The launch argument the same panel passes when no menu bar is running.
+SHOW_PANEL_ARGUMENT = "--show-panel"
+
+
+class _DockOpenObserver(NSObject):
+    """Opens the panel when a Dock-launched panel hands its click over.
+
+    The Dock icon is the panel's; clicked while the panel is not running,
+    LaunchServices starts a lone panel that cannot live without us, so it
+    posts `DOCK_OPEN_NOTIFICATION` and exits. Any process may post it; the
+    only thing it can do is open the window, as a strip click would."""
+
+    def initWithApp_(self, app):
+        self = objc.super(_DockOpenObserver, self).init()
+        if self is None:
+            return None
+        self._app = app
+        return self
+
+    def dockOpen_(self, _note):
+        try:
+            self._app._open_panel_on("")
+        except Exception:
+            logger.exception("dock open failed")
+
+
 def _helper_line_for_main(helpers) -> str:
     """Main's "Helpers today" line: the hand-offs that ran where the lead
     runs, fallbacks counted (`launch_accounts.helper_line`)."""
@@ -3343,6 +3372,37 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         except Exception:
             logger.exception("talk warm-up failed")
 
+    def _warm_panel_for_dock(self, timer=None, show: bool = False) -> None:
+        """One-shot at launch: start the hidden panel so Dark Army has its Dock
+        icon (and badge) from the first moment, and a pinned icon lights up and
+        toggles instead of a second one appearing on the first strip click.
+        `show` is a launch from that Dock icon (`--show-panel`): open it.
+
+        AppKit main thread (a `rumps.Timer` callback). Never repeats."""
+        if timer is not None:
+            timer.stop()
+        try:
+            if not self._panel.available:
+                return
+            if show:
+                self._open_panel_on("")
+            elif not self._panel.alive():
+                self._push_panel_context(respawn=True)
+        except Exception:
+            logger.exception("dock warm-up failed")
+
+    def _observe_dock_open(self) -> None:
+        """Answer a Dock-launched panel's hand-off (`_DockOpenObserver`)."""
+        try:
+            from Foundation import NSDistributedNotificationCenter
+            observer = _DockOpenObserver.alloc().initWithApp_(self)
+            NSDistributedNotificationCenter.defaultCenter() \
+                .addObserver_selector_name_object_(
+                    observer, "dockOpen:", DOCK_OPEN_NOTIFICATION, None)
+            self._dock_open_observer = observer   # the center holds it weakly
+        except Exception:
+            logger.warning("could not observe Dock opens", exc_info=True)
+
     def _set_talk_enabled(self, enabled) -> None:
         """Hold-to-talk on or off. A preference only: the panel registers (or
         drops) the global key from the follow-up context push, so the daemon
@@ -5575,6 +5635,15 @@ def main():
     # gesture as today, never by the 30 s push (the crash-loop rule in
     # `_push_panel_context`).
     rumps.Timer(app._warm_panel_for_talk, 1.0).start()
+
+    # One Dock icon, whichever build: the panel is the Dock app, so it starts
+    # with us (hidden) and a pinned icon lights up instead of a second tile
+    # appearing later; a launch from that icon opens the window
+    # (`DockLaunch` in the panel's Lifecycle.swift).
+    show_from_dock = SHOW_PANEL_ARGUMENT in sys.argv
+    app._observe_dock_open()
+    rumps.Timer(lambda t: app._warm_panel_for_dock(t, show=show_from_dock),
+                1.2).start()
 
     # The strip's clock is instance-owned so `_animate_icon` can re-arm it, and
     # rumps' run() starts only decorated timers.

@@ -53,6 +53,23 @@ def test_the_good_fixture_checks_ok():
     (lambda o: o["ideas"][0].update(kind="feature"), "no direction idea"),
     (lambda o: o.update(ideas=[copy.deepcopy(o["ideas"][0])
                                for _ in range(21)]), "ideas must number"),
+    # The shortlist: six for a page, ten for a repository.
+    (lambda o: o.update(ideas=[dict(copy.deepcopy(o["ideas"][2]),
+                                    id="x%d" % n, rank=n)
+                               for n in range(1, 8)]),
+     "ideas must number 1 to 6 for a page, not 7"),
+    (lambda o: (o["source"].update(url="https://github.com/a/b"),
+                o.update(ideas=[dict(copy.deepcopy(o["ideas"][2]),
+                                     id="x%d" % n, rank=n)
+                                for n in range(1, 12)])),
+     "ideas must number 1 to 10 for a repository, not 11"),
+    # High has to discriminate.
+    (lambda o: [i.update(priority="high") for i in o["ideas"]],
+     "at most 2 high ideas, not 3"),
+    # Every idea names what Dark Army does today at a checked path:line.
+    (lambda o: o["ideas"][0].pop("today"), "idea replay-log: today must be"),
+    (lambda o: o["ideas"][1].update(today="Nothing like it exists."),
+     "idea cost-badge: today must be"),
 ])
 def test_each_bound_is_refused_in_words(mutate, expect):
     obj = _good()

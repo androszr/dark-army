@@ -225,6 +225,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var graceTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: System.Notification) {
+        // A pinned Dock icon clicked while Dark Army is off: start the app
+        // around us and leave (`DockLaunch`), before anything is claimed.
+        if DockLaunch.shouldHandOff(owned: owned, driven: driven, parent: getppid()),
+           let outer = DockLaunch.outerApp(executable: Bundle.main.executablePath
+                                           ?? CommandLine.arguments[0]) {
+            handDockLaunchOff(to: outer)
+            return
+        }
         // A regular app: Dock tile, Cmd-Tab entry, a real menu bar. The window
         // is ordinary now, and an ordinary window should be found where every
         // other window is.
@@ -378,6 +386,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // passes --hidden and drives it over stdin instead.
         if !owned {
             show(x: nil, y: nil)
+        }
+    }
+
+    /// Ask a running menu bar to open its panel, launch the app if none is
+    /// running, then exit — this instance never shows a window.
+    private func handDockLaunchOff(to outer: URL) {
+        Trace.log("dock launch handed to \(outer.lastPathComponent)")
+        DistributedNotificationCenter.default().postNotificationName(
+            .init(DockLaunch.showRequest), object: nil, userInfo: nil,
+            deliverImmediately: true)
+        let config = NSWorkspace.OpenConfiguration()
+        config.arguments = [DockLaunch.showArgument]
+        config.activates = true
+        NSWorkspace.shared.openApplication(at: outer, configuration: config) { _, error in
+            if let error { Trace.log("dock launch: could not open the app: \(error)") }
+            Task { @MainActor in PanelExit.now("dock launch handed off") }
         }
     }
 

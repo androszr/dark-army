@@ -35,8 +35,9 @@ enum CommChat {
         var text: String
         var tool: String = ""
         var brief: String = ""
-        /// Files the agent handed the person (`conversation.sent_files`):
-        /// drawn under its words on the Mac, ignored where nothing can.
+        /// Files the agent handed the person (`conversation.sent_files`), or
+        /// pictures the person pasted (`conversation.pasted_pictures`):
+        /// drawn under the words on the Mac, ignored where nothing can.
         var files: [String] = []
 
         init(seq: Int, kind: String, ts: Double, text: String,
@@ -74,7 +75,8 @@ enum CommChat {
         var tools: [String] = []
         /// For `.steps`: each call's one-line brief, in order.
         var briefs: [String] = []
-        /// For `.agent`: the files it handed the person, in order.
+        /// For `.agent`: the files it handed the person; for `.person`: the
+        /// pictures they pasted. In order.
         var files: [String] = []
     }
 
@@ -87,9 +89,11 @@ enum CommChat {
             let words = turn.text.trimmingCharacters(in: .whitespacesAndNewlines)
             switch turn.kind {
             case "user":
-                guard !words.isEmpty else { continue }
+                // A message of pictures alone still draws: its files are
+                // what the person sent.
+                guard !words.isEmpty || !turn.files.isEmpty else { continue }
                 out.append(Bubble(id: turn.seq, role: .person, text: words,
-                                  ts: turn.ts, lastSeq: turn.seq))
+                                  ts: turn.ts, lastSeq: turn.seq, files: turn.files))
             case "agent":
                 guard !words.isEmpty else { continue }
                 out.append(Bubble(id: turn.seq, role: .agent, text: words,
@@ -136,8 +140,9 @@ enum CommChat {
     /// which the chat leaves out), so a caller that only asks *is there
     /// anything* need not build them — the phone's dock asked on every
     /// keystroke.
-    static func drawsBubble(kind: String, text: String) -> Bool {
+    static func drawsBubble(kind: String, text: String, hasFiles: Bool = false) -> Bool {
         guard kind == "user" || kind == "agent" || kind == "note" else { return false }
+        if kind == "user" && hasFiles { return true }
         return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 

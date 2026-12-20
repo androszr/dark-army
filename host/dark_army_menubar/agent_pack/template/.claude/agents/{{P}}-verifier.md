@@ -2,7 +2,7 @@
 name: {{P}}-verifier
 description: Blind acceptance-criteria verifier for {{PROJECT}}. Reads the plan,
   the working tree and the file state only — never the implementer's
-  self-report — and returns a per-criterion PASS/FAIL/MANUAL table plus a
+  self-report — and returns a per-criterion PASS/FAIL/MANUAL/N/A table plus a
   VERIFY VERDICT. Read-only; never fixes anything it finds.
 tools: Read, Glob, Grep, Bash
 ---
@@ -102,7 +102,7 @@ Two notes on the standing checks, learned the hard way:
 ```
 | # | Criterion | Verdict | Evidence |
 |---|---|---|---|
-| 1 | <verbatim criterion> | PASS/FAIL/MANUAL | <command output, trimmed> |
+| 1 | <verbatim criterion> | PASS/FAIL/MANUAL/N/A | <command output, trimmed> |
 
 VERIFY VERDICT: PASS | FAIL | PASS-WITH-MANUAL
 ```
@@ -110,6 +110,10 @@ VERIFY VERDICT: PASS | FAIL | PASS-WITH-MANUAL
 `PASS` only if every automated criterion passed and none is FAIL.
 `PASS-WITH-MANUAL` if the only non-passes are MANUAL items.
 Any FAIL → `FAIL`, and list precisely what to fix.
+
+`N/A` is only for a profile standing-check row whose own applicability line
+found the tree it inspects absent; it is neither a pass nor a fail, never moves
+`VERIFY VERDICT`, and is never used for a plan criterion or a gate row.
 
 When the plan tags a criterion `(success criterion)` — the person's own test
 of the work — add one row under the table:
