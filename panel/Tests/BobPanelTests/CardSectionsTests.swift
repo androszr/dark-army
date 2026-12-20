@@ -501,6 +501,22 @@ final class CardSectionsTabTests: XCTestCase {
         XCTAssertEqual(CardSections.tabs(for: .backlog)[1], .plan)
     }
 
+    /// DECISIONS (20 Dec 2026): appended after DECISION, in every stage's order
+    /// exactly once, in the Plan tab, and never above MORE.
+    func testDecisionsIsInEveryOrderOnceAndLivesInThePlanTab() {
+        XCTAssertEqual(CardSections.Section.decisions.rawValue, "DECISIONS")
+        XCTAssertEqual(CardSections.tab(for: .decisions), .plan)
+        XCTAssertFalse(CardSections.pinned.contains(.decisions))
+        for stage in CardSections.Stage.allCases {
+            let order = CardSections.order(for: stage)
+            XCTAssertEqual(order.filter { $0 == .decisions }.count, 1, "\(stage)")
+            XCTAssertGreaterThan(order.firstIndex(of: .decisions)!,
+                                 order.firstIndex(of: .more)!, "\(stage)")
+            XCTAssertFalse(CardSections.leads(for: stage).contains(.decisions))
+        }
+        XCTAssertTrue(CardSections.sections(in: .plan, stage: .backlog).contains(.decisions))
+    }
+
     func testSectionsKeepTheStageOrder() {
         XCTAssertEqual(CardSections.sections(in: .work, stage: .done),
                        [.workRecord, .changes, .run, .session, .collaboration, .timeline])

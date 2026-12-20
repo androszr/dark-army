@@ -85,7 +85,9 @@ they did not have:
   `card_run_step_recorded`. A refusal ends "carry on": a report never fails or
   delays a run, and `references/implement.md` says never to retry one.
 - `dark_army_attach_plan` — a refinement session attaching the plan it wrote,
-  moving its card Prep → Backlog. Same no-`card_id` shape;
+  moving its card Prep → Backlog, and copying the plan's `## Interview
+  record` onto the card (`card_decisions`, replacing any earlier set).
+  Same no-`card_id` shape;
   `attach_plan_by_session` resolves in a two-rung ladder (the Prep card
   whose `refine_session_id` is the caller; failing that, exactly one Prep
   card the caller authored with no plan yet **within

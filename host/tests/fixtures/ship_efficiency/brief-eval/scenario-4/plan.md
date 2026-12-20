@@ -34,6 +34,10 @@ A set of runs each report a cost, and nobody adds them up today. This adds a hel
 
 `total_cost(rows)` sums the `cost` field of each run row, and `cost_summary(rows)` returns the one-line text `$<total> across <n> runs`.
 
+## Interview record
+
+- none
+
 ## Context
 
 A run row is a dict. Its `cost` is a number of dollars, or `None` when the provider reported no cost for that run (`docs/ship-efficiency.md`, *Money*). Stdlib-only tools live under `tools/` and are tested from `host/tests/` by loading them by path.

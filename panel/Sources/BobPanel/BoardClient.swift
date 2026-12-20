@@ -544,6 +544,16 @@ extension DaemonClient {
         await post(["action": "board_manual_clear", "card_id": cardId])
     }
 
+    /// Reopen one decision a plan recorded: marks it, sends the card back to
+    /// Prep and clears its plan, so the next Refine asks the question again.
+    /// A person's verb on the loopback door alone (`X-Bob-Token` rides
+    /// `post`); a card that is queued, running or finished is refused in
+    /// words and nothing changes.
+    func boardDecisionReopen(cardId: String, decisionId: String) async -> ActionResult {
+        await post(["action": "board_decision_reopen", "card_id": cardId,
+                    "decision_id": decisionId])
+    }
+
     /// Answer the one-way question a session parked on a card. A person's
     /// verb: `X-Bob-Token` rides `post`, and the daemon's store requires the
     /// echo of the question this press drew, so an answer to a question that

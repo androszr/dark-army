@@ -1,0 +1,33 @@
+# 0006. A person starts the work
+
+- **Status:** standing
+- **Decided:** 2026-09-05
+- **Source:** `CLAUDE.md` *Universal invariants*; `docs/context-board.md` *dispatch.py*
+
+## Decision
+
+Only a deliberate human gesture puts work in front of the launcher, and
+every start verb re-runs `dispatch.guard` under `_dispatch_lock`. The daemon
+never moves a card to Done on its own: only a person's Done press, a
+session's own close, or that press lent to Lead Agents on a Chief Agent
+hand-off does. The standing gestures the invariant names (goals, maintenance
+schedules, the daily review) are bounded exceptions, each behind its own
+switch.
+
+## Why
+
+A card that starts itself spends money and machine time nobody chose to
+spend. A card that closes itself says the work is accepted when nobody has
+looked.
+
+## Alternatives rejected
+
+- Starting every planned card as soon as the plan lands: no way to hold a
+  plan for a later day.
+- The daemon closing a card when its session ends: a finished run is not an
+  accepted one.
+
+## Revisit if
+
+A class of work is shown to be safe to start unattended (cheap, reversible
+and bounded) and a switch the person controls can hold it.
