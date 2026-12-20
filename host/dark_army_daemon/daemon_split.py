@@ -85,7 +85,9 @@ class LocalSplitMixin:
                 pass
             else:
                 if proxy is None:
-                    proxy = split_proxy.SplitProxy(self._split_model_now)
+                    proxy = split_proxy.SplitProxy(
+                        self._split_model_now,
+                        get_known=self._local_choice_tags)
                     self._split_proxy = proxy
                 if not proxy.serving:
                     await proxy.start()

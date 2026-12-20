@@ -263,14 +263,20 @@ def _local_endpoint() -> tuple:
 
 class SplitProxy:
     """The listener. `get_model()` returns the split model at request time
-    (`""` sends everything to Anthropic). `anthropic` and `local` are
-    `(host, port, ssl_context_or_None)` seams for the tests; production uses
-    the constants and a verifying default TLS context."""
+    (`""` sends everything to Anthropic). `get_known()`, when given, returns
+    the local tags a session started earlier may still name: a request for
+    one of them also goes to Ollama, so changing the split model does not
+    send a running session's turns to Anthropic under a name it refuses.
+    `anthropic` and `local` are `(host, port, ssl_context_or_None)` seams for
+    the tests; production uses the constants and a verifying default TLS
+    context."""
 
     def __init__(self, get_model: Callable[[], str], *, port: int = SPLIT_PORT,
                  anthropic: Optional[tuple] = None,
-                 local: Optional[tuple] = None):
+                 local: Optional[tuple] = None,
+                 get_known: Optional[Callable[[], list]] = None):
         self._get_model = get_model
+        self._get_known = get_known
         self._port = int(port)
         self._anthropic = anthropic
         self._local = local
@@ -380,7 +386,10 @@ class SplitProxy:
                     None, model_of, body)
             else:
                 model = model_of(body)
-            route = route_for(model, self._safe_model())
+            split = self._safe_model()
+            if model and model != split and model in self._safe_known():
+                split = model
+            route = route_for(model, split)
             try:
                 up_reader, upstream_writer, host_header = (
                     await self._open_upstream(route))
@@ -424,6 +433,14 @@ class SplitProxy:
             return str(self._get_model() or "")
         except Exception:  # noqa: BLE001 - an unreadable model is Anthropic
             return ""
+
+    def _safe_known(self) -> tuple:
+        if self._get_known is None:
+            return ()
+        try:
+            return tuple(str(t) for t in (self._get_known() or ()))
+        except Exception:  # noqa: BLE001 - an unreadable list is Anthropic
+            return ()
 
     async def _pipe(self, up_reader: asyncio.StreamReader,
                     writer: asyncio.StreamWriter) -> int:

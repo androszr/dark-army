@@ -243,6 +243,36 @@ def test_a_local_request_reaches_ollama_without_the_login():
     assert reply == b"".join(SSE)  # chunked SSE framing intact, verbatim
 
 
+def test_a_session_on_the_previous_split_model_still_reaches_ollama():
+    """The split model changed after a session started: its turns still name
+    the old tag, which Ollama lists, so they go to Ollama without the login
+    rather than to Anthropic under a name Anthropic refuses."""
+    old = "llama3.3:70b"
+
+    async def go():
+        ollama, anthropic = Fake(SSE), Fake([b"HTTP/1.1 200 OK\r\n\r\nno"])
+        await ollama.start()
+        await anthropic.start()
+        proxy = sp.SplitProxy(lambda: MODEL, port=0,
+                              anthropic=("127.0.0.1", anthropic.port, None),
+                              local=("127.0.0.1", ollama.port, None),
+                              get_known=lambda: [MODEL, old])
+        await proxy.start()
+        try:
+            request, _ = _request(proxy, old)
+            await _exchange(proxy, request)
+        finally:
+            await proxy.stop()
+            await ollama.stop()
+            await anthropic.stop()
+        return ollama, anthropic
+
+    ollama, anthropic = _run(go())
+    assert anthropic.heads == []
+    assert len(ollama.heads) == 1
+    assert "sk-ant-secret" not in ollama.heads[0]
+
+
 def test_a_claude_request_reaches_anthropic_with_the_login():
     async def go():
         ollama, anthropic = Fake(SSE), Fake(SSE)
@@ -562,7 +592,7 @@ def test_requests_beyond_the_limit_queue_and_a_big_body_still_routes():
 def test_off_keeps_a_started_listener_for_running_sessions(daemon, monkeypatch):
     real = sp.SplitProxy
     monkeypatch.setattr(sp, "SplitProxy",
-                        lambda get_model: real(get_model, port=0))
+                        lambda get_model, **kw: real(get_model, port=0, **kw))
 
     async def go():
         daemon.set_local_split("background", "")

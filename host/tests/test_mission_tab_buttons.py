@@ -69,7 +69,12 @@ def test_mission_tabs_are_drawn_like_the_agents_terminal_tabs():
     Terminals view: state mark, name over state word, outlined card, 40pt."""
     strip = _strip()
     assert "TerminalsPane<EmptyView, EmptyView>.colour(state)" in strip
-    assert "Theme.mono(11, weight: on ? .semibold : .regular)" in strip
+    # The name is drawn by `tabName` (it also carries the LOCAL mark).
+    assert "tabName(id, on: on)" in strip
+    code = RAIL.read_text()
+    at = code.index("private func tabName(_ id: String, on: Bool)")
+    name = code[at:code.index("\n    }\n", at)]
+    assert "Theme.mono(11, weight: on ? .semibold : .regular)" in name
     assert ".frame(height: 40)" in strip
     assert "PanelMetrics.terminalHeader" not in strip
     body = RAIL.read_text()
