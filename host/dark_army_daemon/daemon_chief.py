@@ -11,7 +11,10 @@ the acts (`plans/2026-12-20-chief-agent.md`, `docs/chief-agent.md`):
   finished card's Review & merge: the ordinary `review_merge_card`, which
   starts one Claude helper that reviews the branch, repairs it and merges
   on `VERDICT: SHIP` (a STOP, a conflict or a failed check stays the
-  person's). Only Bob may call it, and only on the person's word.
+  person's). Bob or a Lead Agents tab on Claude may call it (Bob hands
+  Review & merge down to Lead Agents by design), only on the person's word;
+  Support Agents and every other session are refused. Each step of the
+  press reaches Bob as a briefing line (`chief.diff`).
 * **`chief_delegate`** — `dark_army_delegate`. Hands one message to a free
   Lead Agents (or Support Agents) tab, as that conversation's own person
   (`reply_to_session`: the same lane the phone's Comm uses), and remembers
@@ -45,6 +48,8 @@ logger = logging.getLogger("dark-army.chief")
 
 #: Refusals in the person's words.
 CHIEF_ONLY_REFUSAL = "only the Chief Agent can do that"
+REVIEW_MERGE_ONLY_REFUSAL = (
+    "only the Chief Agent or Lead Agents can press Review & merge")
 CHIEF_DELEGATE_TARGET_REFUSAL = "delegate to 'mission' or 'support'"
 CHIEF_DELEGATE_EMPTY_REFUSAL = "say what the delegate should do"
 CHIEF_DELEGATE_TOO_LONG_REFUSAL = (
@@ -151,13 +156,26 @@ class ChiefMixin:
 
     # --- dark_army_review_merge ----------------------------------------
 
+    def _may_review_merge(self, session_id: str) -> bool:
+        """Bob, or a Lead Agents conversation on Claude (the main tab or an
+        extra one); never a Support Agents tab on the local model."""
+        if self._is_chief_session(session_id):
+            return True
+        if not self._is_mission_session(session_id):
+            return False
+        snap = self.mission_snapshot() or {}
+        tab = next((t for t in snap.get("tabs") or []
+                    if str(t.get("session_id") or "") == session_id), None)
+        return not (tab and (tab.get("support") or tab.get("local_model")))
+
     async def chief_review_merge(self, session_id: str, card_id: str) -> tuple:
         """Bob presses Review & merge on a finished card. `(card_or_None,
         detail)`. The press is the ordinary `review_merge_card` — its gate,
         its line, its helper — so Bob gets nothing a person's press would
-        not."""
-        if not self._is_chief_session(session_id):
-            return None, CHIEF_ONLY_REFUSAL
+        not. Lead Agents may press it too: Bob hands Review & merge down to
+        them, so a refusal here left the hand-off with no hands."""
+        if not self._may_review_merge(session_id):
+            return None, REVIEW_MERGE_ONLY_REFUSAL
         if self._board is None:
             return None, "the board is not open"
         card_id = str(card_id or "").strip()
@@ -188,7 +206,8 @@ class ChiefMixin:
             session_id, str(msg.get("card_id") or ""))
         if card is None:
             return {"ok": False, "detail": detail}
-        logger.info("the Chief Agent pressed Review & merge on board card %s",
+        who = "the Chief Agent" if self._is_chief_session(session_id) else "Lead Agents"
+        logger.info("%s pressed Review & merge on board card %s", who,
                     str(card.get("id") or "")[:8])
         return {"ok": True, "detail": detail, "title": card.get("title"),
                 "project": card.get("project")}

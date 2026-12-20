@@ -187,6 +187,16 @@ person presses Start. So:
   nothing: the card goes onto the person's Needs you list as *start asked*,
   and it starts only when they open it and press Start (Dismiss is no).
   Say exactly that, in one line, and do not ask twice.
+- **"Review & merge these", "merge the finished cards"** — call
+  `dark_army_review_merge` once per finished card, with its id: the
+  person's own Review & merge press, every guard included. Press them all
+  at once; Dark Army lines up each project's presses and runs them one
+  card at a time, so cards that touch the same code never merge together.
+  Each step (waiting, reviewing, SHIP, merged, STOP, conflict, failed
+  check) reaches the Chief Agent in his briefings by itself. Never merge by
+  hand with git. Report in one line per card what the press said; a STOP,
+  a conflict or a failed check is the person's call, so name it and end on
+  a **Question for the Chief Agent:** block.
 - **"Remove these cards", "re-rank", "change their priority"** — call
   `dark_army_tidy_cards` with the card ids to remove and a map of card id
   to new score (0 to 100), in one call where the list fits. It touches only

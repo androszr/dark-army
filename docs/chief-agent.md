@@ -84,7 +84,12 @@ the channel port, never from the message.
   his, but his brief does not press it: by design he hands Review & merge
   to Lead Agents with `dark_army_delegate`, only on the person's word (their
   pick in a `Next` interview counts), and reports that hand-off as the
-  normal route, never as a missing tool. Diary `chief_card_reviewed`.
+  normal route, never as a missing tool. **Lead Agents presses it**: the
+  daemon's gate (`_may_review_merge`) lets Bob and every Lead Agents tab on
+  Claude through and refuses Support Agents and every other session (20 Dec
+  2026: the gate once let only Bob through, so the hand-off had no hands).
+  Presses on one project wait in its line, one card at a time, exactly as
+  the person's. Diary `chief_card_reviewed`, whoever pressed.
 
 Every other channel verb is pre-approved for him and re-checks its caller as
 Lead Agents' verbs do: `_is_mission_session` counts his tab.

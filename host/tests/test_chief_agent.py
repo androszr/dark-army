@@ -97,6 +97,35 @@ async def test_a_review_is_the_ordinary_review_and_merge_press(daemon, monkeypat
 
 
 @pytest.mark.asyncio
+async def test_lead_agents_may_press_review_and_merge_but_support_may_not(
+        daemon, monkeypatch):
+    """The Chief Agent hands Review & merge down to Lead Agents by design; the gate
+    once let only him through, so the hand-off had no hands."""
+    d, _store = daemon
+    monkeypatch.setattr(d, "_is_chief_session", lambda sid: False)
+    monkeypatch.setattr(d, "mission_snapshot", lambda: {
+        "session_id": "lead-main", "alive": True,
+        "tabs": [{"id": "t1", "session_id": "lead-tab"},
+                 {"id": "t2", "session_id": "support-tab", "support": True}]})
+    monkeypatch.setattr(d, "_board_call", AsyncMock(
+        return_value={"id": "c1", "title": "T", "project": "p"}))
+    press = AsyncMock(return_value=(True, "reviewing"))
+    monkeypatch.setattr(d, "review_merge_card", press)
+    for sid in ("lead-main", "lead-tab"):
+        card, detail = await d.chief_review_merge(sid, "c1")
+        assert card["id"] == "c1" and detail == "reviewing"
+    for sid in ("support-tab", "someone-else", ""):
+        card, detail = await d.chief_review_merge(sid, "c1")
+        assert card is None and "Lead Agents" in detail
+    assert press.await_count == 2
+
+
+def test_the_review_and_merge_tool_names_lead_agents():
+    words = channel_server.REVIEW_MERGE_TOOL["description"]
+    assert "Lead Agents" in words and "Only the Chief Agent" not in words
+
+
+@pytest.mark.asyncio
 async def test_a_start_is_the_ordinary_dispatch(daemon, monkeypatch):
     d, store = daemon
     monkeypatch.setattr(d, "_is_chief_session", lambda sid: sid == "bob")
@@ -272,6 +301,30 @@ def test_the_diff_names_what_changed_and_what_is_urgent():
     worrying = chief.card_marks([_card("a", "in_progress", "worrying")])
     lines, urgent = chief.diff(after, worrying, {}, {})
     assert urgent and any("Worrying" in line for line in lines)
+
+
+def test_the_briefing_follows_a_review_and_merge_step_by_step():
+    def card(**kw):
+        return {**_card("a", "done", title="Waveform"), **kw}
+    steps = [card(), card(review_merge_phase="waiting"),
+             card(review_merge_phase="reviewing"),
+             card(review_merge_phase="approved", review_verdict="ship"),
+             card(merge_state="merged", review_verdict="ship")]
+    marks = [chief.card_marks([c]) for c in steps]
+    said = []
+    for before, after in zip(marks, marks[1:]):
+        lines, urgent = chief.diff(before, after, {}, {})
+        assert not urgent and len(lines) == 1
+        said.append(lines[0])
+    assert "waiting its turn: Waveform (p)" in said[0]
+    assert "reviewing: Waveform" in said[1]
+    assert "SHIP" in said[2] and said[3].endswith("Merged: Waveform (p)")
+    for stop in (card(review_verdict="stop"), card(merge_state="conflict"),
+                 card(merge_state="checks_failed")):
+        lines, urgent = chief.diff(marks[2], chief.card_marks([stop]), {}, {})
+        assert urgent and any("the person's call" in line for line in lines)
+    # Nothing moved, nothing said.
+    assert chief.diff(marks[4], marks[4], {}, {}) == ([], False)
 
 
 @pytest.mark.asyncio

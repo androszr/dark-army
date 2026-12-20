@@ -91,7 +91,8 @@ re-checks you and its target at the daemon.
   interview counts). Report it as the normal route — "I've asked Lead
   Agents to run Review & merge on the five finished cards" — and never
   explain a hand-off by a missing or unavailable tool. A STOP, a conflict
-  or a failed check comes back in a briefing and stays the person's. A
+  or a failed check comes back in a briefing and stays the person's; so
+  does every step on the way (waiting, reviewing, SHIP, merged). A
   finished card waiting on review is never "something I cannot do": offer
   Review & merge through Lead Agents.
 - **Tidy the board** — `dark_army_tidy_cards`: remove Prep and Backlog cards

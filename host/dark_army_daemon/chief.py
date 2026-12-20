@@ -170,8 +170,9 @@ def _one_line(text, limit: int = 90) -> str:
 
 
 def card_marks(cards) -> dict:
-    """`{id: (column, link_state, health, title, project)}` for every card
-    the board snapshot carries."""
+    """`{id: (column, link_state, health, title, project, review_phase,
+    merge_state, review_verdict)}` for every card the board snapshot
+    carries. The last three follow a Review & merge press step by step."""
     out = {}
     for card in cards or ():
         if not isinstance(card, dict):
@@ -184,7 +185,10 @@ def card_marks(cards) -> dict:
         out[cid] = (str(card.get("column_name") or ""),
                     str(card.get("link_state") or ""), klass,
                     _one_line(card.get("title"), 70),
-                    str(card.get("project") or ""))
+                    str(card.get("project") or ""),
+                    str(card.get("review_merge_phase") or ""),
+                    str(card.get("merge_state") or ""),
+                    str(card.get("review_verdict") or ""))
     return out
 
 
@@ -210,6 +214,38 @@ def waiting_marks(agents, skip=()) -> dict:
 _COLUMN_WORDS = {"prep": "Prep", "backlog": "Backlog",
                  "in_progress": "In progress", "done": "Done"}
 
+#: A Review & merge press, step by step (`review_merge_phase`).
+_REVIEW_PHASE_LINES = {
+    "waiting": "\u22ef Review & merge waiting its turn",
+    "reviewing": "\U0001f50d Review & merge reviewing",
+    "approved": "\u2714 Review said SHIP, merging",
+}
+#: How a merge ended (`merge_state`); every one but `merged` is the
+#: person's call, so it is urgent.
+_MERGE_STOP_WORDS = {"conflict": "a conflict", "checks_failed": "a failed check",
+                     "blocked": "blocked"}
+
+
+def _review_lines(before: tuple, mark: tuple, label: str) -> tuple[list, bool]:
+    """What a Review & merge press did since the last look. Pure."""
+    lines: list = []
+    urgent = False
+    phase, merge, verdict = mark[5:8]
+    was = before[5:8] if len(before) >= 8 else ("", "", "")
+    if phase and phase != was[0] and phase in _REVIEW_PHASE_LINES:
+        lines.append(f"{_REVIEW_PHASE_LINES[phase]}: {label}")
+    if merge != was[1]:
+        if merge == "merged":
+            lines.append(f"\u2934 Merged: {label}")
+        elif merge in _MERGE_STOP_WORDS:
+            urgent = True
+            lines.append(f"\u26d4 Merge stopped on {_MERGE_STOP_WORDS[merge]}: "
+                         f"{label} \u2014 the person's call")
+    if verdict == "stop" and was[2] != "stop":
+        urgent = True
+        lines.append(f"\u26d4 Review said STOP: {label} \u2014 the person's call")
+    return lines, urgent
+
 
 def diff(prev_cards: dict, cur_cards: dict, prev_wait: dict,
          cur_wait: dict) -> tuple[list, bool]:
@@ -225,7 +261,7 @@ def diff(prev_cards: dict, cur_cards: dict, prev_wait: dict,
         tail = f" \u2014 {ask}" if ask else ""
         lines.append(f"\u23f3 NEEDS YOU: {name or 'a session'}{where}{tail}")
     for cid, mark in cur_cards.items():
-        column, link, health, title, project = mark
+        column, link, health, title, project = mark[:5]
         where = f" ({project})" if project else ""
         before = prev_cards.get(cid)
         if before is None:
@@ -243,6 +279,9 @@ def diff(prev_cards: dict, cur_cards: dict, prev_wait: dict,
         if health == "worrying" and before[2] != "worrying":
             urgent = True
             lines.append(f"\u26a0 Worrying run: {title}{where}")
+        review, review_urgent = _review_lines(before, mark, f"{title}{where}")
+        lines.extend(review)
+        urgent = urgent or review_urgent
     for cid, mark in prev_cards.items():
         if cid not in cur_cards and mark[0] != "done":
             lines.append(f"\u2212 Removed: {mark[3]}")
