@@ -71,6 +71,11 @@ enum CardSections {
         /// labels keep their lines). Pinned and first after STATUS, and
         /// it draws nothing on a card with no question.
         case decision = "DECISION"
+        /// The questions asked when the plan was written, each with the
+        /// option chosen, who chose it, when and why (added 20 Dec 2026,
+        /// after DECISION so the earlier labels keep their lines). Lives in
+        /// the Plan tab; draws nothing on a card whose plan recorded none.
+        case decisions = "DECISIONS"
     }
 
     /// Where the card is in its life. Four columns, with In progress split
@@ -126,32 +131,32 @@ enum CardSections {
         switch stage {
         case .prep:
             return [.status, .decision, .verbs, .queue, .dependencies, .more, .report, .editor, .objective,
-                    .instructions, .crew, .otherVerbs, .collaboration, .timeline,
+                    .decisions, .instructions, .crew, .otherVerbs, .collaboration, .timeline,
                     .attachments, .documents, .thread, .danger]
         case .backlog:
-            return [.status, .decision, .verbs, .queue, .dependencies, .more, .plan, .report, .editor,
+            return [.status, .decision, .verbs, .queue, .dependencies, .more, .plan, .decisions, .report, .editor,
                     .objective, .instructions, .crew, .otherVerbs, .collaboration,
                     .timeline, .documents, .attachments, .thread, .danger]
         case .running:
             return [.status, .decision, .verbs, .queue, .dependencies, .more, .report, .session, .thread,
-                    .manualCheck, .workRecord, .plan, .instructions, .editor,
+                    .manualCheck, .workRecord, .plan, .decisions, .instructions, .editor,
                     .crew, .run, .otherVerbs, .objective, .collaboration,
                     .timeline, .attachments, .documents, .danger]
         case .manualCheck:
             return [.status, .decision, .manualCheck, .verbs, .queue, .dependencies, .more, .workRecord,
-                    .report, .run, .plan, .instructions, .editor, .crew, .session,
+                    .report, .run, .plan, .decisions, .instructions, .editor, .crew, .session,
                     .thread, .otherVerbs, .objective, .collaboration, .timeline,
                     .attachments, .documents, .danger]
         case .ended:
             return [.status, .decision, .report, .verbs, .queue, .dependencies, .more, .workRecord,
                     .changes, .run,
-                    .manualCheck, .closeSignature, .plan, .instructions, .editor,
+                    .manualCheck, .closeSignature, .plan, .decisions, .instructions, .editor,
                     .session, .thread, .crew, .otherVerbs, .objective,
                     .collaboration, .timeline, .attachments,
                     .documents, .danger]
         case .done:
             return [.status, .decision, .manualCheck, .closeSignature, .report, .verbs, .queue, .dependencies, .more,
-                    .objective, .workRecord, .changes, .run, .plan, .instructions, .crew,
+                    .objective, .workRecord, .changes, .run, .plan, .decisions, .instructions, .crew,
                     .session, .thread, .editor, .otherVerbs, .collaboration,
                     .timeline, .attachments, .documents, .danger]
         }
@@ -396,7 +401,7 @@ enum CardSections {
             return .summary
         case .workRecord, .changes, .run, .session, .collaboration, .timeline:
             return .work
-        case .plan, .instructions, .crew, .documents, .attachments: return .plan
+        case .plan, .decisions, .instructions, .crew, .documents, .attachments: return .plan
         case .thread: return .messages
         case .editor, .danger: return .edit
         }

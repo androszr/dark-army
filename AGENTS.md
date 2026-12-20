@@ -66,8 +66,7 @@ says whose a red test is (`.claude/skills/buildidea/references/implement.md`).
 
 ## Conventions
 
-- **macOS only.** Windows support was explored and fully reverted (`71a011f`). Do not
-  reintroduce `sys.platform` branching without an explicit decision.
+- Standing no's (macOS only, and more): `docs/decisions/`.
 - Cast art is generated, not hand-edited — `tools/pixelgrid_ingest.py` then
   `tools/menubar_cast_icons.py`. Read the first tool's docstring before touching
   the conversion; the source art is not on an integer pixel grid.

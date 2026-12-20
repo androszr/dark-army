@@ -125,6 +125,11 @@ struct BoardCardSheet: View {
     /// Nil until it lands and nil from an older daemon, which is what draws
     /// the TIMELINE row absent.
     @State private var timeline: CardTimelineReport?
+    /// The questions the card's plan recorded, off the same single-card read
+    /// (no second request), with the card it was read for so a swap to another
+    /// card never draws the last one's. Nil until it lands and from an older
+    /// daemon, which draws the DECISIONS section absent.
+    @State private var decisionsRead: (cardId: String, rows: [CardDecision])?
     /// What the agent checked itself, off the same single-card read as the
     /// timeline (no second request); nil until it lands, and from an older
     /// daemon.
@@ -892,6 +897,7 @@ struct BoardCardSheet: View {
             return !live.dependencies.isEmpty || !live.dependents.isEmpty
                 || live.column != "done"
         case .timeline: return timeline != nil
+        case .decisions: return !decisionRows.isEmpty
         case .documents: return !documentPaths.isEmpty
         case .attachments: return !live.attachments.isEmpty
         // Delete is in the header's ⋯ menu and confirmed under the header.
@@ -1097,6 +1103,7 @@ struct BoardCardSheet: View {
         case .queue: queueSection
         case .dependencies: dependenciesSection
         case .timeline: timelineSection
+        case .decisions: decisionsSection
         case .documents: documents
         case .attachments: existingAttachments
         case .danger: dangerZone
@@ -1116,6 +1123,78 @@ struct BoardCardSheet: View {
     }
 
     // MARK: - Timeline
+
+    /// Reopen is offered on a card still waiting to be built: Prep or
+    /// Backlog, and not queued. The daemon re-checks at the write.
+    private var canReopen: Bool {
+        guard let live else { return false }
+        return (live.column == "prep" || live.column == "backlog") && !live.isQueued
+    }
+
+    private func reopenDecision(_ row: CardDecision) {
+        guard let live else { return }
+        let id = live.id
+        Task { @MainActor in
+            let result = await client.boardDecisionReopen(cardId: id, decisionId: row.id)
+            // The daemon's words, inline, as the manual-check press does.
+            if !result.ok { state.refusals[id] = result.detail }
+            await client.refresh()
+            await loadTimeline()
+        }
+    }
+
+    /// The decisions read for the card on screen, `[]` for any other card.
+    private var decisionRows: [CardDecision] {
+        guard let live, let read = decisionsRead, read.cardId == live.id else { return [] }
+        return read.rows
+    }
+
+    /// What was asked when the plan was written and what was chosen: one
+    /// block per record, drawn verbatim from the daemon's copy. A record of
+    /// choices, so no checkbox and no verb.
+    @ViewBuilder
+    private var decisionsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(decisionRows) { row in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.question)
+                        .font(Theme.mono(11, weight: .medium))
+                        .foregroundStyle(Theme.phosphor)
+                        .fixedSize(horizontal: false, vertical: true)
+                    (Text("Chose ").foregroundColor(Theme.dim)
+                        + Text(row.chosen.isEmpty ? "—" : row.chosen)
+                            .fontWeight(.semibold).foregroundColor(Theme.phosphor)
+                        + Text(row.others.isEmpty ? "" : "  ·  not " + row.others.joined(separator: ", "))
+                            .foregroundColor(Theme.dim))
+                        .font(Theme.mono(11))
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 8) {
+                        Text(row.byLine + (row.reopened ? " · Reopened" : ""))
+                            .font(Theme.mono(10))
+                            .foregroundStyle(Theme.dim)
+                        // A dim word, never the card's one outlined verb.
+                        if canReopen, !row.reopened {
+                            Button("Reopen") { reopenDecision(row) }
+                                .buttonStyle(.plain)
+                                .clickable()
+                                .font(Theme.mono(10))
+                                .foregroundStyle(Theme.muted)
+                                .accessibilityHint("Sends the card back to Prep to ask this question again")
+                        }
+                    }
+                    if !row.why.isEmpty {
+                        Text(row.why)
+                            .font(Theme.mono(10))
+                            .foregroundStyle(Theme.dim)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .textSelection(.enabled)
+    }
 
     /// The moments in the card's life, in the daemon's order, three columns:
     /// when / what (and its note) / the time since the previous row. Words
@@ -1202,12 +1281,17 @@ struct BoardCardSheet: View {
     }
 
     private func loadTimeline() async {
-        guard !isComposer, let live else { timeline = nil; evidence = nil; return }
+        guard !isComposer, let live else {
+            timeline = nil; evidence = nil; decisionsRead = nil; return
+        }
         let id = live.id
         // Held answer first (`CardFetchHold`); a failed read keeps it.
         timeline = client.cardHold.timeline.value(for: id)
         guard let report = await client.boardCardReport(id) else { return }
-        if !Task.isCancelled { evidence = report.evidence }
+        if !Task.isCancelled {
+            evidence = report.evidence
+            decisionsRead = report.decisions.map { (cardId: id, rows: $0) }
+        }
         guard let fresh = report.timeline else { return }
         client.cardHold.timeline.store(fresh, for: id)
         if !Task.isCancelled { timeline = fresh }

@@ -16,8 +16,9 @@ questions, one at a time, with at most three unanswered questions. When zero
 questions are needed, state the settled assumptions and proceed. Never ask the
 person to restate a settled objective. If they say "use recommendations" or
 "go with your recommendations", record the recommendations as assumptions and
-proceed. Record answers and assumptions as a key/value map and pass that map to
-the planner with the `Objective:` block verbatim.
+proceed. Record each answer and assumption as a record (question, options, chosen,
+person or assumed, why) and pass them to the planner with the `Objective:`
+block verbatim.
 
 **An `AUTOPILOT —` paragraph in the prompt overrides this phase and
 Phase 4's question.** The card belongs to a running goal and nobody is
@@ -71,7 +72,7 @@ where there is no card>"` and this prompt:
 Mode: new
 Idea: <idea text>
 Answers:
-- <key>: <value>
+- <question> | <options> | <chosen> | person or assumed | <why>
 objective: <the Objective: block from the dispatched prompt, verbatim — omit
   the line when there was none>
 plan_path: <abs path>

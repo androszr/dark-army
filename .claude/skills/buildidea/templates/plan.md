@@ -75,6 +75,12 @@ exist only down here in spirit, and nothing down here gets summarized away.
 
 <One paragraph, in the user's terms. What they asked for and why.>
 
+## Interview record
+
+<!-- One line per question asked or assumption made. Dark Army copies these onto the card when the plan is attached. By: person | assumed. `- none` if there were none. -->
+
+- **Asked:** <question> **Options:** <a> | <b> **Chose:** <a> **By:** person **Why:** <one line>
+
 ## Context
 
 <What already exists that this touches. Cite real paths and symbols —

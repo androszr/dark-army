@@ -130,7 +130,7 @@ are the territory, kept current there.
 ## Universal invariants
 
 The rules every change must keep, whichever subject it touches. Each is
-stated in full, with its reasons, in the subject document named.
+stated in full, with its reasons, in the subject document named. Standing no's: `docs/decisions/`.
 
 - **macOS only.** No `sys.platform` branches in `host/` without an explicit
   decision.

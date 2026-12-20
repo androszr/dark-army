@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Iterable, Mapping
 
 from .board import MAX_BLOCKERS, parse_stages
+from .board_card_decisions_store import clean_record, MAX_CARD_DECISIONS
 from . import areas, merges
 
 logger = logging.getLogger(__name__)
@@ -716,3 +717,67 @@ def read_plan_heading(path) -> str:
     if not path:
         return ""
     return parse_plan_heading(read_plan_text(Path(str(path))))
+
+
+# --- the interview record --------------------------------------------------
+
+_DATE_LINE = re.compile(r"^(?:-\s*)?\*\*Date:\*\*\s*(\d{4}-\d{2}-\d{2})\b")
+_RECORD_LINE = re.compile(
+    r"^-\s*\*\*Asked:\*\*\s*(?P<question>.*?)\s*\*\*Options:\*\*\s*"
+    r"(?P<options>.*?)\s*\*\*Chose:\*\*\s*(?P<chosen>.*?)\s*\*\*By:\*\*\s*"
+    r"(?P<by>.*?)\s*\*\*Why:\*\*\s*(?P<why>.*)$")
+
+
+def _placeholder(value: str) -> bool:
+    value = value.strip()
+    return value.startswith("<") and value.endswith(">")
+
+
+def parse_interview_record(text: str) -> list:
+    """The plan's `## Interview record` bullets as records, in order:
+    `{question, options[], chosen, by, why, decided_on}`.
+
+    Only the lines between that heading and the next `## ` count (a bullet
+    quoted elsewhere is prose), each matched on the five bold labels in order.
+    `Options` splits on ` | `; `By` is `person` or `assumed`, anything else
+    reading as `assumed`; a template placeholder (`<...>`) in the question or
+    the choice, and a `- none` line, yield nothing. `decided_on` is the plan's
+    `**Date:**` header, `""` without one. Clamped and capped at
+    `MAX_CARD_DECISIONS` (`clean_record`). Pure."""
+    text = text or ""
+    decided_on = ""
+    for line in _header_lines(text):
+        match = _DATE_LINE.match(line.strip())
+        if match:
+            decided_on = match.group(1)
+            break
+    records: list = []
+    inside = False
+    for line in text.splitlines():
+        if line.startswith("## "):
+            inside = line.strip().lower() == "## interview record"
+            continue
+        if not inside:
+            continue
+        match = _RECORD_LINE.match(line.strip())
+        if not match:
+            continue
+        found = match.groupdict()
+        if _placeholder(found["question"]) or _placeholder(found["chosen"]):
+            continue
+        record = clean_record({
+            "question": found["question"],
+            "options": [o for o in found["options"].split(" | ")
+                        if o.strip() and not _placeholder(o)],
+            "chosen": found["chosen"], "by": found["by"],
+            "why": "" if _placeholder(found["why"]) else found["why"],
+            "decided_on": decided_on})
+        if record:
+            records.append(record)
+        if len(records) >= MAX_CARD_DECISIONS:
+            break
+    return records
+
+
+def read_plan_interview_record(path) -> list:
+    return parse_interview_record(read_plan_text(path))

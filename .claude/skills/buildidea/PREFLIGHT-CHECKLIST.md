@@ -194,3 +194,16 @@ fi
 ```
 
 *Fix:* re-spawn the planner with `mode: iterate` to fill `## Analytics`.
+
+## 16. Interview record line missing a label — WARN
+
+Dark Army copies `## Interview record` onto the card at the attach
+(`board_workflow.parse_interview_record`); a line without all five labels is
+dropped there.
+
+```bash
+awk '/^## Interview record/{f=1;next} /^## /{f=0} f && /^- / && !/^- none/' "$PLAN" \
+  | grep -vE '^- \*\*Asked:\*\*.*\*\*Options:\*\*.*\*\*Chose:\*\*.*\*\*By:\*\*.*\*\*Why:\*\*' \
+  | sed 's/^/  /' | grep -q . \
+  && echo "WARN: an ## Interview record line lacks one of Asked / Options / Chose / By / Why (lines above) — it will not reach the card"
+```

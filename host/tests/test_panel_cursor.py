@@ -309,7 +309,9 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # 2026-12-20 the Chief Agent: his banner, his own question's Answer in his
     # conversation on the Chief tab (`ChiefBanner`, `ChiefOwnQuestion`) and
     # the Chief tab's answer rows that landed the same day: 336 to 340.
-    assert 80 <= count <= 340, (
+    # 2026-12-20 the card's Reopen word beside each recorded decision
+    # (`BoardCardSheet.decisionsSection`): 340 to 341.
+    assert 80 <= count <= 341, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )
