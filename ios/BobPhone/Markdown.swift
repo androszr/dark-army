@@ -668,8 +668,9 @@ struct MarkdownText: View, Equatable {
             MarkdownCodeBlock(text: block.text, lang: block.lang, base: base, mono: mono,
                               onCopy: onCopyCode)
                 .onAppear {
-                    // A block that fell back to code is counted as such.
-                    if MarkdownBlocks.kinds.contains(block.lang) {
+                    // A block that fell back to code is counted as such; a
+                    // fence still open is still being written, not a fallback.
+                    if !block.unclosed, MarkdownBlocks.kinds.contains(block.lang) {
                         MarkdownBlockSeen.note(kind: block.lang, native: false,
                                                source: block.text)
                     }
