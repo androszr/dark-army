@@ -302,7 +302,9 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # picture and the file row each open it (`CommSentFiles.swift`): 330 to 332.
     # 2026-12-19 Switch to local model beside Low priority (`SwitchLocalBar`):
     # 332 to 333.
-    assert 80 <= count <= 333, (
+    # 2026-12-20 REVIEW & MERGE ALL's Stop after this one
+    # (`DeployGroupView.swift`): 333 to 334.
+    assert 80 <= count <= 334, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )
