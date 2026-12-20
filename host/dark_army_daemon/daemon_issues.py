@@ -246,6 +246,90 @@ class IssueVerbsMixin:
 
     # --- the papercut door ---------------------------------------------------
 
+    @staticmethod
+    def _papercut_mirror_target(root: str, kind: str, subject: str,
+                                known) -> tuple:
+        """`(own_root, mirror_key)` when the subject is something Dark Army's
+        pack ships and a copy belongs on Dark Army's own board, else
+        `("", "")`. BLOCKING (file reads, a glob): executor only, never under
+        the board write lock. A failure here never costs the project's card."""
+        try:
+            from .daemon_board import _find_own_checkout
+            own = dispatch.normalise_root(str(_find_own_checkout() or ""))
+            if not own or own == root or own not in known:
+                return "", ""
+            from dark_army_menubar import pack_install, pack_ledger, pack_render
+            entry = pack_ledger.entry(root)
+            if entry is None:
+                return "", ""
+            source = pack_install.pack_root()
+            if source is None:
+                return "", ""
+            key = papercut.mirror_key(
+                kind, subject, pack_render.shipped_manifest(source),
+                str(entry.get("prefix") or ""))
+            return (own, key) if key else ("", "")
+        except Exception:
+            logger.debug("papercut mirror lookup failed", exc_info=True)
+            return "", ""
+
+    async def _papercut_leg(self, *, root, project_label, reported_from, key,
+                            clean, card_title, removed, who, day, session_id,
+                            mirrored, ledger, author) -> dict:
+        """One root's file-or-fold. Called with `_board_write_lock` ALREADY
+        held (an `asyncio.Lock` is not re-entrant); never touches the session
+        ledger's per-session count. `card_title` arrives already redacted. Returns `{"status": "filed" | "folded" |
+        "note_capped" | "day_capped" | "failed", "card_id", "title",
+        "detail"}`."""
+        cards = await self._board_call("cards") or []
+        mine = [c for c in cards
+                if c.get("filed_by") == card_source.FILED_BY_PAPERCUT
+                and dispatch.normalise_root(str(c.get("root") or "")) == root]
+        for card in mine:
+            if (card.get("finding_key") == key
+                    and card.get("column_name") != "done"):
+                cid = str(card["id"])
+                title = str(card.get("title") or "")
+                if ledger.notes_today(cid, day) >= \
+                        papercut.MAX_NOTES_PER_CARD_PER_DAY:
+                    return {"status": "note_capped", "card_id": cid,
+                            "title": title, "detail": (
+                                "already on the board as «%s»; it has enough "
+                                "notes today" % title)}
+                await self._board_call(
+                    "add_message", cid, _AUTHOR,
+                    papercut.fold_note(clean, who, day), "note")
+                ledger.spend_note(cid, day)
+                return {"status": "folded", "card_id": cid, "title": title,
+                        "detail": "added to «%s»" % title}
+        today = sum(
+            1 for c in mine
+            if analytics_review.local_day(
+                float(c.get("created_at") or 0)) == day)
+        if today >= papercut.MAX_CARDS_PER_PROJECT_PER_DAY:
+            return {"status": "day_capped", "card_id": "", "title": "",
+                    "detail": papercut.DAY_CAP_REFUSAL}
+        provider = self._session_provider(session_id) or ""
+        title = papercut.compose_title(clean)
+        card, detail = await self.create_card({
+            "title": title,
+            "summary": papercut.first_sentence(clean["happened"]),
+            "prompt": papercut.compose_notes(clean, reported_from, card_title,
+                                             removed, mirrored=mirrored),
+            "project": project_label,
+            "root": root,
+            "column_name": "prep",
+            "author": author,
+            "filed_by": card_source.FILED_BY_PAPERCUT,
+            "finding_key": key,
+            "tool": provider if provider in ("claude", "codex") else "",
+        })
+        if card is None:
+            return {"status": "failed", "card_id": "", "title": "",
+                    "detail": detail}
+        return {"status": "filed", "card_id": card.get("id"), "title": title,
+                "detail": "filed as «%s» in Prep" % title}
+
     async def _handle_board_papercut_request(self, msg: dict) -> dict:
         """`dark_army_report_papercut`. See `docs/agent-issues.md`. Files a
         Prep card or adds a note; interrupts nobody and starts nothing."""
@@ -255,10 +339,12 @@ class IssueVerbsMixin:
         kind = fields["subject_kind"] if fields["subject_kind"] in \
             papercut.SUBJECT_KINDS else ""
 
-        def done(status: str, reply: dict) -> dict:
+        def done(status: str, reply: dict, mirror: str = "") -> dict:
             detail = {"status": status}
             if kind:
                 detail["kind"] = kind
+            if mirror:
+                detail["mirror"] = mirror
             self._log_event("papercut_report", detail=detail)
             return reply
 
@@ -315,68 +401,86 @@ class IssueVerbsMixin:
         day = analytics_review.local_day()
         who = "a session in %s" % project
 
+        # Dark Army ships this? The blocking lookup runs here, before the lock.
+        own_root, mkey = await loop.run_in_executor(
+            None, self._papercut_mirror_target, root, fields["subject_kind"],
+            subject, known)
+        mirror_clean, mirror_removed, mirror_label = clean, 0, ""
+        if mkey:
+            mirror_clean = dict(clean)
+            for field in papercut.FIELD_LIMITS:
+                mirror_clean[field], n = issue_report.redact(
+                    clean[field], root=own_root, home=home,
+                    known_secrets=secrets_known)
+                mirror_removed += n
+            mirror_clean["subject"] = mkey.split(":", 2)[2]
+            mirror_clean["subject_kind"] = mkey.split(":", 2)[1]
+            mirror_removed += removed
+            mirror_label = ({p["root"]: p["name"] for p in labels
+                             if p.get("root")}.get(own_root)
+                            or os.path.basename(own_root))
+
         async with self._board_write_lock:
             if ledger.session_used(session_id) >= papercut.MAX_PER_SESSION:
                 return done("capped", {"ok": False,
                                        "detail": papercut.SESSION_CAP_REFUSAL})
-            cards = await self._board_call("cards") or []
-            mine = [c for c in cards
-                    if c.get("filed_by") == card_source.FILED_BY_PAPERCUT
-                    and dispatch.normalise_root(str(c.get("root") or "")) == root]
-            for card in mine:
-                if (card.get("finding_key") == key
-                        and card.get("column_name") != "done"):
-                    cid = str(card["id"])
-                    title = str(card.get("title") or "")
-                    ledger.spend_session(session_id)
-                    if ledger.notes_today(cid, day) >= \
-                            papercut.MAX_NOTES_PER_CARD_PER_DAY:
-                        return done("capped", {"ok": True, "detail": (
-                            "already on the board as «%s»; it has enough "
-                            "notes today" % title)})
-                    await self._board_call(
-                        "add_message", cid, _AUTHOR,
-                        papercut.fold_note(clean, who, day), "note")
-                    ledger.spend_note(cid, day)
-                    await self._publish_board()
-                    return done("folded", {"ok": True, "card_id": cid,
-                                           "detail": "added to «%s»" % title})
-            today = sum(
-                1 for c in mine
-                if analytics_review.local_day(
-                    float(c.get("created_at") or 0)) == day)
-            if today >= papercut.MAX_CARDS_PER_PROJECT_PER_DAY:
-                return done("capped", {"ok": False,
-                                       "detail": papercut.DAY_CAP_REFUSAL})
             bound = await self._board_call("by_session", session_id) or []
             open_bound = [c for c in bound if c.get("column_name") != "done"]
             card_title = (str(open_bound[0].get("title") or "")
                           if len(open_bound) == 1 else "")
-            card_title, n = issue_report.redact(
+            title_home, n = issue_report.redact(
                 card_title, root=root, home=home, known_secrets=secrets_known)
             removed += n
-            provider = self._session_provider(session_id) or ""
-            title = papercut.compose_title(clean)
-            card, detail = await self.create_card({
-                "title": title,
-                "summary": papercut.first_sentence(clean["happened"]),
-                "prompt": papercut.compose_notes(clean, project, card_title,
-                                                 removed),
-                "project": project,
-                "root": root,
-                "column_name": "prep",
-                "author": session_id,
-                "filed_by": card_source.FILED_BY_PAPERCUT,
-                "finding_key": key,
-                "tool": provider if provider in ("claude", "codex") else "",
-            })
-            if card is None:
-                return done("refused", {"ok": False, "detail": detail})
-            ledger.spend_session(session_id)
-            await self._publish_board()
-            return done("filed", {
-                "ok": True, "card_id": card.get("id"), "title": title,
-                "detail": "filed as «%s» in Prep" % title})
+            leg = await self._papercut_leg(
+                root=root, project_label=project, reported_from=project,
+                key=key, clean=clean, card_title=title_home, removed=removed,
+                who=who, day=day, session_id=session_id, mirrored=False,
+                ledger=ledger, author=session_id)
+            mleg = None
+            if mkey:
+                try:
+                    title_own, n = issue_report.redact(
+                        title_home, root=own_root, home=home,
+                        known_secrets=secrets_known)
+                    mleg = await self._papercut_leg(
+                        root=own_root, project_label=mirror_label,
+                        reported_from=project, key=mkey, clean=mirror_clean,
+                        card_title=title_own, removed=mirror_removed + n,
+                        who=who, day=day, session_id=session_id,
+                        mirrored=True, ledger=ledger,
+                        author=_AUTHOR)
+                except Exception:
+                    logger.warning("papercut mirror leg failed",
+                                   exc_info=True)
+                    mleg = {"status": "failed", "detail": ""}
+            status = leg["status"]
+            mstatus = mleg["status"] if mleg else ""
+            mirror = ("none" if mleg is None else
+                      mstatus if mstatus in ("filed", "folded") else
+                      "failed" if mstatus == "failed" else "capped")
+            if (status in ("filed", "folded", "note_capped")
+                    or mstatus in ("filed", "folded")):
+                ledger.spend_session(session_id)
+            if status in ("filed", "folded") or mstatus in ("filed", "folded"):
+                await self._publish_board()
+            detail = str(leg["detail"])
+            if mirror == "filed":
+                detail += papercut.MIRROR_FILED_WORDS
+            elif mirror == "folded":
+                detail += papercut.MIRROR_FOLDED_WORDS
+            if status == "filed":
+                reply = {"ok": True, "card_id": leg["card_id"],
+                         "title": leg["title"], "detail": detail}
+            elif status == "folded":
+                reply = {"ok": True, "card_id": leg["card_id"],
+                         "detail": detail}
+            elif status == "note_capped":
+                reply = {"ok": True, "detail": detail}
+            else:
+                reply = {"ok": False, "detail": detail}
+            return done({"filed": "filed", "folded": "folded",
+                         "note_capped": "capped", "day_capped": "capped"
+                         }.get(status, "refused"), reply, mirror)
 
     # --- opening on GitHub ---------------------------------------------------
 

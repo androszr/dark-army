@@ -39,6 +39,8 @@ def world(tmp_path, monkeypatch):
                         lambda: [{"name": "proj", "root": real}])
     monkeypatch.setattr(enrollment, "root_enrolled",
                         lambda cwd: real if cwd else "")
+    from dark_army_daemon import daemon_board
+    monkeypatch.setattr(daemon_board, "_find_own_checkout", lambda: "")
     published = []
 
     async def publish():
@@ -230,7 +232,8 @@ async def test_the_diary_gets_status_and_kind_only(world):
     d._log_event = lambda kind, **kw: seen.append((kind, kw.get("detail")))
     await _file(d)
     await _file(d, subject_kind="nope")
-    assert seen[0] == ("papercut_report", {"status": "filed", "kind": "skill"})
+    assert seen[0] == ("papercut_report", {"status": "filed", "kind": "skill",
+                                         "mirror": "none"})
     assert seen[1] == ("papercut_report", {"status": "refused"})
     assert analytics.DIARY_EVENTS["papercut_report"] == "papercut_reported"
 
