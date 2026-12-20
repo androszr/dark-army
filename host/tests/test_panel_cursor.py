@@ -306,7 +306,10 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # (`DeployGroupView.swift`): 333 to 334.
     # 2026-12-20 Comm's + choice: Claude and Local under the strip
     # (`MissionTerminalColumn.addChoice`, `docs/local-model.md`): 334 to 336.
-    assert 80 <= count <= 336, (
+    # 2026-12-20 the Chief Agent: his banner, his own question's Answer in his
+    # conversation on the Chief tab (`ChiefBanner`, `ChiefOwnQuestion`) and
+    # the Chief tab's answer rows that landed the same day: 336 to 340.
+    assert 80 <= count <= 340, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )
