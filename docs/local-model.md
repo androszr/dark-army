@@ -145,6 +145,40 @@ file its cards (`propose_analytics_card` refuses any session but main's).
   for cards and terminals and stays off Mission Control (*What stays off the
   router*).
 
+## Support Control
+
+The Mac rail's **Support Control** tile, directly above Mission Control's
+(`ProjectRail.supportTile`), is Mission Control on the local model with a
+door of its own (`plans/2026-12-20-support-control.md`). It is an extra
+Mission Control tab, so it has the same brief, `--agents`, `--allowed-tools`,
+opening prompt and board verbs. Everything above about local tabs applies to
+it: no account, no hand-off, never the daily review.
+
+- **The verb.** It is `open_mission_tab(support=True)`, behind the loopback
+  action `support_open`. That action reads no payload field and is on neither
+  `LAN_ACTIONS` nor `REMOTE_ACTIONS`.
+- **At most one tab.** If the record holds a live support tab, the verb
+  returns that tab's id and spawns nothing.
+- **The model.** The daemon picks it: `mission.local_offer.model` (the
+  person's choice while Ollama lists it, otherwise the suggestion), checked
+  against Ollama's list under `_dispatch_lock`.
+- **The switch.** The press itself is the local choice, so
+  `mission_local_enabled` does not gate it.
+- **When Ollama lists nothing,** it refuses with `SUPPORT_NO_LOCAL_REFUSAL`
+  and never falls back to Claude.
+- **The record and the snapshot.** The extras entry carries `support: true`
+  and the name `Support Control`. `mission.tabs[].support` publishes it, and
+  an older build draws it as a plain LOCAL tab.
+- **The tile's counts.** `ProjectRailRules.split` counts its session on the
+  Support Control tile, not on Mission Control's.
+- **Presses.**
+  - A press on Support Control shows the Terminals view on Mission Control
+    with that tab chosen.
+  - A second press closes the view.
+  - Mission Control's tile, pressed while Support Control shows, turns to the
+    main conversation.
+- **Measured.** It logs diary `mission_tab_opened` with `kind: support`.
+
 ## The figures, and their limits
 
 Ollama's state: `GET /api/version`, `/api/tags`, `/api/ps`, probed every 15 s

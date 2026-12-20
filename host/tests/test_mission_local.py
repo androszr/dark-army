@@ -370,3 +370,90 @@ def test_the_events_are_mapped():
         "local_model_chosen", {"surface": "mission"}) == {"surface": "mission"}
     bogus = panel_analytics.admit("local_model_chosen", {"surface": "bogus"})
     assert not bogus or "surface" not in bogus
+
+
+# --- Support Control: the rail's tile (plans/2026-12-20-support-control.md) --
+
+
+@pytest.mark.asyncio
+async def test_support_control_opens_one_local_tab_without_the_switch(
+        daemon, checkout, monkeypatch):
+    d, _store = daemon
+    opened: list = []
+    _enrol(monkeypatch, checkout)
+    _real_spawn(monkeypatch, d, opened)
+    set_reading(d, _reading(tags=("gemma4:31b", TAG)))
+    assert not d.__dict__.get("_mission_local_enabled", False)
+
+    async def boom(*_a, **_k):
+        raise AssertionError("an account wrap on Support Control")
+    monkeypatch.setattr(d, "_wrap_on_account", boom)
+    diary: list = []
+    monkeypatch.setattr(d, "_log_event",
+                        lambda kind, **kw: diary.append((kind, kw)))
+    try:
+        await d.open_mission()
+        _ready(d)
+        n = len(opened)
+        ok, tab = await d.open_mission_tab(support=True)
+        assert ok, tab
+        assert len(opened) == n + 1
+        argv = opened[-1]["argv"]
+        # The daemon's own pick: the recommended tag, not the first listed.
+        assert argv[:len(LEAD) + 3] == LEAD + [
+            "/usr/local/bin/claude", "--model", TAG]
+        assert argv[-1] == mission.OPENING_PROMPT
+        snap = d.mission_snapshot()
+        entry = next(t for t in snap["tabs"] if t["id"] == tab)
+        assert entry["support"] is True
+        assert entry["name"] == daemon_board.SUPPORT_TAB_NAME
+        assert entry["local_model"] == TAG
+        assert ("mission_tab_opened",
+                {"detail": {"kind": "support"}}) in diary
+        # A second press finds it alive and spawns nothing.
+        _ready(d)
+        again = await d.open_mission_tab(support=True)
+        assert again == (True, tab)
+        assert len(opened) == n + 1
+        # An ordinary + tab is not a support tab.
+        _ready(d)
+        ok, plain = await d.open_mission_tab()
+        assert ok
+        snap = d.mission_snapshot()
+        assert next(t for t in snap["tabs"] if t["id"] == plain)[
+            "support"] is False
+    finally:
+        await _close_all(d)
+
+
+@pytest.mark.asyncio
+async def test_support_control_refuses_when_ollama_lists_nothing(
+        daemon, checkout, monkeypatch):
+    d, _store = daemon
+    opened: list = []
+    _enrol(monkeypatch, checkout)
+    _real_spawn(monkeypatch, d, opened)
+    set_reading(d, _reading(up=False))
+    try:
+        await d.open_mission()
+        _ready(d)
+        n = len(opened)
+        result = await d.open_mission_tab(support=True)
+        assert result == (False, daemon_board.SUPPORT_NO_LOCAL_REFUSAL)
+        assert len(opened) == n
+    finally:
+        await _close_all(d)
+
+
+@pytest.mark.asyncio
+async def test_support_open_is_a_loopback_verb_reading_no_field():
+    class _Daemon:
+        open_mission_tab = AsyncMock(return_value=(True, "abcd"))
+    server = ApiServer(_Daemon())
+    assert "support_open" in ApiServer.MISSION_ACTIONS
+    status, _c, _b = await server._mission(
+        "support_open", _post({"action": "support_open", "model": "evil:1b"}))
+    assert status == 200
+    _Daemon.open_mission_tab.assert_awaited_once_with(support=True)
+    assert "support_open" not in ApiServer.LAN_ACTIONS
+    assert "support_open" not in ApiServer.REMOTE_ACTIONS

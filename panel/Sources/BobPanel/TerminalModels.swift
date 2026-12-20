@@ -185,17 +185,22 @@ struct MissionTab: Decodable, Equatable, Identifiable {
     /// The Ollama tag the tab runs on, `""` for Claude; `""` from an older
     /// Mac (`docs/local-model.md`).
     var localModel = ""
+    /// The rail's **Support Control** tab — Mission Control on the local
+    /// model, one at most; false from an older Mac.
+    var support = false
 
     enum CodingKeys: String, CodingKey {
-        case id, alive, name
+        case id, alive, name, support
         case sessionId = "session_id"
         case openedAt = "opened_at"
         case localModel = "local_model"
     }
 
     init(id: String = "", sessionId: String = "", alive: Bool = false,
-         openedAt: Double = 0, name: String = "", localModel: String = "") {
+         openedAt: Double = 0, name: String = "", localModel: String = "",
+         support: Bool = false) {
         self.localModel = localModel
+        self.support = support
         self.id = id
         self.sessionId = sessionId
         self.alive = alive
@@ -211,6 +216,7 @@ struct MissionTab: Decodable, Equatable, Identifiable {
         openedAt = (try? c.decodeIfPresent(Double.self, forKey: .openedAt)) ?? 0
         name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
         localModel = (try? c.decodeIfPresent(String.self, forKey: .localModel)) ?? ""
+        support = (try? c.decodeIfPresent(Bool.self, forKey: .support)) ?? false
     }
 }
 

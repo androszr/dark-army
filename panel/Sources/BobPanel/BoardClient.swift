@@ -302,6 +302,13 @@ extension DaemonClient {
         return await postReporting(body)
     }
 
+    /// The rail's **Support Control**: open Mission Control's one
+    /// local-model conversation, or find it alive. The daemon picks the
+    /// model; the detail of a success is the tab's id (`mission.tabs`).
+    func supportOpen() async -> ActionResult {
+        await postReporting(["action": "support_open"])
+    }
+
     /// Close one extra Mission Control terminal by its tab id.
     func missionTabClose(_ tab: String) async -> ActionResult {
         await post(["action": "mission_tab_close", "tab": tab])

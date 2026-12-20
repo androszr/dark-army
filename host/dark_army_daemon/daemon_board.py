@@ -145,6 +145,12 @@ MISSION_TABS_FULL_REFUSAL = (
 MISSION_LOCAL_OFF_REFUSAL = (
     "Mission Control may not run on the local model \u2014 turn it on in "
     "Settings \u25b8 Board \u25b8 Pipeline")
+#: Support Control pressed while Ollama lists no model it can run.
+SUPPORT_NO_LOCAL_REFUSAL = (
+    "Support Control runs on the local model, and Ollama on this Mac lists "
+    "none right now \u2014 start Ollama and pull a model first")
+#: The name a Support Control tab carries on the record and on Comm's strip.
+SUPPORT_TAB_NAME = "Support Control"
 #: `close_mission_tab` naming a tab the record does not hold.
 MISSION_TAB_UNKNOWN_REFUSAL = "that Mission Control tab is already closed"
 
@@ -8827,7 +8833,8 @@ class BoardVerbsMixin:
         self._mission = {**dict(self._mission or {}),
                          "extras": [dict(e) for e in extras]}
 
-    async def open_mission_tab(self, local_model: str = "") -> tuple:
+    async def open_mission_tab(self, local_model: str = "",
+                               support: bool = False) -> tuple:
         """Open one more Mission Control terminal beside the main one — the
         Comm tab's **+**. `(ok, detail)`; `detail` is the new tab's id (a
         label minted here, never the terminal handle). Every check a fresh
@@ -8838,14 +8845,34 @@ class BoardVerbsMixin:
         `local_model` is a bare Ollama tag (the + choice's Local). Honoured
         only while the Settings switch is on, its shape and its membership in
         Ollama's own list re-checked here under the lock; a refusal opens
-        nothing and never falls back to Claude (`docs/local-model.md`)."""
-        local_model = str(local_model or "")
+        nothing and never falls back to Claude (`docs/local-model.md`).
+
+        `support` is the rail's **Support Control** tile: at most one such
+        tab, so a press while it lives returns its id and spawns nothing; the
+        model is the daemon's own pick (`_mission_local_offer`'s, from
+        Ollama's list), never a caller's, and the press itself is the local
+        choice, so the + switch does not gate it. No model listed refuses
+        (`SUPPORT_NO_LOCAL_REFUSAL`), never Claude."""
+        local_model = "" if support else str(local_model or "")
         if not self.board_dispatch_enabled:
             return False, "Dark Army is not allowed to start sessions (see the ⋯ menu)"
         async with self._dispatch_lock:
             loop = asyncio.get_running_loop()
             tag = ""
-            if local_model:
+            if support:
+                for entry in self._mission_extras():
+                    if not entry.get("support"):
+                        continue
+                    term = self._pty.get(str(entry.get("handle") or ""))
+                    if term is not None and not term.exited:
+                        return True, str(entry["id"])
+                tag = dispatch.local_tag(
+                    dispatch.LOCAL_PREFIX
+                    + str(self._mission_local_offer().get("model") or ""))
+                if not tag or tag not in self._local_tags():
+                    self._local_launch_refused("mission", tag)
+                    return False, SUPPORT_NO_LOCAL_REFUSAL
+            elif local_model:
                 if not self.__dict__.get("_mission_local_enabled", False):
                     return False, MISSION_LOCAL_OFF_REFUSAL
                 tag = dispatch.local_tag(f"{dispatch.LOCAL_PREFIX}{local_model}")
@@ -8871,18 +8898,22 @@ class BoardVerbsMixin:
             handle, canonical, label, _digest, pinned = spawned
             tab_id = secrets.token_hex(4)
             now = time.time()
-            self._set_mission_extras(live + [{
-                "id": tab_id, "handle": handle, "root": canonical,
-                "opened_at": now, "session_id": pinned,
-                "local_model": tag}])
+            entry = {"id": tab_id, "handle": handle, "root": canonical,
+                     "opened_at": now, "session_id": pinned,
+                     "local_model": tag}
+            if support:
+                entry["support"] = True
+                entry["name"] = SUPPORT_TAB_NAME
+            self._set_mission_extras(live + [entry])
             await loop.run_in_executor(None, self._save_mission)
             self._adhoc_launches[secrets.token_hex(4)] = {
                 "project": label, "root": canonical, "handle": handle,
                 "at": now}
             logger.info("opened a Mission Control tab in %s", canonical)
             try:
-                self._log_event("mission_tab_opened",
-                                detail={"kind": "local" if tag else "claude"})
+                self._log_event("mission_tab_opened", detail={
+                    "kind": ("support" if support
+                             else "local" if tag else "claude")})
             except Exception:
                 logger.debug("could not log a Mission Control tab",
                              exc_info=True)
@@ -8981,7 +9012,10 @@ class BoardVerbsMixin:
                         # The Ollama tag it runs on, `""` for Claude: from
                         # the record at spawn, so the mark is there before
                         # the first status line.
-                        "local_model": str(entry.get("local_model") or "")})
+                        "local_model": str(entry.get("local_model") or ""),
+                        # The rail's Support Control tab (`open_mission_tab(
+                        # support=True)`); false from an older record.
+                        "support": bool(entry.get("support"))})
         return out
 
     async def end_mission(self) -> tuple:

@@ -55,7 +55,8 @@ def test_no_rail_caption_is_below_the_micro_role():
     rail = _code(_read("ProjectRail.swift"))
     assert "static let captionSize: CGFloat = Theme.Text.micro.size" in rail
     assert "Theme.mono(8" not in rail
-    assert rail.count("Theme.mono(ProjectRailRules.captionSize)") == 2
+    # The project caption, Mission Control's and Support Control's.
+    assert rail.count("Theme.mono(ProjectRailRules.captionSize)") == 3
 
 
 def test_every_rail_tile_names_its_project_and_key_on_hover():
