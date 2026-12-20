@@ -262,6 +262,9 @@ struct MissionTerminalColumn: View {
     @State private var opening = false
     @State private var note = ""
     @State private var adding = false
+    /// The + asked "Claude or Local?" and waits for the press
+    /// (`MissionLocalChoice`).
+    @State private var addChoiceArmed = false
     /// The extra tab being closed, until the snapshot drops it.
     @State private var closing: String?
     @State private var closeArmed = false
@@ -457,11 +460,26 @@ struct MissionTerminalColumn: View {
                                 .frame(width: 10)
                                 .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(tabLabel(id))
-                                    .font(Theme.mono(11, weight: on ? .semibold : .regular))
-                                    .foregroundStyle(on ? Theme.phosphorBright : Theme.phosphor)
-                                    .lineLimit(1)
-                                    .truncationMode(.tail)
+                                HStack(spacing: 4) {
+                                    Text(tabLabel(id))
+                                        .font(Theme.mono(11, weight: on ? .semibold : .regular))
+                                        .foregroundStyle(on ? Theme.phosphorBright : Theme.phosphor)
+                                        .lineLimit(1)
+                                        .truncationMode(.tail)
+                                    if MissionLocalChoice.isLocal(id, mission: mission) {
+                                        // The record says the tab runs on the
+                                        // local model; nothing is inferred here.
+                                        Text(LocalMark.word)
+                                            .font(Theme.mono(9, weight: .bold))
+                                            .foregroundStyle(Theme.phosphor)
+                                            .padding(.horizontal, 3)
+                                            .overlay(Rectangle().strokeBorder(
+                                                Theme.phosphor.opacity(0.6), lineWidth: 1))
+                                            .accessibilityLabel(
+                                                "running on the local model, "
+                                                + (mission.tabs.first { $0.id == id }?.localModel ?? ""))
+                                    }
+                                }
                                 Text(tabWord(id))
                                     .font(Theme.Text.micro.mono())
                                     .foregroundStyle(TerminalsPane<EmptyView, EmptyView>.colour(state))
@@ -573,13 +591,27 @@ struct MissionTerminalColumn: View {
         }
     }
 
+    /// The + press: asks "Claude or Local?" when the Mac offers the local
+    /// model, else opens a Claude tab exactly as before.
     private func addTab() {
         guard !busy else { return }
+        if MissionLocalChoice.asks(mission.localOffer) {
+            closeArmed = false
+            note = ""
+            addChoiceArmed.toggle()
+            return
+        }
+        openTab(model: "")
+    }
+
+    private func openTab(model: String) {
+        guard !busy else { return }
+        addChoiceArmed = false
         adding = true
         closeArmed = false
         note = ""
         Task { @MainActor in
-            let result = await client.missionTabOpen()
+            let result = await client.missionTabOpen(model: model)
             if result.ok {
                 let id = result.detail
                 await settle { mission.tabs.contains { $0.id == id } }
@@ -589,6 +621,36 @@ struct MissionTerminalColumn: View {
                 note = result.detail
             }
             adding = false
+        }
+    }
+
+    /// The + choice, inline under the strip as `closeConfirm` is: the
+    /// question, `Claude` and the Local label the daemon composed, Cancel,
+    /// and the daemon's one line saying the local model is weaker.
+    private var addChoice: some View {
+        let offer = mission.localOffer
+        return VStack(alignment: .leading, spacing: 0) {
+            ArmedVerbStrip(prompt: MissionLocalChoice.prompt, armed: false, inset: 12,
+                           cancel: { addChoiceArmed = false }) {
+                HStack(spacing: 8) {
+                    Button(MissionLocalChoice.claudeLabel) { openTab(model: "") }
+                        .buttonStyle(AlarmOutline(color: Theme.phosphor, size: 10))
+                        .clickable()
+                        .accessibilityLabel("Open a Claude conversation")
+                    Button(offer.label) {
+                        PanelAnalytics.track("local_model_chosen", ["surface": "mission"])
+                        openTab(model: MissionLocalChoice.fields(local: true, offer: offer)["model"] ?? "")
+                    }
+                    .buttonStyle(AlarmOutline(color: Theme.phosphor, size: 10))
+                    .clickable()
+                    .accessibilityLabel("Open a conversation on the local model, \(offer.model)")
+                }
+            }
+            Text(offer.caveat)
+                .font(Theme.mono(10))
+                .foregroundStyle(Theme.dim)
+                .padding(.horizontal, 12)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -644,7 +706,20 @@ struct MissionTerminalColumn: View {
                     if closeArmed, extra != nil, closing == nil {
                         closeConfirm
                     }
+                    if addChoiceArmed, MissionLocalChoice.asks(mission.localOffer), !busy {
+                        addChoice
+                    }
                     Rectangle().fill(Theme.hair).frame(height: 1)
+                    if let local = extra, !local.localModel.isEmpty,
+                       !mission.localOffer.caveat.isEmpty {
+                        // Once above the conversation, not per message.
+                        Text(mission.localOffer.caveat)
+                            .font(Theme.mono(10))
+                            .foregroundStyle(Theme.dim)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 4)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     if extra != nil, !note.isEmpty {
                         Text(note)
                             .font(Theme.mono(11))

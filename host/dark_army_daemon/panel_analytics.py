@@ -124,7 +124,8 @@ PANEL_EVENTS: dict = {
     "account_handoff_switched": {"on": bool},
     # A person picked the local model somewhere (`docs/local-model.md`).
     "local_model_chosen": {"surface": _set(("card", "terminal", "helpers",
-                                            "goal_steps"))},
+                                            "goal_steps",
+                                            "mission"))},
     "autopilot_fix_pressed": {"ok": bool},
     # The Hard rules window opened (`docs/goal-readiness.md`); counts only.
     "hard_rules_opened": {"via": _set(HARD_RULES_VIA),

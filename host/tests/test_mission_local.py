@@ -1,0 +1,372 @@
+"""Mission Control's extra conversations on the local model.
+
+Comm's + may open a new conversation on an Ollama model behind a Settings
+switch (`docs/local-model.md`, *Mission Control on the local model*). The
+Ollama reading is injected; Ollama is never reached. Exemplar:
+`test_mission_tabs.py`.
+"""
+
+import json
+import time
+from pathlib import Path
+from unittest.mock import AsyncMock
+
+import pytest
+
+from dark_army_daemon import (analytics, daemon_board, devices, dispatch,
+                              local_models, local_usage, mission,
+                              panel_analytics)
+from dark_army_daemon.api_server import ApiServer, _Request
+from tests.test_mission_control import (  # noqa: F401 — fixtures
+    FORBIDDEN, _close_all, _enrol, _real_spawn, checkout, daemon)
+
+TAG = "qwen3.8:27b"
+LEAD = ["/usr/bin/env", *local_models.env_pairs(TAG)]
+THIS_MAC = ["inkling-2-mini:q4", "hf.co/unsloth/Inkling-2-Mini-GGUF:UD-Q4_K_XL",
+            "gemma4:31b", "qwen3.8:27b", "qwen3.6:27b"]
+REPO = Path(__file__).resolve().parents[2]
+
+
+def _reading(up=True, tags=(TAG,)):
+    if not up:
+        return local_models.unavailable()
+    return local_models.parse_reading(
+        {"version": "0.40.24"},
+        {"models": [{"name": t, "size": 1, "capabilities": ["tools"]}
+                    for t in tags]},
+        {"models": []})
+
+
+def set_reading(d, reading):
+    d._local_reading = reading
+    d._local_reading_at = time.monotonic()
+    d._local_reading_wall = time.time()
+
+
+def _ready(d):
+    d._mission_attempt = 0.0
+    d._adhoc_launches.clear()
+
+
+# --- the suggestion ----------------------------------------------------------
+
+
+def test_suggest_tag_prefers_the_strongest_installed():
+    assert local_models.suggest_tag(THIS_MAC) == "qwen3.8:27b"
+    assert local_models.suggest_tag(
+        [t for t in THIS_MAC if t != "qwen3.8:27b"]) == "qwen3.6:27b"
+    assert local_models.suggest_tag(
+        ["inkling-2-mini:q4", "gemma4:31b"]) == "gemma4:31b"
+    assert local_models.suggest_tag(
+        ["zeta:1b", "alpha:2b"]) == "zeta:1b"
+    assert local_models.suggest_tag([]) == ""
+
+
+def test_suggest_tag_honours_a_listed_choice_only():
+    assert local_models.suggest_tag(THIS_MAC, "gemma4:31b") == "gemma4:31b"
+    assert local_models.suggest_tag(THIS_MAC, "gone:7b") == "qwen3.8:27b"
+    assert local_models.suggest_tag(["qwen3.8:27b"], "qwen3.8:27b\n") \
+        == "qwen3.8:27b"
+    assert local_models.suggest_tag(THIS_MAC, "qwen3.6:27b\n") == "qwen3.8:27b"
+
+
+def test_mission_offer_words_and_privacy():
+    off = local_models.mission_offer(False, THIS_MAC, THIS_MAC, "")
+    assert off["offered"] is False
+    down = local_models.mission_offer(True, [], ["qwen3.6:27b"], "")
+    assert down["offered"] is False and down["suggested"] == "qwen3.6:27b"
+    up = local_models.mission_offer(True, THIS_MAC, THIS_MAC, "")
+    assert up["offered"] is True
+    assert up["label"] == "Local \u00b7 qwen3.8:27b"
+    assert up["caveat"] == local_models.CAVEAT
+    blob = json.dumps(up)
+    assert "11434" not in blob and "http" not in blob
+
+
+# --- a local tab -------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_local_tab_runs_on_the_model_with_no_account(
+        daemon, checkout, monkeypatch, tmp_path):
+    d, _store = daemon
+    opened: list = []
+    _enrol(monkeypatch, checkout)
+    _real_spawn(monkeypatch, d, opened)
+    set_reading(d, _reading(tags=(TAG, "qwen3.6:27b")))
+    d.set_mission_local_enabled(True)
+
+    async def boom(*_a, **_k):
+        raise AssertionError("an account wrap on a local tab")
+    monkeypatch.setattr(d, "_wrap_on_account", boom)
+    monkeypatch.setattr(d, "_mission_tab_account",
+                        lambda: (_ for _ in ()).throw(AssertionError("acct")))
+    diary: list = []
+    monkeypatch.setattr(d, "_log_event",
+                        lambda kind, **kw: diary.append((kind, kw)))
+    try:
+        ok, main = await d.open_mission()
+        assert ok, main
+        _ready(d)
+        ok, claude_tab = await d.open_mission_tab()
+        assert ok, claude_tab
+        claude = opened[-1]["argv"]
+        _ready(d)
+        d.set_launch_accounts_enabled(True)
+        ok, tab = await d.open_mission_tab(local_model=TAG)
+        assert ok, tab
+        argv = opened[-1]["argv"]
+        assert argv[:len(LEAD) + 3] == LEAD + [
+            "/usr/local/bin/claude", "--model", TAG]
+        assert argv[len(LEAD)] == claude[0]
+        assert argv[-1] == mission.OPENING_PROMPT
+        assert "--name" in argv
+        for flag in ("--agents", "--allowed-tools"):
+            assert argv[argv.index(flag) + 1] == claude[claude.index(flag) + 1]
+        assert not any(str(a).startswith("CLAUDE_CONFIG_DIR=") for a in argv)
+        assert not any(str(a).startswith(dispatch.REMOTE_CONTROL_FLAG)
+                       for a in argv)
+        assert opened[-1]["stamp"] == opened[-2]["stamp"]
+        entry = next(e for e in d._mission["extras"] if e["id"] == tab)
+        assert entry["local_model"] == TAG
+        snap = d.mission_snapshot()
+        local = next(t for t in snap["tabs"] if t["id"] == tab)
+        assert local["local_model"] == TAG
+        assert snap["local_offer"]["offered"] is True
+        assert not any(k in snap for k in FORBIDDEN)
+        saved = json.loads((tmp_path / "mission.json").read_text())
+        assert {e["id"]: e["local_model"] for e in saved["extras"]} == {
+            claude_tab: "", tab: TAG}
+        assert ("mission_tab_opened", {"detail": {"kind": "local"}}) in diary
+        assert ("mission_tab_opened", {"detail": {"kind": "claude"}}) in diary
+    finally:
+        await _close_all(d)
+
+
+@pytest.mark.asyncio
+async def test_a_claude_tab_is_what_it_was(daemon, checkout, monkeypatch):
+    d, _store = daemon
+    opened: list = []
+    _enrol(monkeypatch, checkout)
+    _real_spawn(monkeypatch, d, opened)
+    set_reading(d, _reading())
+    try:
+        await d.open_mission()
+        _ready(d)
+        ok, tab = await d.open_mission_tab()
+        assert ok, tab
+        argv = opened[-1]["argv"]
+        assert argv[0] == "/usr/local/bin/claude" and "--model" not in argv
+        entry = next(e for e in d._mission["extras"] if e["id"] == tab)
+        # The pre-change path, called directly under the same stubs: the
+        # whole argv is equal byte for byte once each run's own session id
+        # is named.
+        _ready(d)
+        ok, detail, spawned = await d._spawn_mission_terminal(least_used=True)
+        assert ok, detail
+        direct = opened[-1]["argv"]
+        assert direct is not argv
+
+        def norm(a, sid):
+            return [str(x).replace(sid, "SID") for x in a]
+        assert norm(argv, entry["session_id"]) == norm(direct, spawned[4])
+        snap = d.mission_snapshot()
+        assert snap["tabs"][0]["local_model"] == ""
+        assert snap["local_offer"]["offered"] is False
+    finally:
+        await _close_all(d)
+
+
+@pytest.mark.asyncio
+async def test_the_switch_off_refuses_in_words_and_spawns_nothing(
+        daemon, checkout, monkeypatch):
+    d, _store = daemon
+    opened: list = []
+    _enrol(monkeypatch, checkout)
+    _real_spawn(monkeypatch, d, opened)
+    set_reading(d, _reading())
+    try:
+        await d.open_mission()
+        n = len(opened)
+        _ready(d)
+        result = await d.open_mission_tab(local_model=TAG)
+        assert result == (False, daemon_board.MISSION_LOCAL_OFF_REFUSAL)
+        assert len(opened) == n
+    finally:
+        await _close_all(d)
+
+
+@pytest.mark.asyncio
+async def test_ollama_down_or_missing_refuses_and_never_falls_back(
+        daemon, checkout, monkeypatch):
+    d, _store = daemon
+    opened: list = []
+    _enrol(monkeypatch, checkout)
+    _real_spawn(monkeypatch, d, opened)
+    d.set_mission_local_enabled(True)
+    diary: list = []
+    monkeypatch.setattr(d, "_log_event",
+                        lambda kind, **kw: diary.append((kind, kw)))
+    try:
+        await d.open_mission()
+        n = len(opened)
+        _ready(d)
+        set_reading(d, _reading(up=False))
+        ok, detail = await d.open_mission_tab(local_model=TAG)
+        assert not ok
+        assert detail == dispatch.LOCAL_MODEL_UNAVAILABLE_REFUSAL.format(tag=TAG)
+        assert ("local_launch_refused",
+                {"detail": {"reason": "down", "kind": "mission"}}) in diary
+        set_reading(d, _reading(tags=("other:1b",)))
+        ok, detail = await d.open_mission_tab(local_model=TAG)
+        assert not ok
+        assert ("local_launch_refused",
+                {"detail": {"reason": "missing", "kind": "mission"}}) in diary
+        set_reading(d, _reading())
+        for bad in ("a b", "x\n", "-flag", "../x"):
+            ok, _detail = await d.open_mission_tab(local_model=bad)
+            assert not ok
+        assert len(opened) == n and not d._mission.get("extras")
+    finally:
+        await _close_all(d)
+
+
+# --- the doors ---------------------------------------------------------------
+
+
+def _post(body: dict):
+    return _Request("POST", "/api/action", {},
+                    {"content-type": "application/json",
+                     "x-bob-token": "t"}, json.dumps(body).encode())
+
+
+@pytest.mark.asyncio
+async def test_the_panel_door_reads_one_optional_model():
+    class _Daemon:
+        open_mission_tab = AsyncMock(return_value=(True, "abcd"))
+    server = ApiServer(_Daemon())
+    status, _c, _b = await server._mission(
+        "mission_tab_open", _post({"action": "mission_tab_open", "model": 5}))
+    assert status == 400
+    _Daemon.open_mission_tab.assert_not_awaited()
+    status, _c, _b = await server._mission(
+        "mission_tab_open", _post({"action": "mission_tab_open",
+                                   "model": "x" * 101}))
+    assert status == 400
+    status, _c, _b = await server._mission(
+        "mission_tab_open", _post({"action": "mission_tab_open",
+                                   "model": TAG}))
+    assert status == 200
+    _Daemon.open_mission_tab.assert_awaited_once_with(local_model=TAG)
+    _Daemon.open_mission_tab.reset_mock()
+    status, _c, _b = await server._mission(
+        "mission_tab_open", _post({"action": "mission_tab_open"}))
+    assert status == 200
+    _Daemon.open_mission_tab.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_a_phone_passes_the_model_and_the_bot_loses_it(monkeypatch):
+    class _Daemon:
+        open_mission_tab = AsyncMock(return_value=(True, "abcd"))
+    server = ApiServer(_Daemon())
+    monkeypatch.setattr(devices, "is_bot", lambda _id: False)
+    await server._lan_run("mission_tab_open", {"model": TAG}, "phone-1")
+    _Daemon.open_mission_tab.assert_awaited_once_with(local_model=TAG)
+    _Daemon.open_mission_tab.reset_mock()
+    monkeypatch.setattr(devices, "is_bot", lambda _id: True)
+    await server._lan_run("mission_tab_open", {"model": TAG}, "bot-1")
+    _Daemon.open_mission_tab.assert_awaited_once_with()
+
+
+# --- hand-off, the review, settings, the ledger ------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_local_tab_is_never_a_handoff_candidate(
+        daemon, checkout, monkeypatch):
+    d, _store = daemon
+    d._set_mission_extras([
+        {"id": "aa", "handle": "h1", "session_id": "sid-local",
+         "local_model": TAG},
+        {"id": "bb", "handle": "h2", "session_id": "sid-claude"}])
+    assert d._handoff_kind_of("sid-local") == ("", "", None)
+    assert d._handoff_kind_of("sid-claude")[0] == "mission_tab"
+
+
+@pytest.mark.asyncio
+async def test_a_local_tab_cannot_file_the_review_cards(
+        daemon, checkout, monkeypatch):
+    d, _store = daemon
+    opened: list = []
+    _enrol(monkeypatch, checkout)
+    _real_spawn(monkeypatch, d, opened)
+    set_reading(d, _reading())
+    d.set_mission_local_enabled(True)
+    try:
+        ok, main = await d.open_mission()
+        assert ok, main
+        _ready(d)
+        ok, tab = await d.open_mission_tab(local_model=TAG)
+        assert ok, tab
+        extra = d._mission["extras"][0]["session_id"]
+        card, detail, status = await d.propose_analytics_card(extra, {})
+        assert card is None and status == "refused"
+        assert "only Mission Control" in detail
+        assert d.mission_snapshot()["session_id"] != extra
+    finally:
+        await _close_all(d)
+
+
+def test_the_setters_and_the_preference_defaults(daemon):
+    d, _store = daemon
+    d.set_mission_local_model("local:a b")
+    assert d._mission_local_choice == ""
+    d.set_mission_local_model("local:" + TAG)
+    assert d._mission_local_choice == "local:" + TAG
+    d.set_mission_local_enabled(1)
+    assert d._mission_local_enabled is True
+    from dark_army_menubar import preferences
+    assert preferences.DEFAULTS["mission_local_enabled"] is False
+    assert preferences.DEFAULTS["mission_local_model"] == ""
+    app = (REPO / "host/dark_army_menubar/app.py").read_text()
+    assert '"mission_local_enabled": prefs.get(' in app
+    assert '"mission_local_model": str(prefs.get(' in app
+    assert '"set_mission_local_enabled":' in app
+    assert '"set_mission_local_model":' in app
+    swift = (REPO / "panel/Sources/BobPanel/Settings.swift").read_text()
+    assert 'raw["mission_local_enabled"]' in swift
+    assert 'raw["mission_local_model"]' in swift
+
+
+def test_the_choice_is_the_stored_one_when_listed(daemon):
+    d, _store = daemon
+    set_reading(d, _reading(tags=THIS_MAC))
+    d.set_mission_local_enabled(True)
+    assert d._mission_local_offer()["model"] == "qwen3.8:27b"
+    d.set_mission_local_model("local:gemma4:31b")
+    assert d._mission_local_offer()["model"] == "gemma4:31b"
+    d.set_mission_local_model("local:gone:1b")
+    assert d._mission_local_offer()["model"] == "qwen3.8:27b"
+
+
+def test_a_mission_row_is_a_mission_entry_in_the_ledger():
+    state = local_usage.empty()
+    new, _ended, changed = local_usage.observe(
+        state, [{"session_id": "s1", "local_model": TAG, "mission": True,
+                 "stop_failures": 0, "metrics": {}}], 1000.0)
+    assert changed and new["entries"][0]["kind"] == "mission"
+    new, *_ = local_usage.observe(
+        local_usage.empty(), [{"session_id": "s2", "local_model": TAG,
+                               "metrics": {}}], 1000.0)
+    assert new["entries"][0]["kind"] == "terminal"
+
+
+def test_the_events_are_mapped():
+    event, props = analytics.event_from_diary(
+        "mission_tab_opened", {"detail": {"kind": "local"}})
+    assert event == "mission_tab_opened" and props["kind"] == "local"
+    assert panel_analytics.admit(
+        "local_model_chosen", {"surface": "mission"}) == {"surface": "mission"}
+    bogus = panel_analytics.admit("local_model_chosen", {"surface": "bogus"})
+    assert not bogus or "surface" not in bogus

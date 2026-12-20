@@ -61,7 +61,8 @@ local_model=)` re-checks both under `_dispatch_lock`.
 
 ## What stays on Claude
 
-Planning (Refine), consults, reviews, Review & merge, Mission Control, a goal's
+Planning (Refine), consults, reviews, Review & merge, Mission Control's main
+terminal and the daily review line typed into it, a goal's
 pilot and the **stuck-turn judge** (its answer decides whether Dark Army types
 into a session). A local session is never handed to another account
 (`_decide_account_handoffs`, `_decide_limit_resumes` skip a row carrying
@@ -78,7 +79,65 @@ filed with no model by `_handle_board_card_request` and
 `helpers_local_model`: session titles, card priority, epics, Prepare's Claude
 route). A helper uses the local model only while Ollama's last reading is up and
 lists the tag; otherwise it quietly uses Claude. The default argv of every
-helper is byte-identical.
+helper is byte-identical. Comm's **+** (a Mission Control conversation, behind
+`mission_local_enabled`; *Mission Control on the local model* below) offers
+Claude or Local when the daemon's `mission.local_offer` says so.
+
+## Mission Control on the local model
+
+Comm's **+** (`open_mission_tab`) may open an extra Mission Control conversation
+on the local model. The **main** terminal never does: it is opened implicitly
+(every phone visit to Comm, hold-to-talk), carries the daily analytics review
+line, the channel verbs gated on its session id and the starting guard, so the
+review stays on Claude by construction and a local tab can never receive it or
+file its cards (`propose_analytics_card` refuses any session but main's).
+
+- **Two settings**, in Settings ▸ Board ▸ Pipeline beside the helpers' row:
+  `mission_local_enabled` (off by default) and `mission_local_model` (`""` is the
+  suggestion, else `local:<tag>`). Both are listed to Mission Control for reading
+  and neither is on `setting_asks.PROPOSABLE`: a model and cost choice is the
+  person's own. New keys, never renamed; an older build ignores them.
+- **The suggestion** is `local_models.suggest_tag` over Ollama's own list:
+  `RECOMMENDED_TAGS` (`qwen3.8:27b`, `qwen3.6:27b`, `gemma4:31b`), then the first
+  listed tag (every listed tag reports the `tools` capability, since
+  `parse_reading` drops the rest). The daemon composes it once into
+  `mission.local_offer` (`offered`, `model`, `label`, `suggested`, `caveat`,
+  `local_models.mission_offer`); neither client holds the order, the switch or
+  Ollama's state, and the offer holds no path, URL or key. A chosen model that
+  Ollama no longer lists falls back to the suggestion, so the + names the model
+  it will use.
+- **The + asks only when `offered`** (switch on and Ollama lists a model): the Mac
+  draws an inline choice under the strip, the phone a confirmation dialog; both
+  name the model and say it is weaker. Otherwise the + behaves exactly as before.
+- **The door.** `mission_tab_open` reads one optional string `model`, a bare
+  Ollama tag. `open_mission_tab(local_model=)` refuses in words while the switch
+  is off (`MISSION_LOCAL_OFF_REFUSAL`), then re-checks the tag's shape and its
+  membership in Ollama's list under `_dispatch_lock`; a refusal
+  (`LOCAL_MODEL_UNAVAILABLE_REFUSAL`, diary `local_launch_refused` with
+  `kind: mission`) opens nothing and **never falls back to Claude**. A paired
+  bot's `model` is dropped in `_lan_run` by the verified sender: which model
+  runs is a person's call.
+- **The launch** is `_spawn_mission_terminal(local=)`: `--model <tag>` after the
+  executable, `dispatch.local_argv` last, **no account choice** (no Claude account
+  is billed), no Remote Control, no trust copy. Brief, `--agents`,
+  `--allowed-tools`, name, stamp and opening prompt are a Claude tab's. The
+  account hand-off re-spawn and `open_mission` never pass `local`.
+- **Never moved to another account**: the extras entry records `local_model`, and
+  `_handoff_kind_of` returns no kind for such a tab even before its first status
+  line says so.
+- **The mark** comes from that record: `mission.tabs[].local_model` draws `LOCAL`
+  on the Mac's tab and the phone's page, with one caveat line (`CAVEAT`) under
+  it. The fleet row's own mark still comes from the status line.
+- **Measured**: diary `mission_tab_opened` (`kind` claude / local),
+  `local_launch_refused` and `local_run_ended` with `kind: mission`
+  (`local_usage.observe` for a row `_observe_local_usage` marks `mission`), and
+  `local_model_chosen` with `surface: mission` from the Mac panel.
+- **No router.** `musistudio/claude-code-router` translates Claude Code's
+  Anthropic requests to other providers. Ollama already serves the Messages API
+  natively and the local launch already uses it, so a router would add a second
+  supervised process, a config, a port, a Node dependency and a translation layer
+  that can drift, for nothing this feature needs. It becomes worth it only to
+  put non-Ollama providers behind the same switch (a follow-up card).
 
 ## The figures, and their limits
 

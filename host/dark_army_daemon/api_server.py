@@ -3009,7 +3009,18 @@ class ApiServer:
         elif action == "mission_end":
             ok, detail = await self._daemon.end_mission()
         elif action == "mission_tab_open":
-            ok, detail = await self._daemon.open_mission_tab()
+            # One optional field: `model`, a bare Ollama tag the daemon
+            # checks against the list Ollama reports, behind its own switch.
+            payload = request.json() if request is not None else {}
+            model = payload.get("model", "") if isinstance(payload, dict) else ""
+            if not isinstance(model, str) or len(model) > 100:
+                return 400, "application/json", json.dumps(
+                    {"ok": False, "detail": "say which local model"}).encode()
+            if model:
+                ok, detail = await self._daemon.open_mission_tab(
+                    local_model=model)
+            else:
+                ok, detail = await self._daemon.open_mission_tab()
         elif action == "mission_tab_close":
             payload = request.json() if request is not None else {}
             tab = payload.get("tab") if isinstance(payload, dict) else None
@@ -4599,7 +4610,9 @@ class ApiServer:
         "mission_end",
         # One more Mission Control terminal, and closing one: mission_open
         # and mission_end's reach exactly, the same fixed session in the
-        # same folder, at most four extra, closed by identity. No
+        # same folder, at most four extra, closed by identity. It may carry
+        # one optional local model tag that the Mac checks against the list
+        # Ollama itself reports, behind the Mac's own switch. No
         # parenthesis in this block.
         "mission_tab_open",
         "mission_tab_close",
@@ -4906,7 +4919,9 @@ class ApiServer:
         # parenthesis in this block.
         "mission_end",
         # Away as well as at home: mission_open and mission_end's reach,
-        # one more of the same session and closing one by identity. No
+        # one more of the same session and closing one by identity. It may
+        # carry one optional local model tag that the Mac checks against the
+        # list Ollama itself reports, behind the Mac's own switch. No
         # parenthesis in this block.
         "mission_tab_open",
         "mission_tab_close",
@@ -5130,6 +5145,11 @@ class ApiServer:
             return 403, "application/json", json.dumps(
                 {"error": BOT_NEVER_REFUSAL, "detail": BOT_NEVER_REFUSAL}
             ).encode()
+        if (action == "mission_tab_open" and device_id
+                and devices.is_bot(device_id)):
+            # Which model to run is a person's call: the bot's tab opens on
+            # Claude, judged by the verified sender and never a payload name.
+            payload = {k: v for k, v in payload.items() if k != "model"}
         if action in self._LAN_BOARD:
             return await self._board_action(action, payload)
         if action == "hide_session":

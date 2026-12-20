@@ -867,6 +867,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             "default_tool": str(prefs.get("default_tool") or "claude"),
             # Dark Army's helpers on the local model; `""` is Claude.
             "helpers_local_model": str(prefs.get("helpers_local_model") or ""),
+            # Comm's + may offer Mission Control on the local model.
+            "mission_local_enabled": prefs.get("mission_local_enabled") is True,
+            "mission_local_model": str(prefs.get("mission_local_model") or ""),
             # Re-runs of a GitHub run no runner picked up; the daemon clamps.
             "deploy_ci_reruns": _ci_reruns(prefs.get("deploy_ci_reruns", 2)),
             # And the projects that say otherwise. Unclamped here for
@@ -1126,6 +1129,11 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         # And the helpers' model, through its shape-checking setter.
         self._daemon.set_helpers_local_model(
             self._settings.get("helpers_local_model", ""))
+        # And Mission Control's local conversations, switch and model.
+        self._daemon.set_mission_local_enabled(
+            self._settings.get("mission_local_enabled", False))
+        self._daemon.set_mission_local_model(
+            self._settings.get("mission_local_model", ""))
         # And the deploy watch's re-run count, through its clamping setter.
         self._daemon.set_deploy_ci_reruns(
             self._settings.get("deploy_ci_reruns", 2))
@@ -2675,6 +2683,35 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 asyncio.run_coroutine_threadsafe(
                     self._daemon._publish_board(), self._loop)
 
+    def _set_mission_local_enabled(self, on: bool) -> None:
+        """Settings → Pipeline → Mission Control may run on the local model.
+        On the AppKit thread; stored, handed to the daemon as a whole
+        attribute swap (no wait) and the board republished through
+        `run_coroutine_threadsafe`, never `.result()`."""
+        on = on is True
+        self._settings["mission_local_enabled"] = on
+        save_preferences(updates={"mission_local_enabled": on})
+        if self._daemon:
+            self._daemon.set_mission_local_enabled(on)
+            if self._loop:
+                asyncio.run_coroutine_threadsafe(
+                    self._daemon._publish_board(), self._loop)
+
+    def _set_mission_local_model(self, value: str) -> None:
+        """Settings → Pipeline → Mission Control's local model: `""` (the
+        suggestion) or `local:<tag>`. `_set_helpers_local_model`'s shape."""
+        from dark_army_daemon import dispatch
+        value = str(value or "")
+        if value and not dispatch.local_tag(value):
+            value = ""
+        self._settings["mission_local_model"] = value
+        save_preferences(updates={"mission_local_model": value})
+        if self._daemon:
+            self._daemon.set_mission_local_model(value)
+            if self._loop:
+                asyncio.run_coroutine_threadsafe(
+                    self._daemon._publish_board(), self._loop)
+
     def _set_board_load_ceiling(self, percent: int) -> None:
         """The share of this Mac Dark Army's processes may use before no
         further card starts (`fleet_load.py`); 0 is off. Stored as sent,
@@ -4216,6 +4253,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_board_load_ceiling":     lambda app, v: app._set_board_load_ceiling(int(v)),
         "set_default_tool":           lambda app, v: app._set_default_tool(str(v)),
         "set_helpers_local_model":    lambda app, v: app._set_helpers_local_model(str(v)),
+        "set_mission_local_enabled":  lambda app, v: app._set_mission_local_enabled(v),
+        "set_mission_local_model":    lambda app, v: app._set_mission_local_model(str(v)),
         "set_deploy_ci_reruns":       lambda app, v: app._set_deploy_ci_reruns(int(v)),
         "set_board_parallel_root":    lambda app, v: app._set_board_parallel_root(v),
         "set_board_isolation_root":   lambda app, v: app._set_board_isolation_root(v),

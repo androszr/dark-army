@@ -46,6 +46,39 @@ REFERENCE_LABEL = "Claude Sonnet's list price"
 CAVEAT = ("Runs on this Mac through Ollama: free and private, but much weaker "
           "than Claude on long, many-step work, and slower.")
 
+#: What Mission Control's + suggests, strongest first (`docs/local-model.md`,
+#: *Mission Control on the local model*), then the first tag Ollama lists.
+#: The "first tag reporting the tools capability" rung collapses into "first
+#: listed": `parse_reading` drops every model whose capabilities omit `tools`.
+RECOMMENDED_TAGS = ("qwen3.8:27b", "qwen3.6:27b", "gemma4:31b")
+
+
+def suggest_tag(listed, chosen="") -> str:
+    """The tag Mission Control's local conversation runs on. Pure: a
+    well-formed `chosen` that is listed, else the first of `RECOMMENDED_TAGS`
+    listed, else the first listed, else `""`. Exact string equality only."""
+    tags = [str(t) for t in listed or []]
+    chosen = str(chosen or "")
+    if chosen and LOCAL_TAG_RE.fullmatch(chosen) and chosen in tags:
+        return chosen
+    for tag in RECOMMENDED_TAGS:
+        if tag in tags:
+            return tag
+    return tags[0] if tags else ""
+
+
+def mission_offer(enabled, listed, known, chosen) -> dict:
+    """What Comm's + shows about the local choice. Pure, and holds no URL,
+    path or key: `offered` only while the switch is on and Ollama lists a
+    model; `suggested` is the model Settings shows while none is picked."""
+    model = suggest_tag(listed, chosen)
+    return {"offered": bool(enabled and listed and model),
+            "model": model,
+            "label": f"Local \u00b7 {model}" if model else "",
+            "suggested": suggest_tag(listed or known),
+            "caveat": CAVEAT}
+
+
 #: A local tag: segments start with a letter or digit, one optional `/`
 #: namespace, one optional `:tag`, at most 100 characters. No leading `-`
 #: (a flag), no `..`, no space, nothing a shell or a parser would read.
