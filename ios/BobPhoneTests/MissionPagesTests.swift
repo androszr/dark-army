@@ -172,6 +172,6 @@ final class MissionPagesTests: XCTestCase {
         XCTAssertTrue(MissionLocalChoice.isLocal("a", mission: section))
         XCTAssertFalse(MissionLocalChoice.isLocal("b", mission: section))
         XCTAssertEqual(section.localOffer, MissionLocalOffer())
-        XCTAssertEqual(LocalMark.word, "LOCAL")
+        XCTAssertEqual(LocalMark.local, "LOCAL")
     }
 }
