@@ -96,6 +96,15 @@ MAX_LEAD_AGENTS = 4
 #: or a tab Bob just opened to finish its opening turn — before it gives up
 #: and tells Bob.
 DELIVERY_WAIT_SECONDS = 240
+#: How long a hand-off to a *named* tab that is busy waits in that tab's
+#: line before Dark Army gives up and tells Bob. A busy tab is the main tab
+#: building something, so this is hours, not minutes: the line, not Bob's
+#: memory, carries the work until the tab finishes (20 Dec 2026: the named
+#: tab refused "still busy", and Bob told the person "queued" with nothing
+#: queued anywhere).
+QUEUED_WAIT_SECONDS = 3 * 3600
+#: The most hand-offs one tab's line holds.
+MAX_QUEUED_PER_TAB = 6
 #: How a delegate asks the person anything: never `AskUserQuestion` (only
 #: Bob interviews the person), but a block at the end of its report that
 #: starts with this, which Dark Army carries to Bob as an urgent line.

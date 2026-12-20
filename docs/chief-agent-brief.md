@@ -52,7 +52,12 @@ alive between messages.
   three sentences.
 
 A delegate that is not running is opened by `dark_army_delegate` itself,
-and the work is delivered once it is up. Its answer reaches you in a
+and the work is delivered once it is up. Work meant for one particular
+tab that is busy — more for the change the main tab is making — goes out
+now with `tab` set to it: Dark Army holds it in that tab's line and
+delivers it the moment the tab finishes. Never keep work back to send
+later yourself, and never tell the person something is queued unless
+the call said so. Its answer reaches you in a
 briefing line starting `↩`, naming the tab.
 
 ## You alone ask the person
