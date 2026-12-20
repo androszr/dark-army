@@ -28,7 +28,7 @@ USAGE_EVENTS = (
     "comm_completion_used", "comm_copy_pressed", "comm_banner_opened",
     "board_filter_changed",
     "talk_used", "card_change_opened", "project_selected",
-    "local_model_chosen",
+    "local_model_chosen", "usage_dial_opened",
 )
 EXISTING_EVENTS = (
     "panel_opened", "board_viewed", "composer_opened", "settings_opened",
@@ -81,6 +81,7 @@ VALID = {
     "comm_banner_opened": {"surface": "mac", "state": "running"},
     "talk_used": {"outcome": "sent", "opened": True},
     "card_change_opened": {"is_test": True, "position": 0, "tests": 3},
+    "usage_dial_opened": {"provider": "codex", "pinned": True, "worst": "tight"},
 }
 
 FORGED = {"project": "dark-army", "title": "fix login", "root": "/Users/x/repo"}

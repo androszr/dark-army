@@ -183,6 +183,11 @@ PANEL_EVENTS: dict = {
                                   "failed": (0, 10000)},
     # Hold to talk to Mission Control: one per hold, never the words.
     "talk_used": {"outcome": _set(TALK_OUTCOMES), "opened": bool},
+    # The right column's usage dials: which account's details were opened,
+    # by hover or a pinning click, and how full its rings were.
+    "usage_dial_opened": {"provider": _set(("claude", "codex", "grok", "other")),
+                          "pinned": bool,
+                          "worst": _set(("calm", "tight", "critical", "unknown"))},
     # A file opened in a Done card's CHANGES list: whether it is a test, its
     # listing index (tests sit lowest) and how many tests the page listed.
     "card_change_opened": {"is_test": bool, "position": (0, 200),
