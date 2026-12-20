@@ -1,7 +1,7 @@
-"""A delegate's question reaches Bob with one sentence of what the work was
+"""A delegate's question reaches the Chief Agent with one sentence of what the work was
 about (`chief.gist`), so his question to the person says it.
 
-20 Dec 2026: the quote started at the marker, and Bob asked the person
+20 Dec 2026: the quote started at the marker, and the Chief Agent asked the person
 "Tab b3eaacda committed 61c7b82 … What next?" with no word of the work."""
 
 from __future__ import annotations
