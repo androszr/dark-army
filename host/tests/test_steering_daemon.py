@@ -17,6 +17,7 @@ class World:
         self.events = []
         self.sent = []
         self.delay = delay
+        self.began = asyncio.Event()
         self.result = LANDED
         self.d = BobDaemon(sessions_path=(tmp_path / "s.json") if tmp_path
                            else None, headless=True)
@@ -39,6 +40,7 @@ class World:
 
         async def send(pid, tty, text, newline=True, **_kw):
             world.events.append(("begin", text))
+            world.began.set()
             await asyncio.sleep(world.delay)
             world.events.append(("end", text))
             world.sent.append((pid, text, newline))
@@ -321,7 +323,9 @@ async def test_a_slow_lane_answers_queued_and_still_types(world, monkeypatch):
 @pytest.mark.asyncio
 async def test_cancelling_the_caller_does_not_cancel_the_typing(world):
     task = asyncio.ensure_future(world.d.reply_to_session("s1", "keep going"))
-    await asyncio.sleep(0.01)
+    # Wait for the typing to actually start, not for a fixed pause that a
+    # loaded machine overruns before the message reaches the lane.
+    await asyncio.wait_for(world.began.wait(), 5)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task

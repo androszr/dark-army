@@ -67,8 +67,28 @@ die() {
 # Fail fast with an actionable message rather than a bare "No such file".
 if [ ! -x "$SCRIPT_DIR/.venv/bin/python" ]; then
     echo "error: host venv not found at host/.venv" >&2
-    echo "Create it first:" >&2
+    echo "Dark Army needs Python 3.11 or newer; the Mac's own python3 is 3.9 and cannot install pyobjc-core." >&2
+    echo "Install one (brew install python), then create the venv:" >&2
     echo "  cd host && python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt" >&2
+    exit 1
+fi
+# The venv's Python must be 3.11+: an older one spends minutes compiling a
+# yanked pyobjc-core and fails at the end. stderr stays off the parsed value.
+VENV_PY_VERSION="$("$SCRIPT_DIR/.venv/bin/python" -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null || true)"
+VENV_PY_MAJOR="${VENV_PY_VERSION%%.*}"
+VENV_PY_MINOR="${VENV_PY_VERSION#*.}"
+case "$VENV_PY_MAJOR$VENV_PY_MINOR" in
+    ""|*[!0-9]*)
+        echo "error: host/.venv's Python does not answer; recreate the venv with Python 3.11 or newer" >&2
+        echo "  brew install python, then: cd host && rm -rf .venv && python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt" >&2
+        exit 1
+        ;;
+esac
+if [ "$VENV_PY_MAJOR" -lt 3 ] || { [ "$VENV_PY_MAJOR" -eq 3 ] && [ "$VENV_PY_MINOR" -lt 11 ]; }; then
+    echo "==> REFUSED: host/.venv runs Python $VENV_PY_VERSION; Dark Army needs Python 3.11 or newer." >&2
+    echo "    The Mac's own python3 (3.9) cannot install pyobjc-core." >&2
+    echo "    Fix: brew install python, then recreate the venv:" >&2
+    echo "      cd host && rm -rf .venv && python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt" >&2
     exit 1
 fi
 
@@ -111,7 +131,13 @@ else
     # for the staleness refusals and wrong for these two, so they get no hint.
     case "$VERSION_WHY" in
         *"tag"*|*"work tree"*|*"git checkout"*)
-            DIE_HINT="--allow-untagged" die "version: $VERSION_WHY" ;;
+            # The option a source builder needs comes first; the warning
+            # against using it for a release stays.
+            echo "==> REFUSED: this checkout is not a tagged release." >&2
+            echo "    Building from source? Run ./build.sh --allow-untagged (add --install to put it in Applications)." >&2
+            echo "    Cutting a release? Tag it first — never pass --allow-untagged for a release." >&2
+            echo "    (version: $VERSION_WHY)" >&2
+            exit 1 ;;
         *)
             DIE_HINT="none" die "version: $VERSION_WHY" ;;
     esac
@@ -156,6 +182,16 @@ for brew_bin in ${BOB_BUILD_PATH_DIRS-/opt/homebrew/bin /usr/local/bin}; do
 done
 export PATH
 
+# py2app is a dev dependency. Checked before the panel compile, so a venv whose
+# pip install failed is reported at once rather than after the long build;
+# --check-only never needs it, so it skips this on a venv without it.
+if [ "$CHECK_ONLY" = 0 ] && ! "$SCRIPT_DIR/.venv/bin/python" -c "import py2app" 2>/dev/null; then
+    echo "error: py2app is not installed in host/.venv" >&2
+    echo "Install the dev dependencies:" >&2
+    echo "  cd host && .venv/bin/pip install -r requirements-dev.txt" >&2
+    exit 1
+fi
+
 # The panel bundles its own copy of the photo portraits (SwiftPM resources must
 # live inside the target), so re-sync it from the source of truth before
 # building — two copies of an asset set drift, and the one nobody regenerates is
@@ -175,6 +211,9 @@ fi
 # panel.
 if command -v swift >/dev/null 2>&1 && [ -f "$PANEL_DIR/Package.swift" ]; then
     echo "==> Building the panel..."
+    if [ ! -e "$PANEL_BINARY" ]; then
+        echo "==> First build of the panel: this takes 10 to 20 minutes and sits on one of the last steps for most of it. Later builds take a minute or less."
+    fi
     # Codex/VS Code launches can deny writes to ~/.cache even though the repo is
     # writable. Swift treats an unwritable Clang module cache as a manifest
     # failure, after which an old BobPanel binary left in .build would be the
@@ -242,22 +281,16 @@ if [ "$CHECK_ONLY" = 1 ]; then
     exit 0
 fi
 
-# py2app is a dev dependency; check for it only now that the gates have run,
-# so --check-only works on a venv without it.
-if ! "$SCRIPT_DIR/.venv/bin/python" -c "import py2app" 2>/dev/null; then
-    echo "error: py2app is not installed in host/.venv" >&2
-    echo "Install the dev dependencies:" >&2
-    echo "  cd host && .venv/bin/pip install -r requirements-dev.txt" >&2
-    exit 1
-fi
-
 # Build .app with py2app
 echo "==> Building .app bundle..."
 cd "$SCRIPT_DIR"
 rm -rf build dist
 # Full output on purpose — truncating this hid py2app failures behind three
-# meaningless trailing lines.
-.venv/bin/python setup.py py2app
+# meaningless trailing lines. Exactly one line pattern is folded (py2app's
+# strip step warning that it invalidates a code signature, expected because
+# the bundle is re-signed below); everything else passes through untouched.
+{ .venv/bin/python setup.py py2app 2>&1 1>&3 3>&- \
+    | .venv/bin/python -m dark_army_menubar.build_check strip-notes >&2; } 3>&1
 
 # Recompile the bundle's Python bytecode before anything is signed. py2app
 # copies each package's source-tree `__pycache__` as it finds it, so

@@ -937,7 +937,8 @@ class ApiServer:
             raise
         self._daemon.add_observer(self)
         self._daemon._schedule_agents_push()   # populate before the first request
-        logger.info("the panel on http://%s:%d", self._host, self._port)
+        logger.info("local API on http://%s:%d (what the panel reads; not a web page)",
+                    self._host, self._port)
 
     @property
     def lan_listening(self) -> bool:
