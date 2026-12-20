@@ -1,0 +1,20 @@
+{
+ "steps": [
+  {
+   "step": "verify",
+   "verdict": "pass"
+  },
+  {
+   "step": "audit",
+   "verdict": "skipped"
+  },
+  {
+   "step": "integration",
+   "verdict": "skipped"
+  },
+  {
+   "step": "security",
+   "verdict": "skipped"
+  }
+ ]
+}
