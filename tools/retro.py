@@ -385,7 +385,7 @@ def read_events(env, window):
 
 def rows_for(rows, root):
     """The ledger rows that belong to the project at `root`: a row's `project`,
-    else its `root` cut at `/.worktrees/`. A row with neither key (an older
+    else its `root`, either cut at `/.worktrees/`. A row with neither key (an older
     one) is kept; an unavailable marker passes through unchanged."""
     if is_unavailable(rows) or not isinstance(rows, list):
         return rows
@@ -402,9 +402,10 @@ def rows_for(rows, root):
         if not isinstance(row, dict):
             kept.append(row)
             continue
-        owner = str(row.get("project") or "")
-        if not owner:
-            owner = str(row.get("root") or "").split("/.worktrees/", 1)[0]
+        # A card folder answers its project, whichever key names it (a close
+        # given `--root <card folder>` writes that folder as `project`).
+        owner = str(row.get("project") or row.get("root") or "")
+        owner = owner.split("/.worktrees/", 1)[0]
         if not owner or not want or real(owner) == want:
             kept.append(row)
     return kept

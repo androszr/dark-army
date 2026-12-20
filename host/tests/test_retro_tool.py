@@ -179,7 +179,8 @@ def test_rows_for_keeps_this_project_and_legacy_rows():
     tree = dict(_row(), root=root + "/.worktrees/card-x")
     other = dict(_row(), project="/work/other")
     legacy = _row()
-    kept = retro.rows_for([mine, tree, other, legacy], root)
-    assert kept == [mine, tree, legacy]
+    named_tree = dict(_row(), project=root + "/.worktrees/card-y")
+    kept = retro.rows_for([mine, tree, other, legacy, named_tree], root)
+    assert kept == [mine, tree, legacy, named_tree]
     marker = retro.unavailable("ledger absent")
     assert retro.rows_for(marker, root) is marker
