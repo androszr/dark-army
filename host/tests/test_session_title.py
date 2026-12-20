@@ -52,6 +52,14 @@ def test_the_instruction_travels_in_the_prompt():
     assert prompt.endswith("fix the sprite pipeline")
 
 
+def test_the_title_is_asked_for_in_english():
+    # "In the language of the request" titled English briefs in Czech and
+    # Spanish: a brief of paths and ids reads as no language in particular.
+    assert "plain English" in session_title.PROMPT_HEAD
+    assert "language of the request" not in session_title.PROMPT_TEMPLATE
+    assert "plain English" in session_title.prompt_for("x", words=5)
+
+
 def test_a_pasted_log_is_cut_before_it_is_sent():
     prompt = session_title.prompt_for("x" * 5000)
     body = prompt[len(session_title.PROMPT_HEAD):]

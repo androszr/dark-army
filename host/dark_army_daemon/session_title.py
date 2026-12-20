@@ -94,9 +94,14 @@ TIMEOUT_SECONDS = 45.0
 #: Titles kept on disk. One line each, and a session id is never reused.
 MAX_TITLES = 512
 
+#: Always English. "In the language of the request" let Haiku read a brief
+#: of paths, card ids and code as some other tongue and answer in Czech,
+#: Spanish or Polish (20 Dec 2026: "Ladeni audia po zmene sluchatek" for an
+#: English review brief); every other word on the panel is English.
 PROMPT_TEMPLATE = (
-    "Name this work session. Answer with a title of at most {words} words, in the "
-    "language of the request, no quotes, no trailing period, nothing else. "
+    "Name this work session. Answer with a title of at most {words} words, in "
+    "plain English whatever language the request is in, no quotes, no trailing "
+    "period, nothing else. "
     "Do not use any tools. Do not answer the request itself.\n\nREQUEST:\n"
 )
 PROMPT_HEAD = PROMPT_TEMPLATE.format(words="six")
