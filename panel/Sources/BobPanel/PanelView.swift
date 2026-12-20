@@ -1680,6 +1680,27 @@ struct PanelView: View {
         if !terminalsOpen { toggleTerminals() }
     }
 
+    /// The Chief Agent's banner pressed: his conversation shows, opened first
+    /// when none is alive — the rail tile's verb, from the right panel.
+    private func openChiefFromBanner() {
+        PanelAnalytics.track("chief_opened", ["surface": "banner"])
+        if let tab = ProjectRailRules.chiefTab(in: client.snapshot.mission) {
+            pressSupport(tab.id)
+            return
+        }
+        Task { @MainActor in
+            let result = await client.chiefOpen()
+            guard result.ok else { return }
+            let id = result.detail
+            for _ in 0..<16 {
+                await client.refresh()
+                if client.snapshot.mission.tabs.contains(where: { $0.id == id }) { break }
+                try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+            pressSupport(id)
+        }
+    }
+
     /// The talk bubble's **Open Comm**: Lead Agents' chat, opened and
     /// never closed (`pressMission`'s open half). A person's gesture, so the
     /// chat asks for the caret.
@@ -3033,6 +3054,12 @@ struct PanelView: View {
         // flush they read as one striped block, and two facts about two
         // different budgets are not one fact.
         VStack(alignment: .leading, spacing: 0) {
+            // The Chief Agent's banner: always there, an alert while he
+            // waits on the person, gone while his conversation shows
+            // (`ChiefBanner.swift`).
+            ChiefBanner(client: client,
+                        missionShown: terminalsOpen && terminalsMission && !dashboardOpen,
+                        onOpen: { openChiefFromBanner() })
             tallies
             SidebarUsageBand(client: client)
             // Fleet-level signals: facts about the *account*, not about any one
