@@ -68,9 +68,11 @@ the channel port, never from the message.
   `review_merge_card(card_id)`: the person's Review & merge press, with its
   gate, its line and its helper. One Claude helper reviews the card's
   branch, repairs BLOCK and FIX findings and merges on `VERDICT: SHIP`; a
-  STOP, a conflict or a failed check stays the person's. His brief presses
-  it only on the person's word, and their pick in a `Next` interview
-  counts. It is the only way he merges. Diary `chief_card_reviewed`.
+  STOP, a conflict or a failed check stays the person's. The verb stays
+  his, but his brief does not press it: by design he hands Review & merge
+  to Lead Agents with `dark_army_delegate`, only on the person's word (their
+  pick in a `Next` interview counts), and reports that hand-off as the
+  normal route, never as a missing tool. Diary `chief_card_reviewed`.
 
 Every other channel verb is pre-approved for him and re-checks its caller as
 Lead Agents' verbs do: `_is_mission_session` counts his tab.
