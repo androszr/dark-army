@@ -406,7 +406,9 @@ async def test_support_control_opens_one_local_tab_without_the_switch(
         # The daemon's own pick: the recommended tag, not the first listed.
         assert argv[:len(LEAD) + 7] == LEAD + [
             "/usr/local/bin/claude", *dispatch.LEAN_FLAGS, "--model", TAG]
-        assert argv[-1] == mission.OPENING_PROMPT
+        # Support Agents introduce themselves as such, never as Lead Agents.
+        assert argv[-1] == mission.SUPPORT_OPENING_PROMPT
+        assert "Support Agents" in argv[-1] and "Lead Agents" in argv[-1]
         snap = d.mission_snapshot()
         entry = next(t for t in snap["tabs"] if t["id"] == tab)
         assert entry["support"] is True

@@ -8754,7 +8754,8 @@ class BoardVerbsMixin:
         (`account_handoff.py`): an explicit account is wrapped through
         `_wrap_on_account` (folder re-check, trust copy, Remote Control), and
         `prompt` replaces `mission.OPENING_PROMPT` — the hand-off's constant
-        head and brief. No surface can set them.
+        head and brief, or a Support Agents tab's
+        `mission.SUPPORT_OPENING_PROMPT`. No surface can set them.
 
         `local` (an extra tab's, already allowlisted and re-checked by
         `open_mission_tab`) is an Ollama tag: `--model <tag>` follows the
@@ -8968,12 +8969,14 @@ class BoardVerbsMixin:
                     least_used=True, chief=True)
             elif router:
                 ok, detail, spawned = await self._spawn_mission_terminal(
-                    least_used=True, router=router)
+                    least_used=True, router=router,
+                    prompt=mission.SUPPORT_OPENING_PROMPT if support else None)
                 if ok:
                     self._router_launch_started("terminal", router)
             elif tag:
                 ok, detail, spawned = await self._spawn_mission_terminal(
-                    least_used=True, local=tag)
+                    least_used=True, local=tag,
+                    prompt=mission.SUPPORT_OPENING_PROMPT if support else None)
             else:
                 ok, detail, spawned = await self._spawn_mission_terminal(
                     least_used=True)

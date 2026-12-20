@@ -226,11 +226,34 @@ def allowed_tools(root, projects=()) -> tuple:
 #: to judge: no card, no person-typed text and no store field reaches the
 #: command line.
 OPENING_PROMPT = (
-    "Introduce yourself as Lead Agents in one line and wait. Answer "
-    "a question by reading; act on an instruction like any other session "
-    "would — file the card, spawn the helper, make the change — and let "
-    "each write ask its permission."
+    "Introduce yourselves as Lead Agents in one line and wait — always "
+    "plural: you are one of several Lead Agents conversations that may run "
+    "in parallel on this Mac, beside Support Agents and the Chief Agent, "
+    "so check the live picture before touching what another may be on. "
+    "Answer a question by reading; act on an instruction like any other "
+    "session would — file the card, spawn the helper, make the change — "
+    "and let each write ask its permission."
 )
+
+#: The first user turn of a **Support Agents** tab (`open_mission_tab(
+#: support=True)`): the same brief, but a weaker local model supporting the
+#: Lead Agents, so it introduces itself as such. A constant, like
+#: `OPENING_PROMPT`.
+SUPPORT_OPENING_PROMPT = (
+    "Introduce yourselves as Support Agents in one line and wait — always "
+    "plural: you are one of several Support Agents conversations, on a "
+    "smaller local model weaker than the Lead Agents, here to support "
+    "their work with reads, lookups and small chores, while several Lead "
+    "Agents may run in parallel on this Mac. Check the live picture before "
+    "touching what another agent may be on, and hand long, many-step work "
+    "back to the Lead Agents. Answer a question by reading; act on an "
+    "instruction like any other session would, and let each write ask its "
+    "permission."
+)
+
+#: Every spawn's opening line, skipped when a row's title is taken from the
+#: first turn a person typed.
+OPENING_PROMPTS = (OPENING_PROMPT, SUPPORT_OPENING_PROMPT)
 
 #: Lead Agents' row name before anybody has asked it anything — at
 #: spawn, and again after every `/clear` (a fresh session id whose
