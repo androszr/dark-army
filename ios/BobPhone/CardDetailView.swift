@@ -1197,7 +1197,8 @@ struct PhoneCardDetailView: View {
                 .padding(.vertical, 4)
         } else {
             JourneyRail(steps: CardJourney.steps(card: card, report: cardFull?.timeline),
-                        caption: nil)
+                        caption: nil,
+                        marks: CardJourney.checkMarks(cardFull?.timeline))
         }
         ForEach(CardJourney.runRails(
             card: card,
@@ -1579,6 +1580,13 @@ struct PhoneCardDetailView: View {
                 .font(Theme.Text.meta.mono())
                 .foregroundStyle(Theme.dim)
                 .textSelection(.enabled)
+            // The run's own path, composed by the Mac from closed words
+            // (`card_run_steps.run_path`): verbatim, plain text.
+            if let line = cardFull?.timeline?.runPath?.line, !line.isEmpty {
+                Text(line)
+                    .font(Theme.Text.meta.mono())
+                    .foregroundStyle(Theme.dim)
+            }
             // What the agent checked itself, as text: the evidence file's
             // own words, which name the screenshots (not drawn here).
             if let evidence = cardFull?.evidence, evidence.available,

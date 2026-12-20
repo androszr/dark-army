@@ -1,6 +1,6 @@
 # The channel's inbound verbs
 
-The twenty-four tools `channel_server.tools_for_host` advertises, in full. Lifted out
+The twenty-five tools `channel_server.tools_for_host` advertises, in full. Lifted out
 of `CLAUDE.md` for the reason the other contract documents were (6 Sep 2026):
 that file is the current contract and is held under 30,000 UTF-8 bytes
 (`host/tests/test_claude_md_size.py` pins the ceiling), and this is the
@@ -15,9 +15,9 @@ was released under it falls back to the shell's `PWD`.
 
 `tools_for_host` is the single capability boundary and `call_tool` re-checks
 it, because omitting a tool from `tools/list` is not a guard. Claude gets all
-twenty-four; `HOST_CODEX` gets `dark_army_add_card` + `dark_army_close_card` +
+twenty-five; `HOST_CODEX` gets `dark_army_add_card` + `dark_army_close_card` +
 `dark_army_attach_plan` + `dark_army_nothing_to_plan` + `dark_army_attach_report` + `dark_army_needs_manual_check`
-+ `dark_army_needs_decision` + `dark_army_next_card` + `dark_army_report_issue` + `dark_army_report_papercut` + `dark_army_file_route` + `dark_army_pilot_lessons_read` + `dark_army_pilot_lessons_write` — the thirteen that write a board row or Dark Army's own lessons file and type nothing, all
++ `dark_army_needs_decision` + `dark_army_next_card` + `dark_army_report_issue` + `dark_army_report_papercut` + `dark_army_file_route` + `dark_army_pilot_lessons_read` + `dark_army_pilot_lessons_write` + `dark_army_report_step` — the fourteen that write a board row or Dark Army's own lessons file and type nothing, all
 attributed by `_board_request_session_fresh`; `channel_install`
 registers Grok for none of them, so a Grok session reaches none.
 
@@ -72,6 +72,18 @@ they did not have:
   `BoardStore.flag_no_work` writes `no_work_note`, moving nothing. Liveness is
   not consulted. Rides `board_no_work_request`; sends `card_nothing_to_plan`.
   What the note does: `docs/context-board.md`.
+- `dark_army_report_step` — a build run saying a check finished, so the card's
+  journey shows which way the run went (`card_run_steps.py`). Properties are
+  enums and small integers only (`step`, `verdict`, `round`, `cause`, `reason`,
+  `repairs`, `gate_attempts`), no `card_id` or `session_id` and no free text.
+  `run_step_by_session` resolves the card from the session: rung 1 the one
+  open card it is bound to (`_narrow_batch_open`, exactly one), rung 2 for
+  `preflight` alone the one Prep card it is refining; none, several or a
+  maintenance session fail closed in words. `card_run_steps.clean` runs at the
+  channel and again at the daemon; `BoardStore.record_run_step` keeps the
+  newest 64 per card. Rides `board_run_step_request`; sends
+  `card_run_step_recorded`. A refusal ends "carry on": a report never fails or
+  delays a run, and `references/implement.md` says never to retry one.
 - `dark_army_attach_plan` — a refinement session attaching the plan it wrote,
   moving its card Prep → Backlog. Same no-`card_id` shape;
   `attach_plan_by_session` resolves in a two-rung ladder (the Prep card
@@ -445,13 +457,13 @@ remove never leaves only the passive `bob` registration); the adds then put `dar
   script with no flag, and that registration *is* the `bob` one, so
   `name_from_argv` reads an absent or unknown `--name=` as `bob`.
 
-The same twenty-four verbs, spelled for a session born before the rename:
+The same twenty-five verbs, spelled for a session born before the rename:
 
 - legacy `bob_add_card`, `bob_close_card`, `bob_attach_plan`, `bob_nothing_to_plan`, `bob_attach_report`;
 - legacy `bob_needs_manual_check`, `bob_needs_decision`, `bob_answer_card`, `bob_knowledge_read`, `bob_knowledge_write`, `bob_goal_post`, `bob_goal_read`;
 - legacy `bob_request_start`, `bob_next_card`, `bob_create_project`, `bob_propose_card`, `bob_report_issue`, `bob_report_papercut`, `bob_file_route`, `bob_tidy_cards`;
 - legacy `bob_pilot_lessons_read`, `bob_pilot_lessons_write`,
-  `bob_propose_setting`, `bob_open_setting`.
+  `bob_propose_setting`, `bob_open_setting`, `bob_report_step`.
 
 User scope means the harness spawns **both** copies in every session, and
 exactly one may speak (`channel_server.is_active`): the copy whose name the

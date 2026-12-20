@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from typing import Optional
 
+from . import card_run_steps
 from .event_log import RETENTION_SECONDS
 
 #: The words a client draws for a moment the daemon did not witness.
@@ -58,6 +59,14 @@ KINDS: tuple = (
     ("revision_requested", 19, "Revision requested"),
     ("reviewed", 20, "Marked reviewed"),
     ("accepted", 21, "Accepted"),
+    # The run's own reports (`card_run_steps.py`): declared, not observed.
+    ("run_preflight", 22, "Plan check"),
+    ("run_verify", 23, "Blind verify"),
+    ("run_audit", 24, "Bug scan"),
+    ("run_integration", 25, "Integration review"),
+    ("run_security", 26, "Security review"),
+    ("run_repair", 27, "Repair round"),
+    ("run_handoff", 28, "Run handed off"),
 )
 
 _RANK = {kind: rank for kind, rank, _label in KINDS}
@@ -208,6 +217,18 @@ def _durable_steps(card: dict, facts: dict) -> list:
     if reviewed is not None:
         steps.append(_step("reviewed", reviewed))
     return _dedupe(steps)
+
+
+def _run_steps(facts: dict) -> list:
+    """One durable step per report the run made about itself; the label is
+    `card_run_steps.step_label`'s words."""
+    out = []
+    for row in facts.get("run_steps") or []:
+        if not isinstance(row, dict) or row.get("step") not in card_run_steps.STEPS:
+            continue
+        out.append(_step("run_" + str(row["step"]), row.get("ts"),
+                         label=card_run_steps.step_label(row)))
+    return out
 
 
 def _dedupe(steps: list) -> list:
@@ -381,7 +402,7 @@ def compose(card: dict, facts, log_rows, now) -> dict:
     row at all): the card's own stamps still draw."""
     facts = dict(facts or {})
     card = dict(card or {})
-    durable = _durable_steps(card, facts)
+    durable = _durable_steps(card, facts) + _run_steps(facts)
     steps = _order(durable + _log_steps(card, facts, log_rows, durable))
     steps, truncated = _truncate(steps)
     _gaps(steps, facts)
@@ -399,6 +420,7 @@ def compose(card: dict, facts, log_rows, now) -> dict:
         "truncated": truncated,
         "steps": steps,
         "open": open_state(card, steps, now),
+        "run_path": card_run_steps.run_path(facts.get("run_steps") or []),
     }
     return out
 
@@ -406,4 +428,5 @@ def compose(card: dict, facts, log_rows, now) -> dict:
 def unavailable(reason: str) -> dict:
     """The shape a client decodes when the timeline could not be read."""
     return {"available": False, "reason": str(reason or ""),
-            "steps": [], "open": None}
+            "steps": [], "open": None,
+            "run_path": {"marks": [], "line": ""}}

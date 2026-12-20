@@ -1476,6 +1476,11 @@
    "home": ".claude/skills/buildidea/references/implement.md",
    "anchor": "compileall -q -x agent_pack dark_army_daemon dark_army_menubar",
    "why": "the Python gate skips the vendored agent pack so it leaves no bytecode there, 13 Dec 2026"
+  },
+  "6d1e90f4d863": {
+   "home": ".agents/skills/buildidea/SKILL.md",
+   "anchor": "`dark_army_needs_manual_check` is unavailable, so an unchecked step is listed under `## Work done` and no manual flag is claimed",
+   "why": "the board bullet now also names dark_army_report_step in Codex's list; the manual-check sentence is unchanged"
   }
  }
 }

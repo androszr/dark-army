@@ -51,6 +51,7 @@ from . import change_risk as _risk_rules
 from .board_epic_store import EpicStoreMixin
 from .board_journal_store import JournalStoreMixin
 from .board_line_notes_store import LineNotesStoreMixin
+from .board_run_steps_store import RunStepsStoreMixin
 from .board_steering_store import SteeringStoreMixin
 from .board_lifecycle_store import LifecycleStoreMixin
 from .board_outcome_store import OutcomeStoreMixin
@@ -190,6 +191,11 @@ logger = logging.getLogger("dark-army.board")
 #: a thing a person states: the model a goal's step cards run on, goal cards
 #: only, never renamed or dropped). `TEXT NOT NULL DEFAULT ''`, so a v43
 #: build's INSERT still lands and it never reads it (`docs/local-model.md`).
+#: `card_run_steps` is added without a version of its own (the number gates no
+#: migration; `CREATE TABLE IF NOT EXISTS` needs none): the steps a build run
+#: reported about itself (`board_run_steps_store.py`, `card_run_steps.py`).
+#: Additive: no `cards` column, nothing in `_WRITABLE`, rows dropped with their
+#: card; a v44 build never reads it.
 SCHEMA_VERSION = 44
 
 #: Ceiling for board.db-wal, applied per connection in `connect()`. SQLite
@@ -1261,7 +1267,7 @@ CARD_ORDER_SQL = (" ORDER BY column_name,"
 
 class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 JournalStoreMixin, SteeringStoreMixin, EpicStoreMixin,
-                IssueStoreMixin, LineNotesStoreMixin):
+                IssueStoreMixin, LineNotesStoreMixin, RunStepsStoreMixin):
     """Thread-safe SQLite wrapper for the board. Synchronous — see the docstring."""
 
     #: Columns a caller may set. Anything else in a fields dict is ignored
@@ -1708,6 +1714,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         self._connect_epics()
         self._connect_issues()
         self._connect_line_notes()
+        self._connect_run_steps()
         # Last, and not swept: the knowledge notes are keyed on the project
         # root, not on a card, so they have no orphan to sweep.
         self._connect_knowledge()
@@ -4629,6 +4636,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 self._conn.execute(
                     "DELETE FROM card_line_notes WHERE card_id = ?",
                     (str(card_id),))
+                self._conn.execute(
+                    "DELETE FROM card_run_steps WHERE card_id = ?",
+                    (str(card_id),))
                 cur = self._conn.execute("DELETE FROM cards WHERE id = ?",
                                          (str(card_id),))
         return (cur.rowcount > 0), ("deleted" if cur.rowcount else "no such card")
@@ -4674,6 +4684,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                         [(i,) for i in ids])
                     self._conn.executemany(
                         "DELETE FROM card_line_notes WHERE card_id = ?",
+                        [(i,) for i in ids])
+                    self._conn.executemany(
+                        "DELETE FROM card_run_steps WHERE card_id = ?",
                         [(i,) for i in ids])
                 cur = self._conn.execute(
                     "DELETE FROM cards WHERE column_name = 'done'")
@@ -4854,6 +4867,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                         [(i,) for i in ids])
                     self._conn.executemany(
                         "DELETE FROM card_line_notes WHERE card_id = ?",
+                        [(i,) for i in ids])
+                    self._conn.executemany(
+                        "DELETE FROM card_run_steps WHERE card_id = ?",
                         [(i,) for i in ids])
                 cur = self._conn.execute(
                     "DELETE FROM cards WHERE column_name = 'done'"

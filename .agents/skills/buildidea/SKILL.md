@@ -89,7 +89,8 @@ A card's leftover idea is not a brief to re-plan. If the prompt names an existin
   session", exactly as the references state.
 - **The board:** Codex's restricted board MCP exposes `dark_army_add_card`,
   `dark_army_attach_plan`, `dark_army_attach_report`,
-  `dark_army_close_card` and a batch's `dark_army_next_card` only;
+  `dark_army_close_card`, `dark_army_report_step` (each check's verdict, never
+  a free sentence) and a batch's `dark_army_next_card` only;
   `dark_army_needs_manual_check` is unavailable,
   so an unchecked step is listed under `## Work done` and no
   manual flag is claimed. Grok has the board tools only where Dark Army registered

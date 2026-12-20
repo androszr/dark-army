@@ -157,6 +157,37 @@ final class CardJourneyTests: XCTestCase {
         XCTAssertTrue(CardJourney.spoken([done]).hasSuffix("Done, reached"))
     }
 
+    func testCheckMarksDrawOnePerReportedCheckAndSpeakThem() {
+        let report = CardTimelineReport(runPath: CardRunPath(marks: [
+            CardRunMark(step: "verify", verdict: "block", label: "Blind verify: BLOCK"),
+            CardRunMark(step: "repair", verdict: "repair", round: 1,
+                        label: "Repair round 1 (after blind verify)"),
+            CardRunMark(step: "verify", verdict: "pass", label: "Blind verify: PASS"),
+            CardRunMark(step: "audit", verdict: "warn", label: "Bug scan: WARN"),
+            CardRunMark(step: "integration", verdict: "skipped", label: "Integration review: skipped"),
+            CardRunMark(step: "security", verdict: "mystery", label: "Security review"),
+            CardRunMark(step: "handoff", verdict: "pass", label: "Run handed off"),
+        ], line: "Verify PASS after 1 BLOCK"))
+        let marks = CardJourney.checkMarks(report)
+        // The handoff is the summary line's, never a dot.
+        XCTAssertEqual(marks.map(\.tone),
+                       [.block, .repair, .pass, .warn, .skipped, .skipped])
+        XCTAssertEqual(marks.map(\.text), ["", "1", "", "", "", ""])
+        XCTAssertEqual(marks.map(\.id), Array(0..<6))
+        XCTAssertEqual(CardJourney.spokenMarks(Array(marks.prefix(3))),
+                       "Checks: Verify block; repair round 1; Verify pass")
+        XCTAssertEqual(CardJourney.checkMarks(nil), [])
+        XCTAssertEqual(CardJourney.checkMarks(CardTimelineReport()), [])
+        XCTAssertEqual(CardJourney.spokenMarks([]), "")
+    }
+
+    func testTheFetchKeyMovesWhenARunReportsAStep() {
+        var a = card("in_progress", link: "live")
+        let before = CardJourney.fetchKey(a)
+        a.runStepCount = 1
+        XCTAssertNotEqual(CardJourney.fetchKey(a), before)
+    }
+
     func testEveryTimelineKindIsPlacedOrDeliberatelyNot() {
         let placed = ["created", "refine_started", "refine_ended", "plan_attached",
                       "plan_approved", "started", "picked_up", "restarted", "ended",
