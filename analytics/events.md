@@ -97,6 +97,7 @@ anonymous `distinct_id`.
 | `card_window_opened` | a card's window opens | `column` | Which columns do people read cards in? | live |
 | `composer_opened` | the New card composer opens | — | How many cards start as a typed idea? | live |
 | `terminals_toggled` | the Terminals view opens or closes | `open` | Do people work in Dark Army's own terminals? | live |
+| `machine_processes_expanded` | a row on the dashboard's *what is using this Mac* box is opened to its processes | `kind` (`session`, `dark_army`, `app`), `sort` (`cpu`, `ram`, `gpu`) | Do people dig into what is loading the Mac, and is it Dark Army or other apps they look at? | live |
 | `autopilot_fix_pressed` | Fix with an agent pressed on the Autopilot page's Trouble section | `ok` | Do people hand a goal's trouble to an agent, and does it start? | live |
 | `hard_rules_opened` | the Hard rules window is opened | `via` (`settings`, `goal_card`, `card_window`, `maintenance`, `start_when_planned`, `composer`), `prose_only` | Do people look at the list before arming unattended work? | live |
 | `hard_rules_counted` | a root's hard-rule counts change from its last measurement (and once per root after a daemon start) | `prose_only`, `enforced`, `judgment`, `total`, `own_checkout` | Does the number of only-asked-for rules fall once people have seen it? | live |

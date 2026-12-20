@@ -2114,6 +2114,19 @@ class ApiServer:
                 status, ctype, body = await self._answer_questions(*answers)
                 await self._respond(writer, status, ctype, body)
                 return
+            # The dashboard's processes box: an ungated loopback read like
+            # `/api/vitals-history`, awaited on the executor because it runs
+            # `ps` and `ioreg` (`process_census.py`). Past `_loopback_host`;
+            # no sealed door or action list names it, so process names never
+            # leave the Mac.
+            if request.path == "/api/processes" and request.method == "GET":
+                census = getattr(self._daemon, "process_census_snapshot", None)
+                reply = (await asyncio.get_running_loop().run_in_executor(
+                    None, census)) if census is not None else {
+                    "available": False, "groups": []}
+                await self._respond(writer, 200, "application/json",
+                                    json.dumps(reply).encode())
+                return
             route_started = time.perf_counter()
             status, ctype, body = self._route(request)
             cpu_watch.record_time(

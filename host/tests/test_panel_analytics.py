@@ -30,6 +30,7 @@ USAGE_EVENTS = (
     "talk_used", "card_change_opened", "project_selected",
     "local_model_chosen", "usage_dial_opened",
     "history_viewed", "history_range_changed", "history_finding_pressed",
+    "machine_processes_expanded",
 )
 EXISTING_EVENTS = (
     "panel_opened", "board_viewed", "composer_opened", "settings_opened",
@@ -47,6 +48,7 @@ VALID = {
     "permission_answer_pressed": {"allow": False},
     "account_handoff_switched": {"on": True},
     "autopilot_fix_pressed": {"ok": True},
+    "machine_processes_expanded": {"kind": "app", "sort": "ram"},
     "hard_rules_opened": {"via": "goal_card", "prose_only": 3},
     "local_model_chosen": {"surface": "terminal"},
     "panel_screen_viewed": {

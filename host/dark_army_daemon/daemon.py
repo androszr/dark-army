@@ -83,6 +83,7 @@ from . import origin
 from . import power_source
 from . import machine_vitals
 from . import fleet_load
+from . import process_census
 from . import spend_today
 from . import paths as paths_mod
 from . import relay
@@ -10456,6 +10457,30 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 for r in (getattr(meter, "owners", None) or [])
                 [:fleet_load.TOP_ROWS]]
         return section
+
+    def process_census_snapshot(self) -> dict:
+        """The loopback-only `GET /api/processes` body: what is using this
+        Mac, process by process, inside Dark Army (by session) and outside
+        it (by app) — `process_census.py`. Executor-only: it runs `ps` and
+        `ioreg`, and a first reading waits a second for its delta."""
+        census = self.__dict__.get("_process_census")
+        if census is None:
+            census = self.__dict__.setdefault(
+                "_process_census", process_census.ProcessCensus())
+        roots: dict = {}
+        for sid, state in dict(getattr(self, "_session_states", None)
+                               or {}).items():
+            try:
+                pid = int((state or {}).get("pid") or 0)
+            except (TypeError, ValueError, AttributeError):
+                continue
+            if pid > 0 and sid:
+                roots[str(sid)] = pid
+        try:
+            return census.read(roots, [os.getpid()])
+        except Exception:
+            logger.debug("process census failed", exc_info=True)
+            return process_census.unavailable()
 
     def vitals_history_snapshot(self) -> dict:
         """The loopback-only `GET /api/vitals-history` body: the last hour

@@ -123,6 +123,21 @@ extension DaemonClient {
         return try? JSONDecoder().decode(VitalsHistory.self, from: data)
     }
 
+    /// What is using this Mac, process by process (`GET /api/processes`,
+    /// an ungated loopback read, `process_census.py`). Nil on any transport
+    /// failure, a non-200 — an older daemon answers 404 — or a body that
+    /// will not decode; the caller keeps what it holds. A first reading
+    /// waits a second on the daemon for its delta, hence 8s.
+    func processCensus() async -> ProcessCensus? {
+        var req = request("/api/processes")
+        req.timeoutInterval = 8
+        guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            return nil
+        }
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return try? JSONDecoder().decode(ProcessCensus.self, from: data)
+    }
+
     /// Poll the account's limit windows. Separate from the SSE stream because
     /// `/api/events` fires on *structural* change and a session quietly burning
     /// budget makes none — the same reason the menu bar polls rather than waits.
