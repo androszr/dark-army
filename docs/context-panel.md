@@ -719,8 +719,8 @@ snapshots it** — its entire involvement is `card-drafts.json` in
 blocks line by line. `http`/`https` links, written or bare, are live and
 open in the default browser; any other scheme becomes its label; only `.md` is rendered; list-item
 hanging indents fold into the item; a single newline is not a line break.
-`Markdown.tableRows` drops table alignment rows and renders a `MarkdownTableLayout` of inline
-cells; code spans are tinted. The phone copy from `enum Markdown {` down is
+`Markdown.tableAlignments` obeys a table's `:--` marks, else trails all-figure columns, in a
+`MarkdownTableLayout`; code spans are tinted. The phone copy from `enum Markdown {` down is
 byte-pinned by `test_phone_theme_drift.py`: edit both copies together. Memoised.
 
 **An agent banner is a monitor, and a burst of them is one row** (the
