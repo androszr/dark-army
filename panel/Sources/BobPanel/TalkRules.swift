@@ -1,6 +1,6 @@
 import Foundation
 
-/// The pure rules of "hold a key in any app, speak, and Mission Control
+/// The pure rules of "hold a key in any app, speak, and Lead Agents
 /// answers in a bubble" (`docs/comm-composer.md`, *Hold to talk from any
 /// app*). Foundation only: the phases, their transitions, the words, the
 /// placement arithmetic and the reading time all decide without a
@@ -11,7 +11,7 @@ enum TalkRules {
 
     /// The longest one hold listens, after which the engine stops by itself.
     static let maxListenSeconds: TimeInterval = 60
-    /// How long a hold waits for a Mission Control it had to start.
+    /// How long a hold waits for a Lead Agents it had to start.
     static let startWaitSeconds: TimeInterval = 60
     /// How long a sent line waits for an answer before the bubble says it is
     /// still working.
@@ -46,7 +46,7 @@ enum TalkRules {
         case empty
     }
 
-    /// What the daemon's reading of Mission Control says to do with a line.
+    /// What the daemon's reading of Lead Agents says to do with a line.
     enum Decision: Equatable {
         case send
         case open
@@ -109,10 +109,10 @@ enum TalkRules {
         }
     }
 
-    // MARK: Mission Control's reading
+    // MARK: Lead Agents' reading
 
     /// Whether a line may be typed: `CommRules.canAsk` **and** the mission
-    /// row is on the snapshot, because a freshly spawned Mission Control has
+    /// row is on the snapshot, because a freshly spawned Lead Agents has
     /// its pinned session id at once, before its CLI's input line exists.
     static func readyToSend(status: String, rowSeen: Bool) -> Bool {
         CommRules.canAsk(status: status) && rowSeen
@@ -243,17 +243,17 @@ enum TalkRules {
     // MARK: Words
 
     static let listeningLine = "listening…"
-    static let startingLine = "starting Mission Control…"
+    static let startingLine = "starting Lead Agents…"
     static let sendingLine = "sending…"
-    static let waitingLine = "waiting for Mission Control…"
+    static let waitingLine = "waiting for Lead Agents…"
     static let emptyLine = "Didn't catch that"
     static let heldTooLongLine = "Held too long — nothing was sent."
-    static let askingLine = "Mission Control is asking before it acts."
+    static let askingLine = "Lead Agents is asking before it acts."
     static let stillWorkingLine = "Still working — Open Comm to follow it."
-    static let startTimeoutLine = "Mission Control did not start in time. Open Comm to see why."
-    static let unavailableLine = "This Mac's Dark Army cannot start Mission Control."
+    static let startTimeoutLine = "Lead Agents did not start in time. Open Comm to see why."
+    static let unavailableLine = "This Mac's Dark Army cannot start Lead Agents."
     static let openComm = "Open Comm"
-    static let heading = "Mission Control"
+    static let heading = "Lead Agents"
 
     /// The line the pill draws for a phase while a hold is in flight.
     static func pillLine(phase: Phase, words: String, message: String) -> String {

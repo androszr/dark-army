@@ -6,9 +6,9 @@ import SwiftUI
 /// filling the rest. The rail stays beside it, so Inbox and Agents remain one
 /// click away (`RailLayout.LeftPane.terminals`).
 ///
-/// **Mission Control is not a project tab** (1 Dec 2026): its door is the
+/// **Lead Agents is not a project tab** (1 Dec 2026): its door is the
 /// tile at the foot of the project rail (`ProjectRail`). Opened from there,
-/// this pane draws Mission Control's own terminal and tabs
+/// this pane draws Lead Agents' own terminal and tabs
 /// (`MissionTerminalColumn`, handed in by `PanelView` as `mission`) under a
 /// strip naming it, with no project tabs. This is the only place it is
 /// drawn, so the pty keeps one width owner. The project tabs list only the
@@ -28,7 +28,7 @@ struct TerminalsPane<Content: View, Mission: View>: View {
     /// The **git** switch: the chosen project's own git state and diffs
     /// (`ProjectGitPane`) in the session strip's place.
     @Binding var showGit: Bool
-    /// Mission Control's terminals fill the pane (the rail's tile).
+    /// Lead Agents' terminals fill the pane (the rail's tile).
     @Binding var missionShown: Bool
     /// The rail's chosen projects; empty is all. Only words for the empty
     /// state — `entries` and `gitRoots` arrive already scoped.
@@ -38,7 +38,7 @@ struct TerminalsPane<Content: View, Mission: View>: View {
     let gitRoots: [String: String]
     let client: DaemonClient
     var onClose: () -> Void
-    /// Comm: Mission Control's composer beside its terminal.
+    /// Comm: Lead Agents' composer beside its terminal.
     @ViewBuilder var mission: () -> Mission
     @ViewBuilder var content: (String) -> Content
 
@@ -114,7 +114,7 @@ struct TerminalsPane<Content: View, Mission: View>: View {
 
     private var projectStrip: some View {
         HStack(spacing: 6) {
-            Text(missionShown ? "MISSION CONTROL" : "TERMINALS")
+            Text(missionShown ? "LEAD AGENTS" : "TERMINALS")
                 .font(Theme.mono(11, weight: .semibold))
                 .foregroundStyle(Theme.phosphor)
                 .accessibilityAddTraits(.isHeader)
@@ -134,10 +134,10 @@ struct TerminalsPane<Content: View, Mission: View>: View {
             Spacer(minLength: 8)
             // Terminals or the project's files and git: a two-way switch
             // with the side that is on lit, never a button naming the other.
-            // Mission Control has no project, so no git.
+            // Lead Agents has no project, so no git.
             if !missionShown { modeSwitch }
             // Leaves the pane for the board. It reads as the way back, never
-            // "close": the tab row under Mission Control has its own per-tab
+            // "close": the tab row under Lead Agents has its own per-tab
             // ×, and two "close" buttons stacked read as the same verb.
             Button("\u{2039} board", action: onClose)
                 .buttonStyle(AlarmOutline(color: Theme.dim, size: 10))

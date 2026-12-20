@@ -123,6 +123,21 @@ extension DaemonClient {
         return try? JSONDecoder().decode(VitalsHistory.self, from: data)
     }
 
+    /// What is using this Mac, process by process (`GET /api/processes`,
+    /// an ungated loopback read, `process_census.py`). Nil on any transport
+    /// failure, a non-200 — an older daemon answers 404 — or a body that
+    /// will not decode; the caller keeps what it holds. A first reading
+    /// waits a second on the daemon for its delta, hence 8s.
+    func processCensus() async -> ProcessCensus? {
+        var req = request("/api/processes")
+        req.timeoutInterval = 8
+        guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            return nil
+        }
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return try? JSONDecoder().decode(ProcessCensus.self, from: data)
+    }
+
     /// Poll the account's limit windows. Separate from the SSE stream because
     /// `/api/events` fires on *structural* change and a session quietly burning
     /// budget makes none — the same reason the menu bar polls rather than waits.
@@ -257,6 +272,80 @@ extension DaemonClient {
     static let historyHeldLimit = 6
 }
 
+/// The insights read's states, as `HistoryLoad` is the report's.
+enum InsightsLoad {
+    case idle
+    case loading
+    case loaded(Insights.Report)
+    case failed(String)
+}
+
+extension DaemonClient {
+    /// Fetch History's insights for a range and project.
+    ///
+    /// `loadHistory`'s shape exactly: superseded, not serialised (a repeat of
+    /// the request in flight is nothing to do; a different one replaces it),
+    /// a held answer shows at once while it is read again, a late answer to a
+    /// question nobody is asking is dropped, and a failure reports as the
+    /// `history` read. Never on the SSE loop.
+    func loadInsights(range: String, root: String = "") async {
+        let key = "\(range)\u{1}\(root)"
+        if insightsFetching == key { return }
+        insightsFetching = key
+        defer { if insightsFetching == key { insightsFetching = nil } }
+        historyRange = range
+        historyRoot = root
+        insightsHeld.removeAll { !HistoryHold.usable(range: range, heldAt: $0.at) }
+        let held = insightsHeld.last { $0.key == key }?.report
+        if let held {
+            insightsLoad = .loaded(held)
+        } else {
+            insightsLoad = .loading
+        }
+        let escaped = root.addingPercentEncoding(
+            withAllowedCharacters: .alphanumerics) ?? ""
+        var req = request("/api/history-insights?range=\(range)"
+                          + (escaped.isEmpty ? "" : "&root=\(escaped)"))
+        req.timeoutInterval = 90
+        func publish(_ state: InsightsLoad) {
+            guard historyRange == range, historyRoot == root else { return }
+            // A failed refresh of a held answer keeps it on screen.
+            if case .failed = state, held != nil { return }
+            insightsLoad = state
+        }
+        guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            // Leaving History cancels the ask: that is not a failure to show
+            // or to count.
+            if Task.isCancelled { return }
+            PanelUsage.shared.readFailed(.history, code: 0)
+            publish(.failed("The daemon did not answer."))
+            return
+        }
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            PanelUsage.shared.readFailed(.history,
+                                         code: (response as? HTTPURLResponse)?.statusCode ?? 0)
+            publish(.failed("The insights are unavailable (HTTP "
+                            + "\((response as? HTTPURLResponse)?.statusCode ?? 0))."))
+            return
+        }
+        guard let report = try? JSONDecoder().decode(Insights.Report.self, from: data) else {
+            publish(.failed("The insights came back in a shape this panel could not read."))
+            return
+        }
+        guard report.available else {
+            publish(.failed(report.reason.isEmpty
+                            ? "The insights could not be read." : report.reason))
+            return
+        }
+        insightsHeld.removeAll { $0.key == key }
+        insightsHeld.append((key: key, report: report, at: Date()))
+        if insightsHeld.count > Self.historyHeldLimit {
+            insightsHeld.removeFirst(insightsHeld.count - Self.historyHeldLimit)
+        }
+        publish(.loaded(report))
+    }
+}
+
 extension DaemonClient {
     // Settings ▸ Advanced ▸ Temporary folders (`ScratchSpace.swift`).
     /// The readout. `manualChecks`' shape: the token rides `request(_:)`, a
@@ -347,7 +436,7 @@ extension DaemonClient {
         return result
     }
 
-    // Mission Control's Settings proposals (`SettingProposalBar.swift`,
+    // Lead Agents' Settings proposals (`SettingProposalBar.swift`,
     // `SettingsInventoryPublisher.swift`). Two bookkeeping posts, each with
     // the desk token on `request(_:)`: neither carries a preference.
     private func postSettingsAsk(_ body: [String: Any]) async -> Bool {
@@ -364,7 +453,7 @@ extension DaemonClient {
         return code == 200
     }
 
-    /// The flattened Settings list, so Mission Control can read it.
+    /// The flattened Settings list, so Lead Agents can read it.
     func postSettingsInventory(entries: [SettingsLocator.Entry],
                                digest: String) async -> Bool {
         await postSettingsAsk(["action": "settings_inventory",

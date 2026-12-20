@@ -38,7 +38,7 @@ addressed.
 
 `.regular` activation policy, a titled/closable/miniaturizable/resizable
 `NSWindow` (`.fullSizeContentView`, hidden title: the brand bar sits in the title row) at `.normal` level with `.moveToActiveSpace`, in Cmd-Tab and
-Mission Control, with a real menu bar and Dock icon. The red close button and
+Lead Agents, with a real menu bar and Dock icon. The red close button and
 ⌘W put the window away exactly as the strip's toggle does (`windowWillClose`
 mirrors `hide()`; `isReleasedWhenClosed = false` keeps the object for the next
 `show`). App-menu Quit routes through `PanelExit.requested`; a Dock-tile quit
@@ -86,12 +86,12 @@ anchor the menu bar sends on `show` picks the *screen*, nothing more.
 
 ## Settings is a window with a sidebar, built from one descriptor tree
 
-**Mission Control's proposals** draw as `SettingProposalBar`, one strip above
+**Lead Agents' proposals** draw as `SettingProposalBar`, one strip above
 the page whose row each concerns: the daemon's sentence verbatim, **Apply**
 (which calls `SettingsActions.sendToggle`, the row's own call, only when
 `SettingProposalRules.command` finds a live toggle row on the panel's own twin
 of `setting_asks.PROPOSABLE`) and **Dismiss**. `SettingsLocator` finds a row's
-page for the entry's press and for Mission Control's open request, and
+page for the entry's press and for Lead Agents' open request, and
 flattens the inventory `SettingsInventoryPublisher` posts: a projection of
 `SettingsMenuModel.rows`, never a second inventory. `SettingsOpenWatcher`
 records the first frame's serial and acts on nothing, and acts later only on
@@ -363,7 +363,7 @@ intent sent to the view (`KeyRouter.send`).
 | ⌥⌫ / ⌥⌦ / ⌥← / ⌥→ | `.type` `ESC DEL` / `ESC d` / `ESC b` / `ESC f` | the four things Option gave as Meta, restored by name |
 | ⌘K | `.type` `^L` | the clear a shell performs itself, so the daemon's emulator sees it and it survives a reattach |
 | ⌘C / ⌘V / ⌘A | `.app(.copy/.paste/.selectAll)` | SwiftTerm's own. `copy` is called **only where `selection.active`** — the Edit menu's `validateUserInterfaceItem` gates it there and calling the method straight bypasses that, and SwiftTerm's `copy(_:)` is unconditional: with no selection it clears the pasteboard and writes an empty string. With no selection this does nothing, exactly as VS Code |
-| ⌥⌘1 / ⌥⌘2 (key codes 18 / 19) | `.triage(.showSummary)` / `.triage(.showTerminal)` | the agent detail's two tabs; they type nothing at the pty, and are consumed even where no tabs are shown (Mission Control's column) so they never reach `doCommand` |
+| ⌥⌘1 / ⌥⌘2 (key codes 18 / 19) | `.triage(.showSummary)` / `.triage(.showTerminal)` | the agent detail's two tabs; they type nothing at the pty, and are consumed even where no tabs are shown (Lead Agents' column) so they never reach `doCommand` |
 | ⌘⌥O, ⌘⌥← / ⌘⌥→, ⌘X / ⌘Z / ⌘⇧Z / ⌘↑ / ⌘↓ | `.nobody` | ⌘⌥O is SwiftTerm's hidden `optionAsMetaKey` toggle and must never fire by accident; the rest reach `doCommand`'s unhandled-selector print |
 | ⌘W / ⌘M / ⌘H / ⌘Q / ⌘, | `.swiftTerm` | the window's and the app's; closing the panel hides it and the pty belongs to the broker |
 | everything else — Escape, Tab, Return, Space, the arrows, every letter, every ⌃ and every ⇧ combination | `.swiftTerm` | SwiftTerm's handling is correct for all of them, and ⇧ is what selects text while an application tracks the mouse (`shiftBypassesMouseReporting`) |
@@ -474,8 +474,8 @@ paste survives a reattach because `Screen.paint()` re-emits `\x1b[?2004h`.
 
 **A dropped file types its path**, as in Terminal.app and VS Code's
 terminal, by **one rule on both routes**: a hosted terminal
-(`PaneTerminalView`: a session's Terminal tab, a card's run, Mission
-Control) and the Comm chat's input (`CyberNSTextView` and the dock around
+(`PaneTerminalView`: a session's Terminal tab, a card's run, Lead
+Agents) and the Comm chat's input (`CyberNSTextView` and the dock around
 it, through `CommDrop`, which asks `TerminalDrop` for every step). Each path
 is backslash-escaped outside `[A-Za-z0-9/._-+,:@%]` and non-ASCII letters
 (`TerminalDrop.escaped`), single-quoted whole when it holds a control
@@ -638,7 +638,7 @@ Since 6 Dec 2026 (`plans/2026-12-06-ui-audit-pass.md`, B-mac-1; pinned by
 - **A rail tile** wears its badge in `onNeedsYou` on `needsYou`, captions
   at the `micro` role or larger, and a hover naming the whole project and
   its key, `dark-army — ⌘1` (`ProjectRailRules.tooltip`); ALL, + and
-  Mission Control name themselves.
+  Lead Agents name themselves.
 - **The first run, centred**: while no folder of the person's own is
   enrolled the checklist is the wide pane (`FirstRunChecklist.centred`,
   `docs/first-run-checklist.md`) and the board is covered (`boardCovered`).
@@ -669,29 +669,29 @@ the board's place, the rail kept — project tabs on top, one tab per session
 under them saying *needs you*, *working* or *idle* (`TerminalTabs`, byte-equal
 with the phone's `TerminalsView`, `test_terminal_tabs.py`) beside a mark in
 the tab's colour — `!`, `▸`, `◦` (`TerminalTabs.State.glyph`, which is
-`AgentStateMark`'s, the bucket's own, on Mission Control's tabs too; the
+`AgentStateMark`'s, the bucket's own, on Lead Agents' tabs too; the
 word and `TerminalsPane.colour` are its too) — the chosen
 session's `AgentDetailPane` on its Terminal tab below. Its **git** switch
 draws `ProjectGitPane`: the project checkout's branch, upstream counts,
 operation in progress, changed files and one file's diff against `HEAD`
 (`GET /api/project-git`, sealed kind `project_git`; the phone's Files
-screen). Mission Control is not listed; it has Comm.
+screen). Lead Agents is not listed; it has Comm.
 
-**Mission Control has up to four terminal tabs** (`MAX_MISSION_TABS`):
+**Lead Agents has up to four terminal tabs** (`MAX_MISSION_TABS`):
 `mission_tab_open` / `mission_tab_close` (both phone tuples), drawn as a strip
 with **+** above the Comm column, a *terminal* / *chat* flip beside it
-(`docs/context-panel.md`, *Comm talks to Mission Control*), and **Close**
+(`docs/context-panel.md`, *Comm talks to Lead Agents*), and **Close**
 on an extra tab, which arms only: the confirm is an inline
-`Close this Mission Control terminal? [Cancel] [Close]` on its own line
+`Close this Lead Agents terminal? [Cancel] [Close]` on its own line
 under the strip (`ArmedVerbStrip`, UI audit B2), never a second press on the
 same button (a confirmation dialog on the phone). End confirms the same way,
-`End Mission Control? [Cancel] [End]` under the controls (`CommRules.endQuestion`,
+`End Lead Agents? [Cancel] [End]` under the controls (`CommRules.endQuestion`,
 both platforms); `mission_snapshot()["tabs"]` carries id, session,
 alive and opened-at, never a handle; Send goes to the chosen tab.
 **A tab can be renamed on the Mac and the name shows on the phone**:
 right-click, *Rename…* turns it into a field (Return or clicking away keeps,
 Escape cancels), *Reset name* goes back to `main` / `#2`. Dark Army keeps the
-name in the Mission Control record (`rename_mission_tab`, the
+name in the Lead Agents record (`rename_mission_tab`, the
 `mission_tab_rename` action — the panel's route, and a paired phone's on both
 sealed doors since 3 Dec 2026;
 `mission.clean_tab_name`, one line, at most 24 characters) and publishes it as
@@ -782,27 +782,28 @@ from the row's bucket and draws `StateMarkView`.
 
 ## The History tab's layout
 
-(Rebuilt 5 Dec 2026; `plans/2026-12-05-history-rebuild.md`.) A **filter bar**
-on top of the pane (`LedgerPane`) holds range, project and the two assistants
-(Codex is always on); the rail keeps the person, the acceptance sentence and
-Board, and none of those three controls is drawn twice. Under the bar: four
-tiles (`HistoryDesk`: token cost, tokens out, cards worked, waiting on you —
-only the last amber), each with a sparkline, three switching the chart's lens;
-one daily chart (value axis, dashed average per active day, Claude/Grok/Codex
-stacked, the reported dollar a thin tick, hover readout, the amber waiting
-strip, click and ←/→ to choose a day); *Worth a look* and the searchable
-*Costliest cards* on the left; the **day panel** pinned on the right
-(`HistoryDeskLayout.pinOffset`, scrolling inside itself when taller than the
-window), listing every card of the day and expanding in place; then *By
-project* (pressing sets the project filter), *By model*, *Helpers* (the
-project's own list under a project, never the machine's), *Rhythm* and
-*Limits*. There is no change-against-previous-period figure: the report holds
-only the asked range. The phone's History keeps the same money
-(`LedgerWeek`) in a large title, a two-by-two tile grid, the chart with an axis
-and an average line, a bottom panel of a tapped day's cards (drawn in the view
-— `.sheet(` is capped at two in `test_phone_sheets.py`) and the costliest
-cards; its payload is sealed and carries no card title, so a card is named by
-its id.
+(Rebuilt 20 Dec 2026; `plans/2026-12-20-history-insights.md`, the approved
+mock-up `plans/2026-12-20-history-insights-prototype.html`.) A **filter bar**
+on top of the pane (`LedgerPane`) holds the range (7, 30 or 90 days), the
+project and the two assistants (Codex is always on); none of those controls is
+drawn twice. Under the bar, in the mock-up's order: the headline sentence and
+its sub line, three large figures each with a line for the change against the
+previous range, the trend chart (waiting for you in amber, agent working in
+green, release lines dotted, shaded spans where a rule fired) with cards
+finished per day under it and its source line, **What to do next**, then
+*Where an average card's time goes* beside *Tokens per finished card* (stacked
+when narrow, `HistoryDeskLayout.wideThreshold`); then *By project* (pressing
+sets the project filter), *By model*, *Helpers* (the project's own list under a
+project, never the machine's), *Skills*, *Rhythm* and *Limits*, and the
+acceptance and footnote lines. Every word and number above the lower panels is
+the daemon's (`Insights.Report`), drawn verbatim. The per-day card list, its
+cost drill-in, the costliest-cards list, the person switch and the four chart
+modes are gone. The phone's History puts the same insights above the week
+(`docs/phone-contract.md`); the week keeps the same money (`LedgerWeek`) in a
+large title, a two-by-two tile grid, the chart with an axis and an average
+line, a bottom panel of a tapped day's cards (drawn in the view — `.sheet(`
+is capped at two in `test_phone_sheets.py`) and the costliest cards; its
+payload is sealed and carries no card title, so a card is named by its id.
 
 ## The dashboard is live and follows the project rail
 
@@ -823,7 +824,7 @@ copy and never the source. The top bar's prompt names the scope as on the
 board, `~/dashboard/` + `ProjectScopeLabel`.
 
 **What stays fleet-wide, and says so.** The machine charts, the limits, the
-spend tile, Mission Control and the live pulse have no project on the wire
+spend tile, Lead Agents and the live pulse have no project on the wire
 (spend is priced store-wide, limits are per account). While a scope narrows
 the page (`DashboardRules.scopeLabel` is not "All projects") each carries
 the small words "all projects", and the pulse reads `live · N working across
@@ -860,7 +861,7 @@ reading otherwise. Never a `ForEach`, a panel or `body`
 (`DashboardRules.shown`); the foot line is "show all N", then "show fewer".
 
 **Every press leaves a way back.** A press on the dashboard (a tile, a row,
-Mission Control, a pipeline box, a jump, the elsewhere line) sets
+Lead Agents, a pipeline box, a jump, the elsewhere line) sets
 `PanelView.backToDashboard`, the board and Inbox included, and the top bar
 draws a ‹ at its leading edge, after the traffic lights and before the mask,
 "Back to dashboard" on hover and to VoiceOver

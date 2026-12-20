@@ -916,7 +916,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     var manualCheckDue = false
     /// The daemon decides which cards have lost their session.
     var needsYou = false
-    /// Mission Control asked for this card to be started (the daemon's
+    /// Lead Agents asked for this card to be started (the daemon's
     /// `start_ask_id`, fresh and still startable). The ask starts nothing:
     /// it puts the card on Needs you, and the person's press on START is the
     /// start. `""` for no ask; the id is the Dismiss fingerprint's material.

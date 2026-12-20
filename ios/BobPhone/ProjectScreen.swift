@@ -7,7 +7,7 @@ import SwiftUI
 /// kind: `PhoneSheetKind` stays at six.
 ///
 /// Everything is the Mac's own word, read where the other tabs read it: the
-/// sessions are Fleet's rows (`FleetView.rows`, Mission Control dropped), the
+/// sessions are Fleet's rows (`FleetView.rows`, Lead Agents dropped), the
 /// cards and their columns are the board's, the terminals are the Terminals
 /// screen's entries, and the worktrees are the sealed `worktrees` read, asked
 /// for when the screen appears and on a pull — never by the poll, the

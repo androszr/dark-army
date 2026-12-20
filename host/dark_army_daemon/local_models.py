@@ -46,15 +46,18 @@ REFERENCE_LABEL = "Claude Sonnet's list price"
 CAVEAT = ("Runs on this Mac through Ollama: free and private, but much weaker "
           "than Claude on long, many-step work, and slower.")
 
-#: What Mission Control's + suggests, strongest first (`docs/local-model.md`,
-#: *Mission Control on the local model*), then the first tag Ollama lists.
+#: What Lead Agents' + suggests, strongest first (`docs/local-model.md`,
+#: *Lead Agents on the local model*), then the first tag Ollama lists.
 #: The "first tag reporting the tools capability" rung collapses into "first
 #: listed": `parse_reading` drops every model whose capabilities omit `tools`.
-RECOMMENDED_TAGS = ("qwen3.8:27b", "qwen3.6:27b", "gemma4:31b")
+#: Benchmarked 2026-12-20 on this Mac (trimmed Support launch, real tasks):
+#: qwen3.8 answered fastest; muse-glimmer-1.5 matched it on raw speed but was
+#: slower end to end; gemma4 slower again. qwen3.6 was removed as superseded.
+RECOMMENDED_TAGS = ("qwen3.8:27b", "muse-glimmer-1.5:latest", "gemma4:31b")
 
 
 def suggest_tag(listed, chosen="") -> str:
-    """The tag Mission Control's local conversation runs on. Pure: a
+    """The tag Lead Agents' local conversation runs on. Pure: a
     well-formed `chosen` that is listed, else the first of `RECOMMENDED_TAGS`
     listed, else the first listed, else `""`. Exact string equality only."""
     tags = [str(t) for t in listed or []]

@@ -1,7 +1,7 @@
 import Foundation
 
 /// Finds a Settings row by its id, for the two ways Dark Army opens Settings at
-/// a row (a Needs you proposal, Mission Control's open request), and flattens
+/// a row (a Needs you proposal, Lead Agents' open request), and flattens
 /// the inventory the daemon is given. **A projection of the one tree**
 /// (`SettingsMenuModel.rows` through `SettingsSearch.groups` and
 /// `SettingsSections.pages`); no second inventory lives here.

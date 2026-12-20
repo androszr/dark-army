@@ -45,7 +45,7 @@ and every bound is decided by Dark Army, never by the run:
    the Prep card to Backlog, and `dark_army_attach_plan` and every other
    channel verb but `add_card` are denied in the run's argv.
 
-**What it does not change.** *The daemon acts on a session in exactly six
+**What it does not change.** *The daemon acts on a session in exactly seven
 places* (`docs/session-state-contract.md`) is untouched: the scheduler starts
 a session, types into none, closes none and answers no prompt. A run that
 meets a permission prompt waits in Needs you; autopilot's rule holds, Dark

@@ -96,14 +96,21 @@ NAMES: tuple[str, ...] = (
     "Androll", "Captcha", "Sawa", "Franio", "Zosia", "Ptys",
 )
 
-# Mission Control's face, and no one else's. The character stays in `NAMES`
+# Lead Agents' face, and no one else's. The character stays in `NAMES`
 # (every surface still draws it, and a crew trail that recorded it keeps its
-# face), but `name_for` hands it only to a session Dark Army opened as Mission
-# Control — every Comm tab wears it at once — and never to any other agent:
+# face), but `name_for` hands it only to a session Dark Army opened as Lead
+# Agents — every Comm tab wears it at once — and never to any other agent:
 # not as a hash pick, not as a role preference, not as an overflow stem, and a
 # session that held it before the reservation is renamed on its next snapshot.
 # `Cast.missionFace` is the Swift mirror on the Mac and the phone.
 MISSION_FACE = "Captcha"
+
+# The Chief Agent's face (`chief.py`): his own portrait, outside the cast
+# roster and the art-only list alike, so it never rotates onto anybody else.
+# `name_for(chief=True)` hands it to his session alone; `cast.character_for`
+# and `Cast.character(for:)` map it to the `chief` slug, whose portrait is
+# the brand folder's `chief-agent.png`.
+CHIEF_FACE = "Chief"
 
 # Slugs that have art but are never assigned to a session. `overwatch` is the
 # chief of staff's alter ego — `bc-planner`'s banner is Overwatch, and it is
@@ -297,7 +304,8 @@ class IdentityStore:
 
     # ── assignment ───────────────────────────────────────────────────────────
     def name_for(self, session_id: str, taken: Iterable[str] = (),
-                 preferred: str = "", mission: bool = False) -> str:
+                 preferred: str = "", mission: bool = False,
+                 chief: bool = False) -> str:
         """The nickname for one agent. `taken` is the set of names held by
         *other live* agents this tick — collisions are resolved against what is
         on screen now, never against history, so a name freed by a finished
@@ -314,14 +322,20 @@ class IdentityStore:
         if not session_id:
             return ""
         existing = self._sessions.get(session_id)
+        if chief:
+            # The Chief Agent always wears his own face (`CHIEF_FACE`).
+            if existing != CHIEF_FACE:
+                self._sessions[session_id] = CHIEF_FACE
+                self._dirty = True
+            return CHIEF_FACE
         if mission:
-            # Mission Control always wears its own face, whatever it held,
+            # Lead Agents always wears its own face, whatever it held,
             # and shares it with its other Comm tabs (`MISSION_FACE`).
             if existing != MISSION_FACE:
                 self._sessions[session_id] = MISSION_FACE
                 self._dirty = True
             return MISSION_FACE
-        if existing and _stem(existing) != MISSION_FACE:
+        if existing and _stem(existing) not in (MISSION_FACE, CHIEF_FACE):
             return existing              # sticky: never rename a live row
 
         held = {_stem(n) for n in taken} | {MISSION_FACE}

@@ -22,7 +22,7 @@ A batch works on its **head** card's branch in its head card's folder; each
 member is given the same pair as the session is bound to it
 (`_advance_batch_locked`).
 
-Refine (planning), Mission Control, consults and ad-hoc terminals stay in the
+Refine (planning), Lead Agents, consults and ad-hoc terminals stay in the
 main checkout.
 
 **Property 4 stays literal.** `dispatch.guard` still tests the card's `root`
@@ -630,7 +630,7 @@ a non-forced remove no longer refuses an untracked check. A twin that
 **differs** is never overwritten — the folder is kept, with the same note —
 as it is when git cannot say. A run therefore reads and edits its plan at the main checkout's
 `plan_path` and never copies it into the folder's `plans/`
-(`references/implement.md`, Phase 6); `host/tests/test_docs_current.py`
+(`references/implement.md`, Phase 6). Setting its Status line to `implemented` at that path, once the card has closed to Done, is one of those edits: the plan is the one file outside its card folder a run writes (`references/implement.md`, Phase 7). `host/tests/test_docs_current.py`
 resolves `plans/` citations against the main checkout from a linked worktree,
 so the card folder and the `gate.sh classify` baseline replay agree. **DELETE (`board_worktree_remove`) resolves the
 clash instead** (`resolve=True`): main's copy stays when it is newer, a newer

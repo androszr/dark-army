@@ -127,13 +127,12 @@ line — `AgentSheetLead.statusLine` over `PhoneAgentFacts.head`, the fleet
 row's age (`FleetAge.text` at the snapshot's own stamp) and its context
 figure: "Working — running Bash · 1h · ctx 20%↑" — wrapping, never capped.
 A waiting agent's question (`AgentSheetLead.questionText`, the words Details
-draws too) sits right above its answer controls on the chat (the Terminal chip),
-handed in as `ConversationScreen`'s `ask:`, inside
-the answer's bounded share. The conversation draws no tool-result rows — a
-result stays one tap away behind its call — and two or more consecutive tool
-calls fold into one dim line, `⚙ 5 tool calls · Bash ×3, Read, Grep`, a tap
-opening the calls (`ConversationFold`); every scroll anchor reads the rows,
-never the last turn. The frame puts its detent in the content's environment
+draws too) sits right above its answer controls in the chat's `askBlock`
+(`CommChatView.ask` reads `AgentSheetLead.questionText` off the row). The agent's Chat is the Comm chat (`CommChatView` under the
+agent's name): tool calls and their results leave the page, as on Comm —
+the step in progress shows on the working line and the step count in the
+receipt, and the raw terminal still shows every call. Only Comm's helper
+pane still folds tool runs into a dim `⚙` line (`ConversationFold`). The frame puts its detent in the content's environment
 (`phoneSheetDetent`, a `SheetDetent?`) and the lead's still is 40pt at half
 height and 96pt dragged up or outside a sheet (`AgentSheetLead.stillSize`).
 Permission asks, notification cards and the low-priority offer keep their
@@ -334,7 +333,7 @@ so it can be cleared (`BoardProjects.names(open:)`, `Board.openProjectNames`;
 **The phone's strip carries the Mac rail's tile marks** (1 Dec 2026), on
 Fleet and Board alike (`ProjectChipFacts`, `FleetView.swift`): the
 **`!` state mark beside the count** of sessions waiting on a person and the
-**`▸` mark** while one works (`StateMarkView`), both from `Snapshot.projectChipFacts` with Mission Control's rows
+**`▸` mark** while one works (`StateMarkView`), both from `Snapshot.projectChipFacts` with Lead Agents' rows
 dropped (`CommRules.isMissionRow`), so a project reads the same on every tab
 whatever that tab counts. The chip already shown, tapped again, **opens the
 project's screen** (1 Dec 2026, below); ALL is its own pinned chip, so the way
@@ -371,7 +370,7 @@ The chosen chip pressed again (`ProjectChipFacts.press` answers `.open`)
 pushes `ProjectScreen` (`ProjectScreen.swift`) on the tab in front only — the
 push is keyed `(tab, name)` on the shared object, so one press never pushes on
 five stacks. It is a navigation push, not a sheet kind. It gathers, from what
-the other tabs already read: **SESSIONS** (Fleet's rows, Mission Control
+the other tabs already read: **SESSIONS** (Fleet's rows, Lead Agents
 dropped), **CARDS** by column with priority, the title in full and the merge
 word on Done, **TERMINALS** (the Terminals screen's entries) and **WORKTREES**
 (the sealed `worktrees` read, asked for on appear and on a pull only, never by
@@ -861,16 +860,26 @@ and never on a mere return to Main; an overtaken read is dropped, and an
 older Mac gets the rail untimed. `CardJourneyTests`.
 
 **The tabs lead the agent sheet, and Main is the first.**
-Fleet opens `AgentScreen` (Main, Terminal, Details; 5 Dec 2026 the
-Conversation tab became the chat the Terminal chip opens — the case keeps
-its stored word — with the raw emulator one *raw terminal* press inside it,
-permission asks answered in the chat, the Claude app's shapes)
+Fleet opens `AgentScreen` (Main, Chat, Details; 5 Dec 2026 the
+Conversation tab became the chat; 20 Dec 2026 its chip was renamed **Chat**
+and the page became the Comm tab's chat itself — the case keeps its stored
+word `Conversation` — with the raw emulator one *raw terminal* press inside
+it, permission asks answered in the chat, the Claude app's shapes)
 with `PhoneAgentScreenBar` at the top of the sheet. Main is the lead (still,
 name and status, card, every verb) as one scrolling page, drawing the row's `message_queue` between the journey rail and the verbs, verbatim and wrapped in full; every other tab
 keeps only the card's title under the bar (`AgentScreen.titleOnly`,
-`titleLine`) and scrolls the rest as one page — the conversation's turns,
-ask and answer buttons (`AnswerBox` `part: .choices`) included, opening at
-the foot. **The conversation's message composer is pinned under that page**
+`titleLine`) and scrolls the rest as one page — on Chat the turns, ask and
+answer buttons (`AnswerBox` `part: .choices`) included, opening at the foot.
+**The Chat page is `CommChatView` under the agent's name** (20 Dec 2026):
+`ConversationScreen` is a thin container — a slim bar (the phase pill from
+`CommChat.phase`, Close terminal, *raw terminal*), the sweep line, one
+`CommChatView(name: "nickname · provider", takenMark:…)` that owns the one
+watch, catch-up and follow loop, and the composer. The `ConversationLive`
+echoes map onto the chat's bubbles (`ConversationLive.Echo.chatEcho`):
+"sending…", then "sent · not seen by the agent yet", then the orange
+"not received" sentence — the same three marks, as the Comm chat draws them.
+Tool steps are not drawn (the working line names the step under way, each
+receipt counts them; the raw terminal has them all). **The conversation's message composer is pinned under that page**
 (`AnswerBox` `part: .composer`, 26 Sep 2026): a stack sibling, never an
 overlay, drawn whether the agent is working or stopped, so a person can
 always write to it; where `channel` is false one dim line says the message
@@ -879,8 +888,9 @@ Main and Needs you keeps its stopped-and-channel gate. `DetailTab` still
 decides the stream. Turns are
 oldest-first, newest at the bottom: a right-hand bubble for the person,
 `MarkdownText` for the agent under its name once per run (a new reply fades
-in whole, `CommPhoneArrival`), one dim `⚙` line per tool (tap for brief and a one-line result,
-never the bytes). Follows new turns only at the bottom; scrolled up, a
+in whole, `CommPhoneArrival`); the helper conversation pane (Comm's helper
+tab) still draws one dim `⚙` line per tool run (tap for brief and a one-line
+result, never the bytes). Follows new turns only at the bottom; scrolled up, a
 `↓ n new` row above the composer goes to the foot, and never paints over
 the page. **The tab is live while it is watched (26 Sep 2026,
 `ConversationLive`):** a message sent from it is drawn at once under the
@@ -898,8 +908,8 @@ followed quickly — at home one small conversation page about every second
 (`PhoneClient.followConversationOnce`, one ask at a time, `fetchConversation`
 unchanged); away, the Mac's own socket push asks for the page
 (`tookPush`), never a faster relay loop — and the check-in cadence below is
-untouched. One dim line under the turns says what the agent is doing, the
-fleet row's words (`PhoneAgentFacts.head`), only while it is working.
+untouched. The chat's working line says what the agent is doing, only while
+it is working.
 Answers arrive a whole message or tool call at a time: a journal is written
 per message, never per word.
 `ConversationCacheStore` is pairing-stamped, pruned at five days.
@@ -910,8 +920,21 @@ never minutes of paging from turn 0. Pages persist once per catch-up, in
 order. Absent
 `conversation_supported`, Conversation draws one sentence.
 
+**The agent's Details page has an order** (20 Dec 2026). Top to bottom: the
+question and its reply box (`questionLead`, `actions`), a boxed status box
+(`statusSummary`: the state mark, the name, the state word and
+`PhoneAgentFacts.head`, which already says how long it has waited), the
+**LATEST MESSAGE** in readable prose, then boxed groups **RUN** (time, cost,
+context, tool, helpers), **WHERE** (project, branch, provider, model,
+command, where the terminal is), **ORIGIN** (origin, hand-off and area
+lines, the quote, still one line) and **COLLABORATION**
+(`AgentSheetLead.DetailsSection`, `PhoneDetailsSection`, `PhoneFactRow`;
+the card screen's raised-panel style). Each fact is a labelled row whose
+label stacks above its value at an accessibility text size
+(`test_phone_agent_chat.py`).
+
 **The agent sheet has three pages, and each agent reopens on the one it was
-left on.** `PhoneAgentScreenBar` draws **Main**, **Terminal** (the chat,
+left on.** `PhoneAgentScreenBar` draws **Main**, **Chat** (the chat,
 `AgentScreen.conversation`) and **Details** (`AgentScreen.chips`) on every
 row; on a hosted row the chat offers the raw emulator as a full-screen cover
 (`AgentScreen.offersRaw`). `DetailTab` — the Mac's copy, written byte-equal and
@@ -1038,7 +1061,7 @@ Needs you's place and wearing its badge: the panel's dashboard on a phone's
 width and the app's gateway — the live headline and last-change clock, the
 Mac's vitals, four tiles (needs you, working, to review, spend), **Decide
 now** (the first six `decisionItems`, each opened through `PhoneInboxRoute`),
-the live fleet (Mission Control left out, `FleetView.rows`), Mission Control's
+the live fleet (Lead Agents left out, `FleetView.rows`), Lead Agents'
 own sessions, the limits, the pipeline and a jump grid onto every tab, the
 Needs you list, New card, Catch up and every lit Menu section. It follows the
 shared project choice (`DashboardRules.inScope`), carrying Fleet's chip strip
@@ -1133,6 +1156,24 @@ and held for the life of the screen, never on disk; while it loads Dark
 Army talks (`AgentChatterView`), and a Mac out of reach is one sentence and
 a Retry. Under the legend sits Claude's limit chart where the Mac sent `limits`: one flexible column per two hours on a fixed 0–100% track, a five-hour bar, a seven-day tick and a hairline at each reset, folded by `LimitPressure` (byte-pinned from `enum LimitPressure {` down, `test_limit_pressure.py`); a stretch with no reading is empty, never 0%, a week with none draws no chart, and neither amber nor red is used. The group is one spoken element. Read-only. Pinned by `host/tests/test_phone_history_week.py`.
 
+**History opens on the insights, where the Mac sends them.** Against a Mac
+that publishes `history_insights_supported`, `HistoryWeekView` puts
+`HistoryInsightsSection` above the week: a 7 / 30 / 90 day switch
+(`DecryptButton`s, tracked as `phone_history_range_changed`), the headline
+sentence, the three figures stacked with their change line, the trend drawn
+in one spoken element (waiting for review in amber, agent working in green,
+releases dotted; tapping it does nothing), What to do next, and where an
+average card's time goes as one coloured bar. A to-do line has a button only
+where the phone can already do the thing: **Open the board** (the merge line),
+which brings the Board tab forward through `PhoneRouter` and merges nothing
+(`phone_history_finding_pressed`); every other line reads as text. The read is
+the sealed `history_insights` (`docs/sealed-reads-contract.md`), asked by the
+screen's own `load()` and pull and by a range change — never the poll, the
+background refresh or the widget — and held per range in the read memo. The
+models and the geometry are `Insights`, byte-pinned with the Mac from
+`enum Insights {` down (`test_insights_pin.py`); no card name, id or folder
+ever rides the read.
+
 **Manual checks open from the Menu's Manual checks tile.** Against a Mac
 that publishes `manual_checks_supported` the tile is lit
 (`MenuSection.lit(scoutReports:manualChecks:)`) and pushes
@@ -1213,14 +1254,14 @@ starts or deletes a plan. The list and the body are the sealed `plans` /
 older Mac hides the tile and keeps the page that says so. Pinned by
 `host/tests/test_phone_plans.py`.
 
-## The Comm tab talks to Mission Control
+## The Comm tab talks to Lead Agents
 
-The **Comm tab** (`PhoneTab.comm`, `CommView.swift`, 1 Dec 2026) talks to **Mission
-Control**, the Mac's standing chief of staff, which answers and acts
+The **Comm tab** (`PhoneTab.comm`, `CommView.swift`, 1 Dec 2026) talks to **Lead
+Agents**, the Mac's standing lead agent, which answers and acts
 (`docs/context-host.md`). **The phone always draws it as a chat** (5 Dec
 2026, `CommChatView.swift`; rules in `CommChat.swift`, byte-equal with the
 Mac's, run under `swiftc` by `test_comm_chat.py`): the person on the right,
-Mission Control on the left, tool runs folded into one `⚙ n steps` line, from
+Lead Agents on the left, tool runs folded into one `⚙ n steps` line, from
 the session's **journal** on the one watched conversation, followed about
 every second while it is `running` or a send waits (at home
 `followConversationOnce`, away `tookPush`) and released off the front. A
@@ -1251,20 +1292,20 @@ one bracketed paste for both doors, `test_terminal_stream.py`). The sent words s
 (`CommChat.landed`); a refusal is orange in the Mac's words. The empty chat
 offers the four **chips**; the header carries the status
 (`CommChat.headline`) and **End** (the `Arm` slot `missionEnd`) or Close.
-End arms only; the confirm is `End Mission Control? [Cancel] [End]` on its
+End arms only; the confirm is `End Lead Agents? [Cancel] [End]` on its
 own line under the header (`endConfirm`, the agent screen's `quietConfirm`,
 UI audit B2), never "Really end?" on the same button.
 `mission_open` / `mission_end` ride `post` and are in no `settlingActions`
 set.
 
-**Mission Control's terminals are pages** (5 Dec 2026, `MissionPages`): a
+**Lead Agents' terminals are pages** (5 Dec 2026, `MissionPages`): a
 paged `TabView` swiped sideways, main first, then each `mission.tabs` entry
 in the Mac's order, tagged by **tab id**, never by index. A compact header
 replaces the old strip: the showing terminal's state dot and
 `MissionTabRules.label`, one dot per page (none with one page; a tap jumps)
 and **+** (`mission_tab_open`; it may ask Claude or Local through a
 confirmation dialog when the Mac's `mission.local_offer` says so, and a local
-page wears LOCAL, `docs/local-model.md`); VoiceOver reads it as *Mission Control
+page wears LOCAL, `docs/local-model.md`); VoiceOver reads it as *Lead Agents
 terminal #2, 2 of 3* and steps pages on swipe up or down; press and hold the
 name for Rename…. Close terminal stays in each page's own header and closes
 that page's terminal. Each page keeps its own unsent words and photos
@@ -1279,18 +1320,18 @@ flag — a neighbour mounted beside it never switches that follow off
 (`CommChatView.setFollow`). Helpers stay on the main page.
 `test_phone_mission_pages.py` and `MissionPagesTests.swift` hold the rules.
 
-Open Mission Control takes the chat's place when status is `off` or
+Open Lead Agents takes the chat's place when status is `off` or
 `ended`, one press of the same `mission_open`, and a refusal is drawn under
 that button rather than under a second Try again.
 
-**Mission Control is not fleet work.** Its session lives in Dark Army's
+**Lead Agents is not fleet work.** Its session lives in Dark Army's
 own checkout, so without a rule the Fleet tab listed it under that
 project. `FleetView.allRows` drops every row `CommRules.staysOffFleet`
 names — a row `CommRules.isMissionRow` matches (the snapshot's
 `mission.session_id`, or the `mission` origin stamp) **unless it has
 live helpers and is not waiting** (10 Dec 2026): then it is kept, so the
-helpers Mission Control spawns show on Fleet as its brief promises, and
-a waiting Mission Control still never reaches the needs-you chip, which
+helpers Lead Agents spawns show on Fleet as its brief promises, and
+a waiting Lead Agents still never reaches the needs-you chip, which
 reads the same filtered rows. The Mac's `FleetFold.build` applies the
 same rule; the Comm tab still draws it by id. `test_comm_rules.py` runs
 the rule and pins the fleet's use of it.
@@ -1306,7 +1347,7 @@ session id, so a `/clear` successor follows. An older Mac draws one
 sentence. `CommRules` is byte-pinned to the panel's copy
 (`test_comm_rules.py`).
 
-**Mission Control's helpers are tabs** (`CommHelperTabs`, `subagent_conversation_supported`): each is read-only, its own turns watched as `<session>#<agent>` (`ConversationSubject`); a finished helper keeps an open tab, marked `done`.
+**Lead Agents' helpers are tabs** (`CommHelperTabs`, `subagent_conversation_supported`): each is read-only, its own turns watched as `<session>#<agent>` (`ConversationSubject`); a finished helper keeps an open tab, marked `done`.
 
 ## The phone does what the Mac does: six verbs, one marker
 
@@ -1377,7 +1418,7 @@ verb draws dim.
 **Comm keeps history.** The Comm tab's chat is the conversation the Mac
 already serves (the `conversation` read), oldest first with the newest at
 the bottom; nothing new is exposed by the daemon (*The Comm tab talks to
-Mission Control*, above).
+Lead Agents*, above).
 
 **Live when away.** The relay carries sealed request and answer pairs and
 iOS suspends background sockets, so a held-open terminal stream cannot ride
@@ -2479,13 +2520,13 @@ The decisions are `VoiceAskRules.swift`'s (Foundation only, run under
   Army once on this phone first." It makes no write.
 - **"Ask Dark Army"** (`AskMissionControlIntent`, `.requiresAuthentication`):
   Apple's phrases cannot carry free speech, so Siri asks "What should I ask
-  Mission Control?" and the answer is Siri's own dictation (not the app's
+  Lead Agents?" and the answer is Siri's own dictation (not the app's
   on-device mic). `VoiceAskFlow.run` then: the
   `IntentWrite.mayWrite` wall (a locked phone sends nothing), a pairing, a
   non-empty question within `CommRules.maxChars` (refused, never clamped), one
   check-in, and `CommRules.status` / `canAsk` over `snapshot.mission`. **Off,
   ended, older Mac or still starting sends nothing, and `mission_open` is never
-  posted: a phone never starts Mission Control.** Otherwise one
+  posted: a phone never starts Lead Agents.** Otherwise one
   `terminal_input` text line to the mission session with a fresh
   `command_token`, through `quietPost` (`PhoneClient.voiceAsk`), and no new
   verb, tuple, route or door.
@@ -2495,16 +2536,16 @@ The decisions are `VoiceAskRules.swift`'s (Foundation only, run under
   slack) is the newest turn and a later read brought nothing new (a "Let me
   check" before the tool steps is not the answer), or `replyWaitSeconds` (20 s)
   after the write, or `askBudgetSeconds` (25 s) overall. The reply is spoken as
-  "Mission Control says: " and at most three sentences / 300 characters (code
+  "Lead Agents says: " and at most three sentences / 300 characters (code
   fences become "There is code in Comm."; the rest is "The rest is in
   Comm."). No reply in time, or a Mac without `conversation_supported`:
-  "Sent to Mission Control. The reply will be in Comm." Never "sent" before the
+  "Sent to Lead Agents. The reply will be in Comm." Never "sent" before the
   write's own 200. The write is bounded by what the 25 s has left (`quietPost`'s
   optional deadline; every other caller is unchanged); if it ends with no
-  answer it may have landed, so the line is "I could not confirm Mission
-  Control got it. Check Comm." (`unconfirmed`), never "Nothing was sent".
-- **Siri hears and speaks it.** The question, and the start of Mission
-  Control's reply as dialog text, pass through Siri and are spoken aloud
+  answer it may have landed, so the line is "I could not confirm Lead
+  Agents got it. Check Comm." (`unconfirmed`), never "Nothing was sent".
+- **Siri hears and speaks it.** The question, and the start of Lead
+  Agents' reply as dialog text, pass through Siri and are spoken aloud
   (AirPods, CarPlay). Siri's "Allow when locked" switch is the person's off
   switch for What needs me.
 - **Counted** as `phone_voice_asked` (`kind` needs or ask, `outcome` one of
@@ -2770,7 +2811,8 @@ Pinned by `test_cyber_field.py`, `test_phone_top_bar.py`,
   `adjustsFontForContentSizeCategory` on the text view and placeholder, used by
   Comm and `AnswerBox`'s composer; `apply` sets the font only when the caller
   hands in a new one, so UIKit's own rescale stands. The person's bubble is
-  prose at the body role; Mission Control's replies stay mono.
+  prose at the body role; Lead Agents' replies are prose too
+  (`MarkdownText`, base 15).
 - **Wayfinding.** Board's tab icon is `rectangle.split.3x1`, Menu's
   `line.3.horizontal`. The brand bar's prompt is the tab's path plus one state
   word: `N need you`, `offline`, or `all quiet` (never the old product name).

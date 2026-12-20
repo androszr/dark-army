@@ -1,7 +1,7 @@
 import XCTest
 @testable import BobPanel
 
-/// Comm's + asking "Claude or Local?" (`docs/local-model.md`, *Mission Control
+/// Comm's + asking "Claude or Local?" (`docs/local-model.md`, *Lead Agents
 /// on the local model*): the rule over daemon-composed fields, the decode
 /// tolerance and the Settings rows.
 final class MissionLocalChoiceTests: XCTestCase {
@@ -79,12 +79,14 @@ final class MissionLocalChoiceTests: XCTestCase {
     func testTheRowsAreDrawnWhereOllamaListsAModel() {
         let flat = SettingsMenuModel.flattened(
             rows(DaemonClient.Settings(), localModels: ["local:qwen3.8:27b"]))
-        XCTAssertTrue(flat.contains { $0.id == "toggle:set_mission_local_enabled" })
+        // The switch is gone: Support Agents is the door (2026-12-20).
+        XCTAssertFalse(flat.contains { $0.id == "toggle:set_mission_local_enabled" })
         guard let submenu = flat.first(where: { $0.id == "submenu:mission-local-model" }),
               case .submenu(_, let picks) = submenu.kind else {
             return XCTFail("the model chooser is missing")
         }
         XCTAssertEqual(picks.first?.title, "Suggested \u{2014} qwen3.8:27b")
+        XCTAssertEqual(submenu.title, "Support Agents' local model")
     }
 
     func testNeitherRowIsDrawnWithNothingToChooseAndTheSwitchOff() {
@@ -92,5 +94,19 @@ final class MissionLocalChoiceTests: XCTestCase {
             rows(DaemonClient.Settings(), localModels: []))
         XCTAssertFalse(flat.contains { $0.id == "toggle:set_mission_local_enabled" })
         XCTAssertFalse(flat.contains { $0.id == "submenu:mission-local-model" })
+    }
+
+    func testRouterModelsAreListedBesideOllamas() {
+        let flat = SettingsMenuModel.flattened(SettingsMenuModel.rows(
+            settings: DaemonClient.Settings(), context: DaemonClient.PanelContext(),
+            enrollment: Enrollment(), recordingShortcut: false, unenrolArmed: nil,
+            localModels: ["local:qwen3.8:27b"], routerModels: ["router:bocian"],
+            missionLocal: offer))
+        guard let submenu = flat.first(where: { $0.id == "submenu:mission-local-model" }),
+              case .submenu(_, let picks) = submenu.kind else {
+            return XCTFail("the model chooser is missing")
+        }
+        XCTAssertEqual(picks.count, 3)
+        XCTAssertEqual(picks.last?.title, Board.modelLabel("router:bocian"))
     }
 }

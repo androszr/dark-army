@@ -13,7 +13,7 @@ A card's `source` is composed **once, by the daemon**, in
 | Source | When | Badge | Card screen |
 |---|---|---|---|
 | `owner` | `author` is `''` or `'user'`: every API write, a Promote included | none (most cards are yours, so no badge means yours) | "Added by you" |
-| `workflow` | `author` is a session id: every channel `dark_army_add_card` (a review follow-up, an autopilot pilot's card, a planning run's, a card Mission Control filed on the person's word) | FOLLOW-UP | "Added by a Dark Army workflow" |
+| `workflow` | `author` is a session id: every channel `dark_army_add_card` (a review follow-up, an autopilot pilot's card, a planning run's, a card Lead Agents filed on the person's word) | FOLLOW-UP | "Added by a Dark Army workflow" |
 | `analytics` | `filed_by = 'analytics'`: a card the daily analytics review filed | ANALYTICS | "Added by the daily analytics review" |
 | `papercut` | `filed_by = 'papercut'`: a card an agent filed through the papercut verb (its report of friction in Dark Army's own skills, briefs, hooks or tools) | PAPERCUT | "Added by an agent's papercut report" |
 
@@ -68,7 +68,7 @@ Facets, each a menu section: **Added by** (only where `card_source_supported`; A
 workflow, Analytics review, Agent papercut),
 **Kind** (build, scout, goal; `""` and `ship` are build), **Area** (the eight),
 **Assistant** (`board.tools`) and **Needs you** (a decision, a manual check, a
-review, a refused start or a start Mission Control asked for). The rule is
+review, a refused start or a start Lead Agents asked for). The rule is
 `BoardFacets.keeps`: OR within a facet, AND across facets, an empty facet keeps
 all, and an unknown `""` source never matches a chosen source.
 

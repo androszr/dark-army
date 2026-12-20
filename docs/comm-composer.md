@@ -6,7 +6,7 @@ Long form of the Comm chat composer's keys, menu, completion and picture tiles, 
 
 **Keys.** The caret is **asked for, never assumed** (`CommFocus.swift`).
 The composer takes it on mount only when a person's gesture opened the chat
-(the rail's Mission Control tile, one of its tabs, the chat / terminal switch,
+(the rail's Lead Agents tile, one of its tabs, the chat / terminal switch,
 an agent's Terminal tab — each calls `CommFocusGesture.arm()`), the panel is
 the key window and no other text field holds a caret; an agent opened by the
 arrow keys, a background remount or a hidden panel leave the caret where it
@@ -26,7 +26,7 @@ the key (`CyberKey`, `CyberTextFieldMac.onKey`).
 **The "…" menu.** Once the chat holds any bubble or echo
 (`CommRules.showsChips(messageCount:)`, byte-pinned with the phone) the chip
 row is not drawn; a 28 px "…" (hairline, radius 8) left of the pill opens
-`CommRules.menuLines(mission:)` — Needs me (Mission Control only), Continue —
+`CommRules.menuLines(mission:)` — Needs me (Lead Agents only), Continue —
 a divider and *Clear chat* (danger), which types `/clear` at once on the
 Mac — picking it from the menu is the confirmation (18 Dec 2026); the phone
 still confirms with `CommRules.clearQuestion`. Agent Terminal-tab chats get it
@@ -120,11 +120,11 @@ rows; an unknown session is 404. Pinned by `test_comm_complete.py`.
 ## Hold to talk from any app (17 Dec 2026)
 
 Hold a key in any app, speak, let go: the words are recognised on this Mac,
-typed into **Mission Control's chat** as if the person had typed them, and its
+typed into **Lead Agents' chat** as if the person had typed them, and its
 answer appears in a small bubble under the menu-bar strip, with no window
 opening. Plan: `plans/2026-12-17-hold-to-talk-mission-control.md`.
 
-**The switch and the key.** Settings ▸ General ▸ *Talk to Mission Control*
+**The switch and the key.** Settings ▸ General ▸ *Talk to Lead Agents*
 (`submenu:talk`, after Dictation): the switch `talk_enabled` (off by default)
 and the key `talk_shortcut` (`{key_code, modifiers, label}`, default
 Control-Option-Space, 49 / 786432). Both are menu-bar preferences set by the
@@ -175,21 +175,21 @@ sends; `off` / `ended` presses `mission_open` **once for this hold** (the
 person's own verb, through the same guards as the Open button; a refusal is
 shown in the daemon's words and the hold ends), then polls every 2 s up to 60 s
 until `TalkRules.readyToSend` (status says ask **and** the row is on the
-snapshot, because a freshly spawned Mission Control has its session id before
-its input line exists), else "Mission Control did not start in time". Before
+snapshot, because a freshly spawned Lead Agents has its session id before
+its input line exists), else "Lead Agents did not start in time". Before
 sending, the journal's `next_seq` is the baseline; `terminal_input` types the
-line into the **main** Mission Control session (never an extra tab); a refusal
+line into the **main** Lead Agents session (never an extra tab); a refusal
 (`TERMINAL_PROMPT_REFUSAL`, …) is drawn verbatim and no raw key is ever sent.
 Then it polls the journal every 1 s and the row's bucket every 2 s, at most
 300 s: the `agent` turns after our `user` turn, once the bucket is no longer
-`running`, are the reply; a `waiting` bucket with no reply is "Mission Control
+`running`, are the reply; a `waiting` bucket with no reply is "Lead Agents
 is asking before it acts" (Open Comm; Dark Army never answers it); the timeout
 says "Still working — Open Comm to follow it."
 
 **The bubble.** About 360 pt under the status item
 (`TalkRules.pillOrigin`, 6 pt below the bar, clamped to the screen), the first
 four lines or 320 characters cut at a word, **Open Comm** (`.panelOpenComm`,
-which shows the window and opens Mission Control's chat; it never toggles) and
+which shows the window and opens Lead Agents' chat; it never toggles) and
 ×. It fades after `readingSeconds` (6 s plus 1 s per 40 characters, at most
 30), paused under the pointer. **Escape** is registered as a global hotkey
 **only while the bubble is up**, consumed once, and unregistered on every

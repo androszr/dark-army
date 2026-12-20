@@ -100,8 +100,8 @@ front of the launcher": it starts, moves, merges and pushes nothing, and only
 Prep cards can come of it. It is not a seventh place the daemon acts on a
 session either: it is the autopilot wake's argument (`docs/context-host.md`).
 
-The line goes to Mission Control's main terminal only, which always runs on
-Claude: a local Mission Control conversation (`docs/local-model.md`) never
+The line goes to Lead Agents' main terminal only, which always runs on
+Claude: a local Lead Agents conversation (`docs/local-model.md`) never
 receives it and cannot file these cards.
 
 - **When.** `AnalyticsReviewMixin._analytics_review_keeper`
@@ -111,10 +111,10 @@ receives it and cannot file these cards.
   usage analytics* are both on; the read credentials are written
   (`personal_api_key` and `project_id`, `analytics_pull.py`'s own); the local
   hour is nine or later; today has no review yet (`analytics-review.json`,
-  `last_day`); Mission Control is open (`mission_snapshot`) and was spawned on
+  `last_day`); Lead Agents is open (`mission_snapshot`) and was spawned on
   the brief on disk (`brief_digest`, else `mission_stale`); and its row is
   `sleeping` with no prompt or question and no event for ten minutes. It never
-  opens Mission Control, never calls `dispatch`, and a closed one means the
+  opens Lead Agents, never calls `dispatch`, and a closed one means the
   day passes: the next morning's first pass notes `analytics_review` `missed`
   once.
 - **The numbers.** The gather also records each project's silent-event count
@@ -129,7 +129,7 @@ receives it and cannot file these cards.
   (`analytics_review.digest`) lists, per app, the table, events seen but not
   in the catalogue, listed events silent for 30 days, failures and planned
   events. Every name is re-validated and anything else dropped, so counts and
-  event names are all Mission Control sees. **The `phx_` key never leaves
+  event names are all Lead Agents sees. **The `phx_` key never leaves
   `load_config` / `run_query`**: no digest, line, card, diary entry, log line
   or snapshot holds it.
 - **The line.** One fixed sentence, no numbers or names, typed through the
@@ -140,7 +140,7 @@ receives it and cannot file these cards.
   only once the typing succeeded.
 - **The window.** The review is open for an hour or until local midnight. The
   verb `dark_army_propose_card` (`docs/channel-tools.md`) works only inside
-  it, for Mission Control, for an app the review named: at most three cards
+  it, for Lead Agents, for an app the review named: at most three cards
   per project per day (counted from the ledger and from the board's own
   `filed_by = 'analytics'` cards), never a finding (`<kind>:<event>`) that is
   open on the board or in the ledger for 30 days, even if the card was deleted.
@@ -152,7 +152,7 @@ receives it and cannot file these cards.
 - **Measured** as `analytics_review_ran` (`status`, `count`, `projects`,
   `reason`) and `analytics_card_proposed` (`status`, `kind`), mapped from the
   diary kinds `analytics_review` and `analytics_proposal`. Editing the brief
-  changes its digest, so a Mission Control already running skips with
+  changes its digest, so a Lead Agents already running skips with
   `mission_stale` until the person's next visit to Comm respawns it.
 
 ## The workflow

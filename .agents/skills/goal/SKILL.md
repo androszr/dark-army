@@ -23,4 +23,4 @@ Codex substitutions:
   `/autopilot`.
 - `dark_army_create_project` and `dark_army_knowledge_read` are not on Codex's
   board MCP. Skip the knowledge read; a goal for a project that does not exist
-  yet starts in Mission Control.
+  yet starts in Lead Agents.

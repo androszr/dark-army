@@ -31,7 +31,7 @@ by its `label`, never by a switch on `key`.
 A project with no `origin` passes the remote item. When the person wants
 one, **Settings ▸ Projects ▸ the project ▸ Make a private GitHub
 repository**, the **Also make a private GitHub repository** box in the
-Enrol chooser (remembered), or Mission Control's `dark_army_create_project`
+Enrol chooser (remembered), or Lead Agents' `dark_army_create_project`
 with `github: true` runs `github_remote.create_private` on the executor:
 the Mac's signed-in `gh` makes a **private** repository named after the
 folder under the person's own account and adds it as `origin`

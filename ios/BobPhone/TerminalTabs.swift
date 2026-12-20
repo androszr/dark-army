@@ -84,7 +84,7 @@ enum TerminalTabs {
     /// The label of a session with no project.
     static let otherProject = "Other"
 
-    /// Hosted, live sessions only, Mission Control left out (it has its own
+    /// Hosted, live sessions only, Lead Agents left out (it has its own
     /// column on Comm, and one session may have one screen at a time).
     /// Stable order — project, then oldest first — so a tab never jumps
     /// when a session's state changes; the state is drawn on the tab.

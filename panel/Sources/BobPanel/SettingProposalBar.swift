@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The strip above the Settings page that carries Mission Control's proposals
+/// The strip above the Settings page that carries Lead Agents' proposals
 /// for the rows on that page: the daemon's sentence verbatim, **Apply** and
 /// **Dismiss**. Apply flips the switch through the row's own path
 /// (`SettingsActions.sendToggle`, the call the row's switch makes), then tells

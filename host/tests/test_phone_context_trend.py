@@ -196,17 +196,18 @@ def test_the_detail_line_is_the_signals_register():
     assert "%+.1f%%/min" in detail
     assert "(steady)" in detail
     line = _member(detail, "static func contextLine(ctx: Double, trend: Trend) -> String {")
-    assert 'var line = "ctx       \\(' in line
+    assert 'var line = "\\(Int(ctx.rounded()))%"' in line
     assert "elapsed(runway)" in line, "the runway must reuse elapsed(_:)"
     assert "full in ~" in _read(SIGNALS)
 
 
 def test_the_detail_view_reads_the_trend_through_context_line():
     detail = _read(DETAIL)
-    assert "Self.contextLine(ctx: ctx, trend: agent.trend)" in detail
-    # The old bare line is gone; the only `ctx       ` literal is inside
-    # contextLine itself.
-    assert detail.count('"ctx       \\(') == 1
+    facts = _member(detail, "private var runFacts: [AgentSheetLead.DetailFact] {")
+    assert "Self.contextLine(ctx: $0, trend: agent.trend)" in facts
+    assert '("context"' in facts
+    # The label is a row's own now: no `ctx       ` prefix survives.
+    assert detail.count('"ctx       \\(') == 0
 
 
 # --- the widget gains nothing --------------------------------------------------

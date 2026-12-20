@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The `panel_terminal` heartbeat for Mission Control while Comm draws it **as
+/// The `panel_terminal` heartbeat for Lead Agents while Comm draws it **as
 /// a chat**: the same beat `TerminalPane.keepFocusStated` sends, so
 /// `_panel_focused_sessions()` stays the one "is the person reading this
 /// session on the Mac" fact whichever view Comm shows (`comm_chat` is on by

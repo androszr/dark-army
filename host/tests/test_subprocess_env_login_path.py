@@ -2,7 +2,7 @@
 
 Dark Army and its pty broker are started by launchd, so they inherit the
 bare `/usr/bin:/bin:/usr/sbin:/sbin`; macOS adds `/etc/paths.d` (Homebrew's
-`/opt/homebrew/bin`) only in a login shell. On 22 Sep 2026 Mission Control,
+`/opt/homebrew/bin`) only in a login shell. On 22 Sep 2026 Lead Agents,
 on Dark Army's own terminal, could not find `node` on a Mac that has it, and
 72 host tests failed as "no node". `clean_env` now appends the login entries.
 """
@@ -65,7 +65,7 @@ def test_the_real_machine_file_names_are_the_macos_ones():
 
 def test_the_pty_host_builds_its_child_env_through_clean_env():
     """The terminal every agent runs on: its child environment is
-    `clean_env`'s, so the login PATH reaches Mission Control and card runs."""
+    `clean_env`'s, so the login PATH reaches Lead Agents and card runs."""
     src = open(ptyhost.__file__, encoding="utf-8").read()
     assert "child_env = subprocess_env.clean_env(env)" in src
 

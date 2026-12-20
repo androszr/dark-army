@@ -35,6 +35,7 @@ from .protocol import (
 )
 from .session_stats import clamp_questions, clip, finished_quietly
 from . import session_stats as ss
+from . import chief
 from . import work_report
 from .ai_title import first_user_prompt, session_display_name
 from .socket_server import SocketServer, HOOK_IPC_PORT
@@ -83,6 +84,7 @@ from . import origin
 from . import power_source
 from . import machine_vitals
 from . import fleet_load
+from . import process_census
 from . import spend_today
 from . import paths as paths_mod
 from . import relay
@@ -135,6 +137,8 @@ from . import router_models
 from .daemon_steering import SteeringMixin
 from .daemon_maintenance import MaintenanceVerbsMixin
 from .daemon_magpie import MagpieMixin
+from .daemon_insights import InsightsMixin
+from .daemon_chief import ChiefMixin
 from .daemon_review import ReviewVerbsMixin
 from .daemon_deploy import DeployVerbsMixin
 from .daemon_analytics_review import AnalyticsReviewMixin
@@ -499,7 +503,7 @@ TERMINAL_TOO_LONG_REFUSAL = "That is too long for one line of terminal input."
 #: A question dialog (AskUserQuestion) is open on the session: typed words
 #: land in its picker and the Enter picks the highlighted option, so the
 #: message is lost and the question answered for the person (5 Dec 2026,
-#: two Comm messages to Mission Control each picked "Finish off").
+#: two Comm messages to Lead Agents each picked "Finish off").
 TERMINAL_QUESTION_REFUSAL = ("That session is asking you a question — answer it "
                              "first; nothing was typed.")
 #: The phone may not type a control character: two Ctrl-Cs quit the CLI,
@@ -673,7 +677,7 @@ def _row_cwd(roster_cwd: str, hook_cwd: str) -> str:
     """A hook-tracked row's folder: the `claude agents` roster's first, as
     before, unless that folder is gone from disk and the hook stream names
     one. The roster reports the folder a session was *launched* in and never
-    updates it, so a checkout moved under a live session (Mission Control's
+    updates it, so a checkout moved under a live session (Lead Agents'
     standing terminal, above all) kept naming the old, now unenrolled path,
     and the final enrolment sweep dropped a row whose hooks — admitted at
     the door, from the new path — said otherwise. One `stat`, only when both
@@ -1548,28 +1552,31 @@ CHANNEL_MESSAGE_TYPES = (
     # The two pilot-lessons verbs (`daemon_pilot_lessons.py`): answered for
     # the same reason.
     "pilot_lessons_read_request", "pilot_lessons_write_request",
-    # Mission Control asking for a card to be started. Answered like the
+    # Lead Agents asking for a card to be started. Answered like the
     # board verbs; it starts nothing (`BoardVerbsMixin.ask_start`).
     "board_start_ask_request",
     # A batch session moving on to its next card. Answered like the board
     # verbs; it binds a card the person already chose and starts nothing
     # (`BoardVerbsMixin.advance_batch_by_session`).
     "board_next_request",
-    # Mission Control making a new project. Answered like the board verbs;
-    # only Mission Control may ask (`BoardVerbsMixin.create_project`).
+    # Lead Agents making a new project. Answered like the board verbs;
+    # only Lead Agents may ask (`BoardVerbsMixin.create_project`).
     "project_create_request",
-    # Mission Control filing one Prep card during the daily analytics review.
-    # Answered like the board verbs; only Mission Control may ask, and only
+    # Lead Agents filing one Prep card during the daily analytics review.
+    # Answered like the board verbs; only Lead Agents may ask, and only
     # inside an open review (`AnalyticsReviewMixin.propose_analytics_card`).
     "board_propose_request",
-    # Mission Control removing and re-scoring Prep and Backlog cards at the
-    # person's word. Answered like the board verbs; only Mission Control may
+    # Lead Agents removing and re-scoring Prep and Backlog cards at the
+    # person's word. Answered like the board verbs; only Lead Agents may
     # ask (`BoardVerbsMixin.tidy_cards`).
     "board_tidy_request",
-    # Mission Control proposing a Settings switch, and opening a Settings row.
+    # Lead Agents proposing a Settings switch, and opening a Settings row.
     # Answered like the board verbs; a proposal changes nothing
     # (`SettingAsksMixin.propose_setting`), an open only navigates.
     "setting_propose_request", "setting_open_request",
+    # The Chief Agent's three verbs (`daemon_chief.ChiefMixin`): answered
+    # like the board verbs; only the Chief Agent may call any of them.
+    "chief_start_request", "chief_delegate_request", "chief_review_request",
 )
 LIFECYCLE_EVENTS = frozenset({
     "session_start", "add", "dismiss", "compact",
@@ -1631,12 +1638,12 @@ THEME_LIMIT_SKIP_PCT = 90.0
 
 def _origin_raw(raw, stub: dict, own_root: str) -> str:
     """The row's origin stamp: the recorded one, else `mission` for an
-    unstamped Claude session Dark Army launched as Mission Control.
+    unstamped Claude session Dark Army launched as Lead Agents.
 
-    The stamp rides the hook's environment, so a Mission Control terminal
+    The stamp rides the hook's environment, so a Lead Agents terminal
     whose state was rebuilt without it (a restart, a resumed or re-bound
     extra tab) arrives bare and would sit in Dark Army's project list as an
-    ordinary agent. Every Mission Control launch passes
+    ordinary agent. Every Lead Agents launch passes
     `--name mission.NAME`, which `claude agents` reports back as
     `cli_name`; that name, on a Claude row whose cwd is exactly Dark Army's
     own checkout, is the launch's signature. A recorded stamp always wins,
@@ -1645,7 +1652,8 @@ def _origin_raw(raw, stub: dict, own_root: str) -> str:
     if text:
         return text
     if (own_root and stub.get("provider", "claude") == "claude"
-            and str(stub.get("cli_name") or "").strip() == mission.NAME
+            and str(stub.get("cli_name") or "").strip() in (
+                mission.NAME, mission.LEGACY_NAME, chief.DISPLAY_NAME)
             and str(stub.get("cwd") or "").rstrip("/") == own_root.rstrip("/")):
         return origin.stamp("mission")
     return ""
@@ -1779,7 +1787,7 @@ class DaemonObserver(Protocol):
     # must cost nothing to leave it unimplemented. `_observers_implementing`
     # is therefore also the published "can this Mac honour it at all".
     def on_preference_request(self, key: str, value) -> None: ...
-    # Asked to install the agent pack into a project Mission Control has just
+    # Asked to install the agent pack into a project Lead Agents has just
     # made (`BoardVerbsMixin.create_project`): the new root and a profile id.
     # A *request*, like `on_preference_request` and for the same reason — the
     # pack ledger is the menu-bar app's file — and optional, so
@@ -1957,7 +1965,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 SteeringMixin, FlagsMixin, HandoffMixin, ScoutingVerbsMixin,
                 MergeTripMixin, GoalThreadMixin, LoopsMixin,
                 SettingAsksMixin, PilotLessonsMixin, LocalModelMixin, RouterModelMixin,
-                LocalSplitMixin, MagpieMixin):
+                LocalSplitMixin, MagpieMixin, InsightsMixin, ChiefMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -2467,7 +2475,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # (session_id, opening request) the shop has just decided to name.
         self._title_queue: list[tuple[str, str]] = []
         #: Sessions whose title is asked for in `mission.TITLE_WORDS` words
-        #: rather than six (Mission Control's rows). Drained by `_make_title`.
+        #: rather than six (Lead Agents' rows). Drained by `_make_title`.
         self._short_title_sids: set[str] = set()
         self._title_task = None
         # How important a new card is (card_priority.py). The filer's sibling
@@ -2586,7 +2594,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # removes the drain entirely while the *gate* keeps working: cards
         # still queue, order is still kept, and a press still starts one.
         self.board_autostart_enabled: bool = True
-        # Where Mission Control's `dark_army_create_project` makes a new
+        # Where Lead Agents' `dark_army_create_project` makes a new
         # project: the person's `projects_folder` preference, fed by the
         # menu-bar app at startup; empty means "the parent folder holding the
         # most enrolled projects" (`new_project.resolve_projects_folder`).
@@ -2808,8 +2816,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # has no card id to key on, and the cooldown here is about the person
         # pressing the button twice.
         self._adhoc_attempt: float = 0.0
-        # Mission Control's record (mission.py): the broker handle of the
-        # one standing chief-of-staff terminal, its root and the last
+        # Lead Agents' record (mission.py): the broker handle of the
+        # one standing lead terminal, its root and the last
         # session id bound to it. Loaded once here and written by
         # `_save_mission` on the executor; the terminal itself is the
         # broker's across a restart, this is only how to find it again.
@@ -2821,7 +2829,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # mutated, so the enrich executor reads a consistent snapshot.
         self._rebuild: dict = rebuild_state.seed_facts(
             rebuild_state.read_stamp())
-        # When Mission Control was last accepted, for DISPATCH_COOLDOWN —
+        # When Lead Agents was last accepted, for DISPATCH_COOLDOWN —
         # `_adhoc_attempt`'s shape, for the same reason.
         self._mission_attempt: float = 0.0
         # Review runs (review_run.py, docs/review-runs.md): the records, the
@@ -3090,9 +3098,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
 
         Reads the published agents snapshot, prompts, notification cards,
         board cards, inbox acks, the diary's in-memory recent rows and
-        Mission Control's session id. A missing agents cache is an empty
+        Lead Agents' session id. A missing agents cache is an empty
         fleet, not an error; a missing diary is `diary_available: false`
-        with Recently landed empty. Mission Control's own row is skipped.
+        with Recently landed empty. Lead Agents' own row is skipped.
         """
         if "_agents_snapshot_cache" in self.__dict__:
             snapshot = self._agents_snapshot_cache or {}
@@ -3604,6 +3612,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                         "board_route_request", "board_tidy_request",
                         "goal_post_request", "goal_read_request",
                         "setting_propose_request", "setting_open_request",
+                        "chief_start_request", "chief_delegate_request",
+                        "chief_review_request",
                         "pilot_lessons_read_request",
                         "pilot_lessons_write_request"):
                 # These ride a `tools/call`. Refused *with a reply*: an
@@ -3691,6 +3701,12 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             return await self._handle_setting_propose_request(msg)
         if msg.get("type") == "setting_open_request":
             return await self._handle_setting_open_request(msg)
+        if msg.get("type") == "chief_start_request":
+            return await self._handle_chief_start_request(msg)
+        if msg.get("type") == "chief_delegate_request":
+            return await self._handle_chief_delegate_request(msg)
+        if msg.get("type") == "chief_review_request":
+            return await self._handle_chief_review_request(msg)
         if msg.get("event") == "statusline":
             return self._handle_statusline(msg)
         return None
@@ -4041,8 +4057,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 # it has come back.
                 parked = self._background_task_reason(session_id)
             if not parked and hook in PARKED_CARD_HOOKS:
-                # Mission Control's every reply is quiet by origin: the
-                # standing chief-of-staff session answers a question the
+                # Lead Agents' every reply is quiet by origin: the
+                # standing lead session answers a question the
                 # person typed at it and waits for the next one, which is
                 # not a "you're needed" prompt. Without this rung each
                 # answer raised the stock card — Needs you, the strip's
@@ -4054,7 +4070,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 # carry it yet on the very first Stop), never the transcript.
                 # A Grok message's stamp is the leader's, not the
                 # session's (`_probe_grok_origin`): never read it here,
-                # or a `grok` typed in Mission Control's terminal would
+                # or a `grok` typed in Lead Agents' terminal would
                 # silence every Grok row's Stop for as long as that leader
                 # lives.
                 quiet = self._mission_reply(
@@ -4063,7 +4079,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                     else str(msg.get("origin") or ""))
                 if not quiet:
                     # The reply to the hand-off's own ask: withheld like
-                    # Mission Control's, never a card, a chime or a push.
+                    # Lead Agents', never a card, a chime or a push.
                     quiet = self._handoff_reply(session_id, msg)
             if not parked and not quiet and hook in PARKED_CARD_HOOKS:
                 # A running goal's pilot ends every wake by stopping and
@@ -4087,7 +4103,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             elif quiet:
                 logger.info(
                     "No %s card for %s — the turn ended on a work report "
-                    "or Mission Control replied",
+                    "or Lead Agents replied",
                     hook, session_id[:12],
                 )
                 # An earlier Stop's card for the same session is the same
@@ -4392,7 +4408,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         return f"{len(running)} background task(s) still running"
 
     def _mission_reply(self, session_id: str, message_stamp: str = "") -> bool:
-        """Whether a Stop / Notification on this session is Mission Control
+        """Whether a Stop / Notification on this session is Lead Agents
         answering — the session's origin stamp (`_session_states[sid]["origin"]`,
         first-writer-wins, else the stamp the message itself carries) parses
         to the kind `mission`. Pure over the state and the stamp; reads no
@@ -4777,7 +4793,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             # A `/clear` starts a new id in the same Claude process, but the
             # channel keeps the id it announced at launch, so its board calls
             # arrived under a dead id and every identity check refused them
-            # (Mission Control's `dark_army_propose_card`, 17 Dec 2026). A
+            # (Lead Agents' `dark_army_propose_card`, 17 Dec 2026). A
             # Claude process hosts one session at a time, so a unique hooked
             # session stamped `claude` at the channel's pid is the caller.
             # Only an explicit stamp counts (every Claude hook carries one):
@@ -7166,7 +7182,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         Notification, and only the `add` step reads them. Parked: the turn is
         waiting on background work, so neither a card nor a state change is
         due (`_parked_reason`). Quiet: the turn ended on a work report or is
-        Mission Control's reply, so the row goes to `idle` even for a
+        Lead Agents' reply, so the row goes to `idle` even for a
         Notification, whose `confused` would otherwise bank it under Needs
         you a minute later.
 
@@ -10456,6 +10472,30 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 [:fleet_load.TOP_ROWS]]
         return section
 
+    def process_census_snapshot(self) -> dict:
+        """The loopback-only `GET /api/processes` body: what is using this
+        Mac, process by process, inside Dark Army (by session) and outside
+        it (by app) — `process_census.py`. Executor-only: it runs `ps` and
+        `ioreg`, and a first reading waits a second for its delta."""
+        census = self.__dict__.get("_process_census")
+        if census is None:
+            census = self.__dict__.setdefault(
+                "_process_census", process_census.ProcessCensus())
+        roots: dict = {}
+        for sid, state in dict(getattr(self, "_session_states", None)
+                               or {}).items():
+            try:
+                pid = int((state or {}).get("pid") or 0)
+            except (TypeError, ValueError, AttributeError):
+                continue
+            if pid > 0 and sid:
+                roots[str(sid)] = pid
+        try:
+            return census.read(roots, [os.getpid()])
+        except Exception:
+            logger.debug("process census failed", exc_info=True)
+            return process_census.unavailable()
+
     def vitals_history_snapshot(self) -> dict:
         """The loopback-only `GET /api/vitals-history` body: the last hour
         of readings, oldest first (`machine_vitals.VitalsHistory`); an
@@ -10666,9 +10706,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         for stub, transcript, stats in parsed:
             sid = stub["session_id"]
             reg = registry.get(sid)
-            # Mission Control names itself by what it is on: `[MC]: ` and
+            # Lead Agents names itself by what it is on: `[Lead]: ` and
             # at most five words, drawn from the first thing a person asked
-            # since spawn or the last `/clear`, and `Mission Control - Ready`
+            # since spawn or the last `/clear`, and `Lead Agents - Ready`
             # until then (`mission.row_name`). The origin stamp — live state
             # first, then the tombstone's copy — is the same test the origin
             # line below uses.
@@ -10681,7 +10721,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             if not origin_raw:
                 origin_raw = self._review_stamp_for_session(sid)
             if origin.parse(origin_raw).get("by") == "mission":
-                name = self._mission_row_name(sid, stub, transcript)
+                name = (self._chief_row_name(sid, stub, transcript)
+                        if self._is_chief_session(sid)
+                        else self._mission_row_name(sid, stub, transcript))
             else:
                 name = self._session_name(sid, stub, transcript, reg)
             # A terminal Dark Army opened for a review, a deploy or a branch
@@ -11583,20 +11625,37 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         policy.forget(live)
 
     def _mission_row_name(self, sid: str, stub: dict, transcript) -> str:
-        """Mission Control's row name (`mission.row_name`). The request is the
+        """Lead Agents' row name (`mission.row_name`). The request is the
         first turn a person typed — the spawn's `OPENING_PROMPT` is skipped —
         and it is queued for a five-word title once, like any session's."""
         request = ""
         if transcript:
             try:
                 request = first_user_prompt(
-                    transcript, skip_prefixes=(mission.OPENING_PROMPT,))
+                    transcript, skip_prefixes=mission.OPENING_PROMPTS)
             except Exception:                       # a transcript we cannot read
                 request = ""
         if request:
             self._short_title_sids.add(sid)
             self._consider_title(sid, transcript, stub, request=request)
         return mission.row_name(request, self._titles_shop.title_for(sid))
+
+    def _chief_row_name(self, sid: str, stub: dict, transcript) -> str:
+        """The Chief Agent's row name (`chief.row_name`), `_mission_row_name`'s rule with
+        his own opening prompt skipped."""
+        request = ""
+        if transcript:
+            try:
+                request = first_user_prompt(
+                    transcript, skip_prefixes=(chief.OPENING_PROMPT,))
+            except Exception:                       # a transcript we cannot read
+                request = ""
+        if request.startswith(chief.BRIEFING_HEAD):
+            request = ""
+        if request:
+            self._short_title_sids.add(sid)
+            self._consider_title(sid, transcript, stub, request=request)
+        return chief.row_name(request, self._titles_shop.title_for(sid))
 
     def _consider_title(self, sid: str, transcript: str, stub: dict,
                         request: str = "") -> None:
@@ -12234,8 +12293,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
           remembered, and the next enrich names it.
 
         One rung sits between the name and the pid walk, for the row-less
-        callers alone: **the Mission Control record is a second name for one
-        terminal.** A quiet Mission Control is evicted on wall-clock
+        callers alone: **the Lead Agents record is a second name for one
+        terminal.** A quiet Lead Agents is evicted on wall-clock
         staleness like any other row, and `_forget_session` unbinds its
         terminal's name — so for the seconds until the roster stub comes
         back and the enrich re-binds it, `for_session` misses and the state
@@ -12243,7 +12302,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         recorded handle when the record's last-bound id is this one and the
         terminal at that handle is alive and not named for somebody else,
         **resolved only, never bound**: binding stays the row-driven leg
-        behind `_bindable_candidate`, or a background agent Mission Control
+        behind `_bindable_candidate`, or a background agent Lead Agents
         spawns could take the pane.
         """
         if not session_id:
@@ -12818,7 +12877,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         Reaches a **narrower** set of sessions than `reply`,
         `answer_question` or `board_message` — only ones Dark Army owns the pty
         of: every pty Dark Army hosts, which is dispatched cards, ad-hoc
-        terminals and Mission Control. Two routes:
+        terminals and Lead Agents. Two routes:
 
         **Raw** (`raw` / `data`) takes the desk's rules from either door —
         no permission-prompt refusal, no drain wait, no control-character
@@ -12922,7 +12981,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # burst past ~800 characters) is stored in its transcript wrapped in
         # `<pasted_content>` tags, which the chat then drew around the whole
         # message, and the model read as pasted material rather than the
-        # person's own words (16 Dec 2026, a Comm message to Mission Control).
+        # person's own words (16 Dec 2026, a Comm message to Lead Agents).
         if multiline and (not session_id
                           or self._session_provider(session_id) != "claude"):
             text = PASTE_START + text + PASTE_END
@@ -12931,7 +12990,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # write of `text + "\r"` reaches Claude Code as a single burst, which
         # it reads as a paste: from about 140 characters the Enter becomes a
         # line break in the input box and nothing is submitted, while the
-        # phone is told ok (18 Oct 2026, a Comm message to Mission Control;
+        # phone is told ok (18 Oct 2026, a Comm message to Lead Agents;
         # `session_io._type_into_pty` fixed the same burst on 3 Oct).
         async with session_io._pty_lock(handle):
             # In pieces of TERMINAL_WRITE_CHUNK, each drained and spaced: one
@@ -12977,7 +13036,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         `UserPromptSubmit` says it was taken (`_typed_line_fate`).
 
         An Enter written is not a prompt submitted. 7 Dec 2026: a Comm line
-        to a Mission Control tab started with Remote Control on was typed and
+        to a Lead Agents tab started with Remote Control on was typed and
         entered, and 1.7 s later Claude Code reloaded the same session
         (`SessionStart` with `source=resume`, same pid) and the line was
         gone — no `UserPromptSubmit`, while the chat said *sent*. A line
@@ -13217,7 +13276,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         previous = self._nicknames_shown
         roles = self._card_roles_by_session()
 
-        # Mission Control wears `identity.MISSION_FACE`, every Comm tab of it
+        # Lead Agents wears `identity.MISSION_FACE`, every Comm tab of it
         # at once, outside the collision walk below; any other session that
         # held that face goes back through `name_for`, which renames it.
         own_root = enrollment.self_root()
@@ -13229,7 +13288,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 (self._session_states.get(sid) or {}).get("origin")
                 or stub.get("origin") or "", stub, own_root)
             if origin.parse(stamp).get("by") == "mission":
-                assigned[sid] = self._identities.name_for(sid, mission=True)
+                assigned[sid] = (
+                    self._identities.name_for(sid, chief=True)
+                    if self._is_chief_session(sid)
+                    else self._identities.name_for(sid, mission=True))
                 self._identities.touch(sid)
                 continue
             if sid in held and held[sid].split("-", 1)[0] == identity.MISSION_FACE:
@@ -16327,6 +16389,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             self._hysteresis_timer = None
         await self._cancel_and_wait(getattr(self, "_leader_watch_task", None))
         await self._cancel_and_wait(getattr(self, "_flags_task", None))
+        await self._cancel_and_wait(getattr(self, "_chief_task", None))
         # The phone legs in flight, before any store closes: a card buzz
         # sleeping through its grace would otherwise wake to append to a
         # closed ledger or read `_active_notifications` mid-teardown. A
@@ -16609,6 +16672,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # Feature flags' git facts and project files: their own single-flight
         # executor job, never the agents-snapshot hop.
         self._flags_task = asyncio.create_task(self._flags_tick())
+        # The Chief Agent's briefing clock (`daemon_chief.py`): it pushes
+        # only into the Chief Agent's own session, and only while he is alive.
+        self._chief_task = asyncio.create_task(self._chief_briefer())
 
         # the panel. A port already in use means another daemon owns it;
         # that is not worth refusing to run over, since everything else still works.

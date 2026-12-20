@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// The chat over a hosted terminal (5 Dec 2026, `CommChat`): Mission
-/// Control's conversation in Comm, and every agent's Terminal tab, drawn in
+/// The chat over a hosted terminal (5 Dec 2026, `CommChat`): Lead
+/// Agents' conversation in Comm, and every agent's Terminal tab, drawn in
 /// the Claude app's shape instead of the raw terminal, on Settings ▸ General
 /// ▸ Hosted terminal ▸ *Terminals as a chat* (on by default). The terminal
 /// keeps running underneath; the chat reads its journal and types into it. The words are the
 /// session's journal (`GET /api/conversation`, either token), read about
-/// every second while Mission Control works or a sent message waits and
+/// every second while Lead Agents works or a sent message waits and
 /// every four seconds otherwise, and only while this pane is on screen. A
 /// message goes out on `terminal_input`'s text route, exactly as the old
 /// rail's Send did. A new answer arrives whole — a 150 ms fade, selectable
@@ -44,7 +44,7 @@ struct CommChatLog: Equatable {
 }
 
 /// The chat's memory, per session, for the life of the panel: switching
-/// Mission Control's tabs back and forth shows what was held at once.
+/// Lead Agents' tabs back and forth shows what was held at once.
 /// Memory only, never written to disk.
 @MainActor
 final class CommChatFeed: ObservableObject {
@@ -356,7 +356,7 @@ struct CommCaret: View {
     }
 }
 
-/// Mission Control's mark beside its bubbles: its own portrait
+/// Lead Agents' mark beside its bubbles: its own portrait
 /// (`Cast.missionFace`), the monogram only where the art is missing.
 struct CommBadge: View {
     var body: some View {
@@ -369,7 +369,7 @@ struct CommBadge: View {
                     .aspectRatio(contentMode: .fill)
                     .clipShape(Circle())
             } else {
-                Text("MC")
+                Text("LA")
                     .font(Theme.mono(9, weight: .bold))
                     .foregroundStyle(Theme.accent)
             }
@@ -545,12 +545,15 @@ struct MissionChatPane: View {
     var onInputFocus: (Bool) -> Void = { _ in }
     /// Flip this tab to the raw terminal.
     var onShowTerminal: () -> Void = {}
-    /// Who speaks: Mission Control, or an agent's name and provider.
+    /// Who speaks: Lead Agents, or an agent's name and provider.
     var name: String = CommChat.title
-    /// Whether the composer may send; nil reads Mission Control's status.
+    /// Whether the composer may send; nil reads Lead Agents' status.
     var canSend: Bool? = nil
-    /// Mission Control's suggested questions, in a row above the composer.
+    /// Lead Agents' suggested questions, in a row above the composer.
     var chips: Bool = true
+    /// The Chief Agent's own chat: his **Status & next** button is drawn
+    /// above the composer, always (`CommRules.chiefStatus`).
+    var chief: Bool = false
     /// What the answer bars the agent's detail already draws (permission,
     /// questions, reply, wrap-up) are built from: drawn above the composer in
     /// place of the plain ask card, so a dialog is answered from the chat
@@ -583,6 +586,7 @@ struct MissionChatPane: View {
          onInputFocus: @escaping (Bool) -> Void = { _ in },
          onShowTerminal: @escaping () -> Void = {},
          name: String = CommChat.title, canSend: Bool? = nil, chips: Bool = true,
+         chief: Bool = false,
          answers: CommAnswers? = nil) {
         self.session = session
         self.client = client
@@ -592,6 +596,7 @@ struct MissionChatPane: View {
         self.name = name
         self.canSend = canSend
         self.chips = chips
+        self.chief = chief
         self.answers = answers
         _facts = ObservedObject(wrappedValue: CommRowFeed.shared.box(session))
     }
@@ -672,6 +677,7 @@ struct MissionChatPane: View {
                             folder: row?.0.cwd ?? "",
                             busy: running,
                             chips: chips,
+                            chief: chief,
                             hasMessages: !bubbles.isEmpty || !echoes.isEmpty,
                             placeholder: log.linkDown ? CommChat.sendWaitsPlaceholder
                                 : canAsk ? phasePlaceholder : unavailable,
@@ -739,6 +745,8 @@ struct MissionChatPane: View {
                         // The newest exchange's receipt waits for the turn to end.
                         let lastAskId = lastAsk >= 0 ? bubbles[lastAsk].id : -1
                         let receipts = feed.receipts(session)
+                        // A helper still at work keeps the exchange open.
+                        let open = CommChat.exchangeOpen(running: running, helpers: helpers.count)
                         ForEach(Array(bubbles[start...].enumerated()), id: \.element.id) { offset, bubble in
                             if CommChat.startsDay(bubbles, at: start + offset) {
                                 CommDayDivider(label: CommChat.dayLabel(bubble.ts, now: now))
@@ -760,7 +768,7 @@ struct MissionChatPane: View {
                             }
                             .id(bubble.id)
                             if bubble.role == .agent, let receipt = receipts[bubble.id],
-                               !(running && bubble.id > lastAskId) {
+                               !(open && bubble.id > lastAskId) {
                                 CommReceiptRow(text: receipt)
                                     .padding(.leading, CommChatLook.clockGutter + 6)
                             }
@@ -1159,10 +1167,10 @@ struct MissionChatPane: View {
         }
     }
     /// The ask card's lead names whoever is asking: a card run's chat is not
-    /// Mission Control, and its card said so before this.
+    /// Lead Agents, and its card said so before this.
     private var askLead: String { isMission ? CommChat.askLead : "\(name) is waiting on you" }
     private var unavailable: String {
-        isMission ? "Mission Control is \(status)" : "\(name) cannot be typed into right now"
+        isMission ? "Lead Agents is \(status)" : "\(name) cannot be typed into right now"
     }
 
     /// What the `/` and `@` popover lists, from the daemon's own record of
@@ -1383,6 +1391,8 @@ private struct CommComposerMac: View, Equatable {
     let folder: String
     let busy: Bool
     let chips: Bool
+    /// The Chief Agent's chat: the status button is always drawn.
+    let chief: Bool
     /// Any bubble or echo is drawn: the chips fold into the "…" menu.
     let hasMessages: Bool
     let placeholder: String
@@ -1401,7 +1411,7 @@ private struct CommComposerMac: View, Equatable {
     /// feed — the pane is rebuilt per session by `.id(session)`).
     static func == (a: CommComposerMac, b: CommComposerMac) -> Bool {
         a.session == b.session && a.name == b.name && a.canAsk == b.canAsk
-            && a.folder == b.folder && a.busy == b.busy && a.chips == b.chips
+            && a.folder == b.folder && a.busy == b.busy && a.chips == b.chips && a.chief == b.chief
             && a.hasMessages == b.hasMessages
             && a.placeholder == b.placeholder && a.dictation == b.dictation
     }
@@ -1422,7 +1432,7 @@ private struct CommComposerMac: View, Equatable {
 
     init(session: String, name: String, canAsk: Bool,
          folder: String = "", busy: Bool,
-         chips: Bool, hasMessages: Bool = false, placeholder: String, dictation: Bool,
+         chips: Bool, chief: Bool = false, hasMessages: Bool = false, placeholder: String, dictation: Bool,
          onInputFocus: @escaping (Bool) -> Void,
          press: @escaping (String) -> Void, send: @escaping (String) -> Bool,
          complete: @escaping (String, String) async -> [CommCompletionItem] = { _, _ in [] }) {
@@ -1432,6 +1442,7 @@ private struct CommComposerMac: View, Equatable {
         self.folder = folder
         self.busy = busy
         self.chips = chips
+        self.chief = chief
         self.hasMessages = hasMessages
         self.placeholder = placeholder
         self.dictation = dictation
@@ -1452,6 +1463,7 @@ private struct CommComposerMac: View, Equatable {
 
     var body: some View {
         VStack(spacing: 8) {
+            if chief { statusRow }
             if CommRules.showsChips(messageCount: hasMessages ? 1 : 0), chips {
                 chipRow
             }
@@ -1570,8 +1582,8 @@ private struct CommComposerMac: View, Equatable {
         }
         .onChange(of: focused) { _, isFocused in onInputFocus(isFocused) }
         // The caret is asked for, not assumed (`CommFocusRules`): it comes to
-        // the field when a person's gesture opened this chat — Mission
-        // Control from the rail, one of its tabs, the chat flipped on — with
+        // the field when a person's gesture opened this chat — Lead
+        // Agents from the rail, one of its tabs, the chat flipped on — with
         // the panel key and no other field holding a caret. A remount nobody
         // asked for, an agent opened by the arrow keys or a hidden panel
         // leave it where it is.
@@ -1726,6 +1738,17 @@ private struct CommComposerMac: View, Equatable {
         .clickable(canAsk)
         .accessibilityLabel("More for \(name)")
         .padding(.bottom, 2)
+    }
+
+    /// The Chief Agent's one press for his status and proposed next steps.
+    private var statusRow: some View {
+        HStack(spacing: 6) {
+            CommChipButton(chip: CommRules.chiefStatus, canAsk: canAsk) {
+                PanelAnalytics.track("chief_status_pressed", ["surface": "mac"])
+                press(CommRules.chiefStatus.question)
+            }
+            Spacer(minLength: 0)
+        }
     }
 
     private var chipRow: some View {
@@ -1899,6 +1922,7 @@ extension MissionChatPane: Equatable {
             && l.name == r.name
             && l.canSend == r.canSend
             && l.chips == r.chips
+            && l.chief == r.chief
             && l.answers == r.answers
             && ObjectIdentifier(l.client) == ObjectIdentifier(r.client)
     }

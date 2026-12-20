@@ -1245,6 +1245,34 @@ class HistoryStore:
                  for i in range(0, len(ordered), self.SESSION_ID_CHUNK)],
                 truncated)
 
+    def insight_turn_facts(self, session_ids) -> dict:
+        """What History's insights read of the token history: output tokens
+        per (session, day, model) and compactions per (session, day) for the
+        given sessions, through `_chunks`, plus the earliest day any turn is
+        kept (`kept_since`, ``""`` when there are none) — a day before it is
+        absent, never zero."""
+        tokens, compactions = [], []
+        batches, _truncated = self._chunks(session_ids)
+        for batch in batches:
+            marks = ",".join("?" * len(batch))
+            for row in self._query(
+                    "SELECT session_id, day, COALESCE(model, '?') AS model, "
+                    "SUM(output_tokens) AS output_tokens FROM turns "
+                    f"WHERE session_id IN ({marks}) "
+                    "GROUP BY session_id, day, COALESCE(model, '?')", tuple(batch)):
+                tokens.append({"session_id": row["session_id"], "day": row["day"],
+                               "model": row["model"],
+                               "output_tokens": int(row["output_tokens"] or 0)})
+            for row in self._query(
+                    "SELECT session_id, day, COUNT(*) AS n FROM compactions "
+                    f"WHERE session_id IN ({marks}) GROUP BY session_id, day",
+                    tuple(batch)):
+                compactions.append({"session_id": row["session_id"],
+                                    "day": row["day"], "count": int(row["n"] or 0)})
+        first = self._query("SELECT MIN(day) AS d FROM turns", ())
+        kept = (first[0]["d"] if first else "") or ""
+        return {"tokens": tokens, "compactions": compactions, "kept_since": kept}
+
     def by_agent(self, days: Optional[int] = None,
                  session_ids=None) -> list[dict]:
         """What each kind of helper cost, dearest first.

@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The Comm tab on the Mac: talk to Mission Control, Dark Army's one
-/// standing chief-of-staff session, which answers and acts, with the board beside it.
+/// The Comm tab on the Mac: talk to Lead Agents, Dark Army's one
+/// standing lead session, which answers and acts, with the board beside it.
 ///
 /// Two views. `CommRail` is the rail's content while `PanelView.Tab.comm`
 /// is up — the status line, the four quick-question chips, a composer with
@@ -14,7 +14,7 @@ import SwiftUI
 /// Source of truth for what is drawn: `snapshot.mission` (which session,
 /// alive) and `snapshot.agents.row(session:)` (the row's bucket). Nothing is
 /// re-derived; the words are `CommRules`', byte-pinned to the phone.
-/// Which Mission Control terminal Comm is showing — `""` the main one, else
+/// Which Lead Agents terminal Comm is showing — `""` the main one, else
 /// an extra tab's id — shared by the column (which draws it) and the rail
 /// (whose Send types into it). One per process, `GraceCover.shared`'s shape.
 @MainActor
@@ -68,15 +68,15 @@ struct CommRail: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                Text("# darkarmy · mission control")
+                Text("# darkarmy · lead agents")
                     .font(Theme.mono(11))
                     .foregroundStyle(Theme.faint)
-                Text("Mission Control · \(opening ? "starting" : status)")
+                Text("Lead Agents · \(opening ? "starting" : status)")
                     .font(Theme.mono(12, weight: .medium))
                     .foregroundStyle(Theme.phosphorBright)
-                    .accessibilityLabel("Mission Control status: \(opening ? "starting" : status)")
+                    .accessibilityLabel("Lead Agents status: \(opening ? "starting" : status)")
                 if !mission.available {
-                    Text("This Mac's Dark Army is too old for Mission Control.")
+                    Text("This Mac's Dark Army is too old for Lead Agents.")
                         .font(Theme.mono(11))
                         .foregroundStyle(Theme.dim)
                         .fixedSize(horizontal: false, vertical: true)
@@ -142,7 +142,7 @@ struct CommRail: View {
                 .font(.system(size: 12))
                 .frame(minHeight: 60)
                 .focused($composerFocused)
-                .accessibilityLabel("Question for Mission Control")
+                .accessibilityLabel("Question for Lead Agents")
         }
     }
 
@@ -152,9 +152,9 @@ struct CommRail: View {
                 .clickable()
                 .disabled(CommRules.line(from: draft).isEmpty
                           || !CommRules.canAsk(status: status) || working)
-                .accessibilityLabel("Send the question to Mission Control")
+                .accessibilityLabel("Send the question to Lead Agents")
             if CommRules.showsOpen(status: status) {
-                Button("Open Mission Control") { open() }
+                Button("Open Lead Agents") { open() }
                     .disabled(working)
                     .clickable()
             }
@@ -165,7 +165,7 @@ struct CommRail: View {
                 // inert, so a double click lands on nothing.
                 Button(CommRules.endVerb) { endArmed = true }
                     .disabled(working || endArmed)
-                    .accessibilityLabel("End Mission Control")
+                    .accessibilityLabel("End Lead Agents")
             }
         }
         .controlSize(.small)
@@ -182,7 +182,7 @@ struct CommRail: View {
                 .buttonStyle(AlarmOutline(variant: .danger, size: 10))
                 .disabled(working)
                 .clickable(!working)
-                .accessibilityLabel("Confirm end Mission Control")
+                .accessibilityLabel("Confirm end Lead Agents")
         }
     }
 
@@ -231,7 +231,7 @@ struct CommRail: View {
         }
     }
 
-    /// The pair's End: the one press that ends Mission Control.
+    /// The pair's End: the one press that ends Lead Agents.
     private func end() {
         guard !working, endArmed else { return }
         endArmed = false
@@ -246,7 +246,7 @@ struct CommRail: View {
     }
 }
 
-/// The wide pane's trailing column on the Comm tab: Mission Control's live
+/// The wide pane's trailing column on the Comm tab: Lead Agents' live
 /// terminal beside the board, or the status sentence and an Open button.
 struct MissionTerminalColumn: View {
     @ObservedObject var client: DaemonClient
@@ -354,11 +354,11 @@ struct MissionTerminalColumn: View {
     /// switch's way — a button naming the *other* view hid which was on.
     private var viewFlip: some View {
         HStack(spacing: 0) {
-            viewSegment("chat", on: showsChat, voiceOver: "Mission Control as a chat")
+            viewSegment("chat", on: showsChat, voiceOver: "Lead Agents as a chat")
             Rectangle().fill(Theme.rule).frame(width: 1, height: 16)
                 .accessibilityHidden(true)
             viewSegment("terminal", on: !showsChat,
-                        voiceOver: "Mission Control's raw terminal")
+                        voiceOver: "Lead Agents' raw terminal")
         }
         .overlay(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -415,10 +415,11 @@ struct MissionTerminalColumn: View {
     }
 
     /// Main, each extra tab, then +; Close on an extra tab arms, and the
-    /// confirm is `closeConfirm`'s inline pair under the strip. Absent until Mission Control is up.
+    /// confirm is `closeConfirm`'s inline pair under the strip. Absent until Lead Agents is up.
     private var tabStrip: some View {
         HStack(spacing: 4) {
-            ForEach([""] + mission.tabs.map(\.id), id: \.self) { id in
+            ForEach(ProjectRailRules.stripIds(selected: tabChoice.selected,
+                                              mission: mission), id: \.self) { id in
                 let on = id == MissionTabRules.selection(tabChoice.selected, tabs: mission.tabs)
                 if renaming == id {
                     TextField("", text: $renameDraft)
@@ -442,7 +443,7 @@ struct MissionTerminalColumn: View {
                                 renameDraft = String(typed.prefix(MissionTabNames.maxLength))
                             }
                         }
-                        .accessibilityLabel("New name for this Mission Control terminal")
+                        .accessibilityLabel("New name for this Lead Agents terminal")
                 } else {
                     Button {
                         CommFocusGesture.arm()
@@ -512,7 +513,7 @@ struct MissionTerminalColumn: View {
                                 .disabled(busy)
                         }
                     }
-                    .accessibilityLabel("Mission Control terminal \(tabLabel(id))")
+                    .accessibilityLabel("Lead Agents terminal \(tabLabel(id))")
                     .accessibilityAction(named: MissionTabNames.renameVerb) { startRename(id) }
                 }
             }
@@ -523,12 +524,20 @@ struct MissionTerminalColumn: View {
             // left). There is no strip-level Close (13 Dec 2026): each extra
             // tab's own × and its right-click close it, and a second close
             // button under the pane's own way back read as one verb twice.
-            Button(adding ? "…" : MissionTabRules.addLabel) { addTab() }
-                .buttonStyle(AlarmOutline(color: Theme.phosphor, size: 10))
-                .disabled(busy)
-                .opacity(busy ? 0.45 : 1)
-                .clickable(!busy)
-                .accessibilityLabel("Open another Mission Control terminal")
+            // On Support Agents' strip the + opens its second tab, and
+            // is gone once both of its places are taken.
+            // The Chief Agent is one conversation: his strip has no +.
+            if !chiefShowing,
+               !supportShowing || supportCount < ProjectRailRules.maxSupportTabs {
+                Button(adding ? "…" : MissionTabRules.addLabel) { addTab() }
+                    .buttonStyle(AlarmOutline(color: Theme.phosphor, size: 10))
+                    .disabled(busy)
+                    .opacity(busy ? 0.45 : 1)
+                    .clickable(!busy)
+                    .accessibilityLabel(supportShowing
+                                        ? "Open another Support Agents terminal"
+                                        : "Open another Lead Agents terminal")
+            }
         }
         .padding(.horizontal, 12)
         .frame(height: 40)
@@ -547,7 +556,7 @@ struct MissionTerminalColumn: View {
     }
 
     /// The tab's second line: the state word once its row is on the
-    /// snapshot, Mission Control's own status word before that.
+    /// snapshot, Lead Agents' own status word before that.
     private func tabWord(_ id: String) -> String {
         if !id.isEmpty, closing == id { return "closing…" }
         if client.snapshot.agents.row(session: tabSession(id)) != nil {
@@ -574,8 +583,27 @@ struct MissionTerminalColumn: View {
 
     /// The + press: asks "Claude or Local?" when the Mac offers the local
     /// model, else opens a Claude tab exactly as before.
+    /// A Support Agents tab is the one showing.
+    private var supportShowing: Bool {
+        ProjectRailRules.isSupport(tabChoice.selected, mission: mission)
+    }
+
+    /// The Chief Agent's tab is the one showing.
+    private var chiefShowing: Bool {
+        ProjectRailRules.isChief(tabChoice.selected, mission: mission)
+    }
+
+    /// Support Agents' live tabs.
+    private var supportCount: Int {
+        mission.tabs.filter { $0.support && $0.alive }.count
+    }
+
     private func addTab() {
         guard !busy else { return }
+        if supportShowing {
+            openSupportTab()
+            return
+        }
         if MissionLocalChoice.asks(mission.localOffer) {
             closeArmed = false
             note = ""
@@ -633,6 +661,28 @@ struct MissionTerminalColumn: View {
         }
     }
 
+    /// The + on Support Agents' strip: its second tab, on the model the
+    /// daemon picks — no Claude-or-Local question, it is always local.
+    private func openSupportTab() {
+        guard !busy else { return }
+        addChoiceArmed = false
+        adding = true
+        closeArmed = false
+        note = ""
+        Task { @MainActor in
+            let result = await client.supportOpen(another: true)
+            if result.ok {
+                let id = result.detail
+                await settle { mission.tabs.contains { $0.id == id } }
+                CommFocusGesture.arm()
+                tabChoice.selected = id
+            } else {
+                note = result.detail
+            }
+            adding = false
+        }
+    }
+
     /// The + choice, inline under the strip as `closeConfirm` is: the
     /// question, `Claude` and the Local label the daemon composed, Cancel,
     /// and the daemon's one line saying the local model is weaker.
@@ -672,7 +722,7 @@ struct MissionTerminalColumn: View {
             Button("Close") { closeTab() }
                 .buttonStyle(AlarmOutline(variant: .danger, size: 10))
                 .clickable()
-                .accessibilityLabel("Confirm close this Mission Control terminal")
+                .accessibilityLabel("Confirm close this Lead Agents terminal")
         }
     }
 
@@ -695,7 +745,11 @@ struct MissionTerminalColumn: View {
         Task { @MainActor in
             let result = await client.missionTabClose(extra.id)
             if result.ok {
-                tabChoice.selected = ""
+                // Closing a Support Agents tab stays on Support Agents
+                // while its other tab lives; else back to main.
+                tabChoice.selected = extra.support
+                    ? (mission.tabs.first { $0.support && $0.alive && $0.id != extra.id }?.id ?? "")
+                    : ""
                 await settle { !mission.tabs.contains { $0.id == extra.id } }
             } else {
                 note = result.detail
@@ -743,6 +797,11 @@ struct MissionTerminalColumn: View {
                                         status: status,
                                         onInputFocus: onInputFocus,
                                         onShowTerminal: { tabChoice.flipped.toggle() },
+                                        // The Chief Agent's own conversation speaks as
+                                        // him, never as Lead Agents.
+                                        name: extra?.chief == true
+                                            ? ChiefAgent.title : CommChat.title,
+                                        chief: extra?.chief == true,
                                         answers: answers(activeSession))
                             .equatable()
                             .id(activeSession)
@@ -759,13 +818,13 @@ struct MissionTerminalColumn: View {
                 } else {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(mission.available
-                             ? "Mission Control is \(opening ? "starting" : status). Open it to ask what the agents are doing."
-                             : "This Mac's Dark Army is too old for Mission Control.")
+                             ? "Lead Agents is \(opening ? "starting" : status). Open it to ask what the agents are doing."
+                             : "This Mac's Dark Army is too old for Lead Agents.")
                             .font(Theme.mono(11))
                             .foregroundStyle(Theme.dim)
                             .fixedSize(horizontal: false, vertical: true)
                         if mission.available, CommRules.showsOpen(status: status) || mission.sessionId.isEmpty {
-                            Button("Open Mission Control") { open() }
+                            Button("Open Lead Agents") { open() }
                                 .clickable()
                                 .controlSize(.small)
                                 .buttonStyle(.bordered)

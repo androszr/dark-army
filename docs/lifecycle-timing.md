@@ -98,6 +98,17 @@ execution total at **minute** granularity beside the outcome ledger's cost
 (`docs/context-board.md`, *Cost and time on the card*); duration arrays
 still never ride SSE.
 
+**History's insights are a third reader over the same ledger**
+(`lifecycle_insight_facts`, composed by `insights.py`; `docs/sealed-reads-contract.md`).
+A card is **finished** at its first `completed` attempt's `ended_at` (`done_at`
+is cleared, so it is the only finished-at there is); the read takes only
+`coverage='complete'` spans of the four categories in SQL — the `gap` rows are
+never read — and `insights.partition` counts each instant once in the priority
+execution > queue > rework > review > manual check, because rework overlays
+the other categories. On the seeded 120-second fixture that is execution 50 s,
+queue 20 s, rework 0 s, review 40 s (110 s, never the raw 140 s). Medians are
+nearest rank; a day with fewer than three finished cards draws no line.
+
 **The card timeline is a second read over the same ledger, and it adds one
 boundary.** `attach_plan` writes a `plan_attached` boundary (provenance
 `attach`) inside its own lock and `_lifecycle_try`'s SAVEPOINT, so a ledger

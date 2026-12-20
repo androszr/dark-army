@@ -38,7 +38,7 @@ the agent detail lists them (see the section on the agent detail, below).
 | `limit_resume` | no | never (the policy re-decides) | its own `limit_resume` |
 | `goal_wake` (autopilot's one-line `AUTOPILOT:` wake to a stopped pilot, `_type_goal_wake`) | no | never (the next pass re-decides) | none |
 | `goal_thread_wake` (a goal-thread post's one fixed line to a named card, `_goal_thread_wake_now`, `docs/session-state-contract.md`) | no | never (a held wake is memory-only) | none |
-| `analytics_review` (the daily analytics review's one line to an idle Mission Control, `_type_analytics_review`) | no | never (the next pass re-decides) | none |
+| `analytics_review` (the daily analytics review's one line to an idle Lead Agents, `_type_analytics_review`) | no | never (the next pass re-decides) | none |
 | `stuck_nudge` (the stuck-turn nudge's one fixed channel sentence, `_stuck_nudge_now`) | no | never (the policy re-decides next turn) | none |
 | `permission_key` (Grok's digit), `raw` keys | no | never | none |
 

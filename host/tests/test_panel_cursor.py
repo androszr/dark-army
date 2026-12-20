@@ -215,7 +215,7 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # the inline `[Cancel] [Verb]` confirmation pair and the 5-second Undo on
     # the board tile (B2), the `Start ▾` menu (F6), the heading's `+` and
     # `⋯` (B6), the card window's `⋯` and the empty-state action took a tree
-    # at 183 to 192: 200. The audit's repair drew Mission Control's End and
+    # at 183 to 192: 200. The audit's repair drew Lead Agents' End and
     # extra-tab Close as inline pairs (two confirming verbs, each owed its
     # hand), taking a tree at 200 to 202: 210. 2026-12-06 the live dashboard
     # (`plans/2026-12-06-dashboard-live-control.md`): Decide now's "N more
@@ -278,7 +278,7 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # 315.
     # 2026-12-19 the dashboard's project picker, which stands in for the rail
     # the dashboard covers (`DashboardView.swift`): 315 to 316.
-    # 2026-12-19 Mission Control's Settings proposal strip: Apply and
+    # 2026-12-19 Lead Agents' Settings proposal strip: Apply and
     # Dismiss (`SettingProposalBar.swift`,
     # `plans/2026-12-17-settings-by-asking-mission-control.md`): 316 to 318.
     # 2026-12-19 the Autopilot page's Keep going for a week button on a

@@ -1,7 +1,7 @@
 import Combine
 import Foundation
 
-/// Decides when Mission Control's open request opens Settings. The rule is
+/// Decides when Lead Agents' open request opens Settings. The rule is
 /// pure so a test can drive it: the **first** frame after launch records the
 /// serial and acts on nothing (the attach frame replays the last request), and
 /// a later serial that increases and was stamped within `freshSeconds` acts.

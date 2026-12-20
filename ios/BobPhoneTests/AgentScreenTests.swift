@@ -2,18 +2,33 @@ import XCTest
 @testable import BobPhone
 
 final class AgentScreenTests: XCTestCase {
+    func testTheAgentChatsEchoesBecomeTheCommChatsEchoes() {
+        let sending = ConversationLive.Echo(id: "a", text: "hi", delivered: false, createdAt: 5)
+        XCTAssertEqual(sending.chatEcho.sentAt, 5)
+        XCTAssertFalse(sending.chatEcho.taken)
+        XCTAssertEqual(sending.chatEcho.refusal, "")
+        let taken = ConversationLive.Echo(id: "b", text: "hi", delivered: true, createdAt: 6)
+        XCTAssertTrue(taken.chatEcho.taken)
+        XCTAssertEqual(taken.chatEcho.refusal, "")
+        let lost = ConversationLive.Echo(id: "c", text: "hi", delivered: true, unseen: true,
+                                         createdAt: 7)
+        XCTAssertEqual(lost.chatEcho.refusal, ConversationLive.notReceivedMark)
+        XCTAssertEqual(lost.chatEcho.id, "c")
+        XCTAssertEqual(lost.chatEcho.text, "hi")
+    }
+
     func testMainIsTheFirstScreenWhateverTheMacServes() {
         XCTAssertEqual(AgentScreen.defaultScreen(supported: true), .main)
         XCTAssertEqual(AgentScreen.defaultScreen(supported: false), .main)
         XCTAssertEqual(AgentScreen.defaultScreen, .main)
     }
 
-    func testTheChatIsTheTerminalTabAndTheRawScreenIsNoChip() {
+    func testTheChatIsTheMiddleTabAndTheRawScreenIsNoChip() {
         XCTAssertEqual(AgentScreen.chips(hosted: false),
                        [.main, .conversation, .details])
         XCTAssertEqual(AgentScreen.chips(hosted: true),
                        [.main, .conversation, .details])
-        XCTAssertEqual(AgentScreen.conversation.label, "Terminal")
+        XCTAssertEqual(AgentScreen.conversation.label, "Chat")
         XCTAssertEqual(AgentScreen.details.label, "Details")
         XCTAssertTrue(AgentScreen.offersRaw(hosted: true))
         XCTAssertFalse(AgentScreen.offersRaw(hosted: false))

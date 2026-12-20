@@ -33,7 +33,10 @@ struct SidebarUsageBand: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            UsageRow(client: client)
+            // One dial per account (`UsageDialRow`): the 5-hour window
+            // outside, the 7-day window inside, everything else in words.
+            // The Dashboard's limits panel keeps the wide chips.
+            UsageDialRow(client: client)
                 .padding(.horizontal, 14)
                 .padding(.top, 4)
                 .padding(.bottom, 10)
@@ -46,7 +49,12 @@ struct SidebarUsageBand: View {
 struct UsageRow: View {
     @ObservedObject var client: DaemonClient
 
-    private var bars: [UsageBar] {
+    private var bars: [UsageBar] { Self.collect(client) }
+
+    /// Every window the band draws, in the band's order. Shared with the
+    /// right column's dials (`UsageDialRow`), so the two never disagree on
+    /// which windows exist.
+    @MainActor static func collect(_ client: DaemonClient) -> [UsageBar] {
         var all = client.usage
         // Grok now rides `/api/usage` with the others. The stdin copy is the
         // older-daemon fallback, and must not draw a second weekly chip when
@@ -114,7 +122,7 @@ struct UsageRow: View {
 /// its title and lets the content run under it (`fullSizeContentView`), so the
 /// close, minimise and zoom buttons sit over this bar's leading edge and the
 /// board gains the height a second row cost. The window keeps its title
-/// ("Dark Army") for the Dock, the Window menu and Mission Control.
+/// ("Dark Army") for the Dock, the Window menu and Lead Agents.
 ///
 /// Four groups, read left to right, each one job:
 /// - **which view** — right after the mask, one switch: board, terminals,

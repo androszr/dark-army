@@ -24,10 +24,6 @@ enum TriageIntent: Equatable {
     /// board — by unselecting the row. Escape's rung between giving up a
     /// text box and popping the drill (`RailLayout.escapeRung`).
     case deselect
-    /// Close the run the ledger has open. Innermost History rung.
-    case closeHistoryRun
-    /// Close the day the ledger is describing.
-    case closeHistoryDay
     /// Leave History and bring the board back.
     case leaveHistory
     /// Close the report the Reports tab has open; the list comes back.
@@ -89,10 +85,7 @@ final class KeyRouter: ObservableObject {
     /// Escape can close the detail before it pops the drill or hides the
     /// panel (`RailLayout.escapeRung`).
     var detailOpen = false { willSet { announce(detailOpen, newValue) } }
-    /// History's three Escape rungs, published up the way `detailOpen` is.
-    /// A run is inside a day, and a day is inside History.
-    var historyRun = false { willSet { announce(historyRun, newValue) } }
-    var historyDay = false { willSet { announce(historyDay, newValue) } }
+    /// History's one Escape rung, published up the way `detailOpen` is.
     var historyOpen = false { willSet { announce(historyOpen, newValue) } }
     /// The Reports tab's two rungs: a report open inside the tab.
     var reportOpen = false { willSet { announce(reportOpen, newValue) } }

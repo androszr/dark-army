@@ -1,10 +1,10 @@
 # host/tests/test_start_ask.py
-"""Mission Control asking the person to start a card.
+"""Lead Agents asking the person to start a card.
 
 The verb's whole security property is that it **starts nothing**: it puts
 the card on Needs you as "start asked", the entry opens the card, and only
 the person's own press on START (`dispatch_card`) starts it. What is tested
-here is that the ask never dispatches, that only Mission Control may ask,
+here is that the ask never dispatches, that only Lead Agents may ask,
 that the ask shows on the card exactly while it could still be answered, and
 that a press or a Dismiss ends it.
 """
@@ -67,7 +67,7 @@ async def test_an_ask_puts_the_card_on_needs_you_and_starts_nothing(
         assert stored.get("link_state") != "dispatching"
         shown = _decorated(daemon, card["id"])
         assert shown["start_ask_id"]
-        assert shown["start_asked_by"] == "Mission Control"
+        assert shown["start_asked_by"] == "Lead Agents"
         kind, fp = inbox_ack.card_kind_and_fp(shown)
         assert kind == "start_asked"
         assert fp == inbox_ack.fingerprint("start_asked", shown["start_ask_id"])
@@ -83,7 +83,7 @@ async def test_only_mission_control_may_ask(tmp_path, monkeypatch):
                                 "column_name": "backlog", "tool": "claude"})
         reply = await _ask(daemon, card["id"])
         assert reply["ok"] is False
-        assert "Mission Control" in reply["detail"]
+        assert "Lead Agents" in reply["detail"]
         assert "start_ask_id" not in _decorated(daemon, card["id"])
     finally:
         store.close()
@@ -257,7 +257,7 @@ def test_the_start_asked_words_name_the_verb_in_sentence_case():
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[2]
-    detail = '"Mission Control asks to start this. Open it and press Start, or Dismiss."'
+    detail = '"Lead Agents asks to start this. Open it and press Start, or Dismiss."'
     for path in ("panel/Sources/BobPanel/Inbox.swift", "ios/BobPhone/Inbox.swift"):
         text = (root / path).read_text()
         assert detail in text, path
