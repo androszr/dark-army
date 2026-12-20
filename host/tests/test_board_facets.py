@@ -16,7 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from dark_army_daemon import areas, card_source, identity, panel_analytics, phone_analytics
+from dark_army_daemon import (areas, card_source, daemon_repo_economy, identity,
+                              panel_analytics, phone_analytics)
 from tests import swift_build
 from tests.xcode_project import member_problems
 
@@ -70,8 +71,11 @@ def test_the_swift_lists_equal_the_python_ones():
     assert panel_analytics.FILTER_FACETS == phone_analytics.FILTER_FACETS
     assert panel_analytics.FILTER_VALUES == phone_analytics.FILTER_VALUES
     assert set(panel_analytics.CARD_SOURCES) == set(card_source.SOURCES) | {"unknown"}
-    # The fallback literal is the dependency card's marker until it merges.
-    marker = getattr(card_source, "AUTHOR_DARK_ARMY", "dark-army")
+    # The author Dark Army files its own cards under today
+    # (`daemon_repo_economy.CARD_AUTHOR`), and `card_source`'s marker when
+    # that module gains one: one value, or the face goes to nobody.
+    marker = daemon_repo_economy.CARD_AUTHOR
+    assert getattr(card_source, "AUTHOR_DARK_ARMY", marker) == marker
     assert re.search(r'static let darkArmyAuthor = "([^"]+)"', text).group(1) == marker
     assert re.search(r'static let darkArmyFace = "([^"]+)"', text).group(1) in identity.ART_ONLY
 

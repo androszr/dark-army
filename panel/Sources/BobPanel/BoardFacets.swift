@@ -88,8 +88,8 @@ enum BoardFacets {
 
     // MARK: who added it
 
-    /// A card's `author` marker when Dark Army itself filed it (`card_source`'s
-    /// `AUTHOR_DARK_ARMY`).
+    /// A card's `author` marker when Dark Army itself filed it
+    /// (`daemon_repo_economy.CARD_AUTHOR`).
     static let darkArmyAuthor = "dark-army"
 
     /// Dark Army's own art-only face (`identity.ART_ONLY`).

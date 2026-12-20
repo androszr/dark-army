@@ -60,8 +60,8 @@ and read out in the accessibility label. The words come from
 
 ## The face
 
-A card whose `author` is `dark-army` (Dark Army's own card, such as the cleanup
-card a merge leaves behind) wears the art-only `overwatch` portrait, chosen by
+A card whose `author` is `dark-army` (Dark Army's own card, such as a
+repository-economy suggestion, `daemon_repo_economy.CARD_AUTHOR`) wears the art-only `overwatch` portrait, chosen by
 `BoardFacets.authorFace`: on the Mac tile's "added by" row, the Mac card
 window's "written by" row (through `Cast.character(forAuthor:name:)`) and
 beside the phone card screen's "Added by" line. Every other author keeps the
