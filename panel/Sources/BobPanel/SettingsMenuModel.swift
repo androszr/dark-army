@@ -188,18 +188,23 @@ enum SettingsMenuModel {
                 })
     }
 
-    /// "Mission Control may run on the local model" and "Mission Control's
-    /// local model" (`set_mission_local_enabled`, `set_mission_local_model`),
-    /// drawn right after the helpers' row where the daemon lists a local
-    /// choice or the switch is already on. The first pick is the daemon's own
-    /// suggestion (`offer.suggested`); no client holds the order.
+    /// "Support Agents' local model" (`set_mission_local_model`), drawn
+    /// right after the helpers' row where the daemon lists a local choice.
+    /// The first pick is the daemon's own suggestion (`offer.suggested`); no
+    /// client holds the order. The old "Lead Agents may run on the local
+    /// model" switch is gone (2026-12-20): the rail's Support Agents tile is
+    /// the one door to Lead Agents on the local model.
+    /// The model router's names (`router:<name>`) are listed after Ollama's
+    /// tags, so Support Agents can run on any router model too.
     static func missionLocalRows(settings s: DaemonClient.Settings,
                                  localModels: [String],
+                                 routerModels: [String] = [],
                                  offer: MissionLocalOffer) -> [SettingsRow] {
-        guard !localModels.isEmpty || s.missionLocalEnabled else { return [] }
+        let listed = localModels + routerModels
+        guard !listed.isEmpty else { return [] }
         let chosen = s.missionLocalModel
-        let choices = localModels + (chosen.isEmpty || localModels.contains(chosen)
-                                     ? [] : [chosen])
+        let choices = listed + (chosen.isEmpty || listed.contains(chosen)
+                                ? [] : [chosen])
         var picks: [SettingsRow] = []
         if !offer.suggested.isEmpty {
             picks.append(pick("Suggested \u{2014} \(offer.suggested)",
@@ -211,17 +216,11 @@ enum SettingsMenuModel {
                  value: .string(choice), selected: chosen == choice)
         }
         return [
-            toggle("Mission Control may run on the local model",
-                   action: "set_mission_local_enabled",
-                   isOn: s.missionLocalEnabled,
-                   tooltip: "Lets Comm's + open a new Mission Control "
-                       + "conversation on the local model. The main "
-                       + "conversation stays on Claude. "
-                       + (offer.caveat.isEmpty ? "" : offer.caveat)),
-            submenu("Mission Control's local model",
+            submenu("Support Agents' local model",
                     id: "submenu:mission-local-model",
-                    tooltip: "The model a local Mission Control conversation "
-                        + "runs on.",
+                    tooltip: "The model Support Agents (the rail's tile above "
+                        + "Lead Agents) runs on. "
+                        + (offer.caveat.isEmpty ? "" : offer.caveat),
                     rows: picks),
         ]
     }
@@ -424,6 +423,7 @@ enum SettingsMenuModel {
         talkRegistrationRefusal: String = "",
         githubNotes: [String: String] = [:],
         localModels: [String] = [],
+        routerModels: [String] = [],
         missionLocal: MissionLocalOffer = MissionLocalOffer(),
         modelRouter: ModelRouterSection = ModelRouterSection(),
         localSplit: LocalSplitSection = LocalSplitSection()
@@ -608,6 +608,7 @@ enum SettingsMenuModel {
                 helpersLocalSubmenu(settings: s, localModels: localModels),
             ].compactMap { $0 }
                 + missionLocalRows(settings: s, localModels: localModels,
+                                   routerModels: routerModels,
                                    offer: missionLocal)))
 
         // The model router (`docs/local-model.md`, *The model router*): its
@@ -719,7 +720,7 @@ enum SettingsMenuModel {
                 toggle("Review the numbers daily and suggest cards",
                        action: "set_analytics_review_enabled",
                        isOn: s.analyticsReviewEnabled,
-                       tooltip: "Once a day, when Mission Control is open and quiet, it "
+                       tooltip: "Once a day, when Lead Agents is open and quiet, it "
                            + "reads your usage numbers and files up to three suggestion "
                            + "cards per project in Prep. Nothing is started, moved, "
                            + "merged or pushed. Needs read access to your PostHog "
@@ -730,7 +731,7 @@ enum SettingsMenuModel {
         out.append(submenu("Dictation", id: "submenu:dictation",
                            rows: dictationRows(s, recordingShortcut: recordingShortcut)))
 
-        out.append(submenu("Talk to Mission Control", id: "submenu:talk",
+        out.append(submenu("Talk to Lead Agents", id: "submenu:talk",
                            rows: talkRows(s, recordingTalkShortcut: recordingTalkShortcut,
                                           consent: talkConsent, clash: talkClash,
                                           registrationRefusal: talkRegistrationRefusal)))
@@ -1248,7 +1249,7 @@ enum SettingsMenuModel {
         return rows
     }
 
-    /// The "Talk to Mission Control" group: the switch, the key, and a line
+    /// The "Talk to Lead Agents" group: the switch, the key, and a line
     /// for each thing that can keep it from working — the Mac's own use of
     /// the combo, another app holding it, a refused permission.
     static func talkRows(_ s: DaemonClient.Settings,
@@ -1260,10 +1261,10 @@ enum SettingsMenuModel {
             ? "Press the new shortcut…"
             : "\(s.talkShortcut.label) — record again"
         var rows: [SettingsRow] = [
-            toggle("Hold a key to talk to Mission Control", action: "set_talk_enabled",
+            toggle("Hold a key to talk to Lead Agents", action: "set_talk_enabled",
                    isOn: s.talkEnabled,
                    tooltip: "Hold the key in any app, speak, let go. Speech is recognised "
-                       + "on this Mac and the words go to Mission Control's chat."),
+                       + "on this Mac and the words go to Lead Agents' chat."),
             SettingsRow(
                 id: "custom:recordTalkShortcut",
                 title: recordTitle,

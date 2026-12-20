@@ -424,36 +424,36 @@ enum DashboardRules {
         warn ? .warn : empty ? .empty : .normal
     }
 
-    /// One Mission Control session on the dashboard's Mission Control panel:
+    /// One Lead Agents session on the dashboard's Lead Agents panel:
     /// which tab it is and, in one sentence, what it is on.
     struct MissionLine: Equatable {
         let tab: String
         let line: String
     }
 
-    /// The Mission Control panel's heading count: "1 active", "3 active",
+    /// The Lead Agents panel's heading count: "1 active", "3 active",
     /// "none open".
     static func missionCount(_ n: Int) -> String {
         n == 0 ? "none open" : "\(n) active"
     }
 
-    /// What a Mission Control session is on, in one sentence: its title with
-    /// the `[MC]:` prefix the title hook adds taken off, else its live
+    /// What a Lead Agents session is on, in one sentence: its title with
+    /// the `[Lead]:` prefix the title hook adds taken off, else its live
     /// activity, else a plain "waiting for a message". Read off the row the
     /// daemon published — never composed from the transcript here.
     static func missionLine(title: String, activity: String) -> String {
         var text = title.trimmingCharacters(in: .whitespaces)
-        for prefix in ["[MC]:", "[MC]"] where text.hasPrefix(prefix) {
+        for prefix in ["[Lead]:", "[Lead]", "[MC]:", "[MC]"] where text.hasPrefix(prefix) {
             text = String(text.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
             break
         }
-        if text.isEmpty || text == "Mission Control" || text == "Mission Control - Ready" {
+        if text.isEmpty || text == "Lead Agents" || text == "Lead Agents - Ready" {
             return activity == "busy" ? "working on a request" : "waiting for a message"
         }
         return text
     }
 
-    /// The tab a Mission Control session sits in: the main terminal (its
+    /// The tab a Lead Agents session sits in: the main terminal (its
     /// person-given name, else "main"), or an extra tab (its name, else
     /// "tab N" counted from 2 in the order the Comm tab's + opened them).
     static func missionTab(sessionId: String, mainSessionId: String,
@@ -466,7 +466,7 @@ enum DashboardRules {
     }
 
     /// Sessions working, from the live-fleet rows' categories — the rows the
-    /// dashboard lists, Mission Control already left out.
+    /// dashboard lists, Lead Agents already left out.
     static func workingCount(_ categories: [Category]) -> Int {
         categories.filter { $0 == .running }.count
     }
@@ -486,10 +486,10 @@ enum DashboardRules {
         return (helpers == 1 ? "incl. 1 helper" : "incl. \(helpers) helpers") + " · \(idle) idle"
     }
 
-    /// The working tile's line with Mission Control in it: "incl. 1 MC ·
-    /// 3 helpers · 1 idle". `missions` is Mission Control's working sessions,
+    /// The working tile's line with Lead Agents in it: "incl. 1 MC ·
+    /// 3 helpers · 1 idle". `missions` is Lead Agents' working sessions,
     /// `helpers` every counted row's live subagents (the fleet's and
-    /// Mission Control's); a zero half is left out.
+    /// Lead Agents'); a zero half is left out.
     static func workingLine(missions: Int, helpers: Int, idle: Int) -> String {
         var parts: [String] = []
         if missions > 0 { parts.append("\(missions) MC") }
@@ -521,7 +521,7 @@ enum DashboardRules {
 
     /// The resources rows under the rail's choice, order kept: every row
     /// under All; under a choice only the chosen projects' own sessions.
-    /// Dark Army itself and Mission Control are nobody's project, so a choice
+    /// Dark Army itself and Lead Agents are nobody's project, so a choice
     /// drops them — the working tile's rule. `projects` maps a session to its
     /// agent's project; a session it lacks has ended and belongs to none.
     static func scopedOwners(_ owners: [VitalsOwner], selected: Set<String>,
@@ -1082,7 +1082,7 @@ struct LocalModelSection: Decodable, Equatable {
 /// (`LocalMark` is byte-equal with the phone's).
 enum LocalMark {
     /// The word on a row the daemon records as running on the local model
-    /// (a Mission Control tab included).
+    /// (a Lead Agents tab included).
     static let local = "LOCAL"
 
     static func word(_ agent: Agent) -> String {

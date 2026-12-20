@@ -1,12 +1,12 @@
 import SwiftUI
 import UIKit
 
-/// The Comm tab's chat (5 Dec 2026, `CommChat`): Mission Control's
-/// conversation as bubbles — the person on the right, Mission Control on the
+/// The Comm tab's chat (5 Dec 2026, `CommChat`): Lead Agents'
+/// conversation as bubbles — the person on the right, Lead Agents on the
 /// left, tool runs folded into one quiet line. The phone **always** draws it;
 /// the emulator is no longer mounted on Comm. The words are the session's
 /// journal on the one watched conversation (`watchConversation`,
-/// `catchUpConversation`), followed about every second while Mission Control
+/// `catchUpConversation`), followed about every second while Lead Agents
 /// works or a sent message waits — at home through `followConversationOnce`,
 /// away through the Mac's pushed picture (`tookPush`), never a faster relay
 /// loop. A new answer arrives whole — a 150 ms fade, selectable from the
@@ -16,7 +16,7 @@ import UIKit
 /// under the turns. The composer and every write stay `CommView`'s.
 struct CommChatView: View {
     @ObservedObject var client: PhoneClient
-    /// The Mission Control session this tab shows: main, or an extra tab's.
+    /// The Lead Agents session this tab shows: main, or an extra tab's.
     let session: String
     /// Whether the Comm tab is the one showing: the watch follows it.
     let selected: Bool
@@ -24,7 +24,7 @@ struct CommChatView: View {
     let status: String
     /// What the person sent that the journal has not recorded yet.
     let echoes: [CommChat.Echo]
-    /// Whose chat this is: Mission Control by default; an agent's sheet
+    /// Whose chat this is: Lead Agents by default; an agent's sheet
     /// passes "nickname · provider".
     var name: String = CommChat.title
     /// The word under a message the Mac took but the journal has not shown.
@@ -640,7 +640,7 @@ enum CommPhoneLook {
     static let personStroke = Theme.accent.opacity(0.38)
 }
 
-/// Mission Control's mark beside its bubbles: its own portrait
+/// Lead Agents' mark beside its bubbles: its own portrait
 /// (`Cast.missionFace`), the monogram only where the art is missing.
 /// Decorative.
 struct CommPhoneBadge: View {
@@ -655,7 +655,7 @@ struct CommPhoneBadge: View {
                     .aspectRatio(contentMode: .fill)
                     .clipShape(Circle())
             } else {
-                Text("MC")
+                Text("LA")
                     .font(Theme.mono(size * 0.34, weight: .bold))
                     .foregroundStyle(Theme.accent)
             }

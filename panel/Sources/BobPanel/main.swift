@@ -162,11 +162,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// The one reused settings window. Presented only by the ⋯ button, the
     /// app menu's Settings… item and ⌘, — never by `show`.
     var settingsWindow: SettingsWindowController!
-    /// Mission Control's Settings list and open request
+    /// Lead Agents' Settings list and open request
     /// (`SettingsInventoryPublisher`, `SettingsOpenWatcher`), built after the
     /// window whose rows they read.
     var settingsInventoryPublisher: SettingsInventoryPublisher?
     var settingsOpenWatcher: SettingsOpenWatcher?
+    var settingsPressWatcher: SettingsPressWatcher?
     /// The one reused knowledge window, following Settings → Projects.
     var knowledgeWindow: KnowledgeWindowController!
     /// The one reused Flags window (feature flags), opened by the top bar's
@@ -280,7 +281,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.title = "Dark Army"
         // One row, not two: the title row is see-through and says nothing,
         // and the brand bar is drawn in it under the traffic lights. The
-        // title stays set for the Dock, the Window menu and Mission Control.
+        // title stays set for the Dock, the Window menu and Lead Agents.
         panel.titlebarAppearsTransparent = true
         panel.titleVisibility = .hidden
         panel.titlebarSeparatorStyle = .none
@@ -330,6 +331,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         settingsInventoryPublisher = SettingsInventoryPublisher(
             client: client, actions: settingsWindow.actions)
         settingsOpenWatcher = SettingsOpenWatcher(client: client)
+        settingsPressWatcher = SettingsPressWatcher(
+            client: client, actions: settingsWindow.actions)
         settingsWindow.actions.onKnowledge = { [weak self] root in
             self?.knowledgeWindow.present(root: root)
         }
@@ -430,7 +433,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     /// The talk bubble's **Open Comm**: show the window (`PanelView` opens
-    /// Mission Control's chat). Never closes anything.
+    /// Lead Agents' chat). Never closes anything.
     private func installCommObserver() {
         NotificationCenter.default.addObserver(
             forName: .panelOpenComm, object: nil, queue: .main
@@ -462,7 +465,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    /// A Needs you proposal's press and Mission Control's open request: open
+    /// A Needs you proposal's press and Lead Agents' open request: open
     /// Settings at one row (its id is the notification's object), on the
     /// right page, flashing it. A row the tree no longer holds opens Settings
     /// where it was and nothing else.

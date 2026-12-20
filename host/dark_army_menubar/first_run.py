@@ -29,8 +29,8 @@ logger = logging.getLogger("dark-army.menubar")
 # `channel_enabled`: the switch also registers Dark Army's board server with
 # Claude Code (`channel_install.install`), and that server is where every
 # session's board tools come from — `dark_army_add_card`, `…_attach_plan`,
-# `…_close_card`. Off, a new Mac had no board tools in any session: Mission
-# Control could not file a card and `/buildidea` could not attach its plan
+# `…_close_card`. Off, a new Mac had no board tools in any session: Lead
+# Agents could not file a card and `/buildidea` could not attach its plan
 # (7 Dec 2026). The registration is user scope, so it reaches sessions
 # started after it, never one already open.
 FIRST_RUN_PREFERENCES = {"channel_enabled": True}

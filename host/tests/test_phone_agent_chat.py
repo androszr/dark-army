@@ -72,7 +72,7 @@ def test_the_comm_chat_takes_a_name():
                    "ChatWorkingLine(step: CommChat.liveStep(chatTurns), ticking: selected, name: name)"):
         assert needle in chat, needle
     assert "ChatAgentHeader(name: CommChat.title)" not in chat
-    assert '"Mission Control is working"' not in chat
+    assert '"Lead Agents is working"' not in chat
 
 
 def test_details_reads_in_order():

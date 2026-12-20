@@ -35,6 +35,7 @@ INVARIANT_PINS: dict[str, tuple[str, ...]] = {
     "Specialists": (_T + "test_phone_theme_drift.py",),
     "AgentChatter": (_T + "test_agent_chatter.py",),
     "LedgerWeek": (_T + "test_ledger_week.py",),
+    "Insights": (_T + "test_insights_pin.py",),
     "PrepareClock": (_T + "test_prepare_clock.py",),
     "LimitPressure": (_T + "test_limit_pressure.py",),
     "CastQuotes": (_T + "test_cast_quotes.py",),

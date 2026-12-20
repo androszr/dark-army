@@ -275,10 +275,10 @@ they did not have:
   the `[key]` token stays; cap semantics are unchanged (`break` not
   `continue`, omitted keys named, at least one entry). No new tool args.
 
-- `dark_army_request_start` — **Mission Control asks the person to start
+- `dark_army_request_start` — **Lead Agents asks the person to start
   a card, and it starts nothing.** Claude only; the one verb whose schema
   takes a `card_id`, and safe for that reason: `BoardVerbsMixin.ask_start`
-  refuses every caller but the Mission Control session
+  refuses every caller but the Lead Agents session
   (`_board_request_session_fresh` against `mission_snapshot()`), refuses
   a card `dispatch.guard` would refuse on column, session or refinement,
   and otherwise records an in-memory ask (at most `MAX_START_ASKS`, one
@@ -291,11 +291,11 @@ they did not have:
   the port gains an entry somebody dismisses. Pinned by
   `host/tests/test_start_ask.py` and `test_phone_inbox.py`.
 
-- `dark_army_tidy_cards` — **Mission Control removes and re-scores cards at
+- `dark_army_tidy_cards` — **Lead Agents removes and re-scores cards at
   the person's word.** Claude only; takes `remove` (card ids, at most 50)
   and `priority` (card id → whole number 0..100, at most 200), each id
   whole or an unambiguous prefix of at least eight characters.
-  `BoardVerbsMixin.tidy_cards` refuses every caller but the Mission Control
+  `BoardVerbsMixin.tidy_cards` refuses every caller but the Lead Agents
   session (`_board_request_session_fresh` against `mission_snapshot()`)
   and every card outside Prep and Backlog or with a session, a start, a
   live planner or a queue place on it. A removal is the person's own
@@ -306,10 +306,10 @@ they did not have:
   prompt: the person's press is the gesture. The diary kind `board_tidy`
   carries counts only. Pinned by `host/tests/test_tidy_cards.py`.
 
-- `dark_army_create_project` — **Mission Control makes a new project**
+- `dark_army_create_project` — **Lead Agents makes a new project**
   (5 Dec 2026, `plans/2026-12-05-autopilot-goals.md`, card 1). Claude
   only; `BoardVerbsMixin.create_project` refuses every caller but the
-  Mission Control session, exactly as `ask_start` does. The wire carries a
+  Lead Agents session, exactly as `ask_start` does. The wire carries a
   **name, never a path**: `new_project.make_folder` creates it directly
   inside `projects_folder()` — the `projects_folder` preference, else the
   parent folder holding the most enrolled roots — refusing a non-slug
@@ -326,13 +326,13 @@ they did not have:
   tuple as `project_create_request`. Pinned by
   `host/tests/test_create_project.py`.
 
-- `dark_army_propose_card` — **Mission Control files one suggestion card
+- `dark_army_propose_card` — **Lead Agents files one suggestion card
   during the daily analytics review** (13 Dec 2026,
   `plans/2026-12-13-analytics-review-and-card-sources.md`). Claude only.
   The wire carries an app id, a kind (`improve`, `rebuild`, `add` or
   `track`), one snake-case event, a title, a summary and notes: never a path,
   a project root or a card id. `AnalyticsReviewMixin.propose_analytics_card`
-  refuses, in words and in this order: any caller but the Mission Control
+  refuses, in words and in this order: any caller but the Lead Agents
   session, the Settings switch off, no open review, an app the review did
   not name, a bad kind, a bad event, an empty title, then under
   `_board_write_lock` a fourth card for that project today, a finding
@@ -344,12 +344,12 @@ they did not have:
   `CHANNEL_MESSAGE_TYPES`, `_route_channel` and the reply-on-refusal tuple
   as `board_propose_request`. Pinned by `host/tests/test_analytics_review.py`.
 
-- `dark_army_propose_setting` — **Mission Control proposes one Settings
+- `dark_army_propose_setting` — **Lead Agents proposes one Settings
   switch** (`plans/2026-12-17-settings-by-asking-mission-control.md`). Claude
   only. The schema is `{setting: string ≤ 64, on: boolean}`, both required,
   with **no enum** on `setting`, so the refusal in words is the daemon's and
   reachable. `SettingAsksMixin.propose_setting` refuses, in this order: any
-  caller but Mission Control (`not_mission`), a setting not among the six on
+  caller but Lead Agents (`not_mission`), a setting not among the six on
   `setting_asks.PROPOSABLE` (`outside_list`, naming the kill switch and the
   other safety switches as the person's own), a non-bool `on` (`bad_value`),
   a row the published list already shows at that value (`already_set`). It
@@ -363,10 +363,10 @@ they did not have:
   `CHANNEL_MESSAGE_TYPES`, `_route_channel` and the reply-on-refusal tuple as
   `setting_propose_request`. Pinned by `host/tests/test_setting_asks.py`.
 
-- `dark_army_open_setting` — **Mission Control opens Settings at one row**
+- `dark_army_open_setting` — **Lead Agents opens Settings at one row**
   when the person asks where a setting lives. Claude only; `{row: string ≤
   160}`, the row id from `GET /api/settings-list`. `open_setting_row` refuses
-  a stranger, no list yet and an unknown row; when Mission Control's session
+  a stranger, no list yet and an unknown row; when Lead Agents' session
   is not in `_panel_focused_sessions()` it answers ok with `opened: false` and
   says where the row is, in words, and opens nothing; otherwise, at most once
   per two seconds, it steps `setting_asks.open.serial`, which the panel's

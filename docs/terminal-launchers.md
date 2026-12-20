@@ -36,7 +36,7 @@ still runs first: the ledger is the list, not a bypass of the gate.
 launcher: with `terminal` chosen it opens a Terminal window in the enrolled
 project's folder, so an assistant can be started in any enrolled project; its launch entry records the receipt pid and is released when a
 session reports that pid (else by the bind window). Under `own` it
-keeps Dark Army's own pty. Mission Control and `review_run` call `spawn_local`
+keeps Dark Army's own pty. Lead Agents and `review_run` call `spawn_local`
 directly; their contracts depend on a pty.
 
 ## The Terminal app launcher keeps property 5

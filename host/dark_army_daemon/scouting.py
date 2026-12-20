@@ -186,8 +186,10 @@ def page_card_fields(url: str, today: str) -> dict:
             "Follow " + SKILL_PATH + " for this page. It is the YouTube "
             "video " + video + ": watch it, not its web page (the "
             "reference's Phase 1V: youtube_read.py downloads it, transcribes "
-            "its voice on this Mac and cuts its key frames; read the "
-            "transcript and every frame), write scout/" + today
+            "its voice on this Mac, cuts its key frames and reads their "
+            "words on this Mac; read the transcript and slides.md, the "
+            "slide text read on this Mac, and open only the frames its "
+            "look_frames lists), write scout/" + today
             + "-scouting-<slug>/findings.json and report.md, check both, "
             "attach the report and close the card.")
         summary = ("Watch the YouTube video " + video + " (its frames and "

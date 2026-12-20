@@ -50,7 +50,7 @@ REQUEST_KINDS = (
     "outcomes", "work_record", "agent_report", "lifecycle", "terminal",
     "conversation", "done", "knowledge", "access_log", "bearings",
     "scout_reports", "scout_report", "autopilot", "manual_checks", "plans",
-    "plan", "image", "history_week", "card_changes", "review_offer",
+    "plan", "image", "history_week", "history_insights", "card_changes", "review_offer",
     "worktrees", "project_git", "scouting", "other",
 )
 
@@ -110,6 +110,10 @@ PHONE_EVENTS: dict = {
     "phone_board_filter_changed": {"facet": frozenset(FILTER_FACETS),
                                    "value": frozenset(FILTER_VALUES),
                                    "on": bool, "active": (0, 20)},
+    # History's insights (`docs/phone-contract.md`, *History*): a range chip
+    # pressed; the one finding button the phone has (Open the board).
+    "phone_history_range_changed": {"range": frozenset({"7d", "30d", "90d"})},
+    "phone_history_finding_pressed": {"kind": frozenset({"unmerged"})},
     "phone_voice_asked": {"kind": frozenset({"needs", "ask"}),
                           "outcome": frozenset(VOICE_OUTCOMES),
                           "duration_seconds": (0, 60)},

@@ -154,14 +154,15 @@ def test_the_booleans_are_per_tab_not_shared():
 
 def test_every_tab_gets_the_same_chrome():
     content_view = _content_view_segment()
-    for path in ("~/dashboard", "~/fleet", "~/board", "~/comm", "~/menu"):
+    for path in ("~/dashboard", "~/fleet", "~/board", "~/chief", "~/menu"):
         assert f'PhoneTabRoot(path: "{path}"' in content_view, path
     app = _read(APP)
     match = re.search(r"enum PhoneTab.*?\n\}", app, re.S)
     assert match, "no enum PhoneTab"
     chunk = match.group(0)
-    assert chunk.count("case ") == 1
-    assert "case dashboard, fleet, board, comm, menu" in chunk
+    # `comm` stays a case so an old name lands on the Menu's Comm.
+    assert chunk.count("case ") == 2
+    assert "case dashboard, fleet, board, chief, menu" in chunk
 
 
 def test_forget_stops_the_poller_before_clearing_the_record():
@@ -255,9 +256,11 @@ def test_no_manual_poll_button_appeared():
     # Twenty-two since 8 Dec 2026: the Flags screen pulls to refresh; still no
     # button.
     # Twenty-three since 13 Dec 2026: the Accounts page pulls to refresh too.
+    # Twenty-four since 20 Dec 2026: the Chief Agent tab's closed state
+    # pulls to refresh like every other tab; still no button.
     count = sum(
         text.count("refreshNow")
         for path in sorted(PHONE_DIR.glob("*.swift"))
         for text in [path.read_text()]
     )
-    assert count == 23, f"refreshNow appears {count} times; the frozen count is 23"
+    assert count == 24, f"refreshNow appears {count} times; the frozen count is 24"

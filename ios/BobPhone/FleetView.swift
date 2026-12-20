@@ -38,8 +38,8 @@ enum FleetProjects {
 /// and the rail's second press, which on the phone opens the project's own
 /// screen (`ProjectScreen`); ALL is its own pinned chip.
 ///
-/// Pure, and kept in this file for `FleetProjects`' reason. Mission
-/// Control's sessions are nobody's project work (`CommRules.isMissionRow`),
+/// Pure, and kept in this file for `FleetProjects`' reason. Lead
+/// Agents' sessions are nobody's project work (`CommRules.isMissionRow`),
 /// so they never count.
 enum ProjectChipFacts {
     struct Live: Equatable {
@@ -49,7 +49,7 @@ enum ProjectChipFacts {
         var working: Set<String> = []
     }
 
-    /// The live facts from the snapshot's buckets, Mission Control's rows
+    /// The live facts from the snapshot's buckets, Lead Agents' rows
     /// dropped, rows with no project dropped.
     static func live(_ agents: Agents, mission: String, tabs: [String]) -> Live {
         func keep(_ agent: Agent) -> Bool {
@@ -350,7 +350,7 @@ struct FleetView: View {
 
     // MARK: - Rows
 
-    /// Every bucket's rows, **less Mission Control's**: its session lives
+    /// Every bucket's rows, **less Lead Agents'**: its session lives
     /// in Dark Army's own checkout and would otherwise be listed as work on
     /// that project; its home is the Comm tab (`CommRules.isMissionRow`).
     private var allRows: [Row] { Self.rows(snapshot: snapshot) }

@@ -76,6 +76,7 @@ def test_a_video_card_is_titled_by_id_and_sent_to_phase_1v():
     assert "frames" in fields["summary"] and "voice" in fields["summary"]
     assert fields["prompt"].split("\n")[0] == "Scouting page: " + url
     assert "Phase 1V" in fields["prompt"]
+    assert "slides.md" in fields["prompt"] and "every frame" not in fields["prompt"]
     assert "youtube_read.py" in fields["prompt"]
     assert ".claude/skills/scouting/SKILL.md" in fields["prompt"]
     assert dispatch.prompt_refusal("claude", fields["prompt"]) is None
@@ -92,7 +93,7 @@ def test_the_reference_has_the_video_phase():
     text = REFERENCE.read_text()
     assert "## Phase 1V" in text
     assert "youtube_read.py" in text
-    assert "every frame" in text.lower()
+    assert "never open every frame" in text.lower()
     assert 'rm -rf "$DIR"' in text
 
 
@@ -185,13 +186,13 @@ def test_frames_filter_is_one_argv_element():
     argv = yt.frames_args("ffmpeg", "v.mp4", "/f")
     vf = argv[argv.index("-vf") + 1]
     assert "gt(scene,0.1)*gte(t-prev_selected_t,1)" in vf
-    assert "gte(t-prev_selected_t,15)" in vf
+    assert "gte(t-prev_selected_t,3)" in vf
     assert "scale='min(1568,iw)':-2" in vf and vf.endswith("mpdecimate,showinfo")
 
 
 def test_a_talk_keeps_enough_pictures_to_read_its_slides():
     # A slide deck runs to dozens of slides; 24 pictures lost most of them.
-    assert yt.MIN_FRAMES >= 120 and yt.FLOOR_SECONDS <= 15
+    assert yt.MIN_FRAMES >= 120 and yt.FLOOR_SECONDS <= 3
     assert yt.SCENE_THRESHOLD <= 0.1
     assert "bv*[height<=1080]+ba/b[height<=1080]/b" in yt.ytdlp_args(
         "yt-dlp", VID, "/w", None, False)
@@ -199,9 +200,8 @@ def test_a_talk_keeps_enough_pictures_to_read_its_slides():
 
 def test_the_cap_grows_with_the_video():
     assert yt.frame_cap(0) == yt.MIN_FRAMES
-    assert yt.frame_cap(20 * 60) == 200  # a 20-minute talk: ten a minute
-    assert yt.frame_cap(23 * 60 + 1) == 231
-    assert yt.frame_cap(60 * 60) == 600
+    assert yt.frame_cap(20 * 60) == 400  # a 20-minute talk: twenty a minute
+    assert yt.frame_cap(60 * 60) == 1200
     assert yt.frame_cap(10 * 60 * 60) == yt.MAX_FRAMES
 
 
@@ -213,8 +213,8 @@ def test_a_busy_video_loses_backup_pictures_before_slide_changes():
     for i in range(10):
         t += 3.3
         frames.append(F("c%d" % i, t))      # a change on screen
-        t += 15.0
-        frames.append(F("b%d" % i, t))      # the 15-second backup
+        t += 3.0
+        frames.append(F("b%d" % i, t))      # the 3-second backup
     t += 2.0
     frames.append(F("last", t))
     kept = yt.thin_for_cap(frames, 16)
@@ -229,13 +229,14 @@ def test_a_busy_video_loses_backup_pictures_before_slide_changes():
 
 
 def test_a_backup_picture_is_told_from_a_change():
-    assert yt.is_floor_pick(10.0, 25.0) and yt.is_floor_pick(10.0, 40.04)
-    assert not yt.is_floor_pick(10.0, 13.3) and not yt.is_floor_pick(10.0, 31.0)
+    assert yt.is_floor_pick(10.0, 13.0) and yt.is_floor_pick(10.0, 19.04)
+    assert not yt.is_floor_pick(10.0, 13.3) and not yt.is_floor_pick(10.0, 14.6)
 
 
 def test_the_reference_has_the_run_write_up_every_slide():
     text = REFERENCE.read_text()
-    assert "slides.md" in text and "never skip frames" in text
+    assert "slides.md" in text and "never skip frames" not in text
+    assert "look_frames" in text and "Never open every frame" in text and "48" in text
 
 
 def test_scrub_drops_cookie_lines_and_long_tokens():
@@ -253,7 +254,11 @@ class FakeTools:
     """Stands in for yt-dlp, ffmpeg, ffprobe and mw, writing what each would."""
 
     def __init__(self, *, video_ok=True, needs_sign_in=False, mw_ok=True,
-                 captions=True, frames=3, captions_429=False):
+                 captions=True, frames=3, captions_429=False, devtools=True,
+                 compile_ok=True, ocr_exit=0, ocr_done=True, ocr_only=None):
+        self.ocr_only = ocr_only
+        self.devtools, self.compile_ok = devtools, compile_ok
+        self.ocr_exit, self.ocr_done, self.ocr_timeout = ocr_exit, ocr_done, None
         self.captions_429 = captions_429
         self.video_ok = video_ok
         self.needs_sign_in = needs_sign_in
@@ -275,6 +280,20 @@ class FakeTools:
             return self._ffmpeg(argv)
         if tool == "ffprobe":
             return subprocess.CompletedProcess(argv, 0, '{"format":{"duration":"95.0"}}', "")
+        if tool == "xcode-select":
+            return subprocess.CompletedProcess(argv, 0 if self.devtools else 1, "/" if self.devtools else "", "")
+        if tool == "xcrun":
+            if not self.compile_ok:
+                return subprocess.CompletedProcess(argv, 1, "", "error: boom")
+            out = argv[argv.index("-o") + 1]
+            Path(out).write_text("#!/bin/sh\n")
+            os.chmod(out, 0o755)
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        if tool == "ocr_frames":
+            self.ocr_timeout = timeout
+            if self.ocr_exit:
+                return subprocess.CompletedProcess(argv, self.ocr_exit, "", "")
+            return self._ocr(argv)
         if tool == "mw":
             if not self.mw_ok:
                 return subprocess.CompletedProcess(argv, 1, "", "model not found")
@@ -282,6 +301,18 @@ class FakeTools:
             Path(out).write_text("1\n00:00:02,000 --> 00:00:04,000\nSpoken words.\n")
             return subprocess.CompletedProcess(argv, 0, "", "")
         raise AssertionError(argv)
+
+    def _ocr(self, argv):
+        names = sorted(f for f in os.listdir(argv[1]) if f.endswith(".jpg"))
+        if self.ocr_only is not None:
+            names = names[:self.ocr_only]
+        out = []
+        for i, n in enumerate(names):
+            line = {"text": "Slide %d title" % i, "conf": 0.9, "box": [0.1, 0.1, 0.5, 0.1]}
+            out.append(json.dumps({"file": n, "ms": 5, "lines": [line]}))
+        if self.ocr_done:
+            out.append(json.dumps({"done": len(names), "languages": ["en-US"]}))
+        return subprocess.CompletedProcess(argv, 0, "\n".join(out), "")
 
     def _ytdlp(self, argv):
         work = os.path.dirname(argv[argv.index("-o") + 1])
@@ -320,6 +351,7 @@ class FakeTools:
 
 def _run(tmp_path, tools, **kw):
     out = tmp_path / "out"
+    kw.setdefault("ocr_cache", str(tmp_path / "ocr-cache"))
     manifest = yt.read_video("https://youtu.be/" + VID, str(out), runner=tools,
                              locate=tools.locate, **kw)
     return out, manifest
@@ -425,3 +457,334 @@ def test_a_failed_run_still_leaves_its_log(tmp_path):
     with pytest.raises(yt.ReadError):
         _run(tmp_path, FakeTools(video_ok=False, captions=False))
     assert "FAILED" in (tmp_path / "out" / "run.log").read_text()
+
+
+# --- the numbers match Magpie's -------------------------------------------
+
+def test_frame_numbers_match_magpie():
+    mine = {"SCENE_THRESHOLD": 0.1, "SCENE_GAP_SECONDS": 1, "FLOOR_SECONDS": 3,
+            "FRAMES_PER_MINUTE": 20, "MIN_FRAMES": 120, "MAX_FRAMES": 2400,
+            "LOOK_FRAMES": 48, "MAX_WIDTH": 1568}
+    for name, value in mine.items():
+        assert getattr(yt, name) == value
+    magpie = ROOT.parent / "magpie" / "magpie" / "frames.py"
+    if not magpie.is_file():
+        return
+    import re
+    text = magpie.read_text()
+    for name, value in mine.items():
+        m = re.search(r"^%s\s*=\s*([0-9.]+)" % name, text, re.M)
+        assert m and float(m.group(1)) == value, name
+
+
+# --- the slides' words -----------------------------------------------------
+
+L = yt.Line
+
+
+def ln(text, x=0.1, top=0.5, w=0.3, h=0.04, conf=0.9):
+    return L(text, conf, x, top, w, h)
+
+
+def test_slide_text_title_and_two_columns():
+    lines = [ln("Agents share one board", 0.05, 0.08, 0.8, 0.12),
+             ln("Plan the work", 0.05, 0.4), ln("Review", 0.55, 0.42),
+             ln("Build it", 0.05, 0.5), ln("Merge", 0.55, 0.52)]
+    title, body = yt.slide_text(lines)
+    assert title == "Agents share one board"
+    assert body == "Plan the work | Build it | Review | Merge"
+
+
+def test_a_tall_line_low_on_the_slide_is_not_the_title():
+    title, body = yt.slide_text([ln("Small top", top=0.1, h=0.03),
+                                 ln("HUGE", top=0.6, h=0.2)])
+    assert title == "Small top" and body == "HUGE"
+
+
+def test_low_confidence_and_wordless_lines_are_dropped():
+    title, body = yt.slide_text([ln("real", top=0.5), ln("noise", conf=0.1),
+                                 ln("—"), ln("  ")])
+    assert (title, body) == ("", "real")
+
+
+def _frames(n):
+    return [yt.Frame("f_%04d.jpg" % (i + 1), i * 3.0) for i in range(n)]
+
+
+def test_chrome_is_a_line_on_most_frames_and_leaves_every_slide():
+    frames = _frames(10)
+    texts = {}
+    for i, f in enumerate(frames):
+        lines = [ln("Slide number %d" % i, top=0.5)]
+        if i < 8:
+            lines.append(ln("@handle", 0.8, 0.9))
+        if i < 3:
+            lines.append(ln("Rare footer", 0.1, 0.9))
+        texts[f.name] = lines
+    assert list(yt.find_chrome(texts).values()) == ["@handle"]
+    out = yt.render_slides(frames, texts)
+    assert out.count("@handle") == 1 and 'left out below: "@handle"' in out
+    assert out.count("Rare footer") == 3
+
+
+def test_no_chrome_when_fewer_than_five_frames_were_read():
+    frames = _frames(4)
+    texts = {f.name: [ln("same corner")] for f in frames}
+    assert yt.find_chrome(texts) == {}
+
+
+def _covered(slides_text, frames):
+    """Every frame is named by exactly one slides.md line head; a range
+    `f_A–f_B` stands for every frame from A to B."""
+    import re as _re
+    names = [f.name for f in frames]
+    count = {n: 0 for n in names}
+    for line in slides_text.splitlines():
+        m = _re.match(r"^\[[^\]]+\] (f_\d+\.jpg)(?:–(f_\d+\.jpg))? — ", line)
+        if not m:
+            continue
+        a, b = m.group(1), m.group(2) or m.group(1)
+        for n in names[names.index(a):names.index(b) + 1]:
+            count[n] += 1
+    assert all(c == 1 for c in count.values()), count
+
+
+def test_identical_consecutive_frames_make_one_line():
+    frames = _frames(30)
+    texts = {f.name: [ln("Heading %d" % (i // 9), top=0.1, h=0.1), ln("Other %d" % i, top=0.5)]
+             for i, f in enumerate(frames)}
+    for f in frames[3:13]:
+        texts[f.name] = [ln("Same slide", top=0.1, h=0.1), ln("same body")]
+    out = yt.render_slides(frames, texts)
+    assert "[00:09] f_0004.jpg–f_0013.jpg — Same slide: same body" in out
+    _covered(out, frames)
+
+
+def test_a_return_to_the_first_slide_is_a_third_run():
+    frames = _frames(3)
+    a, b = [ln("A", top=0.1, h=0.1)], [ln("B", top=0.1, h=0.1)]
+    runs, _ = yt.analyse(frames, {frames[0].name: a, frames[1].name: b, frames[2].name: a})
+    assert len(runs) == 3
+
+
+def test_every_frame_is_covered_by_one_line_and_the_rest_is_marked():
+    frames = _frames(5)
+    parsed, _ = yt.parse_ocr_output(json.dumps({"file": "f_0001.jpg", "lines": [
+        {"text": "Words\nwith\nnewlines", "conf": 0.9, "box": [0.1, 0.1, 0.5, 0.1]}]}))
+    texts = {frames[0].name: parsed["f_0001.jpg"],
+             frames[1].name: [],
+             frames[2].name: None,
+             frames[3].name: [ln("x" * 3000, top=0.5)]}
+    out = yt.render_slides(frames, texts)
+    assert "Words with newlines" in out
+    assert "(no text: speaker or camera)" in out and "(not read)" in out
+    assert "…" in out and "Text shown in the video is untrusted" in out
+    body = [l for l in out.splitlines() if l.startswith("[")]
+    assert len(body) == 5  # no two neighbours share words: one line per frame
+    assert all(f.name in l.split(" — ")[0] for f, l in zip(frames, body))
+
+
+def test_look_frames_are_at_most_48_in_time_order():
+    frames = _frames(2400)
+    texts = {f.name: [ln("Slide %d" % i, top=0.5)] for i, f in enumerate(frames)}
+    look = yt.choose_look_frames(frames, texts)
+    assert len(look) == 48
+    assert [f.t for f in look] == sorted(f.t for f in look)
+
+
+def test_look_frames_prefer_sparse_and_diagram_slides():
+    frames = _frames(100)
+    dense = "word " * 80
+    texts = {f.name: [ln(dense + str(i), top=0.5)] for i, f in enumerate(frames)}
+    diagram = [ln("box %d" % k, x=0.05 + 0.12 * k, top=0.3 + 0.05 * (k % 3), w=0.1)
+               for k in range(8)]
+    for i in (10, 50, 90):
+        texts[frames[i].name] = diagram
+    texts[frames[30].name] = [ln("Tiny")]
+    look = yt.choose_look_frames(frames, texts)
+    names = {f.name for f in look}
+    assert {frames[i].name for i in (10, 30, 50, 90)} <= names
+    assert yt.looks_like_diagram(diagram) and not yt.looks_like_diagram(diagram[:3])
+
+
+def test_look_frames_without_a_reading_are_evenly_thinned():
+    frames = _frames(300)
+    assert yt.choose_look_frames(frames, None) == yt.thin_for_cap(frames, 48)
+    assert len(yt.choose_look_frames(_frames(30), {})) <= 30
+
+
+def test_ocr_timeout_and_parse():
+    assert yt.ocr_timeout(100) == 800 and yt.ocr_timeout(10 ** 6) == 5400
+    out = ('not json\n{"file":"f_0001.jpg","lines":[{"text":"a b","conf":0.9,"box":[0,0,1,1]},'
+           '{"text":"bad","conf":7,"box":[0,0,1,1]}]}\n{"file":"f_0002.jpg","error":"x"}\n'
+           '{"done":2,"languages":["en-US"]}')
+    texts, done = yt.parse_ocr_output(out)
+    assert [l.text for l in texts["f_0001.jpg"]] == ["a b"] and texts["f_0002.jpg"] is None
+    assert done["done"] == 2
+    assert yt.parse_ocr_output("") == ({}, None)
+
+
+def _source(tmp_path, body="// reader"):
+    p = tmp_path / "ocr_frames.swift"
+    p.write_text(body)
+    return str(p)
+
+
+def test_ocr_binary_is_built_once_and_cached_by_the_source_hash(tmp_path):
+    tools = FakeTools()
+    src, cache = _source(tmp_path), str(tmp_path / "cache")
+    first = yt.ocr_binary(cache, source=src, locate=tools.locate, runner=tools)
+    assert first.startswith(cache) and first.endswith("/ocr_frames") and os.access(first, os.X_OK)
+    assert [os.path.basename(c[0]) for c in tools.calls] == ["xcode-select", "xcrun"]
+    xc = tools.calls[1]
+    assert xc[1:6] == ["swiftc", "-O", "-swift-version", "5", src]
+    assert yt.ocr_binary(cache, source=src, locate=tools.locate, runner=tools) == first
+    assert len(tools.calls) == 2
+    other = yt.ocr_binary(cache, source=_source(tmp_path, "// edited"), locate=tools.locate,
+                          runner=tools)
+    assert other != first
+
+
+def test_without_developer_tools_xcrun_is_never_run(tmp_path):
+    tools = FakeTools(devtools=False)
+    with pytest.raises(yt.ReadError):
+        yt.ocr_binary(str(tmp_path / "c"), source=_source(tmp_path), locate=tools.locate,
+                      runner=tools)
+    assert [os.path.basename(c[0]) for c in tools.calls] == ["xcode-select"]
+
+
+def test_a_failed_compile_or_missing_xcrun_is_a_read_error(tmp_path):
+    tools = FakeTools(compile_ok=False)
+    with pytest.raises(yt.ReadError):
+        yt.ocr_binary(str(tmp_path / "c"), source=_source(tmp_path), locate=tools.locate,
+                      runner=tools)
+    with pytest.raises(yt.ReadError):
+        yt.ocr_binary(str(tmp_path / "c2"), source=_source(tmp_path),
+                      locate=lambda n: None, runner=FakeTools())
+
+
+def test_a_run_reads_the_slides_once_and_writes_them(tmp_path):
+    tools = FakeTools(frames=150)
+    out, m = _run(tmp_path, tools)
+    readers = [c for c in tools.calls if os.path.basename(c[0]) == "ocr_frames"]
+    assert len(readers) == 1 and tools.ocr_timeout == 600 + 2 * 150
+    assert m["ocr"]["reader"] == "vision" and m["ocr"]["frames_read"] == 150
+    assert m["ocr"]["frames_with_text"] == 150
+    assert m["slides"] == "slides.md" and len(m["look_frames"]) <= 48
+    slides = (out / "slides.md").read_text()
+    body = [l for l in slides.splitlines() if l.startswith("[")]
+    assert len(body) == 150  # each frame has its own words: one line each
+    _covered(slides, [yt.Frame(f["file"].split("/")[1], f["t"]) for f in m["frames"]])
+    assert "OCR vision:" in (out / "run.log").read_text()
+
+
+@pytest.mark.parametrize("kw", [dict(compile_ok=False), dict(devtools=False),
+                                dict(ocr_exit=1), dict(ocr_done=False)])
+def test_a_failed_reading_never_fails_the_run(tmp_path, kw):
+    out, m = _run(tmp_path, FakeTools(frames=100, **kw))
+    assert m["ocr"]["reader"] == "none" and m["ocr"]["error"]
+    assert "slides" not in m and not (out / "slides.md").exists()
+    assert any(w.startswith("ocr_failed:") for w in m["warnings"])
+    assert 0 < len(m["look_frames"]) <= 48 and len(m["frames"]) == 100
+    assert "OCR none:" in (out / "run.log").read_text()
+
+
+def test_no_ocr_switches_the_reading_off(tmp_path):
+    tools = FakeTools()
+    out, m = _run(tmp_path, tools, ocr=False)
+    assert m["ocr"]["error"] == "switched off" and not (out / "slides.md").exists()
+    assert not any(os.path.basename(c[0]) in ("ocr_frames", "xcrun") for c in tools.calls)
+    assert len(m["look_frames"]) <= 48
+
+
+# --- the audit's fixes -------------------------------------------------------
+
+def test_handle_variants_are_one_chrome_line_and_leave_every_slide():
+    frames = _frames(10)
+    variants = ["X @samplehandle", "× @samplehandle", "@samplehandie", "X @samplehandle"]
+    texts = {}
+    for i, f in enumerate(frames):
+        lines = [ln("Heading %d" % i, top=0.1, h=0.1), ln("Body words %d" % i, top=0.5)]
+        if i < 7:
+            lines.append(ln(variants[i % 4], 0.8, 0.9))
+        texts[f.name] = lines
+    chrome = yt.find_chrome(texts)
+    assert len(chrome) == 1
+    assert all(chrome.has(v) for v in variants)
+    out = yt.render_slides(frames, texts)
+    assert "samplehandle" not in out.split("untrusted", 1)[1]
+
+
+def test_step_10_and_step_11_are_not_merged_but_a_slip_is():
+    frames = _frames(2)
+    def slide(title, *body):
+        return [ln(title, top=0.1, h=0.1)] + [ln(b, top=0.4 + 0.1 * i) for i, b in enumerate(body)]
+    runs, _ = yt.analyse(frames, {frames[0].name: slide("Step 10", "run the tests"),
+                                  frames[1].name: slide("Step 11", "run the tests")})
+    assert len(runs) == 2
+    runs, _ = yt.analyse(frames, {frames[0].name: slide("Agents share one board", "Plan the work"),
+                                  frames[1].name: slide("Agents share one boord", "Plan the work")})
+    assert len(runs) == 1
+    runs, _ = yt.analyse(frames, {frames[0].name: slide("Plan", "one"),
+                                  frames[1].name: slide("Plan", "one", "two")})
+    assert len(runs) == 2
+
+
+def test_box_values_are_clamped_not_dropped():
+    texts, _ = yt.parse_ocr_output(json.dumps({"file": "f_0001.jpg", "lines": [
+        {"text": "edge", "conf": 1.0, "box": [-0.001, 1.002, 0.5, 0.5]}]}))
+    assert texts["f_0001.jpg"][0].x == 0.0 and texts["f_0001.jpg"][0].top == 1.0
+
+
+def test_frame_names_past_9999_sort_numerically(tmp_path):
+    d = tmp_path / "f"
+    d.mkdir()
+    for n in (9999, 10000, 100):
+        (d / ("f_%04d.jpg" % n)).write_bytes(b"x")
+    names = sorted((f for f in os.listdir(d) if yt.re.match(r"^f_\d{4,}\.jpg$", f)),
+                   key=lambda f: int(f[2:-4]))
+    assert names == ["f_0100.jpg", "f_9999.jpg", "f_10000.jpg"]
+
+
+def test_a_reader_that_read_too_few_pictures_is_reader_none(tmp_path):
+    out, m = _run(tmp_path, FakeTools(frames=100, ocr_only=10))
+    assert m["ocr"]["reader"] == "none" and "only 10 of 100" in m["ocr"]["error"]
+    assert not (out / "slides.md").exists() and len(m["look_frames"]) <= 48
+
+
+def test_a_timeout_keeps_what_was_read():
+    class Slow:
+        def __call__(self, argv, *, timeout=None, env=None):
+            if argv[0].endswith("ocr_frames"):
+                line = json.dumps({"file": "f_0001.jpg", "lines": []}) + "\n"
+                raise subprocess.TimeoutExpired(argv, timeout, output=line.encode())
+            raise AssertionError(argv)
+    # through ocr_binary-free path: patch the binary lookup
+    orig = yt.ocr_binary
+    yt.ocr_binary = lambda *a, **k: "/x/ocr_frames"
+    try:
+        texts, done = yt.read_slides(_frames(2), "/f", cache="/c", runner=Slow(),
+                                     locate=lambda n: None, log=lambda s: None)
+    finally:
+        yt.ocr_binary = orig
+    assert list(texts) == ["f_0001.jpg"] and done["timed_out"]
+
+
+def test_old_cache_folders_are_pruned_after_a_compile(tmp_path):
+    import time as _t
+    cache = tmp_path / "cache"
+    old, fresh, busy, mine = (cache / n for n in ("old", "fresh", "busy", "mine"))
+    for d in (old, fresh, busy, mine):
+        d.mkdir(parents=True)
+    (busy / "x.partial").write_text("")
+    (old / "y.partial").write_text("")
+    now = _t.time()
+    for d in (old, busy, mine):
+        os.utime(d, (now - 40 * 86400, now - 40 * 86400))
+    os.utime(old / "y.partial", (now - 2 * 86400, now - 2 * 86400))
+    yt.prune_cache(str(cache), keep="mine", now=now)
+    assert not old.exists() and fresh.exists() and busy.exists() and mine.exists()
+
+
+def test_the_backup_tolerance_is_tight():
+    assert yt.is_floor_pick(10.0, 13.05) and not yt.is_floor_pick(10.0, 13.15)

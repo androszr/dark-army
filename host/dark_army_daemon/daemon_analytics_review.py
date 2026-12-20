@@ -1,19 +1,19 @@
 """The daily analytics review's daemon half — `BobDaemon` inherits
 `AnalyticsReviewMixin` (`docs/analytics.md`, *The daily review*).
 
-Once a local day, after nine, when Mission Control is already open, idle and
+Once a local day, after nine, when Lead Agents is already open, idle and
 has been quiet for ten minutes, the keeper gathers the usage numbers for every
 enrolled project that keeps an analytics list, opens the review window,
 serves the digest at `GET /api/analytics-review` and types one line into
-Mission Control. Mission Control answers with at most three
+Lead Agents. Lead Agents answers with at most three
 `dark_army_propose_card` calls per app; each lands in Prep and nothing else.
 
 **This is not a fifth place the daemon acts on a session**: it is the
 autopilot wake's own argument (`docs/session-state-contract.md`). The line is
 one fixed sentence with no numbers or names, typed through the steering lane
 into an idle terminal behind `INPUT_LINE_CLEAR`, gated again at its turn, and
-it starts, moves, merges and pushes nothing. The keeper never opens Mission
-Control, never calls `dispatch`, and a closed Mission Control means the day
+it starts, moves, merges and pushes nothing. The keeper never opens Lead
+Agents, never calls `dispatch`, and a closed Lead Agents means the day
 passes and the next morning's diary says so.
 
 The loop only sleeps, decides and awaits; every disk read, query and ledger
@@ -40,7 +40,7 @@ from .daemon_board import _D
 logger = logging.getLogger("dark-army.analytics-review")
 
 #: The URL the typed line names. Loopback, ungated, a path (a `?` cannot ride
-#: Mission Control's `curl` grant).
+#: Lead Agents' `curl` grant).
 REVIEW_URL = mission.API_URL + "/api/analytics-review"
 
 
@@ -179,13 +179,13 @@ class AnalyticsReviewMixin:
         snap = self.mission_snapshot() or {}
         sid = str(snap.get("session_id") or "")
         if not snap.get("alive") or not sid:
-            return self._review_skip("mission_off", "Mission Control is not open")
+            return self._review_skip("mission_off", "Lead Agents is not open")
         recorded = str((self._mission or {}).get("brief_digest") or "")
         current = await asyncio.get_running_loop().run_in_executor(
             None, self._current_brief_digest)
         if not current or recorded != current:
             return self._review_skip(
-                "mission_stale", "Mission Control runs an older brief")
+                "mission_stale", "Lead Agents runs an older brief")
         busy = self._review_mission_busy(sid, now)
         if busy:
             return self._review_skip("mission_busy", busy)
@@ -261,18 +261,18 @@ class AnalyticsReviewMixin:
                 "reason": self._analytics_review_last_reason})
 
     def _review_mission_busy(self, sid: str, now: float) -> str:
-        """Why Mission Control is not quiet, or `""`. The idle test reads
+        """Why Lead Agents is not quiet, or `""`. The idle test reads
         `_reconciled_categories()` (the one bucket reading), never a second."""
         if self._reconciled_categories().get(sid) != "sleeping":
-            return "Mission Control is working"
+            return "Lead Agents is working"
         if (sid in self._prompts_by_session()
                 or self._questions.get(sid)
                 or self._pending_questions.get(sid)):
-            return "Mission Control is waiting on a prompt"
+            return "Lead Agents is waiting on a prompt"
         state = self._session_states.get(sid) or {}
         last = float(state.get("last_event") or 0.0)
         if last and now - last < ar.REVIEW_IDLE_SECONDS:
-            return "Mission Control was active in the last ten minutes"
+            return "Lead Agents was active in the last ten minutes"
         return ""
 
     def _review_gather(self, pull) -> dict:
@@ -288,7 +288,7 @@ class AnalyticsReviewMixin:
     # --- the typing ------------------------------------------------------------
 
     async def _type_analytics_review(self, session_id: str, line: str) -> bool:
-        """Type the review's one line into Mission Control's own terminal, in
+        """Type the review's one line into Lead Agents' own terminal, in
         its steering lane. `True` when typed. Never raises."""
         try:
             text = " ".join("".join(
@@ -319,7 +319,7 @@ class AnalyticsReviewMixin:
                         or self._pending_questions.get(session_id))
 
         if self._reconciled_categories().get(session_id) != "sleeping":
-            return False, "Mission Control is working"
+            return False, "Lead Agents is working"
         if not clear():
             return False, _D.PROMPT_BLOCKED_REFUSAL
         pid = None
@@ -349,7 +349,7 @@ class AnalyticsReviewMixin:
         msg = msg if isinstance(msg, dict) else {}
         mission_sid = str((self.mission_snapshot() or {}).get("session_id") or "")
         if not session_id or not mission_sid or session_id != mission_sid:
-            return None, ("only Mission Control can file a card from the "
+            return None, ("only Lead Agents can file a card from the "
                           "analytics review"), "refused"
         if not self._analytics_review_consented():
             return None, ("the daily analytics review is switched off in "
@@ -440,7 +440,7 @@ class AnalyticsReviewMixin:
     async def _handle_board_propose_request(self, msg: dict) -> dict:
         """`dark_army_propose_card`, through Dark Army's channel. The caller
         is resolved from the port, never taken from the message, and must be
-        Mission Control (`propose_analytics_card`)."""
+        Lead Agents (`propose_analytics_card`)."""
         port = int(msg.get("port") or 0)
         session_id = (await self._board_request_session_fresh(port) or "") if port else ""
         if not session_id:
@@ -456,7 +456,7 @@ class AnalyticsReviewMixin:
         self._log_event("analytics_proposal", detail=fields)
         if card is None:
             return {"ok": False, "detail": detail}
-        logger.info("Mission Control proposed analytics card %s",
+        logger.info("Lead Agents proposed analytics card %s",
                     str(card.get("id") or "")[:8])
         return {"ok": True, "detail": detail, "card_id": card.get("id"),
                 "column": card.get("column_name"), "title": card.get("title")}

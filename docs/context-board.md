@@ -139,6 +139,10 @@ ledger, the cooldown and launch bounds) applies. The prompt goes through
 gesture: a schedule the person switched on opens card-less read-only chores at
 night, once a day each, under the Light share, one Prep card a day per chore.
 
+**A Chief Agent hand-off lends the person's presses**
+(`dark_army_handoff_action`): each is the press's own method with every guard,
+re-checked as it fires (`docs/chief-agent.md`, *What a hand-off may do*).
+
 **Goals and autopilot** (5 Dec 2026,
 `plans/2026-12-05-autopilot-goals.md`, `goals.py`). A card of kind `goal`
 (v35; `normalise_kind` accepts it) is filed by `/goal` with its **charter**
@@ -987,7 +991,7 @@ real columns and to what the prompt builders send.
   **Which Claude account a launch uses** is chosen at the launch, on the
   loop, by `_account_wrap` at every Claude seam: an argv lead
   `/usr/bin/env CLAUDE_CONFIG_DIR=<folder>` (`dispatch.account_argv`), off
-  by default and byte-equal when off; Mission Control and the `claude -p`
+  by default and byte-equal when off; Lead Agents and the `claude -p`
   helpers stay on Main. The card records `run_account`
   (`docs/launch-accounts.md`).
 

@@ -55,7 +55,7 @@ enum InboxWireKind: Int, Hashable {
     case endedWork
     case manualCheck
     case waiting
-    /// Mission Control asked for this card to be started. Last so every
+    /// Lead Agents asked for this card to be started. Last so every
     /// earlier raw value — and so every stored id — is unchanged; its kind
     /// is ANSWER, because the person is deciding yes or no.
     case startAsked
@@ -68,7 +68,7 @@ enum InboxWireKind: Int, Hashable {
     /// its kind is LOOK AT, and the entry routes to the project, where Resume
     /// lives — the inbox routes and does not answer.
     case mergeTrip
-    /// Mission Control proposes turning one Settings switch on or off
+    /// Lead Agents proposes turning one Settings switch on or off
     /// (`SettingProposal`). Last so every earlier raw value — and so every
     /// stored id — is unchanged; its kind is ANSWER, and the entry routes to
     /// Settings, where Apply lives — the inbox routes and does not answer.
@@ -226,13 +226,13 @@ struct InboxGroup: Identifiable, Hashable {
 enum Inbox {
     /// The line under a start-asked entry, the same words on the phone.
     static let startAskedDetail =
-        "Mission Control asks to start this. Open it and press Start, or Dismiss."
+        "Lead Agents asks to start this. Open it and press Start, or Dismiss."
 
     /// The line under a proposed-setting entry (`SettingProposal`). Here, not
     /// beside `SettingProposalRules`, because the pure inbox file is compiled
     /// alone by `test_phone_inbox.py`.
     static let settingProposedDetail =
-        "Mission Control proposes this. Open it to Apply, or Dismiss."
+        "Lead Agents proposes this. Open it to Apply, or Dismiss."
 
     /// The line under a Prep card whose refinement found nothing to plan,
     /// the same words on the phone: the planner's reason after the dash.

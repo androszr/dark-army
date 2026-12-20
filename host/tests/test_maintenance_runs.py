@@ -584,7 +584,7 @@ async def test_an_unstamped_sessions_attach_is_unaffected(daemon, env):
     assert card["column_name"] == "backlog"
 
 
-# ── the argv carries the deny list, and Mission Control's does not ─────
+# ── the argv carries the deny list, and Lead Agents' does not ─────
 
 
 @pytest.mark.asyncio

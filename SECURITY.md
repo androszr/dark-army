@@ -99,7 +99,7 @@ publicly.
 - **Dark Army can start agent sessions.** Only a deliberate press or drag on
   the board reaches it; a queued card waits for a place that press already
   asked for, a card you ticked to start when planned starts when its plan is
-  attached, and Mission Control opens from the Comm tab or the phone. The executable comes from a fixed list, the card contributes
+  attached, and Lead Agents opens from the Comm tab or the phone. The executable comes from a fixed list, the card contributes
   exactly one argument (the prompt, last, never through a shell), the working
   directory must be a project you have open and have enrolled, and at most two
   starts are in flight at once, with a per-project limit on top (one agent by

@@ -399,3 +399,39 @@ def test_a_decision_card_reads_as_waiting_on_a_decision_after_a_question():
     assert _texts(items)[1] == "Rework is waiting on your decision"
     # One entry: the bound row's face adds no second one.
     assert sum(1 for i in items if i["session_id"] == "s1") == 1
+
+
+def test_a_card_already_in_review_and_merge_is_underway_not_the_persons_call():
+    # The Chief briefs from this digest: a finished card whose Review &
+    # merge is already waiting, reviewing, approved, queued or merging must
+    # not sit under Needs your call, or he proposes pressing it again and
+    # the press answers "A review of this card is already running."
+    base = {"column_name": "done", "closed_by": "s-1",
+            "closed_by_name": "Vex", "project": "recap"}
+    cards = [
+        dict(base, id="w", title="Waiting", review_merge_phase="waiting",
+             review_merge_running=True, review_merge_place=1),
+        dict(base, id="r", title="Reviewing", review_merge_phase="reviewing",
+             review_merge_running=True, review_session_id="rs"),
+        dict(base, id="a", title="Approved", review_merge_phase="approved"),
+        dict(base, id="q", title="Queued", merge_state="queued"),
+        dict(base, id="m", title="Merging", merge_state="merging"),
+        dict(base, id="f", title="Fresh"),
+    ]
+    needs = bearings.needs_your_call({}, {}, (), cards, ())
+    assert [item["card_id"] for item in needs] == ["f"]
+    assert needs[0]["kind"] == "awaiting_review"
+
+    under = bearings.underway({}, cards)
+    assert [item["card_id"] for item in under] == ["w", "r", "a", "q", "m"]
+    assert all(item["kind"] == "merging" for item in under)
+    assert under[0]["text"] == (
+        "Waiting in recap — Review & merge waiting its turn")
+    assert under[1]["text"] == "Reviewing in recap — Review & merge reviewing"
+    assert under[1]["session_id"] == "rs"
+    # A stopped merge (no phase, a stored state the person answers) is
+    # still the person's call.
+    stopped = dict(base, id="s", title="Stopped", merge_state="conflict")
+    assert [i["card_id"] for i in
+            bearings.needs_your_call({}, {}, (), [stopped], ())] == ["s"]
+    assert bearings.underway({}, [stopped]) == []

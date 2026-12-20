@@ -7,7 +7,7 @@ extension Foundation.Notification.Name {
     /// in *this* process, so the menu bar has nothing to do with it and no
     /// way to open it. A view has no handle on `AppDelegate` either.
     static let panelOpenBoard = Foundation.Notification.Name("bob.panelOpenBoard")
-    /// The talk bubble's **Open Comm**: show the window on Mission Control's
+    /// The talk bubble's **Open Comm**: show the window on Lead Agents'
     /// chat. Opens, never toggles (`.panelOpenBoard`'s sibling).
     static let panelOpenComm = Foundation.Notification.Name("bob.panelOpenComm")
     /// The ⋯ button asking for the settings window (`SettingsWindow.swift`),
@@ -15,7 +15,7 @@ extension Foundation.Notification.Name {
     /// has no handle on `AppDelegate`.
     static let panelOpenSettings = Foundation.Notification.Name("bob.panelOpenSettings")
     /// Open the settings window at one row (its id as the object), flashing
-    /// it: a Needs you proposal's press and Mission Control's open request.
+    /// it: a Needs you proposal's press and Lead Agents' open request.
     static let panelOpenSettingsRow = Foundation.Notification.Name("bob.panelOpenSettingsRow")
     /// Jump — from a row, a card, or "Open in editor" — is the user sending
     /// their attention to the editor. The panel yields so it is not covering

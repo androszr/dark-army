@@ -998,6 +998,74 @@ class LifecycleStoreMixin:
         )
         return report
 
+    def lifecycle_insight_facts(self, *, root="", since, until):
+        """What History's insights read, under one lock: the cards whose
+        **first completed attempt ended in** ``[since, until)`` (a card's
+        ``done_at`` is cleared, so this is the only finished-at there is),
+        their non-removed attempts, their complete spans of the four
+        categories (gap rows are never read — ~10^5 of them sit in a real
+        file) and every attempt *started* in the window for the same roots.
+
+        Plain dicts, no I/O beyond the one read; ``root`` resolved as
+        `lifecycle_report` resolves it, ``""`` for every project.
+        """
+        root = str(Path(root).resolve()) if root else ""
+        out = {"finished": [], "attempts": {}, "spans": {}, "started": []}
+        with self._lock:
+            where = ("WHERE a.disposition='completed' AND a.ended_at IS NOT NULL "
+                     "AND a.phase='implementation' ")
+            args = []
+            if root:
+                where += "AND c.root=? "
+                args.append(root)
+            rows = list(self._conn.execute(
+                "SELECT a.card_id AS card_id, MIN(a.ended_at) AS finished_at, "
+                "c.root AS root, c.title AS title, c.deleted_at AS deleted_at "
+                "FROM lifecycle_attempts a JOIN lifecycle_cards c "
+                "ON c.card_id=a.card_id " + where +
+                "GROUP BY a.card_id HAVING MIN(a.ended_at) >= ? "
+                "AND MIN(a.ended_at) < ?", (*args, float(since), float(until))))
+            finished = [dict(r) for r in rows]
+            out["finished"] = finished
+            ids = [r["card_id"] for r in finished]
+            for i in range(0, len(ids), 500):
+                chunk = ids[i:i + 500]
+                marks = ",".join("?" * len(chunk))
+                for r in self._conn.execute(
+                        "SELECT id, card_id, started_at, ended_at, disposition, "
+                        "session_id, sequence FROM lifecycle_attempts "
+                        f"WHERE card_id IN ({marks}) AND disposition != 'removed' "
+                        "AND phase = 'implementation' "
+                        "ORDER BY card_id, id", chunk):
+                    out["attempts"].setdefault(r["card_id"], []).append(dict(r))
+                for r in self._conn.execute(
+                        "SELECT card_id, utc_start, utc_end, category, cause "
+                        f"FROM lifecycle_spans WHERE card_id IN ({marks}) "
+                        "AND coverage='complete' AND category IN "
+                        "('queue','execution','review','rework') "
+                        "ORDER BY card_id, utc_start", chunk):
+                    out["spans"].setdefault(r["card_id"], []).append(dict(r))
+            started_sql = (
+                "SELECT a.id AS id, a.card_id AS card_id, a.started_at AS started_at, "
+                "a.sequence AS sequence, c.title AS title, "
+                "(SELECT MIN(b.id) FROM lifecycle_attempts b WHERE b.card_id=a.card_id "
+                "AND b.disposition != 'removed') AS first_id "
+                "FROM lifecycle_attempts a JOIN lifecycle_cards c "
+                "ON c.card_id=a.card_id "
+                "WHERE a.started_at >= ? AND a.started_at < ? "
+                "AND a.disposition != 'removed' AND a.phase='implementation' ")
+            sargs = [float(since), float(until)]
+            if root:
+                started_sql += "AND c.root=? "
+                sargs.append(root)
+            for r in self._conn.execute(started_sql, sargs):
+                out["started"].append({
+                    "card_id": r["card_id"], "started_at": r["started_at"],
+                    "title": r["title"] or "", "sequence": r["sequence"],
+                    "is_first": r["id"] == r["first_id"] and not (r["sequence"] or 0),
+                })
+        return out
+
     def _empty_snapshot(self, root, card_id):
         return {
             "root": root, "card_id": card_id, "cards": {}, "episodes": [],

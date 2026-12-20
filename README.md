@@ -34,7 +34,7 @@ minutes; Dark Army answers each one where you already look.
 
 - **What is the whole picture?** The window opens its top bar on
   **dashboard**: what needs a decision now, the live fleet with each run's
-  estimated progress, Mission Control, usage limits, the Mac's load (a
+  estimated progress, Lead Agents, usage limits, the Mac's load (a
   resources box names which agent and card is using how much CPU and memory)
   and a pipeline from Prep to Live, narrowed to the project you picked on the
   rail.
@@ -212,7 +212,7 @@ rather than made for you.
   limits; you can switch accounts there on the Mac or the phone. *Automatic*
   starts the next card on Main, or on the first other account under 90% of
   its five-hour window, and each card says which account it ran on. With
-  hand-off on, a running session or Mission Control that reaches its limit
+  hand-off on, a running session or Lead Agents that reaches its limit
   continues on another account with a full brief of where it was.
 - **Default assistant and load ceiling.** Settings → **Board** sets the
   assistant a new card gets (Claude unless you pick another), and *Load
@@ -236,7 +236,7 @@ rather than made for you.
 
 Pair once: Settings → **Devices** → *Pair a device…*, and scan the QR code with
 the phone. The app asks for Face ID on every open and has five tabs:
-Dashboard (what needs you now, the live fleet, Mission Control, limits and the
+Dashboard (what needs you now, the live fleet, Lead Agents, limits and the
 pipeline, with the full Needs you list one press away), Fleet, Board, Comm and
 a Menu, on a floating bar along the bottom that carries the Needs you count
 on Dashboard. Fleet shows each agent as a card tile with one state mark, the
@@ -245,7 +245,7 @@ in Prep, Start in Backlog) as a button, the Board's FILTER and badges match
 the Mac's, and the Board also shows what is live after a deploy. A card opens
 on fixed tabs (Summary, Work, Plan, Messages, Edit), an agent reopens on the
 page you last left it on, its Main opens on what it needs from you and how
-far its card has come, and Comm pages through Mission Control's terminals
+far its card has come, and Comm pages through Lead Agents' terminals
 with a swipe. The Menu holds the Autopilot page, History and a read-only
 Flags list. Long-press a project chip to hide that
 project on the phone and the Mac alike. A Lock Screen card shows the agent at
@@ -257,7 +257,7 @@ and a reply box, and a permission prompt can be allowed or denied from the
 Lock Screen card, the Dynamic Island or the widget (each asks you to unlock
 first), and *Acknowledge* there takes the agent off the card. Control Center gets a Needs you count and a New card button, and
 *Quick decisions* on Needs you walks finished and planned cards one at a
-time. Comm on the phone can send Mission Control a photo or a screenshot.
+time. Comm on the phone can send Lead Agents a photo or a screenshot.
 
 At home it talks to the Mac over your Wi-Fi
 (*Phone access*). Away from home it goes through a relay you deploy yourself
@@ -279,16 +279,16 @@ Apple developer team; [ios/README.md](ios/README.md) has the build.
 - **Where cards run.** Settings → **Board** → *Where Start opens its terminal*
   picks Dark Army's own terminal (hosted, shown in the window) or a Terminal.app
   window.
-- **Mission Control.** **Comm** (a group in the window's Terminals view, and
-  a tab on the phone) is a standing chief-of-staff session, wearing Captcha's
+- **Lead Agents.** **Comm** (a group in the window's Terminals view, and
+  a tab on the phone) is a standing lead session, wearing Captcha's
   face, that you can ask about the whole board or tell to file a card, start
   one or set up a new project folder. Four shortcuts sit above the field:
   *Clear*, *Stop*, *Needs me* and *Continue*; Esc stops a reply too. Its chat
   shows the words with day dividers and a copy button on each row, completes
   paths and slash commands as you type, says *Can't reach the Mac* when the
   link drops, and a chat | terminal switch shows the raw screen. Helpers it
-  spawns show in the conversation and on Fleet while they run. Extra Mission
-  Control terminals close from their own tab (× on the Mac, a long press on
+  spawns show in the conversation and on Fleet while they run. Extra Lead
+  Agents terminals close from their own tab (× on the Mac, a long press on
   the phone).
 - **Goals and autopilot.** `/goal` asks what done means, the deadline and a
   budget, and files a goal card. Its START turns on a pilot that plans and
@@ -307,9 +307,9 @@ Apple developer team; [ios/README.md](ios/README.md) has the build.
   switches it off. Every project Dark Army builds gets the same `/analytics`
   skill, and every plan starts from the numbers.
 - **Daily analytics review.** With read access configured, once a day
-  Mission Control reads each project's numbers and files at most three
+  Lead Agents reads each project's numbers and files at most three
   suggestion cards per project in Prep: what to improve, rebuild, add or
-  start measuring. It runs only when Mission Control is already open and
+  start measuring. It runs only when Lead Agents is already open and
   quiet, never repeats an open card, and never starts or moves anything.
   Settings → **General** → *Analytics* → *Review the numbers daily and
   suggest cards* turns it off.
@@ -332,7 +332,7 @@ Apple developer team; [ios/README.md](ios/README.md) has the build.
   test that would have caught it, and a **Scout: Weekly retrospective** card
   that you start reads the week's runs and files at most three cards for the
   worst trends.
-- **Terminals as a chat.** Every hosted terminal, Mission Control's included,
+- **Terminals as a chat.** Every hosted terminal, Lead Agents' included,
   reads as a conversation: your words on the right, the agent's under its
   name, tool calls folded into one line, and questions and permission prompts
   answered in place. Settings → **General** → *Hosted terminal* → *Terminals
@@ -352,10 +352,10 @@ Apple developer team; [ios/README.md](ios/README.md) has the build.
   through them is sealed.
 - Only folders you enrol are watched.
 - Agents start only from your own press: START, a drag, a card you ticked to
-  start when planned, a goal you started, or Mission Control; *Dark Army
+  start when planned, a goal you started, or Lead Agents; *Dark Army
   may start sessions* removes that entirely. The things Dark Army sets going
   by itself are the daily analytics review, which only types one line into a
-  Mission Control you already opened, and nightly maintenance once you switch
+  Lead Agents you already opened, and nightly maintenance once you switch
   it on; both only file Prep cards.
 - A phone buzz shows the agent's question and the card's title on your Lock
   Screen and travels through Apple's push service in plaintext.

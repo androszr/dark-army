@@ -144,7 +144,7 @@ extension AppDelegate {
                         ? nil : event
                 case .triage(let intent):
                     // ⌥⌘1 / ⌥⌘2: the detail's tabs. Consumed even where no
-                    // tabs are on show (Mission Control's column), so the
+                    // tabs are on show (Lead Agents' column), so the
                     // press never reaches SwiftTerm's unhandled-selector
                     // print; the view does nothing with it there.
                     self.keys.send(intent)
@@ -263,8 +263,6 @@ extension AppDelegate {
                                              filterActive: self.keys.filterActive,
                                              detailOpen: self.keys.detailOpen,
                                              drilledIn: self.keys.drilledIn,
-                                             historyRun: self.keys.historyRun,
-                                             historyDay: self.keys.historyDay,
                                              historyOpen: self.keys.historyOpen,
                                              reportOpen: self.keys.reportOpen,
                                              reportsOpen: self.keys.reportsOpen,
@@ -286,10 +284,6 @@ extension AppDelegate {
                     // tells this monitor letters are being typed.
                     self.keys.send(.endEditing)
                     self.panel?.makeFirstResponder(nil)
-                case .closeHistoryRun:
-                    self.keys.send(.closeHistoryRun)
-                case .closeHistoryDay:
-                    self.keys.send(.closeHistoryDay)
                 case .leaveHistory:
                     self.keys.send(.leaveHistory)
                 case .closeReport:

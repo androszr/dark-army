@@ -82,6 +82,17 @@ final class DaemonClient: ObservableObject {
     /// A refresh over a held report failed (not merely cancelled): the
     /// subtitle says "could not refresh" instead of dropping "refreshing…".
     @Published var historyRefreshFailed = false
+    /// History's insights (`Insights.Report`, `loadInsights`): the headline,
+    /// figures, trend and to-do lines the daemon composes. Read beside the
+    /// report above, for the same range and project.
+    @Published var insightsLoad: InsightsLoad = .idle
+    /// The insights request actually in flight, `"range\u{1}root"` — the
+    /// same re-entry guard `historyFetching` is, for the same reason.
+    var insightsFetching: String?
+    /// Insights already read, by `"range\u{1}root"`, newest last; a range
+    /// seen before shows at once while it is read again (`historyHeld`'s rule
+    /// and limit).
+    var insightsHeld: [(key: String, report: Insights.Report, at: Date)] = []
     /// The History page's narrow feed (`HistoryFeed`): the page observes
     /// this, never the client.
     lazy var historyFeed = HistoryFeed(client: self)
@@ -884,20 +895,20 @@ final class DaemonClient: ObservableObject {
     /// `postAny` stays as it is: its 22 callers read `detail` only on a
     /// refusal, and `startSelected` writes `result.detail` into a slot on
     /// success, so it would start showing a report if `postAny` kept it.
-    func postReporting(_ body: [String: String]) async -> ActionResult {
+    func postReporting(_ body: [String: Any]) async -> ActionResult {
         var req = request("/api/action")
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         guard let (data, response) = try? await URLSession.shared.data(for: req) else {
-            PanelUsage.shared.requestFailed(kind: body["action"], code: 0)
+            PanelUsage.shared.requestFailed(kind: body["action"] as? String, code: 0)
             return ActionResult(ok: false, detail: "The daemon did not answer.")
         }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         noteAuthRefused(code)
         let result = Self.reportingResult(code: code, data: data)
         if code != 200 {
-            PanelUsage.shared.requestFailed(kind: body["action"], code: code,
+            PanelUsage.shared.requestFailed(kind: body["action"] as? String, code: code,
                                             refusal: result.refusalCode)
         }
         return result

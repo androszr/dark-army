@@ -95,7 +95,7 @@ def test_the_key_is_not_a_daemon_or_phone_thing():
     daemon_dir = ROOT / "host" / "dark_army_daemon"
     for path in daemon_dir.rglob("*.py"):
         if path.name == "setting_asks.py":
-            # The one exception: Mission Control's closed list of six
+            # The one exception: Lead Agents' closed list of six
             # proposable switches names the key as an *id*, never reads or
             # writes the preference (`setting_asks.PROPOSABLE`).
             continue
