@@ -155,12 +155,18 @@ struct ChiefAsksList: View {
                             .fixedSize(horizontal: false, vertical: true)
                         ForEach(Array(ask.options.enumerated()), id: \.offset) { _, option in
                             Button { onOption(ask, option.label) } label: {
+                                // Wrapped, never truncated: an option is read
+                                // whole before it is pressed.
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(option.label).font(Theme.mono(11))
+                                        .multilineTextAlignment(.leading)
+                                        .fixedSize(horizontal: false, vertical: true)
                                     if !option.detail.isEmpty {
                                         Text(option.detail)
                                             .font(Theme.mono(10))
                                             .foregroundStyle(Theme.dim)
+                                            .multilineTextAlignment(.leading)
+                                            .fixedSize(horizontal: false, vertical: true)
                                     }
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
