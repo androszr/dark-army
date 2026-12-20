@@ -551,8 +551,19 @@ echo "==> Built: $APP"
 # Install if requested
 if [ "$INSTALL" = 1 ]; then
     echo "==> Installing to /Applications..."
-    rm -rf "/Applications/$APP_NAME.app"
-    cp -R "$APP" "/Applications/$APP_NAME.app"
+    # Synced in place, not deleted and copied: the two .app folders keep
+    # their identity, so a Dock icon pinned from any build stays the one icon
+    # the next build lights up. rsync writes each file beside the old one and
+    # renames it over, so a running copy keeps the bytes it mapped. A synced
+    # copy that does not verify is replaced the old way.
+    if [ -d "/Applications/$APP_NAME.app" ] \
+            && rsync -a --delete "$APP/" "/Applications/$APP_NAME.app/" \
+            && codesign --verify --strict "/Applications/$APP_NAME.app" 2>/dev/null; then
+        :
+    else
+        rm -rf "/Applications/$APP_NAME.app"
+        cp -R "$APP" "/Applications/$APP_NAME.app"
+    fi
     if [ -x "$LSREGISTER" ]; then
         # Register the installed copy explicitly and unregister the build output
         # again — the copy above can put dist back in the database.

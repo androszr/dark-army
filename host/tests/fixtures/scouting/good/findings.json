@@ -9,6 +9,7 @@
      "insights": ["Add a bounded ring of raw payloads to event_log so a bug report carries its own reproduction.", "Add a replay helper under tools/ that feeds a saved payload file to the hook door."],
      "touches": ["host/dark_army_daemon/event_log.py", "tools"],
      "effort": "S", "evidence": "\"Every flaky agent bug we fixed started with a saved payload.\"",
+     "today": "host/dark_army_daemon/event_log.py:1 keeps summarised events, not the raw payloads.",
      "who_benefits": "The person who debugs Dark Army sessions.",
      "intended_benefit": "A bug report becomes a test in minutes.",
      "success_criterion": "A saved payload replays into the daemon and reproduces the session row."},
@@ -18,12 +19,14 @@
      "insights": ["Read run_figures on the tile and draw it verbatim."],
      "touches": ["panel"], "effort": "M",
      "evidence": "\"A visible meter changed how people prompted.\"",
+     "today": "docs/context-board.md:1 draws run_figures on the card screen, not the tile.",
      "who_benefits": "", "intended_benefit": "", "success_criterion": ""},
     {"id": "quiet-hours", "rank": 3, "priority": "low", "kind": "polish",
      "title": "Quiet hours for banners",
      "summary": "Mute banners overnight unless a card is blocked.",
      "insights": ["Add a quiet window preference."],
      "touches": [], "effort": "L",
-     "evidence": "\"Notification fatigue is the first reason people mute a tool.\""}
+     "evidence": "\"Notification fatigue is the first reason people mute a tool.\"",
+     "today": "docs/context-panel.md:1 has no quiet window for banners."}
   ]
 }

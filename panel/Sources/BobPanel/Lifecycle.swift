@@ -50,6 +50,46 @@ func stdinIsDriven() -> Bool {
     return kind == S_IFIFO || kind == S_IFSOCK
 }
 
+/// A click on a pinned Dock icon while Dark Army is not running.
+///
+/// The Dock icon is this panel's — the nested `Dark Army.app` inside the
+/// installed app's Resources — because the menu bar around it is
+/// `LSUIElement`. Pinned, a click with nothing running launches the panel on
+/// its own through LaunchServices: parent launchd, stdin `/dev/null`, no
+/// `--hidden`. That instance would be an orphan the watchdog ends at once, and
+/// with no menu bar there is no daemon behind it anyway. So it hands the click
+/// to the app around it — `--show-panel` for a menu bar that is not running,
+/// and `showRequest` for one that is (its panel crashed, or has not started) —
+/// and leaves. One icon, whatever is running.
+enum DockLaunch {
+    /// The distributed notification the menu bar answers by opening the panel.
+    static let showRequest = "com.bob-companion.panel.dock-open"
+    /// The launch argument that makes a starting menu bar open the panel.
+    static let showArgument = "--show-panel"
+
+    /// True only for a launch nobody drives: not the menu bar's `--hidden`
+    /// child, not a piped `swift run`, and parented by launchd.
+    static func shouldHandOff(owned: Bool, driven: Bool, parent: pid_t) -> Bool {
+        !owned && !driven && parent == 1
+    }
+
+    /// The installed app around this executable, when it is
+    /// `<Outer>.app/Contents/Resources/<Inner>.app/Contents/MacOS/<exe>`;
+    /// nil for a dev build, a bare binary or any other layout.
+    static func outerApp(executable: String) -> URL? {
+        let parts = (executable as NSString).pathComponents
+        let n = parts.count
+        guard n >= 8,
+              parts[n - 2] == "MacOS", parts[n - 3] == "Contents",
+              parts[n - 4].hasSuffix(".app"),
+              parts[n - 5] == "Resources", parts[n - 6] == "Contents",
+              parts[n - 7].hasSuffix(".app")
+        else { return nil }
+        return URL(fileURLWithPath: NSString.path(withComponents: Array(parts[0...(n - 7)])),
+                   isDirectory: true)
+    }
+}
+
 /// The path of a running process, or nil if it is gone.
 private func executablePath(of pid: pid_t) -> String? {
     var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)

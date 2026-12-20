@@ -42,6 +42,20 @@ final class CommChatTests: XCTestCase {
         XCTAssertTrue(empty.turns.isEmpty)
     }
 
+    func testThePersonsPastedPicturesRideTheirBubble() {
+        let turns = [
+            CommChat.Turn(seq: 0, kind: "user", ts: 1, text: "look\n[Image #1]",
+                          files: ["/p/a.png"]),
+            CommChat.Turn(seq: 1, kind: "user", ts: 2, text: "  ", files: ["/p/b.png"]),
+            CommChat.Turn(seq: 2, kind: "user", ts: 3, text: ""),
+        ]
+        let bubbles = CommChat.chatBubbles(turns)
+        XCTAssertEqual(bubbles.map(\.role), [.person, .person])
+        XCTAssertEqual(bubbles.map(\.files), [["/p/a.png"], ["/p/b.png"]])
+        XCTAssertTrue(CommChat.drawsBubble(kind: "user", text: "", hasFiles: true))
+        XCTAssertFalse(CommChat.drawsBubble(kind: "user", text: ""))
+    }
+
     func testOnlyNewAnswersFadeIn() {
         let late = CommChat.Bubble(id: 10, role: .agent, text: "x", ts: 0, lastSeq: 10)
         XCTAssertTrue(CommChat.animates(late, baseline: 4))

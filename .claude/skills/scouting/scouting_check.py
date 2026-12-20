@@ -11,6 +11,7 @@ with a readable `report.md` and this file beside it:
                 "title": "...", "summary": "...",
                 "insights": ["..."], "touches": ["host/..."],
                 "effort": "S", "evidence": "...",
+                "today": "What Dark Army does now, at path:line.",
                 "who_benefits": "...", "intended_benefit": "...",
                 "success_criterion": "..."}]}
 
@@ -68,6 +69,22 @@ MAX_OBJECTIVE = 1000
 MIN_INSPIRATION = 40
 MAX_INSPIRATION = 1500
 OBJECTIVE_KEYS = ("who_benefits", "intended_benefit", "success_criterion")
+
+#: The skill's shortlist (strict `check` only; `parse` still reads up to
+#: `MAX_IDEAS`). The person plans the top one to three of a page and deletes
+#: the tail (Dec 2026: 14 of 47 ideas planned, one page deleted whole), so a
+#: run writes a shortlist and puts the rest under *Considered and set aside*.
+SHORTLIST_PAGE = 6
+SHORTLIST_REPO = 10
+#: `high` has to mean something: at most this many per list.
+MAX_HIGH = 2
+#: Every idea names what Dark Army does today at a checked `path:line`, so a
+#: ranked idea never rests on an unchecked premise (20 Dec 2026: a top idea
+#: shipped with "not checked in code" as its open question).
+MAX_TODAY = 600
+TODAY_CITE_RE = re.compile(r"[\w./-]+\.[A-Za-z0-9]+:\d+")
+GITHUB_URL_RE = re.compile(r"^https?://(www\.)?github\.com/[^/\s]+/[^/\s]+",
+                           re.IGNORECASE)
 
 OK = "ok"
 
@@ -169,9 +186,21 @@ def check(obj) -> list:
     if not isinstance(ideas, list):
         problems.append("missing ideas")
         return problems
-    if not MIN_IDEAS <= len(ideas) <= MAX_IDEAS:
-        problems.append("ideas must number %d to %d, not %d"
-                        % (MIN_IDEAS, MAX_IDEAS, len(ideas)))
+    source = obj.get("source")
+    repo = isinstance(source, dict) and isinstance(source.get("url"), str) \
+        and bool(GITHUB_URL_RE.match(source["url"]))
+    shortlist = SHORTLIST_REPO if repo else SHORTLIST_PAGE
+    if not MIN_IDEAS <= len(ideas) <= shortlist:
+        problems.append("ideas must number %d to %d for %s, not %d: keep the"
+                        " shortlist and list the rest under Considered and"
+                        " set aside"
+                        % (MIN_IDEAS, shortlist,
+                           "a repository" if repo else "a page", len(ideas)))
+    highs = sum(1 for i in ideas
+                if isinstance(i, dict) and i.get("priority") == "high")
+    if highs > MAX_HIGH:
+        problems.append("at most %d high ideas, not %d: high is the one or"
+                        " two a person should plan first" % (MAX_HIGH, highs))
     seen = set()
     ranks = []
     for position, idea in enumerate(ideas, start=1):
@@ -183,6 +212,13 @@ def check(obj) -> list:
         if isinstance(idea, dict) and idea.get("kind") not in KINDS:
             problems.append("%s: kind must be one of %s"
                             % (label, ", ".join(KINDS)))
+        if isinstance(idea, dict):
+            today = _text(idea.get("today"), 1, MAX_TODAY)
+            if today is None or not TODAY_CITE_RE.search(today):
+                problems.append(
+                    "%s: today must be 1 to %d characters naming what Dark"
+                    " Army does now at a path:line you read"
+                    % (label, MAX_TODAY))
         if isinstance(idea, dict):
             ident = idea.get("id")
             if isinstance(ident, str):
