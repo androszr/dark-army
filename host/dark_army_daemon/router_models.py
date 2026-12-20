@@ -44,8 +44,9 @@ ROUTER_CAVEAT = ("Runs through the model router on this Mac: the router "
 
 HOW_TO = ("Install Claude Code Router (npm install -g "
           "@musistudio/claude-code-router), run ccr start, add your "
-          "providers and models on its page, then switch this on. Dark Army "
-          "never installs or starts it.")
+          "providers and models on its page, leave its Agent Profiles off "
+          "(Dark Army picks the router per session), then switch this on. "
+          "Dark Army never installs or starts it.")
 
 #: One to five segments joined by `/` or `,`; each starts with a letter or
 #: digit, then `[A-Za-z0-9._:@+-]`; no `..`; at most 120 characters.
@@ -246,8 +247,9 @@ def takeover(read: Optional[Callable] = None) -> list:
 def takeover_headline(agents) -> str:
     who = " and ".join(agents)
     return (f"The model router has taken over every {who} session on this "
-            "Mac \u2014 turn off its global profile (ccr ui) or restore "
-            "the .ccr-original settings file")
+            "Mac \u2014 switch off its Claude Code and Codex profiles under "
+            "Agent Profiles in ccr ui, or restore the .ccr-original "
+            "settings files")
 
 
 def compose_section(enabled: bool, reading: dict, typed, key_set: bool,
