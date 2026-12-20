@@ -134,7 +134,15 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
   authenticates nothing, so its port, pid and session id are merely
   *claimed*; the first channel to claim a session keeps it while it
   heartbeats (`CHANNEL_CLAIM_SECONDS`, 45s — over the channel's 30s
-  heartbeat, under the 95s staleness window).
+  heartbeat, under the 95s staleness window). **A replaced copy reaches a
+  running session** (`RESUME_ENV`): Claude Code reads `tools/list` once, and
+  a terminal the pty broker keeps alive outlives every rebuild, so the active
+  Claude copy, idle and with no prompt open, re-execs itself when its script
+  on disk is replaced by one that compiles and can resume — keeping its port
+  (inherited fd) and secret (through a pipe, never the environment) so the
+  claim never moves — then sends `notifications/tools/list_changed`
+  (`listChanged: true` on that copy only). The install writes the copy by
+  rename, never in place (`tests/test_channel_reload.py`).
 
   **Twenty-five tools, the only inbound verbs here** (two are the pilots' shared lessons, `docs/pilot-lessons.md`), each scoped so that winning
   the attach race gains an attacker nothing they did not have. In full, and

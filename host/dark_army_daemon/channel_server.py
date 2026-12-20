@@ -75,6 +75,7 @@ import json
 import os
 import re
 import secrets
+import select
 import socket
 import subprocess
 import sys
@@ -193,6 +194,21 @@ def daemon_address(sock_path: str = "", port: int = 0):
 #: has been open all day is reachable again a minute later.
 HEARTBEAT_SECONDS = 30.0
 
+#: **A long-lived session picks up a newer channel without a restart.** Claude
+#: Code reads `tools/list` once, when it spawns this process, and a terminal the
+#: pty broker keeps alive (Lead Agents above all) outlives every rebuild: before
+#: this, a verb added at 21:06 never reached a tab opened at 20:12, and a Chief
+#: Agent hand-off asking for it failed. So the active Claude copy checks, while
+#: idle, whether its own script on disk was replaced; when it was, and the new
+#: file compiles, carries `RESUME_ENV` and ends on the entry block, it re-execs
+#: itself — same pid, same stdio — keeping its listening port (the socket's fd
+#: is inherited) and its secret (handed over through a pipe, never the
+#: environment or a file), so the daemon sees nothing change. The new copy then
+#: sends `notifications/tools/list_changed` and Claude Code reloads the list.
+#: Never while a permission prompt is open or a partial line is buffered.
+RELOAD_CHECK_SECONDS = 20.0
+RESUME_ENV = "DARK_ARMY_CHANNEL_RESUME"
+
 #: What the session is told about these events, and it has to distinguish two
 #: kinds — the first version of this said "informational and one-way, nothing to
 #: reply to", which was true when Dark Army could only announce things and became a
@@ -300,8 +316,9 @@ def initialize_result(protocol_version: str, host: str = HOST_CLAUDE,
     `KNOWLEDGE_READ_TOOL`, where that omission is the argument.
     """
     name = _known_name(name)
-    capabilities = {"tools": {"listChanged": False}}
     speaks = host == HOST_CLAUDE and active
+    # Only the copy that reloads itself (`RESUME_ENV`) promises a changing list.
+    capabilities = {"tools": {"listChanged": speaks}}
     if speaks:
         capabilities["experimental"] = {
             "claude/channel": {},
@@ -2159,7 +2176,13 @@ class ChannelServer:
     def __init__(self, stdin=None, stdout=None, daemon_port: int = DAEMON_PORT,
                  host: str = HOST_CLAUDE, name: str = CURRENT_NAME,
                  active: bool = True, parent: str | None = None,
-                 daemon_sock: str = DAEMON_SOCKET):
+                 daemon_sock: str = DAEMON_SOCKET, script: str = "",
+                 argv: list | None = None):
+        #: This process's own script and arguments, for the reload
+        #: (`RESUME_ENV`). Empty — no reload — unless `main` ran as a script.
+        self._script = script or ""
+        self._argv = list(argv or [])
+        self._script_stamp = _file_stamp(self._script) if self._script else None
         self._in = stdin if stdin is not None else sys.stdin
         self._out = stdout if stdout is not None else sys.stdout
         self._daemon_port = daemon_port
@@ -3549,30 +3572,141 @@ class ChannelServer:
                                  "message": f"method not found: {method}"}})
 
     def run(self) -> None:
+        resume = os.environ.pop(RESUME_ENV, "")
+        resumed = False
         if self.active:
-            self.listen()
+            resumed = bool(resume) and self._adopt(resume)
+            if not resumed:
+                self.listen()
             threading.Thread(target=self.serve_daemon, daemon=True).start()
             threading.Thread(target=self.heartbeat, daemon=True).start()
+        if resumed:
+            # Claude Code already holds the old list; this makes it ask again.
+            self.send({"jsonrpc": "2.0",
+                       "method": "notifications/tools/list_changed"})
         # A passive copy opens no socket and runs no thread: it answers the
         # handshake and the two tool methods on stdio, and nothing else.
-        for line in self._in:
-            line = line.strip()
-            if not line:
+        fd = self._stdin_fd() if self._script else None
+        if fd is None:
+            for line in self._in:
+                self._handle_line(line)
+            return
+        buf = b""
+        while True:
+            ready, _, _ = select.select([fd], [], [], RELOAD_CHECK_SECONDS)
+            if not ready:
+                # Idle: nothing half-read, so a reload loses no message.
+                if not buf and self._reload_due():
+                    self._reload()
                 continue
-            try:
-                msg = json.loads(line)
-            except ValueError:
-                continue
-            try:
-                self.handle_stdio_message(msg)
-            except Exception as exc:
-                # A handler bug on one message must not end the process —
-                # exiting here silently severs the session's only channel.
-                # And a request is still answered: an unanswered id is a
-                # session waiting until its client gives up (thirty minutes
-                # for a tool call), so the failure goes back as an error.
-                self._answer_failed(msg, exc)
-                continue
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                if buf:
+                    self._handle_line(buf.decode("utf-8", "replace"))
+                return
+            buf += chunk
+            while b"\n" in buf:
+                line, buf = buf.split(b"\n", 1)
+                self._handle_line(line.decode("utf-8", "replace"))
+
+    def _handle_line(self, line: str) -> None:
+        line = line.strip()
+        if not line:
+            return
+        try:
+            msg = json.loads(line)
+        except ValueError:
+            return
+        try:
+            self.handle_stdio_message(msg)
+        except Exception as exc:
+            # A handler bug on one message must not end the process —
+            # exiting here silently severs the session's only channel.
+            # And a request is still answered: an unanswered id is a
+            # session waiting until its client gives up (thirty minutes
+            # for a tool call), so the failure goes back as an error.
+            self._answer_failed(msg, exc)
+
+    # -- reloading a replaced script (`RESUME_ENV`) ---------------------------
+
+    def _stdin_fd(self):
+        """The raw fd under stdin, or None for a test's in-memory stream."""
+        try:
+            return self._in.fileno()
+        except (AttributeError, OSError, ValueError):
+            return None
+
+    def _reload_due(self) -> bool:
+        """Whether the script on disk is a newer, whole, resumable channel."""
+        if not (self._script and self.active and self.host == HOST_CLAUDE
+                and self._sock is not None and self.secret):
+            return False
+        if self.pending:
+            return False   # a prompt is open: its verdict must reach this port
+        stamp = _file_stamp(self._script)
+        if stamp is None or stamp == self._script_stamp:
+            return False
+        try:
+            source = Path(self._script).read_text(encoding="utf-8")
+            compile(source, self._script, "exec")
+        except (OSError, SyntaxError, ValueError):
+            return False   # half-written or broken: try again next idle tick
+        if RESUME_ENV not in source or \
+                'if __name__ == "__main__":' not in source[-400:]:
+            # An older copy could not resume: it would take a new port and be
+            # refused as a second claim. Stay on this one.
+            self._script_stamp = stamp
+            return False
+        return True
+
+    def _reload(self) -> None:
+        """Re-exec the replaced script, handing over the port and the secret."""
+        assert self._sock is not None
+        read_fd, write_fd = os.pipe()
+        try:
+            os.write(write_fd, self.secret.encode("utf-8"))
+        finally:
+            os.close(write_fd)
+        listen_fd = self._sock.fileno()
+        try:
+            os.set_inheritable(read_fd, True)
+            os.set_inheritable(listen_fd, True)
+            env = dict(os.environ)
+            env[RESUME_ENV] = f"{listen_fd}:{read_fd}"
+            os.execve(sys.executable,
+                      [sys.executable, self._script] + self._argv, env)
+        except OSError:
+            # Exec refused: keep serving on the old copy, and do not retry
+            # this same file every idle tick.
+            os.set_inheritable(listen_fd, False)
+            os.close(read_fd)
+            self._script_stamp = _file_stamp(self._script)
+
+    def _adopt(self, resume: str) -> bool:
+        """Take over the port and secret a reloading predecessor handed down."""
+        try:
+            listen_text, pipe_text = resume.split(":", 1)
+            listen_fd, pipe_fd = int(listen_text), int(pipe_text)
+        except ValueError:
+            return False
+        try:
+            chunks = []
+            while True:
+                chunk = os.read(pipe_fd, 4096)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+            os.close(pipe_fd)
+            secret = b"".join(chunks).decode("utf-8")
+            sock = socket.socket(fileno=listen_fd)
+            os.set_inheritable(listen_fd, False)
+            port = sock.getsockname()[1]
+        except (OSError, ValueError):
+            return False
+        if not secret or not port:
+            return False
+        self._sock, self.port, self.secret = sock, port, secret
+        return True
 
     def _answer_failed(self, msg, exc) -> None:
         """Answer a request whose handler raised. A tool call gets an
@@ -3597,7 +3731,16 @@ class ChannelServer:
             pass  # stdout itself is gone; there is nobody left to answer
 
 
-def main(argv=None) -> None:
+def _file_stamp(path: str):
+    """What says a file was replaced: inode, size and modification time."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_ino, st.st_size, st.st_mtime_ns)
+
+
+def main(argv=None, script: str = "") -> None:
     host = host_from_argv(argv)
     name = name_from_argv(argv)
     if host == HOST_CLAUDE:
@@ -3607,8 +3750,10 @@ def main(argv=None) -> None:
     else:
         # Codex is registered once, under one name: always the active copy.
         parent, active = "", True
-    ChannelServer(host=host, name=name, active=active, parent=parent).run()
+    ChannelServer(host=host, name=name, active=active, parent=parent,
+                  script=script,
+                  argv=sys.argv[1:] if argv is None else argv).run()
 
 
 if __name__ == "__main__":
-    main()
+    main(script=os.path.realpath(__file__))
