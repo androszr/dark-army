@@ -61,7 +61,9 @@ CHIEF_NO_SUPPORT_REFUSAL = (
 CHIEF_ALL_BUSY_REFUSAL = (
     "all {n} {who} tabs are busy; hand it over again when one finishes")
 CHIEF_NO_TAB_REFUSAL = "there is no {who} tab {tab}"
-CHIEF_TAB_BUSY_REFUSAL = "{who} is still busy; try again when it finishes"
+CHIEF_TAB_LINE_FULL_REFUSAL = (
+    "{who} already has {n} hand-offs waiting; hand this over when it "
+    "finishes")
 
 
 class ChiefMixin:
@@ -255,6 +257,7 @@ class ChiefMixin:
         """Ready, and not already carrying a hand-off of Bob's."""
         state = self._chief_state()
         return (entry["tab"] not in state["pending"]
+                and not state.setdefault("queued", {}).get(entry["tab"])
                 and entry["session_id"] not in state["delegations"]
                 and self._delegate_ready(entry["session_id"]))
 
@@ -346,6 +349,85 @@ class ChiefMixin:
             session_id, target, tab, old_sid, text, fresh))
         state["pending"][tab] = task
 
+    def _delegate_queue(self, session_id: str, target: str, tab: str,
+                        text: str, label: str) -> tuple:
+        """A hand-off to a named tab that is busy waits in that tab's line,
+        and Dark Army delivers it when the tab finishes. `(ok, detail)`.
+
+        The busy tab used to refuse ("try again when it finishes"), which
+        left the work in Bob's memory: he told the person "queued" and
+        nothing was queued anywhere, so it went out only if a later briefing
+        happened to prompt him (20 Dec 2026)."""
+        state = self._chief_state()
+        line = state.setdefault("queued", {}).setdefault(tab, [])
+        where = chief.who_of(target, label)
+        if len(line) >= chief.MAX_QUEUED_PER_TAB:
+            return False, CHIEF_TAB_LINE_FULL_REFUSAL.format(
+                who=where, n=len(line))
+        line.append(text)
+        tasks = state.setdefault("queue_tasks", {})
+        if tab not in tasks:
+            tasks[tab] = asyncio.ensure_future(
+                self._delegate_queued(session_id, target, tab))
+        ahead = len(line) - 1
+        return True, (f"{where} is busy; Dark Army hands this over the moment "
+                      "it finishes" + (f" ({ahead} ahead of it)" if ahead
+                                       else ""))
+
+    async def _delegate_queued(self, session_id: str, target: str,
+                               tab: str) -> None:
+        """Deliver `tab`'s line, one hand-off at a time: each waits until
+        the tab is ready **and** its previous hand-off's answer has been
+        taken for Bob's briefing (`_chief_answers` pops it), so no answer is
+        overwritten. Gives up after `chief.QUEUED_WAIT_SECONDS`, or once the
+        tab has been gone for `chief.DELIVERY_WAIT_SECONDS`, and tells Bob."""
+        state = self._chief_state()
+        line = state.setdefault("queued", {}).setdefault(tab, [])
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + chief.QUEUED_WAIT_SECONDS
+        gone_since = None
+        label = ""
+        detail = "it stayed busy"
+        try:
+            while line and loop.time() < deadline:
+                await asyncio.sleep(2.0)
+                if tab in state["pending"]:
+                    continue
+                entry = next((p for p in self._delegate_pool(target)
+                              if p["tab"] == tab), None)
+                if entry is None or not entry["session_id"]:
+                    gone_since = gone_since or loop.time()
+                    if loop.time() - gone_since > chief.DELIVERY_WAIT_SECONDS:
+                        detail = "its tab closed"
+                        break
+                    continue
+                gone_since = None
+                sid, label = entry["session_id"], entry["label"]
+                if sid in state["delegations"] or not self._delegate_ready(sid):
+                    continue
+                text = line.pop(0)
+                ok, why = await self._delegate_send(
+                    session_id, sid, target, text, label)
+                if not ok:
+                    self._chief_note(
+                        f"\u26a0 {chief.who_of(target, label)} did not get a "
+                        f"waiting hand-off ({why}); hand it over again.")
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:                    # never a silent loss
+            logger.warning("a waiting hand-off could not be delivered",
+                           exc_info=True)
+            detail = str(exc) or "an error"
+        finally:
+            left = len(line)
+            state["queued"].pop(tab, None)
+            state.setdefault("queue_tasks", {}).pop(tab, None)
+        if left:
+            self._chief_note(
+                f"\u26a0 {chief.who_of(target, label or tab)} did not get "
+                f"{left} waiting hand-off{'s' if left > 1 else ''} ({detail}); "
+                "hand them over again.")
+
     async def chief_delegate(self, session_id: str, target: str,
                              message: str, tab: str = "") -> tuple:
         """Bob hands one message to a Lead Agents or Support Agents tab.
@@ -376,8 +458,8 @@ class ChiefMixin:
             if entry is None:
                 return False, CHIEF_NO_TAB_REFUSAL.format(who=who, tab=tab)
             if not self._delegate_free(entry):
-                return False, CHIEF_TAB_BUSY_REFUSAL.format(
-                    who=chief.who_of(target, entry["label"]))
+                return self._delegate_queue(session_id, target, tab, text,
+                                            entry["label"])
             ok, detail = await self._delegate_send(
                 session_id, entry["session_id"], target, text, entry["label"])
             if not ok:

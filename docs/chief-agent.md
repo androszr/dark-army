@@ -71,8 +71,15 @@ the channel port, never from the message.
   Otherwise the call refuses: every tab is busy. A delivery that never
   finds its tab ready within `chief.DELIVERY_WAIT_SECONDS` becomes a `⚠`
   line in his next briefing. A `tab` (an id, or `main`) continues that
-  conversation, uncleared, when it is free: how he passes the person's
-  answer back. The message is prefixed as coming from the Chief Agent
+  conversation, uncleared: how he passes the person's answer back, or
+  adds to work that tab is already doing. A named tab that is busy takes
+  the message into **its line** (`_delegate_queue`, at most
+  `chief.MAX_QUEUED_PER_TAB`): Dark Army delivers each in turn once the
+  tab is ready and its previous answer has gone into a briefing, and a
+  line still undelivered after `chief.QUEUED_WAIT_SECONDS` (or a tab gone
+  for `DELIVERY_WAIT_SECONDS`) becomes a `⚠` line. The line, never his
+  memory, carries the work: the busy tab once refused "try again", and he
+  told the person "queued" with nothing queued (20 Dec 2026). The message is prefixed as coming from the Chief Agent
   (`chief.delegation_text`) and tells the delegate to ask nothing of the
   person. The delegation is remembered, and the delegate's answer travels
   back in a briefing naming the tab. Diary `chief_delegated`, `kind`.

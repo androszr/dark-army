@@ -1179,7 +1179,9 @@ DELEGATE_TOOL = {
         "its answer, or its question for the person, comes back to you in a "
         "Dark Army briefing naming the tab. Give `tab` (that id, or 'main') "
         "to continue one conversation, uncleared — how you pass the "
-        "person's answer back to a delegate that asked. Only the Chief "
+        "person's answer back to a delegate that asked. A named tab that is "
+        "busy holds the message in its line and gets it the moment it "
+        "finishes, so send it now rather than later. Only the Chief "
         "Agent may call it."
     ),
     "inputSchema": {
