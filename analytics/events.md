@@ -168,7 +168,7 @@ anonymous `distinct_id`.
 
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
-| `papercut_reported` | an agent calls `dark_army_report_papercut` and the daemon answers (filed, folded into an open card, over a limit or turned down) | `status`, `kind` | Do agents report papercuts unprompted, about which kind of thing, and how often does a report fold or hit a limit? | mapped |
+| `papercut_reported` | an agent calls `dark_army_report_papercut` and the daemon answers (filed, folded into an open card, over a limit or turned down) | `status`, `kind`, `mirror` | Do agents report papercuts unprompted, about which kind of thing, how often does a report fold or hit a limit, and how often does a report about the pack reach Dark Army's own board? | mapped |
 
 ### Failures
 

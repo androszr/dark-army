@@ -23,7 +23,9 @@ no badge and no "Added by" line for it (both fall to `""`; nothing crashes),
 and its "Dark Army workflow" choice no longer keeps papercut cards, because
 they are no longer `workflow`. That is accepted, not patched: `keeps` never
 treats `papercut` as a subset of `workflow`. A newer phone on an older Mac
-offers Papercut, which matches no card there.
+offers Papercut, which matches no card there. A papercut mirrored to Dark
+Army's own board (`docs/agent-issues.md`, *Mirrored to Dark Army's own board*)
+has the same `filed_by` and reads as `workflow`, at Dark Army's root.
 
 `filed_by` wins over a session `author`. A card an agent filed because the
 person asked it to in chat reads as `workflow`: the daemon cannot tell
