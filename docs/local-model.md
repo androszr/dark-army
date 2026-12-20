@@ -137,13 +137,13 @@ file its cards (`propose_analytics_card` refuses any session but main's).
 - **Measured**: diary `mission_tab_opened` (`kind` claude / local),
   `local_launch_refused` and `local_run_ended` with `kind: mission`
   (`local_usage.observe` for a row `_observe_local_usage` marks `mission`), and
-  `local_model_chosen` with `surface: mission` from the Mac panel.
-- **No router.** `musistudio/claude-code-router` translates Claude Code's
-  Anthropic requests to other providers. Ollama already serves the Messages API
-  natively and the local launch already uses it, so a router would add a second
-  supervised process, a config, a port, a Node dependency and a translation layer
-  that can drift, for nothing this feature needs. It becomes worth it only to
-  put non-Ollama providers behind the same switch (a follow-up card).
+  `local_model_chosen` with `surface: mission` (`backend: ollama`) from the Mac
+  panel.
+- **Ollama only.** The + choice offers the local model through Ollama, which
+  serves the Messages API natively; it never offers a model router model. The
+  model router (*The model router* below) is a separate, per-session backend
+  for cards and terminals and stays off Mission Control (*What stays off the
+  router*).
 
 ## The figures, and their limits
 
