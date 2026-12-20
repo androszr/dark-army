@@ -89,18 +89,42 @@ struct PhoneBrandBar<Details: View>: View {
                 .padding(.horizontal, 14)
                 .background(glass ? Color.clear : Theme.bar)
         }
+        // One header from the screen's top edge down: the bar's ground runs
+        // up behind the status bar (Dec 2026), where a band of empty page
+        // and a gap used to sit between the clock and the bar. Drawn past
+        // the frame rather than ignoring the safe area, so it reaches the
+        // edge both as the pinned inset and as the Dashboard scroll's first
+        // row; the controls stay below the status bar.
+        let shape = UnevenRoundedRectangle(
+            cornerRadii: .init(bottomLeading: Glass.barRadius,
+                               bottomTrailing: Glass.barRadius),
+            style: .continuous)
         if glass {
             column
-                .glassBar(fallback: Theme.bar, fallbackStroke: nil)
-                .padding(.horizontal, 8)
-                .padding(.top, 4)
+                .background {
+                    shape.fill(Color.clear)
+                        .padding(.top, -Self.reachAbove)
+                        .signalGlass(in: shape, fallback: Theme.bar)
+                        .accessibilityHidden(true)
+                }
                 .overlay(alignment: .bottom) { linkDetails }
         } else {
             column
-                .background(Theme.bar)
+                .background {
+                    Theme.bar
+                        .padding(.top, -Self.reachAbove)
+                        .accessibilityHidden(true)
+                }
+                .overlay(alignment: .bottom) {
+                    Rectangle().fill(Theme.hair).frame(height: 1)
+                }
                 .overlay(alignment: .bottom) { linkDetails }
         }
     }
+
+    /// How far the header's ground reaches above the bar: past the tallest
+    /// status bar (a Dynamic Island phone's 59pt) with room for a pull.
+    private static var reachAbove: CGFloat { 140 }
 
     private var linkDetails: some View {
         Group {

@@ -431,8 +431,9 @@ ROUTER_TAKEOVER: list = []
 
 ROUTER_TAKEOVER_REFUSAL = (
     "the model router has taken over every {agent} session on this Mac, so "
-    "this would run on it without your say \u2014 turn off its global "
-    "profile in ccr ui (or restore the .ccr-original settings), then start "
+    "this would run on it without your say \u2014 switch off its {agent} "
+    "profile under Agent Profiles in ccr ui (or restore the .ccr-original "
+    "settings), then start "
     "again; pick a router model to run on it on purpose")
 
 

@@ -644,6 +644,10 @@ real columns and to what the prompt builders send.
   `_cards_sync_page` or SSE; marker `card_timeline_supported`,
   `CardTimeline` the third byte-pinned card rule (`test_card_timeline.py`).
 
+  **A build run's own reported steps join the timeline** as `run_*` steps and
+  a `run_path` (`card_run_steps.py`, `docs/channel-tools.md`,
+  `docs/lifecycle-timing.md`).
+
   A goal card's on-open read asked with `thread=1` also carries the goal's
   thread (`docs/phone-contract.md`, *A goal's thread is drawn on the card
   screen*).

@@ -892,6 +892,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             "default_tool": str(prefs.get("default_tool") or "claude"),
             # Dark Army's helpers on the local model; `""` is Claude.
             "helpers_local_model": str(prefs.get("helpers_local_model") or ""),
+            # Comm's + may offer Mission Control on the local model.
+            "mission_local_enabled": prefs.get("mission_local_enabled") is True,
+            "mission_local_model": str(prefs.get("mission_local_model") or ""),
             # The model router: the switch and the typed names, tolerant of
             # any other type (`docs/local-model.md`).
             "model_router_enabled": prefs.get("model_router_enabled") is True,
@@ -1156,6 +1159,11 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         # And the helpers' model, through its shape-checking setter.
         self._daemon.set_helpers_local_model(
             self._settings.get("helpers_local_model", ""))
+        # And Mission Control's local conversations, switch and model.
+        self._daemon.set_mission_local_enabled(
+            self._settings.get("mission_local_enabled", False))
+        self._daemon.set_mission_local_model(
+            self._settings.get("mission_local_model", ""))
         # And the model router's switch and names (a whole-attribute swap).
         self._daemon.set_model_router(
             self._settings.get("model_router_enabled", False),
@@ -2706,6 +2714,35 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         save_preferences(updates={"helpers_local_model": value})
         if self._daemon:
             self._daemon.set_helpers_local_model(value)
+            if self._loop:
+                asyncio.run_coroutine_threadsafe(
+                    self._daemon._publish_board(), self._loop)
+
+    def _set_mission_local_enabled(self, on: bool) -> None:
+        """Settings → Pipeline → Mission Control may run on the local model.
+        On the AppKit thread; stored, handed to the daemon as a whole
+        attribute swap (no wait) and the board republished through
+        `run_coroutine_threadsafe`, never `.result()`."""
+        on = on is True
+        self._settings["mission_local_enabled"] = on
+        save_preferences(updates={"mission_local_enabled": on})
+        if self._daemon:
+            self._daemon.set_mission_local_enabled(on)
+            if self._loop:
+                asyncio.run_coroutine_threadsafe(
+                    self._daemon._publish_board(), self._loop)
+
+    def _set_mission_local_model(self, value: str) -> None:
+        """Settings → Pipeline → Mission Control's local model: `""` (the
+        suggestion) or `local:<tag>`. `_set_helpers_local_model`'s shape."""
+        from dark_army_daemon import dispatch
+        value = str(value or "")
+        if value and not dispatch.local_tag(value):
+            value = ""
+        self._settings["mission_local_model"] = value
+        save_preferences(updates={"mission_local_model": value})
+        if self._daemon:
+            self._daemon.set_mission_local_model(value)
             if self._loop:
                 asyncio.run_coroutine_threadsafe(
                     self._daemon._publish_board(), self._loop)
@@ -4331,6 +4368,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_board_load_ceiling":     lambda app, v: app._set_board_load_ceiling(int(v)),
         "set_default_tool":           lambda app, v: app._set_default_tool(str(v)),
         "set_helpers_local_model":    lambda app, v: app._set_helpers_local_model(str(v)),
+        "set_mission_local_enabled":  lambda app, v: app._set_mission_local_enabled(v),
+        "set_mission_local_model":    lambda app, v: app._set_mission_local_model(str(v)),
         "set_model_router":           lambda app, v: app._set_model_router(v),
         "set_model_router_models":    lambda app, v: app._set_model_router_models(v),
         "set_model_router_key":       lambda app, v: app._set_model_router_key(v),

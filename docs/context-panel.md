@@ -766,7 +766,8 @@ the foot of the project rail (`ProjectRailRules.missionPress`; a second press
 closes the view, any project choice on the rail leaves it). It is no project
 tab: with `TerminalsPane.missionShown` the strip reads MISSION CONTROL, draws
 no project tabs and no git switch, and the pane draws `MissionTerminalColumn`
-alone, full width. The project tabs list only the rail's chosen projects
+alone, full width. The + may ask Claude or Local, and a local tab wears LOCAL
+(`docs/local-model.md`, *Mission Control on the local model*). The project tabs list only the rail's chosen projects
 (`ProjectRailRules.terminalsInScope`, `gitRootsInScope`). `CommRail` (drawn nowhere since 30 Nov) was the status line, the four quick-question chips, a
 `TextEditor` composer with the card composer's `DictateButton` gate, Send
 (`client.terminalInput(session:text:)`, the text route), Open where it is

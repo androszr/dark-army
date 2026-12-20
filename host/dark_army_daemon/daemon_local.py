@@ -191,6 +191,15 @@ class LocalModelMixin:
         """Fold this pass's live local rows into the ledger and log the runs
         that ended. Executor only (a file write when it changed)."""
         rows = []
+        try:
+            mission_local = {
+                str(e.get("session_id") or "")
+                for e in list((self.__dict__.get("_mission") or {}).get(
+                    "extras") or [])
+                if isinstance(e, dict) and e.get("local_model")}
+            mission_local.discard("")
+        except Exception:
+            mission_local = set()
         for category, entries in (snapshot or {}).items():
             if category == "abandoned":
                 continue
@@ -206,7 +215,9 @@ class LocalModelMixin:
                         "session_id": entry.get("session_id") or "",
                         "local_model": entry.get("local_model"),
                         "stop_failures": entry.get("stop_failures") or 0,
-                        "metrics": entry.get("metrics") or {}})
+                        "metrics": entry.get("metrics") or {},
+                        "mission": (entry.get("session_id")
+                                    in mission_local)})
         self._live_local_rows = rows
         with self._local_lock():
             state = self._local_ledger()
@@ -256,6 +267,26 @@ class LocalModelMixin:
         Claude). A whole attribute swap, no wait; a bad shape reads as Claude."""
         self._helpers_local_choice = (
             str(value or "") if dispatch.local_tag(value) else "")
+
+    # --- Mission Control's extra conversations ------------------------------
+
+    def set_mission_local_enabled(self, value) -> None:
+        """Comm's + may offer the local model. A whole attribute swap."""
+        self._mission_local_enabled = bool(value)
+
+    def set_mission_local_model(self, value) -> None:
+        """The person's chosen tag for those conversations (`""` is the
+        suggestion). A bad shape reads as unpicked."""
+        self._mission_local_choice = (
+            str(value or "") if dispatch.local_tag(value) else "")
+
+    def _mission_local_offer(self) -> dict:
+        """The + choice, composed once for both clients. Loop, memory only."""
+        choice = dispatch.local_tag(
+            str(self.__dict__.get("_mission_local_choice") or ""))
+        return local_models.mission_offer(
+            self.__dict__.get("_mission_local_enabled", False),
+            self._local_tags(), self._local_choice_tags(), choice)
 
     def _helper_local_tag(self) -> str:
         """The tag a helper runs on right now, `""` for Claude: the Settings

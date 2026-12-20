@@ -23,7 +23,7 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
   stay gone until a different process returns; tty proof stays private.
   A human may close a proven stopped native root via `can_close`; fresh
   journal/holder/turn checks and bridge 0.1.12+ apply (`docs/codex-contract.md`).
-  Codex board MCP exposes the thirteen verbs that write a board row or the lessons file and type nothing (`docs/channel-tools.md`). Private planning-terminal close
+  Codex board MCP exposes the fourteen verbs that write a board row or the lessons file and type nothing (`docs/channel-tools.md`). Private planning-terminal close
   requires a ten-minute receipt from session-attributed attachment.
   Opt-in stopped-native reply uses exact ownership and bridge 0.1.21+;
   shared-server TUI replies instead use the local server's explicit direct-input
@@ -136,7 +136,7 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
   heartbeats (`CHANNEL_CLAIM_SECONDS`, 45s — over the channel's 30s
   heartbeat, under the 95s staleness window).
 
-  **Twenty-four tools, the only inbound verbs here** (two are the pilots' shared lessons, `docs/pilot-lessons.md`), each scoped so that winning
+  **Twenty-five tools, the only inbound verbs here** (two are the pilots' shared lessons, `docs/pilot-lessons.md`), each scoped so that winning
   the attach race gains an attacker nothing they did not have. In full, and
   the dual-name window, in `docs/channel-tools.md`; what must hold:
   `tools_for_host` is the one capability boundary and `call_tool` re-checks
@@ -410,7 +410,10 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     Control**: spawned with `--name "Mission Control"`, and any row
     stamped `mission` wears `mission.NAME`, never a generated title.
     After an eviction and a `/clear`, `_mission_successor` resolves (never
-    binds) the stamped session the terminal's pid owns. `mission.allowed_tools(root, projects)`
+    binds) the stamped session the terminal's pid owns. An extra tab opened
+    with Comm's + may run on the local model (`docs/local-model.md`, *Mission
+    Control on the local model*); the main terminal never does.
+    `mission.allowed_tools(root, projects)`
     builds the `--allowed-tools` grant (pre-approved reads) per spawn:
     `Read(//<root>/**)`, one `Read(//<project>/**)` per enrolled project
     (`project_read_rules`: never home, `/` or a relative path; writes there

@@ -304,7 +304,9 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # 332 to 333.
     # 2026-12-20 REVIEW & MERGE ALL's Stop after this one
     # (`DeployGroupView.swift`): 333 to 334.
-    assert 80 <= count <= 334, (
+    # 2026-12-20 Comm's + choice: Claude and Local under the strip
+    # (`MissionTerminalColumn.addChoice`, `docs/local-model.md`): 334 to 336.
+    assert 80 <= count <= 336, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

@@ -163,6 +163,10 @@ class HandoffMixin:
             return "mission", "mission", None
         for entry in self._mission_extras():
             if str(entry.get("session_id") or "") == sid:
+                # A tab on the local model is never moved to a Claude
+                # account, even before its first status line says so.
+                if str(entry.get("local_model") or ""):
+                    return "", "", None
                 return "mission_tab", f"tab:{entry.get('id')}", None
         for card in (getattr(self, "_board_state", None) or {}).get("cards") or []:
             if (isinstance(card, dict)

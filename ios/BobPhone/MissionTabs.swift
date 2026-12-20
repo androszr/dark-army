@@ -78,3 +78,29 @@ enum MissionTabRules {
         ([main] + tabs.map(\.sessionId)).filter { !$0.isEmpty }
     }
 }
+
+/// The + on the Comm strip may ask "Claude or Local?" (`docs/local-model.md`,
+/// *Mission Control on the local model*). Three small rules over what the
+/// daemon composes (`mission.local_offer`, each tab's `local_model`): neither
+/// client holds the switch, Ollama's state or the model order. Copied
+/// byte-equal into `ios/BobPhone/MissionTabs.swift`.
+enum MissionLocalChoice {
+    static let prompt = "Start the new conversation on"
+    static let claudeLabel = "Claude"
+
+    /// Ask only when the daemon offers a model; an older Mac sends no offer.
+    static func asks(_ offer: MissionLocalOffer) -> Bool {
+        offer.offered && !offer.model.isEmpty
+    }
+
+    /// The fields the open verb carries: none for Claude, the model for Local.
+    static func fields(local: Bool, offer: MissionLocalOffer) -> [String: String] {
+        local && asks(offer) ? ["model": offer.model] : [:]
+    }
+
+    /// An extra tab the record marks local. Main is always Claude.
+    static func isLocal(_ id: String, mission: MissionSection) -> Bool {
+        guard !id.isEmpty else { return false }
+        return !(mission.tabs.first { $0.id == id }?.localModel ?? "").isEmpty
+    }
+}

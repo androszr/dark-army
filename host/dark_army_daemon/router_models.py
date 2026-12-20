@@ -44,8 +44,9 @@ ROUTER_CAVEAT = ("Runs through the model router on this Mac: the router "
 
 HOW_TO = ("Install Claude Code Router (npm install -g "
           "@musistudio/claude-code-router), run ccr start, add your "
-          "providers and models on its page, then switch this on. Dark Army "
-          "never installs or starts it.")
+          "providers and models on its page, leave its Agent Profiles off "
+          "(Dark Army picks the router per session), then switch this on. "
+          "Dark Army never installs or starts it.")
 
 #: One to five segments joined by `/` or `,`; each starts with a letter or
 #: digit, then `[A-Za-z0-9._:@+-]`; no `..`; at most 120 characters.
@@ -67,12 +68,14 @@ def valid_key(key) -> bool:
 
 def env_pairs(name: str) -> list:
     """The `KEY=value` words that lead a router launch
-    (`dispatch.router_argv`); `local_models.env_pairs`' shape and reasons."""
+    (`dispatch.router_argv`); `local_models.env_pairs`' shape and reasons,
+    `ANTHROPIC_MODEL` included (no `[1m]` window on a router model)."""
     name = str(name)
     return [
         f"ANTHROPIC_BASE_URL={ROUTER_URL}",
         f"ANTHROPIC_AUTH_TOKEN={AUTH_PLACEHOLDER}",
         "ANTHROPIC_API_KEY=",
+        f"ANTHROPIC_MODEL={name}",
         f"ANTHROPIC_DEFAULT_OPUS_MODEL={name}",
         f"ANTHROPIC_DEFAULT_SONNET_MODEL={name}",
         f"ANTHROPIC_DEFAULT_HAIKU_MODEL={name}",
@@ -246,8 +249,9 @@ def takeover(read: Optional[Callable] = None) -> list:
 def takeover_headline(agents) -> str:
     who = " and ".join(agents)
     return (f"The model router has taken over every {who} session on this "
-            "Mac \u2014 turn off its global profile (ccr ui) or restore "
-            "the .ccr-original settings file")
+            "Mac \u2014 switch off its Claude Code and Codex profiles under "
+            "Agent Profiles in ccr ui, or restore the .ccr-original "
+            "settings files")
 
 
 def compose_section(enabled: bool, reading: dict, typed, key_set: bool,

@@ -1,0 +1,1046 @@
+{
+ "v": 1,
+ "about": "The /buildidea route declared once. Advisory: the prose in .claude/skills/buildidea/references wins, and host/tests/test_ship_step_map.py fails when the two disagree. step_map.py reads it.",
+ "kinds": [
+  "script",
+  "judgment",
+  "review",
+  "person"
+ ],
+ "verdicts": [
+  "pass",
+  "warn",
+  "block",
+  "skipped"
+ ],
+ "native_verdicts": {
+  "preflight": {
+   "BLOCK": "block",
+   "WARN-only": "warn",
+   "clean": "pass"
+  },
+  "verify": {
+   "FAIL": "block",
+   "PASS": "pass",
+   "PASS-WITH-MANUAL": [
+    "pass",
+    "warn"
+   ]
+  },
+  "audit": {
+   "ITERATE": "block",
+   "SHIP": "pass"
+  },
+  "integration": {
+   "BLOCK": "block",
+   "WARN": "warn",
+   "PASS": "pass"
+  },
+  "security": {
+   "BLOCK": "block",
+   "WARN": "warn",
+   "PASS": "pass"
+  },
+  "any": {
+   "stage skipped by the fast lane or an unmatched floor": "skipped"
+  }
+ },
+ "modes": {
+  "plan": {
+   "flow": [
+    "interview",
+    "plan",
+    "deterministic preflight",
+    "file the card",
+    "close out"
+   ],
+   "start": "phase0",
+   "steps": [
+    {
+     "id": "phase0",
+     "kind": "script",
+     "phase": "Phase 0",
+     "source": ".claude/skills/buildidea/references/common.md",
+     "anchor": "Phase 0: preconditions",
+     "inputs": [
+      "checkout"
+     ],
+     "pass": "the checkout, branch and test environment are known",
+     "recorded": false,
+     "outcomes": {
+      "ok": {
+       "next": "interview",
+       "cite": "An adapter may show steps 1, 3, 4 and 5"
+      },
+      "no_claude_md": {
+       "next": "end",
+       "cite": "Phase 0: `CLAUDE.md` is absent"
+      },
+      "no_venv": {
+       "next": "interview",
+       "cite": "Phase 0: `host/.venv/bin/pytest` is absent"
+      },
+      "no_swift": {
+       "next": "interview",
+       "cite": "Phase 0: no `swift` on PATH"
+      },
+      "impact_unknown": {
+       "next": "interview",
+       "cite": "Phase 0 step 6: `impact` returns `UNKNOWN`"
+      },
+      "banner_unreadable": {
+       "next": "interview",
+       "cite": "A banner file cannot be read"
+      }
+     }
+    },
+    {
+     "id": "interview",
+     "kind": "person",
+     "phase": "Phase 1",
+     "source": ".claude/skills/buildidea/references/plan.md",
+     "anchor": "Phase 1: interview",
+     "inputs": [
+      "idea"
+     ],
+     "pass": "every question the idea needs is answered or recorded as an assumption",
+     "recorded": false,
+     "outcomes": {
+      "answered": {
+       "next": "plan_path",
+       "cite": "ask **at most 3** material design questions"
+      },
+      "autopilot": {
+       "next": "plan_path",
+       "cite": "An `AUTOPILOT —` paragraph in the prompt overrides this phase",
+       "when": "autopilot"
+      },
+      "nothing_to_plan": {
+       "next": "nothing_to_plan",
+       "cite": "**Nothing to plan.**"
+      },
+      "too_much_missing": {
+       "next": "end",
+       "cite": "write no plan and say the card belongs back in Prep"
+      }
+     }
+    },
+    {
+     "id": "nothing_to_plan",
+     "kind": "script",
+     "source": ".claude/skills/buildidea/references/plan.md",
+     "anchor": "**Nothing to plan.**",
+     "inputs": [
+      "reason"
+     ],
+     "pass": "the card is told nothing is to be planned",
+     "recorded": false,
+     "outcomes": {
+      "done": {
+       "next": "end",
+       "cite": "close-out.sh` bare, never `--plan`"
+      }
+     }
+    },
+    {
+     "id": "plan_path",
+     "kind": "script",
+     "phase": "Phase 2",
+     "source": ".claude/skills/buildidea/references/plan.md",
+     "anchor": "Phase 2: derive the plan path",
+     "inputs": [
+      "idea"
+     ],
+     "pass": "a plan path that does not collide",
+     "recorded": false,
+     "outcomes": {
+      "done": {
+       "next": "plan",
+       "cite": "plans/<YYYY-MM-DD>-<slug>.md"
+      }
+     }
+    },
+    {
+     "id": "plan",
+     "kind": "judgment",
+     "role": "bc-planner",
+     "phase": "Phase 3",
+     "source": ".claude/skills/buildidea/references/plan.md",
+     "anchor": "Phase 3: spawn the planner",
+     "inputs": [
+      "idea",
+      "answers"
+     ],
+     "pass": "the planner returns PLAN: <path> and an abstract",
+     "recorded": false,
+     "outcomes": {
+      "done": {
+       "next": "preflight",
+       "cite": "Wait for `PLAN: <path>` + abstract."
+      }
+     }
+    },
+    {
+     "id": "preflight",
+     "kind": "script",
+     "phase": "Phase 4",
+     "source": ".claude/skills/buildidea/references/plan.md",
+     "anchor": "Phase 4: deterministic preflight",
+     "inputs": [
+      "plan_path"
+     ],
+     "pass": "the checklist finds no BLOCK",
+     "recorded": true,
+     "outcomes": {
+      "pass": {
+       "next": "attach",
+       "cite": "Classify each finding `BLOCK` or `WARN`."
+      },
+      "warn": {
+       "next": "attach",
+       "cite": "WARN-only → carry the warnings into the Phase 5 summary and continue."
+      },
+      "block": {
+       "next": "preflight_question",
+       "cite": "**Any BLOCK** → do not proceed to Phase 5."
+      }
+     },
+     "caps": [
+      {
+       "counter": "preflight_blocks_same_check",
+       "max": 2,
+       "then": "preflight_override",
+       "cite": "**Two rounds, then the user decides.**"
+      }
+     ]
+    },
+    {
+     "id": "preflight_question",
+     "kind": "person",
+     "source": ".claude/skills/buildidea/references/plan.md",
+     "anchor": "This is the one place plan mode is allowed to end on a question.",
+     "inputs": [
+      "findings"
+     ],
+     "pass": "the person chooses iterate or stop",
+     "recorded": false,
+     "outcomes": {
+      "iterate": {
+       "next": "plan",
+       "cite": "Preflight BLOCK (plan.md, Phase 4)",
+       "source": ".claude/skills/buildidea/references/common.md"
+      },
+      "autopilot": {
+       "next": "plan",
+       "cite": "iterate a preflight BLOCK yourself instead of offering `iterate` or `stop`",
+       "when": "autopilot"
+      },
+      "stop": {
+       "next": "end",
+       "cite": "offer `iterate` or `stop`"
+      }
+     }
+    },
+    {
+     "id": "preflight_override",
+     "kind": "person",
+     "source": ".claude/skills/buildidea/references/plan.md",
+     "anchor": "offer an explicit override",
+     "inputs": [
+      "raw matched lines"
+     ],
+     "pass": "the person waives the check, iterates or stops",
+     "recorded": false,
+     "outcomes": {
+      "waive": {
+       "next": "attach",
+       "cite": "the plan proceeds with that check waived"
+      },
+      "iterate": {
+       "next": "plan",
+       "cite": "the *same* check BLOCKs after two iterate rounds"
+      },
+      "stop": {
+       "next": "end",
+       "cite": "show the **raw matched lines**"
+      }
+     }
+    },
+    {
+     "id": "attach",
+     "kind": "script",
+     "phase": "Phase 5",
+     "source": ".claude/skills/buildidea/references/plan.md",
+     "anchor": "Phase 5: file the plan on the board",
+     "inputs": [
+      "plan_path"
+     ],
+     "pass": "the plan is on the card in Backlog",
+     "recorded": false,
+     "outcomes": {
+      "ok": {
+       "next": "follow_ups",
+       "cite": "If it answers ok"
+      },
+      "not_refining": {
+       "next": "add_card",
+       "cite": "If it refuses because this session is not refining any card"
+      },
+      "refused": {
+       "next": "summary",
+       "cite": "Attach refuses, or replies with something unknown (plan.md, Phase 5)",
+       "source": ".claude/skills/buildidea/references/common.md"
+      },
+      "absent": {
+       "next": "summary",
+       "cite": "If attach is absent"
+      }
+     }
+    },
+    {
+     "id": "add_card",
+     "kind": "script",
+     "source": ".claude/skills/buildidea/references/plan.md",
+     "anchor": "3. File it:",
+     "inputs": [
+      "plan_path"
+     ],
+     "pass": "a card exists carrying the plan",
+     "recorded": false,
+     "outcomes": {
+      "done": {
+       "next": "follow_ups",
+       "cite": "3. File it:"
+      }
+     }
+    },
+    {
+     "id": "follow_ups",
+     "kind": "script",
+     "source": ".claude/skills/buildidea/references/plan.md",
+     "anchor": "bullet beginning `Follow-up card:`",
+     "inputs": [
+      "plan_path"
+     ],
+     "pass": "one Prep card per Follow-up card bullet",
+     "recorded": false,
+     "outcomes": {
+      "done": {
+       "next": "summary",
+       "cite": "bullet beginning `Follow-up card:` becomes one"
+      }
+     }
+    },
+    {
+     "id": "summary",
+     "kind": "judgment",
+     "source": ".claude/skills/buildidea/references/plan.md",
+     "anchor": "Skip straight to the user summary below",
+     "inputs": [
+      "card"
+     ],
+     "pass": "the person reads in plain words what was filed",
+     "recorded": false,
+     "outcomes": {
+      "done": {
+       "next": "close_out_plan",
+       "cite": "write the summary above as your message"
+      }
+     }
+    },
+    {
+     "id": "close_out_plan",
+     "kind": "script",
+     "phase": "Phase 5b",
+     "source": ".claude/skills/buildidea/references/plan.md",
+     "anchor": "Phase 5b: close out",
+     "inputs": [
+      "SCRATCH"
+     ],
+     "pass": "close-out.sh --plan ran",
+     "recorded": false,
+     "outcomes": {
+      "closed": {
+       "next": "end",
+       "cite": "After a close say nothing"
+      },
+      "left_open": {
+       "next": "end",
+       "cite": "`close-out.sh` prints a `close-out:` line (plan.md, Phase 5b)",
+       "source": ".claude/skills/buildidea/references/common.md"
+      }
+     }
+    }
+   ]
+  },
+  "plan-batch": {
+   "extends": "plan",
+   "start": "interview_all",
+   "drop": [
+    "phase0",
+    "interview",
+    "nothing_to_plan",
+    "plan_path"
+   ],
+   "steps": [
+    {
+     "id": "interview_all",
+     "kind": "person",
+     "source": ".claude/skills/buildidea/references/plan.md",
+     "anchor": "Phase 1 for **every** card before any planner runs",
+     "inputs": [
+      "cards"
+     ],
+     "pass": "every card's questions are answered once",
+     "recorded": false,
+     "outcomes": {
+      "done": {
+       "next": "plan_paths",
+       "cite": "then ask them all together"
+      }
+     }
+    },
+    {
+     "id": "plan_paths",
+     "kind": "script",
+     "source": ".claude/skills/buildidea/references/plan.md",
+     "anchor": "Phase 2 for every card",
+     "inputs": [
+      "cards"
+     ],
+     "pass": "a distinct plan path per card",
+     "recorded": false,
+     "outcomes": {
+      "done": {
+       "next": "plan",
+       "cite": "its plan path from its title"
+      }
+     }
+    }
+   ]
+  },
+  "implement": {
+   "flow": [
+    "implement",
+    "blind verify",
+    "bug scan",
+    "conditional integration review",
+    "conditional security review",
+    "handoff"
+   ],
+   "start": "phase0",
+   "steps": [
+    {
+     "id": "phase0",
+     "kind": "script",
+     "phase": "Phase 0",
+     "source": ".claude/skills/buildidea/references/common.md",
+     "anchor": "Phase 0: preconditions",
+     "inputs": [
+      "checkout"
+     ],
+     "pass": "the checkout, branch and test environment are known",
+     "recorded": false,
+     "outcomes": {
+      "ok": {
+       "next": "snapshot",
+       "cite": "An adapter may show steps 1, 3, 4 and 5"
+      }
+     }
+    },
+    {
+     "id": "snapshot",
+     "kind": "script",
+     "source": ".claude/skills/buildidea/references/implement.md",
+     "anchor": "Take the Phase 0 baseline snapshot now",
+     "inputs": [
+      "SCRATCH"
+     ],
+     "pass": "the baseline artifacts exist",
+     "recorded": false,
+     "outcomes": {
+      "done": {
+       "next": "roster",
+       "cite": "Take the Phase 0 baseline snapshot now"
+      }
+     }
+    },
+    {
+     "id": "roster",
+     "kind": "script",
+     "source": ".claude/skills/buildidea/references/common.md",
+     "anchor": "Required capabilities",
+     "inputs": [
+      "roster"
+     ],
+     "pass": "every required role is callable",
+     "recorded": false,
+     "outcomes": {
+      "ok": {
+       "next": "implement",
+       "cite": "Report each required role as available or missing before implementation starts."
+      },
+      "missing": {
+       "next": "end",
+       "cite": "If a required role is missing, name the role and affected stage"
+      }
+     }
+    },
+    {
+     "id": "implement",
+     "kind": "judgment",
+     "role": "bc-implementer",
+     "phase": "Phase 6",
+     "source": ".claude/skills/buildidea/references/implement.md",
+     "anchor": "Phase 6: implement",
+     "inputs": [
+      "plan_path",
+      "baseline"
+     ],
+     "pass": "the implementer reports complete with its gates green",
+     "recorded": false,
+     "outcomes": {
+      "done": {
+       "next": "verify",
+       "cite": "Show the **bc-implementer** banner"
+      },
+      "partial_spent": {
+       "next": "budget_question",
+       "cite": "When the implementer reports `partial` with a spent gate budget"
+      },
+      "gate_red_outside": {
+       "next": "implement",
+       "cite": "A gate is red on an id outside the delta (implement.md, Gates)",
+       "source": ".claude/skills/buildidea/references/common.md"
+      },
+      "suite_lock_timeout": {
+       "next": "implement",
+       "cite": "The suite lock times out (exit 75)",
+       "source": ".claude/skills/buildidea/references/common.md"
+      }
+     }
+    },
+    {
+     "id": "budget_question",
+     "kind": "person",
+     "source": ".claude/skills/buildidea/references/implement-questions.md",
+     "anchor": "The spent-budget question (Phase 6.5)",
+     "inputs": [
+      "ledger"
+     ],
+     "pass": "the person chooses continue, stop or hand back",
+     "recorded": false,
+     "outcomes": {
+      "continue": {
+       "next": "repair",
+       "cite": "**continue** — one more dispatch and a fresh budget"
+      },
+      "stop": {
+       "next": "handoff",
+       "cite": "**stop** — hand off now with `STATUS: partial`"
+      },
+      "hand_back": {
+       "next": "handoff",
+       "cite": "**hand back** — stop, the card left open"
+      }
+     }
+    },
+    {
+     "id": "verify",
+     "kind": "review",
+     "role": "bc-verifier",
+     "phase": "Phase 6f",
+     "source": ".claude/skills/buildidea/references/implement.md",
+     "anchor": "Phase 6f: blind verify",
+     "inputs": [
+      "plan_path",
+      "baseline",
+      "delta"
+     ],
+     "pass": "the verifier reports PASS or PASS-WITH-MANUAL",
+     "recorded": true,
+     "outcomes": {
+      "pass": {
+       "next": "lane",
+       "cite": "`PASS` / `PASS-WITH-MANUAL` → Phase 6.6 (the lane), then the 6.7–6.9"
+      },
+      "warn": {
+       "next": "lane",
+       "cite": "Surface MANUAL items to the user as a checklist"
+      },
+      "block": {
+       "next": "repair",
+       "cite": "`FAIL` → close the window (`exempt.py off`),"
+      }
+     },
+     "caps": [
+      {
+       "counter": "verify_repairs",
+       "max": 2,
+       "then": "surface",
+       "cite": "**Max 2 verify cycles**"
+      }
+     ]
+    },
+    {
+     "id": "surface",
+     "kind": "person",
+     "source": ".claude/skills/buildidea/references/common.md",
+     "anchor": "The verifier says `FAIL` (implement.md, Phase 6f)",
+     "inputs": [
+      "fail list"
+     ],
+     "pass": "the person sees the unresolved FAIL list",
+     "recorded": false,
+     "outcomes": {
+      "done": {
+       "next": "end",
+       "cite": "The verifier says `FAIL` (implement.md, Phase 6f)"
+      }
+     }
+    },
+    {
+     "id": "lane",
+     "kind": "script",
+     "phase": "Phase 6.6",
+     "source": ".claude/skills/buildidea/references/implement.md",
+     "anchor": "Phase 6.6: the lane",
+     "inputs": [
+      "delta"
+     ],
+     "pass": "gate.sh lane prints LANE: fast or LANE: full",
+     "recorded": false,
+     "outcomes": {
+      "fast": {
+       "next": "handoff",
+       "cite": "**fast** → skip Phase 6.7, 6.8 and 6.9 and go to Phase 7"
+      },
+      "fast_floor": {
+       "next": "panel",
+       "cite": "spawn that reviewer anyway and say why"
+      },
+      "full": {
+       "next": "panel",
+       "cite": "**full** → Phases 6.7, 6.8 and 6.9 **together**"
+      }
+     }
+    },
+    {
+     "id": "panel",
+     "kind": "review",
+     "phase": "Phases 6.7–6.9",
+     "source": ".claude/skills/buildidea/references/implement.md",
+     "anchor": "Phases 6.7–6.9: one parallel panel",
+     "inputs": [
+      "delta"
+     ],
+     "pass": "every reviewer that applies has reported",
+     "recorded": false,
+     "group": {
+      "members": [
+       "audit",
+       "integration",
+       "security"
+      ],
+      "join": "handoff"
+     },
+     "outcomes": {
+      "done": {
+       "next": "handoff",
+       "cite": "Wait for all."
+      }
+     }
+    },
+    {
+     "id": "audit",
+     "kind": "review",
+     "role": "bc-bug-auditor",
+     "phase": "Phase 6.7",
+     "source": ".claude/skills/buildidea/references/implement.md",
+     "anchor": "Phase 6.7: bug scan",
+     "inputs": [
+      "plan_path",
+      "delta",
+      "iteration"
+     ],
+     "pass": "the auditor reports SHIP",
+     "recorded": true,
+     "outcomes": {
+      "pass": {
+       "next": "panel",
+       "cite": "`SHIP` → consume the door reviewers' results from the same panel"
+      },
+      "block": {
+       "next": "block_scope",
+       "cite": "`ITERATE` → close the window (`exempt.py off`),"
+      },
+      "skipped": {
+       "next": "panel",
+       "cite": "A genuinely unnecessary stage is skipped with its reason.",
+       "source": ".claude/skills/buildidea/references/common.md"
+      }
+     },
+     "caps": [
+      {
+       "counter": "audit_repairs",
+       "max": 3,
+       "then": "unstated",
+       "cite": "**Max 3 iterations**"
+      }
+     ]
+    },
+    {
+     "id": "integration",
+     "kind": "review",
+     "role": "bc-integration-reviewer",
+     "phase": "Phase 6.8",
+     "source": ".claude/skills/buildidea/references/implement.md",
+     "anchor": "Phase 6.8: conditional integration review",
+     "inputs": [
+      "plan_path",
+      "delta"
+     ],
+     "pass": "the integration reviewer reports PASS or WARN",
+     "recorded": true,
+     "outcomes": {
+      "pass": {
+       "next": "panel",
+       "cite": "`bc-integration-reviewer` when the integration floor or its judgment"
+      },
+      "warn": {
+       "next": "panel",
+       "cite": "the reviewer's `WARN` and `NOTE` rows marked `In scope: no` are filed as Prep cards"
+      },
+      "block": {
+       "next": "block_scope",
+       "cite": "A door review returns `BLOCK`",
+       "source": ".claude/skills/buildidea/references/common.md"
+      },
+      "skipped": {
+       "next": "panel",
+       "cite": "A genuinely unnecessary stage is skipped with its reason.",
+       "source": ".claude/skills/buildidea/references/common.md"
+      }
+     }
+    },
+    {
+     "id": "security",
+     "kind": "review",
+     "role": "bc-security-reviewer",
+     "phase": "Phase 6.9",
+     "source": ".claude/skills/buildidea/references/implement.md",
+     "anchor": "Phase 6.9: conditional security review",
+     "inputs": [
+      "plan_path",
+      "delta"
+     ],
+     "pass": "the security reviewer reports PASS or WARN",
+     "recorded": true,
+     "outcomes": {
+      "pass": {
+       "next": "panel",
+       "cite": "`bc-security-reviewer` when either security floor or its judgment"
+      },
+      "warn": {
+       "next": "panel",
+       "cite": "the reviewer's `WARN` and `NOTE` rows marked `In scope: no` are filed as Prep cards"
+      },
+      "block": {
+       "next": "block_scope",
+       "cite": "A `BLOCK` returns to `bc-implementer` from either door review"
+      },
+      "skipped": {
+       "next": "panel",
+       "cite": "A genuinely unnecessary stage is skipped with its reason.",
+       "source": ".claude/skills/buildidea/references/common.md"
+      }
+     }
+    },
+    {
+     "id": "block_scope",
+     "kind": "judgment",
+     "source": ".claude/skills/buildidea/references/implement.md",
+     "anchor": "**Door verdicts.**",
+     "inputs": [
+      "finding"
+     ],
+     "pass": "the finding is in the plan's scope or escalated",
+     "recorded": false,
+     "outcomes": {
+      "in_scope": {
+       "next": "repair",
+       "cite": "rerun affected verification and the blocking review after repair"
+      },
+      "out_of_scope": {
+       "next": "escalate_question",
+       "cite": "A `BLOCK` the reviewer marked `In scope: no` does not return to the implementer"
+      }
+     }
+    },
+    {
+     "id": "repair",
+     "kind": "judgment",
+     "role": "bc-implementer",
+     "phase": "Phase 6.5",
+     "source": ".claude/skills/buildidea/references/implement.md",
+     "anchor": "Phase 6.5: the run budget and the question",
+     "inputs": [
+      "gaps",
+      "round"
+     ],
+     "pass": "the implementer re-dispatch returns with the gaps fixed",
+     "recorded": true,
+     "outcomes": {
+      "pass": {
+       "next": "verify",
+       "cite": "After the repair, re-run affected"
+      }
+     },
+     "caps": [
+      {
+       "counter": "dispatches",
+       "max": 6,
+       "then": "budget_question",
+       "cite": "**six implementer dispatches**"
+      }
+     ]
+    },
+    {
+     "id": "escalate_question",
+     "kind": "person",
+     "source": ".claude/skills/buildidea/references/implement-questions.md",
+     "anchor": "The `ESCALATE` question (Phase 6.7)",
+     "inputs": [
+      "five-part question"
+     ],
+     "pass": "the person chooses fix here, file it or stop",
+     "recorded": false,
+     "outcomes": {
+      "fix_here": {
+       "next": "repair",
+       "cite": "**fix here** — one implementer dispatch with that finding as `gaps`"
+      },
+      "file_it": {
+       "next": "panel",
+       "cite": "**file it** — the Prep card"
+      },
+      "stop": {
+       "next": "handoff",
+       "cite": "**stop** — hand off with `STATUS: partial`, the card left open"
+      }
+     }
+    },
+    {
+     "id": "handoff",
+     "kind": "judgment",
+     "phase": "Phase 7",
+     "source": ".claude/skills/buildidea/references/implement.md",
+     "anchor": "Phase 7: handoff",
+     "inputs": [
+      "gates",
+      "reports"
+     ],
+     "pass": "the report is printed with every gate named",
+     "recorded": false,
+     "outcomes": {
+      "done": {
+       "next": "close_card",
+       "cite": "calling it is the **required last act** of a card-bound run whose gates hold"
+      },
+      "asked": {
+       "next": "release",
+       "cite": "Only when the person explicitly asks: `references/implement-release.md`.",
+       "when": "asked"
+      }
+     }
+    },
+    {
+     "id": "close_card",
+     "kind": "script",
+     "phase": "Phase 7b",
+     "source": ".claude/skills/buildidea/references/implement.md",
+     "anchor": "Phase 7b: close the card once every check ran or is written down as a check file",
+     "inputs": [
+      "evidence"
+     ],
+     "pass": "dark_army_close_card succeeded or its refusal is named",
+     "recorded": false,
+     "outcomes": {
+      "closed": {
+       "next": "commit",
+       "cite": "**Commit only a card closed to Done; never push.**"
+      },
+      "left_open": {
+       "next": "close_out_done",
+       "cite": "When close is absent or refused, name"
+      }
+     }
+    },
+    {
+     "id": "commit",
+     "kind": "script",
+     "phase": "Phase 7",
+     "source": ".claude/skills/buildidea/references/implement.md",
+     "anchor": "A card that closes to Done commits its work, manual check or not.",
+     "inputs": [
+      "delta"
+     ],
+     "pass": "detect_changes is clean and one commit exists",
+     "recorded": false,
+     "outcomes": {
+      "done": {
+       "next": "close_out_done",
+       "cite": "one commit of that work (Phase 7)"
+      },
+      "detect_unresolved": {
+       "next": "end",
+       "cite": "`detect_changes` is partial, truncated, unavailable or `UNKNOWN`",
+       "source": ".claude/skills/buildidea/references/common.md"
+      }
+     }
+    },
+    {
+     "id": "close_out_done",
+     "kind": "script",
+     "source": ".claude/skills/buildidea/references/implement.md",
+     "anchor": "**The very last act is the close-out**",
+     "inputs": [
+      "SCRATCH"
+     ],
+     "pass": "close-out.sh --done ran",
+     "recorded": false,
+     "outcomes": {
+      "done": {
+       "next": "end",
+       "cite": "close-out.sh --done`"
+      }
+     }
+    },
+    {
+     "id": "release",
+     "kind": "person",
+     "phase": "Phase 8",
+     "source": ".claude/skills/buildidea/references/implement-release.md",
+     "anchor": "Phase 8: install and release (only when the user explicitly asks)",
+     "also": [
+      {
+       "source": ".claude/skills/buildidea/references/implement.md",
+       "anchor": "Phase 8: install and release (only when the user explicitly asks)"
+      }
+     ],
+     "inputs": [],
+     "pass": "the person's explicit release request is handled",
+     "recorded": false,
+     "outcomes": {
+      "done": {
+       "next": "end",
+       "cite": "**Cutting a version is a different skill.**"
+      }
+     }
+    }
+   ]
+  },
+  "implement-batch": {
+   "extends": "implement",
+   "start": "phase0",
+   "drop": [
+    "release"
+   ],
+   "steps": [
+    {
+     "id": "handoff",
+     "kind": "judgment",
+     "source": ".claude/skills/buildidea/references/implement-batch.md",
+     "anchor": "Print that card's `## Work done` **first**",
+     "inputs": [
+      "card"
+     ],
+     "pass": "the card's report is printed",
+     "recorded": false,
+     "outcomes": {
+      "done": {
+       "next": "work_done",
+       "cite": "Print that card's `## Work done` **first**"
+      }
+     }
+    },
+    {
+     "id": "work_done",
+     "kind": "judgment",
+     "source": ".claude/skills/buildidea/references/implement-batch.md",
+     "anchor": "then close as Phase 7b says",
+     "inputs": [
+      "card"
+     ],
+     "pass": "the card's Work done is recorded",
+     "recorded": false,
+     "outcomes": {
+      "done": {
+       "next": "close_card",
+       "cite": "then close as Phase 7b says"
+      }
+     }
+    },
+    {
+     "id": "close_card",
+     "kind": "script",
+     "source": ".claude/skills/buildidea/references/implement-batch.md",
+     "anchor": "`dark_army_close_card`, then commit that card's work",
+     "inputs": [
+      "evidence"
+     ],
+     "pass": "the card is closed or left open",
+     "recorded": false,
+     "outcomes": {
+      "closed": {
+       "next": "commit",
+       "cite": "then commit that card's work on the batch's branch (Phase 7)"
+      },
+      "left_open": {
+       "next": "next_card",
+       "cite": "leaves that card unclosed and still calls"
+      }
+     }
+    },
+    {
+     "id": "commit",
+     "kind": "script",
+     "source": ".claude/skills/buildidea/references/implement-batch.md",
+     "anchor": "then commit that card's work on the batch's branch",
+     "inputs": [
+      "delta"
+     ],
+     "pass": "one commit on the batch branch",
+     "recorded": false,
+     "outcomes": {
+      "done": {
+       "next": "next_card",
+       "cite": "then `dark_army_next_card`"
+      }
+     }
+    },
+    {
+     "id": "next_card",
+     "kind": "script",
+     "source": ".claude/skills/buildidea/references/implement-batch.md",
+     "anchor": "`dark_army_next_card` answers with the next card's title and plan",
+     "inputs": [
+      "card"
+     ],
+     "pass": "the board names the next card or says the batch is finished",
+     "recorded": false,
+     "outcomes": {
+      "more": {
+       "next": "snapshot",
+       "cite": "`dark_army_next_card` answers with the next card's title and plan"
+      },
+      "finished": {
+       "next": "close_out_done",
+       "cite": "or says the batch is finished"
+      }
+     }
+    }
+   ]
+  }
+ }
+}
