@@ -768,7 +768,9 @@ struct PanelView: View {
                 // selection (`ProjectRail.swift`): the board shows what it
                 // selects and Fleet's tab follows a single choice.
                 ProjectRail(client: client, board: board,
-                            missionShown: terminalsOpen && terminalsMission,
+                            // Under the dashboard nothing of Lead Agents
+                            // shows, so no tile is lit and every press opens.
+                            missionShown: terminalsOpen && terminalsMission && !dashboardOpen,
                             onMission: { pressMission() },
                             onSupport: { pressSupport($0) })
                 GlassReader { glass in
@@ -1646,6 +1648,14 @@ struct PanelView: View {
     /// The rail's **Lead Agents** tile: open the Terminals view on
     /// Lead Agents' own terminals, or close it when they already show.
     private func pressMission() {
+        // Over the dashboard the press always opens Lead Agents' main
+        // conversation: the view hidden under it may still be "open".
+        if dashboardOpen {
+            leaveDashboardForRail()
+            MissionTabChoice.shared.selected = ""
+            openMissionComm()
+            return
+        }
         let next = ProjectRailRules.missionPress(terminalsOpen: terminalsOpen,
                                                  missionShown: terminalsMission)
         terminalsMission = next.missionShown
@@ -1663,6 +1673,7 @@ struct PanelView: View {
             if terminalsOpen { toggleTerminals() }
             return
         }
+        if dashboardOpen { leaveDashboardForRail() }
         MissionTabChoice.shared.selected = tab
         terminalsMission = true
         CommFocusGesture.arm()
@@ -1676,6 +1687,17 @@ struct PanelView: View {
         terminalsMission = true
         CommFocusGesture.arm()
         if !terminalsOpen { toggleTerminals() }
+    }
+
+    /// A rail tile pressed over the dashboard: the dashboard goes and the
+    /// Terminals view under it (already open or about to be) shows, with
+    /// no tucked page in front of it.
+    private func leaveDashboardForRail() {
+        actions.disarm()
+        dashboardOpen = false
+        backToDashboard = false
+        selected = nil
+        if terminalsOpen { page = nil; syncKeyFlags() }
     }
 
     private func toggleTerminals() {
