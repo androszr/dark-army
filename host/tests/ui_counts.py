@@ -50,13 +50,17 @@ FOLDERS = {
 #: window's Waits on row's Open link says on hover why it is dimmed ("Save or
 #: discard your changes first") (`DependencyEditor`). 39 since 17 Dec 2026:
 #: the session row's Delete card & close terminal button says on hover what
-#: it deletes and closes (`RowBars`).
+#: it deletes and closes (`RowBars`). 40 since 20 Dec 2026: the dashboard's
+#: what-is-using-this-Mac box names its Expand / Collapse chevron on hover
+#: (`DashboardView`). 41 the same day: the right panel's Chief Agent banner
+#: says what a press opens (`ChiefBanner`).
 HELP_SITES = {
     "AgentDetailPane.swift": 1,
     "BoardCardView.swift": 3,
     "BoardProjectControls.swift": 2,
+    "ChiefBanner.swift": 1,
     "CommRail.swift": 1,
-    "DashboardView.swift": 1,
+    "DashboardView.swift": 2,
     "DependencyEditor.swift": 1,
     "DraftsSheet.swift": 2,
     "InboxView.swift": 2,
