@@ -380,3 +380,17 @@ def test_no_card_at_all_is_a_thin_page_not_an_error():
     out = compose({"finished": [], "attempts": {}, "spans": {}, "started": []})
     assert out["available"] and out["headline_kind"] == "thin"
     assert out["figures"][0]["value_text"] == "—" and out["breakdown"]["segments"] == []
+
+
+def test_a_card_with_no_measured_span_is_never_a_measured_zero():
+    # Five measured cards and five whose spans were pruned: the figure is the
+    # measured median, never pulled to "0 min", and no day draws a zero point.
+    f = facts(many(5, work=20 * 60, review=10 * H) + many(5, prefix="gone", work=20 * 60))
+    for cid in [c["card_id"] for c in f["finished"] if c["card_id"].startswith("gone")]:
+        f["spans"][cid] = []
+    out = compose(f)
+    work = next(x for x in out["figures"] if x["key"] == "work")
+    assert work["value_text"] != "0 min"
+    assert "Agents finish a card in 0" not in out["headline"]
+    for day in out["chart"]["days"]:
+        assert day.get("work_hours", 1) > 0

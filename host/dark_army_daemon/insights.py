@@ -93,6 +93,13 @@ def _median(values):
     return nearest_rank(list(values), 0.5)
 
 
+def _measured_median(values):
+    """The median of the measured values only: a card with no complete span
+    of that kind (pruned, left-censored, gap-only) has no reading, and is
+    never counted as a measured zero."""
+    return _median(v for v in values if v and v > 0)
+
+
 def _day_label(day: str) -> str:
     d = datetime.strptime(day, "%Y-%m-%d")
     return f"{d.strftime('%b')} {d.day}"
@@ -200,17 +207,16 @@ def _card_rows(facts):
         cid = card["card_id"]
         spans = (facts.get("spans") or {}).get(cid, [])
         attempts = (facts.get("attempts") or {}).get(cid, [])
-        work = sum(max(0.0, s["utc_end"] - s["utc_start"]) for s in spans
-                   if s.get("category") == "execution")
-        review = sum(max(0.0, s["utc_end"] - s["utc_start"]) for s in spans
-                     if s.get("category") == "review"
-                     and (s.get("cause") or "") in ("review", ""))
+        # Each instant counted once, so the figures and the breakdown bar
+        # agree for the same card (overlapping attempts are not double-counted).
+        part = partition(spans)
+        work, review = part["execution"], part["review"]
         rows.append({
             "card_id": cid, "title": str(card.get("title") or ""),
             "day": local_day(card["finished_at"]),
             "work_s": work, "review_s": review,
             "attempts": max(1, len(attempts)),
-            "part": partition(spans),
+            "part": part,
             "sessions": [a["session_id"] for a in attempts if a.get("session_id")],
         })
     return rows
@@ -218,11 +224,12 @@ def _card_rows(facts):
 
 def _summary(rows):
     n = len(rows)
+    measured = [r["work_s"] for r in rows if r["work_s"] > 0]
     return {
         "n": n,
-        "work": _median(r["work_s"] for r in rows),
-        "review": _median(r["review_s"] for r in rows),
-        "work_mean": (sum(r["work_s"] for r in rows) / n) if n else None,
+        "work": _measured_median(r["work_s"] for r in rows),
+        "review": _measured_median(r["review_s"] for r in rows),
+        "work_mean": (sum(measured) / len(measured)) if measured else None,
         "second": sum(1 for r in rows if r["attempts"] > 1),
     }
 
@@ -268,7 +275,7 @@ def _headline(cur, days):
     if n < MIN_CARDS_PER_DAY:
         return "thin", HEADLINES["thin"]
     work, review = cur["work"] or 0, cur["review"] or 0
-    if review > 0 and review >= WAIT_FACTOR * work:
+    if review > 0 and work > 0 and review >= WAIT_FACTOR * work:
         return "wait", HEADLINES["wait"].format(
             work=duration_text(work), review=duration_text(review))
     share = cur["second"] / n
@@ -393,8 +400,8 @@ def _findings(*, cur, rows, facts, turns, board_cards, days, day_names, root):
         for d in day_names:
             group = by_day.get(d, [])
             if len(group) >= MIN_CARDS_PER_DAY:
-                m = _median(r["work_s"] for r in group)
-                if m >= SPIKE_FACTOR * overall:
+                m = _measured_median(r["work_s"] for r in group)
+                if m is not None and m >= SPIKE_FACTOR * overall:
                     slow[d] = m
     for a, b, run in reversed(_groups(day_names, set(slow))):
         peak = max(slow[d] for d in run)
@@ -489,9 +496,11 @@ def compose(*, facts, prior_facts, turns, board_cards, releases, range_key,
     for d in day_names:
         group = by_day.get(d, [])
         row = {"day": d, "label": _day_label(d), "finished": len(group)}
-        if len(group) >= MIN_CARDS_PER_DAY:
-            row["review_hours"] = round(_median(r["review_s"] for r in group) / 3600, 2)
-            row["work_hours"] = round(_median(r["work_s"] for r in group) / 3600, 2)
+        rh = _measured_median(r["review_s"] for r in group)
+        wh = _measured_median(r["work_s"] for r in group)
+        if len(group) >= MIN_CARDS_PER_DAY and rh is not None and wh is not None:
+            row["review_hours"] = round(rh / 3600, 2)
+            row["work_hours"] = round(wh / 3600, 2)
             drawn.append(row)
         chart_days.append(row)
     peak = max([r["review_hours"] for r in drawn] + [r["work_hours"] for r in drawn],

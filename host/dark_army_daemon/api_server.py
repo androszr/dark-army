@@ -7162,7 +7162,7 @@ class ApiServer:
         bounded at 64 KB (`tokens.days`, then `chart.markers`, are dropped and
         `truncated: true` says so)."""
         key = payload.get("range") if isinstance(payload, dict) else None
-        key = key if key in insights.RANGES else "30d"
+        key = key if isinstance(key, str) and key in insights.RANGES else "30d"
         handler = getattr(self._daemon, "insights_report", None)
         report = None
         if handler is not None:

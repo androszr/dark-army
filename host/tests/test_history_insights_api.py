@@ -144,8 +144,11 @@ async def test_the_body_cannot_choose_a_root_or_an_unknown_range(stub):
     api, _daemon, _port, calls, _ = stub
     await api._history_insights_for({"range": "7d", "root": "/Users/me/secret"})
     await api._history_insights_for({"range": "forever"})
+    await api._history_insights_for({"range": []})
+    await api._history_insights_for({"range": {}})
     await api._history_insights_for(None)
-    assert [(c[0], c[1]) for c in calls] == [("7d", ""), ("30d", ""), ("30d", "")]
+    assert [(c[0], c[1]) for c in calls] == [("7d", ""), ("30d", ""), ("30d", ""),
+                                             ("30d", ""), ("30d", "")]
 
 
 @pytest.mark.asyncio
