@@ -11256,6 +11256,18 @@ class BoardVerbsMixin:
                 else:
                     card = linked
                     await self._publish_board()
+        if str(card.get("title") or "").strip().lower().startswith("friction: "):
+            # Counted, never a reason to refuse the card (the improvement
+            # loop's friction card; `pack` says whether its project has the
+            # agent pack). The ledger read runs off the loop.
+            try:
+                from dark_army_menubar import pack_ledger
+                entry = await loop.run_in_executor(
+                    None, pack_ledger.entry, str(card.get("root") or ""))
+                self.track_event("card_friction_filed",
+                                 {"pack": entry is not None})
+            except Exception:  # noqa: BLE001 - analytics never refuses a card
+                logger.debug("friction card not counted", exc_info=True)
         return {"ok": True, "detail": "added to the board",
                 "card_id": card["id"], "column": card["column_name"],
                 "project": card["project"],
