@@ -188,15 +188,16 @@ enum SettingsMenuModel {
                 })
     }
 
-    /// "Mission Control may run on the local model" and "Mission Control's
-    /// local model" (`set_mission_local_enabled`, `set_mission_local_model`),
-    /// drawn right after the helpers' row where the daemon lists a local
-    /// choice or the switch is already on. The first pick is the daemon's own
-    /// suggestion (`offer.suggested`); no client holds the order.
+    /// "Support Control's local model" (`set_mission_local_model`), drawn
+    /// right after the helpers' row where the daemon lists a local choice.
+    /// The first pick is the daemon's own suggestion (`offer.suggested`); no
+    /// client holds the order. The old "Mission Control may run on the local
+    /// model" switch is gone (2026-12-20): the rail's Support Control tile is
+    /// the one door to Mission Control on the local model.
     static func missionLocalRows(settings s: DaemonClient.Settings,
                                  localModels: [String],
                                  offer: MissionLocalOffer) -> [SettingsRow] {
-        guard !localModels.isEmpty || s.missionLocalEnabled else { return [] }
+        guard !localModels.isEmpty else { return [] }
         let chosen = s.missionLocalModel
         let choices = localModels + (chosen.isEmpty || localModels.contains(chosen)
                                      ? [] : [chosen])
@@ -211,17 +212,11 @@ enum SettingsMenuModel {
                  value: .string(choice), selected: chosen == choice)
         }
         return [
-            toggle("Mission Control may run on the local model",
-                   action: "set_mission_local_enabled",
-                   isOn: s.missionLocalEnabled,
-                   tooltip: "Lets Comm's + open a new Mission Control "
-                       + "conversation on the local model. The main "
-                       + "conversation stays on Claude. "
-                       + (offer.caveat.isEmpty ? "" : offer.caveat)),
-            submenu("Mission Control's local model",
+            submenu("Support Control's local model",
                     id: "submenu:mission-local-model",
-                    tooltip: "The model a local Mission Control conversation "
-                        + "runs on.",
+                    tooltip: "The model Support Control (the rail's tile above "
+                        + "Mission Control) runs on. "
+                        + (offer.caveat.isEmpty ? "" : offer.caveat),
                     rows: picks),
         ]
     }

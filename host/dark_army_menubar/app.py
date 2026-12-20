@@ -1206,8 +1206,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         self._daemon.set_helpers_local_model(
             self._settings.get("helpers_local_model", ""))
         # And Mission Control's local conversations, switch and model.
-        self._daemon.set_mission_local_enabled(
-            self._settings.get("mission_local_enabled", False))
+        # `mission_local_enabled` is no longer handed over (2026-12-20): its
+        # Settings row is gone and Support Control is the one local door, so
+        # Comm's + stays on Claude whatever an old file says.
         self._daemon.set_mission_local_model(
             self._settings.get("mission_local_model", ""))
         # And the model router's switch and names (a whole-attribute swap).
@@ -2769,21 +2770,17 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                     self._daemon._publish_board(), self._loop)
 
     def _set_mission_local_enabled(self, on: bool) -> None:
-        """Settings → Pipeline → Mission Control may run on the local model.
-        On the AppKit thread; stored, handed to the daemon as a whole
-        attribute swap (no wait) and the board republished through
-        `run_coroutine_threadsafe`, never `.result()`."""
+        """The retired "Mission Control may run on the local model" switch
+        (2026-12-20). An older panel may still send it: the value is stored
+        (the key is never renamed or dropped) but no longer handed to the
+        daemon, so Comm's + stays on Claude; Support Control on the rail is
+        the one door to Mission Control on the local model."""
         on = on is True
         self._settings["mission_local_enabled"] = on
         save_preferences(updates={"mission_local_enabled": on})
-        if self._daemon:
-            self._daemon.set_mission_local_enabled(on)
-            if self._loop:
-                asyncio.run_coroutine_threadsafe(
-                    self._daemon._publish_board(), self._loop)
 
     def _set_mission_local_model(self, value: str) -> None:
-        """Settings → Pipeline → Mission Control's local model: `""` (the
+        """Settings → Pipeline → Support Control's local model: `""` (the
         suggestion) or `local:<tag>`. `_set_helpers_local_model`'s shape."""
         from dark_army_daemon import dispatch
         value = str(value or "")

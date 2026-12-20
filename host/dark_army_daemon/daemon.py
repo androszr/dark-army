@@ -135,6 +135,7 @@ from . import router_models
 from .daemon_steering import SteeringMixin
 from .daemon_maintenance import MaintenanceVerbsMixin
 from .daemon_magpie import MagpieMixin
+from .daemon_insights import InsightsMixin
 from .daemon_review import ReviewVerbsMixin
 from .daemon_deploy import DeployVerbsMixin
 from .daemon_analytics_review import AnalyticsReviewMixin
@@ -1957,7 +1958,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 SteeringMixin, FlagsMixin, HandoffMixin, ScoutingVerbsMixin,
                 MergeTripMixin, GoalThreadMixin, LoopsMixin,
                 SettingAsksMixin, PilotLessonsMixin, LocalModelMixin, RouterModelMixin,
-                LocalSplitMixin, MagpieMixin):
+                LocalSplitMixin, MagpieMixin, InsightsMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,

@@ -79,12 +79,14 @@ final class MissionLocalChoiceTests: XCTestCase {
     func testTheRowsAreDrawnWhereOllamaListsAModel() {
         let flat = SettingsMenuModel.flattened(
             rows(DaemonClient.Settings(), localModels: ["local:qwen3.8:27b"]))
-        XCTAssertTrue(flat.contains { $0.id == "toggle:set_mission_local_enabled" })
+        // The switch is gone: Support Control is the door (2026-12-20).
+        XCTAssertFalse(flat.contains { $0.id == "toggle:set_mission_local_enabled" })
         guard let submenu = flat.first(where: { $0.id == "submenu:mission-local-model" }),
               case .submenu(_, let picks) = submenu.kind else {
             return XCTFail("the model chooser is missing")
         }
         XCTAssertEqual(picks.first?.title, "Suggested \u{2014} qwen3.8:27b")
+        XCTAssertEqual(submenu.title, "Support Control's local model")
     }
 
     func testNeitherRowIsDrawnWithNothingToChooseAndTheSwitchOff() {

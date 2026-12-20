@@ -305,8 +305,13 @@ extension DaemonClient {
     /// The rail's **Support Control**: open Mission Control's one
     /// local-model conversation, or find it alive. The daemon picks the
     /// model; the detail of a success is the tab's id (`mission.tabs`).
-    func supportOpen() async -> ActionResult {
-        await postReporting(["action": "support_open"])
+    /// `another` is the + on Support Control's own strip: a second tab
+    /// rather than the live one (two at most, apart from Mission Control's).
+    func supportOpen(another: Bool = false) async -> ActionResult {
+        if another {
+            return await postReporting(["action": "support_open", "another": true])
+        }
+        return await postReporting(["action": "support_open"])
     }
 
     /// Close one extra Mission Control terminal by its tab id.

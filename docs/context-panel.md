@@ -241,16 +241,32 @@ phone); the reader's Card line opens the card window (`onOpenCard`) and each
 Follow-up files a Prep card through `board_create`, the second press confirming
 (`ScoutFollowUp`); the keyboard walk is `ScoutReportListNav` over
 `ScoutReportsPane.shown`. History is the desk-only
-wide ledger in the board's place (`RailLayout.LeftPane.history`), drawn the
-whole width with no page column: range, project, person and assistants are
-one filter bar, the acceptance sentence sits under the page; folds are
-cached on report and filters (`HistoryFoldCache`), a day or lens runs only
-`HistoryDesk.select`, the page observes `HistoryFeed` and `HistoryPageState`,
-never the client, and a held report shows while re-read (`historyHeld`, 10
-min; daemon 30 s; `plans/2026-12-05-history-speed.md`); the scroll geometry is observed by the
-pinned day panel alone (`DeskPin`), so neither an SSE frame nor a scroll re-folds; its headline is `token_cost_usd` (a reported dollar sits
-beside it, never added; no price is a dash, never $0.00); fetched on open
-and on a range or project change, not on the SSE loop; `GET /api/lifecycle`
+wide page in the board's place (`RailLayout.LeftPane.history`), drawn the
+whole width with no page column. It opens on **insights the daemon composes**
+(`insights.py`; loopback `GET /api/history-insights`, `Insights.Report`): one
+headline sentence naming where cards lose time, three figures with their change
+against the previous range, a trend of waiting-for-you against agent-working
+with release lines and shaded rule spans, cards finished per day, **What to do
+next** (each line's one button: Review & merge all leaves History and arms the
+Done heading's bulk button for the person's confirm, Mission Control opens the
+chat, the model router opens Settings → Board, *Show the cards* unfolds the
+line's cards, each opening its card window), where an average card's time goes
+and tokens per finished card (`HistoryInsightsViews.swift`; words drawn
+verbatim, `Theme` colours only). Then the lower panels (By project, By model,
+Helpers, Skills, Rhythm, Limits: `DeskBreakdowns`, folded by `HistoryDesk.prepare`)
+and the acceptance and footnote lines. One filter bar: **7, 30 and 90 days**
+(a held `today` or `all` reads as 30 days), project and the two assistants;
+there is no person switch, no per-day card list and no per-card cost drill-in, and
+Escape leaves History at once. Folds are cached on report and filters
+(`HistoryFoldCache`), the page observes `HistoryFeed` and `HistoryPageState`
+(the unfolded line, the once-per-visit count), never the client, and a held
+report or insights answer shows while re-read (`historyHeld` / `insightsHeld`,
+10 min; daemon 30 s); fetched on open and on a range or project change, not on
+the SSE loop (`HistoryView`'s task runs `loadHistory` and `loadInsights`
+together). `Insights` is byte-pinned with the phone's copy from `enum Insights {`
+down (`test_insights_pin.py`; the models decode through `c.value` / `c.maybe`
+only); events `history_viewed`, `history_range_changed`,
+`history_finding_pressed`. `GET /api/lifecycle`
 stays, undrawn. The phone's History is the week and its limit pressure, folded by
 `LedgerWeek` and `LimitPressure`, byte-pinned (`test_ledger_week.py`,
 `test_limit_pressure.py`); `CardActionWeight` too, on the phone's card screen (`test_phone_parity_verbs.py`); `BoardCardDelta` likewise (`test_board_card_delta.py`). `PrepareClock` (the setup step's running time), byte-pinned in `BoardModels.swift` / the phone's `Models.swift` (`test_prepare_clock.py`; `docs/card-worktrees.md`). The card window fetches one

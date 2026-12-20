@@ -107,6 +107,9 @@ anonymous `distinct_id`.
 | `panel_window_hidden` | the panel window is put away | `how`, `duration_seconds` | How long is the panel kept open, and how is it closed? | live |
 | `card_window_closed` | a card's window closes or swaps to another card | `column`, `duration_seconds`, `verbs` | How long are cards read, and are verbs pressed from the window? | live |
 | `card_verb_pressed` | a card verb is sent (never an arm) | `verb`, `via`, `column`, `card_source` | Which card verbs are used, and from the tile, the card window, a menu, a drag or a row? | live |
+| `history_viewed` | the History page's insights answer first lands on a visit | `range`, `findings`, `headline` (`thin`, `wait`, `rework`, `steady`) | Is History opened now that it says what to do, and what does it lead with? | live |
+| `history_range_changed` | a range chip (7, 30 or 90 days) is pressed on History | `range` | Which ranges do people read? | live |
+| `history_finding_pressed` | a What to do next button is pressed on History | `kind`, `verb` | Which findings earn a press, and which are candidates to drop? | live |
 | `card_merge_held` | a MERGE or Fix press on a stopped card is finally refused because a session is open in its folder | `verb` (`merge` or `fix`), `state` | How often does an open session, not Dark Army's Fix assistant, hold a stopped merge back, and on which stop? | live |
 | `session_verb_pressed` | an agent verb is sent | `verb`, `via` | Which agent verbs are used, by key, button or palette? | live |
 | `finished_row_dismissed` | a finished agent's row is cleared off Fleet by a person (`dismiss_finished_session`) | `provider`, `end_reason`, `via`, `minutes_since_finish` | Do people clear finished agents by hand, which kinds, and how soon after they finish? | live |
@@ -148,6 +151,8 @@ anonymous `distinct_id`.
 | `phone_request_failed` | the Mac turned a phone request down or it came back empty (throttled); `reason: conflict` still means the Mac answered 409, `refusal` is the split | `kind`, `door`, `reason`, `refusal` | Which phone requests fail, and why? | live |
 | `phone_save_merged` | a guarded Save met a concurrent change and the phone tried to merge it | `outcome` | Do automatic merges of a stale Save work? | live |
 | `phone_board_filter_changed` | a facet value is toggled in the Board tab's Filter beside its search, or the filters are cleared | `facet`, `value`, `on`, `active` | Is the phone's board filter used, and on which facet? | live |
+| `phone_history_range_changed` | a range chip (7, 30 or 90 days) is pressed on the phone's History | `range` | Which ranges are read on the phone? | live |
+| `phone_history_finding_pressed` | Open the board is pressed under What to do next on the phone's History | `kind` | Does the phone's one to-do button get used? | live |
 | `phone_voice_asked` | a Siri phrase ends on the phone: "What needs me in Dark Army" answered, or "Ask Dark Army" sent, replied to or refused | `kind`, `outcome`, `duration_seconds` | Do people use Dark Army by voice, which phrase, and does an Ask get its reply spoken within the wait or end only as "sent"? | live |
 
 ### Review (mapped from the diary)

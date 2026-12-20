@@ -1006,28 +1006,11 @@ struct PanelView: View {
         // settled filter text, so the list redraws when it settles. Do not
         // delete it without reading `filterSettled` where it matters.
         .onChange(of: filterSettled) { _, _ in }
-        // `$day` / `$run` publish before the write lands: the flags are
-        // synced on the next turn, when `history` holds the new value.
-        .onReceive(history.$run.removeDuplicates().receive(on: RunLoop.main)) { _ in
-            syncKeyFlags()
-        }
-        .onReceive(history.$day.removeDuplicates().receive(on: RunLoop.main)) { _ in
-            syncKeyFlags()
-        }
         .onChange(of: client.historyRange) { _, _ in
-            history.day = ""
-            history.run = ""
-            syncKeyFlags()
+            history.findingOpen = ""
         }
         .onChange(of: client.historyRoot) { _, _ in
-            history.run = ""
-            syncKeyFlags()
-        }
-        .onChange(of: client.historyClaude) { _, _ in
-            history.run = ""
-        }
-        .onChange(of: client.historyGrok) { _, _ in
-            history.run = ""
+            history.findingOpen = ""
         }
     }
 
@@ -1149,12 +1132,6 @@ struct PanelView: View {
         case .deselect:
             if returnToDashboard() { break }
             deselect()
-        case .closeHistoryRun:
-            history.run = ""
-            syncKeyFlags()
-        case .closeHistoryDay:
-            history.day = ""
-            syncKeyFlags()
         case .leaveHistory:
             if returnToDashboard() { break }
             leaveHistory()
@@ -1363,8 +1340,6 @@ struct PanelView: View {
         keys.filterActive = !filter.isEmpty
         keys.drilledIn = tab.showsFleet && drilled != nil && projectsVisible
         keys.detailOpen = tab.showsFleet && selected != nil
-        keys.historyRun = page == .history && !history.run.isEmpty
-        keys.historyDay = page == .history && !history.day.isEmpty
         keys.historyOpen = page == .history
         keys.reportOpen = page == .reports && !openReportPath.isEmpty
         keys.reportsOpen = page == .reports
@@ -1392,12 +1367,11 @@ struct PanelView: View {
     }
 
     /// Leave History the way the Board control does: the board comes back,
-    /// and nothing is remembered about a run or a day. An Agents selection
+    /// and nothing is remembered about an unfolded line. An Agents selection
     /// from before is already gone, so this is the board and not a detail.
     private func leaveHistory() {
-        history.run = ""
-        history.day = ""
-        history.person = ""
+        history.findingOpen = ""
+        history.viewedSent = false
         page = nil
         syncKeyFlags()
     }
@@ -1479,10 +1453,15 @@ struct PanelView: View {
                 // and Space must never press a verb on a covered board.
                 .environment(\.keyboardClaimsSuppressed, boardCovered)
             if case .history = workspacePane {
-                // The whole width: the person is a switch in the page's own
-                // filter bar, not a column (5 Dec 2026).
+                // The whole width: no rail, no column.
                 HistoryView(client: client, feed: client.historyFeed, page: history,
-                            onEditing: setStripEditing)
+                            onFinding: historyFinding,
+                            onOpenCard: { id in
+                                if let card = client.snapshot.board.cards
+                                    .first(where: { $0.id == id }) {
+                                    board.openEditor(card, client: client)
+                                }
+                            })
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Theme.bg)
             }
@@ -1740,7 +1719,7 @@ struct PanelView: View {
         }
         if let root = follow.historyRoot, root != client.historyRoot {
             client.historyRoot = root
-            history.run = ""
+            history.findingOpen = ""
         }
     }
 
@@ -3122,7 +3101,33 @@ struct PanelView: View {
         // Terminals view takes its place rather than hiding under it.
         if terminalsOpen { terminalsOpen = false; terminalsMission = false; syncKeyFlags() }
         self.page = (self.page == page) ? nil : page
+        if page == .history { history.viewedSent = false }
         syncKeyFlags()
+    }
+
+    /// A History to-do line's button, mapped onto verbs the panel already has.
+    /// Nothing here merges, starts or moves a card by itself: Review & merge
+    /// all arrives armed, asking for the person's confirm.
+    private func historyFinding(_ finding: Insights.Finding) {
+        PanelAnalytics.track("history_finding_pressed",
+                             ["kind": finding.kind, "verb": finding.verb])
+        switch finding.verb {
+        case "review_merge_all":
+            leaveHistory()
+            let state = board
+            state.disarm()
+            state.reviewMergeAllArmed = true
+            if state.rowFolded(.done) { state.toggleRowFold(.done) }
+        case "mission_control":
+            openMissionComm()
+        case "model_router":
+            NotificationCenter.default.post(name: .panelOpenSettings,
+                                            object: SettingsSectionID.board.rawValue)
+        case "show_cards":
+            history.findingOpen = history.findingOpen == finding.id ? "" : finding.id
+        default:
+            break
+        }
     }
 
     /// The dashboard across both halves, with every press routed through
@@ -3203,7 +3208,7 @@ struct PanelView: View {
     /// the dashboard.
     private func returnToDashboard() -> Bool {
         guard backToDashboard, !dashboardOpen else { return false }
-        if page == .history { history.run = ""; history.day = ""; history.person = "" }
+        if page == .history { history.findingOpen = ""; history.viewedSent = false }
         if page == .reports { openReportPath = "" }
         showBoard()
         deselect()

@@ -782,27 +782,28 @@ from the row's bucket and draws `StateMarkView`.
 
 ## The History tab's layout
 
-(Rebuilt 5 Dec 2026; `plans/2026-12-05-history-rebuild.md`.) A **filter bar**
-on top of the pane (`LedgerPane`) holds range, project and the two assistants
-(Codex is always on); the rail keeps the person, the acceptance sentence and
-Board, and none of those three controls is drawn twice. Under the bar: four
-tiles (`HistoryDesk`: token cost, tokens out, cards worked, waiting on you —
-only the last amber), each with a sparkline, three switching the chart's lens;
-one daily chart (value axis, dashed average per active day, Claude/Grok/Codex
-stacked, the reported dollar a thin tick, hover readout, the amber waiting
-strip, click and ←/→ to choose a day); *Worth a look* and the searchable
-*Costliest cards* on the left; the **day panel** pinned on the right
-(`HistoryDeskLayout.pinOffset`, scrolling inside itself when taller than the
-window), listing every card of the day and expanding in place; then *By
-project* (pressing sets the project filter), *By model*, *Helpers* (the
-project's own list under a project, never the machine's), *Rhythm* and
-*Limits*. There is no change-against-previous-period figure: the report holds
-only the asked range. The phone's History keeps the same money
-(`LedgerWeek`) in a large title, a two-by-two tile grid, the chart with an axis
-and an average line, a bottom panel of a tapped day's cards (drawn in the view
-— `.sheet(` is capped at two in `test_phone_sheets.py`) and the costliest
-cards; its payload is sealed and carries no card title, so a card is named by
-its id.
+(Rebuilt 20 Dec 2026; `plans/2026-12-20-history-insights.md`, the approved
+mock-up `plans/2026-12-20-history-insights-prototype.html`.) A **filter bar**
+on top of the pane (`LedgerPane`) holds the range (7, 30 or 90 days), the
+project and the two assistants (Codex is always on); none of those controls is
+drawn twice. Under the bar, in the mock-up's order: the headline sentence and
+its sub line, three large figures each with a line for the change against the
+previous range, the trend chart (waiting for you in amber, agent working in
+green, release lines dotted, shaded spans where a rule fired) with cards
+finished per day under it and its source line, **What to do next**, then
+*Where an average card's time goes* beside *Tokens per finished card* (stacked
+when narrow, `HistoryDeskLayout.wideThreshold`); then *By project* (pressing
+sets the project filter), *By model*, *Helpers* (the project's own list under a
+project, never the machine's), *Skills*, *Rhythm* and *Limits*, and the
+acceptance and footnote lines. Every word and number above the lower panels is
+the daemon's (`Insights.Report`), drawn verbatim. The per-day card list, its
+cost drill-in, the costliest-cards list, the person switch and the four chart
+modes are gone. The phone's History puts the same insights above the week
+(`docs/phone-contract.md`); the week keeps the same money (`LedgerWeek`) in a
+large title, a two-by-two tile grid, the chart with an axis and an average
+line, a bottom panel of a tapped day's cards (drawn in the view — `.sheet(`
+is capped at two in `test_phone_sheets.py`) and the costliest cards; its
+payload is sealed and carries no card title, so a card is named by its id.
 
 ## The dashboard is live and follows the project rail
 

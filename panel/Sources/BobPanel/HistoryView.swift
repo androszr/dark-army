@@ -1,50 +1,39 @@
 import Combine
 import SwiftUI
 
-/// The History page's own view state: the lens, the person, the day and the
-/// open run. Held by `PanelView` in a plain `@State` — which does not observe
-/// it — and observed by the History page alone, so a day click redraws
-/// History and not the whole panel (`plans/2026-12-05-history-speed.md`, C).
-/// `PanelView` follows `day` and `run` through their publishers for the
-/// Escape rungs, without redrawing.
+/// The History page's own view state: which to-do line's card list is
+/// unfolded, and whether this visit has been counted. Held by `PanelView` in a
+/// plain `@State` — which does not observe it — and observed by the History
+/// page alone, so an unfolded list redraws History and not the whole panel.
 @MainActor
 final class HistoryPageState: ObservableObject {
-    @Published var lens: LedgerLens = .spent
-    @Published var person = ""
-    @Published var day = ""
-    @Published var run = ""
+    @Published var findingOpen = ""
+    /// `history_viewed` is sent once per visit, when the insights first land.
+    var viewedSent = false
 }
 
-/// What the History page reads off the client, and nothing else: the load,
-/// the range, the project, the two assistants and whether a held report is
-/// being refreshed, plus the board's project names and card columns — only
-/// when those change. An agents-only SSE frame never redraws the page
+/// What the History page reads off the client, and nothing else: the two
+/// loads, the range, the project, the two assistants and whether a held
+/// report is being refreshed, plus the board's project names — only when those
+/// change. An agents-only SSE frame never redraws the page
 /// (`plans/2026-12-05-history-speed.md`, D). Owned by `DaemonClient`, like
 /// `BoardFeed`.
 @MainActor
 final class HistoryFeed: ObservableObject {
     @Published private(set) var projects: [BoardProject] = []
-    /// The board's column per card id: all the desk reads of the cards.
-    @Published private(set) var columns: [String: String] = [:]
     private var bag: Set<AnyCancellable> = []
 
     init(client: DaemonClient) {
         projects = client.snapshot.board.projects
-        columns = HistoryDesk.boardColumns(client.snapshot.board.cards)
         client.$snapshot
             .map(\.board.projects)
             .removeDuplicates()
             .dropFirst()
             .sink { [weak self] in self?.projects = $0 }
             .store(in: &bag)
-        client.$snapshot
-            .map { HistoryDesk.boardColumns($0.board.cards) }
-            .removeDuplicates()
-            .dropFirst()
-            .sink { [weak self] in self?.columns = $0 }
-            .store(in: &bag)
         let signals: [AnyPublisher<Void, Never>] = [
             client.$historyLoad.map { _ in () }.eraseToAnyPublisher(),
+            client.$insightsLoad.map { _ in () }.eraseToAnyPublisher(),
             client.$historyRange.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             client.$historyRoot.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             client.$historyClaude.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
@@ -58,62 +47,68 @@ final class HistoryFeed: ObservableObject {
     }
 }
 
-/// The History page: the whole width, no rail. The person moved into the
-/// filter bar as one switch beside range, project and assistants (5 Dec
-/// 2026 — a column for "All" and a handful of names was most of the window
-/// for nothing); the acceptance sentence sits under the page's footnote; the
-/// board is one press away on the top bar. This view owns the one fetch —
-/// `LedgerPane` asks the daemon for nothing. Nothing refetches for a lens,
-/// a person or a day.
+/// The History page: the whole width, no rail. It opens on one sentence that
+/// says where cards lose time, three figures, a trend, a short list of things
+/// to do and where a card's time goes (the daemon composes all of it,
+/// `Insights.Report`), then the By project and By model panels and the rest of
+/// what was already here. This view owns the fetches — `LedgerPane` asks the
+/// daemon for nothing — and a range or project change asks again; nothing
+/// else does.
 struct HistoryView: View {
     let client: DaemonClient
     @ObservedObject var feed: HistoryFeed
     @ObservedObject var page: HistoryPageState
-    var onEditing: (Bool) -> Void = { _ in }
+    var onFinding: (Insights.Finding) -> Void = { _ in }
+    var onOpenCard: (String) -> Void = { _ in }
 
     var body: some View {
-        LedgerPane(client: client, feed: feed, page: page, onEditing: onEditing)
+        LedgerPane(client: client, feed: feed, page: page,
+                   onFinding: onFinding, onOpenCard: onOpenCard)
             .task(id: "\(client.historyRange)\u{1}\(client.historyRoot)") {
                 // Fetch on first appearance and on every range or project
-                // change, but never re-fetch an answer already in hand — this
-                // query costs seconds. The project is part of the identity
-                // because acceptance comes back scoped to it and cannot be
-                // sliced here. A report held from an earlier visit shows at
-                // once while this refreshes it (`loadHistory`).
-                // A refresh over it that failed or was cancelled leaves the
-                // report stale: the next visit asks again (`HistoryHold`).
+                // change, but never re-fetch a report already in hand — it
+                // costs seconds. The project is part of the identity because
+                // acceptance comes back scoped to it and cannot be sliced
+                // here. A held answer shows at once while this refreshes it.
+                // A range the page no longer offers (`today`, `all`) reads as
+                // 30 days; changing it re-fires this task.
+                let range = Insights.normalizedRange(client.historyRange)
+                if range != client.historyRange {
+                    client.historyRange = range
+                    return
+                }
+                let root = client.historyRoot
+                var wantsReport = true
                 if case .loaded(let report) = client.historyLoad,
                    !HistoryHold.needsFetch(
-                       loadedMatches: report.range == client.historyRange
-                           && report.effectiveness.root == client.historyRoot,
-                       stale: client.historyStale, range: client.historyRange,
-                       loadedAt: client.historyLoadedAt) { return }
-                await client.loadHistory(range: client.historyRange,
-                                         root: client.historyRoot)
+                       loadedMatches: report.range == range
+                           && report.effectiveness.root == root,
+                       stale: client.historyStale, range: range,
+                       loadedAt: client.historyLoadedAt) { wantsReport = false }
+                async let insights: Void = client.loadInsights(range: range, root: root)
+                if wantsReport { await client.loadHistory(range: range, root: root) }
+                await insights
             }
     }
 }
 
-/// The page's folds, kept between frames, in two stages
-/// (`plans/2026-12-05-history-speed.md`, A). The costly stage — both ledger
-/// pictures and the desk's base — keys on the report and the filters it
-/// reads; a day, a lens or a search only runs `HistoryDesk.select` on top.
-/// A plain reference held in `@State`: writing it never redraws anything.
+/// The page's fold, kept between frames: the ledger picture (its acceptance
+/// sentence and footnote) and the lower panels' desk, keyed on the report and
+/// the filters they read. A plain reference held in `@State`: writing it never
+/// redraws anything.
 @MainActor
 final class HistoryFoldCache {
     struct Key: Equatable {
         var stamp: Int
         var range: String
-        var person: String
         var claude: Bool
         var grok: Bool
         var projects: [BoardProject]
-        var columns: [String: String]
     }
 
     struct Folded {
         var spent: LedgerPicture
-        var base: HistoryDesk.Base
+        var desk: DeskPicture
     }
 
     private var key: Key?
@@ -128,156 +123,39 @@ final class HistoryFoldCache {
     }
 }
 
-/// Where the grid sits in the scroll and how tall its parts are, for the
-/// pinned day panel. Written on every scroll frame, observed only by
-/// `DeskPinnedColumn`: the page itself never redraws for a scroll.
-@MainActor
-final class DeskPin: ObservableObject {
-    @Published var gridTop: CGFloat = 0
-    @Published var columnHeight: CGFloat = 0
-    @Published var panelHeight: CGFloat = 0
-
-    func set(_ path: ReferenceWritableKeyPath<DeskPin, CGFloat>, _ value: CGFloat) {
-        if self[keyPath: path] != value { self[keyPath: path] = value }
-    }
-}
-
-/// The day panel in the right column. It follows the scroll, never past the
-/// foot of the left column, and scrolls inside itself when it is taller than
-/// the window. The one view a scroll redraws.
-private struct DeskPinnedColumn<Content: View>: View {
-    @ObservedObject var pin: DeskPin
-    var viewportHeight: CGFloat
-    @ViewBuilder var content: () -> Content
-
-    var body: some View {
-        let cap = HistoryDeskLayout.panelCap(viewport: viewportHeight)
-        let shown = pin.panelHeight > 0 ? min(pin.panelHeight, cap) : cap
-        let offset = HistoryDeskLayout.pinOffset(scrolled: -pin.gridTop,
-                                                 columnHeight: pin.columnHeight,
-                                                 panelHeight: shown)
-        ScrollView {
-            content()
-                .background(GeometryReader { geo in
-                    Color.clear.preference(key: DeskPanelHeight.self, value: geo.size.height)
-                })
-        }
-        .scrollIndicators(.hidden)
-        .frame(width: HistoryDeskLayout.dayPanelWidth, height: shown)
-        .onPreferenceChange(DeskPanelHeight.self) { pin.set(\.panelHeight, $0) }
-        .offset(y: offset)
-    }
-}
-
-/// Where the grid sits in the scroll, and how tall its parts are: what the
-/// pinned day panel follows (`HistoryDeskLayout.pinOffset`).
-private struct DeskGridTop: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
-
-private struct DeskColumnHeight: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
-
-private struct DeskPanelHeight: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
-
 private struct DeskViewport: PreferenceKey {
     static var defaultValue: CGSize = .zero
     static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
 }
 
-/// The wide picture. Fetched with the rail; a lens, a person and a day do
-/// not ask again. The filter bar is pinned on top of it; under it the figure
-/// tiles, one daily chart, the findings and the costliest cards on the left,
-/// the chosen day pinned on the right, then the breakdowns.
+/// The wide picture. The filter bar is pinned on top of it; under it the
+/// insights, then the lower panels, then the acceptance and footnote lines.
 struct LedgerPane: View {
     /// Not observed: the page redraws for `feed` and `page`, never for an
     /// SSE frame that changed nothing it draws.
     let client: DaemonClient
     @ObservedObject var feed: HistoryFeed
     @ObservedObject var page: HistoryPageState
-    /// The costliest-cards search holds the caret: the panel's key monitor
-    /// must stand aside while letters are being typed (`setStripEditing`).
-    var onEditing: (Bool) -> Void = { _ in }
+    var onFinding: (Insights.Finding) -> Void = { _ in }
+    var onOpenCard: (String) -> Void = { _ in }
 
-    @State private var query = ""
     @State private var viewport: CGSize = .zero
-    /// Scroll geometry for the pinned day panel, observed by that panel
-    /// alone; and the folds, kept between frames. Neither redraws the page.
-    @State private var pin = DeskPin()
     @State private var cache = HistoryFoldCache()
 
-    private static let space = "historyDesk"
-
-    /// `ApiServer.HISTORY_RANGES` in full. The report is fetched, not pushed,
-    /// so a wider choice costs nothing until somebody asks for it.
-    private static let ranges = ["today", "7d", "30d", "90d", "all"]
+    private static let ranges = Insights.ranges
 
     var body: some View {
-        switch client.historyLoad {
-        case .idle, .loading:
-            loading
-        case .failed(let why):
-            Text(why)
-                .font(.callout)
-                .foregroundStyle(Theme.dim)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(24)
-        case .loaded(let report):
-            loaded(report)
-        }
-    }
-
-    private var loading: some View {
-        VStack(spacing: 8) {
-            AgentChatterView(.line, wait: .readingHistory, seed: client.historyRange,
-                             spoken: "Reading history")
-                .id(client.historyRange)
-                .padding(.horizontal, 24)
-            Text("A wide range takes a few seconds.")
-                .font(.system(size: 10)).foregroundStyle(Theme.faint)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private func loaded(_ report: HistoryReport) -> some View {
-        let key = HistoryFoldCache.Key(
-            stamp: client.historyStamp, range: client.historyRange,
-            person: page.person,
-            claude: client.historyClaude, grok: client.historyGrok,
-            projects: feed.projects, columns: feed.columns)
-        let folded = cache.folds(key) {
-            // Neither picture reads the day or the run on this page (its
-            // dock and focus are the old ledger's), so both are folded
-            // without them and a click never refolds them.
-            let spent = ledgerPicture(report: report, lens: .spent)
-            let tokens = ledgerPicture(report: report, lens: .tokens)
-            let base = HistoryDesk.prepare(
-                report: report, spent: spent, tokens: tokens,
-                projects: feed.projects, columns: feed.columns,
-                claude: client.historyClaude, grok: client.historyGrok)
-            return .init(spent: spent, base: base)
-        }
-        let desk = HistoryDesk.select(folded.base, lens: page.lens,
-                                      selectedDay: page.day, query: query)
-        let spent = folded.spent
         let wide = viewport.width >= HistoryDeskLayout.wideThreshold
         return VStack(spacing: 0) {
-            filterBar(subtitle: scope(spent.masthead)
-                          + HistoryHold.subtitleSuffix(
-                              refreshing: client.historyRefreshing,
-                              failed: client.historyRefreshFailed),
-                      people: spent.people)
+            filterBar(subtitle: subtitle)
             ScrollView {
-                pageBody(desk, report: report, aside: spent.aside,
-                     acceptance: spent.acceptance, wide: wide)
+                VStack(alignment: .leading, spacing: 24) {
+                    insightsBlock(wide: wide)
+                    lowerPanels(wide: wide)
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
             }
-            .coordinateSpace(name: Self.space)
             .background(GeometryReader { geo in
                 Color.clear.preference(key: DeskViewport.self, value: geo.size)
             })
@@ -289,6 +167,99 @@ struct LedgerPane: View {
         .background(Theme.bg)
     }
 
+    /// The filter bar's second line: the span, the place and the assistants of
+    /// the report in hand.
+    private var subtitle: String {
+        guard case .loaded(let report) = client.historyLoad else { return "" }
+        let spent = folded(report).spent
+        return scope(spent.masthead)
+            + HistoryHold.subtitleSuffix(refreshing: client.historyRefreshing,
+                                         failed: client.historyRefreshFailed)
+    }
+
+    private func folded(_ report: HistoryReport) -> HistoryFoldCache.Folded {
+        let key = HistoryFoldCache.Key(
+            stamp: client.historyStamp, range: client.historyRange,
+            claude: client.historyClaude, grok: client.historyGrok,
+            projects: feed.projects)
+        return cache.folds(key) {
+            let spent = LedgerFold.picture(
+                report: report, projects: feed.projects, range: client.historyRange,
+                lens: .spent, claude: client.historyClaude, grok: client.historyGrok,
+                person: "", selectedDay: "", openCard: "")
+            let desk = HistoryDesk.prepare(
+                report: report, projects: feed.projects,
+                claude: client.historyClaude, grok: client.historyGrok)
+            return .init(spent: spent, desk: desk)
+        }
+    }
+
+    // MARK: - The insights
+
+    @ViewBuilder
+    private func insightsBlock(wide: Bool) -> some View {
+        switch client.insightsLoad {
+        case .idle, .loading:
+            VStack(spacing: 8) {
+                AgentChatterView(.line, wait: .readingHistory, seed: client.historyRange,
+                                 spoken: "Reading history")
+                    .id(client.historyRange)
+                Text("A wide range takes a few seconds.")
+                    .font(.system(size: 10)).foregroundStyle(Theme.faint)
+            }
+            .frame(maxWidth: .infinity, minHeight: 220)
+        case .failed(let why):
+            Text(why)
+                .font(.callout)
+                .foregroundStyle(Theme.dim)
+                .frame(maxWidth: .infinity, minHeight: 160)
+                .padding(24)
+        case .loaded(let report):
+            InsightsBlock(report: report, wide: wide, findingOpen: page.findingOpen,
+                          onFinding: onFinding, onOpenCard: onOpenCard)
+                .onAppear { sendViewed(report) }
+                .onChange(of: report.generatedAt) { _, _ in sendViewed(report) }
+        }
+    }
+
+    /// Once per visit, when the insights first land.
+    private func sendViewed(_ report: Insights.Report) {
+        guard !page.viewedSent else { return }
+        page.viewedSent = true
+        PanelAnalytics.track("history_viewed", [
+            "range": report.range,
+            "findings": report.findings.count,
+            "headline": report.headlineKind,
+        ])
+    }
+
+    // MARK: - The lower panels
+
+    @ViewBuilder
+    private func lowerPanels(wide: Bool) -> some View {
+        switch client.historyLoad {
+        case .idle, .loading:
+            EmptyView()
+        case .failed(let why):
+            Text(why)
+                .font(.callout)
+                .foregroundStyle(Theme.dim)
+        case .loaded(let report):
+            let folded = folded(report)
+            VStack(alignment: .leading, spacing: 12) {
+                breakdowns(folded.desk, wide: wide)
+                VStack(alignment: .leading, spacing: 3) {
+                    acceptance(folded.spent.acceptance)
+                    Text(folded.desk.footnote)
+                    Text(folded.spent.aside)
+                }
+                .font(Theme.mono(10))
+                .foregroundStyle(Theme.faint)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
     /// The masthead's first three parts: the span, the place and the
     /// assistants. The acceptance sentence sits under the page.
     private func scope(_ masthead: String) -> String {
@@ -297,7 +268,7 @@ struct LedgerPane: View {
 
     // MARK: - The filter bar
 
-    private func filterBar(subtitle: String, people: [LedgerPersonRow]) -> some View {
+    private func filterBar(subtitle: String) -> some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 1) {
                 Text("History")
@@ -314,7 +285,6 @@ struct LedgerPane: View {
                 }
             }
             projectPicker
-            personPicker(people)
             HStack(spacing: 6) {
                 providerToggle(provider: "claude",
                                on: Binding(get: { client.historyClaude },
@@ -338,8 +308,12 @@ struct LedgerPane: View {
 
     private func rangeChip(_ range: String) -> some View {
         let active = client.historyRange == range
-        return Button { client.historyRange = range } label: {
-            Text(range)
+        return Button {
+            guard client.historyRange != range else { return }
+            client.historyRange = range
+            PanelAnalytics.track("history_range_changed", ["range": range])
+        } label: {
+            Text(Insights.rangeLabel(range))
                 .font(Theme.mono(11, weight: active ? .semibold : .regular))
                 .foregroundStyle(active ? Theme.phosphor : Theme.dim)
                 .padding(.horizontal, 9)
@@ -350,10 +324,9 @@ struct LedgerPane: View {
         }
         .buttonStyle(.plain)
         .clickable()
-        .accessibilityLabel("Range \(range)")
+        .accessibilityLabel("Range \(Insights.rangeLabel(range))")
         .accessibilityAddTraits(active ? .isSelected : [])
     }
-
     /// Which project the picture is about. Picking refetches: acceptance is
     /// per project and cannot be sliced out of a machine-wide answer.
     /// Amounts are this payload only — a project the refetch no longer
@@ -387,45 +360,8 @@ struct LedgerPane: View {
         .accessibilityLabel("Project")
     }
 
-    /// Whose work the picture is about — the switch that was a whole column.
-    /// Folded, not refetched: the person is sliced out of the report in hand.
-    private func personPicker(_ people: [LedgerPersonRow]) -> some View {
-        Menu {
-            Button("Everyone") { choosePerson("") }
-            ForEach(people, id: \.who) { row in
-                Button(row.amount.isEmpty ? row.who : "\(row.who) · \(row.amount)") {
-                    choosePerson(row.who)
-                }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Text(page.person.isEmpty ? "everyone" : page.person)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(page.person.isEmpty ? Theme.dim : Theme.phosphor)
-                    .lineLimit(1)
-                Text("▾").font(Theme.mono(9)).foregroundStyle(Theme.faint)
-            }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4)
-            .overlay(Capsule().strokeBorder(
-                page.person.isEmpty ? Theme.line : Theme.phosphor, lineWidth: 1))
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .clickable()
-        .accessibilityLabel("Person")
-        .accessibilityValue(page.person.isEmpty ? "Everyone" : page.person)
-    }
-
-    private func choosePerson(_ who: String) {
-        page.person = who
-        page.run = ""
-    }
-
     private func chooseProject(_ root: String) {
         client.historyRoot = root
-        page.run = ""
     }
 
     private var boardProjects: [LedgerProjectRow] {
@@ -442,7 +378,6 @@ struct LedgerPane: View {
         Button {
             if on.wrappedValue && !otherOn { return }
             on.wrappedValue.toggle()
-            page.run = ""
         } label: {
             HStack(spacing: 4) {
                 ProviderMark(provider: provider, size: 10)
@@ -473,88 +408,6 @@ struct LedgerPane: View {
             .accessibilityLabel("Codex, always included")
     }
 
-    // MARK: - The page
-
-    @ViewBuilder
-    private func pageBody(_ desk: DeskPicture, report: HistoryReport, aside: String,
-                      acceptance sentence: String, wide: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            tiles(desk)
-            grid(desk, wide: wide)
-            breakdowns(desk, wide: wide)
-            VStack(alignment: .leading, spacing: 3) {
-                acceptance(sentence)
-                Text(desk.footnote)
-                Text(aside)
-            }
-            .font(Theme.mono(10))
-            .foregroundStyle(Theme.faint)
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-    }
-
-    private func tiles(_ desk: DeskPicture) -> some View {
-        DeskTilesRow(tiles: desk.tiles, lens: page.lens) { page.lens = $0 }
-            .equatable()
-    }
-
-    private func grid(_ desk: DeskPicture, wide: Bool) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 12) {
-                chart(desk)
-                if !wide { dayPanel(desk) }
-                DeskInsightsPanel(insights: desk.insights, go: go)
-                    .equatable()
-                DeskLeaderboard(desk: desk, query: $query, onEditing: onEditing) { card in
-                    page.day = card.day
-                    page.run = card.id
-                }
-                .equatable()
-            }
-            .background(GeometryReader { geo in
-                Color.clear
-                    .preference(key: DeskGridTop.self,
-                                value: geo.frame(in: .named(Self.space)).minY)
-                    .preference(key: DeskColumnHeight.self, value: geo.size.height)
-            })
-            .onPreferenceChange(DeskGridTop.self) { pin.set(\.gridTop, $0) }
-            .onPreferenceChange(DeskColumnHeight.self) { pin.set(\.columnHeight, $0) }
-            if wide { pinned(desk) }
-        }
-    }
-
-    private func chart(_ desk: DeskPicture) -> some View {
-        DeskPanel(title: chartTitle, aside: "click a day · ← → to step") {
-            DeskChartView(desk: desk, lens: page.lens, onPick: pick) { step(desk, by: $0) }
-            DeskLegend(lens: page.lens, showReported: client.historyRoot.isEmpty)
-        }
-    }
-
-    private var chartTitle: String {
-        switch page.lens {
-        case .spent: return "Token cost per day"
-        case .tokens: return "Tokens out per day"
-        case .time: return "Cards worked per day"
-        case .waiting: return "Time waiting on you per day"
-        }
-    }
-
-    private func dayPanel(_ desk: DeskPicture) -> some View {
-        DeskDayPanel(desk: desk, showProject: client.historyRoot.isEmpty,
-                     wholeMac: client.historyRoot.isEmpty,
-                     run: $page.run) { step(desk, by: $0) }
-    }
-
-    /// The day panel in the right column, pinned to the scroll by
-    /// `DeskPinnedColumn` — which, not this page, is what a scroll redraws.
-    private func pinned(_ desk: DeskPicture) -> some View {
-        DeskPinnedColumn(pin: pin, viewportHeight: viewport.height) {
-            dayPanel(desk)
-        }
-    }
-
     /// The acceptance sentence in two weights: the three counts bold, the
     /// rest faint. A reason sentence is drawn faint in one run.
     private func acceptance(_ sentence: String) -> Text {
@@ -573,60 +426,6 @@ struct LedgerPane: View {
             chooseProject(client.historyRoot == row.root ? "" : row.root)
         }
         .equatable()
-    }
-
-    // MARK: - Choosing a day
-
-    private func pick(_ picked: String) {
-        page.day = picked
-        page.run = ""
-    }
-
-    private func step(_ desk: DeskPicture, by amount: Int) {
-        guard let next = HistoryDesk.step(desk.days.map(\.day), from: desk.selected,
-                                          by: amount) else { return }
-        pick(next)
-    }
-
-    private func go(_ target: DeskInsight.Go) {
-        switch target {
-        case .none: break
-        case .day(let picked): pick(picked)
-        case .card(let picked, let id):
-            page.day = picked
-            page.run = id
-        }
-    }
-}
-
-extension LedgerPane {
-    /// One ledger picture for the page. No day, no run: on this page they
-    /// only ever fed the old ledger's dock, which the desk does not draw.
-    fileprivate func ledgerPicture(report: HistoryReport, lens: LedgerLens) -> LedgerPicture {
-        LedgerFold.picture(
-            report: report, projects: feed.projects,
-            range: client.historyRange, lens: lens,
-            claude: client.historyClaude, grok: client.historyGrok,
-            person: page.person, selectedDay: "", openCard: "")
-    }
-}
-
-/// The tiles row, compared on its tiles and the lens: a day click skips it.
-private struct DeskTilesRow: View, Equatable {
-    let tiles: [DeskTile]
-    let lens: LedgerLens
-    let choose: (LedgerLens) -> Void
-
-    static func == (a: DeskTilesRow, b: DeskTilesRow) -> Bool {
-        a.tiles == b.tiles && a.lens == b.lens
-    }
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            ForEach(tiles) { tile in
-                DeskTileView(tile: tile, selected: lens == tile.lens) { choose(tile.lens) }
-            }
-        }
     }
 }
 

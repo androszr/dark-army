@@ -418,7 +418,8 @@ struct MissionTerminalColumn: View {
     /// confirm is `closeConfirm`'s inline pair under the strip. Absent until Mission Control is up.
     private var tabStrip: some View {
         HStack(spacing: 4) {
-            ForEach([""] + mission.tabs.map(\.id), id: \.self) { id in
+            ForEach(ProjectRailRules.stripIds(selected: tabChoice.selected,
+                                              mission: mission), id: \.self) { id in
                 let on = id == MissionTabRules.selection(tabChoice.selected, tabs: mission.tabs)
                 if renaming == id {
                     TextField("", text: $renameDraft)
@@ -523,12 +524,18 @@ struct MissionTerminalColumn: View {
             // left). There is no strip-level Close (13 Dec 2026): each extra
             // tab's own × and its right-click close it, and a second close
             // button under the pane's own way back read as one verb twice.
-            Button(adding ? "…" : MissionTabRules.addLabel) { addTab() }
-                .buttonStyle(AlarmOutline(color: Theme.phosphor, size: 10))
-                .disabled(busy)
-                .opacity(busy ? 0.45 : 1)
-                .clickable(!busy)
-                .accessibilityLabel("Open another Mission Control terminal")
+            // On Support Control's strip the + opens its second tab, and
+            // is gone once both of its places are taken.
+            if !supportShowing || supportCount < ProjectRailRules.maxSupportTabs {
+                Button(adding ? "…" : MissionTabRules.addLabel) { addTab() }
+                    .buttonStyle(AlarmOutline(color: Theme.phosphor, size: 10))
+                    .disabled(busy)
+                    .opacity(busy ? 0.45 : 1)
+                    .clickable(!busy)
+                    .accessibilityLabel(supportShowing
+                                        ? "Open another Support Control terminal"
+                                        : "Open another Mission Control terminal")
+            }
         }
         .padding(.horizontal, 12)
         .frame(height: 40)
@@ -574,8 +581,22 @@ struct MissionTerminalColumn: View {
 
     /// The + press: asks "Claude or Local?" when the Mac offers the local
     /// model, else opens a Claude tab exactly as before.
+    /// A Support Control tab is the one showing.
+    private var supportShowing: Bool {
+        ProjectRailRules.isSupport(tabChoice.selected, mission: mission)
+    }
+
+    /// Support Control's live tabs.
+    private var supportCount: Int {
+        mission.tabs.filter { $0.support && $0.alive }.count
+    }
+
     private func addTab() {
         guard !busy else { return }
+        if supportShowing {
+            openSupportTab()
+            return
+        }
         if MissionLocalChoice.asks(mission.localOffer) {
             closeArmed = false
             note = ""
@@ -621,6 +642,28 @@ struct MissionTerminalColumn: View {
         note = ""
         Task { @MainActor in
             let result = await client.missionTabOpen(model: model)
+            if result.ok {
+                let id = result.detail
+                await settle { mission.tabs.contains { $0.id == id } }
+                CommFocusGesture.arm()
+                tabChoice.selected = id
+            } else {
+                note = result.detail
+            }
+            adding = false
+        }
+    }
+
+    /// The + on Support Control's strip: its second tab, on the model the
+    /// daemon picks — no Claude-or-Local question, it is always local.
+    private func openSupportTab() {
+        guard !busy else { return }
+        addChoiceArmed = false
+        adding = true
+        closeArmed = false
+        note = ""
+        Task { @MainActor in
+            let result = await client.supportOpen(another: true)
             if result.ok {
                 let id = result.detail
                 await settle { mission.tabs.contains { $0.id == id } }
@@ -695,7 +738,11 @@ struct MissionTerminalColumn: View {
         Task { @MainActor in
             let result = await client.missionTabClose(extra.id)
             if result.ok {
-                tabChoice.selected = ""
+                // Closing a Support Control tab stays on Support Control
+                // while its other tab lives; else back to main.
+                tabChoice.selected = extra.support
+                    ? (mission.tabs.first { $0.support && $0.alive && $0.id != extra.id }?.id ?? "")
+                    : ""
                 await settle { !mission.tabs.contains { $0.id == extra.id } }
             } else {
                 note = result.detail

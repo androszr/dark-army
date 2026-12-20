@@ -70,19 +70,17 @@ final class RailLayoutTests: XCTestCase {
                        .deselect)
     }
 
-    func testEscapeOnHistoryClimbsRunThenDayThenLeaves() {
+    func testEscapeOnHistoryLeavesAtOnce() {
+        // History holds no day or run to close first any more.
         XCTAssertEqual(RailLayout.escapeRung(
             editing: false, filterActive: false, detailOpen: false, drilledIn: false,
-            historyRun: true, historyDay: true, historyOpen: true), .closeHistoryRun)
-        XCTAssertEqual(RailLayout.escapeRung(
-            editing: false, filterActive: false, detailOpen: false, drilledIn: false,
-            historyRun: false, historyDay: true, historyOpen: true), .closeHistoryDay)
+            historyOpen: true), .leaveHistory)
         XCTAssertEqual(RailLayout.escapeRung(
             editing: false, filterActive: false, detailOpen: true, drilledIn: false,
             historyOpen: true), .leaveHistory)
         XCTAssertEqual(RailLayout.escapeRung(
             editing: true, filterActive: false, detailOpen: false, drilledIn: false,
-            historyRun: true, historyDay: true, historyOpen: true), .endEditing)
+            historyOpen: true), .endEditing)
     }
 
     // MARK: the Reports tab

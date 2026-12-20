@@ -56,18 +56,16 @@ def test_icon_only_controls_keep_a_spoken_label():
     assert "accessibilityLabel(CrewBand.caption(" in card
     assert "accessibilityLabel(help)" in card
 
-    # The History tiles moved with the rebuild (5 Dec 2026): their words are
-    # `HistoryDesk`'s and their drawing `HistoryDeskViews`'s. "On the cards"
-    # (a run-on time figure that read as a bare dash) is retired; the cards
-    # lens is the "Cards worked" tile. Every tile still speaks one sentence.
+    # History is the insights page (20 Dec 2026): each figure speaks one
+    # sentence the daemon composed (`figure.spoken`), and the project picker
+    # keeps its label. The per-tile words and the person switch are gone.
     history = _read("HistoryView.swift")
-    desk = _read("HistoryDesk.swift")
+    insights = _read("HistoryInsightsViews.swift")
     views = _read("HistoryDeskViews.swift")
-    for label in ('"Token cost"', '"Tokens out"', '"Cards worked"', '"Waiting on you"'):
-        assert label in desk, label
-    assert '"On the cards"' not in desk + views + history
-    assert r'.accessibilityLabel("\(tile.label), \(tile.value), \(tile.sub)")' in views
-    assert 'accessibilityLabel("Person")' in history
-    assert r'accessibilityLabel("Copy `\(command)`")' in views
+    assert ".accessibilityLabel(figure.spoken)" in insights
+    assert 'accessibilityLabel("Project")' in history
+    assert 'accessibilityLabel("Person")' not in history
+    assert '"On the cards"' not in views + history
     assert HELP not in history
     assert HELP not in views
+    assert HELP not in insights
