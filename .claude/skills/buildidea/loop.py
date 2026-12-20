@@ -30,7 +30,9 @@ never a failed close, so nothing here raises past `main`.
 * One row is appended to `ship-runs.jsonl` in Dark Army's state folder (0600
   file, 0700 folder), bounded: past 2,000 lines it is rewritten to the newest
   1,500. The row is a persisted shape: `"v": 1`, unknown keys ignored,
-  missing keys defaulted by readers, never renamed.
+  missing keys defaulted by readers, never renamed. `root` is the checkout the
+  run ran in (a card's folder included); `project` is the project's main
+  checkout, so rows from several projects can be told apart.
 """
 
 from __future__ import annotations
@@ -53,7 +55,7 @@ KEEP_LINES = 1500
 JACCARD = 0.6
 MAX_READ = 16 << 20
 #: No proxy: a machine-wide `http_proxy` must not carry a loopback request
-#: away (`tools/first_run_walkthrough.py`'s opener).
+#: away.
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
@@ -79,8 +81,8 @@ def ship_runs_path(env):
 def normalise(title):
     """Lower-cased tokens: words of three or more letters, and any token
     holding a digit ("3" in "gate 3"), without a leading `bug:`,
-    `friction:` or `scout:` (`issue_report.normalise_title`, pinned by
-    `test_title_rule_matches_loop_dedup`)."""
+    `friction:` or `scout:` (Dark Army's issue matcher applies the same
+    rule)."""
     text = (title or "").strip().lower()
     text = re.sub(r"^(bug|friction|scout):\s*", "", text)
     return [w for w in re.findall(r"[a-z0-9]+", text)
@@ -116,6 +118,25 @@ def default_root():
     return _real(os.getcwd())
 
 
+def project_root():
+    """The project's main checkout: the parent of the git common dir, so a
+    card's own folder (`<main>/.worktrees/card-…`) answers its project, not
+    itself. A bare or odd layout falls back to `default_root()`. Never raises."""
+    try:
+        out = subprocess.run(["git", "rev-parse", "--git-common-dir"],
+                             capture_output=True, text=True, timeout=10)
+        common = out.stdout.strip()
+        if out.returncode == 0 and common:
+            if not os.path.isabs(common):
+                common = os.path.join(os.getcwd(), common)
+            common = _real(common)
+            if os.path.basename(common) == ".git":
+                return os.path.dirname(common)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return default_root()
+
+
 def api_port(env):
     """`BOB_COMPANION_API_PORT` only when it is all digits, else 19874."""
     port = str(env.get("BOB_COMPANION_API_PORT") or "")
@@ -145,7 +166,7 @@ def dedup(title, root, state_file, env, columns=None):
     cards = board.get("cards") if isinstance(board, dict) else None
     if not isinstance(cards, list):
         return "UNKNOWN: no board cards in the state"
-    want = _real(root or default_root())
+    want = _real(root or project_root())
     for card in cards:
         if not isinstance(card, dict):
             continue
@@ -383,6 +404,7 @@ def close(args, env, out):
         "v": 1,
         "at": at,
         "root": _real(args.root) if args.root else default_root(),
+        "project": _real(args.root) if args.root else project_root(),
         "card": args.card,
         "plan": args.plan,
         "dispatches": dispatches,
