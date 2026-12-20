@@ -892,19 +892,28 @@ struct MissionChatPane: View {
                             current: Bool = false) -> some View {
         switch bubble.role {
         case .person:
-            HStack {
-                Spacer(minLength: 80)
-                Text(bubble.text)
-                    .font(Theme.prose(13))
-                    .foregroundStyle(Theme.text)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
-                    .background(personShape.fill(CommChatLook.personFill))
+            VStack(alignment: .trailing, spacing: 6) {
+                if !bubble.text.isEmpty {
+                    HStack {
+                        Spacer(minLength: 80)
+                        Text(bubble.text)
+                            .font(Theme.prose(13))
+                            .foregroundStyle(Theme.text)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 9)
+                            .background(personShape.fill(CommChatLook.personFill))
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("You: \(bubble.text)")
+                }
+                // Pictures pasted into the message (`conversation.pasted_pictures`).
+                if !bubble.files.isEmpty {
+                    CommSentFiles(files: bubble.files, alignment: .trailing)
+                        .padding(.leading, 80)
+                }
             }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("You: \(bubble.text)")
         case .agent:
             VStack(alignment: .leading, spacing: 4) {
                 VStack(alignment: .leading, spacing: 6) {

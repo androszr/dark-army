@@ -223,6 +223,30 @@ def test_the_warm_does_nothing_when_disabled_or_already_alive():
         assert app.pushes == []
 
 
+def test_the_dock_warm_spawns_a_dead_panel_whatever_talk_says():
+    app = _warming_app(enabled=False, alive=False)
+    app._warm_panel_for_dock()
+    assert app.pushes == [True]
+    app = _warming_app(enabled=False, alive=True)
+    app._warm_panel_for_dock()
+    assert app.pushes == []
+
+
+def test_a_launch_from_the_dock_opens_the_panel():
+    app = _warming_app(enabled=False, alive=False)
+    opened = []
+    app._open_panel_on = lambda session_id, card=False: opened.append(session_id)
+    app._warm_panel_for_dock(show=True)
+    assert opened == [""]
+
+
+def test_the_dock_hand_off_names_match_the_panel():
+    swift = (ROOT / "panel" / "Sources" / "BobPanel" / "Lifecycle.swift").read_text(encoding="utf-8")
+    from dark_army_menubar.app import DOCK_OPEN_NOTIFICATION, SHOW_PANEL_ARGUMENT
+    assert f'"{DOCK_OPEN_NOTIFICATION}"' in swift
+    assert f'"{SHOW_PANEL_ARGUMENT}"' in swift
+
+
 def test_the_warm_is_a_one_shot_timer_in_main():
     source = (ROOT / "host" / "dark_army_menubar" / "app.py").read_text(encoding="utf-8")
     assert "rumps.Timer(app._warm_panel_for_talk" in source

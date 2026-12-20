@@ -27,7 +27,7 @@ run to the reference's *Phase 1R*: a shallow, hook-less, submodule-less clone
 into its own scratch folder outside the checkout (or `gh api` reads above
 1 GB), a map of the tree, docs and release history, four to eight
 subsystems read at their entry points, evidence quoted as file and line at
-the recorded commit, up to 15 ideas, and the clone deleted at the end.
+the recorded commit, up to 10 ideas, and the clone deleted at the end.
 Nothing from the clone is built, installed or run. Built 16 Dec 2026 after a
 scout of `charmbracelet/crush` would have read only its README.
 
@@ -61,6 +61,15 @@ ideas from one theme. The report ends with *Considered and set aside*. A link
 scouted before is re-read from its earlier `findings.json`, and ideas already
 built or planned are left out.
 
+**A shortlist with checked premises** (20 Dec 2026). The person planned 14 of
+the first 47 ideas, nearly always the top one to three of a page, and deleted
+one page whole. A run now writes 3 to 6 ideas (10 for a repository), at most
+two `high`, one idea per card (a step of another idea is its insight; an
+extension of an open card or plan is named under *set aside*, so Create plans
+cannot duplicate it), and every idea's `today` line says what Dark Army does
+now at a `path:line` the run read. A question that would change an idea's
+rank is answered in the code, not left open.
+
 ## `findings.json`
 
 `scouting_findings.py` is stdlib-only and Python 3.9-safe; the skill runs a
@@ -70,7 +79,10 @@ byte copy, `scouting_check.py` (pinned by `test_scouting_findings.py`). Schema
 `kind` direction|feature|polish, `effort` S|M|L, `title`, `summary`,
 `insights`, `touches`, `evidence` and the three objective lines.
 `check` is strict (the skill's gate) and also wants at least one
-`direction` idea. `parse` reads a list written before these keys as
+`direction` idea, the shortlist (at most 6 ideas, 10 when the source is a
+GitHub repository), at most two `high`, and each idea's `today` (1..600
+characters holding a `path:line`). `parse` still reads up to 20 ideas and
+ignores `today`, so an older or longer list keeps drawing. `parse` reads a list written before these keys as
 `inspiration` `""` and `kind` `""`, and an unknown kind as `""`, never a
 dropped idea. `parse` is **forward-compatible**:
 unknown keys are ignored, a newer `schema` is still read for the keys it

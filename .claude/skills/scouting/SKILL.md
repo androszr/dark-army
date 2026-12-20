@@ -30,5 +30,9 @@ file's `inspiration`, with at least one `direction` idea beside the
 `feature` and `polish` ones. Never drop the source's central idea because
 Dark Army has nothing like it — that is the gap.
 
+Write a shortlist, not an inventory: 3 to 6 ideas (10 for a repository), at
+most two `high`, one idea per card, and every idea's `today` line naming what
+Dark Army does now at a `path:line` you read — the checker refuses the rest.
+
 No plan, no implementation. Turning ideas into cards is the person's, from
 the Scouting page's Create plans.

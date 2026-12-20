@@ -46,6 +46,17 @@ with a sheet up is refused by AppKit, accepted as residual. A Dock-icon click
 toggles like the strip (`DockToggle`): it shows a hidden or covered window and
 hides one already in front, but a click that has just activated the app (within
 `DockToggle.activationWindow`) only fronts it.
+
+**One Dock icon, whichever build.** The panel's nested `Dark Army.app` is the
+Dock app, so the menu bar starts it hidden at launch (`_warm_panel_for_dock`)
+and a pinned icon lights up rather than a second tile appearing on the first
+strip click. A pinned icon clicked with no panel running launches a lone panel
+(parent launchd, stdin not driven, no `--hidden`): `DockLaunch` hands the click
+to the app around it — the `com.bob-companion.panel.dock-open` distributed
+notification for a running menu bar, `--show-panel` for one it opens — and
+exits before claiming `panel.pid`. `build.sh --install` syncs the bundle in
+place (`rsync --delete`, verified, else delete-and-copy) so the pinned bundle
+keeps its identity across builds.
 `windowDidChangeOcclusionState` writes the platform's visibility into the same
 `visible`/`boardOpen` gate the stdin fast path writes; stdin stays primary,
 both writers idempotent through `didSet`. The occluded edge closes the gate after

@@ -7,3 +7,5 @@ and stop the dev server you started: a leftover one holds the port for the
 person's own run. Never install anything and never `pnpm dlx`. With no
 Playwright, the reason is `no-driver:` naming what you tried, and a Prep
 follow-up "add Playwright" is filed.
+A project with no `package.json` is not a web app: this paragraph does not
+apply there, and no "add Playwright" follow-up is filed.

@@ -1344,6 +1344,93 @@ def test_a_sent_file_list_is_bounded():
     assert len(acc.turns[0].files) == conversation.SENT_FILES_MAX
 
 
+_PNG_1PX = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk"
+            "+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+
+
+def _pasted_line(blocks: list) -> dict:
+    return {
+        "type": "user",
+        "timestamp": "2026-12-20T14:10:00Z",
+        "origin": {"kind": "human"},
+        "message": {"role": "user", "content": blocks},
+    }
+
+
+def _image_block(data: str = _PNG_1PX, media: str = "image/png") -> dict:
+    return {"type": "image",
+            "source": {"type": "base64", "media_type": media, "data": data}}
+
+
+@pytest.fixture
+def pictures_dir(tmp_path, monkeypatch):
+    from dark_army_daemon import paths
+    folder = tmp_path / "pasted-pictures"
+    monkeypatch.setattr(paths, "PASTED_PICTURES_DIR", folder)
+    return folder
+
+
+def test_a_pasted_picture_rides_the_persons_turn_as_a_file(pictures_dir):
+    """A picture pasted into Claude Code lives only as base64 in the journal,
+    so Dark Army's chat drew "[Image #1]" and never the picture (20 Dec 2026)."""
+    acc = conversation._Accum()
+    conversation.fold_claude(_pasted_line([
+        {"type": "text", "text": "look at this\n\n[Image #1]"}, _image_block()]), acc)
+    assert [t.kind for t in acc.turns] == ["user"]
+    files = acc.turns[0].to_dict()["files"]
+    assert len(files) == 1
+    picture = Path(files[0])
+    assert picture.parent == pictures_dir and picture.suffix == ".png"
+    assert picture.read_bytes().startswith(b"\x89PNG")
+    assert (picture.stat().st_mode & 0o777) == 0o600
+    assert (pictures_dir.stat().st_mode & 0o777) == 0o700
+    # A second read of the same line names the same file and writes nothing new.
+    again = conversation._Accum()
+    conversation.fold_claude(_pasted_line([
+        {"type": "text", "text": "x"}, _image_block()]), again)
+    assert again.turns[0].files == files
+    assert len(list(pictures_dir.iterdir())) == 1
+
+
+def test_a_message_of_pictures_alone_still_makes_a_turn(pictures_dir):
+    acc = conversation._Accum()
+    conversation.fold_claude(_pasted_line([_image_block()]), acc)
+    assert [t.kind for t in acc.turns] == ["user"]
+    assert len(acc.turns[0].files) == 1
+
+
+def test_a_queued_message_carries_its_pictures(pictures_dir):
+    acc = conversation._Accum()
+    conversation.fold_claude({
+        "type": "attachment", "timestamp": "2026-12-20T14:11:00Z",
+        "attachment": {"type": "queued_command", "origin": {"kind": "human"},
+                       "prompt": [{"type": "text", "text": "and this"},
+                                  _image_block()]},
+    }, acc)
+    assert [t.kind for t in acc.turns] == ["user"]
+    assert acc.turns[0].text == "and this"
+    assert len(acc.turns[0].files) == 1
+
+
+def test_unreadable_or_unknown_pictures_are_skipped(pictures_dir):
+    acc = conversation._Accum()
+    conversation.fold_claude(_pasted_line([
+        {"type": "text", "text": "hi"},
+        _image_block(media="image/tiff"),
+        _image_block(data=""),
+        {"type": "image", "source": {"type": "url", "url": "https://x/y.png"}},
+    ]), acc)
+    assert acc.turns[0].files == []
+    assert not pictures_dir.exists()
+
+
+def test_the_mac_chat_draws_the_persons_pictures():
+    pane = (ROOT / "panel/Sources/BobPanel/MissionChatPane.swift").read_text()
+    assert "CommSentFiles(files: bubble.files, alignment: .trailing)" in pane
+    rules = (ROOT / "panel/Sources/BobPanel/CommChat.swift").read_text()
+    assert "ts: turn.ts, lastSeq: turn.seq, files: turn.files))" in rules
+
+
 def test_the_mac_chat_draws_sent_files_and_the_phone_tolerates_them():
     pane = (ROOT / "panel/Sources/BobPanel/MissionChatPane.swift").read_text()
     assert 't["files"]' in pane
