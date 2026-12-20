@@ -3435,9 +3435,10 @@ final class PhoneClient: ObservableObject {
     /// A 404 is an older Mac that has never heard of the `card` kind: nil,
     /// and not an error. The card screen falls back to the snapshot's preview
     /// and holds Save.
-    func fetchCard(_ cardId: String) async -> CardFull? {
+    func fetchCard(_ cardId: String, thread: Bool = false) async -> CardFull? {
         guard let record, !backgroundRun, !cardId.isEmpty else { return nil }
-        let body: [String: Any] = ["query": "card=\(cardId)"]
+        let body: [String: Any] = [
+            "query": "card=\(cardId)" + (thread ? "&thread=1" : "")]
         let answer: RelayChannel.Answer?
         if knowsItIsAway, let channel {
             answer = await channel.request(kind: "card", body: body,
