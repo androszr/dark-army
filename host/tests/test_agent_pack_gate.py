@@ -21,13 +21,16 @@ GATE = ROOT / "host/dark_army_menubar/agent_pack/template/.claude/skills/buildid
 
 RUNNER = """#!/bin/bash
 # A fake test runner: every id named in `$FAIL_IDS` (space separated) fails.
-code=0
+# It closes with a pytest-style tally: the baseline replay calls an id "ran"
+# only on the runner's own summary (`baseline_verdict` in gate.sh).
+code=0; passed=0; failed=0
 for id in "$@"; do
     case " ${FAIL_IDS:-} " in
-        *" $id "*) echo "FAILED $id - assert"; code=1 ;;
-        *) echo "PASSED $id" ;;
+        *" $id "*) echo "FAILED $id - assert"; code=1; failed=$((failed+1)) ;;
+        *) echo "PASSED $id"; passed=$((passed+1)) ;;
     esac
 done
+echo "$failed failed, $passed passed in 0.01s"
 exit $code
 """
 
