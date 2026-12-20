@@ -189,3 +189,23 @@ pick is the person's word, and **Stand by for now** means nothing is done.
 - The panel's `chief_opened` (`surface: rail`).
 
 All are in `analytics/events.md`.
+
+## Questions waiting on the person
+
+A delegate's `Question for the Chief Agent:` block is parsed (`chief.parse_ask`:
+the question, at most four numbered options split into label and detail) and
+queued in `_chief_state()["open_asks"]` wherever `chief.ask_line` is emitted,
+never in the baseline pass. Memory only; one entry per asking session (a new
+ask replaces it); at most `chief.MAX_OPEN_ASKS` (12), oldest dropped.
+
+An entry settles when `chief_delegate` sends or queues to that session, when
+the delegate's row runs again, when its row is gone, after
+`DELEGATION_TTL_SECONDS`, or on the loopback `chief_ask_dismiss` (`id`; on
+neither `LAN_ACTIONS` nor `REMOTE_ACTIONS`). The pass settles every tick, and
+empties the queue while the Chief Agent is absent.
+
+On the wire: `mission.chief_asks`, `[{id, who, question, options:[{label,
+detail}], at}]`, oldest first, never a session id. The panel's fourth rail
+tab, **Chief**, lists them with the count beside its name; an option press
+types `Answer to <who>'s question "<question>": <label>` into his
+conversation and dismisses the ask. Counted as `chief_ask_answered`.
