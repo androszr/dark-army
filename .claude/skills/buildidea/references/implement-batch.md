@@ -18,7 +18,7 @@ order, one at a time:
 2. Print that card's `## Work done` **first** — Dark Army records it as
    that card's report when you move on — then close as Phase 7b says:
    `dark_army_close_card`, then commit that card's work on the batch's
-   branch (Phase 7), then `dark_army_next_card`.
+   branch (Phase 7), then set its plan's Status line to `implemented` at its `plan_path` (Phase 7), then `dark_army_next_card`.
 3. A run that stops short (a spent budget answered `stop`, `hand back`, a
    missing role, an `ESCALATE` answered `stop`) prints its report with
    `**Card:** Left open: …`, leaves that card unclosed and still calls
