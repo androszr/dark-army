@@ -1197,6 +1197,10 @@ def test_the_menu_bar_app_knows_nothing_about_this():
             start = text.index("NOTIFY_SCRIPT = ")
             end = text.index("\n''')", start)
             text = text[:start] + text[end:]
+        # The two Settings keys of Mission Control's local conversations
+        # (`docs/local-model.md`) are the app's whole share: a stored switch
+        # and a stored choice, handed to the daemon like the helpers' model.
+        text = re.sub(r"\bmission_local_(?:enabled|model)\b", "", text)
         assert not re.search(r"\bmission_|\bmission\.|MISSION", text), path.name
 
 

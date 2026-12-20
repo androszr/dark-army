@@ -141,6 +141,10 @@ MAX_MISSION_TABS = 4
 #: `open_mission_tab` with every extra place taken.
 MISSION_TABS_FULL_REFUSAL = (
     f"Mission Control already has {MAX_MISSION_TABS} extra tabs — close one first")
+#: `open_mission_tab` asked for the local model with the switch off.
+MISSION_LOCAL_OFF_REFUSAL = (
+    "Mission Control may not run on the local model \u2014 turn it on in "
+    "Settings \u25b8 Board \u25b8 Pipeline")
 #: `close_mission_tab` naming a tab the record does not hold.
 MISSION_TAB_UNKNOWN_REFUSAL = "that Mission Control tab is already closed"
 
@@ -8698,7 +8702,8 @@ class BoardVerbsMixin:
     async def _spawn_mission_terminal(self, *, least_used: bool = False,
                                       account: Optional[dict] = None,
                                       reason: str = "",
-                                      prompt: Optional[str] = None) -> tuple:
+                                      prompt: Optional[str] = None,
+                                      local: str = "") -> tuple:
         """Spawn one Mission Control terminal: `(ok, detail, spawned)` where
         `spawned` is `(handle, root, label, brief_digest)` on success. The
         checks `open_mission` always made — own checkout, enrolled, brief,
@@ -8714,7 +8719,12 @@ class BoardVerbsMixin:
         (`account_handoff.py`): an explicit account is wrapped through
         `_wrap_on_account` (folder re-check, trust copy, Remote Control), and
         `prompt` replaces `mission.OPENING_PROMPT` — the hand-off's constant
-        head and brief. No surface can set them."""
+        head and brief. No surface can set them.
+
+        `local` (an extra tab's, already allowlisted and re-checked by
+        `open_mission_tab`) is an Ollama tag: `--model <tag>` follows the
+        executable, `dispatch.local_argv` leads last, and both account
+        branches are skipped (`docs/local-model.md`)."""
         loop = asyncio.get_running_loop()
         root = await loop.run_in_executor(None, _find_own_checkout)
         if not root:
@@ -8756,7 +8766,11 @@ class BoardVerbsMixin:
             mission.allowed_tools(canonical, sorted(roots)), mission.AGENT_NAME,
             prompt if prompt is not None else mission.OPENING_PROMPT,
             display_name=mission.NAME, session_id=session_id)
-        if account is not None:
+        if local:
+            logger.info("launch on the local model: %s", local)
+            argv = [argv[0], "--model", local, *argv[1:]]
+            argv = dispatch.local_argv(argv, local)
+        elif account is not None:
             argv, _account = await self._wrap_on_account(
                 argv, account, reason or "hand-off")
         elif least_used and self.launch_accounts_enabled:
@@ -8794,17 +8808,32 @@ class BoardVerbsMixin:
         self._mission = {**dict(self._mission or {}),
                          "extras": [dict(e) for e in extras]}
 
-    async def open_mission_tab(self) -> tuple:
+    async def open_mission_tab(self, local_model: str = "") -> tuple:
         """Open one more Mission Control terminal beside the main one — the
         Comm tab's **+**. `(ok, detail)`; `detail` is the new tab's id (a
         label minted here, never the terminal handle). Every check a fresh
         `open_mission` makes applies (`_spawn_mission_terminal`), under
         `_dispatch_lock`, and at most `MAX_MISSION_TABS` extras live at once
-        so a stuck press cannot fill the machine."""
+        so a stuck press cannot fill the machine.
+
+        `local_model` is a bare Ollama tag (the + choice's Local). Honoured
+        only while the Settings switch is on, its shape and its membership in
+        Ollama's own list re-checked here under the lock; a refusal opens
+        nothing and never falls back to Claude (`docs/local-model.md`)."""
+        local_model = str(local_model or "")
         if not self.board_dispatch_enabled:
             return False, "Dark Army is not allowed to start sessions (see the ⋯ menu)"
         async with self._dispatch_lock:
             loop = asyncio.get_running_loop()
+            tag = ""
+            if local_model:
+                if not self.__dict__.get("_mission_local_enabled", False):
+                    return False, MISSION_LOCAL_OFF_REFUSAL
+                tag = dispatch.local_tag(f"{dispatch.LOCAL_PREFIX}{local_model}")
+                if not tag or tag not in self._local_tags():
+                    self._local_launch_refused("mission", tag)
+                    return False, dispatch.LOCAL_MODEL_UNAVAILABLE_REFUSAL.format(
+                        tag=tag or local_model[:40])
             if not self._pty.connected:
                 return False, MISSION_HOST_RECONNECTING_REFUSAL
             live = [e for e in self._mission_extras()
@@ -8812,8 +8841,12 @@ class BoardVerbsMixin:
                     and not t.exited]
             if len(live) >= MAX_MISSION_TABS:
                 return False, MISSION_TABS_FULL_REFUSAL
-            ok, detail, spawned = await self._spawn_mission_terminal(
-                least_used=True)
+            if tag:
+                ok, detail, spawned = await self._spawn_mission_terminal(
+                    least_used=True, local=tag)
+            else:
+                ok, detail, spawned = await self._spawn_mission_terminal(
+                    least_used=True)
             if not ok:
                 return False, detail
             handle, canonical, label, _digest, pinned = spawned
@@ -8821,12 +8854,19 @@ class BoardVerbsMixin:
             now = time.time()
             self._set_mission_extras(live + [{
                 "id": tab_id, "handle": handle, "root": canonical,
-                "opened_at": now, "session_id": pinned}])
+                "opened_at": now, "session_id": pinned,
+                "local_model": tag}])
             await loop.run_in_executor(None, self._save_mission)
             self._adhoc_launches[secrets.token_hex(4)] = {
                 "project": label, "root": canonical, "handle": handle,
                 "at": now}
             logger.info("opened a Mission Control tab in %s", canonical)
+            try:
+                self._log_event("mission_tab_opened",
+                                detail={"kind": "local" if tag else "claude"})
+            except Exception:
+                logger.debug("could not log a Mission Control tab",
+                             exc_info=True)
             return True, tab_id
 
     async def close_mission_tab(self, tab_id: str) -> tuple:
@@ -8918,7 +8958,11 @@ class BoardVerbsMixin:
                         "alive": bool(self._pty.connected),
                         "opened_at": float(entry.get("opened_at") or 0.0),
                         # A person's name for the tab, `""` for `#2`, `#3`…
-                        "name": mission.clean_tab_name(entry.get("name"))})
+                        "name": mission.clean_tab_name(entry.get("name")),
+                        # The Ollama tag it runs on, `""` for Claude: from
+                        # the record at spawn, so the mark is there before
+                        # the first status line.
+                        "local_model": str(entry.get("local_model") or "")})
         return out
 
     async def end_mission(self) -> tuple:
@@ -9024,6 +9068,9 @@ class BoardVerbsMixin:
             "opened_at": float(record.get("opened_at") or 0.0),
             # Extra tabs opened with the Comm tab's +, oldest first.
             "tabs": self._mission_tabs_snapshot(),
+            # What the + offers: Claude or the local model, composed here
+            # once (`local_models.mission_offer`); the main tab is always Claude.
+            "local_offer": self._mission_local_offer(),
             # A person's name for the main tab, `""` for `main`.
             "main_name": mission.clean_tab_name(record.get("main_name")),
         }

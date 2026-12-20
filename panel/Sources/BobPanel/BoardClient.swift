@@ -296,8 +296,10 @@ extension DaemonClient {
 
     /// One more Mission Control terminal — Comm's +. The detail of a
     /// success is the new tab's id (`mission.tabs`).
-    func missionTabOpen() async -> ActionResult {
-        await postReporting(["action": "mission_tab_open"])
+    func missionTabOpen(model: String = "") async -> ActionResult {
+        var body = ["action": "mission_tab_open"]
+        if !model.isEmpty { body["model"] = model }
+        return await postReporting(body)
     }
 
     /// Close one extra Mission Control terminal by its tab id.

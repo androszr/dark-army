@@ -182,15 +182,20 @@ struct MissionTab: Decodable, Equatable, Identifiable {
     /// A person's name for the tab (the Mac's right-click Rename), `""`
     /// for the numbered default; `""` from an older Mac.
     var name = ""
+    /// The Ollama tag the tab runs on, `""` for Claude; `""` from an older
+    /// Mac (`docs/local-model.md`).
+    var localModel = ""
 
     enum CodingKeys: String, CodingKey {
         case id, alive, name
         case sessionId = "session_id"
         case openedAt = "opened_at"
+        case localModel = "local_model"
     }
 
     init(id: String = "", sessionId: String = "", alive: Bool = false,
-         openedAt: Double = 0, name: String = "") {
+         openedAt: Double = 0, name: String = "", localModel: String = "") {
+        self.localModel = localModel
         self.id = id
         self.sessionId = sessionId
         self.alive = alive
@@ -205,6 +210,41 @@ struct MissionTab: Decodable, Equatable, Identifiable {
         alive = (try? c.decodeIfPresent(Bool.self, forKey: .alive)) ?? false
         openedAt = (try? c.decodeIfPresent(Double.self, forKey: .openedAt)) ?? 0
         name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
+        localModel = (try? c.decodeIfPresent(String.self, forKey: .localModel)) ?? ""
+    }
+}
+
+/// What Comm's + offers about the local model, composed by the daemon
+/// (`local_models.mission_offer`): the clients never re-derive the switch,
+/// Ollama's state or the model order. Every key tolerant; an older Mac sends
+/// none and the plus asks nothing.
+struct MissionLocalOffer: Decodable, Equatable {
+    var offered = false
+    var model = ""
+    var label = ""
+    var suggested = ""
+    var caveat = ""
+
+    enum CodingKeys: String, CodingKey {
+        case offered, model, label, suggested, caveat
+    }
+
+    init(offered: Bool = false, model: String = "", label: String = "",
+         suggested: String = "", caveat: String = "") {
+        self.offered = offered
+        self.model = model
+        self.label = label
+        self.suggested = suggested
+        self.caveat = caveat
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        offered = c.value(.offered, false)
+        model = c.value(.model, "")
+        label = c.value(.label, "")
+        suggested = c.value(.suggested, "")
+        caveat = c.value(.caveat, "")
     }
 }
 
@@ -228,9 +268,12 @@ struct MissionSection: Decodable, Equatable {
     /// A person's name for the main tab, `""` for `main`; `""` from an
     /// older Mac.
     var mainName = ""
+    /// What the + offers: Claude or the local model (`MissionLocalChoice`).
+    var localOffer = MissionLocalOffer()
 
     enum CodingKeys: String, CodingKey {
         case available, alive, exited, root, name, tabs
+        case localOffer = "local_offer"
         case sessionId = "session_id"
         case openedAt = "opened_at"
         case mainName = "main_name"
@@ -259,6 +302,8 @@ struct MissionSection: Decodable, Equatable {
         openedAt = c.value(.openedAt, 0)
         tabs = (try? c.decodeIfPresent([MissionTab].self, forKey: .tabs)) ?? []
         mainName = c.value(.mainName, "")
+        localOffer = (try? c.decodeIfPresent(MissionLocalOffer.self,
+                                             forKey: .localOffer)) ?? MissionLocalOffer()
     }
 }
 

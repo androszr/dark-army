@@ -97,6 +97,7 @@ DIARY_EVENTS = {
     # never a model name or a money amount.
     "local_run_ended": "local_run_ended",
     "local_launch_refused": "local_launch_refused",
+    "mission_tab_opened": "mission_tab_opened",
     "local_speed_tested": "local_speed_tested",
     # The model router (`docs/local-model.md`): enums and counts only, never
     # a model name, key or address.
