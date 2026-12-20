@@ -31,7 +31,7 @@ the acts (`plans/2026-12-20-chief-agent.md`, `docs/chief-agent.md`):
   continues that conversation, uncleared — how Bob carries the person's
   answer back to a delegate that asked.
 * **Questions go through Bob** — a delegate never interviews the person:
-  it ends its report on `chief.ASK_MARKER`, and the briefing carries that
+  it ends its report on a closing `chief.ASK_MARKER` block, and the briefing carries that
   to Bob as an urgent line, whether Bob or the person started the turn.
 * **The briefing** (`_chief_briefer`) — every `chief.TICK_SECONDS` it looks
   at the board and the fleet; what changed is gathered and pushed into
@@ -724,12 +724,13 @@ class ChiefMixin:
     @staticmethod
     def _delegate_lines(target: str, words: str, label: str) -> list:
         """The report, and its question for Bob on its own line."""
-        if not chief.asks(words):
+        b = chief.ask_block(words)
+        if b is None:
             return [chief.answer_line(target, words, label)]
-        at = words.lower().find(chief.ASK_MARKER.lower())
         lines = []
-        if words[:at].strip():
-            lines.append(chief.answer_line(target, words[:at], label))
+        if words[:b.report_end].strip():
+            lines.append(chief.answer_line(target, words[:b.report_end],
+                                           label))
         lines.append(chief.ask_line(target, words, label))
         return lines
 
