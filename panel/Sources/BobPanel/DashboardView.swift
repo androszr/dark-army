@@ -1317,11 +1317,8 @@ private struct DashPanel<Content: View>: View {
             .contentShape(Rectangle())
             .onTapGesture {
                 guard let folded else { return }
-                Motion.animate(.easeInOut(duration: 0.15), reduced: reduceMotion) {
-                    folded.wrappedValue.toggle()
-                }
+                Motion.animate(.easeInOut(duration: 0.15), reduced: reduceMotion) { folded.wrappedValue.toggle() }
             }
-            .clickable(folded != nil)
             .help(folded == nil ? "" : (isFolded ? "Expand" : "Collapse"))
             if !isFolded {
                 Divider()

@@ -162,6 +162,7 @@ struct ChiefBanner: View {
 
     private func startPulse(_ on: Bool) {
         guard on else { pulse = false; return }
+        // Under Reduce Motion the alert holds still, fully lit.
         let beat = Animation.easeInOut(duration: 0.9).repeatForever(autoreverses: true)
         Motion.animate(beat, reduced: reduceMotion) {
             pulse = true
