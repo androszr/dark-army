@@ -186,10 +186,25 @@ def _one_line(text, limit: int = 90) -> str:
     return text if len(text) <= limit else text[:limit - 1].rstrip() + "\u2026"
 
 
+def needs_plan(card) -> bool:
+    """Whether Start would be refused for want of a plan: a Prep card with
+    no `plan_path` that is not a scout (a scout starts without one). Pure.
+
+    20 Dec 2026: Bob pressed Start on an unplanned Prep card, was refused,
+    and asked the person how to get it going — nothing had told him the
+    card had no plan."""
+    if not isinstance(card, dict):
+        return False
+    return (str(card.get("column_name") or "") == "prep"
+            and not str(card.get("plan_path") or "").strip()
+            and str(card.get("kind") or "") != "scout")
+
+
 def card_marks(cards) -> dict:
     """`{id: (column, link_state, health, title, project, review_phase,
-    merge_state, review_verdict)}` for every card the board snapshot
-    carries. The last three follow a Review & merge press step by step."""
+    merge_state, review_verdict, needs_plan)}` for every card the board
+    snapshot carries. Positions 5–7 follow a Review & merge press step by
+    step; the last is `needs_plan`."""
     out = {}
     for card in cards or ():
         if not isinstance(card, dict):
@@ -205,8 +220,19 @@ def card_marks(cards) -> dict:
                     str(card.get("project") or ""),
                     str(card.get("review_merge_phase") or ""),
                     str(card.get("merge_state") or ""),
-                    str(card.get("review_verdict") or ""))
+                    str(card.get("review_verdict") or ""),
+                    needs_plan(card))
     return out
+
+#: What a briefing says of a Prep card Start would refuse for want of a
+#: plan, and when the plan arrives.
+NO_PLAN_WORDS = " \u2014 no plan yet: plan it before Start"
+PLAN_ATTACHED_PREFIX = "\U0001f4c4 Plan attached, ready to start: "
+#: What `dark_army_start_card` adds to a refusal of an unplanned Prep card.
+NO_PLAN_HINT = ("This card has no plan yet, so it cannot start. Plan it "
+                "first: hand \"/buildidea\" for this card (title and id) to "
+                "Lead Agents with dark_army_delegate; a briefing line saying "
+                "\"Plan attached\" tells you when it can start.")
 
 
 def waiting_marks(agents, skip=()) -> dict:
@@ -281,10 +307,14 @@ def diff(prev_cards: dict, cur_cards: dict, prev_wait: dict,
         column, link, health, title, project = mark[:5]
         where = f" ({project})" if project else ""
         before = prev_cards.get(cid)
+        unplanned = len(mark) > 8 and bool(mark[8])
         if before is None:
             lines.append(f"\uff0b New card in {_COLUMN_WORDS.get(column, column)}: "
-                         f"{title}{where}")
+                         f"{title}{where}{NO_PLAN_WORDS if unplanned else ''}")
             continue
+        if (len(before) > 8 and before[8] and not unplanned
+                and column in ("prep", "backlog")):
+            lines.append(f"{PLAN_ATTACHED_PREFIX}{title}{where}")
         if before[0] != column:
             if column == "done":
                 lines.append(f"\u2713 Done: {title}{where}")

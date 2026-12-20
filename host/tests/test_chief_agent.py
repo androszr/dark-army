@@ -211,6 +211,25 @@ async def test_a_start_is_the_ordinary_dispatch(daemon, monkeypatch):
     dispatch.return_value = (False, "Dark Army is not allowed to start sessions")
     card, detail = await d.chief_start_card("bob", "c1")
     assert card is None and "not allowed" in detail
+    assert chief.NO_PLAN_HINT not in detail      # not a Prep card
+
+
+@pytest.mark.asyncio
+async def test_an_unplanned_prep_card_refusal_says_plan_it_first(
+        daemon, monkeypatch):
+    d, _store = daemon
+    monkeypatch.setattr(d, "_is_chief_session", lambda sid: sid == "bob")
+    board = AsyncMock(return_value={"id": "c1", "title": "T", "project": "p",
+                                    "column_name": "prep", "plan_path": ""})
+    monkeypatch.setattr(d, "_board_call", board)
+    monkeypatch.setattr(d, "dispatch_card", AsyncMock(
+        return_value=(False, "the card has no plan yet")))
+    card, detail = await d.chief_start_card("bob", "c1")
+    assert card is None and detail.endswith(chief.NO_PLAN_HINT)
+    # A scout starts without a plan: its refusal is never about one.
+    board.return_value = {**board.return_value, "kind": "scout"}
+    card, detail = await d.chief_start_card("bob", "c1")
+    assert chief.NO_PLAN_HINT not in detail
 
 
 def _pool(d, monkeypatch, tabs, cats, names=None):
@@ -551,3 +570,24 @@ def test_every_status_ends_in_a_next_steps_interview():
         assert "AskUserQuestion" in text and chief.STAND_BY in text
     brief = (REPO / "docs" / "chief-agent-brief.md").read_text()
     assert chief.STAND_BY in brief and "AskUserQuestion" in brief
+
+
+def test_the_briefing_says_whether_a_card_has_a_plan():
+    """20 Dec 2026: the Chief Agent pressed Start on an unplanned Prep card and asked
+    the person what to do; the briefing now tells him first."""
+    bare = {**_card("a", "prep", title="Quote fix"), "plan_path": ""}
+    lines, _ = chief.diff({}, chief.card_marks([bare]), {}, {})
+    assert lines == [f"\uff0b New card in Prep: Quote fix (p){chief.NO_PLAN_WORDS}"]
+    for card in ({**bare, "plan_path": "plans/x.md"}, {**bare, "kind": "scout"},
+                 {**bare, "column_name": "backlog"}):
+        lines, _ = chief.diff({}, chief.card_marks([card]), {}, {})
+        assert chief.NO_PLAN_WORDS not in lines[0]
+    planned = {**bare, "plan_path": "plans/x.md"}
+    lines, urgent = chief.diff(chief.card_marks([bare]),
+                               chief.card_marks([planned]), {}, {})
+    assert lines == [f"{chief.PLAN_ATTACHED_PREFIX}Quote fix (p)"] and not urgent
+    # Unchanged, or a mark from before the field existed: nothing said.
+    assert chief.diff(chief.card_marks([planned]),
+                      chief.card_marks([planned]), {}, {}) == ([], False)
+    old = {"a": chief.card_marks([bare])["a"][:8]}
+    assert chief.diff(old, chief.card_marks([planned]), {}, {}) == ([], False)

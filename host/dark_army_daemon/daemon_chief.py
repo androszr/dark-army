@@ -144,7 +144,10 @@ class ChiefMixin:
             return None, "no card has that id"
         ok, detail = await self.dispatch_card(card_id)
         if not ok:
-            return None, str(detail or "Dark Army refused to start it")
+            refusal = str(detail or "Dark Army refused to start it")
+            if chief.needs_plan(card):
+                refusal = f"{refusal}. {chief.NO_PLAN_HINT}"
+            return None, refusal
         try:
             self._log_event("chief_card_started",
                             project=str(card.get("project") or ""),

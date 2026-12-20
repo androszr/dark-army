@@ -1154,7 +1154,10 @@ START_CARD_TOOL = {
         "Start one Dark Army board card now, as the person's Start press "
         "would: every guard still applies (the kill switch, the parallel "
         "limit, a plan for Prep cards). Only the Chief Agent may call it. "
-        "Give the card's id, as /api/board or /api/state shows it."
+        "Give the card's id, as /api/board or /api/state shows it. A Prep "
+        "card with an empty plan_path (a briefing says 'no plan yet') is "
+        "refused: plan it first through Lead Agents (/buildidea), and "
+        "start it when a briefing says 'Plan attached'."
     ),
     "inputSchema": {
         "type": "object",
