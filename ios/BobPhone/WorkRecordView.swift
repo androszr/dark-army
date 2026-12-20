@@ -30,13 +30,9 @@ struct PhoneWorkRecordSection: View {
 
     var body: some View {
         if card.workRecord != nil || unsupported {
+            // The card screen's tab body titles this section ("WHAT CHANGED
+            // · 35 files"); a heading here as well said it twice.
             VStack(alignment: .leading, spacing: 8) {
-                Rectangle().fill(Theme.hair).frame(height: 1)
-                Text("WHAT CHANGED")
-                    .font(Theme.mono(10, weight: .medium))
-                    .foregroundStyle(Theme.phosphor)
-                    .tracking(0.8)
-                    .accessibilityAddTraits(.isHeader)
                 if unsupported {
                     // A 404 from the sealed reply is a Mac that has never
                     // heard of work records. Said in words — never drawn as
