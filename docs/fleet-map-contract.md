@@ -1,54 +1,59 @@
 # Fleet activity map contract
 
-The panel rail's **Map** tab, third beside Inbox and Agents (Agents is the
-table alone since 30 Nov 2026). Map draws the selected project tab's live
-agents (every live agent with no project tab) plus Lead Agents' own
-sessions, which are on every map; pressing Lead Agents' portrait opens
-the Terminals view. Each is drawn as a portrait inside a ring of seven stations; each tool call flies to
-its station in the agent's colour. Mac panel only: the phone, relay and strip
-never receive it. Inspired by lot-map (MIT); no code or art copied.
+The panel rail's **Map** tab draws the factory as an org chart, top to bottom:
+**You**, the **Chief Agent**, **Lead and Support Agents**, the **board strip**
+(Prep, Backlog, In progress, Done, counted), **card agents** grouped under their
+card titles, and the **six stations** along the bottom. Scope: the selected
+project tab's live agents (all with no tab) plus Lead Agents' own sessions.
+Mac panel only. Inspired by lot-map (MIT); no code or art copied.
 
-**Stations (daemon, one place).** `fleet_map.station_for` classifies a call;
-the panel never re-derives it. `you` (ask tools), `files` (Read, Edit, Write,
-Grep, Glob, NotebookEdit), `shell` (Bash), `web` (WebSearch, WebFetch),
-`helpers` (Agent, Task), `skills` (Skill, SlashCommand); `mcp__*`,
-`server__tool`, LSP and unknown are `tools`. A sibling of
-`TOOL_ANIMATION_MAP`, not a widening.
+**Tiers.** `FleetMap.role` sorts rows in `ProjectRailRules.split`'s order
+(chief, support, `CommRules.isMissionRow`, else card agent), pinned by a test.
+`FleetMap.groups`: the board's card (`card(forSession:)`), else `originCard`;
+rows with none form the last group, `no card`. A closed Chief or Lead tier shows
+a dashed placeholder.
 
-**End inference.** No general "call ended" hook exists and `hooks.py` is
-untouched. `fleet_map.advance`: `tool_use` closes the open call `done` and
-opens one; `tool_done`, `add`, `dismiss` close it `done`; `tool_failed` closes
-it `failed` and steps `errors`; `permission` parks a running call on `you`; a
-`UserPromptSubmit` dismiss zeroes `errors`. One open call per session.
+**Stations.** `fleet_map.station_for` classifies a call; the panel never
+re-derives it: `you` (ask tools), `files`, `shell`, `web`, `helpers`, `skills`,
+else `tools`. Daemon order `you, tools, files, shell, skills, web, helpers`; `you`
+is the top node, `rowStations` the bottom row, `anchor(forStation:in:)` sends
+unknown ids to `tools` by id. Only card agents draw paths down; the other tiers
+show their station as a label.
 
-**Wire.** `_note_fleet_call` keeps a `CallRing` (8 calls) per session on the
-loop; `_forget_session` pops it; never in `sessions.json`.
-`fleet_activity_snapshot()` gives `{version, available, stations, sessions:
-{sid: {calls: [{seq, station, tool, end}], station_counts, errors,
-errors_by_station}}}`; `errors_by_station` (failures per station) outlives the
-eight-call window and is zeroed with `errors` by the next prompt. **No
-timestamp under any name** (it would make every frame news; the panel stamps
-arrival) and no path, command, prompt or key.
+**Calls.** `advance`: `tool_use` closes the open call `done` and opens one;
+`tool_done`, `add`, `dismiss` close it; `tool_failed` closes it `failed`;
+`permission` parks it on `you`. One open call per session; `hooks.py` untouched.
 
-**Loopback-only.** `fleet_activity` is the last `_OMITTABLE_SECTIONS` entry and
-the only `_LOOPBACK_ONLY_SECTIONS` one; `api_server.phone_picture` drops it
-before both phone digest sites (`_state_answer`, `relay_ws`).
+**Wire.** `fleet_activity_snapshot()`: `{version, available, stations, sessions:
+{sid: {calls, station_counts, errors, errors_by_station}}, handoffs: {sid:
+"mission" | "support"}}`. No timestamp under any name, path, command or key.
 
-**Panel.** Rules in `FleetMap.swift` (`FleetMapRulesTests`), drawing in
-`FleetMapView.swift`. State, bucket and the context ring come from the row
-(`ProcessRow.ctxColor`); hue is the index in the tab's `byStart` order, amber
-and red never palette members. A station counts running calls across agents;
-path width is log-scaled 1 to 4pt; a failed call leaves a red count (from
-`errors_by_station`) until that agent's next prompt; the feed and counts read
-only the selected tab's sessions. A waiting agent wears the `!` state mark beside its name and a steady line to
-You, no pulse. Helpers are still dots; sessions on one card are joined by a
-line. The feed is the running calls plus the newest sixteen (`●` `·` `✕`),
-finished runs at one station folded with `+n`. A portrait press is
-`PanelView.tapRow`, the row's own handler.
+**Hand-offs.** `handoffs` comes from the Chief's delegations on the loop; only
+the target word crosses, never `at`, `before` or `label`. `handoffLit` lights
+the Chief-to-delegate line only while the delegate runs or waits, and a pulse
+runs down it when first seen. Absent key reads empty.
 
-**Motion.** One `TimelineView` on `AnimationTimelineSchedule(paused:)`, `paused` naming `visible`,
-`reduceMotion` and nothing in flight; flight is a pure function of the pane's
-arrival stamp, and a call first seen in the first second of watching counts as
-landed. Reduce Motion draws still dots. No `GeometryReader`, no `ProgressView`.
-The tab is not remembered; an old `fleet_rail_view` key in
-`panel-position.json` is ignored.
+**Up.** A waiting row draws a steady amber line to You; `ChiefAsks.count` shows
+as an amber `❓n` on the You-Chief edge.
+
+**Board strip.** `columns`, `laneCounts`, `cardMoves` (ids in both snapshots
+whose column changed; empty previous is a baseline). A move glides a tile over
+`cardGlide` (1.0 s) and adds a `⇄ title From → To` feed line (`moveLines`, 4
+newest first). Moves seen in the first second or while hidden are stamped 0.
+
+**Loopback-only.** `fleet_activity` is one of five `_LOOPBACK_ONLY_SECTIONS`
+(with `spend`, `setting_asks`, `model_router`, `local_split`);
+`phone_picture` drops it before both phone digest sites.
+
+**Layout.** `FleetMap.layout` computes positions from `fleetRailWidth` and the
+counts, wraps groups, and shrinks portraits (48, 40, 32, 26pt at 13+): no
+`GeometryReader`.
+
+**Presses.** `PanelView.tapRow`; Lead Agents' main portrait opens Terminals,
+the Chief, a Support Agent or an extra tab opens its own tab
+(`pressSupport(tab.id)`). Counted as `fleet_map_portrait_pressed` (tier only).
+
+**Motion.** One `TimelineView` on `AnimationTimelineSchedule(paused:)`, `paused`
+naming `visible`, `reduceMotion` and nothing in flight (calls, rings, glides,
+pulses); flight is a pure function of the arrival stamp. Reduce Motion draws
+still marks. No `ProgressView`.
