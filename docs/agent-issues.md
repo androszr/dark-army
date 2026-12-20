@@ -160,10 +160,47 @@ above) and not the improvement loop's handoff `Friction:` card (one per
 - **Who is told.** Claude sessions through one bullet in the channel's
   `instructions`; Codex through the tool's description.
 - **Counted** as `papercut_reported` (`status`: filed, folded, capped,
-  refused; `kind`), never the words.
+  refused; `kind`; `mirror`: none, filed, folded, capped, failed), never the
+  words.
 - **What a forged call gains:** at most three Prep cards or notes per
   attributed session and five cards per project per day, strictly less than
-  `dark_army_add_card` already allows.
+  `dark_army_add_card` already allows, and at most one card or note per call
+  on Dark Army's own board, only under a name the pack ships, within that
+  board's five-a-day and ten-notes-a-card caps.
+
+### Mirrored to Dark Army's own board
+
+A papercut about something Dark Army ships also files, or folds into, a card
+on Dark Army's own checkout, where the fix is made. The reporting project's
+card is filed first and **exactly as above**.
+
+- **What is mirrored.** A subject named in `pack_render.shipped_manifest()`
+  (the vendored pack's skill folders, helper-script basenames inside them and
+  brief roles, listed by name, never opened; `__pycache__` and `.test.` files
+  excluded), and only when the reporting root has a `pack_ledger` row, so a
+  project's own `review` skill is left alone. A brief counts as
+  `<that project's prefix>-<role>`, `bc-<role>` or the bare role.
+- **The key.** A brief is keyed `papercut:brief:bc-<role>`, the key a
+  report from inside Dark Army's checkout already gets, so they fold into one
+  card; a helper script is `papercut:tool:<basename>` whether reported as a
+  `skill` or a `tool`; a skill keeps its folder name.
+- **Never mirrored:** `hook`, `doc`, `other`, the board's channel tools and
+  any name not in the manifest.
+- **No mirror when** the reporter is Dark Army's own checkout, there is no
+  own checkout (`_find_own_checkout()` is empty) or it is not a known root.
+- **Caps.** Dark Army's root has the same five new cards a day and ten notes
+  a card a day, shared with reports filed from inside the checkout. A capped
+  or failed mirror never changes the reply: only a filed or folded copy adds
+  words to its `detail`.
+- **The copy is authored by Dark Army, not the reporting session**, so no
+  session can attach a plan to it (`attach_plan_by_session` matches a
+  session's own Prep cards).
+- **The session spends once per call**, when the project leg filed, folded or
+  hit its note cap, or the mirror leg filed or folded.
+- **Redaction twice.** Every field is redacted against the reporting root,
+  then again against Dark Army's root; the card says which project it came
+  from by its board name. The card is a Prep card, so it starts nothing and
+  raises no inbox entry, banner or buzz.
 
 ## Out of scope
 

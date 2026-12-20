@@ -22,7 +22,7 @@ A batch works on its **head** card's branch in its head card's folder; each
 member is given the same pair as the session is bound to it
 (`_advance_batch_locked`).
 
-Refine (planning), Mission Control, consults and ad-hoc terminals stay in the
+Refine (planning), Lead Agents, consults and ad-hoc terminals stay in the
 main checkout.
 
 **Property 4 stays literal.** `dispatch.guard` still tests the card's `root`
@@ -630,7 +630,7 @@ a non-forced remove no longer refuses an untracked check. A twin that
 **differs** is never overwritten — the folder is kept, with the same note —
 as it is when git cannot say. A run therefore reads and edits its plan at the main checkout's
 `plan_path` and never copies it into the folder's `plans/`
-(`references/implement.md`, Phase 6); `host/tests/test_docs_current.py`
+(`references/implement.md`, Phase 6). Setting its Status line to `implemented` at that path, once the card has closed to Done, is one of those edits: the plan is the one file outside its card folder a run writes (`references/implement.md`, Phase 7). `host/tests/test_docs_current.py`
 resolves `plans/` citations against the main checkout from a linked worktree,
 so the card folder and the `gate.sh classify` baseline replay agree. **DELETE (`board_worktree_remove`) resolves the
 clash instead** (`resolve=True`): main's copy stays when it is newer, a newer
@@ -946,6 +946,18 @@ skips a gate naming an `.xcodeproj`, `.xcworkspace`, `.py` or `.sh` that is
 not there yet, skips everything while the table's `src_dir` is not there
 yet, and exits 0 saying "nothing was checked" when no gate is declared. The folder must still
 be clean afterwards.
+
+**Which check is running.** The default first prints `merge check: N
+gate(s) to check`, then `merge check: <key>` as each gate starts (an
+unedited first default is replaced by this one, `project_scripts._TEXTS`).
+While the script runs, `_merge_check_watch` reads the log every
+`CHECK_WATCH_SECONDS` (the script sends no event), from where it left off
+and never the last run's file (older than the start), and
+`merges.CheckProgress` turns those lines into the card's merge line,
+`MERGE_CHECKING_NOTE` ("Merging: running check 3 of 8, iOS accessibility…";
+a skipped gate keeps its place; a script that prints no total reads
+"running check 3, …"). The board is published only when the line changes,
+and the line falls back to `MERGING_NOTE` when the checks end.
 
 **Moving the trunk** (`_merge_checkout_gate`), after the card is judged once
 more (`_merge_recheck_sync`: still Done, hand-check still settled, branch still

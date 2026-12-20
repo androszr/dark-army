@@ -412,6 +412,11 @@ IGNORE_SITES = {
         (1, "the chat's working line — a caret, the step under way and a "
             "ticking clock, with no press anywhere in it, spoken as one "
             "sentence rather than a clock read out every second"),
+    ("HistoryInsightsSection.swift", "HistoryInsightsSection"):
+        (3, "History's insights — each figure and the trend chart carry no "
+            "press, and the one to-do button is its own element; they are "
+            "spoken as the daemon's sentence (`Insights.Figure.spoken`, the "
+            "chart's caption and totals) rather than as fragments"),
     ("HistoryWeekView.swift", "HistoryWeekView"):
         (1, "the History screen's limit chart — drawn columns with no press "
             "anywhere in it, spoken as one sentence (`LimitPressure.Picture."
@@ -437,7 +442,7 @@ IGNORE_SITES = {
     ("WorkRecordView.swift", "PhoneWorkRecordSection"):
         (1, "same — the file row is a DecryptButton's label"),
     ("AgentDetailView.swift", "AgentDetailView"):
-        (2, "the `# stdout · name · state` strip and the `runs in the editor` "
+        (2, "the Details status box and the `runs in the editor` "
             "band; both readings about the session, neither a control — the "
             "band's three lines are one sentence and there is no jump on the "
             "phone"),

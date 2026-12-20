@@ -130,7 +130,7 @@ fleet counts. Below it: the project rail on the left (pick one project or
 all), the wide pane, and a rail on the right.
 
 **The dashboard** covers the whole window: what needs a decision now, the
-live fleet with each run's estimated progress, Mission Control's terminals,
+live fleet with each run's estimated progress, Lead Agents' terminals,
 usage limits per account, the Mac's load and spend, and a pipeline from Prep
 to Live. Its lists follow the project rail; any press on it leaves a ‹ on the
 top bar that returns to it.
@@ -142,9 +142,9 @@ tabs:
 |---|---|
 | **Inbox** | Everything waiting on a person, grouped by project: *answer* (a question or a permission prompt), *look* (a card asking for a hand-check, or one whose assistant has gone), *stopped* (an agent waiting on somebody). Pressing an entry opens its agent or its card. **Dismiss** hides an entry until its subject changes. |
 | **Agents** | One tab per project, then a process table: face, name, state, age, what it is doing, context. Selecting a row opens its detail in the wide pane. |
-| **Map** | The chosen project's live agents as portraits on a ring of stations, Mission Control's included. |
+| **Map** | The chosen project's live agents as portraits on a ring of stations, Lead Agents' included. |
 
-**Comm** (Mission Control, a standing chief-of-staff session) lives under
+**Comm** (Lead Agents, a standing lead session) lives under
 **terminals**; **history** is the ledger of finished sessions and what they
 cost; **reports** lists every scout report.
 
@@ -170,7 +170,7 @@ the second; none has an undo. Escape backs out a level. A session on a terminal
 Dark Army hosts gets a second tab, **Terminal**, with the live screen.
 
 The window is an ordinary macOS window: titled, resizable, in Cmd-Tab and
-Mission Control. Its size and position are remembered per screen.
+Lead Agents. Its size and position are remembered per screen.
 
 ## The board
 

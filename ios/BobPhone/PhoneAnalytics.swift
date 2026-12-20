@@ -546,6 +546,18 @@ final class PhoneAnalytics {
         ])
     }
 
+    /// A range chip was pressed on the History screen's insights. `range` is
+    /// `7d`, `30d` or `90d`, never anything typed.
+    func historyRangeChanged(range: String) {
+        track("phone_history_range_changed", ["range": .word(range)])
+    }
+
+    /// The one to-do button the phone has (Open the board) was pressed.
+    /// `kind` is the finding's closed kind (`unmerged` today).
+    func historyFindingPressed(kind: String) {
+        track("phone_history_finding_pressed", ["kind": .word(kind)])
+    }
+
     /// A Siri phrase ended (`VoiceIntents.swift`). `kind` is `needs` or
     /// `ask`, `outcome` one of `VoiceAskRules.Outcome`'s words, and the
     /// duration whole seconds. Never the question, the reply or a name.

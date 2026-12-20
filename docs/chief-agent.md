@@ -1,0 +1,270 @@
+# The Chief Agent
+
+Bob, the **Chief Agent**, is the top of Dark Army's org chart
+(`plans/2026-12-20-chief-agent.md`). The person talks to him, from the
+Mac rail's top tile or the phone's **Chief Agent** tab. He hands the work
+down: cards on the board, card starts, **Lead Agents** (Dark Army's standing
+conversation on Claude, the `mission` record) and **Support Agents** (the
+same on the local model). He also keeps the person told about everything
+that happens below him. He never writes code.
+
+## What he is
+
+- **A Lead Agents tab of a third kind.** It is
+  `open_mission_tab(chief=True)`, behind the loopback action `chief_open`,
+  which is also on `LAN_ACTIONS` and `REMOTE_ACTIONS` because the phone's
+  Chief Agent tab opens him. The action reads no payload field, and the
+  bot is refused it (`BOT_NEVER_ACTIONS`). There is **at most one** Chief
+  Agent: a press while he lives returns his tab's id. He runs on Claude and
+  is not counted against Lead Agents' `MAX_MISSION_TABS` or Support Agents'
+  `MAX_SUPPORT_TABS`.
+- **The same terminal identity.** He runs under Lead Agents' `PTY_NAME`, so
+  the pty broker's adoption, the record and the close guard are unchanged.
+  What differs:
+  - `chief.read_brief` reads `docs/chief-agent-brief.md`.
+  - `chief.AGENT_NAME` is `chief-agent` and `chief.DISPLAY_NAME` is his
+    display name.
+  - `chief.OPENING_PROMPT` asks for an introduction, a first briefing and
+    the `Next` interview (`chief.NEXT_QUESTION`).
+  - `chief.allowed_tools` is Lead Agents' grant plus the whole Dark Army
+    channel server (`mcp__dark-army`).
+- **The record and the snapshot.** The extras entry carries `chief: true`.
+  `mission.tabs[].chief` publishes it, and an older client draws it as a
+  plain extra tab.
+- **Identity.** `ChiefMixin._is_chief_session` reads only the record and the
+  pty table, so the agents snapshot may call it off the loop. An account
+  hand-off continues him as himself (`_handoff_spawn_mission`, `chief=True`).
+- **His face.** It is `identity.CHIEF_FACE` (`Chief`), which
+  `cast.character_for` and both `Cast.character(for:)` copies map to the
+  slug `chief`. The `chief` slug's portrait is the brand folder's
+  `chief-agent.png`, baked by `tools/chief_portrait_bake.py` from Androll's
+  photograph, mirrored, lit in the cast's low key, with Overwatch's streaks:
+  a staff portrait like the others, no headset. It is outside the cast roster and the art-only
+  list, so no other session can wear it.
+- **His row name** is `Bob - Ready`, then `[Chief]: ` followed by five
+  words. A `BRIEFING` line is never his title.
+
+## His three verbs
+
+Only the Chief Agent may call any of them; the daemon resolves the caller from
+the channel port, never from the message.
+
+- **`dark_army_start_card`** (`chief_start_request`) is `dispatch_card(card_id)`
+  with every guard: the kill switch, the parallel limit, the one-per-project
+  rule and a plan for a Prep card. A refusal comes back in its own words;
+  for an unplanned Prep card it carries `chief.NO_PLAN_HINT` (plan it
+  through Lead Agents' `/buildidea`, start on the `📄` line).
+  The person opened him and delegates through him, so his call is their
+  standing gesture (CLAUDE.md, *Only a deliberate human gesture*). Diary
+  `chief_card_started`.
+- **`dark_army_delegate`** (`chief_delegate_request`) takes `target`
+  (`mission` or `support`), `message` (at most 2000 characters) and an
+  optional `tab`. It sends the message, through `reply_to_session` (the
+  person's own reply lane), to the first **free** tab of the pool
+  (`_delegate_pool`): for `mission` Lead Agents' main tab and its extra
+  tabs on Claude, for `support` the Support Agents tabs. Free means not
+  working, no dialog or question on its input line and no hand-off of his
+  already pending. A free tab whose row is named for an earlier request is
+  `/clear`ed first (`wrap_up_session`) and the message is delivered to its
+  successor once it is up. When no tab is free and fewer than
+  `chief.MAX_LEAD_AGENTS` (4) Lead Agents — or `MAX_SUPPORT_TABS` Support
+  Agents — are open, one more is opened (`open_mission` /
+  `open_mission_tab`) and the message is delivered after its opening turn.
+  Otherwise the call refuses: every tab is busy. A delivery that never
+  finds its tab ready within `chief.DELIVERY_WAIT_SECONDS` becomes a `⚠`
+  line in his next briefing. A `tab` (an id, or `main`) continues that
+  conversation, uncleared: how he passes the person's answer back, or
+  adds to work that tab is already doing. A named tab that is busy takes
+  the message into **its line** (`_delegate_queue`, at most
+  `chief.MAX_QUEUED_PER_TAB`): Dark Army delivers each in turn once the
+  tab is ready and its previous answer has gone into a briefing, and a
+  line still undelivered after `chief.QUEUED_WAIT_SECONDS` (or a tab gone
+  for `DELIVERY_WAIT_SECONDS`) becomes a `⚠` line. The line, never his
+  memory, carries the work: the busy tab once refused "try again", and he
+  told the person "queued" with nothing queued (20 Dec 2026). The message is prefixed as coming from the Chief Agent
+  (`chief.delegation_text`) and tells the delegate to ask nothing of the
+  person. The delegation is remembered, and the delegate's answer travels
+  back in a briefing naming the tab. Diary `chief_delegated`, `kind`.
+- **`dark_army_review_merge`** (`chief_review_request`) is
+  `review_merge_card(card_id)`: the person's Review & merge press, with its
+  gate, its line and its helper. One Claude helper reviews the card's
+  branch, repairs BLOCK and FIX findings and merges on `VERDICT: SHIP`; a
+  STOP, a conflict or a failed check stays the person's. The verb stays
+  his, but his brief does not press it: by design he hands Review & merge
+  to Lead Agents with `dark_army_delegate`, only on the person's word (their
+  pick in a `Next` interview counts), and reports that hand-off as the
+  normal route, never as a missing tool. **Lead Agents presses it**: the
+  daemon's gate (`_may_review_merge`) lets Bob and every Lead Agents tab on
+  Claude through and refuses Support Agents and every other session (20 Dec
+  2026: the gate once let only Bob through, so the hand-off had no hands).
+  Presses on one project wait in its line, one card at a time, exactly as
+  the person's. Diary `chief_card_reviewed`, whoever pressed.
+- **`dark_army_done_card`** (`chief_done_request`) is the person's own Done
+  press on a named card, lent to Lead Agents for the Chief Agent's
+  hand-offs (20 Dec 2026: a delegate asked to close a card had only
+  `dark_army_close_card`, which reaches the caller's own card alone, so the
+  hand-off had no hands). The gate (`_carries_chief_handoff`) lets through
+  only a Lead Agents tab on Claude whose session holds a live delegation of
+  Bob's (`target: mission`, in `_chief_state()["delegations"]`); Bob
+  himself, Support Agents, a Lead Agents tab the person spoke to directly
+  and every other session are refused, and keep the old limit. The move is
+  `update_card(card_id, {"column_name": "done"})` — the merge-move refusal,
+  the diary's `card_done`, the wrap-up that closes a live session and the
+  worktree release, exactly as a person's press — and, like that press,
+  stamps no `closed_by`. The `note` (required, ≤ 400 characters) and an
+  optional `manual_check` (≤ 1,000) land on the card's thread as Dark
+  Army's notes (author `bob`). A card already in Done is refused. The
+  delegation lives in memory, so a hand-off made before a Dark Army restart
+  no longer counts after it: Bob hands it again. Diary `chief_card_done`
+  (`manual_check`, a bool).
+
+## What a hand-off may do
+
+On the person's word (20 Dec 2026), a Lead Agents tab carrying a live
+hand-off of Bob's may make every press the person makes, through one tool,
+**`dark_army_handoff_action`** (`handoff_action_request`,
+`daemon_handoff_verbs.HandoffVerbsMixin`). The gate is
+`_carries_chief_handoff`, the Done press's; each action calls the very
+method behind the person's own press, so its guards are re-checked at the
+moment it fires and it gets nothing the press would not:
+
+| Action | The person's press it is |
+|---|---|
+| `start` / `start_new_tab` | Start / Start in a new tab: `dispatch_card` (`dispatch.guard` under `_dispatch_lock`, the kill switch, the parallel limit, the plan gate) |
+| `refine` | Refine: `refine_card` |
+| `edit` / `priority` | the card sheet's Save: `update_card` with `title` / `summary` / `prompt`, or `priority` 0–100 (a string), in any column |
+| `remove` | Delete on a Prep or Backlog card: `delete_card` (its live-run refusal) |
+| `attach_plan` / `attach_report` | the attach verbs' path checks and store writes, on a named card (a plan on Prep only, a report on a running scout only) |
+| `review_only` | Review: `run_card_review` |
+| `message` / `answer` | Message and Answer: `message_card`, `answer_card_decision` with the card's own parked question as the echo |
+| `close` | Close: `close_session_terminal(by_person=True)` on the card's session (refused while a permission prompt is open) |
+| `request_start` | `ask_start` as Lead Agents' main conversation |
+| `deploy` | Deploy: `start_deploy` (push, tag, GitHub release and the TestFlight upload are its steps) |
+| `rebuild` | Rebuild & restart: `request_rebuild` (refused mid-merge; installs and restarts) |
+| `enroll` / `unenroll` | Settings' Enrol / Un-enrol: `enrollment.enroll` / `unenroll`, then the rail |
+| `setting` | any Settings row, by its id in `GET /api/settings-list`, pressed by the panel through the row's own code (`setting_asks.press`, `SettingsPressWatcher`, `SettingsActions.pressRow`): a switch goes to `on` when given, else flips; an arming row (the kill switch, the desk key, a removal) arms on the first press and fires on a second; a submenu heading is refused |
+
+`deploy`, `rebuild` and every row on the Security and Devices pages also need
+`persons_word`, the person's words quoted, written to the diary
+(`handoff_action`) and never sent anywhere. Still the person's, on no
+action: answering a permission prompt, merging by hand and killing the pty
+broker. Measured as `handoff_action_used` (`action`, `outcome`
+`done` / `refused`).
+
+Every other channel verb is pre-approved for him and re-checks its caller as
+Lead Agents' verbs do: `_is_mission_session` counts his tab.
+
+## The briefing
+
+`ChiefMixin._chief_briefer` looks every `chief.TICK_SECONDS` (30 s) at the
+board snapshot and the agents snapshot. `chief.diff` turns what changed into
+lines:
+
+| Mark | Meaning |
+|---|---|
+| ⏳ | a session newly waiting on the person (urgent) |
+| ＋ | a new card; a Prep card Start would refuse for want of a plan (`chief.needs_plan`: no `plan_path`, not a scout) says `no plan yet` |
+| 📄 | a card that needed a plan now has one: ready to start |
+| ▸ | a card started |
+| ✓ | a card done |
+| ⇄ | a card moved |
+| ⚠ | a run turned worrying (urgent) |
+| − | a card removed |
+| ↩ | a delegate's answer (urgent) |
+| ❓ | a delegate's question for the person (urgent) |
+
+Lead Agents' own sessions and his own are left out of the waiting marks.
+
+The lines are gathered and pushed as one `kind="fleet"` channel event into
+his session — or, since his tab is not started with the channel flag, typed
+into the terminal Dark Army hosts for him, the line Comm types into
+(`_chief_deliver`); a refused line (a permission prompt or a question open)
+stays gathered for the next tick: urgent lines at most once a minute (`URGENT_SECONDS`), the rest
+every ten minutes (`DIGEST_SECONDS`), at most 24 lines (`MAX_LINES`).
+Nothing is gathered or pushed while he is not alive, and the first look
+after he appears is only a baseline. Diary `chief_briefing_sent`, with
+`state` (`urgent` or `digest`) and `count`. This is the daemon's seventh
+place of acting on a session (`docs/context-host.md`).
+
+His brief turns each briefing into a formatted update, needs-you first.
+
+## Only Bob asks the person
+
+Lead Agents, Support Agents and their helpers never interview the person
+(`docs/mission-control-brief.md`, *You never ask the person*): a decision
+they need ends their report on `chief.ASK_MARKER` (**Question for the Chief Agent:**).
+A delegation's answer that carries it is split into a `↩` line and a `❓`
+line (`_delegate_lines`); a turn the person sent a tab directly is watched
+by `_chief_asks`, which carries a new question once and takes a baseline
+when Bob first appears. Every `❓` line carries `(about: …)`, one sentence
+of what the work was (`chief.gist`: the report's `**Asked:**` line, else its
+first prose line), and the Actions tab's entry carries it as `about`; a
+briefing holding a `❓` line tells him to open his question with it, never
+only a tab id, a commit or a branch. Bob asks with `AskUserQuestion` and
+hands the pick back with `dark_army_delegate` and that `tab`.
+
+## Every status ends in an interview
+
+After every status he gives, Bob asks what next with one
+`AskUserQuestion`, header `Next`. That covers the opening briefing, each
+`BRIEFING` and any "what is going on". The question offers up to three
+concrete next steps he proposes, his recommendation first: review & merge a
+finished card, start a card, or hand something to Lead Agents or Support
+Agents. The last option is always **Stand by for now** (`chief.STAND_BY`).
+`chief.NEXT_QUESTION` carries the rule in the opening prompt and in every
+`BRIEFING` line (`chief.render`), and the brief states it. The question
+lands on the person's Needs you list like any other `AskUserQuestion`. The
+pick is the person's word, and **Stand by for now** means nothing is done.
+
+## Surfaces
+
+- **Mac rail.** The top tile (`ProjectRail.chiefTile`) is an icon in a box
+  (`ChiefAgent.railSymbol`, a crown), as Lead Agents' and Support Agents'
+  doors are, with the caption "chief agent". His portrait is for his rows.
+  - A press opens or finds him and shows his conversation in the terminals
+    view. A second press closes the view.
+  - His sessions count on his tile, not on Lead Agents'.
+  - Comm's strip shows only his tab while it is chosen, with no **+**
+    (`ProjectRailRules.isChief`, `stripIds`).
+- **Phone.** The bottom bar is Dashboard, Fleet, Board, **Chief Agent**,
+  Menu (`PhoneTab.chief`). The Chief Agent tab is
+  `CommView(chief: true)`: his one conversation with his header, opened
+  once per visit with `chief_open`.
+  - Comm moved into the Menu (`MenuSection.comm`).
+  - `PhoneTab.comm` stays as a case, so a draft, a link or a jump naming
+    `comm` lands on the Menu's Comm (`landComm`).
+- **Persona name.** The capitalised name stands only in
+  `CHIEF_PERSONA_FILES` (`test_product_name.py`); the lowercase word stays
+  banned everywhere.
+
+## Measured
+
+- `mission_tab_opened` with `kind: chief`.
+- `chief_card_started`.
+- `chief_card_reviewed`.
+- `chief_card_done` (`manual_check`).
+- `chief_delegated` (`kind`).
+- `chief_briefing_sent` (`state`, `count`).
+- The panel's `chief_opened` (`surface: rail`).
+
+All are in `analytics/events.md`.
+
+## Questions waiting on the person
+
+A delegate's `Question for the Chief Agent:` block is parsed (`chief.parse_ask`:
+the question, at most four numbered options split into label and detail) and
+queued in `_chief_state()["open_asks"]` wherever `chief.ask_line` is emitted,
+never in the baseline pass. Memory only; one entry per asking session (a new
+ask replaces it); at most `chief.MAX_OPEN_ASKS` (12), oldest dropped.
+
+An entry settles when `chief_delegate` sends or queues to that session, when
+the delegate's row runs again, when its row is gone, after
+`DELEGATION_TTL_SECONDS`, or on the loopback `chief_ask_dismiss` (`id`; on
+neither `LAN_ACTIONS` nor `REMOTE_ACTIONS`). The pass settles every tick, and
+empties the queue while the Chief Agent is absent.
+
+On the wire: `mission.chief_asks`, `[{id, who, question, options:[{label,
+detail}], at}]`, oldest first, never a session id. The panel's fourth rail
+tab, **Chief**, lists them with the count beside its name; an option press
+types `Answer to <who>'s question "<question>": <label>` into his
+conversation and dismisses the ask. Counted as `chief_ask_answered`.

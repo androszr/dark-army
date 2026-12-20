@@ -135,17 +135,17 @@ byte-identical to before. `_decorate_card_for_snapshot` composes `account_line` 
 account <label>" — which both clients draw verbatim; absent when nothing was
 recorded.
 
-**Stays on Main by decision:** a fresh Mission Control main terminal
+**Stays on Main by decision:** a fresh Lead Agents main terminal
 (`open_mission`, also after `end_mission`) and the small `claude -p` helpers
 (card text, priority, session titles) and the `claude agents` poller. They
 are Dark Army's own background work and bill Main. The **agents'** shunt
 helper (`bulk_read.py`, `code_write.py`, `research.py`, `check_loop.py`) is
 not on this list: it is the agent's helper and follows **Helpers use**
 (*Helpers on another account*). An account **hand-off**
-may move a running Mission Control terminal or tab to another account (*Handing
+may move a running Lead Agents terminal or tab to another account (*Handing
 a running session over*); the next `open_mission` starts on Main again.
 
-**A new Mission Control tab takes the least used account.** The Comm tab's
+**A new Lead Agents tab takes the least used account.** The Comm tab's
 **+** (`open_mission_tab` → `_spawn_mission_terminal(least_used=True)`) runs
 on the ready account that has spent the least of its usage —
 `launch_accounts.least_used`, pure: an account's share is the larger of its
@@ -278,8 +278,8 @@ precedence over `limit_resume`, is `docs/session-state-contract.md`,
 *Account handoff*.
 
 - **Which sessions.** Claude, in a terminal Dark Army hosts, of four kinds: a
-  card run (bound by `session_id`, a goal's pilot included), Mission
-  Control's main terminal, one of its tabs, and an ad-hoc terminal. A
+  card run (bound by `session_id`, a goal's pilot included), Lead
+  Agents' main terminal, one of its tabs, and an ad-hoc terminal. A
   pilot's successor opens on `goals.pilot_prompt` (`/autopilot <charter>`)
   above the hand-off prompt, so the skill loads before the brief; left out,
   a pilot stopped on its limit stalled the whole goal until the window
@@ -298,14 +298,14 @@ precedence over `limit_resume`, is `docs/session-state-contract.md`,
 - **The launch.** Under `_dispatch_lock`: `launch_guard` and
   `dispatch.adhoc_guard` again, the argv built the way the original launch
   was (a card: `argv_for` with the card's model and effort and the hand-off
-  prompt; Mission Control: `_spawn_mission_terminal(account=, prompt=)`;
+  prompt; Lead Agents: `_spawn_mission_terminal(account=, prompt=)`;
   ad-hoc: `adhoc_argv` plus the prompt), `dispatch.handoff_argv` pinning
   `--session-id`, then `_wrap_on_account` (folder re-check, trust copy,
   Remote Control). Property 5 holds: the prompt is one element, last.
 - **Bind, then close.** The card is moved by its own guarded store verb
   (`board.hand_over_run`, `WHERE session_id = old AND column_name <> 'done'`,
   no `revision` step) — never a second `dispatch_card`, which would refuse a
-  card that already has a session. Mission Control's record keeps its extras,
+  card that already has a session. Lead Agents' record keeps its extras,
   tab ids and names. Only then is the old terminal closed, by identity
   (handle, pid and not exited as recorded), never as a person, so no card is
   finished.
@@ -331,8 +331,8 @@ precedence over `limit_resume`, is `docs/session-state-contract.md`,
 - **Guards.** Nothing moves while a permission or a question is open, or a
   reply is unread; a person typing during the ask pauses the episode, which
   tries again once the session has been quiet (the third interruption ends it
-  as `person_typed`); one episode per session; a lineage (card, Mission
-  Control, tab) is not moved again for 30 minutes; one hand-off at a time.
+  as `person_typed`); one episode per session; a lineage (card, Lead
+  Agents, tab) is not moved again for 30 minutes; one hand-off at a time.
   With no account with room, `limit_resume`'s `continue` is kept.
 - **Not a place beyond five.** It is the fourth place the daemon acts on a
   session (the stuck-turn nudge is the fifth); it starts no card and moves no column, and it continues a session

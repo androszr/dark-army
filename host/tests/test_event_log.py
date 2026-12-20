@@ -536,6 +536,13 @@ def test_papercut_report_sentences():
         "papercut_report", detail={"status": "capped"})
     assert "turned down" in sentence(
         "papercut_report", detail={"status": "refused"})
+    for mirror in ("filed", "folded"):
+        assert sentence("papercut_report", detail={
+            "status": "filed", "kind": "skill", "mirror": mirror}).endswith(
+            "also sent to Dark Army's own board")
+    for mirror in ("capped", "failed", "none"):
+        assert "also sent" not in sentence("papercut_report", detail={
+            "status": "filed", "kind": "skill", "mirror": mirror})
 
 
 def test_goal_thread_sentences_hold_counts_and_words_only():

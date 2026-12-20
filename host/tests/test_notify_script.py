@@ -1632,7 +1632,7 @@ def test_the_blocks_hint_carries_no_marker_and_no_brace_and_stays_short():
     assert len(hint) < 700
 
 
-# --- Mission Control's brief reaches a running session -----------------------
+# --- Lead Agents' brief reaches a running session -----------------------
 # The brief rides `--agents` once, at spawn; a terminal opened before the brief
 # changed answered from the old one across /clear (5 Dec 2026). The hook prints
 # the brief on disk into any SessionStart of the `mission-control` agent but

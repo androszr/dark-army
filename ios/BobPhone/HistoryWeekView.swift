@@ -66,6 +66,11 @@ struct HistoryWeekView: View {
     @State private var openDay: String?
     /// The card opened inside the panel.
     @State private var openCard: String?
+    /// History's insights (`HistoryInsightsSection`): the range the switch
+    /// shows, the answer held for it and whether the last ask failed.
+    @State private var insightsRange = "30d"
+    @State private var insights: Insights.Report?
+    @State private var insightsFailed = false
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -96,6 +101,11 @@ struct HistoryWeekView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         PromptLine(path: "~/history")
+                        if client.snapshot.board.historyInsightsSupported {
+                            HistoryInsightsSection(
+                                report: insights, range: $insightsRange,
+                                loading: loading && insights == nil, failed: insightsFailed)
+                        }
                         // A held week is already drawn: the line is for a screen
                         // with nothing to show yet, and for a pull over one
                         // (every pull talks).
@@ -143,6 +153,10 @@ struct HistoryWeekView: View {
         }
         .task { await load() }
         .rereadWhileShowing { await load() }
+        .onChange(of: insightsRange) { _, _ in
+            insights = client.heldHistoryInsights(range: insightsRange)
+            Task { await loadInsights() }
+        }
         .navigationTitle("history")
         .navigationBarTitleDisplayMode(.large)
         .decryptSurface("HistoryWeekView")
@@ -179,12 +193,29 @@ struct HistoryWeekView: View {
         // The last week read draws at once; the ask below revalidates it.
         if report == nil, let held = client.heldHistoryWeek() { adopt(held) }
         loading = true
+        // The insights ask runs beside the week and never holds it: a slow
+        // 90-day compute or the away relay must not keep the week on
+        // "loading" once its own answer is in.
+        Task { await loadInsights() }
         let fetched = await client.historyWeek()
         loading = false
         asked = true
         // A failed ask keeps the week already on screen, and says so.
         askFailed = fetched == nil
         if let fetched { adopt(fetched) } else if report?.available != true { adopt(nil) }
+    }
+
+    /// The insights ask: held answer first, then the Mac's, for the range on
+    /// the switch. Only where the Mac says it serves the read.
+    private func loadInsights() async {
+        guard client.snapshot.board.historyInsightsSupported else { return }
+        let asked = insightsRange
+        if insights == nil { insights = client.heldHistoryInsights(range: asked) }
+        let fetched = await client.historyInsights(range: asked)
+        // A late answer for a range the switch has left is dropped.
+        guard asked == insightsRange else { return }
+        insightsFailed = fetched == nil
+        if let fetched { insights = fetched }
     }
 
     private func show(_ day: String?) {

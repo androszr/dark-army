@@ -419,7 +419,7 @@ def test_a_compaction_summary_is_a_note_not_the_persons_turn():
 
 
 def test_a_usage_limit_refusal_is_a_note_in_the_chat():
-    """6 Dec 2026: the plan's 5-hour limit refused Mission Control's turn and
+    """6 Dec 2026: the plan's 5-hour limit refused Lead Agents' turn and
     only the terminal said so; the chat sat on the person's message. Claude
     Code's synthetic limit line is one note, its words verbatim; any other
     synthetic line stays out."""
@@ -1143,8 +1143,8 @@ FileHandle.standardOutput.write(data)
     assert out["q"] == "session=s1&since=3&key=k&agent=abc"
     assert out["qPlain"] == "session=s1&since=0&key="
     assert out["none"] == 0 and out["off"] == 0
-    assert out["two"] == ["Mission Control", "Explore", "b"]
-    assert out["kept"] == ["Mission Control:true", "Explore:true", "bc-verifier:false"]
+    assert out["two"] == ["Lead Agents", "Explore", "b"]
+    assert out["kept"] == ["Lead Agents:true", "Explore:true", "bc-verifier:false"]
     assert out["sel"] == ""
 
 

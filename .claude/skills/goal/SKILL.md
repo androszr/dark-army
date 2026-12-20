@@ -35,10 +35,10 @@ duplicated.
 ## 1. Which project
 
 The project this session works in, unless the person named another one
-(Mission Control usually will). Find its folder on the board
+(Lead Agents usually will). Find its folder on the board
 (`curl -s "http://127.0.0.1:${BOB_COMPANION_API_PORT:-19874}/api/bearings/text"`, or the project's cards)
 — never guess a path. A project that does not exist yet is made first with
-`dark_army_create_project` (Mission Control only).
+`dark_army_create_project` (Lead Agents only).
 
 ## 2. The interview — at most two screens
 
@@ -165,6 +165,6 @@ renews it; unrenewed, it pauses by itself.** Stop there.
 | What you see | What to do |
 |---|---|
 | `dark_army_attach_plan` refuses | Never file a second goal card and never move the card. Tell the person where the charter is written and Dark Army's reason, then stop. |
-| The project's folder is not on the board | Never guess a path. A project that does not exist yet is made with `dark_army_create_project`, from Mission Control only. |
+| The project's folder is not on the board | Never guess a path. A project that does not exist yet is made with `dark_army_create_project`, from Lead Agents only. |
 | `dark_army_add_card` refuses the charter | Fix the answer-block line it names (the exact shape is in section 3), then file it once more. |
 | The project has no `.claude/skills/taste/SKILL.md` | Skip the *Should it look like something?* question and write `Looks like: none`. |

@@ -195,6 +195,20 @@ BARE_ROOTS = ("host/", "panel/", "ios/", "relay/",
 _NOT_THE_PRODUCT = ("Bob Ippolito",)
 
 
+#: **Bob, the Chief Agent** (`plans/2026-12-20-chief-agent.md`): a
+#: persona's name, not the product's. The capitalised word may stand only in
+#: this closed list of files that draw him; the lowercase word stays banned
+#: everywhere, and every other file says "the Chief Agent".
+CHIEF_PERSONA_FILES = frozenset({
+    "host/dark_army_daemon/chief.py",
+    "host/dark_army_daemon/daemon_chief.py",
+    "docs/chief-agent-brief.md",
+    "docs/chief-agent.md",
+    "panel/Sources/BobPanel/ChiefAgent.swift",
+    "ios/BobPhone/ChiefAgent.swift",
+})
+
+
 def _in_bare_scope(rel: str) -> bool:
     if rel == SELF:
         return False
@@ -217,7 +231,8 @@ def _bare_hits(rel: str, text: str) -> list[str]:
 
 
 def test_bare_bob_is_gone_everywhere() -> None:
-    bad = [hit for rel, text in _current_text_files() if _in_bare_scope(rel)
+    bad = [hit for rel, text in _current_text_files()
+           if _in_bare_scope(rel) and rel not in CHIEF_PERSONA_FILES
            for hit in _bare_hits(rel, text)]
     assert not bad, "the bare word is back:\n" + "\n".join(bad[:40])
 
@@ -451,6 +466,7 @@ ALLOWED_EXACT = {
     ("host/dark_army_daemon/daemon_steering.py", "bob"),  # card_messages author
     ("host/dark_army_daemon/daemon_issues.py", "bob"),    # card_messages author
     ("host/dark_army_daemon/daemon_goal_thread.py", "bob"),  # card_messages author
+    ("host/dark_army_daemon/daemon_chief.py", "bob"),  # card_messages author (hand-off Done)
     ("host/dark_army_daemon/api_server.py", "bob"),  # card_messages author (phone thread)
 }
 #: Fragments that are themselves wire markers wherever they appear.
@@ -508,7 +524,10 @@ def _offenders():
                     probe = value
                     for fragment in _WIRE_FRAGMENTS:
                         probe = probe.replace(fragment, "")
-                    if not (_BARE_BOB.search(probe) or _BARE_BOB_LOWER.search(probe)):
+                    persona = (rel in CHIEF_PERSONA_FILES
+                               and not _BARE_BOB_LOWER.search(probe))
+                    if persona or not (_BARE_BOB.search(probe)
+                                       or _BARE_BOB_LOWER.search(probe)):
                         continue
                     if (rel, value) in ALLOWED_EXACT:
                         continue
@@ -684,3 +703,11 @@ def test_preference_keys_unchanged() -> None:
     assert set(preferences.DEFAULTS) == EXPECTED_PREFERENCE_KEYS
     blob = " ".join(str(k) + " " + str(v) for k, v in preferences.DEFAULTS.items())
     assert "bob" not in blob.lower()
+
+
+def test_the_persona_list_is_closed_and_real() -> None:
+    """Every file allowed the persona's name exists, and the list is the
+    one CLAUDE.md's closed list points at."""
+    missing = [rel for rel in CHIEF_PERSONA_FILES if not (REPO / rel).exists()]
+    assert not missing, missing
+    assert "Chief Agent" in (REPO / "CLAUDE.md").read_text()

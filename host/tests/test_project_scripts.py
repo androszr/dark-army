@@ -190,3 +190,22 @@ def test_github_remote_makes_a_private_repo_and_pushes_nothing(tmp_path,
 def test_github_refusal_words_hide_addresses():
     assert "<address>" in github_remote._last_line(
         "fatal: https://token@github.com/x failed")
+
+
+def test_the_default_script_announces_its_total(tmp_path):
+    work = tmp_path / "work"
+    (work / "docs").mkdir(parents=True)
+    (work / "src").mkdir()
+    (work / "docs" / "context.md").write_text(
+        "| Field | Value |\n|---|---|\n| `src_dir` | `src/` |\n"
+        "| `build_gate` | `true` |\n| `xcode_gate` | `xcodebuild -project a/A.xcodeproj` |\n"
+        "| `test_gate` | `true` |\n")
+    script = tmp_path / "check.sh"
+    script.write_text(project_scripts.MERGE_CHECK_TEXT)
+    done = subprocess.run(["/bin/bash", str(script)], cwd=work,
+                          capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert done.stdout.splitlines()[0] == "merge check: 3 gate(s) to check"
+    p = merges.CheckProgress()
+    p.feed(done.stdout.encode())
+    assert p.total == 3 and p.place == 3

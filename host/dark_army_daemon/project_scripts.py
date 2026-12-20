@@ -58,7 +58,7 @@ fi
 echo "worktree setup: done"
 """
 
-MERGE_CHECK_TEXT = "#!/bin/bash\n" + _HEADER.format(what="merge check") + """\
+_MERGE_CHECK_TEXT_V1 = "#!/bin/bash\n" + _HEADER.format(what="merge check") + """\
 # Runs in the card's folder at the merge commit, before main moves: every
 # gate the docs/context.md Identity table declares (a row whose key ends in
 # _gate, with a filled `command`), in the order listed. A gate naming a
@@ -121,11 +121,19 @@ done <<< "$gates"
 echo "merge check: $ran gate(s) passed"
 """
 
+#: The current merge check: the first text, which also says how many gates
+#: it will run before the first, so the card can draw "check 3 of 8" while
+#: they run (`merges.CheckProgress`). An unedited first text is replaced.
+MERGE_CHECK_TOTAL_LINE = (
+    'echo "merge check: $(printf \'%s\\n\' "$gates" | grep -c .) gate(s) to check"\n')
+MERGE_CHECK_TEXT = _MERGE_CHECK_TEXT_V1.replace(
+    "ran=0\n", MERGE_CHECK_TOTAL_LINE + "ran=0\n", 1)
+
 #: Every text Dark Army has shipped for each script, newest last. A file
 #: equal to an older one is replaced by the newest; equal to any is managed.
 _TEXTS = {
     SETUP_REL: (SETUP_TEXT,),
-    MERGE_CHECK_REL: (MERGE_CHECK_TEXT,),
+    MERGE_CHECK_REL: (_MERGE_CHECK_TEXT_V1, MERGE_CHECK_TEXT),
 }
 
 #: The most of a script `managed` reads: one byte over the longest text.

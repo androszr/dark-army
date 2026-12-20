@@ -1,9 +1,9 @@
 import Foundation
 
 /// Everything `PanelView` derives from the fleet's rows and nothing else:
-/// the five buckets less Mission Control's, the live rows, each project's
+/// the five buckets less Lead Agents', the live rows, each project's
 /// live rows in start order, the project tabs and their counts. Pure on the
-/// agents and Mission Control's identity, so it is folded once per change of
+/// agents and Lead Agents' identity, so it is folded once per change of
 /// those (`FleetFoldCache`) instead of ~19 times per body
 /// (`plans/2026-12-05-panel-redraw-speed.md`, item 3). The filter, the dwell
 /// stamps, the prompts and the board stay on the view: they move on their own
@@ -30,7 +30,7 @@ struct FleetFold {
         }
     }
 
-    /// One bucket's rows, less Mission Control's: its session lives in Dark
+    /// One bucket's rows, less Lead Agents': its session lives in Dark
     /// Army's own checkout and would otherwise be listed as work on that
     /// project — except while it has live helpers and is not waiting, so the
     /// helpers it spawned show on Fleet (`CommRules.staysOffFleet`).
@@ -65,7 +65,7 @@ struct FleetFold {
 
 /// `FleetFold` kept between frames. A plain reference held in `@State`:
 /// writing it never redraws anything. The key names everything the fold
-/// reads — the five agent buckets, Mission Control's session and its extra
+/// reads — the five agent buckets, Lead Agents' session and its extra
 /// tabs; `Array ==` is O(1) for the same buffer, so an unchanged snapshot
 /// costs a pointer compare per bucket.
 @MainActor

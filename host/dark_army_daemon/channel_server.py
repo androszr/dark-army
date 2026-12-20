@@ -75,6 +75,7 @@ import json
 import os
 import re
 import secrets
+import select
 import socket
 import subprocess
 import sys
@@ -105,7 +106,9 @@ VERBS = ("add_card", "close_card", "attach_plan", "nothing_to_plan",
          "knowledge_write", "request_start", "next_card", "create_project",
          "propose_card", "report_issue", "report_papercut", "file_route",
          "tidy_cards", "propose_setting", "open_setting",
-         "pilot_lessons_read", "pilot_lessons_write", "report_step")
+         "pilot_lessons_read", "pilot_lessons_write", "report_step",
+         "start_card", "delegate", "review_merge", "done_card",
+         "handoff_action")
 
 
 def _known_name(name) -> str:
@@ -190,6 +193,21 @@ def daemon_address(sock_path: str = "", port: int = 0):
 #: daemon that restarts has forgotten every channel — this is how a session that
 #: has been open all day is reachable again a minute later.
 HEARTBEAT_SECONDS = 30.0
+
+#: **A long-lived session picks up a newer channel without a restart.** Claude
+#: Code reads `tools/list` once, when it spawns this process, and a terminal the
+#: pty broker keeps alive (Lead Agents above all) outlives every rebuild: before
+#: this, a verb added at 21:06 never reached a tab opened at 20:12, and a Chief
+#: Agent hand-off asking for it failed. So the active Claude copy checks, while
+#: idle, whether its own script on disk was replaced; when it was, and the new
+#: file compiles, carries `RESUME_ENV` and ends on the entry block, it re-execs
+#: itself — same pid, same stdio — keeping its listening port (the socket's fd
+#: is inherited) and its secret (handed over through a pipe, never the
+#: environment or a file), so the daemon sees nothing change. The new copy then
+#: sends `notifications/tools/list_changed` and Claude Code reloads the list.
+#: Never while a permission prompt is open or a partial line is buffered.
+RELOAD_CHECK_SECONDS = 20.0
+RESUME_ENV = "DARK_ARMY_CHANNEL_RESUME"
 
 #: What the session is told about these events, and it has to distinguish two
 #: kinds — the first version of this said "informational and one-way, nothing to
@@ -298,8 +316,9 @@ def initialize_result(protocol_version: str, host: str = HOST_CLAUDE,
     `KNOWLEDGE_READ_TOOL`, where that omission is the argument.
     """
     name = _known_name(name)
-    capabilities = {"tools": {"listChanged": False}}
     speaks = host == HOST_CLAUDE and active
+    # Only the copy that reloads itself (`RESUME_ENV`) promises a changing list.
+    capabilities = {"tools": {"listChanged": speaks}}
     if speaks:
         capabilities["experimental"] = {
             "claude/channel": {},
@@ -1043,7 +1062,7 @@ PILOT_LESSONS_WRITE_TOOL = {
 }
 
 
-#: The ninth tool: Mission Control asking the person to start a card.
+#: The ninth tool: Lead Agents asking the person to start a card.
 #: Named for what it does to Dark Army, like its siblings.
 START_ASK_TOOL_NAME = tool_name("request_start")
 
@@ -1053,8 +1072,8 @@ START_ASK_TOOL_NAME = tool_name("request_start")
 #: that opens the card; the person's own press on START is what starts it
 #: (`BoardVerbsMixin.ask_start`), and Dismiss is their No. What a forger who
 #: reaches this port achieves is an entry somebody dismisses. The daemon
-#: refuses every caller but the Mission Control session. Claude only: Codex's
-#: helper is the narrower board list and Mission Control is a Claude session.
+#: refuses every caller but the Lead Agents session. Claude only: Codex's
+#: helper is the narrower board list and Lead Agents is a Claude session.
 START_ASK_TOOL = {
     "name": START_ASK_TOOL_NAME,
     "description": (
@@ -1062,7 +1081,7 @@ START_ASK_TOOL = {
         "it: the card appears on the person's Needs you list, on the Mac and "
         "the phone, as 'start asked', and it starts only when they open it "
         "and press Start themselves (Dismiss says no). Use it when the person "
-        "asked you to start a card. Only Mission Control may call it. Give "
+        "asked you to start a card. Only Lead Agents may call it. Give "
         "the card's id, as /api/board or /api/state shows it."
     ),
     "inputSchema": {
@@ -1076,7 +1095,7 @@ START_ASK_TOOL = {
 }
 
 
-#: Proposing a Settings switch: Mission Control asking the person to turn one
+#: Proposing a Settings switch: Lead Agents asking the person to turn one
 #: of six harmless on/off switches on or off. Named for what it does to Dark
 #: Army, like its siblings.
 PROPOSE_SETTING_TOOL_NAME = tool_name("propose_setting")
@@ -1086,13 +1105,13 @@ PROPOSE_SETTING_TOOL_NAME = tool_name("propose_setting")
 #: `setting_asks.PROPOSABLE`, checked there, never here. What a forger who
 #: reaches this port achieves is one line on Needs you that the person
 #: dismisses; the change happens only when they press Apply in the panel.
-#: Claude only: Mission Control is a Claude session.
+#: Claude only: Lead Agents is a Claude session.
 PROPOSE_SETTING_TOOL = {
     "name": PROPOSE_SETTING_TOOL_NAME,
     "description": (
         "Propose turning one Dark Army setting on or off. It changes "
         "nothing: the person sees one sentence on Needs you on the Mac and "
-        "presses Apply. Only Mission Control may call it, only for the six "
+        "presses Apply. Only Lead Agents may call it, only for the six "
         "settings GET /api/settings-list marks 'may propose'. Safety "
         "switches are refused."
     ),
@@ -1114,13 +1133,13 @@ OPEN_SETTING_TOOL_NAME = tool_name("open_setting")
 
 #: **This only navigates.** The row id crosses the wire and the daemon checks
 #: it against the published Settings list; the panel opens the window and
-#: flashes the row only when the person is reading Mission Control on the Mac.
+#: flashes the row only when the person is reading Lead Agents on the Mac.
 OPEN_SETTING_TOOL = {
     "name": OPEN_SETTING_TOOL_NAME,
     "description": (
         "Open Dark Army's Settings window on the Mac at one row, when the "
         "person asks where a setting lives. It changes nothing. Give the row "
-        "id in brackets from GET /api/settings-list. Only Mission Control "
+        "id in brackets from GET /api/settings-list. Only Lead Agents "
         "may call it."
     ),
     "inputSchema": {
@@ -1130,6 +1149,185 @@ OPEN_SETTING_TOOL = {
                     "description": "The row id in brackets."},
         },
         "required": ["row"],
+    },
+}
+
+
+#: The Chief Agent's own three verbs (`daemon_chief.ChiefMixin`). Named for
+#: what they do to Dark Army, like their siblings.
+START_CARD_TOOL_NAME = tool_name("start_card")
+DELEGATE_TOOL_NAME = tool_name("delegate")
+REVIEW_MERGE_TOOL_NAME = tool_name("review_merge")
+DONE_CARD_TOOL_NAME = tool_name("done_card")
+
+#: **This starts a card**, and only the Chief Agent may call it: the
+#: person opened him and delegates through him, so his call is their
+#: standing gesture. The start is the ordinary `dispatch_card` with every
+#: guard, the lock and the kill switch; any other caller is refused at the
+#: daemon, which resolves the caller from the port, never from the message.
+START_CARD_TOOL = {
+    "name": START_CARD_TOOL_NAME,
+    "description": (
+        "Start one Dark Army board card now, as the person's Start press "
+        "would: every guard still applies (the kill switch, the parallel "
+        "limit, a plan for Prep cards). Only the Chief Agent may call it. "
+        "Give the card's id, as /api/board or /api/state shows it. A Prep "
+        "card with an empty plan_path (a briefing says 'no plan yet') is "
+        "refused: plan it first through Lead Agents (/buildidea), and "
+        "start it when a briefing says 'Plan attached'."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "card_id": {"type": "string", "maxLength": 64,
+                        "description": "The card's id."},
+        },
+        "required": ["card_id"],
+    },
+}
+
+#: **This hands one message down**: to Lead Agents' main conversation
+#: or to Support Agents, as that conversation's own person. Only the Chief
+#: Agent may call it; the answer comes back to him in a briefing.
+DELEGATE_TOOL = {
+    "name": DELEGATE_TOOL_NAME,
+    "description": (
+        "Hand one piece of work to Lead Agents ('mission', on Claude) or "
+        "Support Agents ('support', on the local model). It goes to a free "
+        "tab, cleared first when it holds an earlier conversation; when "
+        "every Lead Agents tab is busy and fewer than four are open, Dark "
+        "Army opens one more and delivers it once it is up. The message "
+        "arrives as the person's own words, prefixed as coming from you; "
+        "its answer, or its question for the person, comes back to you in a "
+        "Dark Army briefing naming the tab. Give `tab` (that id, or 'main') "
+        "to continue one conversation, uncleared — how you pass the "
+        "person's answer back to a delegate that asked. A named tab that is "
+        "busy holds the message in its line and gets it the moment it "
+        "finishes, so send it now rather than later. Only the Chief "
+        "Agent may call it."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "target": {"type": "string", "enum": ["mission", "support"],
+                       "description": "Who does the work."},
+            "message": {"type": "string", "maxLength": 2000,
+                        "description": "What to do, in plain words."},
+            "tab": {"type": "string", "maxLength": 32,
+                    "description": "Optional: the tab to continue (its id "
+                                   "from a briefing, or 'main')."},
+        },
+        "required": ["target", "message"],
+    },
+}
+
+#: **This presses Review & merge** on one finished card; the Chief Agent or
+#: Lead Agents may call it, on the person's word. It is the ordinary
+#: `review_merge_card`: one Claude helper reviews the card's branch, repairs
+#: it and merges on `VERDICT: SHIP`; a STOP, a conflict or a failed check
+#: stays the person's. The daemon resolves the caller from the port.
+REVIEW_MERGE_TOOL = {
+    "name": REVIEW_MERGE_TOOL_NAME,
+    "description": (
+        "Press Review & merge on one finished Dark Army board card, as the "
+        "person's press would: a Claude helper reviews the card's branch, "
+        "fixes what it finds and merges when its verdict is SHIP. Every "
+        "guard still applies, and presses on one project wait their turn "
+        "in its line, one card at a time. The Chief Agent or Lead Agents "
+        "may call it, only when the person asked for it; each step reaches "
+        "the Chief Agent in his briefings. Give the card's id."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "card_id": {"type": "string", "maxLength": 64,
+                        "description": "The card's id."},
+        },
+        "required": ["card_id"],
+    },
+}
+
+#: **This is the person's Done press on a named card**, for Lead Agents
+#: carrying a hand-off of the Chief Agent's: the ordinary `update_card` move
+#: to Done, with the note (and a check still to do by hand) left on the
+#: card's thread. Any other caller is refused at the daemon, which resolves
+#: the caller from the port and checks the hand-off is live; every other
+#: session keeps `dark_army_close_card`, its own card only.
+DONE_CARD_TOOL = {
+    "name": DONE_CARD_TOOL_NAME,
+    "description": (
+        "Move one named Dark Army board card to Done, as the person's own "
+        "Done press would, and leave a note on it. Only Lead Agents may call "
+        "it, and only while working on a hand-off from the Chief Agent that "
+        "asked for it; every guard of the person's press still applies. Give "
+        "the card's id, a one-sentence note, and manual_check when something "
+        "is still left for the person to check by hand."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "card_id": {"type": "string", "maxLength": 64,
+                        "description": "The card's id."},
+            "note": {"type": "string", "maxLength": 400,
+                     "description": "One sentence: why the card is done."},
+            "manual_check": {"type": "string", "maxLength": 1000,
+                             "description": "What is still left to check by "
+                                            "hand, if anything."},
+        },
+        "required": ["card_id", "note"],
+    },
+}
+
+
+#: **Every other press on a Chief Agent hand-off**
+#: (`daemon_handoff_verbs.HandoffVerbsMixin`). One tool, one action per call;
+#: the daemon answers only Lead Agents carrying a live hand-off, and each
+#: action is the person's own press with its guards, re-checked as it fires.
+HANDOFF_TOOL_NAME = tool_name("handoff_action")
+HANDOFF_ACTIONS = ("start", "start_new_tab", "refine", "edit", "priority",
+                   "remove", "attach_plan", "attach_report", "review_only",
+                   "message", "answer", "close", "request_start",
+                   "deploy", "rebuild", "enroll", "unenroll", "setting")
+
+HANDOFF_TOOL = {
+    "name": HANDOFF_TOOL_NAME,
+    "description": (
+        "Do one thing the person's own press would do, on a hand-off from "
+        "the Chief Agent. Only Lead Agents may call it, and only while "
+        "working on such a hand-off; every guard of the person's press is "
+        "re-checked when it fires. Card actions take card_id: start, "
+        "start_new_tab, refine, edit (title, summary, notes), priority "
+        "(0-100), remove (Prep and Backlog only), attach_plan / "
+        "attach_report (path), review_only, message (text, typed to the "
+        "card's session), answer (text, the card's parked question), close "
+        "(the card's terminal, finishing it), request_start. deploy (root: "
+        "push, tag, release and TestFlight through the Deploy press) and "
+        "rebuild (rebuild, install and restart Dark Army) need persons_word, "
+        "the person's words quoted. enroll / unenroll take root. setting "
+        "takes row (the id in brackets from GET /api/settings-list) and on "
+        "for a switch; rows on the Security and Devices pages need "
+        "persons_word too. Never answers a permission prompt, merges by hand "
+        "or kills the pty broker."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "action": {"type": "string", "enum": list(HANDOFF_ACTIONS)},
+            "card_id": {"type": "string", "maxLength": 64},
+            "title": {"type": "string", "maxLength": 200},
+            "summary": {"type": "string", "maxLength": 400},
+            "notes": {"type": "string", "maxLength": 4000},
+            "priority": {"type": "integer", "minimum": 0, "maximum": 100},
+            "path": {"type": "string", "maxLength": 1024},
+            "text": {"type": "string", "maxLength": 2000},
+            "root": {"type": "string", "maxLength": 1024},
+            "row": {"type": "string", "maxLength": 160},
+            "on": {"type": "boolean"},
+            "persons_word": {"type": "string", "maxLength": 300,
+                             "description": "The person's words that asked "
+                                            "for this, quoted."},
+        },
+        "required": ["action"],
     },
 }
 
@@ -1164,11 +1362,11 @@ NEXT_TOOL = {
 }
 
 
-#: The eleventh tool: Mission Control making a new project.
+#: The eleventh tool: Lead Agents making a new project.
 CREATE_PROJECT_TOOL_NAME = tool_name("create_project")
 
-#: **Mission Control only, and bounded to one folder.** The daemon refuses
-#: every caller but the Mission Control session, makes the project only
+#: **Lead Agents only, and bounded to one folder.** The daemon refuses
+#: every caller but the Lead Agents session, makes the project only
 #: directly inside the projects folder under a slug name, never over an
 #: existing path, and never in the home folder itself
 #: (`new_project.make_folder`). It starts no session and files no card. No
@@ -1179,7 +1377,7 @@ CREATE_PROJECT_TOOL = {
         "Create a new project for the person: a folder beside their other "
         "projects, with git started and a first commit, enrolled with Dark "
         "Army, its purpose saved to its knowledge notes, and the agent pack "
-        "for its kind installed. Only Mission Control may call it, and only "
+        "for its kind installed. Only Lead Agents may call it, and only "
         "when the person asked for a new project. Give a short folder name "
         "(lower-case letters, digits and dashes), the pack profile that fits "
         "(web for a website, web app or browser game; ios for an iPhone app; "
@@ -1206,7 +1404,7 @@ CREATE_PROJECT_TOOL = {
 }
 
 
-#: Mission Control tidying the board at the person's word: removing cards and
+#: Lead Agents tidying the board at the person's word: removing cards and
 #: re-scoring them (`BoardVerbsMixin.tidy_cards`).
 TIDY_TOOL_NAME = tool_name("tidy_cards")
 
@@ -1215,10 +1413,10 @@ TIDY_TOOL_NAME = tool_name("tidy_cards")
 MAX_TIDY_REMOVALS = 50
 MAX_TIDY_PRIORITIES = 200
 
-#: **Mission Control only, Prep and Backlog only, and never pre-approved.**
+#: **Lead Agents only, Prep and Backlog only, and never pre-approved.**
 #: Card ids cross the wire, as with `START_ASK_TOOL`, but here the verb
 #: writes: it deletes cards and sets their importance number. The daemon is
-#: every bound: the caller must be the Mission Control session, a card must
+#: every bound: the caller must be the Lead Agents session, a card must
 #: sit in Prep or Backlog with no run, start or planner on it, and a removal
 #: goes through the person's own `delete_card` (which refuses a live run).
 #: It is deliberately absent from `mission.allowed_tools`, so every call
@@ -1229,7 +1427,7 @@ TIDY_TOOL = {
     "description": (
         "Tidy Dark Army's board at the person's explicit word: remove cards "
         "that are no longer wanted and set cards' priority scores (0 to 100). "
-        "Only Mission Control may call it, and only cards in Prep or Backlog "
+        "Only Lead Agents may call it, and only cards in Prep or Backlog "
         "with nothing running on them; a removal deletes the card exactly as "
         "the person's Delete does. Name cards by id or by an unambiguous id "
         "prefix of at least 8 characters, as /api/board or /api/state shows "
@@ -1253,13 +1451,13 @@ TIDY_TOOL = {
 }
 
 
-#: The thirteenth tool: Mission Control filing one Prep card during the daily
+#: The thirteenth tool: Lead Agents filing one Prep card during the daily
 #: analytics review (`docs/analytics.md`, *The daily review*).
 PROPOSE_TOOL_NAME = tool_name("propose_card")
 
-#: **Mission Control only, and only inside an open review.** Every bound is
-#: the daemon's, never this description's: the caller must be the Mission
-#: Control session, the review window must be open, the app must be one the
+#: **Lead Agents only, and only inside an open review.** Every bound is
+#: the daemon's, never this description's: the caller must be the Lead
+#: Agents session, the review window must be open, the app must be one the
 #: review named, the card lands in Prep, at most three a day per project, and
 #: a finding already on the board or filed in the last thirty days is refused
 #: (`AnalyticsReviewMixin.propose_analytics_card`). No path, project root or
@@ -1268,7 +1466,7 @@ PROPOSE_TOOL = {
     "name": PROPOSE_TOOL_NAME,
     "description": (
         "File one suggestion card in Prep during the daily analytics review. "
-        "Only Mission Control may call it, only while the review Dark Army "
+        "Only Lead Agents may call it, only while the review Dark Army "
         "typed to you is open, at most three per app, and a finding already "
         "on the board is refused. Say what to do: improve or rebuild an "
         "existing event's feature, add a feature, or track something not "
@@ -1621,7 +1819,8 @@ def _tools_for_host(host: str) -> list[dict]:
             ISSUE_TOOL, PAPERCUT_TOOL, ROUTE_TOOL, TIDY_TOOL,
             PROPOSE_SETTING_TOOL, OPEN_SETTING_TOOL,
             PILOT_LESSONS_READ_TOOL, PILOT_LESSONS_WRITE_TOOL,
-            REPORT_STEP_TOOL]
+            REPORT_STEP_TOOL, START_CARD_TOOL, DELEGATE_TOOL,
+            REVIEW_MERGE_TOOL, DONE_CARD_TOOL, HANDOFF_TOOL]
 
 
 def host_from_argv(argv=None) -> str:
@@ -1977,7 +2176,13 @@ class ChannelServer:
     def __init__(self, stdin=None, stdout=None, daemon_port: int = DAEMON_PORT,
                  host: str = HOST_CLAUDE, name: str = CURRENT_NAME,
                  active: bool = True, parent: str | None = None,
-                 daemon_sock: str = DAEMON_SOCKET):
+                 daemon_sock: str = DAEMON_SOCKET, script: str = "",
+                 argv: list | None = None):
+        #: This process's own script and arguments, for the reload
+        #: (`RESUME_ENV`). Empty — no reload — unless `main` ran as a script.
+        self._script = script or ""
+        self._argv = list(argv or [])
+        self._script_stamp = _file_stamp(self._script) if self._script else None
         self._in = stdin if stdin is not None else sys.stdin
         self._out = stdout if stdout is not None else sys.stdout
         self._daemon_port = daemon_port
@@ -2299,6 +2504,16 @@ class ChannelServer:
             return self._call_propose_setting(args)
         if verb == "open_setting":
             return self._call_open_setting(args)
+        if verb == "start_card":
+            return self._call_start_card(args)
+        if verb == "delegate":
+            return self._call_delegate(args)
+        if verb == "review_merge":
+            return self._call_review_merge(args)
+        if verb == "done_card":
+            return self._call_done_card(args)
+        if verb == "handoff_action":
+            return self._call_handoff_action(args)
         return self._tool_result(f"unknown tool: {name}", is_error=True)
 
     @staticmethod
@@ -2517,6 +2732,152 @@ class ChannelServer:
             "and press Start, and Dismiss is their no. Tell them that; do not "
             "ask again unless they say so.")
 
+    def _call_start_card(self, args: dict) -> dict:
+        """`dark_army_start_card`. See `START_CARD_TOOL`."""
+        card_id = str(args.get("card_id") or "").strip()[:64]
+        if not card_id:
+            return self._tool_result("name the card by its id", is_error=True)
+        reply = self.call_daemon({
+            "type": "chief_start_request",
+            # Who is asking is resolved by the daemon from the port.
+            "port": self.port,
+            "pid": os.getppid(),
+            "card_id": card_id,
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — nothing was started.", is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the start."),
+                is_error=True)
+        title = str(reply.get("title") or "").strip()
+        where = f" ({title})" if title else ""
+        return self._tool_result(
+            f"Started{where}. Tell the person in one line; its progress "
+            "reaches you in Dark Army's briefings.")
+
+    def _call_review_merge(self, args: dict) -> dict:
+        """`dark_army_review_merge`. See `REVIEW_MERGE_TOOL`."""
+        card_id = str(args.get("card_id") or "").strip()[:64]
+        if not card_id:
+            return self._tool_result("name the card by its id", is_error=True)
+        reply = self.call_daemon({
+            "type": "chief_review_request",
+            # Who is asking is resolved by the daemon from the port.
+            "port": self.port,
+            "pid": os.getppid(),
+            "card_id": card_id,
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — nothing was pressed.", is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the review."),
+                is_error=True)
+        title = str(reply.get("title") or "").strip()
+        where = f" on {title}" if title else ""
+        detail = str(reply.get("detail") or "").strip()
+        return self._tool_result(
+            f"Review & merge pressed{where}: {detail or 'review started'}. "
+            "Tell the person in one line; the merge or a STOP reaches you in "
+            "Dark Army's briefings.")
+
+    def _call_done_card(self, args: dict) -> dict:
+        """`dark_army_done_card`. See `DONE_CARD_TOOL`."""
+        card_id = str(args.get("card_id") or "").strip()[:64]
+        note = str(args.get("note") or "").strip()[:400]
+        check = str(args.get("manual_check") or "").strip()[:1000]
+        if not card_id:
+            return self._tool_result("name the card by its id", is_error=True)
+        if not note:
+            return self._tool_result("say in one sentence why the card is done",
+                                     is_error=True)
+        reply = self.call_daemon({
+            "type": "chief_done_request",
+            # Who is asking is resolved by the daemon from the port.
+            "port": self.port,
+            "pid": os.getppid(),
+            "card_id": card_id,
+            "note": note,
+            "manual_check": check,
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — nothing was moved.", is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the move."),
+                is_error=True)
+        title = str(reply.get("title") or "").strip()
+        where = f" ({title})" if title else ""
+        left = " The check by hand is on the card's thread." if check else ""
+        return self._tool_result(
+            f"Moved to Done{where}, with your note on the card.{left} Tell "
+            "the Chief Agent in one line.")
+
+    def _call_handoff_action(self, args: dict) -> dict:
+        """`dark_army_handoff_action`. See `HANDOFF_TOOL`."""
+        action = str(args.get("action") or "").strip()[:32]
+        if action not in HANDOFF_ACTIONS:
+            return self._tool_result("name one of the hand-off actions",
+                                     is_error=True)
+        keys = ("card_id", "title", "summary", "notes", "priority", "path",
+                "text", "root", "row", "on", "persons_word")
+        passed = {k: args[k] for k in keys if k in args
+                  and isinstance(args[k], (str, int, bool))}
+        reply = self.call_daemon({
+            "type": "handoff_action_request",
+            # Who is asking is resolved by the daemon from the port.
+            "port": self.port,
+            "pid": os.getppid(),
+            "action": action,
+            "args": passed,
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — nothing was done.", is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused it."),
+                is_error=True)
+        title = str(reply.get("title") or "").strip()
+        where = f" ({title})" if title else ""
+        return self._tool_result(
+            f"{action} done{where}: {reply.get('detail') or 'done'}. Tell "
+            "the Chief Agent in one line.")
+
+    def _call_delegate(self, args: dict) -> dict:
+        """`dark_army_delegate`. See `DELEGATE_TOOL`."""
+        target = str(args.get("target") or "").strip().lower()[:16]
+        message = str(args.get("message") or "").strip()[:2000]
+        if target not in ("mission", "support"):
+            return self._tool_result("delegate to 'mission' or 'support'",
+                                     is_error=True)
+        if not message:
+            return self._tool_result("say what the delegate should do",
+                                     is_error=True)
+        reply = self.call_daemon({
+            "type": "chief_delegate_request",
+            "port": self.port,
+            "pid": os.getppid(),
+            "target": target,
+            "message": message,
+            "tab": str(args.get("tab") or "").strip()[:32],
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — nothing was handed over.",
+                is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the delegation."),
+                is_error=True)
+        return self._tool_result(
+            f"{str(reply.get('detail') or 'Handed over')}. Its answer reaches "
+            "you in a Dark Army briefing; tell the person it is under way.")
+
     def _call_propose_setting(self, args: dict) -> dict:
         """`dark_army_propose_setting`. See `PROPOSE_SETTING_TOOL`: it proposes,
         it never sets. The empty and non-bool refusals are local as well as at
@@ -2554,7 +2915,7 @@ class ChannelServer:
 
     def _call_open_setting(self, args: dict) -> dict:
         """`dark_army_open_setting`. See `OPEN_SETTING_TOOL`: it only
-        navigates, and only when the person is reading Mission Control on the
+        navigates, and only when the person is reading Lead Agents on the
         Mac."""
         row = str(args.get("row") or "").strip()[:160]
         if not row:
@@ -3211,30 +3572,141 @@ class ChannelServer:
                                  "message": f"method not found: {method}"}})
 
     def run(self) -> None:
+        resume = os.environ.pop(RESUME_ENV, "")
+        resumed = False
         if self.active:
-            self.listen()
+            resumed = bool(resume) and self._adopt(resume)
+            if not resumed:
+                self.listen()
             threading.Thread(target=self.serve_daemon, daemon=True).start()
             threading.Thread(target=self.heartbeat, daemon=True).start()
+        if resumed:
+            # Claude Code already holds the old list; this makes it ask again.
+            self.send({"jsonrpc": "2.0",
+                       "method": "notifications/tools/list_changed"})
         # A passive copy opens no socket and runs no thread: it answers the
         # handshake and the two tool methods on stdio, and nothing else.
-        for line in self._in:
-            line = line.strip()
-            if not line:
+        fd = self._stdin_fd() if self._script else None
+        if fd is None:
+            for line in self._in:
+                self._handle_line(line)
+            return
+        buf = b""
+        while True:
+            ready, _, _ = select.select([fd], [], [], RELOAD_CHECK_SECONDS)
+            if not ready:
+                # Idle: nothing half-read, so a reload loses no message.
+                if not buf and self._reload_due():
+                    self._reload()
                 continue
-            try:
-                msg = json.loads(line)
-            except ValueError:
-                continue
-            try:
-                self.handle_stdio_message(msg)
-            except Exception as exc:
-                # A handler bug on one message must not end the process —
-                # exiting here silently severs the session's only channel.
-                # And a request is still answered: an unanswered id is a
-                # session waiting until its client gives up (thirty minutes
-                # for a tool call), so the failure goes back as an error.
-                self._answer_failed(msg, exc)
-                continue
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                if buf:
+                    self._handle_line(buf.decode("utf-8", "replace"))
+                return
+            buf += chunk
+            while b"\n" in buf:
+                line, buf = buf.split(b"\n", 1)
+                self._handle_line(line.decode("utf-8", "replace"))
+
+    def _handle_line(self, line: str) -> None:
+        line = line.strip()
+        if not line:
+            return
+        try:
+            msg = json.loads(line)
+        except ValueError:
+            return
+        try:
+            self.handle_stdio_message(msg)
+        except Exception as exc:
+            # A handler bug on one message must not end the process —
+            # exiting here silently severs the session's only channel.
+            # And a request is still answered: an unanswered id is a
+            # session waiting until its client gives up (thirty minutes
+            # for a tool call), so the failure goes back as an error.
+            self._answer_failed(msg, exc)
+
+    # -- reloading a replaced script (`RESUME_ENV`) ---------------------------
+
+    def _stdin_fd(self):
+        """The raw fd under stdin, or None for a test's in-memory stream."""
+        try:
+            return self._in.fileno()
+        except (AttributeError, OSError, ValueError):
+            return None
+
+    def _reload_due(self) -> bool:
+        """Whether the script on disk is a newer, whole, resumable channel."""
+        if not (self._script and self.active and self.host == HOST_CLAUDE
+                and self._sock is not None and self.secret):
+            return False
+        if self.pending:
+            return False   # a prompt is open: its verdict must reach this port
+        stamp = _file_stamp(self._script)
+        if stamp is None or stamp == self._script_stamp:
+            return False
+        try:
+            source = Path(self._script).read_text(encoding="utf-8")
+            compile(source, self._script, "exec")
+        except (OSError, SyntaxError, ValueError):
+            return False   # half-written or broken: try again next idle tick
+        if RESUME_ENV not in source or \
+                'if __name__ == "__main__":' not in source[-400:]:
+            # An older copy could not resume: it would take a new port and be
+            # refused as a second claim. Stay on this one.
+            self._script_stamp = stamp
+            return False
+        return True
+
+    def _reload(self) -> None:
+        """Re-exec the replaced script, handing over the port and the secret."""
+        assert self._sock is not None
+        read_fd, write_fd = os.pipe()
+        try:
+            os.write(write_fd, self.secret.encode("utf-8"))
+        finally:
+            os.close(write_fd)
+        listen_fd = self._sock.fileno()
+        try:
+            os.set_inheritable(read_fd, True)
+            os.set_inheritable(listen_fd, True)
+            env = dict(os.environ)
+            env[RESUME_ENV] = f"{listen_fd}:{read_fd}"
+            os.execve(sys.executable,
+                      [sys.executable, self._script] + self._argv, env)
+        except OSError:
+            # Exec refused: keep serving on the old copy, and do not retry
+            # this same file every idle tick.
+            os.set_inheritable(listen_fd, False)
+            os.close(read_fd)
+            self._script_stamp = _file_stamp(self._script)
+
+    def _adopt(self, resume: str) -> bool:
+        """Take over the port and secret a reloading predecessor handed down."""
+        try:
+            listen_text, pipe_text = resume.split(":", 1)
+            listen_fd, pipe_fd = int(listen_text), int(pipe_text)
+        except ValueError:
+            return False
+        try:
+            chunks = []
+            while True:
+                chunk = os.read(pipe_fd, 4096)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+            os.close(pipe_fd)
+            secret = b"".join(chunks).decode("utf-8")
+            sock = socket.socket(fileno=listen_fd)
+            os.set_inheritable(listen_fd, False)
+            port = sock.getsockname()[1]
+        except (OSError, ValueError):
+            return False
+        if not secret or not port:
+            return False
+        self._sock, self.port, self.secret = sock, port, secret
+        return True
 
     def _answer_failed(self, msg, exc) -> None:
         """Answer a request whose handler raised. A tool call gets an
@@ -3259,7 +3731,16 @@ class ChannelServer:
             pass  # stdout itself is gone; there is nobody left to answer
 
 
-def main(argv=None) -> None:
+def _file_stamp(path: str):
+    """What says a file was replaced: inode, size and modification time."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_ino, st.st_size, st.st_mtime_ns)
+
+
+def main(argv=None, script: str = "") -> None:
     host = host_from_argv(argv)
     name = name_from_argv(argv)
     if host == HOST_CLAUDE:
@@ -3269,8 +3750,10 @@ def main(argv=None) -> None:
     else:
         # Codex is registered once, under one name: always the active copy.
         parent, active = "", True
-    ChannelServer(host=host, name=name, active=active, parent=parent).run()
+    ChannelServer(host=host, name=name, active=active, parent=parent,
+                  script=script,
+                  argv=sys.argv[1:] if argv is None else argv).run()
 
 
 if __name__ == "__main__":
-    main()
+    main(script=os.path.realpath(__file__))

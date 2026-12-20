@@ -25,7 +25,7 @@ extension SettingsMenuModel {
         "A session that is working when its account reaches a limit, or stops "
         + "on the usage limit, writes a full brief; Dark Army then starts a "
         + "fresh session on an account with room, in the same folder and on "
-        + "the same card, and closes the old one. Mission Control moves too."
+        + "the same card, and closes the old one. Lead Agents moves too."
     static let handoffNowTitle = "Hand off running sessions now"
     static let handoffNowArmedTitle = "Press again: hand off running sessions now"
 

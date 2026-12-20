@@ -87,7 +87,7 @@ Pinned by `test_rebuild_marker.py`.
 
 **The report is structured for drawing, never for state.** `work_report.parse` (pure, no file) splits `last_report` into Asked / Changed / Verified / Unchecked / Card, `nothing_unchecked`, `why_not_automated`, `labelled` (False, headline empty, for an unlabelled report), `cut` and a one-line `headline` (`Changed: … · 2 verified · nothing unchecked`); `_enrich_agent_stubs` publishes it as `work_report` beside `last_report`, absent where there is none, and both clients draw it through `WorkReport`. `alerts.py` uses the headline as a Stop card's body when no summary was left, and in the `report` rule: one silent Mac banner "<who> finished" (`kind` `finished`) for a `sleeping` row whose report is fresh (quiet within `FINISHED_IDLE_GRACE_SECONDS`) with no card or prompt, once per report (one seen while muted, drawn in the panel's terminal pane or carried by a card counts as delivered), re-armed when the report clears, outside the per-session cooldown both ways; `notifier.post` sounds no `finished` kind. No card, no chime, no inbox entry, no bucket, no buzz (`withheld:finished`). Pinned by `test_work_report_parse.py` and `test_alerts.py`.
 
-**Mission Control's every reply is quiet, by origin rather than by transcript.** The standing chief-of-staff session (`mission.py`, `docs/context-host.md`) answers the question a person typed at it and waits for the next; that wait is not a request for the human. `_handle_message`'s `add` path asks `_mission_reply` **before** `_finished_quietly`, on the same site and with the same outcome: when the session's origin stamp — off `_session_states[sid]["origin"]`, else the stamp the message itself carries, since the state may not hold it on the very first Stop — parses to the kind `mission`, the Stop or Notification raises no card, chimes nothing, drops an earlier card, and `_update_session_state(quiet=True)` writes `idle`. The row sleeps under *Idle*, counts nowhere on the strip's attention figure, buys no push and no Live Activity, and is evicted on the ordinary 300-second clock like any quiet row (a card would have exempted it). Reads no file. **This is not a fourth place the daemon acts on a session**: like the parking rungs and the work-report rung it *withholds* a card and performs nothing — no keystroke, no banner, no eviction. `StopFailure` is never quiet here either. Pinned by `test_mission_control.py`.
+**Lead Agents' every reply is quiet, by origin rather than by transcript.** The standing lead session (`mission.py`, `docs/context-host.md`) answers the question a person typed at it and waits for the next; that wait is not a request for the human. `_handle_message`'s `add` path asks `_mission_reply` **before** `_finished_quietly`, on the same site and with the same outcome: when the session's origin stamp — off `_session_states[sid]["origin"]`, else the stamp the message itself carries, since the state may not hold it on the very first Stop — parses to the kind `mission`, the Stop or Notification raises no card, chimes nothing, drops an earlier card, and `_update_session_state(quiet=True)` writes `idle`. The row sleeps under *Idle*, counts nowhere on the strip's attention figure, buys no push and no Live Activity, and is evicted on the ordinary 300-second clock like any quiet row (a card would have exempted it). Reads no file. **This is not a fourth place the daemon acts on a session**: like the parking rungs and the work-report rung it *withholds* a card and performs nothing — no keystroke, no banner, no eviction. `StopFailure` is never quiet here either. Pinned by `test_mission_control.py`.
 
 ## Staleness eviction
 
@@ -150,7 +150,7 @@ So the rung asks one more thing: that the last state Dark Army saw was the **end
 The fourth place the daemon acts on a session, beside auto-compact (and
 `limit_resume`, by its rules), alerts and the question burst. With
 `account_handoff_enabled` and the master accounts switch on, a Claude session
-in a terminal Dark Army hosts — a card run (a goal's pilot included), Mission Control's main terminal or
+in a terminal Dark Army hosts — a card run (a goal's pilot included), Lead Agents' main terminal or
 a tab, an ad-hoc terminal — whose account passes the five-hour or seven-day
 limit while it works, or that stops on the usage limit, is replaced by a fresh
 session on another account. The policy is pure (`account_handoff.py`, imports
@@ -173,7 +173,7 @@ nothing from the menu bar, spawns nothing, reads no file); the daemon half is
   usage-limit stop, and Dark Army composes one. The launch, bind and close
   are one detached task per episode: `spawn` under `_dispatch_lock`, wait
   for the new session's first hook (`NEW_SESSION_TIMEOUT_SECONDS`), bind by
-  `board.hand_over_run` (or Mission Control's record), then `close` by
+  `board.hand_over_run` (or Lead Agents' record), then `close` by
   identity — the recorded handle, not exited, same pid; never as a person, so
   no card is finished. Rebind first, close second.
 - **Precedence with `limit_resume`.** While the hand-off owns a sid

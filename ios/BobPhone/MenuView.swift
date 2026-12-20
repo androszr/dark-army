@@ -6,7 +6,8 @@ import WebKit
 /// until the menu gathered it, so `bobphone://usage` (the widget's meter)
 /// still names it. Usage has since left the grid for the top bar's ring
 /// (`UsageSheet`): the case stays only so the old word still parses, and a
-/// link naming it opens the sheet. Comm is a tab again and has no tile.
+/// link naming it opens the sheet. Comm has a tile again since the Chief
+/// Agent took its place in the tab bar (20 Dec 2026).
 /// Review and Worktrees have no section; a link still naming either lands
 /// on the tab that holds what it named (`PhoneTab.retired`).
 enum MenuSection: String, CaseIterable, Hashable, Identifiable {
@@ -18,6 +19,9 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     case maintenance
     // Appended after `maintenance`: Magpie on the phone.
     case magpie
+    // Appended after `magpie`: Comm left the tab bar for the Chief Agent
+    // (20 Dec 2026) and lives here.
+    case comm
 
     var id: String { rawValue }
 
@@ -46,6 +50,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .accounts: return "Accounts"
         case .maintenance: return "Maintenance"
         case .magpie: return "Magpie"
+        case .comm: return "Comm"
         }
     }
 
@@ -65,6 +70,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .accounts: return "person.2.circle"
         case .maintenance: return "moon.stars"
         case .magpie: return "bird"
+        case .comm: return "text.bubble"
         }
     }
 
@@ -75,7 +81,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     /// light through `lit(scoutReports:manualChecks:plans:historyWeek:)`.
     var built: Bool {
         switch self {
-        case .usage, .designSystem, .terminals: return true
+        case .usage, .designSystem, .terminals, .comm: return true
         case .scouting, .checks, .plans, .history, .rebuild: return false
         case .files: return false
         case .flags: return false
@@ -344,6 +350,10 @@ struct MenuSectionScreen: View {
         case .terminals:
             TerminalsView(client: client)
                 .navigationTitle("terminals")
+        case .comm:
+            // Lead Agents' conversation, as the Comm tab drew it.
+            CommView(client: client, selected: selected)
+                .navigationTitle("comm")
         case .files:
             if client.snapshot.board.projectGitSupported {
                 ProjectGitView(client: client)

@@ -471,7 +471,7 @@ final class DashboardRulesTests: XCTestCase {
         XCTAssertEqual(DashboardRules.workingCount([.sleeping], helpers: [-3]), 0)
     }
 
-    // MARK: - Mission Control panel
+    // MARK: - Lead Agents panel
 
     func testMissionCountWords() {
         XCTAssertEqual(DashboardRules.missionCount(0), "none open")
@@ -480,10 +480,10 @@ final class DashboardRulesTests: XCTestCase {
     }
 
     func testMissionLineStripsThePrefixAndFallsBack() {
-        XCTAssertEqual(DashboardRules.missionLine(title: "[MC]: Simplify chat tool display",
+        XCTAssertEqual(DashboardRules.missionLine(title: "[Lead]: Simplify chat tool display",
                                                   activity: "busy"),
                        "Simplify chat tool display")
-        XCTAssertEqual(DashboardRules.missionLine(title: "Mission Control - Ready", activity: "idle"),
+        XCTAssertEqual(DashboardRules.missionLine(title: "Lead Agents - Ready", activity: "idle"),
                        "waiting for a message")
         XCTAssertEqual(DashboardRules.missionLine(title: "", activity: "busy"),
                        "working on a request")

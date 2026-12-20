@@ -612,6 +612,37 @@ def shipped_roles(source: Path | None = None) -> frozenset[str]:
     return frozenset(found)
 
 
+#: The helper-script suffixes `shipped_manifest` lists inside a pack skill.
+MIRROR_SCRIPT_SUFFIXES = (".sh", ".py", ".cjs")
+
+
+def shipped_manifest(source: Path | None = None) -> dict:
+    """What the vendored pack ships by name: ``skills`` (the folder names under
+    ``template/.claude/skills`` and each profile's ``skills``), ``scripts``
+    (the helper-script basenames inside them, never a ``__pycache__`` file or a
+    ``.test.`` file) and ``roles`` (``shipped_roles``). All lower-case. Listed
+    with ``glob``, never opened — the renderer stays pure. A missing tree is
+    three empty sets. Its reader is ``docs/agent-issues.md``, *Mirrored to
+    Dark Army's own board*."""
+    root = Path(source) if source is not None else vendor_dir()
+    skills: set[str] = set()
+    scripts: set[str] = set()
+    folders = list(root.glob("template/.claude/skills/*/"))
+    folders += list(root.glob("profiles/*/skills/*/"))
+    for folder in folders:
+        if not folder.is_dir() or folder.name.startswith(SKIP_SKILL_PREFIX):
+            continue
+        skills.add(folder.name.lower())
+        for path in folder.rglob("*"):
+            if "__pycache__" in path.parts or not path.is_file():
+                continue
+            if path.suffix not in MIRROR_SCRIPT_SUFFIXES or ".test." in path.name:
+                continue
+            scripts.add(path.name.lower())
+    return {"skills": frozenset(skills), "scripts": frozenset(scripts),
+            "roles": frozenset(r.lower() for r in shipped_roles(root))}
+
+
 #: The reasoning effort the Codex companion files have always carried, spelled
 #: here without importing `agent_models` so the renderer stays a pure string
 #: module (`SHIPPED_WORKERS`' precedent). `test_agent_pack_render` pins it

@@ -186,11 +186,11 @@ enum ConversationSubject {
     }
 }
 
-/// Comm's tab strip: Mission Control first, then one tab per helper it has
+/// Comm's tab strip: Lead Agents first, then one tab per helper it has
 /// running. Pure, so the phone's rules run under `swiftc` in the host suite.
 enum CommHelperTabs {
     struct Tab: Equatable {
-        var id: String      // "" is Mission Control itself
+        var id: String      // "" is Lead Agents itself
         var label: String
         var live: Bool
     }
@@ -204,7 +204,7 @@ enum CommHelperTabs {
     static func tabs(live: [(id: String, label: String)], selected: String,
                      selectedLabel: String, supported: Bool) -> [Tab] {
         guard supported else { return [] }
-        var out = [Tab(id: "", label: "Mission Control", live: true)]
+        var out = [Tab(id: "", label: "Lead Agents", live: true)]
         var seen = Set<String>()
         for row in live where !row.id.isEmpty && !seen.contains(row.id) {
             seen.insert(row.id)
@@ -218,7 +218,7 @@ enum CommHelperTabs {
     }
 
     /// The selection after the helpers changed: the same helper while it
-    /// has a tab, else Mission Control.
+    /// has a tab, else Lead Agents.
     static func selection(_ selected: String, tabs: [Tab]) -> String {
         tabs.contains(where: { $0.id == selected }) ? selected : ""
     }

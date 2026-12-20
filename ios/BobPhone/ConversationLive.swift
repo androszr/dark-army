@@ -138,3 +138,12 @@ enum ConversationLive {
         count > 0 ? "↓ \(count) new" : ""
     }
 }
+
+extension ConversationLive.Echo {
+    /// The agent chat's echo as the Comm chat draws it: the sentence
+    /// "not received" rides `refusal` (orange, spoken), "taken" rides `taken`.
+    var chatEcho: CommChat.Echo {
+        CommChat.Echo(id: id, text: text, sentAt: createdAt, taken: delivered,
+                      refusal: unseen ? ConversationLive.notReceivedMark : "")
+    }
+}

@@ -38,13 +38,13 @@ def test_a_stamp_round_trips_for_every_kind(kind):
 
 
 def test_the_mission_kind_is_a_whole_sentence():
-    """Mission Control names no card, so its line is a whole sentence like
+    """Lead Agents names no card, so its line is a whole sentence like
     the ad-hoc one — drawn verbatim by both clients."""
     assert "mission" in origin.KINDS
     assert origin.sentence("mission") == \
-        "Dark Army opened this terminal as Mission Control"
+        "Dark Army opened this terminal as Lead Agents"
     assert origin.sentence("mission", "ignored title", "stage") == \
-        "Dark Army opened this terminal as Mission Control"
+        "Dark Army opened this terminal as Lead Agents"
 
 
 def test_the_maintenance_kind_is_a_whole_sentence():
@@ -605,7 +605,7 @@ async def test_a_grok_row_stored_off_the_leader_is_corrected_or_cleared(
 
 
 def test_a_grok_message_s_mission_stamp_never_quietens_a_reply(daemon):
-    """A `grok` typed inside Mission Control's terminal hands the leader
+    """A `grok` typed inside Lead Agents' terminal hands the leader
     a `mission` stamp; the message-side fallback in `_mission_reply` must
     not read it, or every Grok Stop would raise no card."""
     d, _store = daemon
@@ -893,14 +893,15 @@ def test_the_review_and_merge_fix_kinds_stamp_parse_and_read_as_sentences():
     assert origin.stamp("card-merge", "c1") == ""
 
 
-# --- an unstamped Mission Control terminal is still Mission Control ------
+# --- an unstamped Lead Agents terminal is still Lead Agents ------
 #
-# The stamp rides the hook's environment; a Mission Control tab whose state
+# The stamp rides the hook's environment; a Lead Agents tab whose state
 # was rebuilt without it arrived bare and sat in Dark Army's project list
-# (and the phone's Fleet) as an ordinary agent named Mission Control.
+# (and the phone's Fleet) as an ordinary agent named Lead Agents.
 
 from dark_army_daemon import mission  # noqa: E402
 from dark_army_daemon.daemon import _origin_raw  # noqa: E402
+from dark_army_daemon import chief  # noqa: E402
 
 _ROOT = "/Users/someone/dark-army"
 
@@ -913,6 +914,13 @@ def _bare(**kw):
 
 def test_a_bare_mission_control_row_in_the_checkout_reads_as_mission():
     assert origin.parse(_origin_raw("", _bare(), _ROOT))["by"] == "mission"
+
+
+@pytest.mark.parametrize("name", [mission.LEGACY_NAME, chief.DISPLAY_NAME])
+def test_a_pre_rename_lead_agents_row_and_the_chief_agent_read_as_mission(name):
+    # A Lead Agents terminal started before the rename keeps its old name
+    # across the upgrade; the Chief Agent wears his own.
+    assert origin.parse(_origin_raw("", _bare(cli_name=name), _ROOT))["by"] == "mission"
 
 
 def test_a_recorded_stamp_always_wins():
