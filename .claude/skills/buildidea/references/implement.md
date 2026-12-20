@@ -402,10 +402,19 @@ or do (mirror the plan's `## What this does` register), then report:
 below, commit with a real message — what changed and why. On a `card/` or
 `batch/` branch inside a `.worktrees/` folder (Phase 0 step 1), `git add -A`.
 Anywhere else, `main` included, stage **by path** only this run's delta —
-`$SCRATCH/ship-delta-paths.txt` plus the plan and the check file — never `-A`:
+`$SCRATCH/ship-delta-paths.txt`, never the plan or the check file (both are git-ignored and never committed), and never `-A`:
 other sessions edit the same checkout at once. In a batch, one commit per
 card, after that card's close. A run left open commits nothing. Never push,
 merge or tag; the person merges the branch.
+
+**The plan's Status line is the handoff's, at the main checkout.** Once the card has
+closed to Done and its commit is made, set the plan's `- **Status:**` header to
+`implemented` in the file at the card's `plan_path`. That is the main checkout's
+absolute path, from a card worktree too. It is the one write an implement run
+makes outside its card folder. It is allowed because `plans/` is git-ignored crew
+output that is never committed, so no branch, merge or review delta carries it.
+Never copy the plan into the folder to make the edit, and never stage it. A run
+left open leaves the line as it was.
 
 Discoveries go to the plan's report, a knowledge note (`dark_army_knowledge_write`)
 or the subject document; follow-ups are Prep cards. Installation and

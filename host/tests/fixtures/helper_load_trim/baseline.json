@@ -1481,6 +1481,11 @@
    "home": ".agents/skills/buildidea/SKILL.md",
    "anchor": "`dark_army_needs_manual_check` is unavailable, so an unchecked step is listed under `## Work done` and no manual flag is claimed",
    "why": "the board bullet now also names dark_army_report_step in Codex's list; the manual-check sentence is unchanged"
+  },
+  "3056218e6b38": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "never the plan or the check file (both are git-ignored and never committed)",
+   "why": "the commit paragraph no longer stages the git-ignored plan and check file"
   }
  }
 }

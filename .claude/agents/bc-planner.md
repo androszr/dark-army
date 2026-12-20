@@ -174,6 +174,7 @@ between them — only relocate it.
   convention, classified when red. An `xcodebuild` acceptance criterion only
   in a plan whose `## Files to change` / `## New files` name a path under
   `ios/`; the rest leave the simulator to CI's phone job.
+- **The plan is not a file to change.** Never list the plan's own path or its Status line in `## Files to change`, and never write an acceptance criterion about it. The implement run sets `Status: implemented` at the handoff, at the main checkout's `plan_path` (`references/implement.md`, Phase 7). The file is git-ignored, so no delta a reviewer diffs contains it.
 - **Panel decoding is ragged.** Swift's synthesized `Decodable` throws on a
   missing key even when the property has a default, and this payload legitimately
   varies by row type. New fields in `/api/state` decode through the tolerant
