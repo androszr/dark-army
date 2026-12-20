@@ -124,12 +124,22 @@ KINDS = (
     # on another Claude account, and one that gave up. Words only.
     "session_handed_off",
     "session_handoff_failed",
+    # A person's switch of a limited session to the local model: moved, and
+    # gave up. Words only.
+    "session_switched_local",
+    "session_switch_local_failed",
     # The local model (`local_usage.py`, `docs/local-model.md`): a local
     # session that left the fleet, a start refused because Ollama could not
     # serve it, and a finished speed test. Fixed words and numbers only.
     "local_run_ended",
     "local_launch_refused",
     "local_speed_tested",
+    # The model router (`router_models.py`, `docs/local-model.md`): its
+    # reading changed, a start went through it, a start was refused. Fixed
+    # words and numbers only.
+    "model_router_changed",
+    "router_launch_started",
+    "router_launch_refused",
     # The daily analytics review (`analytics_review.py`): the day's review
     # sent, closed or missed, and each card Mission Control proposed with its
     # outcome. Counts and fixed words only, never an event name or a title.
@@ -571,10 +581,32 @@ def sentence(kind: str, **fields) -> str:
                if str(merged.get("reason") or "") == "down"
                else "Ollama did not list that model")
         return f"A start on the local model was refused: {why}"
+    if kind == "model_router_changed":
+        state = str(merged.get("state") or "")
+        words = {"off": "The model router was switched off",
+                 "down": "The model router is not answering",
+                 "needs_key": "The model router asks for a client key",
+                 "no_model": "The model router answers but lists no model",
+                 "up": "The model router is answering"}
+        return words.get(state, "The model router changed")
+    if kind == "router_launch_started":
+        return "An agent was started through the model router"
+    if kind == "router_launch_refused":
+        why = {"off": "it is switched off",
+               "down": "it was not answering"}.get(
+                   str(merged.get("reason") or ""),
+                   "it did not offer that model")
+        return f"A start through the model router was refused: {why}"
     if kind == "local_speed_tested":
         if str(merged.get("status") or "") == "ok":
             return "The local model's speed was measured"
         return "The local model's speed test did not finish"
+    if kind == "session_switched_local":
+        return f"{_who(merged)} was moved to the local model after its usage limit"
+    if kind == "session_switch_local_failed":
+        reason = str(merged.get("reason") or "").replace("_", " ")
+        text = f"The switch of {_who(merged)} to the local model stopped"
+        return f"{text} ({reason})" if reason else text
     if kind in ("session_handed_off", "session_handoff_failed"):
         mode = str(merged.get("mode") or "")
         why = {"five_hour": "its five-hour limit",

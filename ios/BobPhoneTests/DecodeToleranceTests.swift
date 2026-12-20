@@ -666,3 +666,52 @@ extension DecodeToleranceTests {
         XCTAssertTrue(thin.mergeTrips[0].cards.isEmpty)
     }
 }
+
+// MARK: - the Switch to local model offer
+
+extension DecodeToleranceTests {
+    func testTheSwitchLocalOfferDecodesAndDefaultsToNothing() throws {
+        let on = try JSONDecoder().decode(Agent.self, from: Data(
+            #"{"session_id":"s1","can_switch_local":true,"switch_local_offer":"Or carry on now with the local model qwen3:8b."}"#.utf8))
+        XCTAssertTrue(on.canSwitchLocal)
+        XCTAssertTrue(on.switchLocalOffer.contains("qwen3:8b"))
+        let off = try JSONDecoder().decode(Agent.self, from: Data(
+            #"{"session_id":"s1"}"#.utf8))
+        XCTAssertFalse(off.canSwitchLocal)
+        XCTAssertEqual(off.switchLocalOffer, "")
+    }
+}
+
+// MARK: - the model router
+
+extension DecodeToleranceTests {
+    func testTheRouterKeysDecodeAndDefaultToNothing() throws {
+        let row = try JSONDecoder().decode(Agent.self, from: Data(
+            #"{"session_id":"s1","router_model":"deepseek/deepseek-chat"}"#.utf8))
+        XCTAssertEqual(row.routerModel, "deepseek/deepseek-chat")
+        XCTAssertTrue(LocalMark.shown(row))
+        XCTAssertEqual(LocalMark.word(row), "ROUTER")
+        let plain = try JSONDecoder().decode(Agent.self, from: Data(
+            #"{"session_id":"s1"}"#.utf8))
+        XCTAssertEqual(plain.routerModel, "")
+        XCTAssertFalse(LocalMark.shown(plain))
+        let board = try JSONDecoder().decode(Board.self, from: Data(
+            #"{"router_models":["router:a/b"],"router_note":"Not measured."}"#.utf8))
+        XCTAssertEqual(board.routerModels, ["router:a/b"])
+        XCTAssertEqual(board.routerNote, "Not measured.")
+        XCTAssertEqual(Board.modelLabel("router:a/b"), "Router \u{00B7} a/b")
+        let older = try JSONDecoder().decode(Board.self, from: Data("{}".utf8))
+        XCTAssertEqual(older.routerModels, [])
+        XCTAssertEqual(older.routerNote, "")
+    }
+
+    func testTheNewTerminalPressKeepsTheRouterPrefix() {
+        let models = ["local:qwen3:8b", "router:a/b"]
+        XCTAssertEqual(PhoneAdhocTerminal.model(tool: "claude", picked: "router:a/b",
+                                                models: models), "router:a/b")
+        XCTAssertEqual(PhoneAdhocTerminal.model(tool: "claude", picked: "local:qwen3:8b",
+                                                models: models), "qwen3:8b")
+        XCTAssertEqual(PhoneAdhocTerminal.note(picked: "router:a/b", localNote: "L",
+                                               routerNote: "R"), "R")
+    }
+}

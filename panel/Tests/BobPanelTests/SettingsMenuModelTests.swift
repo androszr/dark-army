@@ -150,6 +150,7 @@ final class SettingsMenuModelTests: XCTestCase {
             "—",
             "Dark Army may start sessions",
             "Pipeline",
+            "Model router",
             "Accounts",
             "Maintenance",
             "Agent models",
@@ -183,7 +184,7 @@ final class SettingsMenuModelTests: XCTestCase {
             return nil
         }
         XCTAssertEqual(submenus, [
-            "Notifications", "Pipeline", "Accounts", "Maintenance", "Agent models", "Panel size", "Hosted terminal", "Analytics",
+            "Notifications", "Pipeline", "Model router", "Accounts", "Maintenance", "Agent models", "Panel size", "Hosted terminal", "Analytics",
             "Dictation", "Talk to Mission Control",
             "Projects", "Devices", "Security", "Pilot lessons", "Design system", "Advanced",
             "Temporary folders",

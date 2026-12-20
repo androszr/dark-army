@@ -80,7 +80,7 @@ final class LocalModelRulesTests: XCTestCase {
         let plain = try decode(Agent.self, #"{"session_id": "s2"}"#)
         XCTAssertTrue(LocalMark.shown(local))
         XCTAssertFalse(LocalMark.shown(plain))
-        XCTAssertEqual(LocalMark.word, "LOCAL")
+        XCTAssertEqual(LocalMark.word(local), "LOCAL")
     }
 
     func testACardThatRanLocallyCarriesTheDaemonsLine() throws {

@@ -725,7 +725,7 @@ carrying a current-state echo) live; outcome accept/revise are not phone
 verbs. Navigation posts no action. **An agent's row also carries that
 agent's own verbs** (`InboxAgentVerb`, 23 Sep 2026): after Dismiss, the
 swipe offers **Close** (Acknowledge & close terminal, `close_terminal` with
-`by_person`, confirmed in a dialog) and **More** (Hide, Low priority, Stop),
+`by_person`, confirmed in a dialog) and **More** (Hide, Low priority, Stop, and Switch to local model where the Mac offers it),
 each gated on the same `can_*` flag the agent screen reads and queued under
 the session — so a finished agent is acknowledged and closed without
 opening it; the answer stays on the agent screen. **One verb, one meaning: Dismiss** — the
@@ -750,7 +750,7 @@ Pinned by `host/tests/test_phone_inbox.py`, `host/tests/test_phone_needs_you.py`
 
 ## The verbs are one word list
 
-Stop, Delete, Hide, Dismiss, Close terminal and Low priority are spelled
+Stop, Delete, Hide, Dismiss, Close terminal, Low priority and Switch to local model are spelled
 the same way on the Mac and the phone (25 Sep 2026,
 `plans/2026-09-25-usability-accessibility-pass.md`). `ios/BobPhone/Verbs.swift`
 is Foundation only and byte-equal from `enum Verbs {` down with the panel's

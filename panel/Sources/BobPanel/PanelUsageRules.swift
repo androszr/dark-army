@@ -113,6 +113,7 @@ enum SessionVerb: String {
     case delete = "delete"
     case closeTerminal = "close_terminal"
     case lowPriority = "low_priority"
+    case switchLocal = "switch_local"
     case reply = "reply"
     case answer = "answer"
     case inboxDismiss = "inbox_dismiss"

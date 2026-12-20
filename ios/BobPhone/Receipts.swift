@@ -260,6 +260,7 @@ struct Receipt: Identifiable, Codable, Equatable {
         case PhoneActions.dismiss: return "Dismiss a card"
         case PhoneActions.closeTerminal: return "Close a terminal"
         case PhoneActions.lowPriority: return "Switch to low priority"
+        case PhoneActions.switchLocal: return "Switch to the local model"
         case PhoneActions.hideSession: return "Hide a session"
         case PhoneActions.stopSession: return "Stop an agent"
         case PhoneActions.deleteAgent: return "Retire an agent"

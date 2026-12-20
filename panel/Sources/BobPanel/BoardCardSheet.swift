@@ -1345,7 +1345,8 @@ struct BoardCardSheet: View {
         // `tool` alone for an ordinary pick — the store clears the model on
         // a retool. A local choice, or Claude from Local, names the model.
         if ProviderChoice.isLocalModel(model) {
-            PanelAnalytics.track("local_model_chosen", ["surface": "card"])
+            PanelAnalytics.track("local_model_chosen",
+                                 ["surface": "card", "backend": "ollama"])
         }
         var sent: [String: String] = [:]
         if retooled { sent["tool"] = tool }
@@ -1818,7 +1819,8 @@ struct BoardCardSheet: View {
                                            editor.draft.model = write.model
                                            if ProviderChoice.isLocalModel(write.model) {
                                                PanelAnalytics.track("local_model_chosen",
-                                                                    ["surface": "card"])
+                                                                    ["surface": "card",
+                                                                     "backend": "ollama"])
                                            }
                                        }
                                    })
@@ -1830,7 +1832,8 @@ struct BoardCardSheet: View {
                     set: { picked in
                         if picked != editor.draft.model {
                             PanelAnalytics.track("local_model_chosen",
-                                                 ["surface": "card"])
+                                                 ["surface": "card",
+                                                  "backend": "ollama"])
                         }
                         editor.draft.model = picked
                     }))
@@ -2221,7 +2224,13 @@ struct BoardCardSheet: View {
                     let opened = live.map { state.openedDraft(for: $0).model } ?? ""
                     if board.isLocal(picked), picked != opened {
                         PanelAnalytics.track("local_model_chosen",
-                                             ["surface": "card"])
+                                             ["surface": "card",
+                                              "backend": "ollama"])
+                    }
+                    if board.isRouter(picked), picked != opened {
+                        PanelAnalytics.track("local_model_chosen",
+                                             ["surface": "card",
+                                              "backend": "router"])
                     }
                 }
             }
@@ -2230,6 +2239,12 @@ struct BoardCardSheet: View {
             // slower. Amber-free on purpose — a caveat, not an error.
             if board.isLocal(editor.draft.model), !board.localNote.isEmpty {
                 Text(board.localNote)
+                    .font(Theme.Text.micro.prose())
+                    .foregroundStyle(Theme.subtle)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if board.isRouter(editor.draft.model), !board.routerNote.isEmpty {
+                Text(board.routerNote)
                     .font(Theme.Text.micro.prose())
                     .foregroundStyle(Theme.subtle)
                     .fixedSize(horizontal: false, vertical: true)
@@ -3465,7 +3480,8 @@ struct BoardCardSheet: View {
     private func setStepModel(_ live: BoardCard, to model: String) {
         state.refusals[live.id] = ""
         if board.isLocal(model) {
-            PanelAnalytics.track("local_model_chosen", ["surface": "goal_steps"])
+            PanelAnalytics.track("local_model_chosen",
+                                 ["surface": "goal_steps", "backend": "ollama"])
         }
         Task { @MainActor in
             let result = await client.boardStepModel(live.id, model: model)

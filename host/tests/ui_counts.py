@@ -63,7 +63,7 @@ HELP_SITES = {
     "ProcessTable.swift": 4,
     "ProjectRail.swift": 4,
     "ProviderSwitch.swift": 2,
-    "RowBars.swift": 4,
+    "RowBars.swift": 5,
     "SettingsRows.swift": 4,
     "SettingsSection.swift": 6,
     "SettingsSidebar.swift": 1,

@@ -58,6 +58,7 @@ from . import channel_server
 from . import dispatch
 from . import enrollment
 from . import local_models
+from . import router_models
 from . import fleet_load
 from . import goals
 from . import hard_rules
@@ -914,6 +915,11 @@ class BoardVerbsMixin:
                     "local_models": [dispatch.LOCAL_PREFIX + t for t in
                                      self._local_choice_tags()],
                     "local_note": local_models.CAVEAT,
+                    # The model router's choices and its one caveat
+                    # sentence (names only; `docs/local-model.md`).
+                    "router_models": [dispatch.ROUTER_PREFIX + n for n in
+                                      self._router_choices()],
+                    "router_note": router_models.ROUTER_CAVEAT,
                     "done_clear_token": "",
                     "done_view_token": "",
                     "epics": [], "epic_regroup": self._epic_regroup_status(),
@@ -1163,6 +1169,11 @@ class BoardVerbsMixin:
             "local_models": [dispatch.LOCAL_PREFIX + t for t in
                              self._local_choice_tags()],
             "local_note": local_models.CAVEAT,
+            # The model router's choices, already inside `models["claude"]`,
+            # and the sentence drawn under them (`docs/local-model.md`).
+            "router_models": [dispatch.ROUTER_PREFIX + n for n in
+                              self._router_choices()],
+            "router_note": router_models.ROUTER_CAVEAT,
             # The projects a card may be filed against, with the folder each
             # would dispatch into. Published rather than left to the board to
             # guess, because the guard refuses a root it does not recognise —
@@ -5624,7 +5635,12 @@ class BoardVerbsMixin:
         ok, detail = dispatch.guard(
             card, roots=roots, in_flight=in_flight, now=time.time(),
             last_attempt=self._dispatch_attempts.get(str(card_id)),
-            local_tags=self._local_tags())
+            local_tags=self._local_tags(),
+            router_models=self._router_choices_if_answering())
+        if not ok and card is not None and dispatch.is_router_choice(
+                card.get("model")) and detail.startswith(
+                "the model router "):
+            self._router_launch_refused("card")
         if not ok and card is not None and dispatch.is_local_choice(
                 card.get("model")) and detail.startswith(
                 "the local model "):
@@ -5939,7 +5955,12 @@ class BoardVerbsMixin:
             card["tool"], argv, ceiling=account_ceiling,
             unknown_holds=account_ceiling is not None,
             local=dispatch.local_tag(launch_model)
+            if card["tool"] == "claude" else "",
+            router=dispatch.router_name(launch_model)
             if card["tool"] == "claude" else "")
+        if card["tool"] == "claude" and dispatch.router_name(launch_model):
+            self._router_launch_started("card", dispatch.router_name(
+                launch_model))
         # Everything the fleet already had. The session this launch produces is
         # the first one that is *not* in here — see `_bind_dispatched_card`.
         # Taken *before* the spawn await: the extension's reply can lose the
@@ -7363,7 +7384,8 @@ class BoardVerbsMixin:
                 ok, detail = dispatch.guard(
                     card, roots=roots, in_flight=in_flight, now=now,
                     last_attempt=self._dispatch_attempts.get(str(card["id"])),
-                    local_tags=self._local_tags())
+                    local_tags=self._local_tags(),
+                    router_models=self._router_choices_if_answering())
                 # A transient refusal is a skip too, never an enqueue: a
                 # queue of a batch is not a thing the drain can start.
                 refusal = "" if ok else detail
@@ -7578,7 +7600,9 @@ class BoardVerbsMixin:
                 member = await self._with_default_tool(member)
                 ok, detail = dispatch.guard(member, roots=roots, in_flight=[],
                                             now=now, last_attempt=None,
-                                            local_tags=self._local_tags())
+                                            local_tags=self._local_tags(),
+                                            router_models=(
+                                                self._router_choices_if_answering()))
                 refusal = "" if ok else detail
             if not refusal:
                 unmet = await loop.run_in_executor(
@@ -8204,7 +8228,11 @@ class BoardVerbsMixin:
         """
         prompt = str(prompt or "")
         local_model = str(local_model or "")
-        if local_model and str(tool or "") != "claude":
+        router = ""
+        if local_model.startswith(dispatch.ROUTER_PREFIX):
+            router = local_model
+            local_model = ""
+        if (local_model or router) and str(tool or "") != "claude":
             return False, ("the local model runs through Claude Code; pick "
                            "Claude to use it")
         if prompt:
@@ -8249,7 +8277,15 @@ class BoardVerbsMixin:
                 return False, dispatch.NOT_INSTALLED_REFUSAL.format(tool=tool)
             argv = (dispatch.argv_for(str(tool), executable, prompt)
                     if prompt else dispatch.adhoc_argv(str(tool), executable))
-            if local_model:
+            if router:
+                name = dispatch.router_name(router)
+                if not name or name not in self._router_choices_if_answering():
+                    self._router_launch_refused("terminal")
+                    return False, dispatch.ROUTER_MODEL_UNAVAILABLE_REFUSAL.format(
+                        name=name or router[:40])
+                argv = [executable, "--model", name, *argv[1:]]
+                router = name
+            elif local_model:
                 tag = dispatch.local_tag(f"{dispatch.LOCAL_PREFIX}{local_model}")
                 if not tag or tag not in self._local_tags():
                     self._local_launch_refused("terminal", tag)
@@ -8260,7 +8296,9 @@ class BoardVerbsMixin:
             # + TERMINAL with Claude follows "Sessions start on" too; Codex
             # and Grok come back untouched (`docs/launch-accounts.md`).
             argv, _account = await self._account_wrap(
-                str(tool), argv, local=local_model)
+                str(tool), argv, local=local_model, router=router)
+            if router:
+                self._router_launch_started("terminal", router)
             name = f"{tool} · {label or 'terminal'}"[:40]
             # A terminal Dark Army opened on a press, and it says so too. There is
             # no card here — this is the one kind that names none — but a row
@@ -21471,7 +21509,7 @@ class BoardVerbsMixin:
 
     async def _account_wrap(self, tool: str, argv: list, *, ceiling=None,
                             unknown_holds: bool = False,
-                            local: str = "") -> tuple:
+                            local: str = "", router: str = "") -> tuple:
         """`(argv, label)` — the launch's argv led by the chosen account's
         `CLAUDE_CONFIG_DIR` (`dispatch.account_argv`), and the label a card
         records (`""` while the switch is off, `Main` for Main once it is on).
@@ -21486,8 +21524,21 @@ class BoardVerbsMixin:
         `~/.claude` (where the hooks and the status line are installed),
         Remote Control is not added (it needs Anthropic) and no account is
         recorded. The argv is led by `dispatch.local_argv` — added last, here,
-        after every insert that follows `argv[0]` (`docs/local-model.md`)."""
+        after every insert that follows `argv[0]` (`docs/local-model.md`).
+
+        **A router launch (`router` is a model router name) is the same
+        shape**: no account, no Remote Control, Main's `~/.claude`, the argv
+        led by `dispatch.router_argv`, which also adds `--settings <path>`
+        when the private client-key file exists (checked on the executor).
+        Checked before the local branch."""
         argv = list(argv)
+        if router and str(tool or "") == "claude":
+            logger.info("launch on the model router")
+            present = await asyncio.get_running_loop().run_in_executor(
+                None, os.path.isfile, str(paths.ROUTER_SETTINGS_PATH))
+            return dispatch.router_argv(
+                argv, router,
+                str(paths.ROUTER_SETTINGS_PATH) if present else ""), ""
         if local and str(tool or "") == "claude":
             logger.info("launch on the local model: %s", local)
             return dispatch.local_argv(argv, local), ""

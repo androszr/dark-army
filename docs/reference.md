@@ -155,6 +155,8 @@ it:
 - **Close terminal**: closes that session's terminal tab and finishes its card.
 - **Low priority**: for a Claude session stopped on a usage limit, types
   `/low-priority` so it can carry on.
+- **Switch to local model**: for the same stopped session, when the local model
+  is running, replaces it with one on the local model that carries the same card on.
 - **Jump** (↗) to the session's terminal, and ⌗ to reveal its card.
 - **Stop** a live session, or **Retire** a stuck background agent.
 
@@ -285,7 +287,7 @@ switch sections.
 |---|---|
 | **General** | **Notifications** (Sound, Banners, *Open System Settings…*), **Panel size**, **Dictation** (the shortcut that starts dictation). |
 | **Sessions** | *Session channel (new sessions)*, *Compact full sessions*. |
-| **Board** | *Dark Army may start sessions* (off makes Start absent everywhere) with the **Pipeline** under it — *Agents per project*, *Start queued cards automatically*, *Dark Army's own terminal*, dimmed while it is off — then **Accounts** (the Claude accounts sessions sign in as: *Automatic* starts on Main, or on the first other account under 90% of its five-hour window; see [docs/launch-accounts.md](launch-accounts.md)), *Close the terminal when a card is done*, and *Group cards into epics automatically* with *Regroup now*. |
+| **Board** | *Dark Army may start sessions* (off makes Start absent everywhere) with the **Pipeline** under it — *Agents per project*, *Start queued cards automatically*, *Dark Army's own terminal*, dimmed while it is off — then **Accounts** (the Claude accounts sessions sign in as: *Automatic* starts on Main, or on the first other account under 90% of its five-hour window; see [docs/launch-accounts.md](launch-accounts.md)), *Close the terminal when a card is done*, and *Group cards into epics automatically* with *Regroup now*, and **Model router** (a switch, off until you turn it on, Dark Army's own status line for it, *Model names…* and *Client key…*; see [docs/local-model.md](local-model.md), *The model router*). |
 | **Models** | A table of which model each assistant runs on for Start, Refine and the helpers, machine-wide; each project has its own under **Projects**. |
 | **Projects** | Enrolled folders as a list, *Enrol a folder…*, and for the chosen one its agent pack, *Knowledge*, *Checks*, its own model table and un-enrol. |
 | **Devices** | *Phone access* with *Away access*, *Relay address…* and *Socket link* under it, *Pair a device…*, and per phone its away window, *Answer from the lock screen* and Un-pair, and for the bot its Read and Write access (Off / 1 hour / 6 hours / 24 hours / No timer). |

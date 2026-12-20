@@ -639,7 +639,7 @@ struct DashboardView: View {
                                     .foregroundStyle(Theme.dim)
                             }
                             if LocalMark.shown(row.agent) {
-                                Text(LocalMark.word)
+                                Text(LocalMark.word(row.agent))
                                     .font(Theme.mono(10, weight: .bold))
                                     .foregroundStyle(Theme.phosphor)
                                     .padding(.horizontal, 3)

@@ -342,14 +342,15 @@ _OMITTABLE_SECTIONS = (
     "board", "enrollment", "devices", "inbox", "security", "mission",
     "power", "vitals", "rebuild", "review", "fleet_activity", "spend",
     "flags", "accounts", "maintenance", "setting_asks", "local_model",
-    "magpie",
+    "magpie", "model_router",
 )
 # Sections the Mac panel reads on the loopback door and no sealed door ever
 # carries. `phone_picture` is the one seam both phone sites call. `spend` is
 # the dashboard's day at API prices; the phone keeps `fleet_figures`.
 # `setting_asks` is Mission Control's Settings proposals and open request:
 # Mac only, the phone gets nothing (`docs/transport-contract.md`).
-_LOOPBACK_ONLY_SECTIONS = ("fleet_activity", "spend", "setting_asks")
+_LOOPBACK_ONLY_SECTIONS = ("fleet_activity", "spend", "setting_asks",
+                           "model_router")
 
 
 # What the phone's picture may weigh, counted the way the sealed envelope
@@ -1118,6 +1119,11 @@ class ApiServer:
             # loopback-only. Never a preference value beyond the proposal.
             "setting_asks": self._daemon.setting_asks_snapshot()
             if hasattr(self._daemon, "setting_asks_snapshot") else {},
+            # The model router's switch, state and words (Mac Settings only;
+            # `router_models.compose_section`). Loopback-only; holds names
+            # and a key-set flag, never the key or a path.
+            "model_router": self._daemon.model_router_snapshot()
+            if hasattr(self._daemon, "model_router_snapshot") else {},
             # Feature flags (`feature_flags.section`): every switch with its
             # rules and, per enrolled project, whether it is on and why.
             # `available` is stated; no secret and no moving clock ride here.
@@ -1873,6 +1879,12 @@ class ApiServer:
                 status, ctype, body = await self._low_priority(low)
                 await self._respond(writer, status, ctype, body)
                 return
+            # Switch to local model is awaited too: the refusal is news.
+            switch = self._switch_local_request(request)
+            if switch is not None:
+                status, ctype, body = await self._switch_local(switch)
+                await self._respond(writer, status, ctype, body)
+                return
             # Acknowledge is awaited for 409-is-news: a stale fingerprint
             # writes nothing, and the presser must hear that before pressing
             # again. Never `_action()` — dismiss is fire-and-forget.
@@ -2590,6 +2602,19 @@ class ApiServer:
             return None
         payload = request.json()
         if payload.get("action") != "low_priority":
+            return None
+        session_id = payload.get("session_id", "")
+        return session_id or None
+
+    def _switch_local_request(self, request: _Request) -> Optional[str]:
+        """The session id if this is an authorised switch-to-local press,
+        else None. `_low_priority_request`'s shape."""
+        if request.path != "/api/action" or request.method != "POST":
+            return None
+        if not self._authorised(request):
+            return None
+        payload = request.json()
+        if payload.get("action") != "switch_local":
             return None
         session_id = payload.get("session_id", "")
         return session_id or None
@@ -4545,7 +4570,7 @@ class ApiServer:
         # text and one Enter, and nothing else. No parenthesis in this block:
         # `test_phone_needs_you` slices the tuple at the first one.
         "terminal_input",
-        "reply", "permission_verdict", "dismiss", "close_terminal", "low_priority",
+        "reply", "permission_verdict", "dismiss", "close_terminal", "low_priority", "switch_local",
         "stop_session", "hide_session", "delete_agent", "answer_question", "answer_questions",
         "prepare_card", "register_push_token",
         # The Live Activity update token, `register_push_token`'s twin:
@@ -4864,7 +4889,7 @@ class ApiServer:
         # phone always carries a receipt token on this verb — see
         # `command_receipts`.
         "terminal_input",
-        "reply", "permission_verdict", "dismiss", "close_terminal", "low_priority",
+        "reply", "permission_verdict", "dismiss", "close_terminal", "low_priority", "switch_local",
         "stop_session", "hide_session", "delete_agent", "answer_question", "answer_questions",
         "prepare_card", "register_push_token",
         # Away as well as at home, and its own decision: it drops only the
@@ -5067,6 +5092,8 @@ class ApiServer:
         # Which account bills is a person's call, never an agent's.
         "set_launch_account_choice", "set_account_thresholds",
         "set_account_handoff",
+        # It starts a terminal and closes another: a person's call.
+        "switch_local",
         # The andon cord is reset by a person, never by an agent with a
         # Write grant (`docs/card-worktrees.md`, *Merges that keep stopping
         # pause a project's automatic starts*).
@@ -5304,6 +5331,13 @@ class ApiServer:
                     {"error": "unknown action", "action": action}
                 ).encode()
             return await self._low_priority(session_id)
+        if action == "switch_local":
+            session_id = payload.get("session_id", "")
+            if not session_id:
+                return 400, "application/json", json.dumps(
+                    {"error": "unknown action", "action": action}
+                ).encode()
+            return await self._switch_local(session_id)
         if action == "terminal_input":
             session_id = payload.get("session_id", "")
             if not session_id:
@@ -8274,6 +8308,11 @@ class ApiServer:
 
     async def _low_priority(self, session_id: str):
         ok, detail = await self._daemon.low_priority_session(session_id)
+        body = json.dumps({"ok": ok, "detail": detail}).encode()
+        return (200 if ok else 409), "application/json", body
+
+    async def _switch_local(self, session_id: str):
+        ok, detail = await self._daemon.switch_to_local(session_id)
         body = json.dumps({"ok": ok, "detail": detail}).encode()
         return (200 if ok else 409), "application/json", body
 
