@@ -60,15 +60,15 @@ picture when you are away from the desk.
 
 ## Quick start
 
-1. **Install.** Download `dark-army-macos-arm64.zip` from the latest release of
-   [`androszr/dark-army`](https://github.com/androszr/dark-army/releases),
-   unzip it and drag **Dark Army** into Applications. The app is ad-hoc signed,
-   so the first open is refused: open **System Settings → Privacy & Security**
-   and press **Open Anyway**. Or build it from source (Xcode and Python 3.11+):
+1. **Build it.** You need macOS 14 or newer, Xcode and **Python 3.11 or
+   newer**. A stock Mac's own `python3` is 3.9, which cannot install what Dark
+   Army needs, so check first:
 
-   Dark Army requires the Claude Code CLI; Codex and Grok are optional.
-   See [assistant permissions](docs/cli-permission-modes.md) for installation
-   checks and what happens when an assistant asks to run a command.
+   ```bash
+   python3 --version        # 3.11 or newer? if it says 3.9, run: brew install python
+   ```
+
+   Then clone, create the virtual environment and build:
 
    ```bash
    git clone https://github.com/androszr/dark-army.git && cd dark-army
@@ -77,14 +77,42 @@ picture when you are away from the desk.
    ```
 
    `--allow-untagged` lets a working checkout build: without it the build
-   refuses any tree that is not a clean, tagged release.
-   **You'll see:** `/Applications/Dark Army.app`.
+   refuses any tree that is not a clean, tagged release. The first build takes
+   10 to 20 minutes, most of it compiling the window; its counter sits near
+   the end for several minutes, which is normal. Later builds take a minute or
+   less. **You'll see:** `/Applications/Dark Army.app`.
 
-2. **Open it.** Dark Army installs its Claude Code hooks, the statusline
-   collector by itself,
-   and turns on launch at login. Click the face in the menu bar (either
-   button) to open the window. **You'll see:** a resting face in the menu bar,
-   and the window with a two-step checklist at the top of its rail.
+   Dark Army requires the Claude Code CLI; Codex and Grok are optional.
+   See [assistant permissions](docs/cli-permission-modes.md) for installation
+   checks and what happens when an assistant asks to run a command.
+
+   No ready-made download is published yet. When the
+   [releases page](https://github.com/androszr/dark-army/releases) lists
+   `dark-army-macos-arm64.zip`, you may unzip it and drag **Dark Army** into
+   Applications instead. The app is ad-hoc signed, so the first open is
+   refused: open **System Settings → Privacy & Security** and press
+   **Open Anyway**.
+
+2. **Open it.** On its first launch Dark Army writes these into your home
+   folder: its Claude Code hooks and statusline collector in
+   `~/.claude/settings.json`; the Codex hook file `~/.codex/hooks.json` and
+   the Grok hook file `~/.grok/hooks/dark-army.json` (with
+   `~/.grok/rules/dark-army.md`), written even before you install those two
+   tools so they are covered from their first session; Dark Army's board
+   server, registered with Claude Code at user scope (`claude mcp add -s user
+   dark-army`) and with Codex when it is installed (`dark-army-board`), which
+   every new session starts; a login item (`~/Library/LaunchAgents`); and a
+   log folder, `~/Library/Logs/DarkArmy`. Dark Army also keeps its own state
+   in `~/.dark-army`. The full list, including the title keys in
+   `~/.codex/config.toml` and `~/.grok/config.toml`, is in
+   [CONTRIBUTING's *Running it*](CONTRIBUTING.md#running-it). A build run from
+   the source folder (not the installed app) points the login item at the
+   clone's own Python and enrols the clone itself as a project (its
+   `.dark-army/key`), until the installed app repoints the login item at
+   itself on its first launch. [Uninstall](#uninstall) removes it. Click the
+   face in the menu bar (either button) to open the window. **You'll see:** a
+   resting face in the menu bar, and the window with a two-step checklist at
+   the top of its rail.
 
    <img src="docs/images/first-run.png" alt="The two-step checklist a new user sees first." width="584">
 
@@ -376,17 +404,18 @@ rm -rf ~/.dark-army                    # state, history, the hook scripts
 rm -f ~/.bob-companion                 # on an upgraded Mac: the old name, a link
 rm -rf ~/Library/Logs/DarkArmy         # the log
 code --uninstall-extension dark-army.dark-army-ide    # only if an older build installed it
-claude mcp remove -s user dark-army    # only if you turned the channel on
-claude mcp remove -s user bob          # its legacy name, same condition
+claude mcp remove -s user dark-army    # a first launch registers it
+claude mcp remove -s user bob          # its legacy name, only on an upgraded Mac
 ```
 
 Then remove the `dark-army-*` hook entries, the `statusLine` command and the
 `CLAUDE_CODE_DISABLE_TERMINAL_TITLE` env key from `~/.claude/settings.json`.
-If you used Grok, delete `~/.grok/hooks/dark-army.json` and
-`~/.grok/rules/dark-army.md`. If you used Codex, remove the groups naming
-`dark-army-*` from `~/.codex/hooks.json` and run `codex mcp remove dark-army-board`
-(and, on a Mac upgraded through the dual-name window,
-`codex mcp remove bob-companion-board`).
+Delete `~/.grok/hooks/dark-army.json`, `~/.grok/rules/dark-army.md` and
+`~/.codex/hooks.json`'s `dark-army-*` groups: Dark Army writes them even if you
+never installed Grok or Codex. Remove the title keys Dark Army set in
+`~/.codex/config.toml` and `~/.grok/config.toml` too. If Codex is installed,
+run `codex mcp remove dark-army-board` (and, on a Mac upgraded through the
+dual-name window, `codex mcp remove bob-companion-board`).
 Each enrolled project keeps its `.dark-army/` key folder (and, for now, the
 old `.bob-companion/` one) until you delete them.
 

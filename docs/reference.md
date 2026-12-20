@@ -25,7 +25,9 @@ Launching the app is the whole setup. On every launch it installs or refreshes:
   `statusLine` command you already had keeps running: Dark Army chains to it
   and prints its output unchanged.
 - Hook files for Grok (`~/.grok/hooks/dark-army.json`) and Codex
-  (`~/.codex/hooks.json`) where those assistants are installed.
+  (`~/.codex/hooks.json`), written
+  whether or not those assistants are installed yet: the files are inert until they are, and covered from their
+  first session.
 
 A machine with no `~/.dark-army/preferences.json` is a fresh install, and the
 one thing switched on is launch at login. An upgrade never re-ticks a box you
@@ -33,6 +35,9 @@ cleared. The first-run checklist and the launch line under it are described in
 [docs/first-run-checklist.md](first-run-checklist.md).
 
 ## Building from source
+
+Check `python3 --version` first: it must say 3.11 or newer (a stock Mac's is
+3.9; `brew install python` fixes that).
 
 ```bash
 cd host && python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt

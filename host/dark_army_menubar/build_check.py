@@ -639,6 +639,25 @@ def home_path_verdict(app, home: Optional[str] = None) -> Verdict:
         str(app))
 
 
+# --- py2app's strip warnings ---------------------------------------------
+
+STRIP_WARNING = ("strip: warning: changes being made to the file will "
+                 "invalidate the code signature")
+
+
+def fold_strip_warnings(lines: Iterable[str], out) -> int:
+    """Write every line but py2app's strip-step signature warning to ``out``
+    as it arrives; return how many of those warnings were left out."""
+    folded = 0
+    for line in lines:
+        if STRIP_WARNING in line:
+            folded += 1
+            continue
+        out.write(line if line.endswith("\n") else line + "\n")
+        out.flush()
+    return folded
+
+
 # --- CLI -------------------------------------------------------------------
 
 
@@ -664,11 +683,20 @@ def _parser() -> argparse.ArgumentParser:
         "home", help="refuse a bundle that carries the builder's home folder")
     home.add_argument("--app", required=True)
     home.add_argument("--home")
+    sub.add_parser(
+        "strip-notes", help="fold py2app's strip-step signature warnings (stdin to stderr)")
     return parser
 
 
 def main(argv: Sequence[str]) -> int:
     args = _parser().parse_args(list(argv))
+    if args.command == "strip-notes":
+        folded = fold_strip_warnings(sys.stdin, sys.stderr)
+        if folded:
+            print(f"==> py2app's strip step warned {folded} times that it "
+                  "invalidates code signatures; expected — the bundle is "
+                  "re-signed below", file=sys.stderr)
+        return 0
     if args.command == "panel":
         verdict = panel_freshness(args.repo_root, args.binary, args.bundle)
         if verdict.ok:

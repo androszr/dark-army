@@ -124,6 +124,14 @@ PATH_RE = re.compile(
 # blocklist entry for wording that could legitimately come back is a test that
 # gets deleted instead of obeyed, so every entry says what replaced it.
 RETIRED = (
+    # CI runs the tests on macOS runners; it only never builds or signs a release.
+    ("CONTRIBUTING.md", "no CI runner for macOS"),
+    # Commit subjects here are plain sentences, often prefixed by the surface.
+    ("CONTRIBUTING.md", "Conventional-commit style"),
+    ("CONTRIBUTING.md", "feat(menubar)"),
+    # install_hooks() writes the Grok and Codex hook files whether or not
+    # those assistants are installed yet.
+    ("docs/reference.md", "where those assistants are installed"),
     # The third listener binds 0.0.0.0:19875 whenever phone access is on.
     ("README.md", "nothing listens on an external interface"),
     # There has never been a docked-sidebar preference; the panel is a window.
