@@ -502,7 +502,7 @@ def test_the_diarys_kind_tuple_is_unchanged_by_the_auto_start():
         # A pilot's wake delivered and a route call answered: enums only.
         "autopilot_pilot_woken", "autopilot_route_filed",
         # A goal's thread: a post stored and a held wake settled.
-        "goal_thread_post", "goal_thread_wake",
+        "goal_thread_post", "goal_thread_refused", "goal_thread_wake",
         # An account hand-off (`account_handoff.py`): words only.
         "session_handed_off", "session_handoff_failed",
         "session_switched_local", "session_switch_local_failed",
@@ -528,6 +528,8 @@ def test_the_diarys_kind_tuple_is_unchanged_by_the_auto_start():
         # A project's automatic starts paused and let go again
         # (`merge_trip.py`): a project and counts only.
         "merge_trip", "merge_trip_resumed",
+        # Review & merge all on a project's unmerged branches: a count only.
+        "branch_merge_all",
         # Mission Control tidying the board: counts only.
         "board_tidy",
         # A standing loop (`docs/standing-loops.md`): renewed, lapsed, a

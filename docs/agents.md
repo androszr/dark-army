@@ -50,8 +50,9 @@ project's switch, for a private repository), opens it as a GitHub issue
 
 ## The improvement loop
 
-Three paths close what a run used to forget, all in Dark Army's own checkout
-(the generic agent pack keeps its own `implement.md`).
+Three paths close what a run used to forget. The friction and rule paths run
+in Dark Army's own checkout and in every project with the agent pack (the same
+`loop.py`, `docs/agent-pack.md`); the weekly retrospective is Dark Army's only.
 
 - **Friction.** At handoff the coordinating assistant names the one thing that
   slowed the run most, or says nothing did. `.claude/skills/buildidea/loop.py
@@ -80,7 +81,9 @@ Three paths close what a run used to forget, all in Dark Army's own checkout
 
 **`ship-runs.jsonl`** is the run record, in the state folder, 0600 (in
 `paths._PRIVATE_FILES`), one JSON line per finished run, trimmed from 2,000 to
-1,500 lines. Fields: `v` (1), `at`, `root`, `card`, `plan`, `dispatches`
+1,500 lines. Fields: `v` (1), `at`, `root` (where the run ran, a card worktree
+included), `project` (the project's main checkout; the retrospective reads only
+its own project's rows), `card`, `plan`, `dispatches`
 (count per reason), `gate_attempts`, `pre_existing`, `in_flight`, `verify`,
 `audit`, `integration`, `security`, `closed`, `check_file`, `friction`
 (`title`, `status`) and `rules` (`finding`, `rule`, `ok`). It is a persisted

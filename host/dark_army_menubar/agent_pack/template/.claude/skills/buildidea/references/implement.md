@@ -177,7 +177,9 @@ Show the **Hex** banner (`banners/bugauditor.txt`), then spawn
 - `ITERATE` → close the window (`python3 .claude/skills/shunt/exempt.py off`),
   then re-dispatch `{{P}}-implementer` with the **in-scope findings only** as
   `gaps`. **Max 3
-  iterations.** From iteration 2 the auditor runs in delta mode.
+  iterations.** From iteration 2 the auditor runs in delta mode. A blocker's
+  repair, this one or a Phase 6.8 `BLOCK`'s, adds its guarding test or line:
+  `RULE: <#> => <test id | path:line>`.
 - `SHIP` → Phase 6.8.
 
 **Out-of-scope rows never drive an iteration.** Before any re-dispatch, and on
@@ -296,6 +298,13 @@ run's delta — `$SCRATCH/ship-delta-paths.txt` plus the plan and the check
 file — never `-A`: other sessions edit the same checkout at once. In a batch,
 one commit per card, after that card's close. A run left open commits
 nothing. Never push, merge or tag; the person merges the branch.
+
+Run `loop.py close` (`python3 .claude/skills/buildidea/loop.py close --help`
+is the procedure; `--friction` is what slowed the run, or `none`; one `--rule`
+per `RULE:` line). File a `FRICTION NEW` title as one Prep card with
+`dark_army_add_card`, notes beginning `Friction from: <card> — <plan>`, else
+under `Follow-ups not filed`; list each `RULE ok` in the report and the plan's
+`## Iteration log`.
 
 **The very last act is the close-out**, after the completion report below
 is printed: `SCRATCH="$SCRATCH" bash .claude/skills/buildidea/close-out.sh --done`.
@@ -435,7 +444,7 @@ order, one at a time:
    `**Card:** Left open: …`, leaves that card unclosed and still calls
    `dark_army_next_card`; Dark Army leaves it as ended work for a person. A
    card you left stays left: never close it later.
-4. Run `close-out.sh` bare with that card's scratch. Never start card
+4. Run `loop.py close` with that card's scratch, then `close-out.sh` bare with that card's scratch. Never start card
    k+1's implementer before card k's close or next call.
 
 `dark_army_next_card` answers with the next card's title and plan, or says

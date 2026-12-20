@@ -81,7 +81,10 @@ def test_the_title_is_the_tab_path_plus_a_state_word():
     assert 'return "offline"' in text
     assert 'return "\\(needsYouCount) need you"' in text
     assert '"Companion"' not in text
-    assert "PromptLine(path: path, command: subtitle," in text
+    # The prompt and the state word are two lines (Dec 2026): a one-line
+    # prompt beside the buttons cut the state to `1 n…`.
+    assert "PromptLine(path: path, size: 10)" in text
+    assert "Text(subtitle)" in text
 
 
 def test_plus_sits_left_of_person():

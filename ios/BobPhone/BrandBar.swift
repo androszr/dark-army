@@ -83,30 +83,48 @@ struct PhoneBrandBar<Details: View>: View {
                     .fill(Theme.hair)
                     .frame(height: 1)
             }
-            // Drawn whether or not the last check-in landed: a line that
-            // came and went with the link moved the whole page each time.
-            if let line = awayLine {
-                Text(line.text)
-                    .font(Theme.Text.micro.mono())
-                    .foregroundStyle(line.urgent ? Theme.alarm : Theme.faint)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 3)
-                    .background(glass ? Color.clear : Theme.bar)
-            }
+            // The link's own row: the chip and the away window in one strip,
+            // so the chip never fights the prompt for the top row's width.
+            linkRow
+                .padding(.horizontal, 14)
+                .background(glass ? Color.clear : Theme.bar)
         }
+        // One header from the screen's top edge down: the bar's ground runs
+        // up behind the status bar (Dec 2026), where a band of empty page
+        // and a gap used to sit between the clock and the bar. Drawn past
+        // the frame rather than ignoring the safe area, so it reaches the
+        // edge both as the pinned inset and as the Dashboard scroll's first
+        // row; the controls stay below the status bar.
+        let shape = UnevenRoundedRectangle(
+            cornerRadii: .init(bottomLeading: Glass.barRadius,
+                               bottomTrailing: Glass.barRadius),
+            style: .continuous)
         if glass {
             column
-                .glassBar(fallback: Theme.bar, fallbackStroke: nil)
-                .padding(.horizontal, 8)
-                .padding(.top, 4)
+                .background {
+                    shape.fill(Color.clear)
+                        .padding(.top, -Self.reachAbove)
+                        .signalGlass(in: shape, fallback: Theme.bar)
+                        .accessibilityHidden(true)
+                }
                 .overlay(alignment: .bottom) { linkDetails }
         } else {
             column
-                .background(Theme.bar)
+                .background {
+                    Theme.bar
+                        .padding(.top, -Self.reachAbove)
+                        .accessibilityHidden(true)
+                }
+                .overlay(alignment: .bottom) {
+                    Rectangle().fill(Theme.hair).frame(height: 1)
+                }
                 .overlay(alignment: .bottom) { linkDetails }
         }
     }
+
+    /// How far the header's ground reaches above the bar: past the tallest
+    /// status bar (a Dynamic Island phone's 59pt) with room for a pull.
+    private static var reachAbove: CGFloat { 140 }
 
     private var linkDetails: some View {
         Group {
@@ -123,26 +141,70 @@ struct PhoneBrandBar<Details: View>: View {
         }
     }
 
-    /// The link chip beside the prompt: AWAY in amber while the mailbox
-    /// answers, dim with a clock once the Mac has gone quiet, red with a
-    /// struck aerial while it cannot be reached. At home it shows only
-    /// when something is wrong. Its own clock, two-second ticks, so the
-    /// rest of the bar does not redraw on time passing.
-    private var linkChip: some View {
+    /// The bar's second row, the link's whole standing in one strip: the
+    /// chip — AWAY in amber while the mailbox answers, dim with a clock once
+    /// the Mac has gone quiet, red with a struck aerial while it cannot be
+    /// reached — then the away window or the trouble in words, and a chevron.
+    /// The whole strip is the press that drops the details down. At home with
+    /// the link fine there is no chip, only the window's renewal line, or
+    /// nothing. Its own clock, two-second ticks, so the rest of the bar does
+    /// not redraw on time passing. Drawn whether or not the last check-in
+    /// landed: a line that came and went with the link moved the whole page.
+    private var linkRow: some View {
         TimelineView(.periodic(from: .now, by: 2)) { context in
             let standing = LinkStanding.at(context.date, status: status,
                                            lastHeard: lastHeard, away: isAway)
             if isAway || standing != .fine {
+                let words = linkWords(standing)
                 DecryptButton(action: { showingLink.toggle() }) {
-                    chipFace(standing)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+                    HStack(spacing: 8) {
+                        chipFace(standing)
+                        Text(words.text)
+                            .font(Theme.Text.micro.mono())
+                            .foregroundStyle(words.urgent ? Theme.alarm : Theme.dim)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: "chevron.down")
+                            .font(Theme.Text.micro.prose(.semibold))
+                            .foregroundStyle(Theme.faint)
+                            .rotationEffect(.degrees(showingLink ? 180 : 0))
+                            .accessibilityHidden(true)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
                 .accessibilityLabel(LinkStanding.spoken(standing, away: isAway))
+                .accessibilityValue(words.text)
                 .accessibilityHint(showingLink ? "Hides the link's details"
                                                : "Shows the link's details")
+            } else if let line = awayLine {
+                Text(line.text)
+                    .font(Theme.Text.micro.mono())
+                    .foregroundStyle(line.urgent ? Theme.alarm : Theme.faint)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 4)
             }
+        }
+    }
+
+    /// The words beside the chip: the away window without its own `// AWAY —`
+    /// lead (the chip already says AWAY), else the standing in words.
+    private func linkWords(_ standing: LinkStanding) -> (text: String, urgent: Bool) {
+        if let line = awayLine {
+            var text = line.text
+            for lead in ["// AWAY — ", "// "] where text.hasPrefix(lead) {
+                text.removeFirst(lead.count)
+                break
+            }
+            return (text, line.urgent || standing == .lost)
+        }
+        switch standing {
+        case .fine: return ("the Mac is answering", false)
+        case .quiet: return ("the Mac has gone quiet", false)
+        case .lost: return ("cannot reach the Mac", true)
         }
     }
 
@@ -187,12 +249,26 @@ struct PhoneBrandBar<Details: View>: View {
     @ViewBuilder
     private var identity: some View {
         BrandMark(size: 24)
-        PromptLine(path: path, command: subtitle,
-                   commandColor: needsYou ? Theme.needsYou : Theme.phosphor,
-                   size: 12)
-        // Never colour or absence alone: the chip's word and icon say the
-        // route and the trouble; the colour repeats them.
-        linkChip
+        // Two lines: the tab's prompt, small, and under it the state word at
+        // reading size — the news, which a one-line prompt cut to `1 n…`
+        // beside the buttons. The prompt is the part that may give.
+        VStack(alignment: .leading, spacing: 1) {
+            PromptLine(path: path, size: 10)
+            HStack(spacing: 5) {
+                if needsYou {
+                    Circle()
+                        .fill(Theme.needsYou)
+                        .frame(width: 7, height: 7)
+                }
+                Text(subtitle)
+                    .font(Theme.Text.meta.mono(.semibold))
+                    .foregroundStyle(needsYou ? Theme.needsYou
+                                     : (connected ? Theme.phosphor : Theme.dim))
+            }
+        }
+        .layoutPriority(1)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("root@darkarmy:\(path)$ \(subtitle)")
     }
 
     @ViewBuilder

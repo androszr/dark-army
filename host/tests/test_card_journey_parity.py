@@ -94,3 +94,26 @@ def test_a_card_in_done_that_is_not_done_turns_off_before_done():
         text = _read(path)
         assert "NotDoneBranch(reasons: step.diverted" in text, path
         assert "struct NotDoneBranch: View" in text, path
+
+
+def test_the_check_marks_ride_inside_the_pinned_rule_and_every_face_passes_them():
+    block = _block(_read(PANEL), START)
+    for needle in ("enum Tone: Equatable", "struct CheckMark: Identifiable",
+                   "static func checkMarks(_ report: CardTimelineReport?)",
+                   "static func spokenMarks(_ marks: [CheckMark])",
+                   "String(card.runStepCount)"):
+        assert needle in block, needle
+    mac = ROOT / "panel" / "Sources" / "BobPanel"
+    assert "marks: CardJourney.checkMarks(read))" in _read(PANEL)
+    assert "marks: CardJourney.checkMarks(report))" in _read(PHONE)
+    assert "marks: CardJourney.checkMarks(cardFull?.timeline))" in _read(
+        ROOT / "ios" / "BobPhone" / "CardDetailView.swift")
+    # The drawing is outside the pinned rule, once in each file.
+    for path in (PANEL, PHONE):
+        text = _read(path)
+        assert text.count("struct CheckMarksRow: View") == 1, path
+        assert "struct CheckMarksRow" not in _block(text, START), path
+    sheet = _read(mac / "BoardCardSheet.swift")
+    assert "timeline?.runPath?.line" in sheet
+    assert "cardFull?.timeline?.runPath?.line" in _read(
+        ROOT / "ios" / "BobPhone" / "CardDetailView.swift")
