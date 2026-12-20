@@ -98,9 +98,22 @@ record under `_scouting_file_lock`, every file read on the executor:
 
 - `scouting_add(url)` — `url_refusal` (400 in words), then a scout card in Dark
   Army's own checkout and **the normal Start** (`dispatch_card`: the
-  `board_dispatch` switch, `_dispatch_lock`, `dispatch.guard`, the parallel
-  limit and the queue). A refused start writes its words to the card's
+  `board_dispatch` switch, `_dispatch_lock`, `dispatch.guard` and the scouting
+  lane below). A refused start writes its words to the card's
   `dispatch_error`; the card stays in Prep.
+
+**The scouting lane.** A scout card (`board_queue.is_scout`) edits no tree,
+so it never waits for a free agent's place: it holds no place itself
+(`holds`), skips the parallel limit, the load ceiling, the merge hold and the
+"no overtaking" line, and a queued scout is never ahead of a code card. Only
+usage holds it: while every account a Claude launch could run on reads at or
+above the person's five-hour or seven-day limit
+(`launch_accounts.every_choice_near_limit`, Main alone with accounts off; no
+reading never holds) it is queued with *Queued — Dark Army will start it when
+usage is back under the limit*, and the drain takes it first in its project
+the moment that clears. `dispatch.guard` still runs, so the one-launch-in-
+flight bound and the kill switch apply (built 20 Dec 2026,
+`test_scouting_lane.py`).
 - `scouting_plan(keys)` — re-reads the list and refuses the whole press unless
   every key is open now (409); at most `board.MAX_BATCH_CARDS` (8). One Prep
   card per idea (notes lead `From report: <path>`, never `Plan:`; the objective

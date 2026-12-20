@@ -1636,7 +1636,11 @@ class BoardVerbsMixin:
         #
         # Written onto the copy, never the store's row — `out` is already a
         # `dict(card)` for exactly this reason.
-        if str(out.get("queue_state") or "") == "queued":
+        if (str(out.get("queue_state") or "") == "queued"
+                and board_queue.is_scout(out)):
+            # The scouting lane waits for usage, never for a place.
+            out["queue_reason"] = self._scout_queue_reason(out)
+        elif str(out.get("queue_state") or "") == "queued":
             running = int((running_by_project or {}).get(
                 str(out.get("project") or ""), 0))
             out["queue_reason"] = _D._queue_reason(
@@ -6729,6 +6733,10 @@ class BoardVerbsMixin:
         """
         project = str(card.get("project") or "")
         cid = str(card.get("id") or "")
+        if board_queue.is_scout(card):
+            # The scouting lane: no place to wait for, no load ceiling and no
+            # line — only the usage limit holds it (`docs/scouting.md`).
+            return self._scout_usage_holds(card)
         if active is None:
             active = self._claiming_session_ids()
         running = [c for c in board_queue.claims(all_cards, project, active)
@@ -6742,7 +6750,8 @@ class BoardVerbsMixin:
         queued = [c for c in all_cards
                   if str(c.get("project") or "") == project
                   and str(c.get("queue_state") or "") == "queued"
-                  and str(c.get("id") or "") != cid]
+                  and str(c.get("id") or "") != cid
+                  and not board_queue.is_scout(c)]
         if queued:
             if running_ids is None:
                 running_ids = self._dependency_running_ids(
@@ -6795,6 +6804,8 @@ class BoardVerbsMixin:
             # re-stamping `queued_at`/`queue_rank` here would move the card to
             # the back of a queue it is near the front of — so the whole
             # branch is one read and a sentence.
+            if board_queue.is_scout(card):
+                return False, self._scout_queue_reason(card)
             all_cards = await self._board_call("cards") or []
             project = str(card.get("project") or "")
             cid = str(card.get("id") or "")
@@ -6803,6 +6814,7 @@ class BoardVerbsMixin:
                      if str(c.get("project") or "") == project
                      and str(c.get("queue_state") or "") == "queued"
                      and str(c.get("id") or "") != cid
+                     and not board_queue.is_scout(c)
                      and board_queue.queue_key(c) < mine_key]
             return False, _D._already_queued_reason(
                 len(ahead) + 1, bool(self.board_autostart_enabled))
@@ -6821,6 +6833,11 @@ class BoardVerbsMixin:
                         card["id"][:8], len(titles) + len(merging))
             return False, _D._dependency_reason(
                 titles, bool(self.board_autostart_enabled), merging)
+        if board_queue.is_scout(card):
+            logger.info("queued scout card %s: %s", card["id"][:8],
+                        "usage limit" if self._scout_usage_holds(card)
+                        else "a launch in flight")
+            return False, self._scout_queue_reason(card)
         project = str(card.get("project") or "")
         if active is None:
             active = self._claiming_session_ids()
@@ -10224,14 +10241,16 @@ class BoardVerbsMixin:
                 self.fleet_load_snapshot().get("cpu_pct"),
                 self.fleet_load_snapshot().get("ram_pct")))
             one_only = False
+            load_stop = False
             if (ceiling and known
                     and any(board_queue.holds(c, active) for c in cards)):
                 if self._load_holds(cards, active):
-                    return candidates
-                last = float(self.__dict__.get("_load_last_pick") or 0.0)
-                if time.time() - last < fleet_load.SETTLE_SECONDS:
-                    return candidates
-                one_only = True
+                    load_stop = True
+                else:
+                    last = float(self.__dict__.get("_load_last_pick") or 0.0)
+                    if time.time() - last < fleet_load.SETTLE_SECONDS:
+                        load_stop = True
+                    one_only = True
             by_project: dict = {}
             for card in queued:
                 by_project.setdefault(str(card.get("project") or ""),
@@ -10239,7 +10258,16 @@ class BoardVerbsMixin:
             for project, rows in by_project.items():
                 rows.sort(key=board_queue.queue_key)
                 rows = board_queue.eligible(rows, held)
-                if not rows:
+                # The scouting lane (`docs/scouting.md`): a queued scout goes
+                # first in its project, whatever the places, the load ceiling
+                # or the merge hold say — only the usage limit holds it. Still
+                # one card per project per pass, for binding by elimination.
+                scouts = [c for c in rows if board_queue.is_scout(c)]
+                rows = [c for c in rows if not board_queue.is_scout(c)]
+                if scouts and not self._scout_usage_holds(scouts[0]):
+                    candidates.append(str(scouts[0]["id"]))
+                    continue
+                if not rows or load_stop:
                     continue
                 # The one seam every automatic start asks: a project whose
                 # merges keep stopping starts nothing by itself.
@@ -10257,8 +10285,10 @@ class BoardVerbsMixin:
                 if head is not None:
                     candidates.append(str(head["id"]))
                     if one_only:
+                        # No further code card this pass; a later
+                        # project's scout still goes.
                         self._load_last_pick = time.time()
-                        break
+                        load_stop = True
         except Exception:
             logger.debug("queue decision failed", exc_info=True)
             return []
@@ -21675,6 +21705,37 @@ class BoardVerbsMixin:
             self._launch_accounts_ready(readings), readings,
             enabled=True, choice=self.launch_account_choice,
             ceiling=ceiling, unknown_holds=unknown_holds)
+
+    def _scout_usage_holds(self, card: Optional[dict] = None) -> bool:
+        """Whether the scouting lane waits now: every account a Claude launch
+        could run on reads at or above the person's limits (five-hour and
+        seven-day, the same two the account choice uses). Codex and Grok
+        scouts never wait here. In-memory reads only, safe on the loop and
+        the executor (`docs/scouting.md`, *The scouting lane*)."""
+        tool = str((card or {}).get("tool") or "")
+        if tool and tool != "claude":
+            return False
+        try:
+            readings = self.launch_account_readings()
+            enabled = bool(self.launch_accounts_enabled)
+            accounts = (self._launch_accounts_ready(readings) if enabled
+                        else [])
+            return launch_accounts.every_choice_near_limit(
+                accounts, readings,
+                choice=(self.launch_account_choice if enabled
+                        else launch_accounts.CHOICE_MAIN),
+                ceiling=float(self.launch_account_five_hour_percent),
+                seven_day_ceiling=float(
+                    self.launch_account_seven_day_percent))
+        except Exception:
+            logger.debug("scout usage reading failed", exc_info=True)
+            return False
+
+    def _scout_queue_reason(self, card: Optional[dict] = None) -> str:
+        """The sentence a queued scout card wears: the usage limit when that
+        is what holds it, else the honest "shortly"."""
+        return _D._scout_queue_reason(self._scout_usage_holds(card),
+                                      bool(self.board_autostart_enabled))
 
     def accounts_snapshot(self) -> dict:
         """The `accounts` section of the state frame (`launch_accounts.
