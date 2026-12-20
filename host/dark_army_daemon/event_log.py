@@ -564,12 +564,15 @@ def sentence(kind: str, **fields) -> str:
         kind_word = str(merged.get("kind") or "")
         about = ("something else" if kind_word in ("", "other")
                  else f"a {kind_word}")
-        return {
+        text = {
             "filed": f"An agent filed a papercut about {about}",
             "folded": "An agent's papercut was added to the card already "
                       "on the board",
             "capped": "An agent's papercut was over its limit",
         }.get(status, "An agent's papercut was turned down")
+        if merged.get("mirror") in ("filed", "folded"):
+            text += " — also sent to Dark Army's own board"
+        return text
     if kind == "card_diff_notes":
         try:
             count = int(merged.get("count") or 0)
