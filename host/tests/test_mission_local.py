@@ -334,6 +334,9 @@ def test_the_setters_and_the_preference_defaults(daemon):
     assert '"mission_local_model": str(prefs.get(' in app
     assert '"set_mission_local_enabled":' in app
     assert '"set_mission_local_model":' in app
+    # The switch is retired (Support Control replaced it): its value is kept
+    # in the file but never reaches the daemon, so Comm's + stays on Claude.
+    assert "self._daemon.set_mission_local_enabled(" not in app
     swift = (REPO / "panel/Sources/BobPanel/Settings.swift").read_text()
     assert 'raw["mission_local_enabled"]' in swift
     assert 'raw["mission_local_model"]' in swift
@@ -455,5 +458,58 @@ async def test_support_open_is_a_loopback_verb_reading_no_field():
         "support_open", _post({"action": "support_open", "model": "evil:1b"}))
     assert status == 200
     _Daemon.open_mission_tab.assert_awaited_once_with(support=True)
+    # `another` is read only as a real true.
+    _Daemon.open_mission_tab.reset_mock()
+    await server._mission(
+        "support_open", _post({"action": "support_open", "another": "yes"}))
+    _Daemon.open_mission_tab.assert_awaited_once_with(support=True)
+    _Daemon.open_mission_tab.reset_mock()
+    await server._mission(
+        "support_open", _post({"action": "support_open", "another": True}))
+    _Daemon.open_mission_tab.assert_awaited_once_with(
+        support=True, another=True)
     assert "support_open" not in ApiServer.LAN_ACTIONS
     assert "support_open" not in ApiServer.REMOTE_ACTIONS
+
+
+@pytest.mark.asyncio
+async def test_support_control_has_its_own_two_tabs_apart_from_mission(
+        daemon, checkout, monkeypatch):
+    d, _store = daemon
+    opened: list = []
+    _enrol(monkeypatch, checkout)
+    _real_spawn(monkeypatch, d, opened)
+    set_reading(d, _reading(tags=("gemma4:31b", TAG)))
+    try:
+        await d.open_mission()
+        # Mission Control's every extra place taken.
+        for _ in range(daemon_board.MAX_MISSION_TABS):
+            _ready(d)
+            ok, detail = await d.open_mission_tab()
+            assert ok, detail
+        _ready(d)
+        assert await d.open_mission_tab() == (
+            False, daemon_board.MISSION_TABS_FULL_REFUSAL)
+        # Support Control still opens: it is not in Mission Control's limit.
+        _ready(d)
+        ok, first = await d.open_mission_tab(support=True)
+        assert ok, first
+        _ready(d)
+        ok, second = await d.open_mission_tab(support=True, another=True)
+        assert ok, second
+        assert second != first
+        names = {t["id"]: t["name"] for t in d.mission_snapshot()["tabs"]}
+        assert names[first] == daemon_board.SUPPORT_TAB_NAME
+        assert names[second] == daemon_board.SUPPORT_TAB_NAME + " 2"
+        # Two is Support Control's own maximum.
+        _ready(d)
+        n = len(opened)
+        assert await d.open_mission_tab(support=True, another=True) == (
+            False, daemon_board.SUPPORT_TABS_FULL_REFUSAL)
+        assert len(opened) == n
+        # And the support tabs never freed nor took a Mission Control place.
+        _ready(d)
+        assert await d.open_mission_tab() == (
+            False, daemon_board.MISSION_TABS_FULL_REFUSAL)
+    finally:
+        await _close_all(d)

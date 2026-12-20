@@ -188,6 +188,10 @@ final class ProjectRailFollowTests: XCTestCase {
         XCTAssertTrue(ProjectRailRules.supportShown(missionShown: true, selected: "t2", mission: mission))
         XCTAssertFalse(ProjectRailRules.supportShown(missionShown: true, selected: "", mission: mission))
         XCTAssertFalse(ProjectRailRules.supportShown(missionShown: false, selected: "t2", mission: mission))
+        // Support Control's strip holds its own tabs; Mission Control's never does.
+        XCTAssertEqual(ProjectRailRules.stripIds(selected: "t2", mission: mission), ["t2"])
+        XCTAssertFalse(ProjectRailRules.stripIds(selected: "", mission: mission).contains("t2"))
+        XCTAssertEqual(ProjectRailRules.stripIds(selected: "", mission: mission).first, "")
         let tab = try JSONDecoder().decode(MissionTab.self, from: Data(#"{"id":"x","support":true}"#.utf8))
         XCTAssertTrue(tab.support)
         let old = try JSONDecoder().decode(MissionTab.self, from: Data(#"{"id":"x"}"#.utf8))

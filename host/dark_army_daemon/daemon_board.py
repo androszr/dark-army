@@ -143,14 +143,20 @@ MISSION_TABS_FULL_REFUSAL = (
     f"Mission Control already has {MAX_MISSION_TABS} extra tabs — close one first")
 #: `open_mission_tab` asked for the local model with the switch off.
 MISSION_LOCAL_OFF_REFUSAL = (
-    "Mission Control may not run on the local model \u2014 turn it on in "
-    "Settings \u25b8 Board \u25b8 Pipeline")
+    "Comm's + opens Claude conversations only \u2014 use Support Control on "
+    "the rail for Mission Control on the local model")
 #: Support Control pressed while Ollama lists no model it can run.
 SUPPORT_NO_LOCAL_REFUSAL = (
     "Support Control runs on the local model, and Ollama on this Mac lists "
     "none right now \u2014 start Ollama and pull a model first")
 #: The name a Support Control tab carries on the record and on Comm's strip.
 SUPPORT_TAB_NAME = "Support Control"
+#: Support Control's own tab budget, apart from Mission Control's
+#: `MAX_MISSION_TABS`: a support tab never takes a Mission Control place.
+MAX_SUPPORT_TABS = 2
+#: `open_mission_tab(support=True, another=True)` with both places taken.
+SUPPORT_TABS_FULL_REFUSAL = (
+    f"Support Control already has {MAX_SUPPORT_TABS} tabs \u2014 close one first")
 #: `close_mission_tab` naming a tab the record does not hold.
 MISSION_TAB_UNKNOWN_REFUSAL = "that Mission Control tab is already closed"
 
@@ -1346,6 +1352,9 @@ class BoardVerbsMixin:
             # sends no key — which decodes false, so the phone's History
             # tile stays dim with a sentence rather than lit and 404ing.
             "history_week_supported": True,
+            # The sealed `history_insights` read, on the same argument: an older
+            # daemon sends no key and the phone draws no insights section.
+            "history_insights_supported": True,
             # And on the same argument once more: this daemon admits the
             # three objective text fields on a sealed `board_create`, and an
             # older one answers 403 for the *whole* create — so the phone
@@ -8834,7 +8843,8 @@ class BoardVerbsMixin:
                          "extras": [dict(e) for e in extras]}
 
     async def open_mission_tab(self, local_model: str = "",
-                               support: bool = False) -> tuple:
+                               support: bool = False,
+                               another: bool = False) -> tuple:
         """Open one more Mission Control terminal beside the main one — the
         Comm tab's **+**. `(ok, detail)`; `detail` is the new tab's id (a
         label minted here, never the terminal handle). Every check a fresh
@@ -8847,8 +8857,11 @@ class BoardVerbsMixin:
         Ollama's own list re-checked here under the lock; a refusal opens
         nothing and never falls back to Claude (`docs/local-model.md`).
 
-        `support` is the rail's **Support Control** tile: at most one such
-        tab, so a press while it lives returns its id and spawns nothing; the
+        `support` is the rail's **Support Control** tile: a press while a
+        support tab lives returns its id and spawns nothing, unless `another`
+        (the + on Support Control's own strip) asks for a second. Support
+        tabs have their own budget, `MAX_SUPPORT_TABS`, and never count
+        against Mission Control's `MAX_MISSION_TABS`; the
         model is the daemon's own pick (`_mission_local_offer`'s, from
         Ollama's list), never a caller's, and the press itself is the local
         choice, so the + switch does not gate it. No model listed refuses
@@ -8860,12 +8873,13 @@ class BoardVerbsMixin:
             loop = asyncio.get_running_loop()
             tag = ""
             if support:
-                for entry in self._mission_extras():
-                    if not entry.get("support"):
-                        continue
-                    term = self._pty.get(str(entry.get("handle") or ""))
-                    if term is not None and not term.exited:
-                        return True, str(entry["id"])
+                if not another:
+                    for entry in self._mission_extras():
+                        if not entry.get("support"):
+                            continue
+                        term = self._pty.get(str(entry.get("handle") or ""))
+                        if term is not None and not term.exited:
+                            return True, str(entry["id"])
                 tag = dispatch.local_tag(
                     dispatch.LOCAL_PREFIX
                     + str(self._mission_local_offer().get("model") or ""))
@@ -8885,7 +8899,11 @@ class BoardVerbsMixin:
             live = [e for e in self._mission_extras()
                     if (t := self._pty.get(str(e.get("handle") or ""))) is not None
                     and not t.exited]
-            if len(live) >= MAX_MISSION_TABS:
+            live_support = [e for e in live if e.get("support")]
+            if support:
+                if len(live_support) >= MAX_SUPPORT_TABS:
+                    return False, SUPPORT_TABS_FULL_REFUSAL
+            elif len(live) - len(live_support) >= MAX_MISSION_TABS:
                 return False, MISSION_TABS_FULL_REFUSAL
             if tag:
                 ok, detail, spawned = await self._spawn_mission_terminal(
@@ -8903,7 +8921,8 @@ class BoardVerbsMixin:
                      "local_model": tag}
             if support:
                 entry["support"] = True
-                entry["name"] = SUPPORT_TAB_NAME
+                entry["name"] = (SUPPORT_TAB_NAME if not live_support
+                                 else f"{SUPPORT_TAB_NAME} {len(live_support) + 1}")
             self._set_mission_extras(live + [entry])
             await loop.run_in_executor(None, self._save_mission)
             self._adhoc_launches[secrets.token_hex(4)] = {

@@ -1156,6 +1156,24 @@ and held for the life of the screen, never on disk; while it loads Dark
 Army talks (`AgentChatterView`), and a Mac out of reach is one sentence and
 a Retry. Under the legend sits Claude's limit chart where the Mac sent `limits`: one flexible column per two hours on a fixed 0–100% track, a five-hour bar, a seven-day tick and a hairline at each reset, folded by `LimitPressure` (byte-pinned from `enum LimitPressure {` down, `test_limit_pressure.py`); a stretch with no reading is empty, never 0%, a week with none draws no chart, and neither amber nor red is used. The group is one spoken element. Read-only. Pinned by `host/tests/test_phone_history_week.py`.
 
+**History opens on the insights, where the Mac sends them.** Against a Mac
+that publishes `history_insights_supported`, `HistoryWeekView` puts
+`HistoryInsightsSection` above the week: a 7 / 30 / 90 day switch
+(`DecryptButton`s, tracked as `phone_history_range_changed`), the headline
+sentence, the three figures stacked with their change line, the trend drawn
+in one spoken element (waiting for review in amber, agent working in green,
+releases dotted; tapping it does nothing), What to do next, and where an
+average card's time goes as one coloured bar. A to-do line has a button only
+where the phone can already do the thing: **Open the board** (the merge line),
+which brings the Board tab forward through `PhoneRouter` and merges nothing
+(`phone_history_finding_pressed`); every other line reads as text. The read is
+the sealed `history_insights` (`docs/sealed-reads-contract.md`), asked by the
+screen's own `load()` and pull and by a range change — never the poll, the
+background refresh or the widget — and held per range in the read memo. The
+models and the geometry are `Insights`, byte-pinned with the Mac from
+`enum Insights {` down (`test_insights_pin.py`); no card name, id or folder
+ever rides the read.
+
 **Manual checks open from the Menu's Manual checks tile.** Against a Mac
 that publishes `manual_checks_supported` the tile is lit
 (`MenuSection.lit(scoutReports:manualChecks:)`) and pushes

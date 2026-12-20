@@ -29,6 +29,7 @@ USAGE_EVENTS = (
     "board_filter_changed",
     "talk_used", "card_change_opened", "project_selected",
     "local_model_chosen", "usage_dial_opened",
+    "history_viewed", "history_range_changed", "history_finding_pressed",
 )
 EXISTING_EVENTS = (
     "panel_opened", "board_viewed", "composer_opened", "settings_opened",
@@ -82,6 +83,9 @@ VALID = {
     "talk_used": {"outcome": "sent", "opened": True},
     "card_change_opened": {"is_test": True, "position": 0, "tests": 3},
     "usage_dial_opened": {"provider": "codex", "pinned": True, "worst": "tight"},
+    "history_viewed": {"range": "30d", "findings": 4, "headline": "wait"},
+    "history_range_changed": {"range": "7d"},
+    "history_finding_pressed": {"kind": "unmerged", "verb": "review_merge_all"},
 }
 
 FORGED = {"project": "dark-army", "title": "fix login", "root": "/Users/x/repo"}

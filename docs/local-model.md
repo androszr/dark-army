@@ -86,8 +86,8 @@ filed with no model by `_handle_board_card_request` and
 route). A helper uses the local model only while Ollama's last reading is up and
 lists the tag; otherwise it quietly uses Claude. The default argv of every
 helper is byte-identical. Comm's **+** (a Mission Control conversation, behind
-`mission_local_enabled`; *Mission Control on the local model* below) offers
-Claude or Local when the daemon's `mission.local_offer` says so.
+`mission_local_enabled`, retired 2026-12-20; *Mission Control on the local model* below)
+now opens Claude only; the rail's Support Control tile is the local door.
 
 ## Mission Control on the local model
 
@@ -98,11 +98,20 @@ line, the channel verbs gated on its session id and the starting guard, so the
 review stays on Claude by construction and a local tab can never receive it or
 file its cards (`propose_analytics_card` refuses any session but main's).
 
-- **Two settings**, in Settings ▸ Board ▸ Pipeline beside the helpers' row:
-  `mission_local_enabled` (off by default) and `mission_local_model` (`""` is the
-  suggestion, else `local:<tag>`). Both are listed to Mission Control for reading
-  and neither is on `setting_asks.PROPOSABLE`: a model and cost choice is the
-  person's own. New keys, never renamed; an older build ignores them.
+- **The switch is retired (2026-12-20).** The rail's Support Control tile
+  (below) replaced it.
+  - The Settings row "Mission Control may run on the local model" is gone.
+  - The menu-bar app no longer hands `mission_local_enabled` to the daemon,
+    so Comm's **+** always opens Claude conversations, and a `model` on
+    `mission_tab_open` is refused in words (`MISSION_LOCAL_OFF_REFUSAL`).
+  - The preference key stays in the file, stored and ignored: a preference
+    key is never dropped, and an older build still reads it.
+  - The daemon's switch code below is kept, and its tests still run it.
+- **One setting**, in Settings ▸ Board ▸ Pipeline beside the helpers' row:
+  **Support Control's local model**, `mission_local_model` (`""` is the
+  suggestion, else `local:<tag>`). It is listed to Mission Control for
+  reading and is not on `setting_asks.PROPOSABLE`: a model and cost choice is
+  the person's own.
 - **The suggestion** is `local_models.suggest_tag` over Ollama's own list:
   `RECOMMENDED_TAGS` (`qwen3.8:27b`, `qwen3.6:27b`, `gemma4:31b`), then the first
   listed tag (every listed tag reports the `tools` capability, since
@@ -155,10 +164,18 @@ opening prompt and board verbs. Everything above about local tabs applies to
 it: no account, no hand-off, never the daily review.
 
 - **The verb.** It is `open_mission_tab(support=True)`, behind the loopback
-  action `support_open`. That action reads no payload field and is on neither
-  `LAN_ACTIONS` nor `REMOTE_ACTIONS`.
-- **At most one tab.** If the record holds a live support tab, the verb
-  returns that tab's id and spawns nothing.
+  action `support_open`. That action reads one payload field, `another`
+  (only a real `true`), and is on neither `LAN_ACTIONS` nor `REMOTE_ACTIONS`.
+- **Two tabs, its own budget.** The tile's press returns a live support
+  tab's id and spawns nothing; the **+** on Support Control's own strip
+  (`another=True`) opens a second, named `Support Control 2`. At most
+  `MAX_SUPPORT_TABS` (2) live at once (`SUPPORT_TABS_FULL_REFUSAL`), and
+  support tabs never count against Mission Control's `MAX_MISSION_TABS` (4),
+  nor its tabs against theirs.
+- **Separate strips.** While a support tab is chosen, Comm's strip draws
+  Support Control's tabs alone; otherwise main and Mission Control's extras
+  alone (`ProjectRailRules.stripIds`). Closing a support tab stays on the
+  other one while it lives.
 - **The model.** The daemon picks it: `mission.local_offer.model` (the
   person's choice while Ollama lists it, otherwise the suggestion), checked
   against Ollama's list under `_dispatch_lock`.
@@ -173,7 +190,7 @@ it: no account, no hand-off, never the daily review.
   Support Control tile, not on Mission Control's.
 - **Presses.**
   - A press on Support Control shows the Terminals view on Mission Control
-    with that tab chosen.
+    with a support tab chosen.
   - A second press closes the view.
   - Mission Control's tile, pressed while Support Control shows, turns to the
     main conversation.

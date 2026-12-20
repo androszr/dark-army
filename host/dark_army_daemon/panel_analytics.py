@@ -192,6 +192,17 @@ PANEL_EVENTS: dict = {
     # listing index (tests sit lowest) and how many tests the page listed.
     "card_change_opened": {"is_test": bool, "position": (0, 200),
                            "tests": (0, 200)},
+    # History's insights page (`docs/context-panel.md`, *History*): opened once
+    # per visit when its answer lands, a range chip pressed, a to-do line's
+    # button pressed. Closed sets mirror `insights.py`; never a card's words.
+    "history_viewed": {"range": _set(("7d", "30d", "90d")), "findings": (0, 20),
+                       "headline": _set(("thin", "wait", "rework", "steady"))},
+    "history_range_changed": {"range": _set(("7d", "30d", "90d"))},
+    "history_finding_pressed": {
+        "kind": _set(("unmerged", "backlog", "second_runs", "slow_runs",
+                      "compactions", "model_share")),
+        "verb": _set(("review_merge_all", "mission_control", "show_cards",
+                      "model_router"))},
 }
 
 

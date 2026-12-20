@@ -95,13 +95,31 @@ enum ProjectRailRules {
     }
 
     /// Whether Support Control is the conversation on show: Mission
-    /// Control's terminals fill the window and the chosen tab is the
-    /// support one.
+    /// Control's terminals fill the window and the chosen tab is a support
+    /// one.
     static func supportShown(missionShown: Bool, selected: String,
                              mission: MissionSection) -> Bool {
-        guard missionShown, let tab = supportTab(in: mission) else { return false }
-        return MissionTabRules.selection(selected, tabs: mission.tabs) == tab.id
+        missionShown && isSupport(selected, mission: mission)
     }
+
+    /// Whether the chosen tab is one of Support Control's.
+    static func isSupport(_ selected: String, mission: MissionSection) -> Bool {
+        let id = MissionTabRules.selection(selected, tabs: mission.tabs)
+        return !id.isEmpty && mission.tabs.contains { $0.id == id && $0.support }
+    }
+
+    /// The tabs Comm's strip draws: Support Control's own while one of
+    /// them is chosen, else main and Mission Control's extras — the two
+    /// never share a strip, as they never share a tab budget.
+    static func stripIds(selected: String, mission: MissionSection) -> [String] {
+        if isSupport(selected, mission: mission) {
+            return mission.tabs.filter(\.support).map(\.id)
+        }
+        return [""] + mission.tabs.filter { !$0.support }.map(\.id)
+    }
+
+    /// Support Control's own budget, the daemon's `MAX_SUPPORT_TABS`.
+    static let maxSupportTabs = 2
 
     /// Two capitals: the first letters of the first two words (split on
     /// `-`, `_`, `.` and spaces), or the first two letters of a one-word

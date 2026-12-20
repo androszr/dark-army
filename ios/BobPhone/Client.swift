@@ -4542,6 +4542,9 @@ extension PhoneClient {
     func heldHistoryWeek() -> HistoryWeekReport? {
         readMemo.held(ReadMemo.key("history_week"))
     }
+    func heldHistoryInsights(range: String) -> Insights.Report? {
+        readMemo.held(ReadMemo.key("history_insights", ["range": range]))
+    }
 
     func plansIndex() async -> PlanIndex? {
         guard let record, !backgroundRun else { return nil }
@@ -4585,6 +4588,34 @@ extension PhoneClient {
         guard let decoded = try? JSONDecoder().decode(HistoryWeekReport.self, from: answer.body)
         else { return nil }
         readMemo.hold(decoded, for: ReadMemo.key("history_week"))
+        return decoded
+    }
+
+    /// History's insights for a range — `historyWeek`'s shape and rule: a
+    /// **read** on the sealed home/away route (relay first when away), asked
+    /// only when the History screen appears or is pulled or its range is
+    /// changed, never on the poll, the background refresh or the widget. The
+    /// body is `{"range": "7d" | "30d" | "90d"}`; the Mac answers for every
+    /// project and cuts the answer to words and numbers (no card names).
+    func historyInsights(range: String) async -> Insights.Report? {
+        guard let record, !backgroundRun else { return nil }
+        let range = Insights.normalizedRange(range)
+        let body: [String: Any] = ["range": range]
+        let answer: RelayChannel.Answer?
+        if knowsItIsAway, let channel {
+            answer = await channel.request(kind: "history_insights", body: body,
+                                           timeout: Self.relayLegCap)
+        } else if let home = homeChannel {
+            answer = await home.request(kind: "history_insights", body: body,
+                                        host: record.host, port: record.port,
+                                        timeout: 15)
+        } else { return nil }
+        guard record.token == self.record?.token, let answer,
+              answer.failure.isEmpty, answer.status == 200 else { return nil }
+        guard let decoded = try? JSONDecoder().decode(Insights.Report.self, from: answer.body),
+              decoded.available
+        else { return nil }
+        readMemo.hold(decoded, for: ReadMemo.key("history_insights", ["range": range]))
         return decoded
     }
 

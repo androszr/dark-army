@@ -2268,6 +2268,9 @@ struct Board: Decodable {
     /// **false**: an older Mac 404s the kind, so the Menu's History tile is
     /// drawn dim with a sentence rather than lit and answering nothing.
     var historyWeekSupported = false
+    /// Whether this Mac serves the sealed `history_insights` read. Absent
+    /// means **false**: the History screen draws no insights section.
+    var historyInsightsSupported = false
     /// Whether this Mac stamps `run_figures` — cost so far, working minutes,
     /// live context, attempts — on every card that has had a run. Absent
     /// means **false**: an older Mac sends no key, and the figures line on
@@ -2483,6 +2486,7 @@ struct Board: Decodable {
         case agentReportSupported = "agent_report_supported"
         case lifecycleSupported = "lifecycle_supported"
         case historyWeekSupported = "history_week_supported"
+        case historyInsightsSupported = "history_insights_supported"
         case runFiguresSupported = "run_figures_supported"
         case dependenciesSupported = "dependencies_supported"
         case liveActivitySupported = "live_activity_supported"
@@ -2572,6 +2576,7 @@ struct Board: Decodable {
         agentReportSupported = c.value(.agentReportSupported, false)
         lifecycleSupported = c.value(.lifecycleSupported, false)
         historyWeekSupported = c.value(.historyWeekSupported, false)
+        historyInsightsSupported = c.value(.historyInsightsSupported, false)
         runFiguresSupported = c.value(.runFiguresSupported, false)
         dependenciesSupported = c.value(.dependenciesSupported, false)
         liveActivitySupported = c.value(.liveActivitySupported, false)

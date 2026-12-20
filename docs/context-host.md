@@ -325,6 +325,15 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     sealed `history_week` on both doors, a closed projection) is
     `docs/sealed-reads-contract.md`'s, *`history_week` is a sealed read*.
 
+    **History's insights** — the composed headline, figures, trend, to-do
+    lines and time breakdown — are `insights.py` (the pure composer: every
+    threshold in one table, no I/O, no clock) and `daemon_insights.py`
+    (`InsightsMixin.insights_report`: one `board.db` read through
+    `_board_call`, one `history.db` read and the bounded release-tag git
+    reads on the executor, 30 s memo). Loopback `GET /api/history-insights`;
+    sealed `history_insights` on both doors, a closed projection:
+    `docs/sealed-reads-contract.md`, *`history_insights` is a sealed read*.
+
     **`GET /api/history`'s aggregate is cached** for 30 s per (range, root,
     local day) in `ApiServer`, at most 8 entries, with concurrent identical
     asks sharing one computation; `?session=`, the 400s and
