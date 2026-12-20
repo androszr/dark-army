@@ -296,8 +296,8 @@ def test_open_state_is_none_where_nothing_waits():
 
 def test_every_kind_has_a_rank_and_a_label_and_the_words_are_there():
     kinds = [k for k, _r, _l in ct.KINDS]
-    assert len(kinds) == len(set(kinds)) == 22
-    assert [r for _k, r, _l in ct.KINDS] == list(range(22))
+    assert len(kinds) == len(set(kinds)) == 29
+    assert [r for _k, r, _l in ct.KINDS] == list(range(29))
     assert ct.NOT_OBSERVED == "not observed"
     assert ct.MAX_TIMELINE_STEPS == 200
 
@@ -465,7 +465,8 @@ def test_card_collect_carries_the_timeline_only_when_asked(daemon):
     # A card that does not exist states it.
     gone = srv._card_collect("nope", with_plan=True, with_timeline=True)
     assert gone["timeline"] == {"available": False, "reason": "no such card",
-                                "steps": [], "open": None}
+                                "steps": [], "open": None,
+                                "run_path": {"marks": [], "line": ""}}
 
 
 def test_a_failing_read_is_stated_not_raised(daemon, monkeypatch):
@@ -543,6 +544,8 @@ async def test_both_on_open_reads_carry_the_timeline(server, tmp_path, monkeypat
 BLOCKS = (("struct CardTimelineStep: Decodable, Identifiable {", PHONE_MODELS),
           ("struct CardTimelineOpen: Decodable, Equatable {", PHONE_MODELS),
           ("struct CardTimelineReport: Decodable {", PHONE_MODELS),
+          ("struct CardRunMark: Decodable, Equatable {", PHONE_MODELS),
+          ("struct CardRunPath: Decodable, Equatable {", PHONE_MODELS),
           ("enum CardTimeline {", PHONE_VIEW))
 
 
@@ -552,6 +555,24 @@ def test_the_phone_copy_is_written_exactly_as_the_panels(start, phone_path):
     # And exactly one copy on each side.
     assert _read(RULE).count(start) == 1
     assert _read(phone_path).count(start) == 1
+
+
+def test_run_steps_become_run_kinds_with_their_words_and_leave_stage_timing_alone():
+    facts = {"run_steps": [
+        {"ts": 100.0, "session_id": "s", "step": "verify", "verdict": "pass",
+         "round": 0, "cause": "", "reason": "", "repairs": None,
+         "gate_attempts": None},
+        {"ts": 105.0, "session_id": "s", "step": "handoff", "verdict": "pass",
+         "round": 0, "cause": "", "reason": "", "repairs": 1,
+         "gate_attempts": 7}]}
+    out = ct.compose({"id": "c"}, facts, [], 200.0)
+    run = [s for s in out["steps"] if s["kind"].startswith("run_")]
+    assert [s["label"] for s in run] == [
+        "Blind verify: PASS",
+        "Run handed off: 1 repair round · 7 gate attempts"]
+    assert all(s["durable"] and s["observed"] for s in run)
+    assert out["run_path"]["marks"][0]["verdict"] == "pass"
+    assert "1 repair round · 7 gate attempts" in out["run_path"]["line"]
 
 
 def test_a_doctored_copy_is_noticed():
@@ -600,7 +621,8 @@ def test_both_views_draw_through_the_rule_once():
     # revision; no unstructured `Task {` beside it; and no clock of its own.
     assert '.task(id: timelineFetchKey) { await loadTimeline() }' in panel
     assert 'Task { await loadTimeline() }' not in panel
-    assert '"\\(live?.id ?? "")-\\(stage)"' in _block(panel, "private var timelineFetchKey: String {")
+    assert '"\\(live?.id ?? "")-\\(stage)-\\(live?.runStepCount ?? 0)"' in _block(
+        panel, "private var timelineFetchKey: String {")
     assert "TimelineView" not in _block(panel, "private var timelineSection: some View {")
     assert "now: report.generatedAt" in panel
     phone = _code(_read(PHONE_VIEW))

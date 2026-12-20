@@ -513,6 +513,11 @@ cmd_dispatch() {
     local n="${1:?dispatch ordinal}" reason="${2:?reason}"
     append_row dispatch null "" null "$n" "" "$reason"
     echo "dispatch $n ($reason) recorded in $LEDGER"
+    # A repair round, said once for the card's journey rail: copy this line
+    # into one dark_army_report_step call (references/implement.md).
+    if [ "$reason" != initial ]; then
+        echo "REPORT: dark_army_report_step step=repair round=$((n - 1)) cause=$reason"
+    fi
 }
 
 cmd_run() {

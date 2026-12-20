@@ -188,6 +188,44 @@ enum SettingsMenuModel {
                 })
     }
 
+    /// "Mission Control may run on the local model" and "Mission Control's
+    /// local model" (`set_mission_local_enabled`, `set_mission_local_model`),
+    /// drawn right after the helpers' row where the daemon lists a local
+    /// choice or the switch is already on. The first pick is the daemon's own
+    /// suggestion (`offer.suggested`); no client holds the order.
+    static func missionLocalRows(settings s: DaemonClient.Settings,
+                                 localModels: [String],
+                                 offer: MissionLocalOffer) -> [SettingsRow] {
+        guard !localModels.isEmpty || s.missionLocalEnabled else { return [] }
+        let chosen = s.missionLocalModel
+        let choices = localModels + (chosen.isEmpty || localModels.contains(chosen)
+                                     ? [] : [chosen])
+        var picks: [SettingsRow] = []
+        if !offer.suggested.isEmpty {
+            picks.append(pick("Suggested \u{2014} \(offer.suggested)",
+                              action: "set_mission_local_model",
+                              value: .string(""), selected: chosen.isEmpty))
+        }
+        picks += choices.map { choice in
+            pick(Board.modelLabel(choice), action: "set_mission_local_model",
+                 value: .string(choice), selected: chosen == choice)
+        }
+        return [
+            toggle("Mission Control may run on the local model",
+                   action: "set_mission_local_enabled",
+                   isOn: s.missionLocalEnabled,
+                   tooltip: "Lets Comm's + open a new Mission Control "
+                       + "conversation on the local model. The main "
+                       + "conversation stays on Claude. "
+                       + (offer.caveat.isEmpty ? "" : offer.caveat)),
+            submenu("Mission Control's local model",
+                    id: "submenu:mission-local-model",
+                    tooltip: "The model a local Mission Control conversation "
+                        + "runs on.",
+                    rows: picks),
+        ]
+    }
+
     /// Settings ▸ Board ▸ Model router (`docs/local-model.md`, *The model
     /// router*): the switch, the daemon's own status line and set-up words,
     /// and the two verbs. The words come from the `model_router` section and
@@ -328,6 +366,7 @@ enum SettingsMenuModel {
         talkRegistrationRefusal: String = "",
         githubNotes: [String: String] = [:],
         localModels: [String] = [],
+        missionLocal: MissionLocalOffer = MissionLocalOffer(),
         modelRouter: ModelRouterSection = ModelRouterSection()
     ) -> [SettingsRow] {
         let s = settings
@@ -508,7 +547,9 @@ enum SettingsMenuModel {
                 // is already set so it can be cleared (`docs/local-model.md`).
                 // The stuck-turn judge stays on Claude.
                 helpersLocalSubmenu(settings: s, localModels: localModels),
-            ].compactMap { $0 }))
+            ].compactMap { $0 }
+                + missionLocalRows(settings: s, localModels: localModels,
+                                   offer: missionLocal)))
 
         // The model router (`docs/local-model.md`, *The model router*): its
         // own group on Board, after Pipeline's helpers choice.

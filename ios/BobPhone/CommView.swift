@@ -71,6 +71,8 @@ struct CommView: View {
     /// page's live in `draft` / `staged` / `stagingId`.
     @State private var parked: [String: MissionPages.Parked] = [:]
     @State private var addingTab = false
+    /// The + asked "Claude or Local?" (`MissionLocalChoice`).
+    @State private var askLocal = false
     /// Long-press Rename…: the tab being named (`""` is main) and the field.
     @State private var renaming = false
     @State private var renamingTab = ""
@@ -273,6 +275,14 @@ struct CommView: View {
             DecryptButton(CommRules.clearVerb, role: .destructive) { press(CommRules.clearLine) }
             DecryptButton("Cancel", role: .cancel) {}
         }
+        .confirmationDialog(MissionLocalChoice.prompt,
+                            isPresented: $askLocal, titleVisibility: .visible) {
+            DecryptButton(MissionLocalChoice.claudeLabel) { openTab(local: false) }
+            DecryptButton(mission.localOffer.label) { openTab(local: true) }
+            DecryptButton("Cancel", role: .cancel) {}
+        } message: {
+            Text(mission.localOffer.caveat)
+        }
         .confirmationDialog(MissionTabRules.closeQuestion,
                             isPresented: $confirmClose, titleVisibility: .visible) {
             DecryptButton(MissionTabRules.closeVerb, role: .destructive) { closeTab() }
@@ -367,6 +377,16 @@ struct CommView: View {
                         .font(Theme.Text.meta.mono(.semibold))
                         .foregroundStyle(Theme.phosphorBright)
                         .fixedSize(horizontal: false, vertical: true)
+                    if MissionLocalChoice.isLocal(terminalTab, mission: mission) {
+                        // The Mac's record says this page runs locally.
+                        Text(LocalMark.local)
+                            .font(Theme.mono(9, weight: .bold))
+                            .foregroundStyle(Theme.phosphor)
+                            .padding(.horizontal, 3)
+                            .overlay(Rectangle().strokeBorder(
+                                Theme.phosphor.opacity(0.6), lineWidth: 1))
+                            .accessibilityHidden(true)
+                    }
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
@@ -450,6 +470,17 @@ struct CommView: View {
             }
             .padding(.horizontal, 10)
             Rectangle().fill(Theme.hair).frame(height: 1)
+            if MissionLocalChoice.isLocal(terminalTab, mission: mission),
+               !mission.localOffer.caveat.isEmpty {
+                // Once under the header, not per message.
+                Text(mission.localOffer.caveat)
+                    .font(Theme.Text.meta.mono())
+                    .foregroundStyle(Theme.dim)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -479,13 +510,26 @@ struct CommView: View {
         terminalTab = id
     }
 
+    /// The + press: asks "Claude or Local?" only when the Mac offers the
+    /// local model, else posts exactly what it always did.
     private func addTab() {
+        guard !addingTab else { return }
+        if MissionLocalChoice.asks(mission.localOffer) {
+            askLocal = true
+            return
+        }
+        openTab(local: false)
+    }
+
+    private func openTab(local: Bool) {
         guard !addingTab else { return }
         addingTab = true
         note = ""
         let page = terminalTab
+        let fields = MissionLocalChoice.fields(local: local, offer: mission.localOffer)
         Task { @MainActor in
-            let result = await client.post(action: PhoneActions.missionTabOpen)
+            let result = await client.post(action: PhoneActions.missionTabOpen,
+                                           fields: fields)
             addingTab = false
             if result.ok {
                 // The new terminal shows once the Mac lists it — which may

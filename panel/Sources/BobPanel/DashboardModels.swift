@@ -1081,8 +1081,12 @@ struct LocalModelSection: Decodable, Equatable {
 /// router (`ROUTER`). The panel never infers it from a model name
 /// (`LocalMark` is byte-equal with the phone's).
 enum LocalMark {
+    /// The word on a row the daemon records as running on the local model
+    /// (a Mission Control tab included).
+    static let local = "LOCAL"
+
     static func word(_ agent: Agent) -> String {
-        agent.routerModel.isEmpty ? "LOCAL" : "ROUTER"
+        agent.routerModel.isEmpty ? local : "ROUTER"
     }
 
     static func shown(_ agent: Agent) -> Bool {

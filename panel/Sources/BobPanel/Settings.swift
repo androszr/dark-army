@@ -119,6 +119,12 @@ extension DaemonClient {
         /// (`helpers_local_model`): `""` is Claude, else a local choice. An
         /// older menu bar omits the key and the row draws Claude.
         var helpersLocalModel = ""
+        /// Settings → Pipeline → Mission Control may run on the local model
+        /// (`mission_local_enabled`) and its chosen model
+        /// (`mission_local_model`, `""` is the daemon's suggestion). An
+        /// older menu bar omits both: off, unpicked.
+        var missionLocalEnabled = false
+        var missionLocalModel = ""
         /// Settings → Board → Model router (`model_router_enabled`,
         /// `model_router_models`, `model_router_key_set`): the switch, the
         /// names typed when the router lists none, and whether a client key
@@ -292,6 +298,8 @@ extension DaemonClient {
             if let v = raw["battery_buzz_percent"] as? Int { batteryBuzzPercent = v }
             if let v = raw["default_tool"] as? String, !v.isEmpty { defaultTool = v }
             if let v = raw["helpers_local_model"] as? String { helpersLocalModel = v }
+            if let v = raw["mission_local_enabled"] as? Bool { missionLocalEnabled = v }
+            if let v = raw["mission_local_model"] as? String { missionLocalModel = v }
             if let v = raw["model_router_enabled"] as? Bool { modelRouterEnabled = v }
             if let v = raw["model_router_models"] as? [String] { modelRouterModels = v }
             if let v = raw["model_router_key_set"] as? Bool { modelRouterKeySet = v }

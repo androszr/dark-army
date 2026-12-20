@@ -274,8 +274,12 @@ struct LocalModelSection: Decodable, Equatable {
 /// the session runs on the local model or through the model router. Never
 /// inferred from a model name; byte-equal with the panel's `LocalMark`.
 enum LocalMark {
+    /// The word on a row the daemon records as running on the local model
+    /// (a Mission Control tab included).
+    static let local = "LOCAL"
+
     static func word(_ agent: Agent) -> String {
-        agent.routerModel.isEmpty ? "LOCAL" : "ROUTER"
+        agent.routerModel.isEmpty ? local : "ROUTER"
     }
 
     static func shown(_ agent: Agent) -> Bool {
@@ -463,15 +467,20 @@ struct MissionTab: Decodable, Equatable, Identifiable {
     /// A person's name for the tab (the Mac's right-click Rename), `""`
     /// for the numbered default; `""` from an older Mac.
     var name = ""
+    /// The Ollama tag the tab runs on, `""` for Claude; `""` from an older
+    /// Mac (`docs/local-model.md`).
+    var localModel = ""
 
     enum CodingKeys: String, CodingKey {
         case id, alive, name
         case sessionId = "session_id"
         case openedAt = "opened_at"
+        case localModel = "local_model"
     }
 
     init(id: String = "", sessionId: String = "", alive: Bool = false,
-         openedAt: Double = 0, name: String = "") {
+         openedAt: Double = 0, name: String = "", localModel: String = "") {
+        self.localModel = localModel
         self.id = id
         self.sessionId = sessionId
         self.alive = alive
@@ -486,6 +495,41 @@ struct MissionTab: Decodable, Equatable, Identifiable {
         alive = (try? c.decodeIfPresent(Bool.self, forKey: .alive)) ?? false
         openedAt = (try? c.decodeIfPresent(Double.self, forKey: .openedAt)) ?? 0
         name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
+        localModel = (try? c.decodeIfPresent(String.self, forKey: .localModel)) ?? ""
+    }
+}
+
+/// What Comm's + offers about the local model, composed by the Mac
+/// (`local_models.mission_offer`): the phone never re-derives the switch,
+/// Ollama's state or the model order. Every key tolerant; an older Mac sends
+/// none and the phone asks nothing.
+struct MissionLocalOffer: Decodable, Equatable {
+    var offered = false
+    var model = ""
+    var label = ""
+    var suggested = ""
+    var caveat = ""
+
+    enum CodingKeys: String, CodingKey {
+        case offered, model, label, suggested, caveat
+    }
+
+    init(offered: Bool = false, model: String = "", label: String = "",
+         suggested: String = "", caveat: String = "") {
+        self.offered = offered
+        self.model = model
+        self.label = label
+        self.suggested = suggested
+        self.caveat = caveat
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        offered = c.value(.offered, false)
+        model = c.value(.model, "")
+        label = c.value(.label, "")
+        suggested = c.value(.suggested, "")
+        caveat = c.value(.caveat, "")
     }
 }
 
@@ -508,9 +552,12 @@ struct MissionSection: Decodable, Equatable {
     /// A person's name for the main tab, `""` for `main`; `""` from an
     /// older Mac.
     var mainName = ""
+    /// What the + offers: Claude or the local model (`MissionLocalChoice`).
+    var localOffer = MissionLocalOffer()
 
     enum CodingKeys: String, CodingKey {
         case available, alive, exited, root, name, tabs
+        case localOffer = "local_offer"
         case sessionId = "session_id"
         case openedAt = "opened_at"
         case mainName = "main_name"
@@ -539,6 +586,8 @@ struct MissionSection: Decodable, Equatable {
         openedAt = c.value(.openedAt, 0)
         tabs = (try? c.decodeIfPresent([MissionTab].self, forKey: .tabs)) ?? []
         mainName = c.value(.mainName, "")
+        localOffer = (try? c.decodeIfPresent(MissionLocalOffer.self,
+                                             forKey: .localOffer)) ?? MissionLocalOffer()
     }
 }
 
@@ -3611,6 +3660,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// (`review_merge_phase`): `waiting`, `reviewing` or `approved` (SHIP
     /// recorded, the merge waiting). Absent — none, or an older daemon — is "".
     var reviewMergePhase = ""
+    /// How many steps the card's build run reported about itself
+    /// (`run_step_count`), so a journey on screen is read again when one
+    /// arrives. Default 0 from a Mac without it.
+    var runStepCount = 0
     /// Its place in the project's Review & merge line
     /// (`review_merge_place`, 1 = next to start); 0 when it is not
     /// waiting, or from an older daemon. Keys "Take out of the line".
@@ -3881,6 +3934,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case reviewMergeOffered = "review_merge_offered"
         case reviewMergeRunning = "review_merge_running"
         case reviewMergePhase = "review_merge_phase"
+        case runStepCount = "run_step_count"
         case reviewMergePlace = "review_merge_place"
         case mergeFixRunning = "merge_fix_running"
         case needsYou = "needs_you"
@@ -3965,6 +4019,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         reviewMergeOffered = c.value(.reviewMergeOffered, false)
         reviewMergeRunning = c.value(.reviewMergeRunning, false)
         reviewMergePhase = c.value(.reviewMergePhase, "")
+        runStepCount = c.value(.runStepCount, 0)
         reviewMergePlace = c.value(.reviewMergePlace, 0)
         mergeFixRunning = c.value(.mergeFixRunning, false)
         manualSteps = c.value(.manualSteps, "")
@@ -4808,9 +4863,11 @@ struct CardTimelineReport: Decodable {
     var truncated = false
     var steps: [CardTimelineStep] = []
     var open: CardTimelineOpen?
+    var runPath: CardRunPath?
 
     enum CodingKeys: String, CodingKey {
         case available, reason, steps, open, truncated
+        case runPath = "run_path"
         case generatedAt = "generated_at"
         case trackingSince = "tracking_since"
         case leftCensored = "left_censored"
@@ -4828,17 +4885,67 @@ struct CardTimelineReport: Decodable {
         truncated = c.value(.truncated, false)
         steps = c.value(.steps, [])
         open = c.maybe(.open)
+        runPath = c.maybe(.runPath)
     }
 
     init(available: Bool = true, generatedAt: Double = 0,
          steps: [CardTimelineStep] = [], open: CardTimelineOpen? = nil,
-         recentOnlyNote: String = "", reason: String = "") {
+         recentOnlyNote: String = "", reason: String = "",
+         runPath: CardRunPath? = nil) {
         self.available = available
         self.generatedAt = generatedAt
         self.steps = steps
         self.open = open
+        self.runPath = runPath
         self.recentOnlyNote = recentOnlyNote
         self.reason = reason
+    }
+}
+
+/// One mark of the run's own path (`card_run_steps.run_path`): the step, its
+/// verdict (`repair` for a repair round) and the daemon's words. Declared by
+/// the run, not observed; drawn through `CardJourney.checkMarks`.
+struct CardRunMark: Decodable, Equatable {
+    var step = ""
+    var verdict = ""
+    var round = 0
+    var label = ""
+
+    enum CodingKeys: String, CodingKey { case step, verdict, round, label }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        step = c.value(.step, "")
+        verdict = c.value(.verdict, "")
+        round = c.value(.round, 0)
+        label = c.value(.label, "")
+    }
+
+    init(step: String = "", verdict: String = "", round: Int = 0, label: String = "") {
+        self.step = step
+        self.verdict = verdict
+        self.round = round
+        self.label = label
+    }
+}
+
+/// The marks and the one line the daemon composed under the closing note,
+/// drawn verbatim.
+struct CardRunPath: Decodable, Equatable {
+    var marks: [CardRunMark] = []
+    var line = ""
+
+    enum CodingKeys: String, CodingKey { case marks, line }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        marks = c.value(.marks, [])
+        line = c.value(.line, "")
+    }
+
+    init(marks: [CardRunMark] = [], line: String = "") {
+        self.marks = marks
+        self.line = line
     }
 }
 

@@ -326,6 +326,16 @@ after a confirmed press per project.
   `Bash(python3 .claude/skills/buildidea/tests_first.py:*)`). The starter
   block gains `/manual-check/` after `/scout/`, anchored; offer-once, so a
   project already offered `/scout/` receives it on its next launch resync.
+- **The improvement loop ships with the pack.**
+  `template/.claude/skills/buildidea/loop.py` is a placeholder-free byte copy
+  of Dark Army's `.claude/skills/buildidea/loop.py`, mirrored under
+  `.agents/skills/buildidea/`, 0644, run as `python3 <path>`, with one owned
+  allow row (`Bash(python3 .claude/skills/buildidea/loop.py:*)`). The pack's
+  `references/implement.md` runs it at Phase 7 and carries the `RULE:` repair
+  rule. Rows go to the one `ship-runs.jsonl` in Dark Army's state folder with
+  a `project` field; friction cards land on the calling project's own board.
+  The weekly retrospective is Dark Army's only. Pinned by
+  `test_agent_pack_render.py` and `test_ship_loop.py`.
   `docs/context.md`'s template names the folder in one table row.
 - **The security-audit skill ships pristine with an overlay** (10 Nov 2026,
   the *Cloudflare security audit skill* plan). Cloudflare's

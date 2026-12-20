@@ -153,7 +153,9 @@ def observe(state: dict, rows, now: float, card_by_sid: Optional[dict] = None):
         entry = by_id.get(sid)
         card_id = str(card_by_sid.get(sid) or "")
         if entry is None:
-            entry = {"id": sid, "kind": "card" if card_id else "terminal",
+            kind = ("card" if card_id
+                    else "mission" if row.get("mission") else "terminal")
+            entry = {"id": sid, "kind": kind,
                      "helper": "", "card_id": card_id, "model": tag,
                      "first_seen": now, "last_seen": now, "ended_at": 0,
                      "input_tokens": tin, "output_tokens": tout,

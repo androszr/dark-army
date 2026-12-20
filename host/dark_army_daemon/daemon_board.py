@@ -48,6 +48,7 @@ from . import board_queue
 from . import board_workflow
 from . import card_epics
 from . import card_line_notes
+from . import card_run_steps
 from . import card_source
 from . import card_priority
 from . import change_risk
@@ -140,6 +141,10 @@ MAX_MISSION_TABS = 4
 #: `open_mission_tab` with every extra place taken.
 MISSION_TABS_FULL_REFUSAL = (
     f"Mission Control already has {MAX_MISSION_TABS} extra tabs — close one first")
+#: `open_mission_tab` asked for the local model with the switch off.
+MISSION_LOCAL_OFF_REFUSAL = (
+    "Mission Control may not run on the local model \u2014 turn it on in "
+    "Settings \u25b8 Board \u25b8 Pipeline")
 #: `close_mission_tab` naming a tab the record does not hold.
 MISSION_TAB_UNKNOWN_REFUSAL = "that Mission Control tab is already closed"
 
@@ -991,6 +996,7 @@ class BoardVerbsMixin:
             # are two chances to publish a card as lost and working at once.
             mid_turn = self._mid_turn_quiet_ids()
             thread_counts = self._board.message_counts()
+            run_step_counts = self._board.run_step_counts()
             # One reading of every finished run's headline for the whole
             # frame — eight scalars per card, ~110 bytes of JSON, and the
             # report text and file list deliberately not among them. Nothing
@@ -1046,6 +1052,8 @@ class BoardVerbsMixin:
             for card in cards:
                 card["thread_count"] = int(
                     thread_counts.get(card.get("id") or "", 0))
+                card["run_step_count"] = int(
+                    run_step_counts.get(card.get("id") or "", 0))
             # Goals (`goals.py`): one five-hour reading for the frame, and
             # only when the board holds a goal at all.
             if any(str(c.get("kind") or "") == goals.KIND_GOAL
@@ -2247,6 +2255,7 @@ class BoardVerbsMixin:
         figure_parts = self._board.run_figures()
         issue_heads = self._board.issue_heads()
         thread_counts = self._board.message_counts()
+        run_step_counts = self._board.run_step_counts()
         run_counts = self._board.run_health_counts(
             [c.get("id") for c in rows])
         run_ledger = run_health.Ledger.load()
@@ -2270,6 +2279,8 @@ class BoardVerbsMixin:
                 issue_heads=issue_heads)
             card["thread_count"] = int(
                 thread_counts.get(card.get("id") or "", 0))
+            card["run_step_count"] = int(
+                run_step_counts.get(card.get("id") or "", 0))
             cards.append(card)
         return {"available": True, "generated_at": time.time(),
                 "cards": cards, "count": count, "more": more,
@@ -4557,6 +4568,94 @@ class BoardVerbsMixin:
         logger.info("session %s reported board card %s needs no work",
                     session_id[:12], card["id"][:8])
         return {"ok": True, "detail": "flagged — the card waits in Prep for a delete",
+                "card_id": card["id"], "column": card["column_name"],
+                "title": card["title"]}
+
+    async def run_step_by_session(self, session_id: str, fields: dict) -> tuple:
+        """Keep one report of a build run's own path on the card this session
+        is working on. `(card_or_None, detail)`.
+
+        `close_card_by_session`'s resolution, and deliberately so: the card is
+        resolved from the session and never named by the caller, an open card
+        is the one the session is bound to (`_narrow_batch_open`, exactly
+        one), and zero or several fail closed in words. One rung more, for a
+        `preflight` report alone: `nothing_to_plan_by_session`'s refinement
+        rung (`by_refine_session`, exactly one card, in Prep), because a plan
+        check runs before the plan is attached. A maintenance session is
+        refused first. The fields go through `card_run_steps.clean` here as
+        well; the channel's own clamp is defence in depth, never trusted.
+        What is stored is the run's statement: the daemon vouches only for
+        when it arrived and which session sent it.
+        """
+        if self._board is None:
+            return None, "the board is not open"
+        if not session_id:
+            return None, "Dark Army could not tell which session asked"
+        if self._maintenance_stamped(session_id):
+            return None, _MAINTENANCE_PREP_ONLY
+        cleaned, refusal = card_run_steps.clean(fields)
+        if cleaned is None:
+            return None, refusal
+        cards = await self._board_call("by_session", session_id) or []
+        open_cards = self._narrow_batch_open(
+            [c for c in cards if c.get("column_name") != "done"])
+        card = None
+        if len(open_cards) > 1:
+            return None, ("this session is on more than one card — "
+                          "a human has to sort that out on the board")
+        if open_cards:
+            card = open_cards[0]
+        elif cleaned["step"] == "preflight":
+            refined = await self._board_call(
+                "by_refine_session", session_id) or []
+            if len(refined) > 1:
+                return None, ("this session matches more than one Prep card"
+                              " — a human has to sort that out on the board")
+            if refined and str(refined[0].get("column_name") or "") == "prep":
+                card = refined[0]
+        if card is None:
+            if cards:
+                return None, "that card is already done — nothing to record"
+            return None, "no card on Dark Army's board names this session"
+        row, detail = await self._board_call(
+            "record_run_step", card["id"], session_id, cleaned)
+        if row is None:
+            return None, detail
+        await self._publish_board()
+        props = {k: cleaned[k] for k in ("step", "verdict", "round", "cause",
+                                         "reason")}
+        for key in ("repairs", "gate_attempts"):
+            if cleaned[key] is not None:
+                props[key] = cleaned[key]
+        if cleaned["step"] == "repair":
+            props["verdict"] = "repair"
+        self.analytics().track("card_run_step_recorded", props)
+        return card, "recorded"
+
+    async def _handle_board_run_step_request(self, msg: dict) -> dict:
+        """`dark_army_report_step`, through Dark Army's channel.
+
+        `_handle_board_close_request`'s scope argument: the message carries
+        **no card id** and the schema has no property for one, so a forger who
+        reaches the port can only add a mark to the card that session already
+        runs (or, for a plan check, the Prep card it is already refining) —
+        a closed word on a card, nothing runs, nothing moves, nothing is
+        typed. Anyone loosening it to take a card id has deleted the
+        justification. A refusal is words for the agent and never fails a run.
+        """
+        port = int(msg.get("port") or 0)
+        session_id = (await self._board_request_session_fresh(port) or "") if port else ""
+        if not session_id:
+            return {"ok": False, "detail": "Dark Army could not tell which session asked"}
+        if self._board is None:
+            return {"ok": False, "detail": "the board is not open"}
+        card, detail = await self.run_step_by_session(session_id, {
+            k: msg.get(k) for k in ("step", "verdict", "round", "cause",
+                                    "reason", "repairs", "gate_attempts")
+            if k in msg})
+        if card is None:
+            return {"ok": False, "detail": detail}
+        return {"ok": True, "detail": detail,
                 "card_id": card["id"], "column": card["column_name"],
                 "title": card["title"]}
 
@@ -8603,7 +8702,8 @@ class BoardVerbsMixin:
     async def _spawn_mission_terminal(self, *, least_used: bool = False,
                                       account: Optional[dict] = None,
                                       reason: str = "",
-                                      prompt: Optional[str] = None) -> tuple:
+                                      prompt: Optional[str] = None,
+                                      local: str = "") -> tuple:
         """Spawn one Mission Control terminal: `(ok, detail, spawned)` where
         `spawned` is `(handle, root, label, brief_digest)` on success. The
         checks `open_mission` always made — own checkout, enrolled, brief,
@@ -8619,7 +8719,12 @@ class BoardVerbsMixin:
         (`account_handoff.py`): an explicit account is wrapped through
         `_wrap_on_account` (folder re-check, trust copy, Remote Control), and
         `prompt` replaces `mission.OPENING_PROMPT` — the hand-off's constant
-        head and brief. No surface can set them."""
+        head and brief. No surface can set them.
+
+        `local` (an extra tab's, already allowlisted and re-checked by
+        `open_mission_tab`) is an Ollama tag: `--model <tag>` follows the
+        executable, `dispatch.local_argv` leads last, and both account
+        branches are skipped (`docs/local-model.md`)."""
         loop = asyncio.get_running_loop()
         root = await loop.run_in_executor(None, _find_own_checkout)
         if not root:
@@ -8661,7 +8766,11 @@ class BoardVerbsMixin:
             mission.allowed_tools(canonical, sorted(roots)), mission.AGENT_NAME,
             prompt if prompt is not None else mission.OPENING_PROMPT,
             display_name=mission.NAME, session_id=session_id)
-        if account is not None:
+        if local:
+            logger.info("launch on the local model: %s", local)
+            argv = [argv[0], "--model", local, *argv[1:]]
+            argv = dispatch.local_argv(argv, local)
+        elif account is not None:
             argv, _account = await self._wrap_on_account(
                 argv, account, reason or "hand-off")
         elif least_used and self.launch_accounts_enabled:
@@ -8699,17 +8808,32 @@ class BoardVerbsMixin:
         self._mission = {**dict(self._mission or {}),
                          "extras": [dict(e) for e in extras]}
 
-    async def open_mission_tab(self) -> tuple:
+    async def open_mission_tab(self, local_model: str = "") -> tuple:
         """Open one more Mission Control terminal beside the main one — the
         Comm tab's **+**. `(ok, detail)`; `detail` is the new tab's id (a
         label minted here, never the terminal handle). Every check a fresh
         `open_mission` makes applies (`_spawn_mission_terminal`), under
         `_dispatch_lock`, and at most `MAX_MISSION_TABS` extras live at once
-        so a stuck press cannot fill the machine."""
+        so a stuck press cannot fill the machine.
+
+        `local_model` is a bare Ollama tag (the + choice's Local). Honoured
+        only while the Settings switch is on, its shape and its membership in
+        Ollama's own list re-checked here under the lock; a refusal opens
+        nothing and never falls back to Claude (`docs/local-model.md`)."""
+        local_model = str(local_model or "")
         if not self.board_dispatch_enabled:
             return False, "Dark Army is not allowed to start sessions (see the ⋯ menu)"
         async with self._dispatch_lock:
             loop = asyncio.get_running_loop()
+            tag = ""
+            if local_model:
+                if not self.__dict__.get("_mission_local_enabled", False):
+                    return False, MISSION_LOCAL_OFF_REFUSAL
+                tag = dispatch.local_tag(f"{dispatch.LOCAL_PREFIX}{local_model}")
+                if not tag or tag not in self._local_tags():
+                    self._local_launch_refused("mission", tag)
+                    return False, dispatch.LOCAL_MODEL_UNAVAILABLE_REFUSAL.format(
+                        tag=tag or local_model[:40])
             if not self._pty.connected:
                 return False, MISSION_HOST_RECONNECTING_REFUSAL
             live = [e for e in self._mission_extras()
@@ -8717,8 +8841,12 @@ class BoardVerbsMixin:
                     and not t.exited]
             if len(live) >= MAX_MISSION_TABS:
                 return False, MISSION_TABS_FULL_REFUSAL
-            ok, detail, spawned = await self._spawn_mission_terminal(
-                least_used=True)
+            if tag:
+                ok, detail, spawned = await self._spawn_mission_terminal(
+                    least_used=True, local=tag)
+            else:
+                ok, detail, spawned = await self._spawn_mission_terminal(
+                    least_used=True)
             if not ok:
                 return False, detail
             handle, canonical, label, _digest, pinned = spawned
@@ -8726,12 +8854,19 @@ class BoardVerbsMixin:
             now = time.time()
             self._set_mission_extras(live + [{
                 "id": tab_id, "handle": handle, "root": canonical,
-                "opened_at": now, "session_id": pinned}])
+                "opened_at": now, "session_id": pinned,
+                "local_model": tag}])
             await loop.run_in_executor(None, self._save_mission)
             self._adhoc_launches[secrets.token_hex(4)] = {
                 "project": label, "root": canonical, "handle": handle,
                 "at": now}
             logger.info("opened a Mission Control tab in %s", canonical)
+            try:
+                self._log_event("mission_tab_opened",
+                                detail={"kind": "local" if tag else "claude"})
+            except Exception:
+                logger.debug("could not log a Mission Control tab",
+                             exc_info=True)
             return True, tab_id
 
     async def close_mission_tab(self, tab_id: str) -> tuple:
@@ -8823,7 +8958,11 @@ class BoardVerbsMixin:
                         "alive": bool(self._pty.connected),
                         "opened_at": float(entry.get("opened_at") or 0.0),
                         # A person's name for the tab, `""` for `#2`, `#3`…
-                        "name": mission.clean_tab_name(entry.get("name"))})
+                        "name": mission.clean_tab_name(entry.get("name")),
+                        # The Ollama tag it runs on, `""` for Claude: from
+                        # the record at spawn, so the mark is there before
+                        # the first status line.
+                        "local_model": str(entry.get("local_model") or "")})
         return out
 
     async def end_mission(self) -> tuple:
@@ -8929,6 +9068,9 @@ class BoardVerbsMixin:
             "opened_at": float(record.get("opened_at") or 0.0),
             # Extra tabs opened with the Comm tab's +, oldest first.
             "tabs": self._mission_tabs_snapshot(),
+            # What the + offers: Claude or the local model, composed here
+            # once (`local_models.mission_offer`); the main tab is always Claude.
+            "local_offer": self._mission_local_offer(),
             # A person's name for the main tab, `""` for `main`.
             "main_name": mission.clean_tab_name(record.get("main_name")),
         }
@@ -11161,6 +11303,18 @@ class BoardVerbsMixin:
                 else:
                     card = linked
                     await self._publish_board()
+        if str(card.get("title") or "").strip().lower().startswith("friction: "):
+            # Counted, never a reason to refuse the card (the improvement
+            # loop's friction card; `pack` says whether its project has the
+            # agent pack). The ledger read runs off the loop.
+            try:
+                from dark_army_menubar import pack_ledger
+                entry = await loop.run_in_executor(
+                    None, pack_ledger.entry, str(card.get("root") or ""))
+                self.track_event("card_friction_filed",
+                                 {"pack": entry is not None})
+            except Exception:  # noqa: BLE001 - analytics never refuses a card
+                logger.debug("friction card not counted", exc_info=True)
         return {"ok": True, "detail": "added to the board",
                 "card_id": card["id"], "column": card["column_name"],
                 "project": card["project"],
