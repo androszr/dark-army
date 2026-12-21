@@ -56,7 +56,12 @@ final class CommAskStubTests: XCTestCase {
     }
 
     func testTheThinkingLabelMatchesTheDaemons() throws {
-        let py = try String(contentsOfFile: "../host/dark_army_daemon/conversation.py", encoding: .utf8)
+        // Tests/BobPanelTests/<file> → the repository root, whatever folder runs the tests.
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("host/dark_army_daemon/conversation.py")
+        let py = try String(contentsOf: url, encoding: .utf8)
         XCTAssertTrue(py.contains("THINKING_LEAD = \"\(CommAskStub.thinkingLead)\""))
     }
 }
