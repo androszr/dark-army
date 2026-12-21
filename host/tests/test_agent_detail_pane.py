@@ -69,7 +69,7 @@ def test_panes_left_the_rail_for_the_detail():
     assert view.count("StdoutPane(") == 0
     assert chat.count("StdoutPane(") == 1
     assert "messageHidden: true, chrome: false," in chat
-    assert "composerReplies: true)" in chat
+    assert "composerReplies: true," in chat
     assert view.count("TerminalPane(") == 0
     assert detail.count("StdoutPane(") == 1
     assert detail.count("TerminalPane(") == 1

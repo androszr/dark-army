@@ -305,7 +305,10 @@ concrete next steps he proposes, his recommendation first: review & merge a
 finished card, start a card, or hand something to Lead Agents or Support
 Agents. The last option is always **Stand by for now** (`chief.STAND_BY`).
 `chief.NEXT_QUESTION` carries the rule in the opening prompt and in every
-`BRIEFING` line (`chief.render`), and the brief states it. The question
+`BRIEFING` line (`chief.render`), and the brief states it. The status is
+written as reply text before the question: words only in his thinking never
+reach the chat (`chief.NEXT_QUESTION`; the chat shows them labelled as a
+fallback, `docs/comm-composer.md`). The question
 lands on the person's Needs you list like any other `AskUserQuestion`. The
 pick is the person's word, and **Stand by for now** means nothing is done.
 

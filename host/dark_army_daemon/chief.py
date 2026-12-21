@@ -52,6 +52,8 @@ STAND_BY = "Stand by for now"
 #: `AskUserQuestion` interview proposing the next steps, his recommendation
 #: first and `STAND_BY` last.
 NEXT_QUESTION = (
+    "Write the update as your reply's own text before that question; "
+    "words only in your thinking never reach the person. "
     "Then ask what next with one AskUserQuestion (header \"Next\"): up to "
     "three concrete next steps you propose — review & merge a finished "
     "card, start a card, hand something to Lead Agents or Support Agents "
