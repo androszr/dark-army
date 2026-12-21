@@ -549,7 +549,7 @@ async def test_a_disconnected_pty_host_refuses_transiently(
 
 
 @pytest.mark.asyncio
-async def test_a_dispatching_card_in_the_checkout_refuses_project_busy(
+async def test_a_dispatching_card_does_not_hold_lead_agents_off(
         daemon, checkout, monkeypatch):
     d, store = daemon
     opened: list = []
@@ -562,11 +562,10 @@ async def test_a_dispatching_card_in_the_checkout_refuses_project_busy(
     store.update(card["id"], {"link_state": "dispatching",
                               "column_name": "in_progress",
                               "dispatched_at": time.time()})
+    monkeypatch.setattr(d._pty, "owns", lambda pid: "h-mission")
     ok, detail = await d.open_mission()
-    assert not ok
-    assert detail == dispatch.PROJECT_BUSY_REFUSAL
-    assert dispatch.is_transient(detail)
-    assert opened == []
+    assert ok, detail
+    assert len(opened) == 1
 
 
 @pytest.mark.asyncio
