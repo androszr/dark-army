@@ -4401,6 +4401,9 @@ class BoardVerbsMixin:
                           if str(c.get("author") or "") == session_id
                           and not str(c.get("plan_path") or "")
                           and float(c.get("created_at") or 0.0) >= cutoff]
+            if not candidates:
+                candidates = await self._handoff_attach_candidates(
+                    session_id, path, prep)
         if not candidates:
             return None, ("no Prep card on Dark Army's board names this session — "
                           "file one with dark_army_add_card (bob_add_card "
@@ -4480,6 +4483,52 @@ class BoardVerbsMixin:
             # that is what the reply reports.
             self._schedule_auto_start(attached)
         return attached, detail
+
+    async def _handoff_attach_candidates(self, session_id: str, path: str,
+                                         prep: list) -> list:
+        """The third rung of `attach_plan_by_session`: a Lead Agents
+        conversation carrying the Chief Agent's hand-off
+        (`_carries_chief_handoff`) may attach a plan to the Prep card the
+        plan file's own `- **Card:**` header names — the case where one tab
+        filed a follow-up card and the Chief Agent handed its planning to
+        another tab, whose session neither refines nor authored it.
+
+        Narrow on purpose: the card must be in Prep, carry no plan, be bound
+        to no refinement run, and the plan file must lie inside that card's
+        own root (`_plan_path_refusal`). The call still names no card; the
+        header names exactly one or nothing. Any miss returns `[]`, so the
+        caller's usual refusal stands."""
+        carries = getattr(self, "_carries_chief_handoff", None)
+        if carries is None or not carries(session_id):
+            return []
+        open_cards = [c for c in prep or []
+                      if str(c.get("column_name") or "prep") == "prep"
+                      and not str(c.get("plan_path") or "")
+                      and not str(c.get("refine_session_id") or "")]
+        if not open_cards:
+            return []
+
+        def pick():
+            seen = set()
+            for card in open_cards:
+                root = str(card.get("root") or "")
+                key = dispatch.normalise_root(root)
+                if key in seen:
+                    continue
+                seen.add(key)
+                resolved, refusal = self._plan_path_refusal(root, path)
+                if refusal or not resolved:
+                    continue
+                named = str(board_workflow.read_plan_card(resolved) or "").strip()
+                if not named:
+                    return []
+                return [c for c in open_cards
+                        if str(c.get("id") or "") == named
+                        and dispatch.normalise_root(c.get("root") or "") == key]
+            return []
+
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(None, pick)
 
     @staticmethod
     def _pick_batch_member(candidates: list, card_id: str):
