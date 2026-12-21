@@ -27,6 +27,11 @@ struct DashboardView: View {
     var onInbox: () -> Void
     var onTerminals: () -> Void
     var onPage: (PanelView.Tab) -> Void
+    /// The Map (`FleetMapPane`), built by the panel because every press on
+    /// it is the panel's own navigation. The flag says whether the Map is
+    /// expanded to fill the wide pane (`map_full`) or one panel of the page
+    /// (`dashboard`).
+    var mapPane: (_ expanded: Bool) -> AnyView = { _ in AnyView(EmptyView()) }
     /// Opens the Terminals view on Lead Agents' terminals.
     var onMission: () -> Void = {}
     /// The project rail's choice (`BoardPanelMirror.projectFilter`): empty
@@ -48,9 +53,9 @@ struct DashboardView: View {
     /// it answers (or from an older daemon) the per-session resources box
     /// stands in.
     @State private var census: ProcessCensus? = nil
-    /// "show all" pressed on Decide now / the live fleet.
-    @State private var inboxExpanded = false
-    @State private var fleetExpanded = false
+    /// The Map's **expand**: it fills the wide pane, the page's other boxes
+    /// stepping aside until **collapse**.
+    @State private var mapExpanded = false
     @State private var resourcesExpanded = false
     /// The *what is using this Mac* box opens folded: a chevron in its
     /// header unfolds it.
@@ -137,30 +142,30 @@ struct DashboardView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 headline(f)
-                machine(f)
-                if let census, census.available {
-                    processes(f, census)
+                if mapExpanded {
+                    mapPanel(f)
                 } else {
-                    resources(f)
-                }
-                tiles(f)
-                // What needs a person and what is running share the left
-                // column; Lead Agents and the limits sit on the right.
-                HStack(alignment: .top, spacing: 14) {
-                    VStack(spacing: 14) {
-                        decisions(f)
-                        fleet(f)
+                    tiles(f)
+                    // The Map is the page's centre; the machine, the limits
+                    // and what is using this Mac sit in a row below it.
+                    mapPanel(f)
+                    HStack(alignment: .top, spacing: 14) {
+                        VStack(spacing: 14) {
+                            machine(f)
+                        }
+                        .frame(minWidth: 0, maxWidth: .infinity)
+                        VStack(spacing: 14) {
+                            limits(f)
+                            localModelBox(f)
+                        }
+                        .frame(minWidth: 0, maxWidth: .infinity)
                     }
-                    .frame(minWidth: 0, maxWidth: .infinity)
-                    VStack(spacing: 14) {
-                        missionControl(f)
-                        limits(f)
-                        localModelBox(f)
+                    if let census, census.available {
+                        processes(f, census)
+                    } else {
+                        resources(f)
                     }
-                    .frame(minWidth: 0, maxWidth: .infinity)
                 }
-                pipeline(f)
-                jumps
             }
             .padding(16)
             .frame(maxWidth: 1600, alignment: .leading)
@@ -488,7 +493,7 @@ struct DashboardView: View {
                     missions: f.tileMissions, helpers: f.tileHelpers, idle: idle),
                  symbol: "sparkles",
                  tone: DashboardRules.tone(warn: false, empty: f.tileWorking == 0),
-                 action: { onPage(.agents) })
+                 action: { mapExpanded = false })
             Tile(label: "to review", value: "\(done)",
                  line: "finished cards in Done", symbol: "checklist",
                  tone: DashboardRules.tone(warn: done > 0, empty: done == 0),
@@ -502,112 +507,16 @@ struct DashboardView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    // MARK: - decide now (the Inbox tab, wide)
+    // MARK: - row helpers
 
-    private func decisions(_ f: Figures) -> some View {
-        let items = f.shownInbox
-        let cut = DashboardRules.shown(count: items.count, cap: 8, expanded: inboxExpanded)
-        let elsewhere = DashboardRules.elsewhere(total: inbox.count, shown: items.count)
-        return DashPanel(title: "decide now", symbol: "signpost.right",
-                  ink: inbox.isEmpty ? Theme.phosphor : Theme.amber,
-              trailing: "open inbox", onTrailing: onInbox) {
-            if items.isEmpty {
-                Text(inbox.isEmpty ? "Nothing is waiting on you."
-                                   : "Nothing is waiting on you here.")
-                    .font(Theme.mono(11)).foregroundStyle(Theme.dim)
-                    .padding(12)
-            } else {
-                ForEach(items[..<cut.rows]) { item in
-                    Button { onOpenItem(item) } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            Text(item.kind.word.lowercased())
-                                .font(Theme.mono(9, weight: .bold))
-                                .foregroundStyle(Theme.amber)
-                                .frame(width: 60, alignment: .leading)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.title)
-                                    .font(Theme.prose(12, weight: .semibold))
-                                    .foregroundStyle(Theme.phosphorBright)
-                                    .lineLimit(1)
-                                Text(item.project.isEmpty ? item.detail
-                                     : item.project + " · " + item.detail)
-                                    .font(Theme.mono(10))
-                                    .foregroundStyle(Theme.dim)
-                                    .lineLimit(1)
-                            }
-                            Spacer(minLength: 4)
-                            if item.since > 0 {
-                                waitClock(since: item.since)
-                            }
-                            Text("open ↗").font(Theme.mono(10)).foregroundStyle(Theme.phosphor)
-                        }
-                        .padding(.horizontal, 12).padding(.vertical, 7)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .clickable()
-                    .accessibilityLabel("Open \(item.title)" + waited(item.since))
-                    Divider()
-                }
-                showAll(total: items.count, more: cut.more, expanded: $inboxExpanded,
-                        canFold: items.count > 8)
-            }
-            if let elsewhere {
-                // Nothing waiting is hidden silently by the scope.
-                Button(elsewhere + " →", action: onInbox)
-                    .buttonStyle(.plain)
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.amber)
-                    .clickable()
-                    .padding(12)
-                    .accessibilityHint("Opens Inbox")
-            }
-        }
+    private func name(_ agent: Agent) -> String {
+        agent.nickname.isEmpty ? String(agent.sessionId.prefix(6)) : agent.nickname
     }
 
-    /// How long a Decide now entry has waited, `12s` / `5m` / `1h` on the
-    /// fleet's own clock (`InboxView.waitedText`'s shape). A leaf: only this
-    /// `Text` rides the clock — on the second hand while under a minute,
-    /// then only when its words change (`DashboardAgeClock`) — and only
-    /// while the window can be seen (`TimelineView` keeps firing behind a
-    /// hidden one).
-    @ViewBuilder
-    private func waitClock(since: Double) -> some View {
-        if client.visible {
-            TimelineView(DashboardAgeClock(since: since)) { context in
-                ageText(FleetAge.text(startedAt: since, now: context.date.timeIntervalSince1970))
-            }
-        } else {
-            ageText(FleetAge.text(startedAt: since, now: Date().timeIntervalSince1970))
-        }
-    }
-
-    /// How long a live-fleet session has run, `ProcessTable.ageCell`'s three
-    /// branches: ticking while seen, one reading while hidden, a dash undated.
-    @ViewBuilder
-    private func runClock(startedAt: Double?) -> some View {
-        if let start = startedAt, start > 0, client.visible {
-            TimelineView(DashboardAgeClock(since: start)) { context in
-                ageText(FleetAge.text(startedAt: start, now: context.date.timeIntervalSince1970))
-            }
-        } else if let start = startedAt, start > 0 {
-            ageText(FleetAge.text(startedAt: start, now: Date().timeIntervalSince1970))
-        } else {
-            ageText(FleetAge.text(startedAt: nil, now: 0))
-        }
-    }
-
-    private func ageText(_ label: String) -> some View {
-        Text(label)
-            .font(Theme.mono(10).monospacedDigit())
-            .foregroundStyle(label == "—" ? Theme.faint : Theme.dim)
-            .frame(minWidth: FleetAge.width, alignment: .trailing)
-    }
-
-    /// The spoken age for a row's label, read once at the draw, not per tick.
-    private func waited(_ since: Double?) -> String {
-        let spoken = FleetAge.spoken(startedAt: since, now: Date().timeIntervalSince1970)
-        return spoken.isEmpty ? "" : ", " + spoken
+    private func doing(_ agent: Agent) -> String {
+        if !agent.cardTitle.isEmpty { return agent.cardTitle }
+        if !agent.name.isEmpty { return agent.name }
+        return agent.agentActivity
     }
 
     /// The foot of a capped list: "show all N" while rows are left over,
@@ -627,160 +536,24 @@ struct DashboardView: View {
         }
     }
 
-    // MARK: - live fleet (the Agents tab, all projects)
+    // MARK: - the Map
 
-    private func fleet(_ f: Figures) -> some View {
-        let rows = f.shownLive
-        let cut = DashboardRules.shown(count: rows.count, cap: 10, expanded: fleetExpanded)
-        return DashPanel(title: "live fleet", symbol: "terminal", ink: Theme.phosphor,
-              trailing: "terminals", onTrailing: onTerminals) {
-            if rows.isEmpty {
-                Text(live.isEmpty ? "No session is running."
-                                  : "No session is running here.")
-                    .font(Theme.mono(11)).foregroundStyle(Theme.dim)
-                    .padding(12)
-            } else {
-                ForEach(rows[..<cut.rows]) { row in
-                  HStack(spacing: 0) {
-                    Button { onOpenAgent(row) } label: {
-                        HStack(spacing: 8) {
-                            Circle()
-                                .fill(row.category == .waiting ? Theme.amber
-                                      : row.category == .running ? Theme.phosphor : Theme.dim)
-                                .frame(width: 7, height: 7)
-                            Text(name(row.agent))
-                                .font(Theme.mono(11, weight: .bold))
-                                .foregroundStyle(Theme.phosphorBright)
-                                .frame(width: 90, alignment: .leading)
-                                .lineLimit(1)
-                            Text(row.agent.project)
-                                .font(Theme.mono(10)).foregroundStyle(Theme.dim)
-                                .frame(width: 90, alignment: .leading)
-                                .lineLimit(1)
-                            Text(doing(row.agent))
-                                .font(Theme.mono(10)).foregroundStyle(Theme.phosphorBright)
-                                .lineLimit(1)
-                            if LocalMark.shown(row.agent) {
-                                // The daemon says which sessions run on the
-                                // local model; nothing is inferred here.
-                                Text(LocalMark.word(row.agent))
-                                    .font(Theme.mono(9, weight: .bold))
-                                    .foregroundStyle(Theme.phosphor)
-                                    .padding(.horizontal, 3)
-                                    .overlay(Rectangle().strokeBorder(Theme.phosphor.opacity(0.6),
-                                                                      lineWidth: 1))
-                                    .accessibilityLabel(LocalMark.spoken(row.agent))
-                            }
-                            Spacer(minLength: 4)
-                            estimate(for: row.agent, board: f.snapshot.board)
-                            runClock(startedAt: row.agent.startedAt)
-                            if let ctx = row.agent.metrics.ctxUsedPct {
-                                Text("\(Int(ctx.rounded()))%")
-                                    .font(Theme.mono(10)).foregroundStyle(Theme.dim)
-                            }
-                        }
-                        .padding(.horizontal, 12).padding(.vertical, 6)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .clickable()
-                    .accessibilityLabel("\(name(row.agent)), \(doing(row.agent))"
-                                        + waited(row.agent.startedAt))
-                    // The way into the session's terminal, beside the row
-                    // rather than inside its button (a button in a button
-                    // takes no press of its own).
-                    if row.agent.ownTerminal || row.agent.canJump {
-                        Button { onOpenTerminal(row) } label: {
-                            Text("open ↗").font(Theme.mono(10)).foregroundStyle(Theme.phosphor)
-                                .padding(.trailing, 12).padding(.vertical, 6)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .clickable()
-                        .accessibilityLabel("Open \(name(row.agent))'s terminal")
-                    }
-                  }
-                }
-                showAll(total: rows.count, more: cut.more, expanded: $fleetExpanded,
-                        canFold: rows.count > 10)
+    /// The org chart, the view the rail's Map tab drew, as the page's centre
+    /// panel. Its size follows the panel's width (`fleetRailWidth` is the
+    /// pane's side + 24), so it is drawn square at the width the page gives it.
+    private func mapPanel(_ f: Figures) -> some View {
+        DashPanel(title: "map", symbol: "point.3.connected.trianglepath.dotted",
+                  ink: Theme.phosphor,
+                  tag: f.narrowed ? "selected project" : nil,
+                  trailing: mapExpanded ? "collapse" : "expand",
+                  onTrailing: { mapExpanded.toggle() }) {
+            GeometryReader { geo in
+                let side = min(geo.size.width, mapExpanded ? 900 : 640)
+                mapPane(mapExpanded)
+                    .environment(\.fleetRailWidth, side + 24)
+                    .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
             }
-        }
-    }
-
-    private func name(_ agent: Agent) -> String {
-        agent.nickname.isEmpty ? String(agent.sessionId.prefix(6)) : agent.nickname
-    }
-
-    private func doing(_ agent: Agent) -> String {
-        if !agent.cardTitle.isEmpty { return agent.cardTitle }
-        if !agent.name.isEmpty { return agent.name }
-        return agent.agentActivity
-    }
-
-    /// The bound card's estimated-progress ring and figure — the session
-    /// row's own (`ProcessRow.estimateSlot`), here with its percent beside
-    /// it. Nothing where the card is not running or has too little history.
-    @ViewBuilder
-    private func estimate(for agent: Agent, board: Board) -> some View {
-        if let est = cardCache.card(forSession: agent.sessionId, board: board)?.runEstimate {
-            HStack(spacing: 4) {
-                EstimateRing(fraction: RunEstimate.fraction(est), over: est.over,
-                             size: ProcessRow.estimateSize)
-                Text(est.over ? "over" : RunEstimate.percent(est))
-                    .font(Theme.mono(10).monospacedDigit())
-                    .foregroundStyle(est.over ? Theme.amber : Theme.dim)
-            }
-            .help(RunEstimate.line(est) ?? "")
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(RunEstimate.spoken(est))
-        }
-    }
-
-    // MARK: - Lead Agents (its own sessions, left out of the fleet)
-
-    private func missionControl(_ f: Figures) -> some View {
-        let mission = f.snapshot.mission
-        let narrowed = f.narrowed
-        return DashPanel(title: "lead agents · "
-                            + DashboardRules.missionCount(missions.count),
-                         symbol: "dot.radiowaves.left.and.right", ink: Theme.phosphor,
-                         tag: narrowed ? "all projects" : nil,
-                         trailing: "open", onTrailing: onMission) {
-            if missions.isEmpty {
-                Text("No Lead Agents is open.")
-                    .font(Theme.mono(11)).foregroundStyle(Theme.dim)
-                    .padding(12)
-            } else {
-                ForEach(missions) { row in
-                    let tab = DashboardRules.missionTab(
-                        sessionId: row.agent.sessionId, mainSessionId: mission.sessionId,
-                        mainName: mission.mainName, tabs: mission.tabs)
-                    let line = DashboardRules.missionLine(title: row.agent.name,
-                                                          activity: row.agent.agentActivity)
-                    Button(action: onMission) {
-                        HStack(spacing: 8) {
-                            Circle()
-                                .fill(row.category == .waiting ? Theme.amber
-                                      : row.category == .running ? Theme.phosphor : Theme.dim)
-                                .frame(width: 7, height: 7)
-                            Text(tab)
-                                .font(Theme.mono(11, weight: .bold))
-                                .foregroundStyle(Theme.phosphorBright)
-                                .frame(width: 60, alignment: .leading)
-                                .lineLimit(1)
-                            Text(line)
-                                .font(Theme.mono(10)).foregroundStyle(Theme.phosphorBright)
-                                .lineLimit(1)
-                            Spacer(minLength: 4)
-                        }
-                        .padding(.horizontal, 12).padding(.vertical, 6)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .clickable()
-                    .accessibilityLabel("Lead Agents \(tab), \(line)")
-                }
-            }
+            .frame(height: mapExpanded ? 840 : 600)
         }
     }
 
@@ -866,82 +639,6 @@ struct DashboardView: View {
             speedTesting = false
             if !result.ok { speedNote = result.detail }
             await client.refresh()
-        }
-    }
-
-    // MARK: - pipeline
-
-    private func pipeline(_ f: Figures) -> some View {
-        DashPanel(title: "pipeline", symbol: "arrow.triangle.branch", ink: Theme.phosphor,
-                  trailing: "board", onTrailing: onBoard) {
-            HStack(alignment: .top, spacing: 8) {
-                ForEach(f.stages, id: \.column) { stage in
-                    Button(action: onBoard) {
-                        HStack(alignment: .center, spacing: 12) {
-                            IconBadge(symbol: Self.stageSymbol(stage.column),
-                                      tone: DashboardRules.tone(warn: stage.warn,
-                                                                empty: stage.count == 0),
-                                      size: .stage)
-                            VStack(alignment: .leading, spacing: 3) {
-                                HStack(alignment: .firstTextBaseline) {
-                                    Text(stage.name).font(Theme.prose(12, weight: .semibold))
-                                        .foregroundStyle(Theme.phosphorBright)
-                                    Spacer()
-                                    Text("\(stage.count)").font(Theme.mono(20, weight: .bold))
-                                        .foregroundStyle(stage.warn ? Theme.amber : Theme.phosphorBright)
-                                        .monospacedDigit()
-                                }
-                                Text(stage.note).font(Theme.mono(10)).foregroundStyle(Theme.dim)
-                                    .lineLimit(1)
-                                if let closed = stage.closed {
-                                    Text(closed).font(Theme.mono(10)).foregroundStyle(Theme.dim)
-                                        .lineLimit(1)
-                                }
-                            }
-                        }
-                        .padding(10)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: Theme.corner)
-                            .stroke(stage.warn ? Theme.amber.opacity(0.6) : Theme.rule, lineWidth: 1))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .clickable()
-                    .accessibilityLabel("\(stage.name), \(stage.count), \(stage.note)"
-                                        + (stage.closed.map { ", " + $0 } ?? ""))
-                }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(12)
-        }
-    }
-
-    private static func stageSymbol(_ column: String) -> String {
-        switch column {
-        case "prep": return "square.and.pencil"
-        case "backlog": return "square.stack.3d.up"
-        case "in_progress": return "arrow.triangle.2.circlepath"
-        case "deploy": return "arrow.up.circle"
-        case "live": return "dot.radiowaves.left.and.right"
-        default: return "flag"
-        }
-    }
-
-    // MARK: - quick jumps
-
-    private var jumps: some View {
-        GlassGroup(spacing: 8) {
-        HStack(spacing: 8) {
-            Text("jump").font(Theme.mono(10)).foregroundStyle(Theme.dim)
-            JumpButton(title: "board", action: onBoard)
-            JumpButton(title: "inbox", action: onInbox)
-            JumpButton(title: "agents", action: { onPage(.agents) })
-            JumpButton(title: "map", action: { onPage(.map) })
-            JumpButton(title: "terminals", action: onTerminals)
-            JumpButton(title: "reports", action: { onPage(.reports) })
-            JumpButton(title: "history", action: { onPage(.history) })
-            Spacer()
-        }
         }
     }
 }

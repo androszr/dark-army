@@ -1085,8 +1085,12 @@ composer's figures and the widget stay Main's
 (`ComposerUsageRule.isMainAccount`; `docs/transport-contract.md`, *Usage
 bars name their account, never its email*).
 
-Five tabs (1 Dec 2026; Dashboard first since 6 Dec): Dashboard, Fleet, Board, **Comm** (`CommView.swift`,
-below), **Menu** (`MenuView.swift`), a grid **two across at every size** of
+Four tabs (21 Dec 2026): **Chief** (first, badged `needsYouCount`), **Dashboard**
+(tiles, then the **Map** — `FleetMapScreen`, a face press opens its sheet —
+limits, jumps; no Decide now, live fleet, Lead Agents or pipeline), Board and
+**Menu** (`MenuView.swift`). First launch lands on Chief. **Fleet** is a Menu
+tile (`MenuSection.fleet`); `PhoneTab.fleet` stays decodable and a link, draft or
+saved place naming it lands there (`landFleet`), as `comm` does. The Menu is a grid **two across at every size** of
 `MenuSection` tiles — History, Scouting, Manual checks, Plans, Rebuild &
 restart, Terminals, Files, Flags — with no Comm, Usage or Design system tile (the
 bundled Design system opens from Profile's ABOUT row), each pushed on the
@@ -1097,7 +1101,8 @@ draft, `bobphone://comm` and a saved place with `tab: "comm"` land on the Comm
 tab, and a section name still reads as `.menu`, so `bobphone://usage` lands. A
 saved place with `tab: "menu"` and `menuSection: "comm"` lands on the grid,
 the section being gone. Five is the tab bar's ceiling; a sixth would fold into
-More (`PhoneTab.allCases.count == 5` is pinned). Pinned by
+More (four are drawn; `PhoneTab.allCases` still lists `fleet` and `comm`, which
+are never tab items). Pinned by
 `host/tests/test_phone_menu.py`.
 
 **Feature flags open from the Menu's Flags tile.** `MenuSection.flags` (appended

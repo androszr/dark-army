@@ -168,7 +168,7 @@ window is **unscaled**.
 the pane (`toggleFullText`), D dismisses, S stops, R deletes, W closes the
 terminal, `/` filters, `?` opens the shortcut sheet, ⌘K the command
 palette, ⌥⌘0 hides or shows the fleet rail, ⌃Tab / ⌃⇧Tab walk the
-rail's tabs (Inbox → Agents → Map → History → Reports, wrapping), and
+board and the tucked pages (board → Reports → Autopilot → History → Scouting, wrapping), and
 Escape climbs `RailLayout.escapeRung`: give up a text box (reply,
 terminal input or filter), then close an open History run, then a chosen
 History day, then leave History, an open report, Reports, the Terminals
@@ -185,7 +185,7 @@ composed from the same table — a view, never a tooltip (*The palette, the
 sheet and the rail*, below). The words are
 `Verbs.swift`'s, the list the phone shares. **A plain Tab is AppKit's**:
 it walks the keyboard focus between the drawn buttons (Full Keyboard
-Access) and is never consumed; the rail's tabs moved to ⌃Tab, handled only
+Access) and is never consumed; the page walk is ⌃Tab, handled only
 while no text box holds the caret. Stop and Delete are also drawn —
 `StopBar` where `canStop`, `DeleteBar` on an abandoned row, in the
 `StdoutPane` over the same `RowActions` gate — so the arm the letters set
@@ -282,11 +282,11 @@ An outside push-to-talk shortcut set to ⌥⌘ and a digit would fire here too.
 - **The fleet rail is dragged between 360 and 640pt** (`FleetRailLayout`,
   `FleetRailDivider`): the hairline has a 7pt grab with the left-right
   resize cursor, the width moves live and is saved once on release, a
-  double click puts back the standard 520 (`PanelMetrics.width`, still the
-  default). The width is kept in `panel-position.json` under the **new**
+  double click puts back the standard 400 (`FleetRailLayout.standard`;
+  it was 520, `PanelMetrics.width`, until the Chief column on 21 Dec 2026). The width is kept in `panel-position.json` under the **new**
   key `fleet_rail_width` and the hidden state under `fleet_rail_hidden`,
   merge writes beside the frames and folds: an absent, malformed or
-  out-of-bounds width reads as 520, an absent or non-boolean hidden flag
+  out-of-bounds width reads as 400, an absent or non-boolean hidden flag
   as shown, the defaults remove their keys, and an older build ignores
   both. The map sizes off the drawn width (`EnvironmentValues.fleetRailWidth`).
   The window's floor still assumes the standard rail; a wider rail takes
@@ -584,7 +584,7 @@ on the board tile, the card window and the phone alike.
 and `bodyHeight` window arithmetic are gone. No `GeometryReader` may size the
 window from the window. `PanelView` still measures process-list content through
 `ListHeightKey` into its own `listMeasured`; `tableHeight` uses that measurement
-for the inner list, not for the outer window. The fleet rail is 520 logical
+for the inner list, not for the outer window. The Chief column is 400 logical
 points by default and dragged between 360 and 640 (above), while adaptive
 board tiles use 420–600 points in the remaining pane.
 Very narrow board panes can clip as documented in `PanelMetrics.boardTileMin`;
@@ -811,6 +811,13 @@ payload is sealed and carries no card title, so a card is named by its id.
 (`DashboardView.swift`, `DashboardRules` in `DashboardModels.swift`) is a
 page to keep open: it shows the rail's project choice and keeps time.
 
+**The dashboard fills the wide pane only (21 Dec 2026):** `dashboardOpen`
+dims, blocks and hides `widePane` alone, so the Chief column is never covered.
+Its centre is the Map (`DashboardView.mapPanel`, `PanelView.dashboardMap`);
+Decide now, the live fleet, Lead Agents, the pipeline and the jumps are gone
+(the scope and clock rules below still hold). A Needs you press lights the
+column's list (`needsFlash`).
+
 **The scope is the rail's, and nothing else's.** `PanelView.dashboard(inbox:)`
 hands it `boardMirror.projectFilter` and `snapshot.board.projectNames`; the
 call site keeps its pinned spelling. There is no scope control and no
@@ -831,20 +838,9 @@ the small words "all projects", and the pulse reads `live · N working across
 all projects`. The working tile counts the scoped rows; its helpers half is
 dropped (`workingLine(helpers: nil, …)`) because helpers carry no project.
 
-**The scoped pipeline counts the cards the panel holds.** Under All the
-pipeline is unchanged (`counts` / `open_counts`, "+N in closed projects").
-Under a scope it is `DashboardRules.scopedCounts` over `snapshot.board.cards`
-by the daemon's own column, Live cards taken off Done by id (`live.off_done`),
-Deploy and Live filtered by project. The stream asks for `done=review`, so a
-scoped Done means *awaiting review*, not every Done card; `counts` have no
-project dimension and are never summed.
-
-**Nothing waiting is hidden silently.** When the scope leaves Needs you
-entries out, Decide now ends with `DashboardRules.elsewhere` ("2 more waiting
-in other projects"), a press opening Inbox; an empty scoped list says
-"Nothing is waiting on you here." The needs-you tile counts the scope but
-stays amber while anything waits anywhere, and the bar's count stays
-fleet-wide.
+**Nothing waiting is hidden silently.** The needs-you tile counts the scope
+and says `DashboardRules.elsewhere` ("2 more waiting in other projects"); it
+stays amber while anything waits anywhere, and the bar's count stays fleet-wide.
 
 **The clock is a leaf.** Each wait (Decide now, from `InboxItem.since`; undated
 draws nothing), each running age (the fleet, from `Agent.startedAt`; undated
@@ -856,9 +852,6 @@ own `TimelineView(Clocks.SecondHand())`, drawn only while `client.visible` —
 reading otherwise. Never a `ForEach`, a panel or `body`
 (`plans/2026-12-05-panel-redraw-speed.md`). Worded *last change*, never
 *updated*: a quiet fleet sends no frame.
-
-**Long lists open in place.** Decide now caps at 8 rows and the fleet at 10
-(`DashboardRules.shown`); the foot line is "show all N", then "show fewer".
 
 **Every press leaves a way back.** A press on the dashboard (a tile, a row,
 Lead Agents, a pipeline box, a jump, the elsewhere line) sets

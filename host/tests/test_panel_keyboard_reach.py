@@ -128,7 +128,9 @@ def test_tab_is_handed_back_and_the_rail_tabs_ride_control_tab():
     assert code.index("TerminalFocus.holdsCaret(") < code.index("case 48:")
     view = _code(_read(PANEL_VIEW))
     assert "cycleRailTab(1)" in view and "cycleRailTab(-1)" in view
-    assert "let all = Tab.allCases" in _block(view, "private func cycleRailTab(")
+    # The rail has no tab strip (the Chief column): the chord walks the board
+    # and the tucked pages (21 Dec 2026).
+    assert "[nil] + Tab.tucked.map" in _block(view, "private func cycleRailTab(")
 
 
 def test_every_letter_resolves_to_its_intent(triage_probe):
@@ -403,7 +405,8 @@ def test_one_writer_claims_focus_and_every_claim_withdraws():
     reporter = _block(focus, "struct ReportsKeyboardFocus: ViewModifier {")
     assert ".focused($focused)" in reporter
     assert ".modifier(ClaimsKeyboardFocus(focused: focused, keys: keys, onPress: onPress))" in reporter
-    for path in (INBOX_VIEW, CARD_VIEW, ROW_BARS, PROJECT_TABS, PANEL_VIEW, BRAND_BAR,
+    # PanelView drew the rail's tab buttons; the Chief column has none.
+    for path in (INBOX_VIEW, CARD_VIEW, ROW_BARS, PROJECT_TABS, BRAND_BAR,
                  PROCESS_TABLE):
         assert ".reportsKeyboardFocus(" in panel_sources[path.name], path.name
     card = panel_sources["BoardCardView.swift"]

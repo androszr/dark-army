@@ -37,7 +37,7 @@ final class FleetRailLayoutTests: XCTestCase {
     func testTheBoundsAndTheStandard() {
         XCTAssertEqual(FleetRailLayout.min, 360)
         XCTAssertEqual(FleetRailLayout.max, 640)
-        XCTAssertEqual(FleetRailLayout.standard, PanelMetrics.width)
+        XCTAssertEqual(FleetRailLayout.standard, 400)
         XCTAssertEqual(FleetRailLayout.clamped(100), 360)
         XCTAssertEqual(FleetRailLayout.clamped(900), 640)
         XCTAssertEqual(FleetRailLayout.clamped(480.4), 480)

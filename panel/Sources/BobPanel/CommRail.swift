@@ -256,6 +256,10 @@ struct MissionTerminalColumn: View {
     /// from, handed in by the panel that owns `RowActions`; nil draws the
     /// chat's own card.
     var answers: (String) -> CommAnswers? = { _ in nil }
+    /// The Chief column (`ChiefColumn`) is on screen and mounts the Chief
+    /// Agent's chat: his entry here draws his terminal instead, so his
+    /// conversation is never mounted twice.
+    var chiefInColumn = false
 
     /// Open is the column's only verb, so in flight it *is* opening and
     /// the header may say "starting".
@@ -345,8 +349,9 @@ struct MissionTerminalColumn: View {
 
     /// Chat or terminal: the setting, unless flipped for this window's life.
     private var showsChat: Bool {
-        CommChat.showsChat(preference: client.context.settings.commChat, phone: false,
-                           flipped: tabChoice.flipped)
+        if chiefInColumn, extra?.chief == true { return false }
+        return CommChat.showsChat(preference: client.context.settings.commChat, phone: false,
+                                  flipped: tabChoice.flipped)
     }
 
     /// The **chat | terminal** switch beside +, for this window's life: both

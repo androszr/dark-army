@@ -1,11 +1,13 @@
 # Fleet activity map contract
 
-The panel rail's **Map** tab draws the factory as an org chart, top to bottom:
+The panel's dashboard draws the factory, as its centre panel, as an org chart,
+top to bottom (it was the rail's **Map** tab until 21 Dec 2026):
 **You**, the **Chief Agent**, **Lead and Support Agents**, the **board strip**
 (Prep, Backlog, In progress, Done, counted), **card agents** grouped under their
 card titles, and the **six stations** along the bottom. Scope: the selected
 project tab's live agents (all with no tab) plus Lead Agents' own sessions.
-The panel's rail and the phone's Menu > Map draw it. Inspired by lot-map (MIT); no code or art copied.
+The panel's dashboard (`DashboardView.mapPanel`, with an **expand** that fills
+the wide pane) and the phone's Dashboard and Menu > Map draw it. Inspired by lot-map (MIT); no code or art copied.
 
 **Tiers.** `FleetMap.role` sorts rows in `ProjectRailRules.split`'s order
 (chief, support, `CommRules.isMissionRow`, else card agent), pinned by a test.
@@ -76,9 +78,12 @@ its `mcp__<server>__` prefix (`shortTool`).
 counts, wraps groups, and shrinks portraits (48, 40, 32, 26pt at 13+): no
 `GeometryReader`.
 
-**Presses.** `PanelView.tapRow`; Lead Agents' main portrait opens Terminals,
-the Chief, a Support Agent or an extra tab opens its own tab
-(`pressSupport(tab.id)`). Counted as `fleet_map_portrait_pressed` (tier only).
+**Presses.** A project agent's face opens its row in the wide pane
+(`PanelView.show`, a way back to the dashboard); Lead Agents' main portrait
+opens Terminals, the Chief, a Support Agent or an extra tab its own tab
+(`pressSupport(tab.id)`). Counted as `fleet_map_portrait_pressed` (`tier`; on
+the Mac `where`: `dashboard` / `map_full`). The dashboard sets `fleetRailWidth`
+to its width + 24 (640pt at most, 900 expanded).
 
 **Motion.** One `TimelineView` on `AnimationTimelineSchedule(paused:)`, `paused`
 naming `visible`, `reduceMotion` and nothing in flight (calls, rings, glides,

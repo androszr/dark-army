@@ -2,7 +2,8 @@
 
 Bob, the **Chief Agent**, is the top of Dark Army's org chart
 (`plans/2026-12-20-chief-agent.md`). The person talks to him, from the
-Mac rail's top tile or the phone's **Chief Agent** tab. He hands the work
+Mac's **Chief column** (the right side of every view, `ChiefColumn.swift`),
+the rail's crown tile (his full terminal) or the phone's **Chief Agent** tab. He hands the work
 down: cards on the board, card starts, **Lead Agents** (Dark Army's standing
 conversation on Claude, the `mission` record) and **Support Agents** (the
 same on the local model). He also keeps the person told about everything
@@ -287,7 +288,7 @@ hands the pick back with `dark_army_delegate` and that `tab`.
 word: "give me his name, not tab id"). Every line that names a delegate tab
 — the delegate's reply ("handed to Lead Agents (Bravo)"), the `↩` and `❓`
 lines, the `⚠` "did not get N waiting hand-offs" line, the `⇢` line and the
-`who` of `mission.chief_asks` the Chief tab draws on the Mac and the phone —
+`who` of `mission.chief_asks` the Chief column and the phone's Chief tab draw —
 carries the pool entry's `label`, which `_delegate_name` makes the face the
 tab's session wears (`identity.LEAD_FACES`: Alpha on the main tab, then
 Bravo, Charlie, Delta; a cast name on a Support Agents tab), else the name
@@ -347,7 +348,7 @@ pick is the person's word, and **Stand by for now** means nothing is done.
 - `chief_card_done` (`manual_check`).
 - `chief_delegated` (`kind`).
 - `chief_briefing_sent` (`state`, `count`).
-- The panel's `chief_opened` (`surface: rail` / `banner` / `chief_tab` / `talk`).
+- The panel's `chief_opened` (`surface: rail` / `banner` / `column` / `palette` / `talk`).
 - `talk_used` (`target`, `outcome`), `comm_mic_used`, `comm_ask_dock_shown` and
   the phone's `phone_chief_talk_used`.
 - `reply_spoken` and the phone's `phone_reply_spoken` (`ended`, `cut`, `code`,
