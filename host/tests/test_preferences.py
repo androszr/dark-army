@@ -207,13 +207,22 @@ def test_a_failed_save_keeps_the_old_file_and_cleans_up(prefs_file, monkeypatch)
     survive untouched and no temp file accumulates."""
     import os as _os
     save_preferences(path=prefs_file, updates={"notification_sound": False})
-    monkeypatch.setattr(_os, "replace",
-                        lambda src, dst: (_ for _ in ()).throw(OSError("gone")))
+    first_bytes = prefs_file.read_bytes()
+    real_replace = _os.replace
+
+    def _replace(src, dst):
+        if str(dst) == str(prefs_file):
+            raise OSError("gone")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(_os, "replace", _replace)
     with pytest.raises(OSError):
         save_preferences(path=prefs_file, updates={"notification_sound": True})
     assert load_preferences(path=prefs_file)["notification_sound"] is False
+    prev = prefs_file.with_name(prefs_file.name + ".prev")
+    assert prev.read_bytes() == first_bytes
     leftovers = [p for p in prefs_file.parent.iterdir()
-                 if p.name != prefs_file.name]
+                 if p.name not in (prefs_file.name, prev.name)]
     assert leftovers == []
 
 

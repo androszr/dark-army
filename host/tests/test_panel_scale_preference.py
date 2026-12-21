@@ -5,9 +5,8 @@ from pathlib import Path
 
 from dark_army_daemon.api_server import ApiServer
 from dark_army_daemon.daemon import PHONE_PREFERENCES
-from dark_army_daemon.paths import PREFS_PATH, ensure_state_dir
 from dark_army_menubar.app import BobCompanionApp
-from dark_army_menubar.preferences import DEFAULTS, load_preferences
+from dark_army_menubar.preferences import DEFAULTS, load_preferences, save_preferences
 
 
 def _action_app():
@@ -54,9 +53,10 @@ def test_set_panel_scale_is_a_panel_action():
     assert "set_panel_scale" in BobCompanionApp.PANEL_ACTIONS
 
 
-def test_set_panel_scale_writes_the_key_and_leaves_the_rest():
-    ensure_state_dir()
-    PREFS_PATH.write_text(json.dumps({
+def test_set_panel_scale_writes_the_key_and_leaves_the_rest(tmp_path, monkeypatch):
+    from dark_army_menubar import app as app_mod
+    prefs = tmp_path / "preferences.json"
+    prefs.write_text(json.dumps({
         "notification_sound": False,
         "board_parallel": 2,
     }), encoding="utf-8")
@@ -67,20 +67,23 @@ def test_set_panel_scale_writes_the_key_and_leaves_the_rest():
             raise AssertionError(f"daemon.{name} should not be called")
 
     instance._daemon = _Boom()
+    monkeypatch.setattr(
+        app_mod, "save_preferences",
+        lambda updates: save_preferences(path=prefs, updates=updates))
     _dispatch(instance, "set_panel_scale", 150)
 
     assert instance._settings["panel_scale"] == 150
-    stored = json.loads(PREFS_PATH.read_text(encoding="utf-8"))
+    stored = json.loads(prefs.read_text(encoding="utf-8"))
     assert stored["panel_scale"] == 150
     assert stored["notification_sound"] is False
     assert stored["board_parallel"] == 2
 
 
-def test_absent_panel_scale_loads_as_one_hundred():
-    ensure_state_dir()
-    PREFS_PATH.write_text(json.dumps({"notification_sound": False}),
+def test_absent_panel_scale_loads_as_one_hundred(tmp_path):
+    prefs = tmp_path / "preferences.json"
+    prefs.write_text(json.dumps({"notification_sound": False}),
                           encoding="utf-8")
-    loaded = load_preferences()
+    loaded = load_preferences(prefs)
     assert loaded["panel_scale"] == 100
     assert loaded["notification_sound"] is False
 
