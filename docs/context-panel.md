@@ -26,7 +26,7 @@ menu bar (`panel_process.py`), not respawned per click.
 Map / Chief tab strip) on every top view: his face and mood, the counts, a
 short **Needs you** list (the `Inbox` rows, lit by the bar's status tally),
 his delegates' questions, then his chat. His question shows once, in the
-dock (`CommAskStub`); his chat mounts once (`ChiefPlacement`). 400pt by default, dragged 360–640. No
+dock (`CommAskStub`); his chat mounts once (`ChiefPlacement`); while his conversation is in the middle, the chat slot shows his team (`ChiefTeam.swift`). 400pt by default, dragged 360–640. No
 agents table: agents open from the Map, a Needs you row or a banner tap;
 nothing selects itself on open, arrows walk agents only while one is open,
 ⌃Tab walks the board and the tucked pages (`Tab` stays, always `.agents`).

@@ -186,6 +186,14 @@ PANEL_EVENTS: dict = {
         "tier": _set(("chief", "lead", "support", "agent")),
         "ring": _set(("working", "waiting", "failing", "asleep")),
         "where": _set(("dashboard", "map_full"))},
+    # The team panel in the right column while his conversation is in the
+    # middle (`plans/2026-12-21-right-column-team-panel.md`): once each time
+    # the slot turns to the team, and every press inside it.
+    "chief_team_shown": {"middle": _set(("chat", "terminal")), "waiting": bool,
+                         "under_way": (0, 50)},
+    "chief_team_pressed": {"target": _set((
+        "lead_preview", "lead_open", "card_open", "card_restart",
+        "chat_here", "team_here"))},
     # The Chief Agent's one-press status check-in
     # (`plans/2026-12-20-chief-status-button.md`).
     "chief_status_pressed": {"surface": _set(COMM_SURFACES)},
