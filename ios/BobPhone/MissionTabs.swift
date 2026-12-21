@@ -34,9 +34,12 @@ enum MissionTabRules {
     /// What a Lead Agents session is on, from its title: the `[Lead]:`
     /// prefix the title hook adds taken off, and `""` for the placeholder
     /// titles a session wears before its first request ("Lead Agents",
-    /// "Lead Agents - Ready").
+    /// "Lead Agents - Ready"). A title that starts `LA ` is the daemon's own
+    /// name for the tab (`LA Alpha: what it is on`, or `LA Alpha` while idle,
+    /// `mission.row_name`) and is shown unchanged.
     static func topic(_ title: String) -> String {
         var text = title.trimmingCharacters(in: .whitespaces)
+        if text.hasPrefix("LA ") { return text }
         for prefix in ["[Lead]:", "[Lead]", "[MC]:", "[MC]"] where text.hasPrefix(prefix) {
             text = String(text.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
             break

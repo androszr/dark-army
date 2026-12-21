@@ -3899,10 +3899,20 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             logger.info("Dismissing stale %s card for %s — %s",
                         card.get("hook"), session_id[:12], why)
 
-    def _forget_cleared_predecessors(self, session_id: str, pid: int) -> None:
+    def _forget_cleared_predecessors(self, session_id: str, pid: int,
+                                     origin_stamp: str = "") -> None:
         """A SessionStart from a pid that another session, active within
         `PID_DEDUP_FRESHNESS_SECONDS`, already holds is that process's
-        `/clear`: the earlier session has ended, and is forgotten as such."""
+        `/clear`: the earlier session has ended, and is forgotten as such.
+
+        When the new session is a Lead Agents one (`origin_stamp`, else the
+        stamp it already carries), the cleared tab's old row goes with it:
+        the predecessor's tombstone on the same pid is dropped and the new
+        session takes over its Lead face, so "LA Alpha" is one row, still
+        Alpha (21 Dec 2026: the old row stayed on screen, was relabelled, and
+        two rows read Delta). The predecessor may be a live entry (the
+        successor's start arrived first) or already a tombstone (its
+        `SessionEnd` did), so both are handled."""
         now_mono = time.monotonic()
         earlier = [
             sid for sid, entry in self._session_states.items()
@@ -3913,6 +3923,23 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             logger.info("Session %s ended by /clear: PID %d now runs session %s",
                         sid[:12], pid, session_id[:12])
             self._forget_session(sid, "cleared")
+        stamp = origin_stamp or str(
+            (self._session_states.get(session_id) or {}).get("origin") or "")
+        if origin.parse(stamp).get("by") != "mission":
+            return
+        for sid, rec in list(self._finished.items()):
+            stub = (rec or {}).get("stub") or {}
+            if (sid == session_id or not pid or stub.get("pid") != pid
+                    or origin.parse(str(stub.get("origin") or "")).get("by")
+                    != "mission"):
+                continue
+            identities = self.__dict__.get("_identities")
+            if identities is not None:
+                if not identities.hand_over(sid, session_id):
+                    identities.forget(sid)
+            self._finished.pop(sid, None)
+            logger.info("Lead Agents row %s replaced by %s after /clear",
+                        sid[:12], session_id[:12])
 
     async def _route_lifecycle(self, msg: dict) -> Optional[dict]:
         """The hook stream: a session's own life, fire-and-forget.
@@ -4193,7 +4220,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # replaces it with the roster TUI afterwards.
         dedup_pid = None if msg.get("provider") == "grok" else incoming_pid
         if event == "session_start" and dedup_pid is not None:
-            self._forget_cleared_predecessors(session_id, dedup_pid)
+            self._forget_cleared_predecessors(
+                session_id, dedup_pid,
+                "" if msg.get("provider") == "grok"
+                else str(msg.get("origin") or ""))
 
         # State transitions are recorded by diffing around this one call rather
         # than from inside _enter_state: several branches below assign `state`
@@ -6938,6 +6968,31 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             out.append(entry)
         return out
 
+    def _turn_over(self, sid: str) -> bool:
+        """Whether `sid`'s turn has ended, whatever it left running behind it.
+
+        A session in `waiting` or `sleeping` ended its turn. So did one whose
+        last Stop was *parked* (`turn_parked_at`: a background task, an async
+        helper still running — `_step_add` keeps its state, so the bucket
+        reads `running` and the strip rightly keeps drawing it as working)
+        and that no permission prompt holds. The Chief Agent's briefing and a
+        message addressed to a tab read this, so a Lead whose report is in
+        and whose tab sits at its prompt is not waited on for ever (21 Dec
+        2026). It never re-buckets a row: `categorize` is untouched."""
+        if not sid:
+            return False
+        if self._reconciled_categories().get(sid) in ("waiting", "sleeping"):
+            return True
+        return self._turn_parked_over(sid)
+
+    def _turn_parked_over(self, sid: str) -> bool:
+        """`_turn_over`'s second rung alone: the turn ended parked
+        (`turn_parked_at`) and no permission prompt holds the session. The
+        Chief Agent's briefing reads the agents snapshot's own bucket for
+        everything else, and asks only this of a row that reads `running`."""
+        stamp = (self._session_states.get(sid) or {}).get("turn_parked_at")
+        return bool(sid) and bool(stamp) and sid not in self._prompts_by_session()
+
     def _prompts_by_session(self) -> dict[str, dict]:
         """The oldest open permission prompt per *resolved* session.
 
@@ -7310,6 +7365,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         self._enter_state(session_id, "waiting" if asking else "working",
                           step.tool_name, step.now, create=True)
         self._session_states[session_id]["prompted"] = True
+        if not step.agent_id:
+            # The session's own tool call: it is working again.
+            self._session_states[session_id].pop("turn_parked_at", None)
 
     def _fresh_hook_ask(self, session_id: str, now: float) -> bool:
         """Is a hook-brokered ask for this session open and younger than
@@ -7353,14 +7411,22 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         entry = self._session_states.setdefault(
             session_id, {"state": "idle", "last_event": step.now})
         # A parked turn keeps its state (it is still working); only the
-        # clock moves. StopFailure is never parked.
+        # clock moves. StopFailure is never parked. The bucket stays
+        # `running`, so the strip, cards and alerts are untouched, but the
+        # *turn* is over: `turn_parked_at` records that for the one reader
+        # that needs it (`_turn_over`: the Chief Agent's briefing and a
+        # message addressed to the tab), and any later prompt, tool call or
+        # non-parked stop takes it away.
         if step.parked:
-            pass
+            entry["turn_parked_at"] = step.now
         elif step.hook == "Stop" or step.quiet:
+            entry.pop("turn_parked_at", None)
             entry["state"] = "idle"
         elif step.hook == "Notification":
+            entry.pop("turn_parked_at", None)
             entry["state"] = "confused"
         elif step.hook == "StopFailure":
+            entry.pop("turn_parked_at", None)
             already_failing = entry.get("state") == "error"
             entry["state"] = "error"
             # One run-health step per failed turn, but one diary line per
@@ -7402,6 +7468,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         again."""
         entry = self._session_states.setdefault(
             session_id, {"state": "thinking", "last_event": now})
+        # A prompt of any kind — a person's, or the harness handing a
+        # background task's result back — starts a turn: the parked one is
+        # over (`_turn_over`).
+        entry.pop("turn_parked_at", None)
         if machine:
             entry.update(state="thinking", last_event=now)
         else:
@@ -10251,8 +10321,20 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         except Exception:
             logger.debug("message queue detail failed", exc_info=True)
             details = {}
+        # A Lead's row also lists the Chief Agent's hand-offs waiting in its
+        # line (`chief.line_detail`), so the agent detail on the Mac and the
+        # phone shows what waits for it without a new drawing.
+        try:
+            waiting = self._chief_waiting_by_session()
+        except Exception:
+            logger.debug("Chief line detail failed", exc_info=True)
+            waiting = {}
         for stub in stubs:
-            if (d := details.get(stub.get("session_id"))):
+            sid = stub.get("session_id")
+            d = details.get(sid)
+            if sid in waiting:
+                d = chief.line_detail(waiting[sid], d)
+            if d:
                 stub["message_queue"] = d
             stub.update(self._session_capabilities(stub))
             # Beside the capabilities, never inside them: their return value is
@@ -10752,7 +10834,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             if origin.parse(origin_raw).get("by") == "mission":
                 name = (self._chief_row_name(sid, stub, transcript)
                         if self._is_chief_session(sid)
-                        else self._mission_row_name(sid, stub, transcript))
+                        else self._mission_row_name(
+                            sid, stub, transcript, nicknames.get(sid, "")))
             else:
                 name = self._session_name(sid, stub, transcript, reg)
             # A terminal Dark Army opened for a review, a deploy or a branch
@@ -11653,10 +11736,13 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                     self._compact_queue.append((sid, pid, provider))
         policy.forget(live)
 
-    def _mission_row_name(self, sid: str, stub: dict, transcript) -> str:
+    def _mission_row_name(self, sid: str, stub: dict, transcript,
+                          face: str = "") -> str:
         """Lead Agents' row name (`mission.row_name`). The request is the
         first turn a person typed — the spawn's `OPENING_PROMPT` is skipped —
-        and it is queued for a five-word title once, like any session's."""
+        and it is queued for a five-word title once, like any session's.
+        `face` is the Lead face the row wears; it leads the name (`LA Alpha:
+        …`), and without one the older `[Lead]: …` reads."""
         request = ""
         if transcript:
             try:
@@ -11667,7 +11753,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         if request:
             self._short_title_sids.add(sid)
             self._consider_title(sid, transcript, stub, request=request)
-        return mission.row_name(request, self._titles_shop.title_for(sid))
+        return mission.row_name(request, self._titles_shop.title_for(sid), face)
 
     def _chief_row_name(self, sid: str, stub: dict, transcript) -> str:
         """The Chief Agent's row name (`chief.row_name`), `_mission_row_name`'s rule with
@@ -13333,13 +13419,32 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             else:
                 pending.append(sid)
 
+        # Live Lead Agents tabs choose before any finished tombstone, so a
+        # row that has ended can never take a face a live tab is about to
+        # wear (four tabs plus one cleared tombstone was five rows on four
+        # faces: two rows read Delta). A tombstone keeps its face only when
+        # no live tab wears it, else it falls through to an ordinary name.
         lead_faces: set[str] = set()
-        keeping = [s for s in leads if held.get(s) in identity.LEAD_FACES]
-        for sid in keeping + [s for s in leads if s not in keeping]:
+        ended = {s for s in leads
+                 if s in self._finished and s not in self._session_states}
+        live_leads = [s for s in leads if s not in ended]
+        keeping = [s for s in live_leads if held.get(s) in identity.LEAD_FACES]
+        for sid in keeping + [s for s in live_leads if s not in keeping]:
             face = self._identities.name_for(sid, taken=lead_faces, mission=True)
             assigned[sid] = face
             lead_faces.add(face)
             self._identities.touch(sid)
+        for sid in (s for s in leads if s in ended):
+            if (held.get(sid) in identity.LEAD_FACES
+                    and held[sid] not in lead_faces
+                    and len(lead_faces) < len(identity.LEAD_FACES)):
+                face = self._identities.name_for(sid, taken=lead_faces,
+                                                 mission=True)
+                assigned[sid] = face
+                lead_faces.add(face)
+                self._identities.touch(sid)
+            else:
+                pending.append(sid)
 
         taken = set(claims)
         for name, claimants in claims.items():
@@ -16716,6 +16821,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         self._flags_task = asyncio.create_task(self._flags_tick())
         # The Chief Agent's briefing clock (`daemon_chief.py`): it pushes
         # only into the Chief Agent's own session, and only while he is alive.
+        # What was waiting for a Lead tab, and which questions he has already
+        # been told of, come back from `chief-lines.json` first (a missing or
+        # damaged file reads as empty); nothing is typed until he is alive.
+        self._chief_load_lines()
         self._chief_task = asyncio.create_task(self._chief_briefer())
 
         # the panel. A port already in use means another daemon owns it;

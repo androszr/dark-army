@@ -9303,6 +9303,14 @@ class BoardVerbsMixin:
             self._schedule_mission_save()
         if current:
             session_id = current
+        tabs = self._mission_tabs_snapshot()
+        # What waits for each Lead: the Chief Agent's hand-offs in its line
+        # and the terminal's own typing lane (`ChiefMixin._chief_line_details`),
+        # on each tab and, for the main tab, `main_message_queue`.
+        lines = self._chief_line_details(
+            [("main", session_id)] + [(t["id"], t["session_id"]) for t in tabs])
+        for t in tabs:
+            t["message_queue"] = lines.get(t["id"])
         return {
             "available": True,
             "alive": alive,
@@ -9312,12 +9320,14 @@ class BoardVerbsMixin:
             "name": mission.NAME,
             "opened_at": float(record.get("opened_at") or 0.0),
             # Extra tabs opened with the Comm tab's +, oldest first.
-            "tabs": self._mission_tabs_snapshot(),
+            "tabs": tabs,
             # What the + offers: Claude or the local model, composed here
             # once (`local_models.mission_offer`); the main tab is always Claude.
             "local_offer": self._mission_local_offer(),
             # A person's name for the main tab, `""` for `main`.
             "main_name": mission.clean_tab_name(record.get("main_name")),
+            # The main tab's `message_queue` (each extra tab carries its own).
+            "main_message_queue": lines.get("main"),
             # Questions waiting on the person, oldest first: the Chief
             # Agent's Actions tab (`docs/chief-agent.md`). No session id.
             "chief_asks": self.chief_asks_snapshot(),
