@@ -88,6 +88,7 @@ anonymous `distinct_id`.
 | `goal_thread_post_refused` | a goal-thread post is refused for the card's hourly post limit | `poster` | Do busy goals or looping cards hit the hourly post limit, and is 20 an hour too tight? | mapped |
 | `goal_thread_wake_landed` | a held goal-thread wake is typed, given up or dropped | `outcome`, `duration_seconds` | How often is a named card busy for so long that its wake gives up? | mapped |
 | `card_setup_ran` | a Start's own setup script finishes or fails (not a merge check) | `status`, `duration_seconds`, `resumed` | How long do setup scripts keep people waiting, and how often does a long one fail? | live |
+| `run_health_frozen` | a run's final run-health reading is written down (again only when a resumed run's later reading replaces it) | `size` (`typical` \| `large` \| `worrying` \| `unsized`), `attention`, `failed_calls` (quantised, omitted where not counted), `failed_kind` (`blocked` \| `bad_input` \| `module_missing` \| `not_found` \| `shell_exit` \| `tool_server` \| `other` \| `none`), `counted` | How often does a finished card run fight its environment, and which kind of failure dominates? | live |
 
 ### Panel
 

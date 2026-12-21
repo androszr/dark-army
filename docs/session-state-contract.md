@@ -259,6 +259,40 @@ read-only layers.
 - **Evictions** go through `_forget_session` (`_economy_forget` clears the
   counter, policy, trail offset and used-tool set).
 
+## Failed tool calls
+
+A card's run-health line says how many of the session's tool calls failed
+and what kind was most common (`failed 30, mostly failing commands`).
+
+- **Source.** `session_stats._fold_line` counts every `tool_result` the
+  transcript marks `is_error`, over the whole transcript from byte 0, the
+  same scope as `turns`: it survives a daemon restart and needs no Settings
+  switch. Published on the row's `stats` as `failed_calls` and
+  `failure_kinds`. It is not the stuck-turn watch (`tool_trail.read_since`,
+  one turn, a repeated call) and adds no loop-side counter.
+- **Kinds.** `tool_trail.run_failure_kind(name, text)` returns one of
+  `RUN_FAILURE_KINDS`, in tie-break order: `blocked` (a refusal),
+  `bad_input` (`<tool_use_error>`), `module_missing`, `not_found`,
+  `shell_exit`, `tool_server` (an `mcp__` call), `other`. A closed key; tool
+  output never leaves `tool_trail`. `failure_class` is unchanged (it feeds
+  `signature` and `repo_facts`).
+- **Reading.** `run_health.compose` publishes `failed_calls`, quantised like
+  turns (exact to 20, then floored to 5), and `failed_kind`, the most common
+  kind (`top_failure_kind`). Both are absent where nothing was counted: a
+  Codex or Grok row (`NO_CALL_TRAIL_PROVIDERS`) and a row whose stats carry no
+  count; `failed_kind` is also absent at 0. The clients draw nothing for nil
+  or 0. `attention` turns amber at `FAILED_CALLS_WORRY` (20) failures that are
+  at least a third of the run's turns (raw counts); `class` never moves.
+- **Frozen.** The final reading keeps both under the names `failed_calls` and
+  `failed_kind` in `run-health.json`, which the weekly retrospective
+  (`tools/retro.py`, median and largest per run) and the planned nightly Crew
+  check read. A kind outside the set is dropped on load; a resume's reading
+  with fewer failed calls does not replace the frozen one. The event
+  `run_health_frozen` counts each freeze.
+- **Limits.** The session's own calls only: helpers' transcripts
+  (`<session>/subagents/`) are not read, so an implement run's figure is a
+  floor. A batch card shows the session's figure, as `turns` does.
+
 ## A goal's thread wakes a card by name
 
 The sixth place the daemon acts on a session (`daemon_goal_thread.py`; the pure

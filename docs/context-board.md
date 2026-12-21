@@ -878,7 +878,8 @@ real columns and to what the prompt builders send.
   (`typical` / `large` / `worrying`, or `""` where the run cannot be
   sized), `basis` (`project` / `default`), `turns`, `tokens_k`, `ctx_pct`,
   `asks`, `refusals`, `attempts`, `returns`, `fix_rounds`, `attention`,
-  `live` — composed at decorate time by `run_health.compose` off the
+  `live`, `effort`, `stuck`, and `failed_calls` with `failed_kind` (*Failed
+  tool calls*, `docs/session-state-contract.md`) — composed at decorate time by `run_health.compose` off the
   cached agents snapshot row for the card's session (`_snapshot_row_in`;
   the rows the rail draws are the one source of `stats`, `metrics` and the
   counters) plus one `BoardStore.run_health_counts` read and one memoised
