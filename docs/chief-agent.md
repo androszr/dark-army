@@ -63,7 +63,7 @@ that happens below him. He never writes code.
 - **His row name** is `Bob - Ready`, then `[Chief]: ` followed by five
   words. A `BRIEFING` line is never his title.
 
-## His three verbs
+## His verbs
 
 Only the Chief Agent may call any of them; the daemon resolves the caller from
 the channel port, never from the message.
@@ -178,6 +178,15 @@ the channel port, never from the message.
   delegation lives in memory, so a hand-off made before a Dark Army restart
   no longer counts after it: Bob hands it again. Diary `chief_card_done`
   (`manual_check`, a bool).
+
+- **`dark_army_speed_up`** (`speed_up_request`) speeds one project up for a
+  while on the person's quoted word (`persons_word`) and ends it on `stop`:
+  the project's limit rises to at most six, its Prep cards without a plan are
+  planned while others build, and every extra place obeys the load ceiling,
+  the budget share and the usage limits. Nothing running is ever stopped, and
+  a restart ends it. The record, the holds and the wind-down are
+  `docs/speed-up.md`; a start queues a `⏩` line and an end a `⏹` line for his
+  next briefing (`_chief_note`).
 
 ## What a hand-off may do
 
@@ -298,6 +307,8 @@ turn ends. `chief.diff` turns what changed into lines:
 | ↩ | a delegate's answer (urgent) |
 | ❓ | a delegate's question for the person (urgent) |
 | ⇢ | a coordinated card's milestone handed to its Lead Agents tab |
+| ⏩ | a speed-up started (Dark Army's own line, urgent) |
+| ⏹ | a speed-up ended, and why (Dark Army's own line, urgent) |
 
 Lead Agents' own sessions and his own are left out of the waiting marks.
 
@@ -374,6 +385,31 @@ pick is the person's word, and **Stand by for now** means nothing is done.
   - His sessions count on his tile, not on Lead Agents'.
   - Comm's strip shows only his tab while it is chosen, with no **+**
     (`ProjectRailRules.isChief`, `stripIds`).
+- **Mac team panel (21 Dec 2026).** While Lead Agents › Chief is in the middle
+  (chat or terminal) the Chief column's lower slot shows his **team**
+  (`ChiefTeam.swift`) instead of his chat, so the chat is never in both
+  columns (`ChiefPlacement.slot`); his header, Needs you and the delegates'
+  queue above it are unchanged, and every other view keeps his chat there.
+  One row per Lead (face and the Map's state ring, name, job words, helpers
+  and age; an amber `⧗` line with the start of a hand-off of his still
+  waiting, from `mission.tabs[].message_queue` / `main_message_queue`);
+  a press opens a preview with its last words and **Open**. **Under way** lists
+  the cards his hand-offs started that are still in progress (at most five)
+  with the run's health and figures and one button, **Open**, or **Restart**
+  (armed, a second press within four seconds confirms; it is
+  `BoardState.startCard`, guards and all) when the card's assistant has gone.
+  **Landed** is the last three of the chain that finished in the past hour.
+  **Show his chat here** pins his chat to the right and puts his terminal in
+  the middle until the person leaves his tab or presses **Show the team
+  here**. Counted as `chief_team_shown` and `chief_team_pressed`. The phone
+  has no right column and shows none of this.
+  - The chain is `mission.chief_chain` (`chief_chain.py`, read off the diary
+    on every snapshot): `{cards: [{card_id, by: "chief"|"lead", tab, at}],
+    landed: [{card_id, title, nickname, at}]}`. A card is in it when he
+    started it (`chief_card_started`) or a Lead did on his hand-off
+    (`handoff_action` start / start_new_tab, ok, its diary detail
+    `handoff` not false: a start the person typed to the Lead directly is
+    not his). Never a session id or the person's word.
 - **Phone.** The bottom bar is Dashboard, Fleet, Board, **Chief Agent**,
   Menu (`PhoneTab.chief`). The Chief Agent tab is
   `CommView(chief: true)`: his one conversation with his header, opened

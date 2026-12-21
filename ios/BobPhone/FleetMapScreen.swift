@@ -56,6 +56,8 @@ struct FleetMapScreen: View {
     @ObservedObject var client: PhoneClient
     /// Whether this screen is the one in front (the Menu's `selected`).
     let selected: Bool
+    /// On the Dashboard: no scroll of its own, the page's scroll carries it.
+    var embedded: Bool = false
 
     @EnvironmentObject private var sheets: PhoneSheetRouter
     @Environment(\.scenePhase) private var scenePhase
@@ -135,30 +137,38 @@ struct FleetMapScreen: View {
             }
     }
 
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                PromptLine(path: "~/map")
-                if !activity.available || stations.isEmpty {
-                    CommentLine(text: "No activity yet")
-                } else {
-                    FleetRingLegend(font: 11)
-                    mapBody
-                        .frame(maxWidth: .infinity)
-                }
-                FleetFeedView(rows: FleetMap.feedRows(sessions: callsBySession,
-                                                      names: nameMap, in: ids),
-                              labels: Dictionary(stations.map { ($0.id, $0.label) },
-                                                 uniquingKeysWith: { first, _ in first }),
-                              moves: FleetMap.moveLines(moves.map { ($0.move, $0.title) }))
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            PromptLine(path: "~/map")
+            if !activity.available || stations.isEmpty {
+                CommentLine(text: "No activity yet")
+            } else {
+                FleetRingLegend(font: 11)
+                mapBody
+                    .frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, Self.sidePadding)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(GeometryReader { proxy in
-                Color.clear.preference(key: FleetWidthKey.self,
-                                       value: Double(proxy.size.width))
-            })
+            FleetFeedView(rows: FleetMap.feedRows(sessions: callsBySession,
+                                                  names: nameMap, in: ids),
+                          labels: Dictionary(stations.map { ($0.id, $0.label) },
+                                             uniquingKeysWith: { first, _ in first }),
+                          moves: FleetMap.moveLines(moves.map { ($0.move, $0.title) }))
+        }
+        .padding(.horizontal, Self.sidePadding)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(GeometryReader { proxy in
+            Color.clear.preference(key: FleetWidthKey.self,
+                                   value: Double(proxy.size.width))
+        })
+    }
+
+    var body: some View {
+        Group {
+            if embedded {
+                content
+            } else {
+                ScrollView { content }
+            }
         }
         .onPreferenceChange(FleetWidthKey.self) { measured = $0 }
         .background(Theme.bg)

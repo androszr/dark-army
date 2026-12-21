@@ -665,6 +665,29 @@ extension DecodeToleranceTests {
         XCTAssertEqual(thin.mergeTrips[0].window, 5)
         XCTAssertTrue(thin.mergeTrips[0].cards.isEmpty)
     }
+
+    // MARK: - the speed-up strip
+
+    func testABoardWithoutASpeedUpOrTheMarkerDecodesToNoneAndFalse() throws {
+        let board = try decode(Board.self, "{}")
+        XCTAssertTrue(board.speedUp.isEmpty)
+        XCTAssertFalse(board.speedUpStopWritable)
+        let junk = try decode(
+            Board.self, #"{"speed_up": "nope", "speed_up_stop_writable": "yes"}"#)
+        XCTAssertTrue(junk.speedUp.isEmpty)
+        XCTAssertFalse(junk.speedUpStopWritable)
+    }
+
+    func testASpeedUpEntryMissingKeysDecodesWithDefaults() throws {
+        let board = try decode(
+            Board.self, #"{"speed_up": [{"root": "/p", "line": "Sped up"}], "speed_up_stop_writable": true}"#)
+        XCTAssertEqual(board.speedUp.map(\.root), ["/p"])
+        XCTAssertEqual(board.speedUp[0].line, "Sped up")
+        XCTAssertEqual(board.speedUp[0].running, 0)
+        XCTAssertEqual(board.speedUp[0].planning, 0)
+        XCTAssertEqual(board.speedUp[0].budget, "")
+        XCTAssertTrue(board.speedUpStopWritable)
+    }
 }
 
 // MARK: - the Switch to local model offer
