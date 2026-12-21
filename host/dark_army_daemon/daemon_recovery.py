@@ -74,6 +74,20 @@ def journal_self_check(cards, open_after, actions=(), *, now=None,
     }
 
 
+def _start_superseded(card: dict, now: float) -> bool:
+    """Whether a card has moved on past an interrupted Start. A card whose
+    run `ended` before that Start's press is the Start's own to finish; one
+    that ended at or after it, or that is linked any other way, is not."""
+    link = str(card.get("link_state") or "")
+    if link in ("dispatching", "live"):
+        return True
+    if str(card.get("session_id") or "") and link != "ended":
+        return True
+    if link == "ended":
+        return float(card.get("session_ended_at") or 0.0) >= now
+    return False
+
+
 class RecoveryMixin:
     # --- the three helpers every journalled call site uses -----------------
     #
@@ -246,8 +260,9 @@ class RecoveryMixin:
         if spawn["result"] is None:
             await self._jr(rep, spawn, action_journal.INTERRUPTED,
                            "restart during spawn")
-            if card is not None and not str(card.get("link_state") or "") \
-                    and not str(card.get("session_id") or ""):
+            # No spawn result, so no press time: an `ended` card counts as
+            # the unlinked card it is (a restart's old run is over).
+            if card is not None and not _start_superseded(card, float("inf")):
                 await self._note_card(cid, card,
                                       action_journal.RESTART_DURING_START_NOTE,
                                       True)
@@ -291,7 +306,7 @@ class RecoveryMixin:
                            "already written")
             self._restore_receipts(cid, done, now)
             return
-        if link or str(card.get("session_id") or ""):
+        if _start_superseded(card, now):
             # Reset or started again meanwhile: left alone.
             await self._jr(rep, record, action_journal.INTERRUPTED,
                            "card moved on")
@@ -302,18 +317,23 @@ class RecoveryMixin:
             await self._note_card(cid, card,
                                   action_journal.RESTART_DURING_START_NOTE, True)
             return
+        restart = (str(card.get("link_state") or "") == "ended"
+                   and bool(str(card.get("session_id") or "")))
         fields = {"link_state": "dispatching", "column_name": "in_progress",
                   "dispatched_at": now, "dispatch_error": "",
-                  "queue_state": "", "queued_at": None}
+                  "queue_state": "", "queued_at": None,
+                  "session_id": "", "session_ended_at": None}
         await self._board_call("update", cid, fields, bump=False)
         await self._jr(rep, record, action_journal.REPLAYED)
         self._restore_receipts(cid, done, now)
         self._schedule_work_baseline(
             cid, str(spawn_payload.get("cwd") or spawn_payload.get("root") or ""),
             now)
+        extra = {"restart": True} if restart else {}
         self._log_card_event(card, "card_dispatched",
                              tool=str(spawn_payload.get("tool") or ""),
-                             root=str(spawn_payload.get("root") or ""))
+                             root=str(spawn_payload.get("root") or ""),
+                             **extra)
 
     async def _recover_worktree_prepare(self, action: dict, rep: dict) -> None:
         cid = str(action["subject"])

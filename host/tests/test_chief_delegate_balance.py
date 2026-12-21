@@ -10,7 +10,7 @@
    channel never cuts it.
 3. Self-balancing lines: every Lead busy and four open, an untargeted
    hand-off joins the shortest line, untied; a free Lead takes untied work
-   from a busy Lead's line and Bob gets one ⇄ line naming both; a tied line
+   from a busy Lead's line and the Chief Agent gets one ⇄ line naming both; a tied line
    (a relay, a follow-up) stays put. Each tab's line rides `mission.tabs`,
    and every hand-off result ends with each Lead's state.
 """

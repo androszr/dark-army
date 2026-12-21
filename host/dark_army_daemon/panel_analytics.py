@@ -185,7 +185,8 @@ PANEL_EVENTS: dict = {
     "fleet_map_portrait_pressed": {
         "tier": _set(("chief", "lead", "support", "agent")),
         "ring": _set(("working", "waiting", "failing", "asleep")),
-        "where": _set(("dashboard", "map_full"))},
+        "where": _set(("dashboard", "map_full")),
+        "tab": _set(("main", "extra", "none"))},
     # The team panel in the right column while his conversation is in the
     # middle (`plans/2026-12-21-right-column-team-panel.md`): once each time
     # the slot turns to the team, and every press inside it.
@@ -220,7 +221,8 @@ PANEL_EVENTS: dict = {
     # The Chief Agent's question dock: once per question or permission shown
     # (`plans/2026-12-21-chief-voice-chat-push-to-talk.md`).
     "comm_ask_dock_shown": {"surface": _set(("mac",)),
-                            "kind": _set(("question", "permission")), "chief": bool},
+                            "kind": _set(("question", "permission")), "chief": bool,
+                            "lead": _set(("text", "thinking", "none"))},
     # One hold of the Chief Agent's chat mic on the Mac.
     "comm_mic_used": {"outcome": _set(("sent", "picked", "kept", "empty", "refused"))},
     # The Chief Agent's reply read aloud after a spoken line, one per armed
@@ -230,11 +232,13 @@ PANEL_EVENTS: dict = {
                                     "replaced", "expired", "cancelled")),
                      "cut": bool, "code": bool, "question": bool,
                      "duration_seconds": (0, 600)},
-    # The right column's usage dials: which account's details were opened,
-    # by hover or a pinning click, and how full its rings were.
+    # The dashboard's usage dials and the top bar's rings: which account's
+    # details were opened, where, by hover or a pinning click, and how full
+    # its rings were.
     "usage_dial_opened": {"provider": _set(("claude", "codex", "grok", "other")),
                           "pinned": bool,
-                          "worst": _set(("calm", "tight", "critical", "unknown"))},
+                          "worst": _set(("calm", "tight", "critical", "unknown")),
+                          "where": _set(("dashboard", "top_bar"))},
     # A file opened in a Done card's CHANGES list: whether it is a test, its
     # listing index (tests sit lowest) and how many tests the page listed.
     "card_change_opened": {"is_test": bool, "position": (0, 200),

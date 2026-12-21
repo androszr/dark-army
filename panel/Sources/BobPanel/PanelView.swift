@@ -1681,8 +1681,14 @@ struct PanelView: View {
             if terminalsOpen { toggleTerminals() }
             return
         }
+        openMissionTab(tab)
+    }
+
+    /// Show one Lead Agents conversation (a tab id, `""` for the main one)
+    /// and never close anything: the Map's verb, unlike `pressMission()`.
+    private func openMissionTab(_ id: String) {
         if dashboardOpen { leaveDashboardForRail() }
-        MissionTabChoice.shared.selected = tab
+        MissionTabChoice.shared.selected = id
         terminalsMission = true
         CommFocusGesture.arm()
         if !terminalsOpen { toggleTerminals() }
@@ -3103,22 +3109,29 @@ struct PanelView: View {
         let ring = FleetMap.ringState(
             category: row.category,
             errors: client.snapshot.fleetActivity.sessions[row.agent.sessionId]?.errors ?? 0)
+        let word = FleetMapPress.tabWord(FleetMapPress.target(
+            sessionId: row.agent.sessionId, originBy: row.agent.originBy,
+            mission: client.snapshot.mission))
+        // One rare line, enum words only: where the press went.
+        Trace.log("map press \(role.rawValue) → \(word)")
         PanelAnalytics.track("fleet_map_portrait_pressed",
-                             ["tier": role.rawValue, "ring": ring.rawValue, "where": place])
+                             ["tier": role.rawValue, "ring": ring.rawValue,
+                              "where": place, "tab": word])
     }
 
-    /// A mission-tier portrait: a mission tab's own conversation (the Chief
-    /// Agent's, a Support Agent's, an extra Lead Agents tab), else Lead Agents'
-    /// main terminal. Over the dashboard each press opens it (`pressSupport`
-    /// and `pressMission` leave the dashboard first).
+    /// A mission-tier portrait: its own conversation, the main tab's
+    /// included (`FleetMapPress.target`), opened by the non-toggling
+    /// `openMissionTab`. Never the rail tile's `pressMission()`, which closes
+    /// the view when Lead Agents already shows.
     private func pressMissionRow(_ row: SectionRow) {
-        let sid = row.agent.sessionId
-        if let tab = client.snapshot.mission.tabs.first(where: {
-            $0.sessionId == sid && !$0.sessionId.isEmpty
-        }) {
-            pressSupport(tab.id)
-        } else {
-            pressMission()
+        switch FleetMapPress.target(sessionId: row.agent.sessionId,
+                                    originBy: row.agent.originBy,
+                                    mission: client.snapshot.mission) {
+        case .missionTab(let id):
+            openMissionTab(id)
+        case .row:
+            leaveDashboard()
+            show(row)
         }
     }
 
@@ -3485,68 +3498,18 @@ struct PanelView: View {
                 Spacer()
             }
             .contentShape(Rectangle())
-            // Offline and the budget chips live here, beside the tallies.
-            // The brand bar's subtitle also says offline; the chips are the
-            // account reading, not a restatement of that word.
+            // Offline lives here, beside the tallies. The account limit
+            // chips that sat here left on 21 Dec 2026: the top bar's usage
+            // rings already read each account's window, and the fleet
+            // signal below still says when a budget runs hot.
             if !client.connected {
                 Label("offline", systemImage: "bolt.horizontal.circle")
                     .font(.caption)
                     .foregroundStyle(Theme.muted)
-            } else {
-                // One chip per account, each wearing its own mark. A
-                // single max() across both providers used to report a
-                // number that was true of neither — the same trap
-                // `evaluate_global` avoids by grouping — and "5h" is
-                // Claude's window, not Grok's.
-                ForEach(budgets) { BudgetChipView(chip: $0) }
             }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-    }
-
-    /// The worst budget reading each account is showing, one entry per provider
-    /// that reported one. Claude first, then Grok — alphabetical is stable, and
-    /// a chip that jumps sides when a Grok session starts is a chip that has to
-    /// be re-read every time.
-    ///
-    /// Keyed by provider and, within Claude, by account
-    /// (`docs/launch-accounts.md`): Main's chip is the bare one, another
-    /// account's reads "Claude · <label>".
-    private var budgets: [BudgetChip] {
-        struct Key: Hashable, Comparable {
-            var provider: String
-            var account: String
-            static func < (a: Key, b: Key) -> Bool {
-                (a.provider, a.account) < (b.provider, b.account)
-            }
-        }
-        var worst: [Key: Double] = [:]
-        var cycle: [Key: String] = [:]
-        for agent in snapshot.agents.running {
-            let provider = agent.provider.isEmpty ? "claude" : agent.provider
-            let key = Key(provider: provider,
-                          account: provider == "claude" ? agent.account : "")
-            // The cycle is taken from whichever row carries one, not from the
-            // row that happens to hold the worst reading: the same account's
-            // sessions report the same window, and only some of them name it.
-            if cycle[key] == nil,
-               let named = agent.metrics.budgetCycle, !named.isEmpty {
-                cycle[key] = named
-            }
-            guard let pct = agent.metrics.fiveHourPct else { continue }
-            worst[key] = max(worst[key] ?? pct, pct)
-        }
-        return worst.keys.sorted().map { key in
-            let pct = worst[key] ?? 0
-            let window = key.provider == "claude" ? "5h" : (cycle[key] ?? "")
-            let figure = window.isEmpty ? "\(Int(pct))%" : "\(window) \(Int(pct))%"
-            return BudgetChip(
-                provider: key.provider,
-                label: key.account.isEmpty ? figure : "Claude · \(key.account) \(figure)",
-                tint: pct >= 90 ? Theme.danger : pct >= 75 ? Theme.attention : Theme.muted,
-                account: key.account)
-        }
     }
 
     /// The middle of the rail with no rows in it, which is two different

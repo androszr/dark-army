@@ -16,12 +16,30 @@ within reach of any other account on it.
 import json
 import logging
 import os
+import pwd
 import sys
 import tempfile
 import time
 from pathlib import Path
 
 logger = logging.getLogger("dark-army")
+
+
+def running_under_pytest() -> bool:
+    """True inside a test run: ``pytest`` imported or ``PYTEST_CURRENT_TEST`` set."""
+    return "pytest" in sys.modules or bool(os.environ.get("PYTEST_CURRENT_TEST"))
+
+
+def real_state_dirs() -> tuple:
+    """The real account's state folders, whatever ``$HOME`` says.
+
+    Taken from the password database, so a test that monkeypatches ``HOME``
+    cannot hide them. Resolved: ``~/.bob-companion`` is a link to
+    ``~/.dark-army`` on a migrated Mac.
+    """
+    home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+    return tuple((home / name).resolve()
+                 for name in (".dark-army", ".bob-companion"))
 
 
 def _home() -> Path:
@@ -37,7 +55,7 @@ def _home() -> Path:
     ``pytest`` is only ever importable inside a test run — the frozen py2app
     bundle does not ship it — so production always takes the home branch.
     """
-    if "pytest" in sys.modules or os.environ.get("PYTEST_CURRENT_TEST"):
+    if running_under_pytest():
         return Path(tempfile.gettempdir()) / f"dark-army-tests-{os.getpid()}"
     return Path.home()
 
@@ -46,6 +64,9 @@ STATE_DIR = _home() / ".dark-army"
 
 SESSIONS_PATH = STATE_DIR / "sessions.json"
 PREFS_PATH = STATE_DIR / "preferences.json"
+# The file as it stood before the last save (docs/backups.md, *The settings
+# file's own copies*). Older builds ignore it.
+PREFS_PREV_PATH = STATE_DIR / "preferences.json.prev"
 PID_PATH = STATE_DIR / "daemon.pid"
 LOCK_PATH = STATE_DIR / "daemon.lock"
 # The PTY broker that outlives a Dark Army restart. The socket is how the
@@ -438,6 +459,7 @@ _PRIVATE_FILES = (MAINTENANCE_PATH.name,
                   # an interrupted or older panel.
                   "card-drafts.json",
                   "preferences.json",
+                  PREFS_PREV_PATH.name,  # last-good copy, 0600 like its original
                   "enrollment.json",
                   AGENT_PACK_PATH.name,
                   # The second accounts' readings and channel marker

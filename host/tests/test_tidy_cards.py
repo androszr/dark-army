@@ -3,8 +3,9 @@
 
 `dark_army_tidy_cards` removes cards and sets their priority score. Its
 bounds are the daemon's: only Lead Agents may call it, only cards in
-Prep or Backlog with nothing running, starting, planning or queued on them,
-and a removal is the person's own `delete_card`. It is never pre-approved,
+Prep or Backlog with nothing running, starting or planning on them, and a
+removal is the person's own `delete_card` (which also refuses a card holding a
+queue place; a score on a queued card is allowed and re-places it). It is never pre-approved,
 so each call is a person's press on the permission prompt.
 """
 import pytest
@@ -172,3 +173,57 @@ def test_the_tool_is_claude_only_and_never_pre_approved():
     assert "dark_army_tidy_cards" not in codex
     rules = " ".join(mission.allowed_tools("/tmp/checkout"))
     assert "tidy_cards" not in rules
+
+
+def _queued(store, title, stamp, priority):
+    card = _card(store, title, column="backlog", priority=str(priority))
+    got, detail = store.update(card["id"], {"queue_state": "queued",
+                                            "queued_at": stamp})
+    assert got is not None, detail
+    return got
+
+
+@pytest.mark.asyncio
+async def test_a_queued_backlog_card_is_rescored_and_moves_ahead_of_lower_scores(
+        tmp_path, monkeypatch):
+    daemon, store = _board_daemon(tmp_path, monkeypatch)
+    try:
+        _queued(store, "a", 10.0, 40)
+        _queued(store, "b", 20.0, 30)
+        last = _queued(store, "c", 30.0, 20)
+        reply = await _tidy(daemon, priority={last["id"]: 90})
+        assert reply["ok"] is True
+        assert (reply["removed"], reply["rescored"], reply["refused"]) == (0, 1, 0)
+        assert str(store.get(last["id"])["priority"]) == "90"
+        assert store.queued_cards("bob")[0]["id"] == last["id"]
+    finally:
+        store.close()
+
+
+@pytest.mark.asyncio
+async def test_removing_a_queued_card_is_still_refused(tmp_path, monkeypatch):
+    daemon, store = _board_daemon(tmp_path, monkeypatch)
+    try:
+        card = _queued(store, "waiting", 10.0, 20)
+        reply = await _tidy(daemon, remove=[card["id"]])
+        assert (reply["removed"], reply["rescored"], reply["refused"]) == (0, 0, 1)
+        assert "queued to start" in reply["detail"]
+        assert store.get(card["id"])["queue_state"] == "queued"
+    finally:
+        store.close()
+
+
+@pytest.mark.asyncio
+async def test_a_running_or_refining_card_is_refused_a_rescore(
+        tmp_path, monkeypatch):
+    daemon, store = _board_daemon(tmp_path, monkeypatch)
+    try:
+        running = _card(store, "running", column="backlog")
+        store.update(running["id"], {"session_id": "s1"})
+        refining = _card(store, "planning", column="backlog")
+        store.update(refining["id"], {"refine_state": "live"})
+        reply = await _tidy(daemon, priority={running["id"]: 50,
+                                              refining["id"]: 50})
+        assert (reply["rescored"], reply["refused"]) == (0, 2)
+    finally:
+        store.close()
