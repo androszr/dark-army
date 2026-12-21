@@ -244,33 +244,46 @@ def test_rings_never_reach_sessions_json():
 
 # --- the loopback-only seam --------------------------------------------------
 
-def test_phone_picture_strips_the_section_and_keeps_the_rest():
-    state = {"counts": {}, "fleet_activity": {"available": True}, "agents": {}}
+def test_phone_picture_carries_the_section_and_strips_spend():
+    state = {"counts": {}, "fleet_activity": {"available": True}, "agents": {},
+             "spend": {"x": 1}}
     out = api_mod.phone_picture(state)
-    assert "fleet_activity" not in out
-    assert set(out) == {"counts", "agents"}
-    assert "fleet_activity" in state
+    assert out["fleet_activity"] == {"available": True}
+    assert set(out) == {"counts", "agents", "fleet_activity"}
+    assert "spend" in state
 
 
-def test_fleet_activity_is_omittable_and_loopback_only():
+def test_fleet_activity_is_omittable_and_rides_the_phone_picture():
     assert api_mod._OMITTABLE_SECTIONS[-6:] == (
         "maintenance", "setting_asks", "local_model",
         "magpie", "model_router", "local_split")
     assert "spend" in api_mod._OMITTABLE_SECTIONS
     assert api_mod._LOOPBACK_ONLY_SECTIONS == (
-        "fleet_activity", "spend", "setting_asks", "model_router",
-        "local_split")
+        "spend", "setting_asks", "model_router", "local_split")
 
 
 def test_the_relay_push_picture_goes_through_phone_picture():
     assert "phone_picture(self._api.state(" in inspect.getsource(relay_ws)
 
 
-def test_a_phones_digests_are_unchanged_by_the_section():
+def test_a_phones_digests_name_the_section():
     base = {"counts": {"a": 1}, "agents": {"b": 2}}
     with_fleet = dict(base, fleet_activity={"available": True})
-    assert (api_mod._state_digests(api_mod.phone_picture(with_fleet))
-            == api_mod._state_digests(base))
+    _, digests = api_mod._state_digests(api_mod.phone_picture(with_fleet))
+    assert "fleet_activity" in digests
+
+
+def test_the_phones_fleet_activity_stays_small_and_clock_free():
+    """Eight calls a session at most, words and counts only."""
+    steps = [("tool_use", "PreToolUse", "Read")] * 12
+    wire = fleet_map.compose(
+        {f"s{i}": _ring(*steps) for i in range(20)},
+        {f"s{i}": {"stats": {"tool_counts": {"Read": 3}}} for i in range(20)})
+    assert all(len(s["calls"]) <= fleet_map.MAX_CALLS_PER_SESSION
+               for s in wire["sessions"].values())
+    blob = json.dumps(wire)
+    assert len(blob) < 60_000
+    assert not re.search(r'"(at|before|ts|time|timestamp)\w*"', blob)
 
 
 def test_hooks_py_is_untouched_by_the_map():

@@ -96,14 +96,17 @@ NAMES: tuple[str, ...] = (
     "Androll", "Captcha", "Sawa", "Franio", "Zosia", "Ptys",
 )
 
-# Lead Agents' face, and no one else's. The character stays in `NAMES`
-# (every surface still draws it, and a crew trail that recorded it keeps its
-# face), but `name_for` hands it only to a session Dark Army opened as Lead
-# Agents — every Comm tab wears it at once — and never to any other agent:
-# not as a hash pick, not as a role preference, not as an overflow stem, and a
-# session that held it before the reservation is renamed on its next snapshot.
-# `Cast.missionFace` is the Swift mirror on the Mac and the phone.
-MISSION_FACE = "Captcha"
+# Lead Agents' faces, one per Comm tab (there are at most four), and no one
+# else's. Like the Chief's, they are staff portraits outside the cast roster
+# and the art-only list (`tools/chief_portrait_bake.py` bakes them from the
+# cast's own photographs into the brand folder's `lead-<slug>.png`), so they
+# never rotate onto anybody else. `name_for(mission=True)` hands each Lead
+# Agents session the first face no other Lead Agents tab wears, and a tab
+# keeps its face for life. `cast.character_for` and `Cast.character(for:)`
+# map each to its own slug; `Cast.leadFaces` is the Swift mirror on the Mac
+# and the phone. Captcha, the single face every tab once shared, is an
+# ordinary cast member again.
+LEAD_FACES: tuple[str, ...] = ("Alpha", "Bravo", "Charlie", "Delta")
 
 # The Chief Agent's face (`chief.py`): his own portrait, outside the cast
 # roster and the art-only list alike, so it never rotates onto anybody else.
@@ -196,7 +199,8 @@ def _in_cast(name: str) -> bool:
     once, which is the lesser of the two wrongs. Overflow names
     (`Cipher-1a2b`) keep their stem.
     """
-    return name in NAMES or name.split("-")[0] in NAMES
+    return (name in NAMES or name.split("-")[0] in NAMES
+            or name in LEAD_FACES)
 
 
 def ascii_name(text: str) -> str:
@@ -329,16 +333,23 @@ class IdentityStore:
                 self._dirty = True
             return CHIEF_FACE
         if mission:
-            # Lead Agents always wears its own face, whatever it held,
-            # and shares it with its other Comm tabs (`MISSION_FACE`).
-            if existing != MISSION_FACE:
-                self._sessions[session_id] = MISSION_FACE
+            # Each Lead Agents tab wears its own staff face (`LEAD_FACES`):
+            # the one it already holds while no other tab wears it, else the
+            # first free one. A fifth tab, past the four, shares by turn.
+            busy = {_stem(n) for n in taken}
+            if existing in LEAD_FACES and existing not in busy:
+                return existing
+            free = [f for f in LEAD_FACES if f not in busy]
+            face = free[0] if free else LEAD_FACES[
+                proposed_index(session_id) % len(LEAD_FACES)]
+            if existing != face:
+                self._sessions[session_id] = face
                 self._dirty = True
-            return MISSION_FACE
-        if existing and _stem(existing) not in (MISSION_FACE, CHIEF_FACE):
+            return face
+        if existing and _stem(existing) not in (*LEAD_FACES, CHIEF_FACE):
             return existing              # sticky: never rename a live row
 
-        held = {_stem(n) for n in taken} | {MISSION_FACE}
+        held = {_stem(n) for n in taken}
         wanted = ""
         for candidate in NAMES:
             if candidate.lower() == (preferred or "").strip().lower():
@@ -370,8 +381,6 @@ class IdentityStore:
             digest = hashlib.sha1(
                 session_id.encode("utf-8", "replace")).hexdigest()
             stem = NAMES[start]
-            if stem == MISSION_FACE:
-                stem = NAMES[(start + 1) % PRIMARY_CAST]
             name = f"{stem}-{digest[:4]}"
 
         self._sessions[session_id] = name
@@ -433,12 +442,9 @@ class IdentityStore:
         existing = self._sessions.get(session_id)
         if existing:
             return existing
-        index = proposed_index(session_id)
-        if NAMES[index] == MISSION_FACE:
-            index = (index + 1) % len(NAMES)
-        return NAMES[index]
+        return NAMES[proposed_index(session_id)]
 
 
-__all__ = ["IdentityStore", "IDENTITY_PATH", "NAMES", "ART_ONLY", "MISSION_FACE", "PRIMARY_CAST",
+__all__ = ["IdentityStore", "IDENTITY_PATH", "NAMES", "ART_ONLY", "LEAD_FACES", "PRIMARY_CAST",
            "QUOTES", "LEGACY_SLUGS", "ascii_name", "legacy_key", "quote_for", "current_crew",
            "proposed_index", "MAX_SESSION_ENTRIES"]

@@ -29,9 +29,17 @@ enum Cast {
     /// it is never a nickname a session wears. Mirrors `identity.ART_ONLY`.
     static let artOnly = ["overwatch"]
 
-    /// Lead Agents' face, worn by no other agent — the daemon hands it
-    /// only to Lead Agents' sessions. Mirrors `identity.MISSION_FACE`.
-    static let missionFace = "captcha"
+    /// Lead Agents' faces, one per Comm tab (four at most), worn by no
+    /// other agent: staff portraits in the brand folder
+    /// (`lead-<slug>.png`, `tools/chief_portrait_bake.py`), outside the cast
+    /// roster. Mirrors `identity.LEAD_FACES`, lowercased.
+    static let leadFaces = ["alpha", "bravo", "charlie", "delta"]
+
+    /// The face a Lead Agents tab wears: its nickname's, else the first.
+    static func leadFace(nickname: String) -> String {
+        let nick = nickname.lowercased()
+        return leadFaces.contains(nick) ? nick : leadFaces[0]
+    }
 
     enum State: String {
         case work, sleep, alert
@@ -45,11 +53,13 @@ enum Cast {
     static func portrait(_ slug: String) -> NSImage? {
         let key = slug.lowercased()
         if let hit = portraits[key] { return hit }
-        // The Chief Agent's portrait lives in the brand folder, outside
-        // the cast tree (`tools/chief_portrait_bake.py`).
+        // The Chief Agent's and Lead Agents' portraits live in the brand
+        // folder, outside the cast tree (`tools/chief_portrait_bake.py`).
         let url = key == "chief"
             ? PanelResources.url(folder: "brand", file: "chief-agent.png")
-            : PanelResources.url(folder: "portraits", file: "\(key).png")
+            : leadFaces.contains(key)
+                ? PanelResources.url(folder: "brand", file: "lead-\(key).png")
+                : PanelResources.url(folder: "portraits", file: "\(key).png")
         let image = url.flatMap { NSImage(contentsOf: $0) }
         portraits[key] = image
         return image
@@ -64,6 +74,8 @@ enum Cast {
         let nick = agent.nickname.lowercased()
         // The Chief Agent's own face (`identity.CHIEF_FACE`).
         if nick == "chief" { return nick }
+        // A Lead Agents tab's own face (`identity.LEAD_FACES`).
+        if leadFaces.contains(nick) { return nick }
         if names.contains(where: { $0.lowercased() == nick }) { return nick }
         let stem = nick.split(separator: "-").first.map(String.init) ?? nick
         if let match = names.first(where: { $0.lowercased() == stem }) {

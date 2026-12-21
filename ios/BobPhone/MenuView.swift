@@ -22,6 +22,8 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     // Appended after `magpie`: Comm left the tab bar for the Chief Agent
     // (20 Dec 2026) and lives here.
     case comm
+    // Appended after `comm`: the fleet activity map on the phone.
+    case map
 
     var id: String { rawValue }
 
@@ -51,6 +53,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .maintenance: return "Maintenance"
         case .magpie: return "Magpie"
         case .comm: return "Comm"
+        case .map: return "Map"
         }
     }
 
@@ -71,6 +74,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .maintenance: return "moon.stars"
         case .magpie: return "bird"
         case .comm: return "text.bubble"
+        case .map: return "map"
         }
     }
 
@@ -89,6 +93,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .accounts: return false
         case .maintenance: return false
         case .magpie: return false
+        case .map: return false
         }
     }
 
@@ -106,8 +111,9 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
              rebuild: Bool = false, files: Bool = false,
              flags: Bool = false, autopilot: Bool = false,
              accounts: Bool = false, maintenance: Bool = false,
-             magpie: Bool = false) -> Bool {
+             magpie: Bool = false, fleetMap: Bool = false) -> Bool {
         switch self {
+        case .map: return fleetMap
         case .magpie: return magpie
         case .maintenance: return maintenance
         case .accounts: return accounts
@@ -175,7 +181,8 @@ struct MenuView: View {
             maintenance: MaintenanceRules.lit(
                 supported: client.snapshot.board.maintenanceSupported,
                 section: client.snapshot.maintenance),
-            magpie: client.snapshot.magpie.supported)
+            magpie: client.snapshot.magpie.supported,
+            fleetMap: client.snapshot.fleetActivity.available)
     }
 
     var body: some View {
@@ -394,6 +401,17 @@ struct MenuSectionScreen: View {
                 MenuNotYet(path: "~/maintenance",
                            sentence: MaintenanceRules.unsupportedLine)
                     .navigationTitle("maintenance")
+            }
+        case .map:
+            // The org chart of the factory, read-only; an older Mac that
+            // publishes no section keeps the page that says so.
+            if client.snapshot.fleetActivity.available {
+                FleetMapScreen(client: client, selected: selected)
+                    .navigationTitle("map")
+            } else {
+                MenuNotYet(path: "~/map",
+                           sentence: "The map opens here once the Mac's Dark Army publishes its fleet activity.")
+                    .navigationTitle("map")
             }
         case .magpie:
             // The screen itself says why an unsupported, missing or

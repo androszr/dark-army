@@ -85,6 +85,10 @@ ALLOWED = {
         "the chat's helper monitor is a fixed-height tile (an 84pt screen and "
         "its name strip): reserved-height chrome, and a press opens the full "
         "banner in a popover",
+    ("FleetMapScreen.swift", ".lineLimit(1)"):
+        "the Map is a fixed-geometry chart: every name, lane word and note "
+        "sits in a cell whose width the layout computed, so the line cuts "
+        "where a wrap would land on its neighbour",
     ("Markdown.swift", ".lineLimit(2)"):
         "the same monitor's two-line tagline inside its fixed 84pt screen",
 }

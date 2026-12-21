@@ -1211,6 +1211,11 @@ six), 404 before the panel has published a list. The panel posts the list and
 `state` reads; none of the verbs is on `LAN_ACTIONS`, `REMOTE_ACTIONS` or
 `SESSION_ACTIONS`. The phone gets nothing.
 
+**The `fleet_activity` section rides both sealed doors** (the phone's Menu > Map,
+`docs/fleet-map-contract.md`): in `_OMITTABLE_SECTIONS`, no longer in
+`_LOOPBACK_ONLY_SECTIONS`. Words, ids, counts and call `seq` only; at most eight
+calls a session; no timestamp, path, command or key.
+
 **The local model rides the sealed doors in two places** (`docs/local-model.md`).
 `spawn_terminal` takes an **optional string `model`**, an Ollama tag (a non-string
 is a 400, as `root` and `tool` are): the daemon re-checks its shape

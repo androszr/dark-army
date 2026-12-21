@@ -272,14 +272,18 @@ enum FleetMap {
         let total = groupSizes.reduce(0, +)
         let portrait = portraitSize(count: total)
         let leadPortrait = 36.0
-        let youY = 22.0
-        let chiefY = 84.0
+        let youY = youFace / 2 + 8
+        let chiefY = youY + youFace / 2 + 22 + chiefFace / 2
+        // The Chief's face, state rule and name end here; the bus to the
+        // Lead and Support Agents runs below it, never through the name.
+        let chiefLabelBottom = chiefY + chiefFace / 2 + 2 + labelBlock
+        let leadBus = chiefLabelBottom + 10
         // Leads row: wraps past what the width holds.
-        let perRow = max(1, Int(width / 64))
+        let leadPitch = 72.0
+        let perRow = max(1, Int(width / leadPitch))
         let leadRows = max(1, Int((Double(max(leads, 1)) / Double(perRow)).rounded(.up)))
-        let leadPitch = 64.0
-        let leadRowH = leadPortrait + 30
-        let leadsTop = chiefY + 58
+        let leadRowH = leadPortrait + 4 + labelBlock + noteBlock + 14
+        let leadsTop = leadBus + 16 + leadPortrait / 2
         var leadPoints: [CGPoint] = []
         for i in 0..<leads {
             let row = i / perRow
@@ -288,21 +292,22 @@ enum FleetMap {
             let x = width / 2 + (Double(col) - Double(inRow - 1) / 2) * leadPitch
             leadPoints.append(CGPoint(x: x, y: leadsTop + Double(row) * leadRowH))
         }
-        let leadsBottom = leadsTop + Double(leadRows - 1) * leadRowH + leadPortrait / 2 + 22
+        let leadsBottom = leadsTop + Double(leadRows - 1) * leadRowH + leadPortrait / 2 + 2
+            + labelBlock + noteBlock
         // Board strip: four equal lanes.
-        let laneTop = leadsBottom + 12
-        let laneH = 30.0
+        let laneTop = leadsBottom + 18
+        let laneH = 28.0
         let laneW = (width - 8) / 4
         let laneRects = (0..<4).map {
             CGRect(x: 4 + Double($0) * laneW, y: laneTop, width: laneW - 2, height: laneH)
         }
         // Groups flow left to right and wrap.
         let pitch = portrait + 16
-        let rowH = portrait + 30
+        let rowH = portrait + 4 + labelBlock + 8
         let maxCols = max(1, Int((width - 16) / pitch))
         var frames: [FleetGroupFrame] = []
         var cursorX = 4.0
-        var cursorY = laneTop + laneH + 26
+        var cursorY = laneTop + laneH + 20
         var lineH = 0.0
         for size in groupSizes {
             let cols = max(1, min(size, maxCols))
@@ -323,8 +328,10 @@ enum FleetMap {
             cursorX += w + 6
             lineH = max(lineH, h)
         }
-        let groupsBottom = frames.isEmpty ? laneTop + laneH + 26 : cursorY + lineH
-        let stationsY = groupsBottom + 56
+        // No card agent running: one short line of words in place of the
+        // group boxes, not an empty field.
+        let groupsBottom = frames.isEmpty ? laneTop + laneH + 30 : cursorY + lineH
+        let stationsY = groupsBottom + (frames.isEmpty ? 30 : 48)
         let n = max(1, stations)
         let points = (0..<stations).map {
             CGPoint(x: width * (Double($0) + 0.5) / Double(n), y: stationsY)
@@ -333,8 +340,36 @@ enum FleetMap {
                               portrait: portrait, leadPortrait: leadPortrait,
                               you: CGPoint(x: width / 2, y: youY),
                               chief: CGPoint(x: width / 2, y: chiefY),
+                              leadBus: leadBus,
                               leads: leadPoints, lanes: laneRects,
                               groups: frames, stations: points)
+    }
+
+    /// The Chief Agent's face edge.
+    static let chiefFace = 44.0
+    /// The person's own face on the You node: Androll's portrait.
+    static let youFace = 32.0
+    static let youSlug = "androll"
+    /// Under a face: gap, state rule, gap, the name line.
+    static let labelBlock = 2.0 + 2 + 2 + 12
+    /// The current-station note under a Chief, Lead or Support face.
+    static let noteBlock = 2.0 + 10
+
+    /// How far below its face centre a portrait's whole block (face, rule,
+    /// name, note) is centred, so the face itself sits on the layout point.
+    static func portraitDrop(face: Double, note: Bool) -> Double {
+        (labelBlock + (note ? noteBlock : 0)) / 2
+    }
+
+    /// A tool name as a person reads it: an MCP tool loses its
+    /// `mcp__<server>__` prefix (`mcp__dark-army__dark_army_delegate` reads
+    /// `dark_army_delegate`); anything else is kept as it is.
+    static func shortTool(_ tool: String) -> String {
+        guard tool.hasPrefix("mcp__") else { return tool }
+        let rest = tool.dropFirst(5)
+        guard let sep = rest.range(of: "__") else { return tool }
+        let name = rest[sep.upperBound...]
+        return name.isEmpty ? tool : String(name)
     }
 }
 
@@ -370,6 +405,8 @@ struct FleetMapLayout: Equatable {
     var leadPortrait: Double
     var you: CGPoint
     var chief: CGPoint
+    /// The horizontal bus the Chief's hand-off lines branch from.
+    var leadBus: Double
     var leads: [CGPoint]
     var lanes: [CGRect]
     var groups: [FleetGroupFrame]

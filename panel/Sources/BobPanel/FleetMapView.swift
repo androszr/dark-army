@@ -102,7 +102,7 @@ struct FleetMapPane: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 8) {
+            VStack(spacing: 12) {
                 if !activity.available || stations.isEmpty {
                     Text("No activity yet")
                         .font(Theme.mono(11))
@@ -275,10 +275,13 @@ struct FleetMapPane: View {
             }
             .frame(width: side, height: layout.height)
             .accessibilityHidden(true)
+            youNode
+                .position(x: layout.you.x, y: layout.you.y)
             Text("You")
                 .font(Theme.mono(10, weight: .medium))
                 .foregroundStyle(Theme.phosphorBright)
-                .position(x: layout.you.x, y: layout.you.y)
+                .fixedSize()
+                .position(x: layout.you.x + FleetMap.youFace / 2 + 16, y: layout.you.y)
             if asks > 0 {
                 Text("❓\(asks)")
                     .font(Theme.mono(10, weight: .medium))
@@ -295,7 +298,14 @@ struct FleetMapPane: View {
                 Text("lead agents · none open")
                     .font(Theme.mono(9))
                     .foregroundStyle(Theme.faint)
-                    .position(x: layout.chief.x, y: layout.chief.y + 58)
+                    .position(x: layout.chief.x, y: layout.leadBus + 16)
+            }
+            if plan.groups.isEmpty, let lane = layout.lanes.last,
+               let station = layout.stations.first {
+                Text("no card agent running")
+                    .font(Theme.mono(9))
+                    .foregroundStyle(Theme.faint)
+                    .position(x: layout.width / 2, y: (lane.maxY + station.y - 9) / 2)
             }
             ForEach(Array(layout.lanes.enumerated()), id: \.offset) { i, lane in
                 let key = FleetMap.lanes[i]
@@ -317,16 +327,41 @@ struct FleetMapPane: View {
             ForEach(Array(plan.positions.keys.sorted()), id: \.self) { sid in
                 if let row = rowsById[sid], let at = plan.positions[sid] {
                     let kind = plan.roles[sid] ?? .agent
-                    let edge = kind == .chief ? 44.0
+                    let edge = kind == .chief ? FleetMap.chiefFace
                         : (kind == .agent ? layout.portrait : layout.leadPortrait)
+                    let noted = kind != .agent
                     portrait(row, size: edge, role: kind,
-                             labelWidth: kind == .agent ? layout.portrait + 16 : 64,
-                             note: kind == .agent ? nil : runningStation(sid))
-                        .position(x: at.x, y: at.y + 9)
+                             labelWidth: kind == .agent ? layout.portrait + 16 : 68,
+                             note: noted ? (runningStation(sid) ?? "") : nil)
+                        .position(x: at.x,
+                                  y: at.y + FleetMap.portraitDrop(face: edge, note: noted))
                 }
             }
         }
         .frame(width: side, height: layout.height)
+    }
+
+    /// The person at the top of the chart: Androll's portrait in a phosphor
+    /// ring, the monogram where the art is missing.
+    private var youNode: some View {
+        ZStack {
+            if let image = Cast.portrait(FleetMap.youSlug) {
+                Image(nsImage: image)
+                    .interpolation(.high)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: FleetMap.youFace, height: FleetMap.youFace)
+                    .clipShape(Circle())
+            } else {
+                Text("Y")
+                    .font(Theme.mono(12, weight: .medium))
+                    .foregroundStyle(Theme.phosphorBright)
+            }
+            Circle()
+                .stroke(Theme.phosphor.opacity(0.7), lineWidth: 1.5)
+                .frame(width: FleetMap.youFace + 3, height: FleetMap.youFace + 3)
+        }
+        .accessibilityLabel("You")
     }
 
     /// The station label of a running call, for the tiers that draw no paths.
@@ -364,15 +399,29 @@ struct FleetMapPane: View {
         return path
     }
 
+    /// The point a fraction `p` of the way along a polyline, by length.
+    private func along(_ points: [CGPoint], _ p: Double) -> CGPoint {
+        guard var last = points.first else { return .zero }
+        let legs = zip(points, points.dropFirst()).map { hypot($1.x - $0.x, $1.y - $0.y) }
+        var left = max(0, min(1, p)) * legs.reduce(0, +)
+        for (i, leg) in legs.enumerated() {
+            let to = points[i + 1]
+            if left <= leg, leg > 0 {
+                let f = left / leg
+                return CGPoint(x: last.x + (to.x - last.x) * f, y: last.y + (to.y - last.y) * f)
+            }
+            left -= leg
+            last = to
+        }
+        return last
+    }
+
     private func draw(_ gc: inout GraphicsContext, plan: FleetChartPlan, t: Double) {
         let layout = plan.layout
 
         // You, the Chief Agent and the edge between them.
-        gc.stroke(Path(ellipseIn: CGRect(x: layout.you.x - 28, y: layout.you.y - 11,
-                                         width: 56, height: 22)),
-                  with: .color(Theme.phosphor.opacity(0.6)), lineWidth: 1)
         var spine = Path()
-        spine.move(to: CGPoint(x: layout.you.x, y: layout.you.y + 11))
+        spine.move(to: CGPoint(x: layout.you.x, y: layout.you.y + FleetMap.youFace / 2 + 2))
         spine.addLine(to: CGPoint(x: layout.chief.x, y: layout.chief.y - 30))
         gc.stroke(spine, with: .color(Theme.hair), lineWidth: 1)
         if !plan.hasChief {
@@ -382,29 +431,42 @@ struct FleetMapPane: View {
                       style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
         }
 
-        // Hand-off edges: Chief Agent down to each Lead / Support Agent.
+        // Hand-off edges: an org-chart bus from under the Chief's name,
+        // then one drop to each Lead / Support Agent. Unlit edges first, so a
+        // lit one is never painted over.
         let byId = Dictionary(agents.map { ($0.agent.sessionId, $0) },
                               uniquingKeysWith: { first, _ in first })
-        for sid in plan.leadIds {
-            guard let at = plan.positions[sid], let row = byId[sid] else { continue }
-            let lit = FleetMap.handoffLit(target: activity.handoffs[sid], category: row.category)
-            var edge = Path()
-            edge.move(to: CGPoint(x: layout.chief.x, y: layout.chief.y + 24))
-            edge.addLine(to: CGPoint(x: at.x, y: at.y - layout.leadPortrait / 2 - 3))
-            gc.stroke(edge, with: .color(lit ? Theme.phosphor : Theme.hair),
-                      lineWidth: lit ? 2 : 1)
-            if !reduceMotion, lit,
-               let seen = handoffSeen[sid], seen > 0 {
+        let busTop = CGPoint(x: layout.chief.x,
+                             y: layout.chief.y + FleetMap.chiefFace / 2 + 2
+                                + FleetMap.labelBlock + 2)
+        func elbow(_ at: CGPoint) -> [CGPoint] {
+            [busTop, CGPoint(x: busTop.x, y: layout.leadBus),
+             CGPoint(x: at.x, y: layout.leadBus),
+             CGPoint(x: at.x, y: at.y - layout.leadPortrait / 2 - 4)]
+        }
+        let litIds = Set(plan.leadIds.filter { sid in
+            guard let row = byId[sid] else { return false }
+            return FleetMap.handoffLit(target: activity.handoffs[sid], category: row.category)
+        })
+        for pass in [false, true] {
+            for sid in plan.leadIds where litIds.contains(sid) == pass {
+                guard let at = plan.positions[sid] else { continue }
+                var edge = Path()
+                edge.addLines(elbow(at))
+                gc.stroke(edge, with: .color(pass ? Theme.phosphor : Theme.hair),
+                          lineWidth: pass ? 2 : 1)
+            }
+        }
+        if !reduceMotion {
+            for sid in plan.leadIds where litIds.contains(sid) {
+                guard let at = plan.positions[sid], let seen = handoffSeen[sid], seen > 0
+                else { continue }
                 let p = FleetMap.pulseProgress(seenAt: seen, now: t)
-                if p < 1 {
-                    let from = CGPoint(x: layout.chief.x, y: layout.chief.y + 24)
-                    let to = CGPoint(x: at.x, y: at.y - layout.leadPortrait / 2 - 3)
-                    let dot = CGPoint(x: from.x + (to.x - from.x) * p,
-                                      y: from.y + (to.y - from.y) * p)
-                    gc.fill(Path(ellipseIn: CGRect(x: dot.x - 4, y: dot.y - 4,
-                                                   width: 8, height: 8)),
-                            with: .color(Theme.phosphorBright))
-                }
+                guard p < 1 else { continue }
+                let dot = along(elbow(at), p)
+                gc.fill(Path(ellipseIn: CGRect(x: dot.x - 4, y: dot.y - 4,
+                                               width: 8, height: 8)),
+                        with: .color(Theme.phosphorBright))
             }
         }
 
@@ -458,7 +520,7 @@ struct FleetMapPane: View {
             guard let from = plan.positions[sid] else { continue }
             let kind = plan.roles[sid] ?? .agent
             let ink = colour(sid)
-            let size = kind == .chief ? 44.0
+            let size = kind == .chief ? FleetMap.chiefFace
                 : (kind == .agent ? layout.portrait : layout.leadPortrait)
             let activitySession = activity.sessions[sid]
             // Helpers circle their parent as small still dots.
@@ -474,7 +536,8 @@ struct FleetMapPane: View {
             if FleetMap.waitingLine(category: row.category) {
                 var park = Path()
                 park.move(to: CGPoint(x: from.x, y: from.y - size / 2 - 2))
-                park.addLine(to: CGPoint(x: layout.you.x, y: layout.you.y + 11))
+                park.addLine(to: CGPoint(x: layout.you.x,
+                                         y: layout.you.y + FleetMap.youFace / 2 + 2))
                 gc.stroke(park, with: .color(Theme.amber), lineWidth: 2)
                 continue
             }
@@ -525,12 +588,12 @@ struct FleetMapPane: View {
         if let n = plan.counts["you"], n > 0 {
             gc.draw(Text("\(n)").font(Theme.mono(10, weight: .medium))
                         .foregroundStyle(Theme.phosphorBright),
-                    at: CGPoint(x: layout.you.x + 40, y: layout.you.y))
+                    at: CGPoint(x: layout.you.x + FleetMap.youFace / 2 + 40, y: layout.you.y))
         }
         if let bad = plan.failed["you"], bad > 0 {
             gc.draw(Text("✕\(bad)").font(Theme.mono(10, weight: .medium))
                         .foregroundStyle(Theme.alarm),
-                    at: CGPoint(x: layout.you.x - 40, y: layout.you.y))
+                    at: CGPoint(x: layout.you.x - FleetMap.youFace / 2 - 16, y: layout.you.y))
         }
 
         // Stations: node, label, count, failed count.
@@ -595,11 +658,14 @@ struct FleetMapPane: View {
                         .lineLimit(1)
                 }
                 .frame(maxWidth: labelWidth)
+                .frame(height: 12)
                 if let note {
-                    Text(note)
+                    Text(note.isEmpty ? " " : "→ \(note)")
                         .font(Theme.mono(8))
                         .foregroundStyle(Theme.faint)
                         .lineLimit(1)
+                        .frame(maxWidth: labelWidth)
+                        .frame(height: 10)
                 }
             }
             .contentShape(Rectangle())
@@ -660,7 +726,19 @@ struct FleetFeed: View {
     var moves: [String] = []
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Text("RECENT")
+                    .font(Theme.mono(9, weight: .medium))
+                    .foregroundStyle(Theme.faint)
+                Rectangle().fill(Theme.hair).frame(height: 1)
+            }
+            .padding(.bottom, 3)
+            if moves.isEmpty && rows.isEmpty {
+                Text("No calls yet")
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.faint)
+            }
             ForEach(Array(moves.enumerated()), id: \.offset) { _, line in
                 Text(line)
                     .font(Theme.mono(10))
@@ -668,21 +746,31 @@ struct FleetFeed: View {
                     .lineLimit(1)
             }
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                Text(line(row))
-                    .font(Theme.mono(10))
-                    .foregroundStyle(row.end == .failed ? Theme.alarm
-                                     : row.end == .running ? Theme.phosphorBright
-                                     : Theme.dim)
-                    .lineLimit(1)
+                let ink = row.end == .failed ? Theme.alarm
+                    : row.end == .running ? Theme.phosphorBright : Theme.dim
+                HStack(spacing: 6) {
+                    Text(row.symbol)
+                        .frame(width: 8, alignment: .leading)
+                    Text(row.name)
+                        .lineLimit(1)
+                        .frame(width: 64, alignment: .leading)
+                    Text(labels[row.station] ?? row.station)
+                        .foregroundStyle(row.station == "you" ? Theme.amber : ink)
+                        .lineLimit(1)
+                        .frame(width: 44, alignment: .leading)
+                    Text(FleetMap.shortTool(row.tool)
+                         + (row.extra > 0 ? " +\(row.extra)" : ""))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 0)
+                }
+                .font(Theme.mono(10))
+                .foregroundStyle(ink)
+                .accessibilityElement(children: .combine)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
-    }
-
-    private func line(_ row: FleetFeedRow) -> String {
-        let station = labels[row.station] ?? row.station
-        let more = row.extra > 0 ? " +\(row.extra)" : ""
-        return "\(row.symbol) \(row.name)  \(station)  \(row.tool)\(more)"
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
     }
 }

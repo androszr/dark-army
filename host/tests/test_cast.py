@@ -55,6 +55,12 @@ SWIFT_GOLDEN = [
     ('Ptys', 'any-session', 'ptys'),
     ('PTYS', 'any-session', 'ptys'),
     ('Ptys-ab12', 'any-session', 'ptys'),
+    # The staff faces: the Chief's and Lead Agents' four (`LEAD_FACES`).
+    ('Chief', 'any-session', 'chief'),
+    ('Alpha', 'any-session', 'alpha'),
+    ('Bravo', 'x', 'bravo'),
+    ('Charlie', 'x', 'charlie'),
+    ('DELTA', 'x', 'delta'),
 ]
 
 
@@ -122,12 +128,15 @@ def test_actual_swift_clients_match_the_golden(tmp_path, relative_path):
     source = (root / relative_path).read_text()
     names = re.search(r"    static let names = \[.*?\]", source, re.S)
     assert names, relative_path
+    leads = re.search(r"    static let leadFaces = \[.*?\]", source, re.S)
+    assert leads, relative_path
     start = source.index("    static func character(for agent: Agent)")
     end = source.index("\n    }", start) + len("\n    }")
     harness = (
         "import Foundation\n"
         "struct Agent { let nickname: String; let sessionId: String }\n"
-        "enum Cast {\n" + names.group() + "\n" + source[start:end] + "\n}\n"
+        "enum Cast {\n" + names.group() + "\n" + leads.group() + "\n"
+        + source[start:end] + "\n}\n"
         "let args = CommandLine.arguments\n"
         "print(Cast.character(for: Agent(nickname: args[1], sessionId: args[2])))\n")
     path = tmp_path / "CastProbe.swift"

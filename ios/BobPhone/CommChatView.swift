@@ -352,7 +352,7 @@ struct CommChatView: View {
     private var empty: some View {
         VStack(spacing: 12) {
             if isMission {
-                CommPhoneBadge(size: 44)
+                CommPhoneBadge(size: 44, nickname: row?.0.nickname ?? "")
             } else {
                 Text("✻")
                     .font(Theme.Text.title.mono())
@@ -640,15 +640,16 @@ enum CommPhoneLook {
     static let personStroke = Theme.accent.opacity(0.38)
 }
 
-/// Lead Agents' mark beside its bubbles: its own portrait
-/// (`Cast.missionFace`), the monogram only where the art is missing.
+/// Lead Agents' mark beside its bubbles: the tab's own portrait
+/// (`Cast.leadFace(nickname:)`), the monogram only where the art is missing.
 /// Decorative.
 struct CommPhoneBadge: View {
     var size: CGFloat = 26
+    var nickname: String = ""
     var body: some View {
         ZStack {
             Circle().fill(Theme.accent.opacity(0.16))
-            if let face = Cast.portrait(Cast.missionFace) {
+            if let face = Cast.portrait(Cast.leadFace(nickname: nickname)) {
                 Image(uiImage: face)
                     .resizable()
                     .interpolation(.high)

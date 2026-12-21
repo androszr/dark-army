@@ -340,24 +340,23 @@ FRESH_IDS = {
 }
 
 
-@pytest.mark.parametrize("name,session_id", sorted(
-    (n, s) for n, s in FRESH_IDS.items() if n != "Captcha"))
+@pytest.mark.parametrize("name,session_id", sorted(FRESH_IDS.items()))
 def test_a_newcomer_is_an_ordinary_first_pick(store, name, session_id):
     """No manual choice and no special case: the newcomers are reached by the
-    same hash every other name is reached by. Captcha is the one exception,
-    reserved for Lead Agents (`MISSION_FACE`, tested below)."""
+    same hash every other name is reached by — Captcha included, now that
+    Lead Agents wear their own staff faces (`LEAD_FACES`, tested below)."""
     assert NAMES[proposed_index(session_id)] == name
     assert store.name_for(session_id) == name
 
 
-def test_nineteen_agents_at_once_each_get_a_whole_name(store):
+def test_twenty_agents_at_once_each_get_a_whole_name(store):
     """The collision walk has to have somewhere to go for every agent name:
     with all but one taken the last is still a plain cast name, not
-    overflow. Captcha is Lead Agents' alone (`MISSION_FACE`)."""
+    overflow."""
     taken = set()
-    for i in range(len(NAMES) - 1):
+    for i in range(len(NAMES)):
         taken.add(store.name_for(f"cap{i}", taken))
-    assert taken == set(NAMES) - {"Captcha"}
+    assert taken == set(NAMES)
     assert not any("-" in n for n in taken)
 
 
@@ -650,35 +649,43 @@ def test_a_crew_recorded_with_the_old_accent_reads_back_plain():
         "build": "ptys", "plan": "vex"}
 
 
-# ── Captcha is Lead Agents' face, and no one else's ────────────────────
+# ── Lead Agents wear four staff faces, one per tab, and no one else does ──
 
-def test_mission_control_always_wears_its_face(store):
-    from dark_army_daemon.identity import MISSION_FACE
-    assert MISSION_FACE in NAMES
-    assert store.name_for("mc-1", mission=True) == MISSION_FACE
-    # A second Comm tab shares it; a mission session that held another
-    # name is moved onto it.
-    assert store.name_for("mc-2", taken={MISSION_FACE}, mission=True) == MISSION_FACE
-    store.name_for("mc-3")
-    assert store.name_for("mc-3", mission=True) == MISSION_FACE
+def test_each_lead_agents_tab_wears_its_own_face(store):
+    from dark_army_daemon.identity import LEAD_FACES
+    assert len(LEAD_FACES) == 4
+    assert not set(LEAD_FACES) & set(NAMES)
+    held: set[str] = set()
+    for i in range(4):
+        face = store.name_for(f"mc-{i}", taken=held, mission=True)
+        assert face == LEAD_FACES[i]
+        held.add(face)
+    assert held == set(LEAD_FACES)
+    # A tab keeps its face for life while no other tab wears it.
+    assert store.name_for("mc-2", taken=held - {LEAD_FACES[2]},
+                          mission=True) == LEAD_FACES[2]
+    # A fifth tab, past the four, shares one rather than wearing a cast face.
+    assert store.name_for("mc-5", taken=held, mission=True) in LEAD_FACES
+    # A session that held a cast name is moved onto a staff face.
+    store.name_for("mc-6")
+    assert store.name_for("mc-6", mission=True) == LEAD_FACES[0]
 
 
-def test_no_other_session_is_ever_given_the_mission_face(store):
-    from dark_army_daemon.identity import MISSION_FACE
-    # The id whose hash pick used to be Captcha, its role preference, and
-    # every free name exhausted: never the mission face, never its stem.
-    assert store.name_for(FRESH_IDS["Captcha"]) != MISSION_FACE
-    assert store.name_for("pref", preferred="captcha") != MISSION_FACE
-    others = set(NAMES) - {MISSION_FACE}
+def test_no_other_session_is_ever_given_a_lead_face(store):
+    from dark_army_daemon.identity import LEAD_FACES
+    assert store.name_for("pref", preferred="alpha") not in LEAD_FACES
     for i in range(60):
-        name = store.name_for(f"crowd-{i}", taken=others)
-        assert name.split("-")[0] != MISSION_FACE
-    assert store.peek(FRESH_IDS["Captcha"]) != MISSION_FACE
+        name = store.name_for(f"crowd-{i}", taken=set(NAMES))
+        assert name.split("-")[0] not in LEAD_FACES
+    # Captcha, the single face every tab once shared, is ordinary again.
+    assert store.name_for(FRESH_IDS["Captcha"]) == "Captcha"
 
 
-def test_a_session_that_held_the_mission_face_is_renamed(tmp_path):
-    from dark_army_daemon.identity import MISSION_FACE
+def test_a_lead_face_survives_a_reload_and_a_stray_holder_is_renamed(tmp_path):
+    from dark_army_daemon.identity import LEAD_FACES
     path = tmp_path / "identities.json"
-    path.write_text(json.dumps({"version": 2, "sessions": {"old": MISSION_FACE}}))
+    path.write_text(json.dumps({"version": 2, "sessions": {
+        "lead": LEAD_FACES[1], "stray": LEAD_FACES[2]}}))
     s = IdentityStore(path=path)
-    assert s.name_for("old") != MISSION_FACE
+    assert s.name_for("lead", mission=True) == LEAD_FACES[1]
+    assert s.name_for("stray") not in LEAD_FACES

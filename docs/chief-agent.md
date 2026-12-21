@@ -37,10 +37,18 @@ that happens below him. He never writes code.
 - **His face.** It is `identity.CHIEF_FACE` (`Chief`), which
   `cast.character_for` and both `Cast.character(for:)` copies map to the
   slug `chief`. The `chief` slug's portrait is the brand folder's
-  `chief-agent.png`, baked by `tools/chief_portrait_bake.py` from Androll's
-  photograph, mirrored, lit in the cast's low key, with Overwatch's streaks:
-  a staff portrait like the others, no headset. It is outside the cast roster and the art-only
-  list, so no other session can wear it.
+  `chief-agent.png`, baked by `tools/chief_portrait_bake.py` from Cipher's
+  and Quiet's photographs blended half and half, mirrored, lit in the cast's
+  low key: a staff portrait like the others, no headset. Androll's own
+  photograph is the person's, drawn on the Map's You node. It is outside the
+  cast roster and the art-only list, so no other session can wear it.
+- **Lead Agents' faces.** Each Lead Agents tab wears its own staff face,
+  `identity.LEAD_FACES` (`Alpha`, `Bravo`, `Charlie`, `Delta`; four tabs at
+  most), baked by the same tool into the brand folder's
+  `lead-<slug>.png` and mapped by `cast.character_for`, both
+  `Cast.character(for:)` copies and `Cast.leadFace(nickname:)` (the Comm
+  chat's badge). A tab keeps its face for life; no other session wears one.
+  Captcha, the single face every tab once shared, is ordinary cast again.
 - **His row name** is `Bob - Ready`, then `[Chief]: ` followed by five
   words. A `BRIEFING` line is never his title.
 
