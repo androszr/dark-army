@@ -51,6 +51,14 @@ MUST = {
     "R6": ("Done. " + M + " push? 1. Push this 2. Finish off",
            "push? 1. Push this 2. Finish off", 0),
     "R7": ("tail of code\n```\n\n" + BLOCK, "Push?", 2),
+    # The line above the block need not end a sentence: a label, a list
+    # item, a colon, a parenthesis or a bare commit line all end reports.
+    "R8": ("**Verified:** suite passes\n" + BLOCK, "Push?", 2),
+    "R9": ("- fixed the bug\n- added tests\n" + BLOCK, "Push?", 2),
+    "R10": ("Here is where it stands:\n" + BLOCK, "Push?", 2),
+    "R11": ("Committed as 61c7b82 on main\n" + BLOCK, "Push?", 2),
+    "R12": ("Left it local (not pushed)\n" + BLOCK, "Push?", 2),
+    "R13": (f"Done.\n\n**{M} Push?**\n1. Yes", "Push?", 1),
 }
 
 
