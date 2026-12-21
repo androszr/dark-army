@@ -122,7 +122,7 @@ class ChiefMixin:
             state = {"sid": "", "cards": None, "wait": None, "lines": [],
                      "urgent": False, "first_at": 0.0, "sent_at": 0.0,
                      "delegations": {}, "pending": {}, "asked": {},
-                     "open_asks": []}
+                     "open_asks": [], "coordinating": {}}
             self.__dict__["_chief"] = state
         return state
 
@@ -205,6 +205,8 @@ class ChiefMixin:
         ok, detail = await self.review_merge_card(card_id)
         if not ok:
             return None, str(detail or "Dark Army refused the review")
+        if self._carries_chief_handoff(session_id):
+            self._chief_coordinate(session_id, card_id)
         try:
             self._log_event("chief_card_reviewed",
                             project=str(card.get("project") or ""),
@@ -351,6 +353,7 @@ class ChiefMixin:
         """Ready, and not already carrying a hand-off of Bob's."""
         state = self._chief_state()
         return (entry["tab"] not in state["pending"]
+                and not self._coordinates(entry["tab"])
                 and not state.setdefault("queued", {}).get(entry["tab"])
                 and entry["session_id"] not in state["delegations"]
                 and self._delegate_ready(entry["session_id"]))
@@ -382,7 +385,8 @@ class ChiefMixin:
         self._chief_ask_settle(sid=sid)
         self._chief_state()["delegations"][sid] = {
             "target": target, "at": time.time(), "seen_working": False,
-            "before": str(row.get("last_text") or ""), "label": label}
+            "before": str(row.get("last_text") or ""), "label": label,
+            "text": text[:chief.COORDINATION_BRIEF_CHARS * 2]}
         try:
             self._log_event("chief_delegated", project="", title="",
                             card_id="", session_id=session_id, nickname="",
@@ -613,6 +617,122 @@ class ChiefMixin:
             tab=str(msg.get("tab") or "")[:32])
         return {"ok": ok, "detail": detail}
 
+    # --- a card a Lead Agents tab coordinates ------------------------------
+
+    def _coordinates(self, tab: str) -> bool:
+        """Whether this Lead Agents tab is coordinating a card: it is kept
+        out of Bob's untargeted hand-offs, which would `/clear` the
+        conversation that knows the card."""
+        return any(r.get("tab") == tab for r in
+                   self._chief_state().setdefault("coordinating", {}).values())
+
+    def _chief_coordinate(self, session_id: str, card_id: str) -> None:
+        """A Lead Agents tab carrying Bob's hand-off pressed something on
+        `card_id`: from now on it coordinates that card, and the card's
+        milestones — a question, a parked question, a plan attached, a
+        finish — go to that tab (`_coordination_pass`), not to Bob. The
+        record starts from the card as it is now, so nothing already past
+        is handed over."""
+        if not session_id or not card_id:
+            return
+        entry = next((p for p in self._delegate_pool("mission")
+                      if p["session_id"] == session_id), None)
+        if entry is None:
+            return
+        state = self._chief_state()
+        coord = state.setdefault("coordinating", {})
+        card = next((c for c in (getattr(self, "_board_state", None) or {}
+                                 ).get("cards") or ()
+                     if isinstance(c, dict) and str(c.get("id")) == card_id), {})
+        handoff = state["delegations"].get(session_id) or {}
+        old = coord.get(card_id) or {}
+        coord[card_id] = {
+            "tab": entry["tab"], "label": entry["label"], "at": time.time(),
+            "brief": str(handoff.get("text") or old.get("brief") or ""),
+            "column": str(card.get("column_name") or old.get("column") or ""),
+            "unplanned": chief.needs_plan(card) if card else bool(
+                old.get("unplanned")),
+            "q_sig": old.get("q_sig", ""), "d_sig": old.get(
+                "d_sig", str(card.get("decision_question") or "")),
+        }
+        if len(coord) > chief.MAX_COORDINATED * chief.MAX_LEAD_AGENTS:
+            oldest = min(coord, key=lambda k: float(coord[k].get("at") or 0))
+            coord.pop(oldest, None)
+
+    def _coordination_pass(self, state: dict, wait: dict, now: float,
+                           bob: str) -> tuple:
+        """Hand each coordinated card's new milestone to its Lead Agents
+        tab. `(lines for Bob, {session_id: wait mark})`: the second is the
+        card sessions whose question went to the tab, so Bob's diff does not
+        also call them NEEDS YOU. A tab that is gone hands nothing, and the
+        question stays Bob's."""
+        coord = state.setdefault("coordinating", {})
+        if not coord:
+            return [], {}
+        cards = {str(c.get("id")): c for c in
+                 (getattr(self, "_board_state", None) or {}).get("cards") or ()
+                 if isinstance(c, dict)}
+        pool = {p["tab"]: p for p in self._delegate_pool("mission")}
+        lines: list = []
+        routed: dict = {}
+        for cid, rec in list(coord.items()):
+            card = cards.get(cid)
+            if (card is None or str(card.get("merge_state") or "") == "merged"
+                    or now - float(rec.get("at") or 0)
+                    > chief.COORDINATE_TTL_SECONDS):
+                coord.pop(cid, None)
+                continue
+            entry = pool.get(rec.get("tab"))
+            if entry is None or not entry["session_id"]:
+                continue
+            title = str(card.get("title") or "")
+            column = str(card.get("column_name") or "")
+            sid = str(card.get("session_id") or "")
+            kind, ask = "", ""
+            q = (self.__dict__.get("_questions") or {}).get(sid) if sid else None
+            if sid and sid in wait:
+                sig = str((q or {}).get("id") or "") or wait[sid][2]
+                if sig != rec.get("q_sig"):
+                    rec["q_sig"] = sig
+                    routed[sid] = wait[sid]
+            dq = str(card.get("decision_question") or "")
+            undecided = dq and not str(card.get("decision_answer") or "")
+            if sid in routed:
+                if q:
+                    kind, ask = "question", chief.question_words(q)
+                elif undecided:
+                    kind, ask = "decision", dq
+                else:
+                    kind, ask = "waiting", wait[sid][2]
+            if not kind and undecided and dq != rec.get("d_sig"):
+                kind, ask = "decision", dq
+            rec["d_sig"] = dq
+            unplanned = chief.needs_plan(card)
+            if not kind and rec.get("unplanned") and not unplanned \
+                    and column in ("prep", "backlog"):
+                kind = "planned"
+            rec["unplanned"] = unplanned
+            if not kind and column == "done" and rec.get("column") != "done" \
+                    and not str(card.get("merge_state") or ""):
+                kind = "finished"
+            rec["column"] = column
+            if not kind:
+                continue
+            text = chief.coordination_text(kind, title, cid, ask,
+                                           rec.get("brief", ""))
+            ok, _ = self._delegate_queue(bob, "mission", rec["tab"], text,
+                                         entry["label"])
+            if not ok:
+                routed.pop(sid, None)
+                continue
+            rec["at"] = now
+            lines.append(chief.coordination_line(kind, title, entry["label"]))
+            try:
+                self.track_event("lead_coordination_routed", {"kind": kind})
+            except Exception:
+                logger.debug("could not count a coordination", exc_info=True)
+        return lines, routed
+
     # --- the briefing ----------------------------------------------------
 
     def _chief_row(self, sid: str) -> tuple:
@@ -782,7 +902,10 @@ class ChiefMixin:
                          first_at=0.0, sent_at=now)
             self._chief_asks(state, baseline=True)
             return
-        lines, urgent = chief.diff(state["cards"], cards, state["wait"], wait)
+        coord_lines, routed = self._coordination_pass(state, wait, now, bob)
+        lines, urgent = chief.diff(state["cards"], cards,
+                                   {**state["wait"], **routed}, wait)
+        lines = coord_lines + lines
         lines = self._chief_answers(state, now) + self._chief_asks(state, now=now) + lines
         state["cards"], state["wait"] = cards, wait
         if lines:
