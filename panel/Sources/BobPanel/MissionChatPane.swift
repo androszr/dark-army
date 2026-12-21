@@ -577,6 +577,9 @@ struct MissionChatPane: View {
     /// be asked): a spoken line arms only then.
     @State private var lastSendWent = false
     @State private var openHelpers: Set<String> = []
+    /// Folded lines of Dark Army's own the person opened (21 Dec 2026). View
+    /// state only: never persisted, never sent.
+    @State private var unfolded: Set<Int> = []
     /// Where the reader is and how many arrived below them: held, not
     /// observed — a scroll that leaves or reaches the bottom redraws the
     /// pill (`CommNewPill`), never the conversation.
@@ -1071,6 +1074,8 @@ struct MissionChatPane: View {
                             runEnd: (id: Int, markdown: String?)? = nil,
                             current: Bool = false) -> some View {
         switch bubble.role {
+        case .person where bubble.fold != nil:
+            foldRow(bubble, fold: bubble.fold!)
         case .person:
             VStack(alignment: .trailing, spacing: 6) {
                 if !bubble.text.isEmpty {
@@ -1174,6 +1179,48 @@ struct MissionChatPane: View {
 
     private var personShape: RoundedRectangle {
         RoundedRectangle(cornerRadius: 18, style: .continuous)
+    }
+
+    /// A line Dark Army typed itself, folded to one quiet row (21 Dec 2026).
+    /// Pressing it shows the words verbatim beneath, pressing again folds it.
+    @ViewBuilder
+    private func foldRow(_ bubble: CommChat.Bubble, fold: CommChat.Fold) -> some View {
+        let open = unfolded.contains(bubble.id)
+        VStack(alignment: .leading, spacing: 4) {
+            Button {
+                if open {
+                    unfolded.remove(bubble.id)
+                } else {
+                    unfolded.insert(bubble.id)
+                    PanelAnalytics.track("comm_fold_expanded",
+                                         ["surface": "mac", "kind": fold.kind.rawValue])
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: open ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 9, weight: .semibold))
+                    Text(CommChat.foldLine(fold))
+                        .font(Theme.mono(11))
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(Theme.faint)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .clickable()
+            .accessibilityLabel("\(CommChat.foldLabel(fold.kind)), from Dark Army, "
+                                + (open ? "open" : "folded"))
+            if open {
+                // Verbatim, never markdown: a briefing's marks are not bullets.
+                // One selectable run, like every message (`ChatProse.swift`).
+                ChatProseView(source: bubble.text, base: 12, plain: true,
+                              messageId: bubble.id, selection: selection)
+                    .equatable()
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
     }
 
     private func echoView(_ echo: CommChat.Echo) -> some View {
