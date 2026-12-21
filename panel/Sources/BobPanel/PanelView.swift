@@ -41,9 +41,9 @@ struct PanelView: View {
         /// gets opened, so it is what the panel opens on.
         case inbox = "Inbox"
         case agents = "Agents"
-        /// The selected project's live agents as portraits on a ring of
-        /// stations (`FleetMapPane`), with Lead Agents' own sessions
-        /// drawn on it too. Its own tab since 30 Nov 2026 — Agents is the
+        /// The factory's org chart (`FleetMapPane`): you, the Chief Agent,
+        /// Lead and Support Agents, the board strip, the selected project's
+        /// card agents and the stations along the bottom. Its own tab since 30 Nov 2026 — Agents is the
         /// table alone, with no Table | Map switch.
         case map = "Map"
         /// The questions delegates put to the Chief Agent that wait on the
@@ -3042,24 +3042,45 @@ struct PanelView: View {
     }
 
     /// The Map tab's pane: the rows above, the daemon's activity section and
-    /// the board's card ties. A portrait press is a row press (`tapRow`);
+    /// the board's cards. A portrait press is a row press (`tapRow`);
     /// Lead Agents' portrait opens the Terminals view instead, where
-    /// its terminal lives.
+    /// its terminal lives, and the Chief or a Support Agent opens its own tab.
     private func fleetMapPane(_ live: [SectionRow]) -> some View {
         FleetMapPane(agents: live,
                      activity: client.snapshot.fleetActivity,
                      board: client.snapshot.board,
+                     mission: client.snapshot.mission,
+                     project: { if case .project(let name) = resolvedTab { return name }
+                                return nil }(),
                      visible: client.visible,
                      reduceMotion: reduceMotion,
                      selected: selected,
                      onSelect: { row in
-                         if isMission(row) {
-                             if !(terminalsOpen && terminalsMission) { pressMission() }
-                         } else {
-                             tapRow(row)
-                         }
+                         trackMapPress(row)
+                         if isMission(row) { pressMissionRow(row) } else { tapRow(row) }
                      })
             .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    /// Count which tier of the org chart a press reached (the tier word only).
+    private func trackMapPress(_ row: SectionRow) {
+        let role = FleetMap.role(sessionId: row.agent.sessionId, originBy: row.agent.originBy,
+                                 mission: client.snapshot.mission)
+        PanelAnalytics.track("fleet_map_portrait_pressed", ["tier": role.rawValue])
+    }
+
+    /// A mission-tier portrait: a mission tab's own conversation (the Chief
+    /// Agent's, a Support Agent's, an extra Lead Agents tab), else Lead Agents'
+    /// main terminal.
+    private func pressMissionRow(_ row: SectionRow) {
+        let sid = row.agent.sessionId
+        if let tab = client.snapshot.mission.tabs.first(where: {
+            $0.sessionId == sid && !$0.sessionId.isEmpty
+        }) {
+            pressSupport(tab.id)
+        } else if !(terminalsOpen && terminalsMission) {
+            pressMission()
+        }
     }
 
     /// What pressing a row does, shared by the table row and the map's
