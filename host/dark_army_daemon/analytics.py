@@ -106,6 +106,10 @@ DIARY_EVENTS = {
     "chief_card_done": "chief_card_done",
     "chief_delegated": "chief_delegated",
     "chief_briefing_sent": "chief_briefing_sent",
+    # A Lead Agents hand-off press: the verb sends this itself, with its
+    # `action` enum (`daemon_handoff_verbs`), so the diary line sends nothing
+    # (`SENT_AT_SOURCE`).
+    "handoff_action": "handoff_action_used",
     "local_speed_tested": "local_speed_tested",
     # The model router (`docs/local-model.md`): enums and counts only, never
     # a model name, key or address.
@@ -195,10 +199,15 @@ def clean_props(props: Optional[dict]) -> dict:
     return out
 
 
+#: Diary kinds whose event their own verb sends, with properties the diary
+#: line does not carry; mapped above for the catalogue, never sent from here.
+SENT_AT_SOURCE = frozenset({"handoff_action"})
+
+
 def event_from_diary(kind: str, fields: dict) -> Optional[tuple]:
     """``(event, props)`` for one diary line, or None when it is not sent."""
     event = DIARY_EVENTS.get(kind)
-    if event is None:
+    if event is None or kind in SENT_AT_SOURCE:
         return None
     detail = fields.get("detail") if isinstance(fields, dict) else None
     detail = detail if isinstance(detail, dict) else {}

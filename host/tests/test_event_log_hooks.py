@@ -539,6 +539,10 @@ def test_the_diarys_kind_tuple_is_unchanged_by_the_auto_start():
         # A standing loop (`docs/standing-loops.md`): renewed, lapsed, a
         # day's reading stored and a card refused; counts and fixed words.
         "loop_renewed", "loop_lapsed", "loop_reading", "loop_card_refused",
+        # The Chief Agent's own moments (`docs/chief-agent.md`).
+        "chief_briefing_sent", "chief_card_started", "chief_card_reviewed",
+        "chief_card_done", "chief_delegated", "handoff_action",
+        "mission_tab_opened",
     )
 
 

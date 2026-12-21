@@ -146,7 +146,12 @@ moment it fires and it gets nothing the press would not:
 
 `deploy`, `rebuild` and every row on the Security and Devices pages also need
 `persons_word`, the person's words quoted, written to the diary
-(`handoff_action`) and never sent anywhere. Still the person's, on no
+(`handoff_action`) and never sent anywhere: `event_log.PRIVATE_DETAIL_KEYS`
+keeps it in the file and out of every entry a reader gets. His diary kinds
+(`chief_briefing_sent`, `chief_card_started`, `chief_card_reviewed`,
+`chief_card_done`, `chief_delegated`, `handoff_action`,
+`mission_tab_opened`) are in `event_log.KINDS`; until 21 Dec 2026 they were
+not, and every one was refused. Still the person's, on no
 action: answering a permission prompt, merging by hand and killing the pty
 broker. Measured as `handoff_action_used` (`action`, `outcome`
 `done` / `refused`).
@@ -157,8 +162,10 @@ Lead Agents' verbs do: `_is_mission_session` counts his tab.
 ## The briefing
 
 `ChiefMixin._chief_briefer` looks every `chief.TICK_SECONDS` (30 s) at the
-board snapshot and the agents snapshot. `chief.diff` turns what changed into
-lines:
+board snapshot and the agents snapshot — sooner while a delegation of his is
+out: each agents snapshot wakes it (`_chief_nudge`, settling
+`WAKE_SETTLE_SECONDS`), so a delegate's answer reaches him seconds after its
+turn ends. `chief.diff` turns what changed into lines:
 
 | Mark | Meaning |
 |---|---|
@@ -179,8 +186,13 @@ The lines are gathered and pushed as one `kind="fleet"` channel event into
 his session — or, since his tab is not started with the channel flag, typed
 into the terminal Dark Army hosts for him, the line Comm types into
 (`_chief_deliver`); a refused line (a permission prompt or a question open)
-stays gathered for the next tick: urgent lines at most once a minute (`URGENT_SECONDS`), the rest
-every ten minutes (`DIGEST_SECONDS`), at most 24 lines (`MAX_LINES`).
+stays gathered for the next tick: a delegate's `↩` or `❓` on the pass that
+sees it (`AT_ONCE_MARKS`), other urgent lines at most once a minute
+(`URGENT_SECONDS`), the rest every ten minutes (`DIGEST_SECONDS`), at most 24
+lines (`MAX_LINES`) and `BRIEFING_CHARS` (1,900) characters, under the typed
+line's 2,000: needs-you lines first (`❓ ↩ ⏳ ⛔ ⚠`), the rest counted as
+"… and N more" (21 Dec 2026: 111 `−` lines made every briefing too long to
+type, the gathered lines only grew, and a delegate's answer never arrived).
 Nothing is gathered or pushed while he is not alive, and the first look
 after he appears is only a baseline. Diary `chief_briefing_sent`, with
 `state` (`urgent` or `digest`) and `count`. This is the daemon's seventh

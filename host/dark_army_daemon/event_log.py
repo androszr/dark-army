@@ -189,6 +189,19 @@ KINDS = (
     "loop_lapsed",
     "loop_reading",
     "loop_card_refused",
+    # The Chief Agent (`docs/chief-agent.md`): a briefing delivered, a card
+    # he started, a Review & merge pressed or a Done made on his hand-off,
+    # work handed to a delegate, a Lead Agents hand-off press, and a tab
+    # opened. Fixed words, a card's title and counts; never a message's words.
+    # 21 Dec 2026: these were logged from the start but never listed, so
+    # `append` refused every one and the diary had no trace of him.
+    "chief_briefing_sent",
+    "chief_card_started",
+    "chief_card_reviewed",
+    "chief_card_done",
+    "chief_delegated",
+    "handoff_action",
+    "mission_tab_opened",
 )
 
 #: Every key an entry may carry. The phone's `LogEntry` decodes exactly these
@@ -203,6 +216,17 @@ PUBLISHED_KEYS = (
 #: permission broker's secret, `port` is the channel's internal address, and
 #: the other three are the names a secret is most often stored under.
 FORBIDDEN_KEYS = ("claim", "port", "token", "key", "secret")
+#: Detail keys kept in the file on this Mac and never handed to a reader:
+#: `handoff_action`'s quoted word of the person (`docs/chief-agent.md`, *What a
+#: hand-off may do*: written to the diary, never sent anywhere).
+PRIVATE_DETAIL_KEYS = ("persons_word",)
+
+
+def _public(entry: dict) -> dict:
+    """A copy of an entry for a reader: its detail without the private keys."""
+    detail = {k: v for k, v in dict(entry.get("detail") or {}).items()
+              if k not in PRIVATE_DETAIL_KEYS}
+    return dict(entry, detail=detail)
 
 #: A permission ask's description is clipped in the sentence, not refused.
 MAX_DESCRIPTION_CHARS = 80
@@ -308,6 +332,46 @@ def _loop_sentence(kind: str, merged: dict, title: str) -> str:
         "route": "a loop files one card at a time, never a route",
     }.get(str(merged.get("reason") or ""), "its rules turned it away")
     return f"{name} was refused a card: {why}"
+
+
+_CHIEF_KINDS = ("chief_briefing_sent", "chief_card_started",
+                "chief_card_reviewed", "chief_card_done", "chief_delegated",
+                "handoff_action", "mission_tab_opened")
+
+
+def _chief_sentence(kind: str, merged: dict, title: str) -> str:
+    """The Chief Agent's diary lines. A card's title at most; never the
+    words of a briefing, a delegation or the person's quoted word."""
+    card = title or "a card"
+    if kind == "chief_briefing_sent":
+        try:
+            count = int(merged.get("count") or 0)
+        except (TypeError, ValueError):
+            count = 0
+        noun = "change" if count == 1 else "changes"
+        return f"The Chief Agent was briefed on {count} {noun}"
+    if kind == "chief_card_started":
+        return f"The Chief Agent started {card}"
+    if kind == "chief_card_reviewed":
+        return f"Review & merge was pressed for {card} for the Chief Agent"
+    if kind == "chief_card_done":
+        text = f"{card} was moved to Done on the Chief Agent's hand-off"
+        return text + (", with a check left for you"
+                       if merged.get("manual_check") else "")
+    if kind == "chief_delegated":
+        who = ("Support Agents" if merged.get("kind") == "support"
+               else "Lead Agents")
+        return f"The Chief Agent handed work to {who}"
+    if kind == "handoff_action":
+        action = str(merged.get("action") or "a press").replace("_", " ")
+        on = f" on {title}" if title else ""
+        if merged.get("ok") is False:
+            return f"Lead Agents' {action}{on} was refused"
+        return f"Lead Agents pressed {action}{on} on the Chief Agent's hand-off"
+    tab = {"chief": "The Chief Agent's tab", "support": "A Support Agents tab",
+           "local": "A local Lead Agents tab"}.get(
+        str(merged.get("kind") or ""), "A Lead Agents tab")
+    return f"{tab} was opened"
 
 
 def sentence(kind: str, **fields) -> str:
@@ -540,6 +604,8 @@ def sentence(kind: str, **fields) -> str:
     if kind in ("loop_renewed", "loop_lapsed", "loop_reading",
                 "loop_card_refused"):
         return _loop_sentence(kind, merged, title)
+    if kind in _CHIEF_KINDS:
+        return _chief_sentence(kind, merged, title)
     if kind == "analytics_review":
         status = str(merged.get("status") or "")
         reason = str(merged.get("reason") or "").replace("_", " ")
@@ -784,7 +850,7 @@ class EventLog:
             aged, _capped = self._prune_locked()
             if aged or self._lines >= MAX_ENTRIES + PRUNE_SLACK:
                 self._rewrite()
-        return dict(entry)
+        return _public(entry)
 
     def prune(self) -> bool:
         """Drop what is too old or too many. True when something went; the
@@ -815,7 +881,7 @@ class EventLog:
             rows = [r for r in rows if float(r.get("ts") or 0.0) > float(since)]
         if limit is not None:
             rows = rows[:max(0, int(limit))]
-        return [dict(r, detail=dict(r.get("detail") or {})) for r in rows]
+        return [_public(r) for r in rows]
 
     def last_ts(self, session_id: str, kind: str) -> Optional[float]:
         """The `ts` of the newest entry of ``kind`` about ``session_id``, or
