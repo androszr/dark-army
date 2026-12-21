@@ -29,6 +29,7 @@ anonymous `distinct_id`.
 | `daemon_started` | the daemon's `run()` comes up | — | How often is Dark Army (re)started; which versions are live? | live |
 | `daemon_stopped` | `_shutdown` begins | — | Do sessions end in a clean quit or a crash? | live |
 | `panel_opened` | the panel process finishes launching | `ui_look` (`glass` \| `classic`) | How often is the panel opened? | live |
+| `preferences_guard_tripped` | a settings save is refused, or the file is found shrunk against its last-good copy | `guard` (refused_unreadable / refused_damaged / refused_not_an_object / shrank), `keys_dropped` | Are settings files being damaged or wiped in the field? | live |
 
 ### Sessions and permissions (mapped from the diary)
 
@@ -169,6 +170,7 @@ anonymous `distinct_id`.
 | `analytics_review_ran` | the daily analytics review is sent to Lead Agents, closes or is missed | `status`, `count`, `projects`, `reason` | Does the daily review run, and why does it not? | mapped |
 | `analytics_card_proposed` | Lead Agents calls `dark_army_propose_card` during the review | `status`, `kind` | Are the suggested cards filed or turned down, and of which kind? Do they get taken forward? | mapped |
 | `board_cards_tidied` | Lead Agents calls `dark_army_tidy_cards` at the person's word (diary `board_tidy`) | `removed`, `count`, `refused` | Is the board tidied from Lead Agents, and how much does each tidy remove, re-score or have refused? | mapped |
+| `queued_card_rescored` | a person's or Lead's new score lands on a queued card (diary `queue_rescored`) | `outcome` (`moved` \| `kept` \| `missed`) | When a waiting card's score changes, does it move in its project's line, and how often? | mapped |
 
 ### Agents (mapped from the diary)
 
@@ -258,8 +260,8 @@ An enum, a count and a duration only; never a link, a question or an answer
 | `agent_pack_synced` | the agent pack installs or re-syncs into a project (diary `agent_pack_synced`) | `provider`, `count`, `full` | How many roles run on the lean brief? | planned |
 | `manual_check_tried` | Review & merge reads its own try of an open check (diary `card_manual_try`) | `status` | How often does the review's try settle an open check? | planned |
 | `run_meter_started` | the first meter line is handed to a card run or pilot (diary `run_meter_started`) | `kind` | How many runs see the meter? | planned |
-| `session_handed_off` | a running session's work moves to a fresh session on another Claude account (diary `session_handed_off`) | `kind`, `mode`, `status`, `duration_seconds`, `tries` | How often does a hand-off fire, on which limit, does the old session write its own brief, and how many tries did it take? | mapped |
-| `session_handoff_failed` | an account hand-off gave up (diary `session_handoff_failed`) | `kind`, `mode`, `reason`, `tries`, `step` | Why and where do hand-offs fail, and after how many tries? | mapped |
+| `session_handed_off` | a running session's work moves to a fresh session on another Claude account (diary `session_handed_off`) | `kind`, `mode`, `status`, `duration_seconds`, `tries`, `busy_retries` (a count, only when above 0) | How often does a hand-off fire, on which limit, does the old session write its own brief, how many tries did it take, and how many waited for a busy launch? | mapped |
+| `session_handoff_failed` | an account hand-off gave up (diary `session_handoff_failed`) | `kind`, `mode`, `reason`, `tries`, `step`, `busy_retries` (a count, only when above 0) | Why and where do hand-offs fail, after how many tries, and how many waited for a busy launch? | mapped |
 | `session_switched_local` | a limited session is replaced by one on the local model after the person's press (diary `session_switched_local`) | `kind` (`card` / `adhoc`), `status`, `duration_seconds`, `backend` (`ollama` / `router`) | When an agent stops on its usage limit, do people with a local model or a model router switch to it, and which? | mapped |
 | `session_switch_local_failed` | a pressed switch to the local model gave up (diary `session_switch_local_failed`) | `kind`, `reason`, `step`, `backend` (`ollama` / `router`) | Does the switch work, and where does it fail? | mapped |
 | `account_handoff_switched` | Settings' "Hand off running sessions when their account reaches its limit" is flipped | `on` | How many people turn account hand-off on? | live |
@@ -285,6 +287,8 @@ An enum, a count and a duration only; never a link, a question or an answer
 | `chief_held_line_returned` | waiting hand-offs for a tab are handed back to the Chief Agent instead of typed (daemon) | `why` (`cleared` / `gone` / `stayed_busy`), `count` (number) | How often does a waiting message go stale because its tab was cleared, closed or stayed busy? | live |
 | `chief_line_balanced` | a free Lead Agents tab takes an untied waiting hand-off from a busy Lead's line (daemon) | `count` (number) | Do the self-balancing lines move work to idle Leads, and how often? | live |
 | `fleet_map_portrait_pressed` | a portrait on the Mac dashboard's Map (or its expanded Map) is pressed (panel) | `tier` (`chief` / `lead` / `support` / `agent`), `ring` (`working` / `waiting` / `failing` / `asleep`), `where` (`dashboard` / `map_full`), `tab` (`main` / `extra` / `none`) | Is the org chart used to reach the Chief, Lead/Support or card agents? | live |
+| `chief_team_shown` | the right column turns to the Chief Agent's team while his conversation is in the middle (panel) | `middle` (`chat` / `terminal`), `waiting` (bool: a Lead has a hand-off waiting), `under_way` (0–50 cards) | While the Chief Agent is open in the middle, is the team beside him shown, and with how much going on? | live |
+| `chief_team_pressed` | a button in the team panel is pressed (panel) | `target` (`lead_preview` / `lead_open` / `card_open` / `card_restart` / `chat_here` / `team_here`) | Do people preview or open a Lead, open or restart a card, or bring his chat back to the right? | live |
 | `local_model_chosen` | a person picks the local model on a card, a new terminal, the helpers setting, a goal's steps or Comm's + | `surface` (`card` / `terminal` / `helpers` / `goal_steps` / `mission`), `backend` (`ollama` / `router`) | Where do people reach for the local model or a model router? | live |
 | `setting_proposal_made` | Lead Agents' `dark_army_propose_setting` is answered | `setting` (the six ids or `outside`), `status` (`proposed` / `replaced` / `refused`), `reason` | Does Lead Agents propose Settings changes, for which switches, and how often is the list too narrow? | live |
 | `setting_proposal_closed` | a Settings proposal leaves Needs you | `setting`, `outcome` (`applied` / `dismissed` / `matched` / `expired`), `duration_seconds` | Do people take Lead Agents' proposals instead of hunting through Settings? | live |

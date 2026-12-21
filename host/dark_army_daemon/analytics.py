@@ -130,6 +130,7 @@ DIARY_EVENTS = {
     "branch_merge_all": "branch_merge_all_started",
     "merge_trip_resumed": "merge_trip_resumed",
     "board_tidy": "board_cards_tidied",
+    "queue_rescored": "queued_card_rescored",
     # Standing loops (`docs/standing-loops.md`).
     "loop_renewed": "loop_renewed",
     "loop_lapsed": "loop_lapsed",
@@ -147,7 +148,7 @@ DIARY_DETAIL_KEYS = frozenset({
     "duration_seconds", "window_seconds", "batch", "reason",
     "projects", "skipped", "taste", "pruned",
     "done", "stuck", "budget", "refused", "failed", "turns", "cost_bucket",
-    "opted_in", "on_account", "fallbacks",
+    "opted_in", "on_account", "fallbacks", "busy_retries",
     "woken", "told", "unmatched", "capped", "poster", "running",
     "risk", "tries", "tok_s", "ttft_ms", "tokens_k",
     "backend", "models", "source", "mirror", "assumed", "restart",
