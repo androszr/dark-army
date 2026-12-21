@@ -288,11 +288,16 @@ Lead Agents' verbs do: `_is_mission_session` counts his tab.
 
 ## The briefing
 
-`ChiefMixin._chief_briefer` looks every `chief.TICK_SECONDS` (30 s) at the
-board snapshot and the agents snapshot — sooner while a delegation of his is
-out: each agents snapshot wakes it (`_chief_nudge`, settling
+`ChiefMixin._chief_briefer` looks at the board snapshot and the agents
+snapshot **only on a real event** (21 Dec 2026): each agents snapshot and each
+board publish (`_publish_board`) wakes it (`_chief_nudge`, settling
 `WAKE_SETTLE_SECONDS`), so a delegate's answer reaches him seconds after its
-turn ends. `chief.diff` turns what changed into lines:
+turn ends and a quiet machine sends him nothing, however long it waits. There
+is no idle clock. One runs only while lines are gathered (a refused typing is
+retried every `chief.TICK_SECONDS`; the `URGENT_SECONDS` / `DIGEST_SECONDS`
+holds run out) or a hand-off is settling (`ANSWER_SETTLE_SECONDS`). The
+event is cleared before a pass, and a pass never wakes itself.
+`chief.diff` turns what changed into lines:
 
 | Mark | Meaning |
 |---|---|
@@ -339,8 +344,22 @@ Only a *closing* block counts (`chief.ask_block`, the one reader, both
 spellings); a report that merely quotes the words is a `↩`, never a `❓`.
 A delegation's answer that carries it is split into a `↩` line and a `❓`
 line (`_delegate_lines`); a turn the person sent a tab directly is watched
-by `_chief_asks`, which carries a new question once and takes a baseline
-when Bob first appears. Every `❓` line carries `(about: …)`, one sentence
+by `_chief_asks`, which takes a baseline when Bob first appears.
+**A question reaches him once per tab** (`state["told"]`, `{session id:
+[chief.ask_digest]}`, at most `chief.MAX_TOLD_PER_TAB` a tab, persisted in
+`chief-lines.json` as one optional key an older build skips): a Lead's
+background check-in rewrites the report above its closing question and repeats
+the question, and the digest hashes the question alone, so the repeat is held
+back (`chief_repeat_dropped`, `kind: question`) whether or not he answered; his
+`chief_delegate` to a tab marks its current question told. A reworded question
+goes through. **A reply reaches him once** (`state["reported"]`, memory only,
+`chief.report_digest`, at most `MAX_REPORTED_PER_TAB`), and a hand-off is
+**answered only by the turn his message started**: the delegation records the
+tab's prompt count (`submits`, `_prompt_submits`), a report from a later turn
+(the Lead's own check-in, or the person typing to it) closes it silently
+(`kind: tick`), and a turn that ended on the words it held before the
+hand-off needs a new report or closes silently after `ANSWER_SETTLE_SECONDS`
+(`kind: answer`) — being seen working is no report. Every `❓` line carries `(about: …)`, one sentence
 of what the work was (`chief.gist`: the report's `**Asked:**` line, else its
 first prose line), and the Actions tab's entry carries it as `about`; a
 briefing holding a `❓` line tells him to open his question with it, never
@@ -441,6 +460,8 @@ pick is the person's word, and **Stand by for now** means nothing is done.
 - `chief_held_line_returned` (`why`, `count`) and `chief_line_balanced`
   (`count`).
 - `chief_briefing_sent` (`state`, `count`).
+- `chief_repeat_dropped` (`kind`: `question` / `answer` / `tick`): a repeat
+  held out of a briefing.
 - The panel's `chief_opened` (`surface: rail` / `banner` / `column` / `palette` / `talk`).
 - `talk_used` (`target`, `outcome`), `comm_mic_used`, `comm_ask_dock_shown` and
   the phone's `phone_chief_talk_used`.
@@ -463,7 +484,7 @@ its turn is over (`turn_parked_at`, `_turn_parked_over`), so the answers, asks
 and sweep treat it as finished. A question goes in `state["carrying"]` when
 gathered and into `state["delivered"]` (`{session id: digest}`,
 `chief.ask_digest`, in `chief-lines.json`) only once `_chief_deliver` returned
-True; the baseline after a restart carries one not delivered
+True (and then in `state["told"]`); the baseline after a restart carries one not delivered
 (`chief_ask_carried`, `via: after_restart`), never one he has, and a first run
 with no file seeds the marks and carries nothing.
 
