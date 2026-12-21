@@ -3036,7 +3036,8 @@ class BoardVerbsMixin:
             return card
         rows = await self._board_call("queued_cards", card.get("project")) or []
         others = [r for r in rows if r.get("id") != card.get("id")]
-        before_id = board_queue.rescore_before_id(others, card)
+        before_id = board_queue.rescore_before_id(
+            others, card, previous=before.get("priority"))
         if before_id is None:
             self._log_event("queue_rescored", detail={"outcome": "kept"})
             return card

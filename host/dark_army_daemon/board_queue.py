@@ -316,7 +316,8 @@ def _score(card: Mapping) -> int:
     return int(text) if text.isascii() and text.isdigit() else 0
 
 
-def rescore_before_id(others: Sequence[Mapping], card: Mapping) -> Optional[str]:
+def rescore_before_id(others: Sequence[Mapping], card: Mapping,
+                      previous: object = None) -> Optional[str]:
     """Where a queued card goes when its score changes: the one placement rule.
 
     `others` is the card's project queue in drain order **without** `card`.
@@ -326,6 +327,12 @@ def rescore_before_id(others: Sequence[Mapping], card: Mapping) -> Optional[str]
     card is already where the rule puts it. A scout has its own lane, so
     scouts are ignored as targets and a scout card is never moved. The id is
     what `BoardStore.move_queued` takes as `before_id`. Pure, no I/O.
+
+    `previous` is the score the card held before this change. When given,
+    the move follows the change's direction: a raised score never moves the
+    card back and a lowered one never moves it forward (the queue is not
+    sorted by score, so the first lower card can sit on either side of it);
+    such a move is `None`, the card keeps its place.
     """
     if is_scout(card):
         return None
@@ -342,7 +349,16 @@ def rescore_before_id(others: Sequence[Mapping], card: Mapping) -> Optional[str]
         if queue_key(c) > mine:
             successor = str(c.get("id") or "")
             break
-    return None if target == successor else target
+    if target == successor:
+        return None
+    if previous is not None:
+        old = _score({"priority": previous})
+        here = sum(1 for c in rest if queue_key(c) < mine)
+        ids = [str(c.get("id") or "") for c in rest]
+        there = ids.index(target) if target else len(rest)
+        if (score > old and there > here) or (score < old and there < here):
+            return None
+    return target
 
 
 # The word a dependency waits behind a landed merge wears; the one spelling.
