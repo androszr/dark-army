@@ -841,6 +841,18 @@ the small words "all projects", and the pulse reads `live · N working across
 all projects`. The working tile counts the scoped rows; its helpers half is
 dropped (`workingLine(helpers: nil, …)`) because helpers carry no project.
 
+**The limits are dials, and the top bar carries their rings (21 Dec 2026).**
+The dashboard's limits panel is `UsageDialRow(place: .dashboard)`: one dial per
+account, the reset line short ("resets 22 Dec", the time only today,
+`UsageDialRules.shortReset`) so nothing is cut off. The top bar carries one
+small ring per window (`UsageTopBarRings`, each account's five hours then
+seven days, 22pt) just left of Rebuild & Deploy on every view, at the default
+layout priority. `ViewThatFits` tries all, the busiest four, the busiest two,
+then "+n" (`UsageDialRules.topBarCandidates`; the fullest windows, kept in
+account order). `UsageDialRules` is the only source of colour and thresholds,
+and both places open one `UsageDialDetails(focus:)` through `UsageDialButton`
+(`usage_dial_opened` carries `where`: `dashboard` or `top_bar`).
+
 **Nothing waiting is hidden silently.** The needs-you tile counts the scope
 and says `DashboardRules.elsewhere` ("2 more waiting in other projects"); it
 stays amber while anything waits anywhere, and the bar's count stays fleet-wide.

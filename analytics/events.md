@@ -136,7 +136,7 @@ anonymous `distinct_id`.
 | `reply_spoken` | the Chief Agent's reply to a spoken line, read aloud on the Mac, ends | `surface` (`bubble` / `chat`), `ended` (`finished` / `stopped` / `barged` / `dismissed` / `replaced` / `expired` / `cancelled`), `cut`, `code`, `question`, `duration_seconds` | Do people want his answers read aloud, do they listen to the end or cut him off, and is the cut-down reading short enough? | live |
 | `card_change_opened` | a file row in a Done card's CHANGES list is opened (not collapsed) | `is_test`, `position`, `tests` | Once tests come first on a Done card, do people open a test file, and is it the first file they open? | live |
 | `board_filter_changed` | a facet value is toggled in the board's Filter beside the search, or the filters are cleared | `facet`, `value`, `on`, `active` | Is the board filter used, and on which facet: who added a card, its kind, area, assistant or needs-you? | live |
-| `usage_dial_opened` | a usage dial's details open in the right column, after a short hover or on a pinning click | `provider` (`claude`, `codex`, `grok`, `other`), `pinned`, `worst` (`calm`, `tight`, `critical`, `unknown`) | Are the usage details read, for which provider, and more often when a window is nearly full? | live |
+| `usage_dial_opened` | a usage dial's details open (the dashboard's limits dials or the top bar's rings), after a short hover or on a pinning click | `provider` (`claude`, `codex`, `grok`, `other`), `pinned`, `worst` (`calm`, `tight`, `critical`, `unknown`), `where` (`dashboard`, `top_bar`) | Are the usage details read, for which provider, and more often when a window is nearly full? | live |
 
 ### Phone
 

@@ -127,4 +127,90 @@ final class UsageDialRulesTests: XCTestCase {
         XCTAssertEqual(dial.rings.count, 1)
         XCTAssertEqual(dial.minor.map(\.kind), ["weekly_something"])
     }
+
+    // MARK: - the top bar's rings
+
+    private var utc: Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "UTC")!
+        return c
+    }
+
+    func testAOneRingDialsResetLineNeverCarriesATimeOnAnotherDay() throws {
+        // `now` is 2027-01-15 08:00 UTC.
+        var grok = try bars("""
+        [{"kind":"grok_weekly","provider":"grok","title":"Grok, this week","percent":23}]
+        """)[0]
+        grok.resetsAt = now.timeIntervalSince1970 + 3 * 3600
+        var dial = UsageDialRules.dials([grok])[0]
+        XCTAssertEqual(UsageDialRules.subline(dial, now: now, calendar: utc), "resets 11:00")
+        grok.resetsAt = now.timeIntervalSince1970 + 86400
+        dial = UsageDialRules.dials([grok])[0]
+        XCTAssertEqual(UsageDialRules.subline(dial, now: now, calendar: utc), "resets 16 Jan")
+        XCTAssertEqual(UsageDialRules.shortReset(at: Date(timeIntervalSince1970: grok.resetsAt!),
+                                                 now: now, calendar: utc), "resets 16 Jan")
+    }
+
+    private func ring(_ kind: String, _ account: String, _ percent: Int?) -> String {
+        let label = account == "main" ? "Main" : account
+        let pct = percent.map { ",\"percent\":\($0)" } ?? ""
+        let title = kind == "session" ? "Current session" : "Current week (all models)"
+        return """
+        {"kind":"\(kind)","provider":"claude","account":"\(account)","account_label":"\(label)","title":"\(title)"\(pct)}
+        """
+    }
+
+    /// Main, bob, Codex's two windows and Grok's one: seven windows.
+    private func sevenWindows(_ main5: Int? = 10, _ main7: Int? = 80) throws -> [UsageDialRules.WindowRing] {
+        let json = [
+            ring("session", "main", main5), ring("weekly_all", "main", main7),
+            ring("session", "bob", 30), ring("weekly_all", "bob", 14),
+            #"{"kind":"codex_primary","provider":"codex","label":"5h","title":"Codex, 5h","percent":42}"#,
+            #"{"kind":"codex_secondary","provider":"codex","label":"7d","title":"Codex, 7d","percent":61}"#,
+            #"{"kind":"grok_weekly","provider":"grok","title":"Grok, this week","percent":23}"#,
+        ].joined(separator: ",")
+        return UsageDialRules.windowRings(UsageDialRules.dials(try bars("[\(json)]")))
+    }
+
+    func testWindowRingsAreEachAccountsFiveHoursThenSevenDays() throws {
+        let rings = try sevenWindows()
+        XCTAssertEqual(rings.map { "\($0.dial.name) \(UsageDialRules.tag($0.bar))" },
+                       ["Main 5h", "Main 7d", "bob 5h", "bob 7d", "Codex 5h", "Codex 7d", "Grok 7d"])
+        XCTAssertEqual(Set(rings.map(\.id)).count, rings.count)
+    }
+
+    func testBusiestKeepsTheFullestInAccountOrder() throws {
+        let rings = try sevenWindows()
+        // Percentages in order: 10 80 30 14 42 61 23.
+        let four = UsageDialRules.busiest(rings, room: 4)
+        XCTAssertEqual(four.shown.map { $0.bar.percent }, [80, 30, 42, 61])
+        XCTAssertEqual(four.more, 3)
+        // A window with no live figure ranks last, even under a low one.
+        let unknown = UsageDialRules.busiest(try sevenWindows(nil, 80), room: 6)
+        XCTAssertEqual(unknown.shown.count, 6)
+        XCTAssertFalse(unknown.shown.contains { $0.bar.percent == nil })
+        XCTAssertEqual(unknown.more, 1)
+        // Equal figures keep account order.
+        let tied = try bars("""
+        [\(ring("session", "main", 50)), \(ring("weekly_all", "main", 50)), \(ring("session", "bob", 50))]
+        """)
+        let tiedRings = UsageDialRules.windowRings(UsageDialRules.dials(tied))
+        XCTAssertEqual(UsageDialRules.busiest(tiedRings, room: 2).shown.map(\.id),
+                       tiedRings.prefix(2).map(\.id))
+        // More room than rings: nothing hidden, never a negative count.
+        XCTAssertEqual(UsageDialRules.busiest(tiedRings, room: 9).more, 0)
+    }
+
+    func testTopBarCandidatesAreAllThenFourThenTwoThenNone() throws {
+        let six = Array(try sevenWindows().prefix(6))
+        let candidates = UsageDialRules.topBarCandidates(six)
+        XCTAssertEqual(candidates.map { $0.shown.count }, [6, 4, 2, 0])
+        XCTAssertEqual(candidates.map(\.more), [0, 2, 4, 6])
+        let three = UsageDialRules.topBarCandidates(Array(six.prefix(3)))
+        XCTAssertEqual(three.map { $0.shown.count }, [3, 2, 0])
+        XCTAssertEqual(three.map(\.more), [0, 1, 3])
+        let four = UsageDialRules.topBarCandidates(Array(six.prefix(4)))
+        XCTAssertEqual(four.map { $0.shown.count }, [4, 2, 0])
+        XCTAssertTrue(UsageDialRules.topBarCandidates([]).allSatisfy { $0.shown.isEmpty && $0.more == 0 })
+    }
 }
