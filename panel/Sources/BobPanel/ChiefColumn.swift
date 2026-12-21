@@ -21,6 +21,8 @@ enum ChiefColumnRules {
     static let asksMaxHeight: CGFloat = 150
     /// How long a jump to Needs you lights it.
     static let flashSeconds: Double = 1.4
+    /// The corner-office scene under the header's name line.
+    static let officeHeight: CGFloat = 64
 
     /// The header's second line: his mood in plain words — except while he
     /// asks, when the dock is the one place that says so (the counts' tally
@@ -170,6 +172,7 @@ struct ChiefColumn<Counts: View, Needs: View, Asks: View, Chat: View>: View {
         let alert = ChiefColumnRules.headerAlerts(mood)
         let tint = alert ? Theme.needsYou : Theme.phosphor
         return Button(action: onOpenChief) {
+            VStack(spacing: 6) {
             HStack(spacing: 10) {
                 Image(systemName: ChiefAgent.railSymbol)
                     .font(.system(size: 15, weight: .semibold))
@@ -187,11 +190,12 @@ struct ChiefColumn<Counts: View, Needs: View, Asks: View, Chat: View>: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 6)
-                if mood != .needsYou {
-                    Image(systemName: ChiefBannerRules.symbol(mood))
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.faint)
-                }
+            }
+            // His corner office, live: what he is doing, drawn
+            // (`ChiefOffice.swift`); it took the place of the mood's icon.
+            ChiefOfficeView(mood: mood)
+                .frame(maxWidth: .infinity)
+                .frame(height: ChiefColumnRules.officeHeight)
             }
             .padding(.horizontal, 14)
             .padding(.top, 10)
