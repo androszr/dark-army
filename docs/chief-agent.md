@@ -80,8 +80,8 @@ the channel port, never from the message.
   `open_mission_tab`) and the message is delivered after its opening turn.
   Otherwise the call refuses: every tab is busy. A delivery that never
   finds its tab ready within `chief.DELIVERY_WAIT_SECONDS` becomes a `⚠`
-  line in his next briefing. A `tab` (an id, or `main`) continues that
-  conversation, uncleared: how he passes the person's answer back, or
+  line in his next briefing. A `tab` (its name — `Bravo` —, its id, or
+  `main`; `_delegate_entry`) continues that conversation, uncleared: how he passes the person's answer back, or
   adds to work that tab is already doing. A named tab that is busy takes
   the message into **its line** (`_delegate_queue`, at most
   `chief.MAX_QUEUED_PER_TAB`): Dark Army delivers each in turn once the
@@ -145,6 +145,7 @@ moment it fires and it gets nothing the press would not:
 | `attach_plan` / `attach_report` | the attach verbs' path checks and store writes, on a named card (a plan on Prep only, a report on a running scout only) |
 | `review_only` | Review: `run_card_review` |
 | `message` / `answer` | Message and Answer: `message_card`, `answer_card_decision` with the card's own parked question as the echo |
+| `pick` | a pick in the question dialog the card's session is stopped on: `answer_questions` with the dialog's own id (`picks`, 1-based, one list per question) |
 | `close` | Close: `close_session_terminal(by_person=True)` on the card's session (refused while a permission prompt is open) |
 | `request_start` | `ask_start` as Lead Agents' main conversation |
 | `deploy` | Deploy: `start_deploy` (push, tag, GitHub release and the TestFlight upload are its steps) |
@@ -163,6 +164,62 @@ not, and every one was refused. Still the person's, on no
 action: answering a permission prompt, merging by hand and killing the pty
 broker. Measured as `handoff_action_used` (`action`, `outcome`
 `done` / `refused`).
+
+**A build Bob hands down goes through a card** (21 Dec 2026, the person's
+word, corrected the same day). When Bob hands a change down to be built —
+"implement it directly from here" included — the Lead Agents tab only
+plans and coordinates: it writes the plan (`/buildidea`), files it or
+attaches it (`attach_plan`), presses `start` itself on the person's behalf
+so the build runs as its own card session in its own worktree
+(`dispatch.guard` under `_dispatch_lock`, as the person's Start), answers
+the card's questions and, on the person's word, presses Review & merge. It
+never edits product code in its own tab on Bob's hand-off; its own edits
+there stay board chores, reviews and rule or brief changes. It says "I'll
+start it and follow it through", never that Start is the person's press; a
+refusal (the parallel limit, the kill switch) is one line, and the card
+waits in the queue. **What the person types straight into a Lead Agents
+tab is theirs**: that tab may build it right there, as before, and may
+press Start too — `start` and `start_new_tab`
+(`daemon_handoff_verbs.DIRECT_ACTIONS`) also answer a Lead Agents tab on
+Claude with no hand-off (`_may_start_directly`: never Bob, never a Support
+Agents tab), the same `dispatch_card` and guards, with no coordination
+recorded. `dark_army_request_start` is left for a person who wants to press
+Start themselves.
+
+**The Lead Agents tab coordinates the card it was handed** (21 Dec 2026,
+the person's word). A card a Lead Agents tab presses something on while it
+carries Bob's hand-off — any `dark_army_handoff_action` card action but
+`remove`, `close` and `request_start`, or `dark_army_review_merge` — is
+recorded as coordinated by that tab (`_chief_coordinate`,
+`_chief_state()["coordinating"]`, memory only, `chief.COORDINATE_TTL_SECONDS`
+since the last milestone, dropped when the card is merged or gone). Each
+briefing pass (`_coordination_pass`) then hands the card's milestones to
+that tab through its delegate line (`_delegate_queue`, the text
+`chief.coordination_text`), not to Bob:
+
+| Kind | When |
+|---|---|
+| `question` | the card's session is stopped on an `AskUserQuestion` dialog (each new dialog id once); the tab answers with the `pick` action |
+| `decision` | a question parked on the card (`decision_question`, unanswered); the tab answers with `answer` |
+| `waiting` | the card's session waits on a person with neither; the tab answers with `message` |
+| `planned` | a coordinated Prep or Backlog card's plan arrived; the tab presses `start` if its hand-off asked for the build |
+| `finished` | the card moved to Done, not yet merged; the tab presses Review & merge if its hand-off asked for it |
+
+The text quotes the hand-off the tab took the card on, and tells it to
+answer to its best knowledge and send up only a critical question (money,
+deleting or publishing, changing what the person asked for, or one neither
+the plan nor the code settles) as a closing **Question for the Chief
+Agent:** block — which reaches Bob as a `❓` line, as any delegate's. A
+question so handed is left out of Bob's `⏳ NEEDS YOU` lines; he gets one
+ordinary `⇢` line (`chief.coordination_line`) instead. A tab that is gone
+hands nothing, and the question stays a `⏳` for Bob. A coordinating tab is
+not free for Bob's untargeted hand-offs (`_delegate_free`), so no `/clear`
+drops the conversation that knows the card. The routing runs only while Bob
+is alive, inside the briefing pass: it is part of the daemon's seventh place
+of acting, not an eighth. **`pick`** chooses in the card session's dialog
+through `answer_questions`, which re-reads the dialog at the instant of the
+act; `picks` is one list of 1-based option numbers per question. Measured as
+`lead_coordination_routed` (`kind`).
 
 Every other channel verb is pre-approved for him and re-checks its caller as
 Lead Agents' verbs do: `_is_mission_session` counts his tab.
@@ -187,6 +244,7 @@ turn ends. `chief.diff` turns what changed into lines:
 | − | a card removed |
 | ↩ | a delegate's answer (urgent) |
 | ❓ | a delegate's question for the person (urgent) |
+| ⇢ | a coordinated card's milestone handed to its Lead Agents tab |
 
 Lead Agents' own sessions and his own are left out of the waiting marks.
 
@@ -224,6 +282,18 @@ first prose line), and the Actions tab's entry carries it as `about`; a
 briefing holding a `❓` line tells him to open his question with it, never
 only a tab id, a commit or a branch. Bob asks with `AskUserQuestion` and
 hands the pick back with `dark_army_delegate` and that `tab`.
+
+**A tab is named by its name, never its id** (21 Dec 2026, the person's
+word: "give me his name, not tab id"). Every line that names a delegate tab
+— the delegate's reply ("handed to Lead Agents (Bravo)"), the `↩` and `❓`
+lines, the `⚠` "did not get N waiting hand-offs" line, the `⇢` line and the
+`who` of `mission.chief_asks` the Chief tab draws on the Mac and the phone —
+carries the pool entry's `label`, which `_delegate_name` makes the face the
+tab's session wears (`identity.LEAD_FACES`: Alpha on the main tab, then
+Bravo, Charlie, Delta; a cast name on a Support Agents tab), else the name
+the person gave the tab, else `main tab` or, only while no face is assigned
+yet, `tab <id>`. The id stays the entry's `tab`, which the tools address;
+`tab` also takes the name, any case, when one tab wears it.
 
 ## Every status ends in an interview
 

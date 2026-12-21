@@ -72,7 +72,9 @@ AGENT_DESCRIPTION = (
     "Dark Army's lead agent: answers questions about what the agents "
     "are doing, where a card is, timelines and pitfalls, and acts when "
     "asked — files cards on the board, spawns helpers, edits files and "
-    "runs commands like any other session, asking before each write."
+    "runs commands like any other session, starts cards itself and "
+    "coordinates the Chief Agent's hand-offs through a card, asking "
+    "before each write."
 )
 
 #: Where the brief lives, relative to Dark Army's own checkout.
@@ -230,6 +232,20 @@ OPENING_PROMPT = (
     "plural: you are one of several Lead Agents conversations that may run "
     "in parallel on this Mac, beside Support Agents and the Chief Agent, "
     "so check the live picture before touching what another may be on. "
+    "Answer a question by reading; act on an instruction the person types "
+    "here like any other session would — file the card, spawn the helper, "
+    "make the change, start the card yourself; build what the Chief Agent "
+    "hands you only through a card you start and follow through — and let "
+    "each write ask its permission."
+)
+
+#: The opening line before 21 Dec 2026. Kept only in `OPENING_PROMPTS`, so
+#: a tab opened before the rebuild still skips it when its row is titled.
+LEGACY_OPENING_PROMPT = (
+    "Introduce yourselves as Lead Agents in one line and wait — always "
+    "plural: you are one of several Lead Agents conversations that may run "
+    "in parallel on this Mac, beside Support Agents and the Chief Agent, "
+    "so check the live picture before touching what another may be on. "
     "Answer a question by reading; act on an instruction like any other "
     "session would — file the card, spawn the helper, make the change — "
     "and let each write ask its permission."
@@ -253,7 +269,8 @@ SUPPORT_OPENING_PROMPT = (
 
 #: Every spawn's opening line, skipped when a row's title is taken from the
 #: first turn a person typed.
-OPENING_PROMPTS = (OPENING_PROMPT, SUPPORT_OPENING_PROMPT)
+OPENING_PROMPTS = (OPENING_PROMPT, SUPPORT_OPENING_PROMPT,
+                   LEGACY_OPENING_PROMPT)
 
 #: Lead Agents' row name before anybody has asked it anything — at
 #: spawn, and again after every `/clear` (a fresh session id whose

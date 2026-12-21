@@ -309,6 +309,72 @@ def load(path):
         return None
 
 
+YOUTUBE_HOSTS = ("youtube.com", "www.youtube.com", "m.youtube.com",
+                 "music.youtube.com", "youtu.be", "www.youtu.be")
+#: The watch notes a YouTube run writes beside its findings (the reference's
+#: Phase 1V step 5): how many chosen frames were opened, and a section per
+#: chapter.
+WATCH_NOTES = os.path.join("research", "watch.md")
+WATCH_MIN_SECTIONS = 3
+WATCH_MIN_OPENED_SHARE = 0.5
+_OPENED_RE = re.compile(r"^Frames opened:\s*(\d+)\s+of\s+(\d+)", re.M | re.I)
+_SECTION_RE = re.compile(r"^##\s*\[\d{1,2}:\d{2}(?::\d{2})?\]", re.M)
+_UNCHECKED_RE = re.compile(r"\bnot (?:been )?(?:checked|verified)\b|\bunchecked\b|\bunverified\b",
+                           re.I)
+
+
+def _read_small(path):
+    """The text of a regular file of at most MAX_BYTES, or None."""
+    try:
+        st = os.lstat(path)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_BYTES:
+            return None
+        with open(path, "rb") as handle:
+            return handle.read(MAX_BYTES).decode("utf-8", "replace")
+    except OSError:
+        return None
+
+
+def _is_youtube(url) -> bool:
+    match = re.match(r"^https?://([^/?#\s:]+)", url if isinstance(url, str) else "")
+    return bool(match) and match.group(1).lower() in YOUTUBE_HOSTS
+
+
+def folder_problems(findings_path, obj) -> list:
+    """What the folder around a findings file lacks: a YouTube run's watch
+    notes, and a report that leaves a premise unchecked under `## Open
+    questions`. Only the command line runs this; `parse` never does."""
+    problems = []
+    folder = os.path.dirname(os.path.abspath(findings_path))
+    source = obj.get("source") if isinstance(obj, dict) else None
+    url = source.get("url") if isinstance(source, dict) else None
+    if _is_youtube(url):
+        notes = _read_small(os.path.join(folder, WATCH_NOTES))
+        if notes is None:
+            problems.append("%s is missing: a YouTube run writes its watch notes "
+                            "before any idea" % WATCH_NOTES)
+        else:
+            opened = _OPENED_RE.search(notes)
+            if not opened:
+                problems.append("%s has no 'Frames opened: N of M' line" % WATCH_NOTES)
+            else:
+                n, m = int(opened.group(1)), int(opened.group(2))
+                if m and n < WATCH_MIN_OPENED_SHARE * m:
+                    problems.append("%s: %d of %d chosen frames opened; open every "
+                                    "look_frame, at least half" % (WATCH_NOTES, n, m))
+            if len(_SECTION_RE.findall(notes)) < WATCH_MIN_SECTIONS:
+                problems.append("%s has fewer than %d '## [mm:ss] chapter' sections"
+                                % (WATCH_NOTES, WATCH_MIN_SECTIONS))
+    report = _read_small(os.path.join(folder, "report.md"))
+    if report:
+        match = re.search(r"^## Open questions\s*$(.*?)(?=^## |\Z)", report, re.M | re.S)
+        for line in (match.group(1).splitlines() if match else []):
+            if _UNCHECKED_RE.search(line):
+                problems.append("report.md leaves a premise unchecked under Open questions "
+                                "(check it now or drop the idea): %s" % line.strip()[:120])
+    return problems
+
+
 def main(argv=None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if len(args) != 1:
@@ -318,7 +384,7 @@ def main(argv=None) -> int:
     if obj is None:
         print("cannot read %s as a JSON findings file" % args[0])
         return 1
-    problems = check(obj)
+    problems = check(obj) + folder_problems(args[0], obj)
     if problems:
         for problem in problems:
             print(problem)

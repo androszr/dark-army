@@ -14,7 +14,10 @@ description: >-
 > **Quick start:** `/buildidea <what you want to build>`. Assesses 0–3 questions,
 > writes a plan to `plans/`, files it on Dark Army's Kanban board as a Backlog card,
 > and closes its own planning tab. You press Start on the card when you want it built;
-> that dispatches `/buildidea implement <plan path>` in a fresh session.
+> that dispatches `/buildidea implement <plan path>` in a fresh session. Run in a
+> Lead Agents tab, Lead Agents presses Start itself, on the person's behalf, when
+> the build was asked for (`dark_army_handoff_action`, `start`) — it never tells
+> the person that press is theirs.
 
 Flow, plan mode: **interview → plan → deterministic preflight → file the card →
 close out**. Flow, implement mode: **implement → blind verify → bug scan →
