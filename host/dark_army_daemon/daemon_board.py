@@ -5256,6 +5256,15 @@ class BoardVerbsMixin:
             self._start_asks = asks
         return asks
 
+    def _restart_live_ids(self) -> Optional[set]:
+        """The sessions alive right now, for a Start on an `ended` card, or
+        `None` while the daemon has no snapshot yet (just after a restart):
+        liveness is then unknown, and the id-only refusal stands."""
+        snapshot = self._agents_snapshot_cache
+        if not snapshot:
+            return None
+        return self._board_live_ids(snapshot)
+
     def _live_start_ask(self, card: dict) -> Optional[dict]:
         """The ask on this card if it is fresh and the card could still be
         started, else None. Pure over the card and the clock."""
@@ -5267,7 +5276,11 @@ class BoardVerbsMixin:
             return None
         if card.get("column_name") not in dispatch._STARTABLE_COLUMNS:
             return None
-        if card.get("session_id") or card.get("link_state") == "dispatching":
+        live = self._restart_live_ids()
+        if ((card.get("session_id")
+                and not (live is not None
+                         and dispatch.ended_run_restartable(card, live)))
+                or card.get("link_state") == "dispatching"):
             return None
         if card.get("refine_state") in ("dispatching", "live"):
             return None
@@ -5315,7 +5328,11 @@ class BoardVerbsMixin:
             asks.pop(cid, None)
         if card.get("column_name") not in dispatch._STARTABLE_COLUMNS:
             return None, "only a card in Prep, Backlog or In progress can be started"
-        if card.get("session_id") or card.get("link_state") == "dispatching":
+        live = self._restart_live_ids()
+        if ((card.get("session_id")
+                and not (live is not None
+                         and dispatch.ended_run_restartable(card, live)))
+                or card.get("link_state") == "dispatching"):
             return None, "this card is already being worked on"
         if card.get("refine_state") in ("dispatching", "live"):
             return None, "this card is being refined — wait for the planner"
@@ -5879,11 +5896,19 @@ class BoardVerbsMixin:
         in_flight = self._launch_inflight(all_cards)
         card = await self._with_default_tool(card)
 
+        # A Start on a card whose run `ended` is allowed while that session is
+        # not alive at this instant and the card is no batch member. A batch
+        # head or member keeps the id-only rule.
+        live = self._restart_live_ids() if batch is None else None
+        restart = bool(card and live is not None
+                       and card.get("session_id")
+                       and dispatch.ended_run_restartable(card, live))
         ok, detail = dispatch.guard(
             card, roots=roots, in_flight=in_flight, now=time.time(),
             last_attempt=self._dispatch_attempts.get(str(card_id)),
             local_tags=self._local_tags(),
-            router_models=self._router_choices_if_answering())
+            router_models=self._router_choices_if_answering(),
+            live_session_ids=live)
         if not ok and card is not None and dispatch.is_router_choice(
                 card.get("model")) and detail.startswith(
                 "the model router "):
@@ -6351,6 +6376,11 @@ class BoardVerbsMixin:
         # byte-identical to what Start always wrote.
         if run_account or card.get("run_account"):
             fields["run_account"] = run_account
+        if restart:
+            # The stale link goes in the same write that marks the card as
+            # starting, so nothing reads the dead run's id while it binds
+            # and a late reconcile cannot take the card back.
+            fields.update({"session_id": "", "session_ended_at": None})
         if batch is not None:
             # The batch's mark, on the head alone: the waiting members are
             # marked by the caller once this write has landed. Only here, so
@@ -6380,6 +6410,8 @@ class BoardVerbsMixin:
         logger.info("dispatched card %s (%s) into %s",
                     card["id"][:8], card["tool"], cwd or card["root"])
         extra = {"taste": True} if taste_paths else {}
+        if restart:
+            extra["restart"] = True
         self._log_card_event(card, "card_dispatched",
                              tool=str(card.get("tool") or ""),
                              root=str(card.get("root") or ""), **extra)
@@ -10064,8 +10096,8 @@ class BoardVerbsMixin:
                     # card's now.
                     continue
                 if state != "live":
-                    self._board.mark_live(cid)
-                    changed = True
+                    moved, _why = self._board.mark_live(cid, sid)
+                    changed = changed or moved is not None
                 shared = sid in sessions_shared
                 win = _card_window(card, shared or bool(card.get("batch_id")))
                 if win == ():
@@ -15612,7 +15644,8 @@ class BoardVerbsMixin:
             changed = len(worktrees.parse_status_z(out)) if ok else 0
             return dispatch.resume_block(
                 branch=str((head or {}).get("worktree_branch") or ""),
-                commits=commits, changed=changed)
+                commits=commits, changed=changed,
+                ended=str((head or {}).get("link_state") or "") == "ended")
         except Exception:  # noqa: BLE001 - a note, never a refusal
             logger.info("card %s: reading the earlier run's work failed",
                         str((head or {}).get("id") or "")[:8], exc_info=True)

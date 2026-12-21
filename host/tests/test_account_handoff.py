@@ -677,3 +677,108 @@ def test_compose_brief_for_a_local_switch_says_why():
                             trigger="local")
     assert "usage limit" in text and "local or router model" in text
     assert "handed over by hand" not in text
+
+
+# ── a launch refused as busy waits and tries again ───────────────────────
+
+def _launching(own_brief="a brief", asked=True):
+    policy = _asked() if asked else opened(mode="rate_limit")
+    ep = policy.episode("s1")
+    ep.own_brief = own_brief
+    policy.note_launching("s1")
+    return policy, ep
+
+
+def test_busy_retry_seconds_outlasts_the_dispatch_cooldown():
+    assert ah.BUSY_RETRY_SECONDS >= dispatch.DISPATCH_COOLDOWN
+
+
+def test_retry_later_pauses_a_launch_and_keeps_its_brief():
+    policy, ep = _launching()
+    asked_at, asked_submits = ep.asked_at, ep.asked_submits
+    assert policy.retry_later("s1", NOW) is True
+    assert ep.state == ah.PAUSED and ep.retry_at == NOW + ah.BUSY_RETRY_SECONDS
+    assert ep.own_brief == "a brief"
+    assert (ep.asked_at, ep.asked_submits) == (asked_at, asked_submits)
+    assert policy.owns("s1") and policy.in_flight() == 1
+    assert ep.busy_retries == 1 and ep.opened_at == NOW
+    assert policy.lineage_last("card:c1") is None
+    assert (ep.phase, ep.new_sid, ep.journal, ep.stage) == ("", "", "", "")
+
+
+@pytest.mark.parametrize("make", [
+    lambda: opened(),
+    lambda: _asked(),
+])
+def test_retry_later_refuses_an_episode_not_launching(make):
+    policy = make()
+    before = policy.episode("s1").state
+    assert policy.retry_later("s1", NOW) is False
+    assert policy.episode("s1").state == before
+    assert policy.episode("s1").retry_at == 0.0
+
+
+def test_retry_later_refuses_a_bound_episode():
+    policy, ep = _launching()
+    policy.note_bound("s1", NOW)
+    assert policy.retry_later("s1", NOW) is False
+    assert ep.state == ah.BOUND
+
+
+def test_a_busy_wait_relaunches_without_asking_again():
+    policy, ep = _launching()
+    submits = ep.asked_submits + 1
+    facts = ah.Facts(idle=True, submits=submits)
+    policy.retry_later("s1", NOW)
+    assert policy.consider("s1", facts, NOW + ah.BUSY_RETRY_SECONDS - 1) == ah.WAIT
+    assert policy.consider("s1", facts, NOW + ah.BUSY_RETRY_SECONDS) == ah.LAUNCH
+    assert ep.tries == 2 and ep.state == ah.LAUNCHING and ep.retry_at == 0.0
+    # No brief held: composed, still never a second ask.
+    policy, ep = _launching(own_brief="", asked=False)
+    policy.retry_later("s1", NOW)
+    verdict = policy.consider("s1", ah.Facts(limit_card=True),
+                              NOW + ah.BUSY_RETRY_SECONDS)
+    assert verdict == ah.COMPOSE and ep.tries == 2
+
+
+def test_a_busy_wait_holds_while_a_prompt_is_open():
+    policy, ep = _launching()
+    policy.retry_later("s1", NOW)
+    facts = ah.Facts(prompt_open=True, submits=ep.asked_submits + 1)
+    assert policy.consider("s1", facts, NOW + ah.BUSY_RETRY_SECONDS + 5) == ah.WAIT
+    assert ep.state == ah.PAUSED and ep.tries == 1
+
+
+def test_typing_during_a_busy_wait_becomes_a_quiet_pause():
+    policy, ep = _launching()
+    policy.retry_later("s1", NOW)
+    typed = ah.Facts(idle=True, submits=ep.asked_submits + 3)
+    assert policy.consider("s1", typed, NOW + ah.BUSY_RETRY_SECONDS) == ah.WAIT
+    assert ep.retry_at == 0.0 and ep.state == ah.PAUSED
+    assert ep.own_brief == "" and ep.asked_at is None
+    # The quiet path governs from here.
+    t = NOW + ah.BUSY_RETRY_SECONDS
+    assert policy.consider("s1", typed, t + 1) == ah.WAIT
+    assert policy.consider("s1", typed, t + 1 + ah.QUIET_SECONDS) == ah.ASK
+
+
+def test_the_last_try_refused_as_busy_gives_up_launch_refused():
+    policy, ep = _launching()
+    ep.tries = ah.MAX_TRIES
+    assert policy.retry_later("s1", NOW) is False
+    assert ep.state == ah.GAVE_UP and ep.fail_reason == "launch_refused"
+    assert not policy.owns("s1")
+
+
+def test_a_busy_wait_still_times_out():
+    policy, ep = _launching()
+    policy.retry_later("s1", NOW)
+    verdict = policy.consider("s1", IDLE, NOW + ah.GIVE_UP_SECONDS + 1)
+    assert verdict == ah.PASS and ep.fail_reason == "timed_out"
+
+
+def test_the_busy_line_has_words():
+    text = ah.line("busy", to_label="Yahoo")
+    assert "Yahoo" in text and "waiting for another start to finish" in text
+    assert ah.reason_words("no_room") == "no account has room"
+    assert ah.reason_words("odd") == "odd"
