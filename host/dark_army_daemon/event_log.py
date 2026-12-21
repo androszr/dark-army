@@ -182,6 +182,10 @@ KINDS = (
     # Lead Agents tidying the board at the person's word
     # (`BoardVerbsMixin.tidy_cards`): counts only, never an id or a title.
     "board_tidy",
+    # A person's (or their Lead's) new score on a queued card, after
+    # `update_card` re-placed it: `outcome` is a fixed word, never an id or a
+    # title.
+    "queue_rescored",
     # A standing loop (`docs/standing-loops.md`): the person renewed it, its
     # week ran out, a day's reading was stored for it, and its pilot was
     # refused a card. Counts and fixed words only, never a project's path.
@@ -601,6 +605,14 @@ def sentence(kind: str, **fields) -> str:
                 return 0
         return (f"Lead Agents tidied the board: {_n('removed')} removed, "
                 f"{_n('count')} re-scored")
+    if kind == "queue_rescored":
+        outcome = str(merged.get("outcome") or "")
+        if outcome == "moved":
+            return "A queued card's new score moved it in its project's line"
+        if outcome == "missed":
+            return ("A queued card's new score could not move it: it had "
+                    "already left the line")
+        return "A queued card's new score kept its place in its project's line"
     if kind in ("loop_renewed", "loop_lapsed", "loop_reading",
                 "loop_card_refused"):
         return _loop_sentence(kind, merged, title)

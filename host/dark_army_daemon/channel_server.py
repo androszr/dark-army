@@ -1492,7 +1492,9 @@ MAX_TIDY_PRIORITIES = 200
 #: writes: it deletes cards and sets their importance number. The daemon is
 #: every bound: the caller must be the Lead Agents session, a card must
 #: sit in Prep or Backlog with no run, start or planner on it, and a removal
-#: goes through the person's own `delete_card` (which refuses a live run).
+#: goes through the person's own `delete_card` (which refuses a live run). A
+#: card waiting in the queue may be re-scored (its new score moves it in its
+#: project's queue) but never removed.
 #: It is deliberately absent from `mission.allowed_tools`, so every call
 #: raises Claude Code's permission prompt — the person's press is the gesture.
 #: Claude only.
@@ -1503,7 +1505,9 @@ TIDY_TOOL = {
         "that are no longer wanted and set cards' priority scores (0 to 100). "
         "Only Lead Agents may call it, and only cards in Prep or Backlog "
         "with nothing running on them; a removal deletes the card exactly as "
-        "the person's Delete does. Name cards by id or by an unambiguous id "
+        "the person's Delete does. A card waiting in the queue may be "
+        "re-scored (a higher score moves it forward in its project's queue) "
+        "but is never removed. Name cards by id or by an unambiguous id "
         "prefix of at least 8 characters, as /api/board or /api/state shows "
         "them. The reply lists what was removed, re-scored and refused."
     ),
