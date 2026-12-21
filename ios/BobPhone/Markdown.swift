@@ -1,5 +1,11 @@
 import SwiftUI
 
+/// The phone counts nothing on its own (see the panel's copy): a no-op with
+/// the same call as the Mac's, so the shared region below is one text.
+enum MarkdownBlockSeen {
+    static func note(kind: String, native: Bool, source: String) {}
+}
+
 /// The phone's copy of the Mac panel's Markdown renderer.
 ///
 /// A *copy*, deliberately, and the same arrangement `Theme.swift` and
@@ -50,6 +56,10 @@ enum Markdown {
         let text: String
         /// A code block's info string (```swift → "swift"), else empty.
         var lang: String = ""
+        /// A fence still open at the end of the document. It is a code block
+        /// (as it always was), and never a native block: the agent may still
+        /// be writing it.
+        var unclosed: Bool = false
     }
 
     // MARK: - Parsing
@@ -281,14 +291,17 @@ enum Markdown {
             paragraph.append(trimmed)
         }
 
+        var openFence: Int?
         if inCode, !code.isEmpty {
             langs[out.count] = codeLang
+            openFence = out.count
             out.append((.code, code.joined(separator: "\n")))
         }
         flushProse()
         return out.enumerated().map { Block(id: $0.offset, kind: $0.element.0,
                                             text: $0.element.1,
-                                            lang: langs[$0.offset] ?? "") }
+                                            lang: langs[$0.offset] ?? "",
+                                            unclosed: $0.offset == openFence) }
     }
 
     /// `###` through `######`, ATX only. Setext (`===` under a line) is not
@@ -618,6 +631,9 @@ struct MarkdownText: View, Equatable {
                 case .wall(_, let banners):
                     AgentBannerWall(banners: banners, base: base, mono: mono,
                                     onCopy: onCopyCode, onOpen: onOpenBanner)
+                case .native(_, let native, let source):
+                    MarkdownNativeBlock(native: native, source: source, base: base,
+                                        mono: mono, onCopy: onCopyCode)
                 }
             }
         }
@@ -651,6 +667,14 @@ struct MarkdownText: View, Equatable {
         case .code:
             MarkdownCodeBlock(text: block.text, lang: block.lang, base: base, mono: mono,
                               onCopy: onCopyCode)
+                .onAppear {
+                    // A block that fell back to code is counted as such; a
+                    // fence still open is still being written, not a fallback.
+                    if !block.unclosed, MarkdownBlocks.kinds.contains(block.lang) {
+                        MarkdownBlockSeen.note(kind: block.lang, native: false,
+                                               source: block.text)
+                    }
+                }
         case .table:
             // A table, not a scroll: a cell wraps rather than the row running
             // off the pane, which is the trade a table can make and a code
@@ -834,6 +858,10 @@ struct MarkdownCodeBlock: View {
     let base: CGFloat
     let mono: Bool
     var onCopy: (() -> Void)?
+    /// Set on a native block's text view: the word on a quiet switch beside
+    /// copy that returns to the picture.
+    var switchLabel: String? = nil
+    var onSwitch: (() -> Void)? = nil
     @State private var copied = false
 
     static let headerHeight: CGFloat = 22
@@ -846,6 +874,9 @@ struct MarkdownCodeBlock: View {
                     .font(Theme.mono(9))
                     .foregroundStyle(Theme.subtle)
                 Spacer(minLength: 0)
+                if let switchLabel, let onSwitch {
+                    MarkdownBlockSwitch(label: switchLabel, action: onSwitch)
+                }
                 DecryptButton(action: copy) {
                     Group {
                         if copied {
@@ -894,6 +925,242 @@ struct MarkdownCodeBlock: View {
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64(Self.copiedHold * 1_000_000_000))
             copied = false
+        }
+    }
+}
+
+// MARK: - Native blocks: chart, compare, checklist
+
+/// The quiet switch in a block's corner: `text` on the picture, `block` on
+/// the text. A 44 pt target on the phone.
+struct MarkdownBlockSwitch: View {
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        DecryptButton(action: action) {
+            Text(label)
+                .font(Theme.mono(9))
+                .foregroundStyle(Theme.subtle)
+                #if canImport(UIKit)
+                .frame(minWidth: 44, minHeight: MarkdownCodeBlock.headerHeight)
+                .contentShape(Rectangle().inset(by: -11))
+                #else
+                .frame(minHeight: MarkdownCodeBlock.headerHeight)
+                .contentShape(Rectangle())
+                #endif
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label == "text" ? "Show text" : "Show block")
+        #if canImport(AppKit)
+        .clickable()
+        #endif
+    }
+}
+
+/// One horizontal bar: a rounded rectangle at a fraction of the row's width,
+/// over a faint track. Eight points tall, so the row's height never depends
+/// on the window; no text sits inside it (a narrow bar would clip it).
+struct MarkdownBar: View {
+    let fraction: Double
+    let tint: Color
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 3).fill(Theme.line.opacity(0.4))
+                RoundedRectangle(cornerRadius: 3).fill(tint)
+                    .frame(width: fraction > 0 ? max(2, proxy.size.width * fraction) : 0)
+            }
+        }
+        .frame(height: 8)
+    }
+}
+
+/// A native block, drawn: a 22 pt header with the kind word and the text
+/// switch, over a bar chart, a set of option cards or a ticked list. Same
+/// well fill, radius and hairline as the code block it replaces; `source` is
+/// the fence as written, and the switch shows it with its copy button.
+struct MarkdownNativeBlock: View {
+    let native: MarkdownBlocks.Native
+    let source: Markdown.Block
+    let base: CGFloat
+    let mono: Bool
+    var onCopy: (() -> Void)?
+    @State private var showText = false
+
+    /// Series tints, in a fixed order: the theme decides.
+    private static let tints: [Color] = [Theme.accent, Theme.accent.opacity(0.55), Theme.muted]
+
+    private func face(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        mono ? Theme.mono(size, weight: weight) : .system(size: size, weight: weight)
+    }
+
+    var body: some View {
+        Group {
+            if showText {
+                MarkdownCodeBlock(text: source.text, lang: source.lang, base: base,
+                                  mono: mono, onCopy: onCopy, switchLabel: "block",
+                                  onSwitch: { showText = false })
+            } else {
+                picture
+            }
+        }
+        .onAppear {
+            MarkdownBlockSeen.note(kind: native.kind, native: true, source: source.text)
+        }
+    }
+
+    private var picture: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Text(native.kind)
+                    .font(Theme.mono(9))
+                    .foregroundStyle(Theme.subtle)
+                Spacer(minLength: 0)
+                MarkdownBlockSwitch(label: "text", action: { showText = true })
+            }
+            .padding(.horizontal, 8)
+            .frame(height: MarkdownCodeBlock.headerHeight)
+            VStack(alignment: .leading, spacing: 8) {
+                content
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 8)
+            .padding(.bottom, 8)
+        }
+        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.well))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line, lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch native {
+        case .chart(let chart):
+            caption(chart.caption)
+            chartBody(chart)
+        case .compare(let compare):
+            caption(compare.caption)
+            compareBody(compare)
+        case .checklist(let list):
+            caption(list.caption)
+            checklistBody(list)
+        }
+    }
+
+    @ViewBuilder
+    private func caption(_ text: String) -> some View {
+        if !text.isEmpty {
+            Text(Markdown.inline(text))
+                .font(face(base - 0.5))
+                .foregroundStyle(Theme.muted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    // MARK: chart
+
+    @ViewBuilder
+    private func chartBody(_ chart: MarkdownBlocks.Chart) -> some View {
+        let peak = chart.rows.flatMap { $0.values }.max() ?? 1
+        if chart.series.count > 1 {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 8, alignment: .leading)],
+                      alignment: .leading, spacing: 4) {
+                ForEach(Array(chart.series.enumerated()), id: \.offset) { index, name in
+                    HStack(spacing: 4) {
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(Self.tints[min(index, Self.tints.count - 1)])
+                            .frame(width: 8, height: 8)
+                        Text(Markdown.inline(name))
+                            .font(face(base - 1.5))
+                            .foregroundStyle(Theme.muted)
+                    }
+                }
+            }
+        }
+        ForEach(Array(chart.rows.enumerated()), id: \.offset) { _, row in
+            VStack(alignment: .leading, spacing: 3) {
+                Text(Markdown.inline(row.label))
+                    .font(face(base))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                ForEach(Array(row.values.enumerated()), id: \.offset) { index, value in
+                    HStack(spacing: 8) {
+                        MarkdownBar(fraction: peak > 0 ? value / peak : 0,
+                                    tint: Self.tints[min(index, Self.tints.count - 1)])
+                            .frame(maxWidth: .infinity)
+                        Text(row.shown[index])
+                            .font(face(base - 0.5))
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.muted)
+                            .multilineTextAlignment(.trailing)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: 120, alignment: .trailing)
+                    }
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(chartLabel(chart, row))
+        }
+    }
+
+    private func chartLabel(_ chart: MarkdownBlocks.Chart, _ row: MarkdownBlocks.ChartRow) -> String {
+        let values = row.shown.enumerated().map { index, shown in
+            chart.series.count > 1 ? "\(chart.series[index]) \(shown)" : shown
+        }
+        return ([row.label] + values).joined(separator: ", ")
+    }
+
+    // MARK: compare
+
+    @ViewBuilder
+    private func compareBody(_ compare: MarkdownBlocks.Compare) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 172), spacing: 8, alignment: .top)],
+                  alignment: .leading, spacing: 8) {
+            ForEach(Array(compare.items.enumerated()), id: \.offset) { _, item in
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(Markdown.inline(item.name))
+                        .font(face(base, .semibold))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    ForEach(Array(item.values.enumerated()), id: \.offset) { index, value in
+                        if !value.isEmpty {
+                            (Text(compare.columns[index] + ": ").foregroundStyle(Theme.muted)
+                                + Text(Markdown.inline(value)))
+                                .font(face(base - 0.5))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.line, lineWidth: 1))
+            }
+        }
+    }
+
+    // MARK: checklist
+
+    @ViewBuilder
+    private func checklistBody(_ list: MarkdownBlocks.Checklist) -> some View {
+        ForEach(Array(list.items.enumerated()), id: \.offset) { _, item in
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if item.box != .absent {
+                    Image(systemName: item.box == .done ? "checkmark.square" : "square")
+                        .font(.system(size: base))
+                        .foregroundStyle(Theme.muted)
+                }
+                if !item.marker.isEmpty {
+                    Text(item.marker)
+                        .font(face(base))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.muted)
+                }
+                Text(Markdown.inline(item.text))
+                    .font(face(base))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel((item.box == .done ? "done, " : item.box == .open ? "not done, " : "")
+                                + item.text)
         }
     }
 }
@@ -1026,11 +1293,16 @@ struct AgentBanner: Equatable {
 enum MarkdownPiece: Identifiable {
     case block(Markdown.Block)
     case wall(id: Int, [AgentBanner])
+    /// A fence named `chart`, `compare` or `checklist` that parsed as one.
+    /// `source` is the code block it came from, kept so the text switch shows
+    /// the verbatim bytes; every other reader still sees a code block.
+    case native(id: Int, MarkdownBlocks.Native, source: Markdown.Block)
 
     var id: Int {
         switch self {
         case .block(let block): return block.id
         case .wall(let id, _): return id
+        case .native(let id, _, _): return id
         }
     }
 
@@ -1046,6 +1318,11 @@ enum MarkdownPiece: Identifiable {
             if case .code = block.kind, let banner = AgentBanner.parse(block.text) {
                 if run.isEmpty { runId = block.id }
                 run.append(banner)
+            } else if case .code = block.kind, !block.unclosed,
+                      MarkdownBlocks.kinds.contains(block.lang),
+                      let native = MarkdownBlocks.parse(lang: block.lang, body: block.text) {
+                close()
+                pieces.append(.native(id: block.id, native, source: block))
             } else {
                 close()
                 pieces.append(.block(block))
