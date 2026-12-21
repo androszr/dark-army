@@ -128,6 +128,7 @@ anonymous `distinct_id`.
 | `comm_stop_pressed` | the chat's Stop (composer square, Esc) sends the Escape key | `surface` | How often are running turns stopped from the chat? | live |
 | `comm_completion_used` | a `/` or `@` completion is inserted into the chat composer | `kind` | Are skills, commands and files reached from the chat's completion? | live |
 | `comm_copy_pressed` | a reply, its markdown or a code block is copied from the chat (the Mac; the phone is not counted) | `surface`, `what` | Is the chat read to be copied from, and what is taken: prose, source or code? | live |
+| `comm_selection_copied` | several whole messages are copied from a Mac chat (drag across messages, shift-click or Select All, then Copy) | `surface`, `messages`, `via` | Do people copy across messages, how many at once, and by which gesture? | live |
 | `comm_banner_opened` | an agent banner's monitor in the chat is opened to show the full banner (the Mac; the phone is not counted) | `surface`, `state` | Are the control-room monitors opened, and while the helper is running or after? | live |
 | `markdown_block_shown` | the Mac draws a chart, compare or checklist fence for the first time in this panel run, per document text (the phone is not counted) | `kind`, `drawn` | Do agents write the native blocks once told, which kinds, and how often does one fall back to code? | live |
 | `comm_link_lost_shown` | a chat's connection strip appears after two failed reads of the conversation | `surface` | How often does the chat lose the Mac? | live |

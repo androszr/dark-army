@@ -929,5 +929,5 @@ Focus on mount, Escape reaching the composer before `RailLayout.escapeRung`,
 picture tiles: `docs/comm-composer.md`. Event `comm_completion_used {kind}`.
 Question dock, Chief Agent chat mic, replies read aloud: `docs/comm-composer.md`.
 Copy (the run's hover row, a code block's 22 pt header), earlier messages
-loading at the top, day dividers: *Reading and history* there; event
-`comm_copy_pressed {surface, what}`.
+loading at the top, day dividers, selecting across lines and messages:
+*Reading and history* there; event `comm_copy_pressed {surface, what}`.

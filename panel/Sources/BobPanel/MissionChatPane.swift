@@ -590,9 +590,19 @@ struct MissionChatPane: View {
     /// Which run the pointer is over, for its copy row (`CommCopyRow`): held,
     /// never observed here, so hovering redraws the rows alone.
     @State private var hover = CommHover()
+    /// The range of whole messages the person selected (21 Dec 2026). Held,
+    /// never observed here: only the highlight behind each row watches it.
+    @State private var selection = CommTranscriptSelection()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let foot = "commchat.foot"
+
+    /// Point the range at this pane's conversation and speaker name.
+    private func bindSelection() {
+        selection.source = { [session, name] in
+            (CommChatFeed.shared.bubbles(session), name)
+        }
+    }
     /// The pane's height, for the dock's cap (view-local, moves by > 1 pt).
     @State private var paneHeight: Double = 0
     /// The ask ids already counted in `comm_ask_dock_shown`.
@@ -915,6 +925,9 @@ struct MissionChatPane: View {
                                                ? runEnd(bubbles, at: start + offset) : nil,
                                            current: start + offset > lastAsk)
                             }
+                            .background(bubble.role == .person || bubble.role == .agent
+                                ? AnyView(CommRangeMark(id: bubble.id, selection: selection))
+                                : AnyView(EmptyView()))
                             .id(bubble.id)
                             if bubble.role == .agent, let receipt = receipts[bubble.id],
                                !(open && bubble.id > lastAskId) {
@@ -974,6 +987,7 @@ struct MissionChatPane: View {
                 }
             })
             .onAppear {
+                bindSelection()
                 proxy.scrollTo(Self.foot, anchor: .bottom)
                 reader.snapToFoot = {
                     withTransaction(Transaction(animation: nil)) {
@@ -993,6 +1007,10 @@ struct MissionChatPane: View {
                 if loaded { proxy.scrollTo(Self.foot, anchor: .bottom) }
             }
             .onChange(of: session) { _, _ in
+                // The pane outlives a session change: a held range belongs to
+                // the old conversation and must not light or copy the new one.
+                selection.reset()
+                bindSelection()
                 shown = CommChat.shownAtFirst
                 proxy.scrollTo(Self.foot, anchor: .bottom)
             }
@@ -1058,10 +1076,10 @@ struct MissionChatPane: View {
                 if !bubble.text.isEmpty {
                     HStack {
                         Spacer(minLength: 80)
-                        Text(bubble.text)
-                            .font(Theme.prose(13))
+                        ChatProseView(source: bubble.text, base: 13, plain: true,
+                                      messageId: bubble.id, selection: selection)
+                            .equatable()
                             .foregroundStyle(Theme.text)
-                            .textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 9)
@@ -1097,7 +1115,8 @@ struct MissionChatPane: View {
             VStack(alignment: .leading, spacing: 4) {
                 VStack(alignment: .leading, spacing: 6) {
                     if opens { speaker }
-                    MarkdownText(source: bubble.text, base: 13, onCopyCode: {
+                    ChatProseView(source: bubble.text, base: 13, messageId: bubble.id,
+                                  selection: selection, onCopyCode: {
                         PanelAnalytics.track("comm_copy_pressed", ["surface": "mac", "what": "code"])
                     }, onOpenBanner: { live in
                         PanelAnalytics.track("comm_banner_opened",
@@ -1105,7 +1124,6 @@ struct MissionChatPane: View {
                     }).equatable()
                         .environment(\.agentBannerHelpers,
                                      current ? helpers.map(\.kind) : [])
-                        .textSelection(.enabled)
                         .measuredOnce(bubble.text)
                         .modifier(CommArrival(
                             arrived: CommChat.animates(bubble, baseline: log.baseline)
