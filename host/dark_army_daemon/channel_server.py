@@ -107,8 +107,8 @@ VERBS = ("add_card", "close_card", "attach_plan", "nothing_to_plan",
          "propose_card", "report_issue", "report_papercut", "file_route",
          "tidy_cards", "propose_setting", "open_setting",
          "pilot_lessons_read", "pilot_lessons_write", "report_step",
-         "start_card", "delegate", "review_merge", "done_card",
-         "handoff_action")
+         "start_card", "delegate", "queue_ask", "review_merge", "done_card",
+         "handoff_action", "speed_up")
 
 
 def _known_name(name) -> str:
@@ -1080,8 +1080,10 @@ START_ASK_TOOL = {
         "Ask the person to start one Dark Army board card. This does not start "
         "it: the card appears on the person's Needs you list, on the Mac and "
         "the phone, as 'start asked', and it starts only when they open it "
-        "and press Start themselves (Dismiss says no). Use it when the person "
-        "asked you to start a card. Only Lead Agents may call it. Give "
+        "and press Start themselves (Dismiss says no). Use it only when the "
+        "person says they want to press Start themselves; to start a card "
+        "they asked you to start, use dark_army_handoff_action with action "
+        "start. Only Lead Agents may call it. Give "
         "the card's id, as /api/board or /api/state shows it."
     ),
     "inputSchema": {
@@ -1159,6 +1161,7 @@ START_CARD_TOOL_NAME = tool_name("start_card")
 DELEGATE_TOOL_NAME = tool_name("delegate")
 REVIEW_MERGE_TOOL_NAME = tool_name("review_merge")
 DONE_CARD_TOOL_NAME = tool_name("done_card")
+QUEUE_ASK_TOOL_NAME = tool_name("queue_ask")
 
 #: **This starts a card**, and only the Chief Agent may call it: the
 #: person opened him and delegates through him, so his call is their
@@ -1189,6 +1192,11 @@ START_CARD_TOOL = {
 #: **This hands one message down**: to Lead Agents' main conversation
 #: or to Support Agents, as that conversation's own person. Only the Chief
 #: Agent may call it; the answer comes back to him in a briefing.
+#: The longest message `dark_army_delegate` takes: what fits a delegate's
+#: terminal beside Dark Army's own lines (`chief.message_room`, kept at or
+#: above this by `test_chief_delegate_balance.py`).
+DELEGATE_MESSAGE_CHARS = 1640
+
 DELEGATE_TOOL = {
     "name": DELEGATE_TOOL_NAME,
     "description": (
@@ -1199,11 +1207,23 @@ DELEGATE_TOOL = {
         "Army opens one more and delivers it once it is up. The message "
         "arrives as the person's own words, prefixed as coming from you; "
         "its answer, or its question for the person, comes back to you in a "
-        "Dark Army briefing naming the tab. Give `tab` (that id, or 'main') "
+        "Dark Army briefing naming the tab by its name (Alpha, Bravo, "
+        "Charlie, Delta). Give `tab` (that name, its id, or 'main') "
         "to continue one conversation, uncleared — how you pass the "
         "person's answer back to a delegate that asked. A named tab that is "
         "busy holds the message in its line and gets it the moment it "
-        "finishes, so send it now rather than later. Only the Chief "
+        "finishes, so send it now rather than later. Without `tab`, a Lead "
+        "whose turn is over counts as free even while it watches something "
+        "in the background (it is typed to as it is, never cleared); when "
+        "every Lead is busy and four are open, the message joins the "
+        "shortest line and whichever Lead is free first takes it, and you "
+        "get one \u21c4 line naming both. The result ends with each Lead's "
+        "state (free, working, waiting lines), so pick the next one on it. "
+        "A message holds at most 1640 characters (Dark Army's own lines "
+        "fill the rest of the 2000 a terminal takes): a longer one is "
+        "refused whole with the real limit, never cut or dropped, so split "
+        "it or file it as a card. To the person, name a "
+        "tab only by its name, never by an id. Only the Chief "
         "Agent may call it."
     ),
     "inputSchema": {
@@ -1211,13 +1231,61 @@ DELEGATE_TOOL = {
         "properties": {
             "target": {"type": "string", "enum": ["mission", "support"],
                        "description": "Who does the work."},
-            "message": {"type": "string", "maxLength": 2000,
-                        "description": "What to do, in plain words."},
+            "message": {"type": "string",
+                        "maxLength": DELEGATE_MESSAGE_CHARS,
+                        "description": "What to do, in plain words; at most "
+                                       "1640 characters."},
             "tab": {"type": "string", "maxLength": 32,
-                    "description": "Optional: the tab to continue (its id "
-                                   "from a briefing, or 'main')."},
+                    "description": "Optional: the tab to continue (its name "
+                                   "from a briefing, e.g. 'Bravo', its id, "
+                                   "or 'main')."},
         },
         "required": ["target", "message"],
+    },
+}
+
+#: **This files one question in the person's queue**, and only the Chief
+#: Agent may call it: his "what next" after a status goes here, never in a
+#: pop-up. It writes one item to Dark Army's own list and types nothing; the
+#: daemon resolves the caller from the port, never from the message.
+QUEUE_ASK_TOOL = {
+    "name": QUEUE_ASK_TOOL_NAME,
+    "description": (
+        "File one question in the person's question queue, which they "
+        "answer on the Mac or the phone when it suits them. Only the Chief "
+        "Agent may call it. End each status with one filing in lane "
+        "'next': a question and up to three concrete next steps, your "
+        "recommendation first; 'Stand by for now' is added as the last "
+        "option when it is missing. A new 'next' replaces your open one, "
+        "and an unanswered one lapses after four hours as a stand by. "
+        "The answer comes back typed into your chat; never ask it again, "
+        "and never open a pop-up with AskUserQuestion, which is denied to "
+        "you. A briefing made only of \u21a9 answers from the queue needs "
+        "no new filing."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "question": {"type": "string", "maxLength": 600,
+                         "description": "The question, in plain words."},
+            "options": {
+                "type": "array", "maxItems": 4,
+                "description": "The choices, your recommendation first.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "label": {"type": "string", "maxLength": 80},
+                        "detail": {"type": "string", "maxLength": 160},
+                    },
+                    "required": ["label"],
+                },
+            },
+            "lane": {"type": "string", "enum": ["next", "blocking", "risky"],
+                     "description": "Default 'next'."},
+            "about": {"type": "string", "maxLength": 200,
+                      "description": "One sentence of context."},
+        },
+        "required": ["question"],
     },
 }
 
@@ -1286,7 +1354,7 @@ DONE_CARD_TOOL = {
 HANDOFF_TOOL_NAME = tool_name("handoff_action")
 HANDOFF_ACTIONS = ("start", "start_new_tab", "refine", "edit", "priority",
                    "remove", "attach_plan", "attach_report", "review_only",
-                   "message", "answer", "close", "request_start",
+                   "message", "answer", "pick", "close", "request_start",
                    "deploy", "rebuild", "enroll", "unenroll", "setting")
 
 HANDOFF_TOOL = {
@@ -1294,12 +1362,19 @@ HANDOFF_TOOL = {
     "description": (
         "Do one thing the person's own press would do, on a hand-off from "
         "the Chief Agent. Only Lead Agents may call it, and only while "
-        "working on such a hand-off; every guard of the person's press is "
-        "re-checked when it fires. Card actions take card_id: start, "
+        "working on such a hand-off — except start and start_new_tab, which "
+        "a Lead Agents tab may also press when the person typed the request "
+        "into it: press Start yourself on the person's behalf, never tell "
+        "them Start is theirs. Every guard of the person's press is "
+        "re-checked when it fires; a refusal (the parallel limit, the kill "
+        "switch) is the answer and the card waits in the queue. Card actions "
+        "take card_id: start, "
         "start_new_tab, refine, edit (title, summary, notes), priority "
         "(0-100), remove (Prep and Backlog only), attach_plan / "
         "attach_report (path), review_only, message (text, typed to the "
-        "card's session), answer (text, the card's parked question), close "
+        "card's session), answer (text, the card's parked question), pick "
+        "(picks: one list of 1-based option numbers per question, choosing "
+        "in the question dialog the card's session is stopped on), close "
         "(the card's terminal, finishing it), request_start. deploy (root: "
         "push, tag, release and TestFlight through the Deploy press) and "
         "rebuild (rebuild, install and restart Dark Army) need persons_word, "
@@ -1320,12 +1395,57 @@ HANDOFF_TOOL = {
             "priority": {"type": "integer", "minimum": 0, "maximum": 100},
             "path": {"type": "string", "maxLength": 1024},
             "text": {"type": "string", "maxLength": 2000},
+            "picks": {"type": "array", "maxItems": 4,
+                      "items": {"type": "array", "maxItems": 9,
+                                "items": {"type": "integer", "minimum": 1,
+                                          "maximum": 9}},
+                      "description": "For pick: one list of 1-based option "
+                                     "numbers per question, in order."},
             "root": {"type": "string", "maxLength": 1024},
             "row": {"type": "string", "maxLength": 160},
             "on": {"type": "boolean"},
             "persons_word": {"type": "string", "maxLength": 300,
                              "description": "The person's words that asked "
                                             "for this, quoted."},
+        },
+        "required": ["action"],
+    },
+}
+
+
+#: **Speed it up** (`daemon_speed_up.SpeedUpMixin`, `docs/speed-up.md`): the
+#: Chief Agent's alone. Starting needs the person's own words quoted; the
+#: daemon answers only his session, and nothing running is ever stopped.
+SPEED_UP_TOOL_NAME = tool_name("speed_up")
+
+SPEED_UP_TOOL = {
+    "name": SPEED_UP_TOOL_NAME,
+    "description": (
+        "The Chief Agent's alone: put more agents on one project for a "
+        "while, or stop that. action start needs project (its name on the "
+        "board, or root, its folder), persons_word (the person's own words "
+        "asking for it, quoted), and optionally minutes (30-480, default "
+        "120), runs (how many cards at once, 2-6, default 4, above the "
+        "project's own limit) and budget (light, half or most of the "
+        "five-hour usage, default half). It starts the project's planned "
+        "cards, plans the waiting ideas while others build, and adds agents "
+        "only while the Mac has room and the budget allows. action stop "
+        "ends it (project optional). Either way nothing running is ever "
+        "stopped. Say what you did to the person in one line."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "action": {"type": "string", "enum": ["start", "stop"]},
+            "project": {"type": "string", "maxLength": 200},
+            "root": {"type": "string", "maxLength": 1024},
+            "minutes": {"type": "integer", "minimum": 30, "maximum": 480},
+            "runs": {"type": "integer", "minimum": 2, "maximum": 6},
+            "budget": {"type": "string",
+                       "enum": ["light", "half", "most"]},
+            "persons_word": {"type": "string", "maxLength": 400,
+                             "description": "The person's words that asked "
+                                            "for the speed-up, quoted."},
         },
         "required": ["action"],
     },
@@ -1418,7 +1538,9 @@ MAX_TIDY_PRIORITIES = 200
 #: writes: it deletes cards and sets their importance number. The daemon is
 #: every bound: the caller must be the Lead Agents session, a card must
 #: sit in Prep or Backlog with no run, start or planner on it, and a removal
-#: goes through the person's own `delete_card` (which refuses a live run).
+#: goes through the person's own `delete_card` (which refuses a live run). A
+#: card waiting in the queue may be re-scored (its new score moves it in its
+#: project's queue) but never removed.
 #: It is deliberately absent from `mission.allowed_tools`, so every call
 #: raises Claude Code's permission prompt — the person's press is the gesture.
 #: Claude only.
@@ -1429,7 +1551,9 @@ TIDY_TOOL = {
         "that are no longer wanted and set cards' priority scores (0 to 100). "
         "Only Lead Agents may call it, and only cards in Prep or Backlog "
         "with nothing running on them; a removal deletes the card exactly as "
-        "the person's Delete does. Name cards by id or by an unambiguous id "
+        "the person's Delete does. A card waiting in the queue may be "
+        "re-scored (a higher score moves it forward in its project's queue) "
+        "but is never removed. Name cards by id or by an unambiguous id "
         "prefix of at least 8 characters, as /api/board or /api/state shows "
         "them. The reply lists what was removed, re-scored and refused."
     ),
@@ -1820,7 +1944,8 @@ def _tools_for_host(host: str) -> list[dict]:
             PROPOSE_SETTING_TOOL, OPEN_SETTING_TOOL,
             PILOT_LESSONS_READ_TOOL, PILOT_LESSONS_WRITE_TOOL,
             REPORT_STEP_TOOL, START_CARD_TOOL, DELEGATE_TOOL,
-            REVIEW_MERGE_TOOL, DONE_CARD_TOOL, HANDOFF_TOOL]
+            QUEUE_ASK_TOOL, REVIEW_MERGE_TOOL, DONE_CARD_TOOL, HANDOFF_TOOL,
+            SPEED_UP_TOOL]
 
 
 def host_from_argv(argv=None) -> str:
@@ -2397,20 +2522,49 @@ class ChannelServer:
             self._parent = parent_command(os.getppid())
         return self._parent
 
+    def _attach_msg(self) -> dict:
+        """The `channel_attach` line this process announces itself with."""
+        sid = session_env_id() if self.host == HOST_CLAUDE else ""
+        return attach_message(self.port, os.getppid(), session_cwd(sid),
+                              sid,
+                              is_channel(self.parent_command(), self.name)
+                              if self.host == HOST_CLAUDE else False,
+                              secret=self.secret, host=self.host,
+                              name=self.name)
+
+    #: How long a tool call waits for its re-attach before going ahead anyway.
+    REATTACH_TIMEOUT = 2.0
+
+    def reattach(self) -> bool:
+        """Announce this process again and wait until the daemon has taken it.
+
+        Run before every tool call. A restarted daemon has forgotten every
+        channel until each one's next heartbeat, up to HEARTBEAT_SECONDS
+        later, and a board call inside that gap was refused with "Dark Army
+        could not tell which session asked" (21 Dec 2026: Lead Agents filed
+        a card 21 s after a restart, three times, all refused). The attach
+        answers nothing, so the daemon closes the connection only once it has
+        handled the line: reading to that close is the barrier. Repeating it
+        is a heartbeat, which the daemon only refreshes. Never raises."""
+        if not self.active:
+            return False
+        try:
+            with self._connect_daemon(self.REATTACH_TIMEOUT) as sock:
+                sock.sendall(json.dumps(self._keyed(self._attach_msg()))
+                             .encode("utf-8") + b"\n")
+                sock.settimeout(self.REATTACH_TIMEOUT)
+                sock.makefile("r", encoding="utf-8").readline()
+            return True
+        except OSError:
+            return False
+
     def heartbeat(self, once: bool = False) -> None:
         # Resolved once: the parent's command line cannot change under us.
         if not self.active:
             # A passive copy never attaches: its active sibling holds this
             # session, and `_attach_is_displaced` would refuse a second port.
             return
-        ppid = os.getppid()
-        sid = session_env_id() if self.host == HOST_CLAUDE else ""
-        msg = attach_message(self.port, ppid, session_cwd(sid),
-                             sid,
-                             is_channel(self.parent_command(), self.name)
-                             if self.host == HOST_CLAUDE else False,
-                             secret=self.secret, host=self.host,
-                             name=self.name)
+        msg = self._attach_msg()
         while True:
             self.notify_daemon(msg)
             if once:
@@ -2450,6 +2604,7 @@ class ChannelServer:
         if name not in allowed:
             return self._tool_result(
                 f"tool unavailable for {self.host}: {name}", is_error=True)
+        self.reattach()
         args = params.get("arguments")
         if not isinstance(args, dict):
             args = {}
@@ -2508,12 +2663,16 @@ class ChannelServer:
             return self._call_start_card(args)
         if verb == "delegate":
             return self._call_delegate(args)
+        if verb == "queue_ask":
+            return self._call_queue_ask(args)
         if verb == "review_merge":
             return self._call_review_merge(args)
         if verb == "done_card":
             return self._call_done_card(args)
         if verb == "handoff_action":
             return self._call_handoff_action(args)
+        if verb == "speed_up":
+            return self._call_speed_up(args)
         return self._tool_result(f"unknown tool: {name}", is_error=True)
 
     @staticmethod
@@ -2827,6 +2986,13 @@ class ChannelServer:
                 "text", "root", "row", "on", "persons_word")
         passed = {k: args[k] for k in keys if k in args
                   and isinstance(args[k], (str, int, bool))}
+        picks = args.get("picks")
+        if isinstance(picks, list) and len(picks) <= 4:
+            passed["picks"] = [
+                [n for n in g if isinstance(n, int) and not isinstance(n, bool)][:9]
+                if isinstance(g, list) else g
+                for g in picks if isinstance(g, (list, int))
+                and not isinstance(g, bool)]
         reply = self.call_daemon({
             "type": "handoff_action_request",
             # Who is asking is resolved by the daemon from the port.
@@ -2848,10 +3014,46 @@ class ChannelServer:
             f"{action} done{where}: {reply.get('detail') or 'done'}. Tell "
             "the Chief Agent in one line.")
 
+    def _call_speed_up(self, args: dict) -> dict:
+        """`dark_army_speed_up`. See `SPEED_UP_TOOL`."""
+        action = str(args.get("action") or "").strip()[:16]
+        if action not in ("start", "stop"):
+            return self._tool_result("action is start or stop", is_error=True)
+        passed = {k: args[k] for k in ("project", "root", "minutes", "runs",
+                                       "budget", "persons_word")
+                  if k in args and isinstance(args[k], (str, int))
+                  and not isinstance(args[k], bool)}
+        reply = self.call_daemon({
+            "type": "speed_up_request",
+            # Who is asking is resolved by the daemon from the port.
+            "port": self.port,
+            "pid": os.getppid(),
+            "action": action,
+            "args": passed,
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — nothing was changed.",
+                is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the speed-up."),
+                is_error=True)
+        if action == "stop":
+            return self._tool_result(
+                f"{reply.get('detail') or 'Speed-up stopped'}. Tell the "
+                "person in one line.")
+        return self._tool_result(
+            f"Sped up {reply.get('project') or 'the project'} to "
+            f"{reply.get('runs')} at once until {reply.get('until')}, budget "
+            f"{reply.get('budget')}. Tell the person in one line.")
+
     def _call_delegate(self, args: dict) -> dict:
         """`dark_army_delegate`. See `DELEGATE_TOOL`."""
         target = str(args.get("target") or "").strip().lower()[:16]
-        message = str(args.get("message") or "").strip()[:2000]
+        # Never cut here: a cut message would arrive as if whole. The daemon
+        # measures it and refuses a long one with the real limit.
+        message = str(args.get("message") or "").strip()[:8000]
         if target not in ("mission", "support"):
             return self._tool_result("delegate to 'mission' or 'support'",
                                      is_error=True)
@@ -2877,6 +3079,41 @@ class ChannelServer:
         return self._tool_result(
             f"{str(reply.get('detail') or 'Handed over')}. Its answer reaches "
             "you in a Dark Army briefing; tell the person it is under way.")
+
+    def _call_queue_ask(self, args: dict) -> dict:
+        """`dark_army_queue_ask`. See `QUEUE_ASK_TOOL`."""
+        question = " ".join(str(args.get("question") or "").split())[:600]
+        if not question:
+            return self._tool_result("say the question", is_error=True)
+        options = []
+        raw = args.get("options")
+        for o in (raw if isinstance(raw, list) else [])[:4]:
+            if isinstance(o, dict):
+                options.append({"label": str(o.get("label") or "")[:80],
+                                "detail": str(o.get("detail") or "")[:160]})
+        lane = str(args.get("lane") or "next").strip().lower()
+        if lane not in ("next", "blocking", "risky"):
+            lane = "next"
+        reply = self.call_daemon({
+            "type": "chief_queue_request",
+            "port": self.port,
+            "pid": os.getppid(),
+            "question": question,
+            "options": options,
+            "lane": lane,
+            "about": str(args.get("about") or "")[:200],
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer \u2014 nothing was filed.",
+                is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the question."),
+                is_error=True)
+        return self._tool_result(
+            "Filed in the person's queue. Their answer reaches you typed "
+            "into your chat; do not ask it again.")
 
     def _call_propose_setting(self, args: dict) -> dict:
         """`dark_army_propose_setting`. See `PROPOSE_SETTING_TOOL`: it proposes,

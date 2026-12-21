@@ -1,7 +1,8 @@
 import Foundation
 
-/// How the right column's usage band folds the rate-limit windows into one
-/// **dial per account** (`UsageDialRow` draws what these say). Foundation only,
+/// How the dashboard's limits panel and the top bar fold the rate-limit
+/// windows: one **dial per account** (`UsageDialRow` draws what these say) and
+/// one small **ring per window** (`UsageTopBarRings`). Foundation only,
 /// and pure, so the tests can pin it.
 ///
 /// A dial has up to two rings: the **outer** is the account's short window
@@ -9,8 +10,8 @@ import Foundation
 /// (seven days). A provider with one window only (Grok's week) is drawn as one
 /// thick ring, so its long window takes the outer slot and there is no inner.
 /// Every other window an account reports — the per-model week (Fable) above
-/// all — is **minor**: one quiet line under the dial and a row in its details,
-/// never a ring.
+/// all — is **minor**: a row in the dial's details and a word in its spoken label,
+/// never a ring and never on the tile.
 ///
 /// The runs come from `UsageAccountRules`: one per provider, and within
 /// Claude one per account, in the band's order. A provider that has sent no
@@ -166,22 +167,78 @@ enum UsageDialRules {
     }
 
     /// The one line under the dial's name: the ring that is not in the
-    /// centre ("7d 14%"), or, for a one-ring dial, when it resets.
-    static func subline(_ dial: Dial, now: Date = Date()) -> String {
+    /// centre ("7d 14%"), or, for a one-ring dial, when it resets — with no
+    /// time of day unless that is today, so the line fits the tile.
+    static func subline(_ dial: Dial, now: Date = Date(),
+                        calendar: Calendar = .current) -> String {
         let middle = centre(dial)
         if let other = dial.rings.first(where: { $0.id != middle?.id }) {
             return "\(tag(other)) \(UsageChipText.figure(percent: other.percent, stale: other.stale))"
         }
         if let at = dial.outer?.resetsAt, dial.outer?.stale == false {
-            return UsageResetText.label(at: Date(timeIntervalSince1970: at), now: now)
+            return shortReset(at: Date(timeIntervalSince1970: at), now: now, calendar: calendar)
         }
         return ""
     }
 
-    /// The quiet line for the minor windows: "Fable 0%".
-    static func minorLine(_ dial: Dial) -> String {
-        dial.minor.map { "\(tag($0)) \(UsageChipText.figure(percent: $0.percent, stale: $0.stale))" }
-            .joined(separator: " · ")
+    /// "resets 19:20" for today, "resets 22 Dec" for any other day. The words
+    /// are English, so the date is too (`en_US_POSIX`). The full time is in the
+    /// details (`UsageResetText.label`).
+    static func shortReset(at date: Date, now: Date = Date(),
+                           calendar: Calendar = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = calendar.isDate(date, inSameDayAs: now) ? "HH:mm" : "d MMM"
+        return "resets " + formatter.string(from: date)
+    }
+
+    // MARK: - the top bar's rings
+
+    /// Where a usage dial or ring is drawn, for the analytics event.
+    enum Place: String { case dashboard, topBar = "top_bar" }
+
+    /// One window drawn as its own small ring, with the account it belongs to.
+    struct WindowRing: Identifiable {
+        let dial: Dial
+        let bar: UsageBar
+        var id: String { bar.id }
+    }
+
+    /// Every dial's rings, outer then inner, in dial order.
+    static func windowRings(_ dials: [Dial]) -> [WindowRing] {
+        dials.flatMap { dial in dial.rings.map { WindowRing(dial: dial, bar: $0) } }
+    }
+
+    /// How many rings the top bar keeps when it cannot show them all.
+    static let topBarRoom = [4, 2]
+
+    /// The `room` fullest windows (a window with no live figure ranks last,
+    /// ties keep their order), drawn in their original order, and how many
+    /// were left out.
+    static func busiest(_ rings: [WindowRing], room: Int) -> (shown: [WindowRing], more: Int) {
+        let keep = max(room, 0)
+        let ranked = rings.enumerated().sorted { a, b in
+            let x = live(a.element.bar), y = live(b.element.bar)
+            switch (x, y) {
+            case let (x?, y?): return x != y ? x > y : a.offset < b.offset
+            case (.some, .none): return true
+            case (.none, .some): return false
+            case (.none, .none): return a.offset < b.offset
+            }
+        }
+        let chosen = Set(ranked.prefix(keep).map(\.offset))
+        let shown = rings.enumerated().filter { chosen.contains($0.offset) }.map(\.element)
+        return (shown, max(rings.count - keep, 0))
+    }
+
+    /// What the top bar tries, widest first: everything, the busiest four, the
+    /// busiest two, then "+n" alone.
+    static func topBarCandidates(_ rings: [WindowRing]) -> [(shown: [WindowRing], more: Int)] {
+        [(rings, 0)]
+            + topBarRoom.filter { $0 < rings.count }.map { busiest(rings, room: $0) }
+            + [([], rings.count)]
     }
 
     /// The strip's tiers: calm under 75%, tight to 90%, critical from 90%.

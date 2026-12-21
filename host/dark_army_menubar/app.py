@@ -1067,6 +1067,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # the key reads the default when the stored value is malformed.
             "talk_enabled": prefs.get("talk_enabled") is True,
             "talk_to_chief": prefs.get("talk_to_chief") is not False,
+            "speak_replies": prefs.get("speak_replies") is True,
             "talk_shortcut": _talk_shortcut_or_default(
                 prefs.get("talk_shortcut")),
             # Whether a card arriving in Done disposes the terminal tab.
@@ -1159,6 +1160,12 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         self._daemon = BobDaemon(
             observer=self, headless=False,
             session_timeout=int(self._settings["session_timeout"]))
+        # Count (anonymously) each time a settings-file guard trips; track()
+        # takes its own lock, never blocks and never raises.
+        preferences.set_guard_reporter(
+            lambda guard, dropped: self._daemon.analytics().track(
+                "preferences_guard_tripped",
+                {"guard": guard, "keys_dropped": dropped}))
         # Restore the persisted mute state — the daemon defaults to on.
         self._daemon.notification_sound_enabled = bool(
             self._settings["notification_sound"]
@@ -3417,6 +3424,13 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         self._settings["talk_to_chief"] = bool(enabled)
         save_preferences(updates={"talk_to_chief": bool(enabled)})
 
+    def _set_speak_replies(self, enabled) -> None:
+        """The Chief Agent's reply to a spoken line is read aloud on this Mac
+        (on) or never (off). A preference only: the panel reads it off the
+        next context push."""
+        self._settings["speak_replies"] = bool(enabled)
+        save_preferences(updates={"speak_replies": bool(enabled)})
+
     def _set_talk_shortcut(self, value) -> None:
         """Remember the talk key, or decline it with one log line.
 
@@ -4515,6 +4529,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_dictation_shortcut":     lambda app, v: app._set_dictation_shortcut(v),
         "set_talk_enabled":           lambda app, v: app._set_talk_enabled(bool(v)),
         "set_talk_to_chief":          lambda app, v: app._set_talk_to_chief(bool(v)),
+        "set_speak_replies":          lambda app, v: app._set_speak_replies(bool(v)),
         "set_talk_shortcut":          lambda app, v: app._set_talk_shortcut(v),
         "dictate":                    lambda app, _v: app._on_dictate(),
         "dictate_down":               lambda app, _v: app._on_dictate_down(),
@@ -4706,6 +4721,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 # reaches the panel as the default and never as garbage.
                 "talk_enabled": self._settings.get("talk_enabled") is True,
                 "talk_to_chief": self._settings.get("talk_to_chief") is not False,
+                "speak_replies": self._settings.get("speak_replies") is True,
                 "talk_shortcut": _talk_shortcut_or_default(
                     self._settings.get("talk_shortcut")),
                 # Which model each agent runs on, for the settings window:

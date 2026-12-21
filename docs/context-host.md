@@ -430,9 +430,8 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     `docs/mission-control-brief.md` (`dispatch.mission_argv`; origin
     `mission`). It **acts like any session**: a write
     raises the ordinary `permission` event; only plain replies are
-    withheld (`daemon._mission_reply`). **It is always called Lead
-    Agents**: spawned with `--name "Lead Agents"`, and any row
-    stamped `mission` wears `mission.NAME`, never a generated title.
+    withheld (`daemon._mission_reply`). **Its row is
+    `mission.row_name`**: `LA <face>: <work>` (`docs/chief-agent.md`).
     After an eviction and a `/clear`, `_mission_successor` resolves (never
     binds) the stamped session the terminal's pid owns. An extra tab opened
     with Comm's + may run on the local model (`docs/local-model.md`, *Lead
@@ -451,7 +450,8 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     `/api/state` is one line `Read` refuses whole. `/api/board?card=`
     carries no plan; `plan_path` is read in place. **The identity is the
     terminal**: `mission.json` (`paths.MISSION_PATH`, private,
-    forward-compatible) records the broker handle; the pty is named
+    forward-compatible) records the broker handle (`chief-lines.json`, private:
+    the Chief's waiting lines); the pty is named
     `mission.PTY_NAME` (44 chars, past a card's `title[:40]`), and `_is_mission_terminal` — that name plus, for a
     bound session, no **known foreign** origin stamp off state or
     tombstone (an absent stamp is accepted) — is what the adopt rung and
@@ -616,13 +616,13 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     (SQLite creates `history.db` on first connect, 0644, long after the first
     call). `_restrict` never raises — a permission that could not be set is a
     log line, not a daemon that will not start. **Under pytest the whole
-    directory moves**: `_home()` returns a temp folder when `pytest` is in
-    `sys.modules`, so every constant derived from it (`BOARD_PATH`,
-    `PREFS_PATH`, …) is isolated by default and no test can reach the running
+    directory moves**: `_home()` returns a temp folder when `running_under_pytest()`
+    (`pytest` imported or `PYTEST_CURRENT_TEST` set), so every constant derived from it
+    (`BOARD_PATH`, `PREFS_PATH`, …) is isolated by default and no test can reach the running
     fleet's files. The panel carries the same guard as `PanelStateDirectory`
     (`CardDrafts`, `CardAttachments`, `PanelPlacement`, `PanelLock`), so a
     `swift test` run never banks cards into the real Drafts
-    sheet.
+    sheet. Settings copies: `docs/backups.md`.
 
   - **`terminal_title.py`** — the agent's badge on its own VS Code /
     Terminal tab (a tab Dark Army hosts or Terminal.app, or one the person opened), an OSC 0 escape written straight at the session's tty.
@@ -883,8 +883,9 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   when it has stopped; `docs/session-state-contract.md`, *A goal's thread
   wakes a card by name*), and the Chief Agent's briefing
   (`daemon_chief.py`: Dark Army's own `BRIEFING` lines, pushed as one
-  `kind="fleet"` channel event into the Chief Agent's own session only,
-  never another; `docs/chief-agent.md`).
+  `kind="fleet"` channel event into the Chief Agent's own session, and a
+  coordinated card's milestone into its Lead Agents tab through his
+  delegate line; `docs/chief-agent.md`).
   Withholding a card (`_parked_reason`, `_finished_quietly`, `_mission_reply`,
   `_handoff_reply`) is not an eighth: none of them types, delivers or evicts.
   `limit_resume.py` shares auto-compact's place and its rules — the same

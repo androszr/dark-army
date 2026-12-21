@@ -42,7 +42,7 @@ import os
 from pathlib import Path
 from typing import Optional
 
-from . import channel_server, paths
+from . import channel_server, identity, paths
 
 logger = logging.getLogger("dark-army.mission")
 
@@ -72,7 +72,9 @@ AGENT_DESCRIPTION = (
     "Dark Army's lead agent: answers questions about what the agents "
     "are doing, where a card is, timelines and pitfalls, and acts when "
     "asked — files cards on the board, spawns helpers, edits files and "
-    "runs commands like any other session, asking before each write."
+    "runs commands like any other session, starts cards itself and "
+    "coordinates the Chief Agent's hand-offs through a card, asking "
+    "before each write."
 )
 
 #: Where the brief lives, relative to Dark Army's own checkout.
@@ -230,6 +232,20 @@ OPENING_PROMPT = (
     "plural: you are one of several Lead Agents conversations that may run "
     "in parallel on this Mac, beside Support Agents and the Chief Agent, "
     "so check the live picture before touching what another may be on. "
+    "Answer a question by reading; act on an instruction the person types "
+    "here like any other session would — file the card, spawn the helper, "
+    "make the change, start the card yourself; build what the Chief Agent "
+    "hands you only through a card you start and follow through — and let "
+    "each write ask its permission."
+)
+
+#: The opening line before 21 Dec 2026. Kept only in `OPENING_PROMPTS`, so
+#: a tab opened before the rebuild still skips it when its row is titled.
+LEGACY_OPENING_PROMPT = (
+    "Introduce yourselves as Lead Agents in one line and wait — always "
+    "plural: you are one of several Lead Agents conversations that may run "
+    "in parallel on this Mac, beside Support Agents and the Chief Agent, "
+    "so check the live picture before touching what another may be on. "
     "Answer a question by reading; act on an instruction like any other "
     "session would — file the card, spawn the helper, make the change — "
     "and let each write ask its permission."
@@ -253,7 +269,8 @@ SUPPORT_OPENING_PROMPT = (
 
 #: Every spawn's opening line, skipped when a row's title is taken from the
 #: first turn a person typed.
-OPENING_PROMPTS = (OPENING_PROMPT, SUPPORT_OPENING_PROMPT)
+OPENING_PROMPTS = (OPENING_PROMPT, SUPPORT_OPENING_PROMPT,
+                   LEGACY_OPENING_PROMPT)
 
 #: Lead Agents' row name before anybody has asked it anything — at
 #: spawn, and again after every `/clear` (a fresh session id whose
@@ -267,17 +284,47 @@ TITLE_PREFIX = "[Lead]: "
 TITLE_WORDS = 5
 
 
-def row_name(request: str, generated: str = "") -> str:
+#: A Lead Agents row that wears a face (`identity.LEAD_FACES`) is named for
+#: it, so the tab strip, the session rows on the Mac and the phone, the Map
+#: and the terminal title all start with who it is: `LA Alpha: <work>`, or
+#: `LA Alpha` while it has nothing to work on (21 Dec 2026).
+LEAD_TITLE_PREFIX = "LA "
+
+
+def _lead_face(face) -> str:
+    """`face` when it is one of the Lead Agents faces, else `""`."""
+    face = str(face or "").strip()
+    return face if face in identity.LEAD_FACES else ""
+
+
+def row_name(request: str, generated: str = "", face: str = "") -> str:
     """The name a Lead Agents row wears. `request` is the first turn a
     person typed since spawn or the last `/clear` (`""` when none yet);
     `generated` is the short title minted from it, when one has landed.
-    The words are clipped to `TITLE_WORDS` whichever of the two names it."""
+    The words are clipped to `TITLE_WORDS` whichever of the two names it.
+
+    With a Lead face the name is `LA <face>: <words>`, or `LA <face>` before
+    anything was asked; with no face (or a face that is not a Lead one) it is
+    the older `[Lead]: <words>` / `Lead Agents - Ready`."""
     request = " ".join(str(request or "").split())
+    lead = _lead_face(face)
     if not request:
-        return READY_NAME
+        return f"{LEAD_TITLE_PREFIX}{lead}" if lead else READY_NAME
     source = " ".join(str(generated or "").split()) or request
-    words = source.split()[:TITLE_WORDS]
-    return TITLE_PREFIX + " ".join(words).rstrip(" .,:;…")
+    words = " ".join(source.split()[:TITLE_WORDS]).rstrip(" .,:;…")
+    if lead:
+        return f"{LEAD_TITLE_PREFIX}{lead}: {words}"
+    return TITLE_PREFIX + words
+
+
+def is_ready_name(name: str) -> bool:
+    """Whether `name` is a Lead Agents row's idle name: `READY_NAME`, or
+    exactly `LA <face>` — nothing asked of it yet."""
+    name = str(name or "").strip()
+    if name == READY_NAME:
+        return True
+    return (name.startswith(LEAD_TITLE_PREFIX)
+            and bool(_lead_face(name[len(LEAD_TITLE_PREFIX):])))
 
 
 #: `open_mission`'s reply detail while a live one is already there, and

@@ -538,7 +538,12 @@ struct ProjectRail: View {
     /// The Chief Agent's sessions waiting on a person and working.
     private var chiefState: (needsYou: Int, working: Int) {
         let snap = client.snapshot
-        return (ProjectRailRules.split(snap.agents.waiting, mission: snap.mission).chief,
+        // The badge counts the questions in the queue beside the sessions
+        // waiting (`ChiefQueueRules.tileBadge`).
+        return (ChiefQueueRules.tileBadge(
+                    sessionsWaiting: ProjectRailRules.split(
+                        snap.agents.waiting, mission: snap.mission).chief,
+                    queued: snap.mission.chiefAsks.count),
                 ProjectRailRules.split(snap.agents.running, mission: snap.mission).chief)
     }
 

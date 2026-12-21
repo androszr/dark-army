@@ -87,6 +87,11 @@ def claims(cards: Iterable[Mapping], project: str,
     session yet, which is the whole point of that state — and passing `None`
     keeps the old behaviour for a caller that cannot say which sessions are
     live.
+
+    A session in a terminal Dark Army hosts is never evicted while that
+    terminal runs (`_hosted_and_running`), so a finished hosted run keeps its
+    claim until its card moves on or its terminal closes; the Chief Agent's
+    `⏏` line is what says so (`docs/chief-agent.md`, *Held run places*).
     """
     name = str(project or "")
     return [card for card in (cards or ())
@@ -306,6 +311,59 @@ def queue_key(card: Mapping) -> tuple:
     rank = card.get("queue_rank")
     stamp = card.get("queued_at") or 0.0
     return (rank if rank is not None else stamp, str(card.get("id") or ""))
+
+
+def _score(card: Mapping) -> int:
+    """A card's score as the board's own order reads it: the whole number in
+    `priority`, else 0 (`CAST(priority AS INTEGER)`'s reading; `''` is 0).
+    Pure."""
+    text = str((card or {}).get("priority") or "").strip()
+    return int(text) if text.isascii() and text.isdigit() else 0
+
+
+def rescore_before_id(others: Sequence[Mapping], card: Mapping,
+                      previous: object = None) -> Optional[str]:
+    """Where a queued card goes when its score changes: the one placement rule.
+
+    `others` is the card's project queue in drain order **without** `card`.
+    The card goes just ahead of the first waiting card with a lower score, or
+    ahead of an equal-scored one only if that one already stands behind it
+    (equal scores keep their order); `""` appends. `None` means no move: the
+    card is already where the rule puts it. A scout has its own lane, so
+    scouts are ignored as targets and a scout card is never moved. The id is
+    what `BoardStore.move_queued` takes as `before_id`. Pure, no I/O.
+
+    `previous` is the score the card held before this change. When given,
+    the move follows the change's direction: a raised score never moves the
+    card back and a lowered one never moves it forward (the queue is not
+    sorted by score, so the first lower card can sit on either side of it);
+    such a move is `None`, the card keeps its place.
+    """
+    if is_scout(card):
+        return None
+    score = _score(card)
+    mine = queue_key(card)
+    rest = [c for c in others if not is_scout(c)]
+    target = ""
+    for c in rest:
+        if _score(c) < score or (_score(c) == score and queue_key(c) > mine):
+            target = str(c.get("id") or "")
+            break
+    successor = ""
+    for c in rest:
+        if queue_key(c) > mine:
+            successor = str(c.get("id") or "")
+            break
+    if target == successor:
+        return None
+    if previous is not None:
+        old = _score({"priority": previous})
+        here = sum(1 for c in rest if queue_key(c) < mine)
+        ids = [str(c.get("id") or "") for c in rest]
+        there = ids.index(target) if target else len(rest)
+        if (score > old and there > here) or (score < old and there < here):
+            return None
+    return target
 
 
 # The word a dependency waits behind a landed merge wears; the one spelling.

@@ -64,6 +64,23 @@ a hairline. `Markdown.Block.lang` carries the fence's info string.
 `DecryptButton` on the Mac (`CommReading.swift`) is a plain `Button` so the
 pinned file names one button on both sides.
 
+**Selecting, Mac (21 Dec 2026)** (`ChatProse.swift`, `CommSelection.swift`).
+`.textSelection` never crosses from one `Text` into the next, so a message is
+**one read-only TextKit 1 `NSTextView`** built from `Markdown.blocks` /
+`Markdown.inline` (the parser stays byte-pinned): headings, bullets, quotes,
+tables and code all sit in one run a drag crosses; a person's bubble is the same
+view, words verbatim. Code wraps by character, its copy glyph at the box's
+corner. Charts, comparison cards, checklists and banners stay pictures and split
+the run; only `Markdown.isWebLink` links open. A drag leaving its message by
+more than 4 pt, a shift-click on a second message or Select All makes a **range
+of whole messages** (`CommTranscriptSelection`, bubble ids), each row softly
+highlighted (`CommRangeMark`); a plain click clears it. ⌘C copies
+`CommTranscript.copyText`: plain text, oldest first, `You · HH:mm` or the
+agent's name above each change of speaker, a folded message in full, steps and
+notes left out. Echo rows stay unselectable; the talk key types only into an
+editable view (`DictationFocus.promotionTarget`). Event `comm_selection_copied
+{surface: mac, messages, via: drag|shift|all}`.
+
 **Copy, phone** (`CommChatView.swift`). A long press on a reply raises a
 context menu *Copy*, *Copy markdown*, *Share* (the whole run); a code block's
 copy button keeps a 44 pt target (`contentShape` inset −11). Tapping a bubble
@@ -99,6 +116,28 @@ from the main thread, any other file as its name; a press opens it in its own
 app, and a file no longer on disk reads as its name, struck out. The phone
 draws the caption only: the paths name the Mac's disk, which it cannot read.
 
+**A question with no reply text shows the agent's thinking** (21 Dec 2026).
+Claude Code writes one journal record per content block, sharing a
+`message.id`. When a message asks a question (`AskUserQuestion`) and wrote no
+`text` block, `fold_claude` pushes one `agent` turn ahead of the question's
+turn: `conversation.THINKING_LEAD`, then the message's non-empty `thinking`
+blocks. The state lives on the cached `_Accum` (`msg_id`, `msg_spoke`,
+`msg_thought`), so a message split across two delta reads still links. Never
+for an ordinary tool, never when text came, never across messages. It is an
+ordinary `agent` turn, so both clients draw it unchanged; `CommAskStub.lead`
+reports `text` / `thinking` / `none` on `comm_ask_dock_shown`.
+
+**Dark Army's own lines fold (21 Dec 2026).** A line Dark Army typed into a
+conversation itself draws as one dim row (chevron, kind, for a briefing its
+change count, the time), not a person bubble; pressing it shows the words
+verbatim beneath. `CommChat.foldLeads`, in the byte-equal pair, is a closed,
+case-sensitive list of exact leading words (`*` is one name): briefing,
+hand-off, milestone, analytics review, goal wake, nudge, account hand-off,
+opening. A person's words are never folded. A briefing's count is each
+non-empty line after the first ("… and N more" adds N). Collapsed by default;
+opening is view state. Events `comm_fold_expanded` and
+`phone_comm_fold_expanded` `{kind}`; `host/tests/test_comm_fold.py`.
+
 ## The route (`comm_complete.py`)
 
 Loopback `GET /api/comm/complete?session=&kind=slash|file&q=`: **desk token**
@@ -123,7 +162,9 @@ Hold a key in any app, speak, let go: the words are recognised on this Mac,
 typed into the **Chief Agent's chat** (default, `talk_to_chief`) or **Lead
 Agents' chat** as if the person had typed them, and its
 answer appears in a small bubble under the menu-bar strip, with no window
-opening. Plan: `plans/2026-12-17-hold-to-talk-mission-control.md`.
+opening. Plan: `plans/2026-12-17-hold-to-talk-mission-control.md`. With
+*Read the Chief Agent's replies aloud* on, his answer in the bubble is also
+read (*His replies read aloud*, below).
 
 **The target (21 Dec 2026).** Settings ▸ General ▸ *Talk by voice* has a second
 switch, **Talk goes to the Chief Agent** (`talk_to_chief`, on by default, read
@@ -218,7 +259,8 @@ again dismisses it. A hover pauses the clock for 30 s at most. The 60 s listenin
 panel is on screen and suppresses banners for every agent. They poll instead,
 bounded by the two waits above.
 
-**The event.** `talk_used {outcome: sent | empty | refused, opened: bool}`,
+**The event.** `talk_used {outcome: sent | picked | empty | refused, opened: bool,
+target: lead | chief}`,
 once per hold, `PanelAnalytics.track` through the controller's `track`
 closure; never the words, the reply, the locale or the key. Pinned by
 `test_mac_talk.py`, `TalkRulesTests`, `TalkShortcutTests` and
@@ -238,9 +280,16 @@ cross-fades its words in place, keyed on the question id; the settle window
 says `askAnsweredLine`. A reader at the foot stays at the foot when the dock's
 height moves (no animation); a reader scrolled up is not moved. The phone
 still scrolls to the foot for a new permission, which stays in the scroll, but
-not for a question. The Mac counts `comm_ask_dock_shown {surface, kind, chief}`
+not for a question. The transcript's one-line stub (`CommAskStub.line`)
+matches the question's own turn only (its first line ends with the question's
+first line); a status that merely quotes the question draws in full. The Mac counts `comm_ask_dock_shown {surface, kind, chief, lead}`
 once per question id. Pinned by `test_chief_voice.py` (`-k dock`) and
 `ChiefTalkTests`. What no test sees: whether the motion feels steady.
+
+**The Chief Agent raises no dialogs** (21 Dec 2026): `AskUserQuestion` is denied
+to him at launch, and his "what next" is filed in the person's question queue
+instead (`docs/chief-agent.md`, *The question queue*), so his dock shows only
+permissions. Lead tabs' docks are unchanged.
 
 ## Talk in the Chief Agent's chat (21 Dec 2026)
 
@@ -273,3 +322,38 @@ line because `conversation.fold_claude` turns a free-text
 several-question answer draw none). Daemon side and refusals:
 `docs/transport-contract.md`, *An answer may be the person's own words*. Event
 `question_answered_own_words`, never the words.
+
+## His replies read aloud (21 Dec 2026)
+
+`plans/2026-12-21-chief-replies-read-aloud.md`. Behind a per-device switch,
+**off by default**, the Chief Agent's next reply after a line the person
+*spoke* is read aloud by the system's on-device voice (`AVSpeechSynthesizer`,
+default voice for the device language, no network). A typed line never makes
+him speak. Mac: Settings ▸ General ▸ *Talk by voice* ▸ *Read the Chief Agent's
+replies aloud*, preference `speak_replies` (new key, read as `is True`, carried
+in the context push, set by the panel action `set_speak_replies`; not
+proposable). Phone: `@AppStorage("voice.speakReplies")` on the Menu screen
+(`docs/phone-contract.md`).
+
+**The shared rule** is `CommChat`'s *Spoken replies* extension, byte-equal on
+both clients and run under `swiftc` by `test_spoken_replies.py`. `speakable`
+drops HTML comments, fenced code (one "There is code in the chat."), tables,
+link targets, URLs ("a link"), paths and file names; `spokenReply` is his
+**last** agent turn after the line; `speechScript` cuts to four sentences or 400
+characters, at a sentence end, with "The rest is in the chat.", and, when he
+ends on a question, reads "He asks: ..." and "Option one: ..." to four options
+(the words `spokenPick` accepts); `speakDue` waits while his row is working,
+ignores the question a pick just answered and expires an arm after 300 s.
+
+**The arm.** One "speak the next reply" per spoken line: a spoken send or pick
+arms *after* its own send, a typed line disarms. **Surfaces.** The talk key's
+bubble (`TalkController.speakBubble`; the bubble's timer is held while he is
+read and a "reading aloud" mark shows; x, Escape or the key again stops it) and
+the Chief chat (`MissionChatPane.speakLoop`, **Stop reading** above the
+composer, the one added `.clickable()`). **Barge-in.** The voice stops before
+any microphone listens (`TalkController.pressed`, `ChiefTalkModel.begin`, and on
+the phone `DictationEngine.start`), so it never hears itself. One voice per
+device; a newer reply replaces an older. **Event.** `reply_spoken {surface:
+bubble | chat, ended: finished | stopped | barged | dismissed | replaced |
+expired | cancelled, cut, code, question, duration_seconds}`, never the words.
+What no test sees: sound out of the speakers and how fast it stops.

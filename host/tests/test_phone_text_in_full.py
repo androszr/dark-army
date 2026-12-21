@@ -89,6 +89,9 @@ ALLOWED = {
         "the Map is a fixed-geometry chart: every name, lane word and note "
         "sits in a cell whose width the layout computed, so the line cuts "
         "where a wrap would land on its neighbour",
+    ("FleetMapScreen.swift", ".lineLimit(2)"):
+        "a card tile's title in a computed-width tile: two lines, then the "
+        "tile below",
     ("Markdown.swift", ".lineLimit(2)"):
         "the same monitor's two-line tagline inside its fixed 84pt screen",
 }

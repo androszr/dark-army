@@ -70,6 +70,11 @@ enum PhoneActions {
     /// `merge_trips`; the Mac refuses in words when the project is not paused.
     /// Behind the `merge_trip_resume_writable` marker. Never the helper bot's.
     static let boardMergeTripResume = "board_merge_trip_resume"
+    /// Route: `BobDaemon.speed_up_stop` — end a project's speed-up. `root`
+    /// verbatim from `speed_up`; it only returns the limit, so every agent
+    /// that was working keeps working. Behind the `speed_up_stop_writable`
+    /// marker. Never the helper bot's.
+    static let boardSpeedUpStop = "board_speed_up_stop"
     /// Route: `BobDaemon.move_queued_card` — place one queued card before
     /// another (`before_id`; empty appends). The store's own guard refuses a
     /// card that is not queued, which is what makes a stale screen safe.
@@ -143,6 +148,10 @@ enum PhoneActions {
     /// Route: `BobDaemon.open_mission_tab(chief=True)` — the Chief Agent tab opens
     /// the Chief Agent, or finds him alive. No field is read.
     static let chiefOpen = "chief_open"
+    /// Route: `BobDaemon.chief_queue_answer` — answer one queued question
+    /// (`id` plus `option` or `text`) or a whole group (`group`). A person's
+    /// decision, answer-only: Dismiss stays on the Mac. No session id.
+    static let chiefQueueAnswer = "chief_queue_answer"
     /// Route: `BoardVerbsMixin.end_mission` — close Lead Agents'
     /// terminal, the one thing that ends it. Armed then confirmed; rides
     /// `post`; not in `settlingActions`.

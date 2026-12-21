@@ -192,10 +192,11 @@ stated in full, with its reasons, in the subject document named. Standing no's: 
   standing gesture for its chores, bounded by the Light share, once a day per
   chore, one Prep card a day per chore and Dark Army's own checkout
   (`docs/maintenance-runs.md`). The Chief Agent is the person's standing
-  delegate while they keep him open: his start, Review & merge and
-  delegate verbs are the person's own presses, guards and all; only Lead
+  delegate while he runs: his start, Review & merge, delegate and
+  speed-up verbs are the person's own presses, guards and all; only Lead
   Agents shares one (Review & merge), plus, on his live hand-off,
-  `dark_army_done_card` and `dark_army_handoff_action`. None pushes, merges
+  `dark_army_done_card` and `dark_army_handoff_action` (its Start also on
+  the person's word typed into a Lead tab). None pushes, merges
   by hand, answers a permission prompt or kills the pty broker
   (`docs/chief-agent.md`).
 - **Who may write what is the design of `board.py`**: three rings, the

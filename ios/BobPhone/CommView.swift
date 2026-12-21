@@ -51,9 +51,20 @@ struct CommView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var draft = ""
+    /// The Chief Agent tab's **Queue | Chat** switch: Queue when the queue
+    /// holds anything at the visit's start, else Chat (`ChiefQueuePane`).
+    @State private var chiefPane: ChiefQueuePane = .chat
     /// The microphone was started by a talk link (Control Center, the widget):
     /// the next stop runs the release decision (`mode: armed`).
     @State private var armedTalk = false
+    /// His reply read aloud after a line spoken into this chat
+    /// (`voice.speakReplies`, off by default, this device only): armed by a
+    /// spoken send or pick, disarmed by a typed line or leaving the tab.
+    @AppStorage("voice.speakReplies") private var speakReplies = false
+    @State private var speakArm: CommChat.SpeakArm?
+    /// The wait for his reply to the armed line; one at a time.
+    @State private var speakWait: Task<Void, Never>?
+    @ObservedObject private var speaker = ReplySpeaker.shared
     /// The draft as it stood when listening began: a spoken pick clears only
     /// what the hold added.
     @State private var preHold = ""
@@ -207,6 +218,7 @@ struct CommView: View {
             if chief {
                 ChiefAgentHeader(status: chiefTabId.isEmpty
                                    ? (opening ? "starting" : "off") : status)
+                if !chiefTabId.isEmpty { chiefPaneSwitch }
             } else if mission.available, mission.alive || !mission.tabs.isEmpty {
                 terminalHeader
             }
@@ -214,7 +226,9 @@ struct CommView: View {
             if !tabs.isEmpty {
                 tabStrip(tabs)
             }
-            if !helper.isEmpty, tabs.contains(where: { $0.id == helper }) {
+            if chief, chiefPane == .queue, !chiefTabId.isEmpty {
+                ChiefQueueView(client: client, items: mission.chiefAsks)
+            } else if !helper.isEmpty, tabs.contains(where: { $0.id == helper }) {
                 HelperConversationPane(
                     client: client,
                     session: mission.sessionId,
@@ -250,6 +264,7 @@ struct CommView: View {
         .background(Theme.bg)
         .onAppear {
             openedThisVisit = false
+            if chief { chiefPane = .initial(count: mission.chiefAsks.count) }
             if chief, !chiefTabId.isEmpty { terminalTab = chiefTabId }
             openIfNeeded(force: false)
             armTalkIfAsked()
@@ -274,14 +289,23 @@ struct CommView: View {
         .onChange(of: selected) { _, isSelected in
             if isSelected {
                 openedThisVisit = false
+                if chief { chiefPane = .initial(count: mission.chiefAsks.count) }
                 openIfNeeded(force: false)
                 armTalkIfAsked()
             } else {
                 arm.disarm()
                 composerFocused = false
+                stopReading(.dismissed)
             }
         }
-        .onDisappear { arm.disarm() }
+        .onChange(of: speakArm) { _, armed in
+            speakWait?.cancel()
+            speakWait = armed == nil ? nil : Task { @MainActor in await speakLoop() }
+        }
+        .onDisappear {
+            arm.disarm()
+            stopReading(.dismissed)
+        }
         .onChange(of: mission.tabs.map(\.id)) { _, ids in
             // The vanish rule first (byte-pinned), then a terminal opened
             // with + becomes the showing page once the Mac lists it. An
@@ -662,6 +686,10 @@ struct CommView: View {
                 .padding(.horizontal, 14)
             stagedStrip
                 .padding(.horizontal, 14)
+            if chief, speaker.speaking {
+                speakingRow
+                    .padding(.top, 6)
+            }
             if chief {
                 statusRow
                     .padding(.top, 6)
@@ -835,6 +863,42 @@ struct CommView: View {
         .buttonStyle(.plain)
         .disabled(uploading || staged.count >= CommAttach.maxPhotos)
         .accessibilityLabel("Attach a photo or screenshot")
+    }
+
+    /// His reply is being read aloud: the mark, and Stop reading.
+    private var speakingRow: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "speaker.wave.2")
+                .font(Theme.Text.meta.mono())
+                .foregroundStyle(Theme.muted)
+                .accessibilityHidden(true)
+            Text(CommChat.speakingLine)
+                .font(Theme.Text.meta.mono())
+                .foregroundStyle(Theme.muted)
+            Spacer(minLength: 0)
+            DecryptButton(action: { ReplySpeaker.shared.stop(.stopped) }) {
+                Text(CommChat.stopSpeakingLabel)
+                    .font(Theme.Text.meta.mono(.medium))
+                    .foregroundStyle(Theme.accent)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 12)
+    }
+
+    /// The Chief Agent tab's **Queue and Chat** switch, under his header.
+    private var chiefPaneSwitch: some View {
+        Picker("", selection: $chiefPane) {
+            Text(ChiefQueuePane.queueLabel(count: mission.chiefAsks.count))
+                .tag(ChiefQueuePane.queue)
+            Text(ChiefQueuePane.chatLabel).tag(ChiefQueuePane.chat)
+        }
+        .pickerStyle(.segmented)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
     }
 
     /// The Chief Agent's one press for his status and proposed next steps:
@@ -1229,16 +1293,26 @@ struct CommView: View {
     /// person's bubble (`CommChat.Echo`), marked sent once the Mac took
     /// them, orange with the Mac's words if it refused; a chip is Send with
     /// the chip's question as the line.
-    private func send(_ text: String) {
+    @discardableResult
+    private func send(_ text: String) -> Bool {
+        // A typed line never makes him speak: it ends an armed reading and
+        // any reading in progress. A spoken send arms after this, in `spoke`.
+        if chief {
+            if speakArm != nil {
+                speakArm = nil
+                ReplySpeaker.shared.noteUnspoken(.cancelled)
+            }
+            if speaker.speaking { ReplySpeaker.shared.stop(.stopped) }
+        }
         // Line breaks survive (`message`, as the Mac sends): the daemon's
         // text route fences them as one bracketed paste for both doors.
         let line = CommRules.message(from: text)
         let sid = activeSessionId
         let photos = text == draft ? staged : []
         // Over the cap is refused in words, never clamped.
-        if text == draft, overCap { say(CommRules.overCapLine(length: draftLength), for: terminalTab); return }
+        if text == draft, overCap { say(CommRules.overCapLine(length: draftLength), for: terminalTab); return false }
         guard !line.isEmpty || !photos.isEmpty, !sid.isEmpty,
-              CommRules.canAsk(status: status) else { return }
+              CommRules.canAsk(status: status) else { return false }
         note = ""
         let echo = CommChat.Echo(id: UUID().uuidString,
                                  text: CommAttach.echoText(line, photos: photos.count),
@@ -1305,6 +1379,7 @@ struct CommView: View {
             if result.ok { held[at].taken = true } else { held[at].refusal = result.detail }
             echoes[sid] = held
         }
+        return true
     }
 
     /// A hold's release was decided, so the engine stopping under it is not
@@ -1340,6 +1415,10 @@ struct CommView: View {
             singleChoiceOptions: single?.options ?? [])
         if !byPerson, outcome != .empty { outcome = .keep }
         let word: String
+        // The journal's next turn, as the Mac takes it: never behind the
+        // turns held, never behind the cursor.
+        let heldBaseline = max(client.conversationCache.nextSeq(activeSessionId),
+                               (client.conversationCache.turns(activeSessionId).map(\.seq).max() ?? -1) + 1)
         switch outcome {
         case .empty:
             word = "empty"
@@ -1350,17 +1429,23 @@ struct CommView: View {
                     : ChiefTalkRules.notReadyLine, for: terminalTab)
         case .send:
             word = "sent"
-            send(draft)
+            if send(draft) {
+                armReading(baseline: heldBaseline, picked: false, answered: "")
+            }
         case .other:
             // Answers his open question in the person's own words: `send`
-            // routes the line to the own-words write while it is open.
+            // routes the line to the own-words write while it is open. His
+            // next reply is read like a pick's, past the question it answered.
             word = "other"
-            send(draft)
+            if send(draft), let asked = single {
+                armReading(baseline: heldBaseline, picked: true, answered: asked.id)
+            }
         case .pick(let index):
             word = "picked"
             // Only what the hold added goes; what was typed before stays.
             draft = preHold
             guard let asked = single, !activeSessionId.isEmpty else { break }
+            armReading(baseline: heldBaseline, picked: true, answered: asked.id)
             let sid = activeSessionId
             Task { @MainActor in
                 let refusal = await AnswerBox.pickByVoice(index: index, question: asked,
@@ -1369,6 +1454,60 @@ struct CommView: View {
             }
         }
         PhoneAnalytics.shared.chiefTalked(entry: entry, mode: mode, outcome: word)
+    }
+
+    /// Arm one reading of his next reply, for a spoken send or pick, when the
+    /// switch is on.
+    private func armReading(baseline: Int, picked: Bool, answered: String) {
+        guard chief, speakReplies else { return }
+        // A second spoken line replaces the first arm, recorded as cancelled.
+        if speakArm != nil { ReplySpeaker.shared.noteUnspoken(.cancelled) }
+        speakArm = CommChat.SpeakArm(baseline: baseline,
+                                     armedAt: Date().timeIntervalSince1970,
+                                     picked: picked, answeredQuestion: answered)
+    }
+
+    /// Wait for his reply to the armed line, then read it once.
+    private func speakLoop() async {
+        while !Task.isCancelled, let arm = speakArm {
+            // The switch went off while armed: nothing is said.
+            guard speakReplies else {
+                speakArm = nil
+                ReplySpeaker.shared.noteUnspoken(.cancelled)
+                return
+            }
+            let turns = client.conversationCache.turns(activeSessionId).map {
+                CommChat.Turn(seq: $0.seq, kind: $0.kind, ts: $0.ts, text: $0.text)
+            }
+            let open = row?.0.questionList.first.map {
+                CommChat.SpeakQuestion(id: $0.id, text: $0.text, options: $0.options)
+            }
+            switch CommChat.speakDue(arm: arm, turns: turns, working: status == "thinking",
+                                     question: open, now: Date().timeIntervalSince1970,
+                                     micOpen: DictationEngine.shared.activeField != nil) {
+            case .speak(let script):
+                speakArm = nil
+                ReplySpeaker.shared.speak(script)
+                return
+            case .expire:
+                speakArm = nil
+                ReplySpeaker.shared.noteUnspoken(.expired)
+                return
+            case .wait:
+                break
+            }
+            try? await Task.sleep(for: .seconds(CommChat.speakPoll))
+        }
+    }
+
+    /// Leaving the tab or the app: drop an armed reading and quiet the voice.
+    private func stopReading(_ why: SpokenEnd) {
+        guard chief else { return }
+        if speakArm != nil {
+            speakArm = nil
+            ReplySpeaker.shared.noteUnspoken(why)
+        }
+        ReplySpeaker.shared.stop(why)
     }
 
     /// The pair's End: the one press that ends Lead Agents.

@@ -379,6 +379,7 @@ enum SettingsMenuModel {
         "set_analytics_review_enabled",
         "set_talk_enabled",
         "set_talk_to_chief",
+        "set_speak_replies",
         "set_lan_access",
         "set_magpie_enabled",
         "set_remote_access",
@@ -1271,6 +1272,8 @@ enum SettingsMenuModel {
                    isOn: s.talkToChief,
                    tooltip: "On: the key talks to the Chief Agent, and opens him if he is "
                        + "closed. Off: it talks to Lead Agents."),
+            toggle(CommChat.speakTitle, action: "set_speak_replies",
+                   isOn: s.speakReplies, tooltip: CommChat.speakHint),
             SettingsRow(
                 id: "custom:recordTalkShortcut",
                 title: recordTitle,

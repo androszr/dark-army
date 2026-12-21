@@ -124,6 +124,28 @@ def test_set_talk_to_chief_is_a_panel_action_and_stores_a_bool(monkeypatch):
     assert saved == [{"talk_to_chief": False}, {"talk_to_chief": True}]
 
 
+def test_speak_replies_defaults_off_and_is_a_panel_action(monkeypatch):
+    assert DEFAULTS["speak_replies"] is False
+    assert "set_speak_replies" in BobCompanionApp.PANEL_ACTIONS
+    saved = []
+    monkeypatch.setattr(A, "save_preferences", lambda updates: saved.append(updates))
+    instance = _action_app()
+    _dispatch(instance, "set_speak_replies", True)
+    assert instance._settings["speak_replies"] is True
+    _dispatch(instance, "set_speak_replies", 0)
+    assert instance._settings["speak_replies"] is False
+    assert saved == [{"speak_replies": True}, {"speak_replies": False}]
+
+
+def test_the_context_push_carries_speak_replies_absent_meaning_off():
+    app = _pushing_app({})
+    app._push_panel_context()
+    assert app._panel.contexts[-1]["settings"]["speak_replies"] is False
+    on = _pushing_app({"speak_replies": True})
+    on._push_panel_context()
+    assert on._panel.contexts[-1]["settings"]["speak_replies"] is True
+
+
 def test_the_context_push_carries_talk_to_chief_absent_meaning_on():
     app = _pushing_app({})
     app._push_panel_context()

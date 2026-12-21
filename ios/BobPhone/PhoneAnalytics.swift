@@ -330,6 +330,7 @@ final class PhoneAnalytics {
             "entry": .word((notedEntry ?? .direct).rawValue),
             "cold": .flag(!openedBefore),
             "ui_look": .word(Self.uiLook),
+            "speak_replies": .flag(UserDefaults.standard.bool(forKey: "voice.speakReplies")),
         ])
         openedBefore = true
         notedEntry = nil
@@ -568,12 +569,28 @@ final class PhoneAnalytics {
         ])
     }
 
+    /// A folded line of Dark Army's own was opened in a chat. `kind` is
+    /// `CommChat.FoldKind`'s raw value. Never the line's words.
+    func chatFoldExpanded(kind: String) {
+        track("phone_comm_fold_expanded", ["kind": .word(kind)])
+    }
+
     /// A spoken line ended in the Chief Agent's chat. `entry` is `chat`,
     /// `control` or `widget`, `mode` `hold`, `tap` or `armed`, `outcome` `sent`,
     /// `picked`, `kept`, `empty` or `refused`. Never the words.
     func chiefTalked(entry: String, mode: String, outcome: String) {
         track("phone_chief_talk_used", [
             "entry": .word(entry), "mode": .word(mode), "outcome": .word(outcome),
+        ])
+    }
+
+    /// The Chief Agent's reply to a spoken line was read aloud and ended.
+    /// `ended` is `finished`, `stopped`, `barged`, `dismissed`, `replaced`,
+    /// `expired` or `cancelled`. Never the words, the voice or the locale.
+    func replySpoken(ended: String, cut: Bool, code: Bool, question: Bool, seconds: Int) {
+        track("phone_reply_spoken", [
+            "ended": .word(ended), "cut": .flag(cut), "code": .flag(code),
+            "question": .flag(question), "duration_seconds": .number(min(600, max(0, seconds))),
         ])
     }
 
