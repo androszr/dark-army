@@ -29,6 +29,7 @@ anonymous `distinct_id`.
 | `daemon_started` | the daemon's `run()` comes up | — | How often is Dark Army (re)started; which versions are live? | live |
 | `daemon_stopped` | `_shutdown` begins | — | Do sessions end in a clean quit or a crash? | live |
 | `panel_opened` | the panel process finishes launching | `ui_look` (`glass` \| `classic`) | How often is the panel opened? | live |
+| `preferences_guard_tripped` | a settings save is refused, or the file is found shrunk against its last-good copy | `guard` (refused_unreadable / refused_damaged / refused_not_an_object / shrank), `keys_dropped` | Are settings files being damaged or wiped in the field? | live |
 
 ### Sessions and permissions (mapped from the diary)
 
