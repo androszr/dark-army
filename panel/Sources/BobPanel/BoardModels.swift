@@ -1659,6 +1659,10 @@ struct RunHealth: Decodable, Equatable {
     var attempts = 0
     var returns = 0
     var fixRounds: Int?
+    /// Failed tool calls (quantised) and their most common kind, a closed key
+    /// `RunHealthLine.failureWord` spells; absent where not counted.
+    var failedCalls: Int?
+    var failedKind = ""
     /// The effort the running session itself reported (`stats.effort`), `""`
     /// where unknown or from an older daemon — drawn verbatim, never derived.
     var effort = ""
@@ -1674,6 +1678,8 @@ struct RunHealth: Decodable, Equatable {
         case tokensK = "tokens_k"
         case ctxPct = "ctx_pct"
         case fixRounds = "fix_rounds"
+        case failedCalls = "failed_calls"
+        case failedKind = "failed_kind"
     }
 
     init(from decoder: Decoder) throws {
@@ -1688,6 +1694,8 @@ struct RunHealth: Decodable, Equatable {
         attempts = c.value(.attempts, 0)
         returns = c.value(.returns, 0)
         fixRounds = c.maybe(.fixRounds)
+        failedCalls = c.maybe(.failedCalls)
+        failedKind = c.value(.failedKind, "")
         effort = c.value(.effort, "")
         attention = c.value(.attention, false)
         live = c.value(.live, false)

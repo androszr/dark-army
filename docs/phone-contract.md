@@ -1036,7 +1036,9 @@ finished card's change can hurt*). The card screen draws it as `BoardCard.change
 decoded with the tolerant `c.value(.changeRisk, "")`, through `ChangeRiskLabel.text`
 (byte-equal with the Mac's, in `RunHealth.swift`): the word first, amber on
 sensitive, wrapping, directly under the run-health line in `statusSection`. The
-board line carries `ChangeRiskLabel.word` directly after REVIEW. The phone
+board line carries `ChangeRiskLabel.word` directly after REVIEW. The run-health line may
+end `failed N, mostly …` (`RunHealth.failedCalls` / `failedKind`, decoded with
+`c.maybe` / `c.value`, no new marker); absent or 0 draws nothing. The phone
 never classifies a path. Absent or an unknown value draws nothing, so the line
 needs no `*_supported` marker; it is read-only and `CardActionWeight` never
 names it. Tests: `DecodeToleranceTests`, `BoardSearchTests`,
