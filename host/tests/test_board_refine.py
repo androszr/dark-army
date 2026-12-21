@@ -526,6 +526,62 @@ async def test_attach_ambiguity_fails_closed(daemon, tmp_path):
     assert "more than one" in detail
 
 
+def _handoff_plan(root, card_id):
+    plan = root / "plans" / "handed.md"
+    plan.write_text(f"# a plan\n\n- **Card:** {card_id}\n"
+                    "- **Stages:** bc-implementer | bc-verifier\n")
+    return plan
+
+
+@pytest.mark.asyncio
+async def test_attach_rung_three_a_chief_handoff_reaches_the_named_card(
+        daemon, tmp_path, monkeypatch):
+    """One Lead tab filed the follow-up card; the Chief Agent handed its
+    planning to another tab. The plan's own Card header names the card."""
+    d, store = daemon
+    root, _ = _project(tmp_path)
+    card = _make(store, root=str(root), author="other-lead")
+    _make(store, title="bystander", root=str(root), author="other-lead")
+    plan = _handoff_plan(root, card["id"])
+    monkeypatch.setattr(d, "_carries_chief_handoff",
+                        lambda sid: sid == "lead-b", raising=False)
+    got, detail = await d.attach_plan_by_session("lead-b", str(plan))
+    assert got is not None, detail
+    assert got["id"] == card["id"]
+    assert got["column_name"] == "backlog"
+
+
+@pytest.mark.asyncio
+async def test_attach_rung_three_needs_the_handoff(daemon, tmp_path,
+                                                   monkeypatch):
+    d, store = daemon
+    root, _ = _project(tmp_path)
+    card = _make(store, root=str(root), author="other-lead")
+    plan = _handoff_plan(root, card["id"])
+    monkeypatch.setattr(d, "_carries_chief_handoff", lambda sid: False,
+                        raising=False)
+    got, detail = await d.attach_plan_by_session("lead-b", str(plan))
+    assert got is None
+    assert "no Prep card" in detail
+
+
+@pytest.mark.asyncio
+async def test_attach_rung_three_refuses_a_headerless_or_refining_card(
+        daemon, tmp_path, monkeypatch):
+    d, store = daemon
+    root, plan = _project(tmp_path)  # no Card header
+    card = _make(store, root=str(root), author="other-lead")
+    monkeypatch.setattr(d, "_carries_chief_handoff", lambda sid: True,
+                        raising=False)
+    got, detail = await d.attach_plan_by_session("lead-b", str(plan))
+    assert got is None and "no Prep card" in detail
+    store.update(card["id"], {"refine_session_id": "planner-1",
+                              "refine_state": "live"})
+    got, detail = await d.attach_plan_by_session(
+        "lead-b", str(_handoff_plan(root, card["id"])))
+    assert got is None and "no Prep card" in detail
+
+
 @pytest.mark.asyncio
 async def test_attach_with_no_matching_card_is_refused_in_words(daemon,
                                                                 tmp_path):

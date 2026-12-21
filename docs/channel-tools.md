@@ -88,10 +88,15 @@ they did not have:
   moving its card Prep → Backlog, and copying the plan's `## Interview
   record` onto the card (`card_decisions`, replacing any earlier set).
   Same no-`card_id` shape;
-  `attach_plan_by_session` resolves in a two-rung ladder (the Prep card
+  `attach_plan_by_session` resolves in a three-rung ladder (the Prep card
   whose `refine_session_id` is the caller; failing that, exactly one Prep
   card the caller authored with no plan yet **within
-  `ATTACH_AUTHOR_WINDOW_SECONDS`**), ambiguity and absence failing closed.
+  `ATTACH_AUTHOR_WINDOW_SECONDS`**; failing that, only for Lead Agents
+  carrying the Chief Agent's hand-off (`_carries_chief_handoff`), the Prep
+  card the plan file's own `- **Card:**` header names, when it has no plan,
+  no refinement run and the plan lies inside its root — one tab filed the
+  card, another was handed its planning), ambiguity and absence failing
+  closed.
   The path is validated on the executor: realpath-contained inside the
   card's own `root`, `.md`, a real file, ≤ `board_workflow.MAX_PLAN_BYTES`.
   **The batch rung** (25 Sep 2026): when rung 1 finds several cards sharing
