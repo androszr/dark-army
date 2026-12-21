@@ -389,6 +389,8 @@ through `post`, the Mac's refusal in words under it; the line goes on the next
 refresh (`docs/card-worktrees.md`, *Merges that keep stopping pause a project's
 automatic starts*).
 
+**The dashboard's speed-up strip** (`docs/speed-up.md`): `PhoneSpeedUpStrip` (in `BrandBar.swift`, mounted once on `DashboardView`) draws `board.speed_up[0].line` verbatim and, behind `speed_up_stop_writable`, a **Stop** that posts `board_speed_up_stop` with the entry's `root`. Absent when the list is empty; the phone cannot start one.
+
 ## The Board tab draws one line per card
 
 Every row draws its cards as lines (14 Nov 2026, `PhoneCardLine` in
