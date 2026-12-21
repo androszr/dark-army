@@ -44,6 +44,7 @@ the acts (`plans/2026-12-20-chief-agent.md`, `docs/chief-agent.md`):
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import secrets
 import threading
@@ -123,7 +124,8 @@ class ChiefMixin:
             state = {"sid": "", "cards": None, "wait": None, "lines": [],
                      "urgent": False, "first_at": 0.0, "sent_at": 0.0,
                      "delegations": {}, "pending": {}, "asked": {},
-                     "open_asks": [], "coordinating": {},
+                     "open_asks": chief.load_queue(paths.CHIEF_QUEUE_PATH),
+                     "coordinating": {}, "cards_baselined": False,
                      # Memory only: when each idle Lead tab and each held run
                      # place was first seen, and whether it was told
                      # (`chief.due_spells`).
@@ -1371,21 +1373,82 @@ class ChiefMixin:
 
     # --- the questions waiting on the person ---------------------------------
 
-    def _chief_ask_open(self, state: dict, sid: str, target: str,
-                        label: str, words: str, now: float) -> None:
-        """Queue one delegate's question for the person's Actions tab. The
-        same session asking again replaces its older entry; at most
-        `chief.MAX_OPEN_ASKS` are kept, oldest dropped. Memory only."""
-        parsed = chief.parse_ask(words)
+    def _queue_save(self) -> None:
+        """Write `chief-queue.json` after a change to the queue. The payload
+        is copied on the loop and written on the executor (a write is never
+        awaited inside a snapshot); where no loop runs it is written at once.
+        Writes land in order; only `chief` and `delegate` items are written
+        (`chief.queue_payload`)."""
+        items = [dict(a) for a in
+                 (self._chief_state().get("open_asks") or [])
+                 if a.get("source") in ("chief", "delegate")]
+        path = paths.CHIEF_QUEUE_PATH
+        seq = self.__dict__["_queue_save_seq"] = (
+            self.__dict__.get("_queue_save_seq", 0) + 1)
+        lock = self.__dict__.setdefault("_queue_save_lock", threading.Lock())
+
+        def write() -> None:
+            with lock:
+                if seq < self.__dict__.get("_queue_saved_seq", 0):
+                    return                          # a newer one already landed
+                try:
+                    chief.save_queue(path, items)
+                except OSError:
+                    logger.warning("could not save the question queue",
+                                   exc_info=True)
+                    return
+                self.__dict__["_queue_saved_seq"] = seq
+
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            write()
+            return
+        fut = loop.run_in_executor(None, write)
+        saves = self.__dict__.setdefault("_chief_saves", set())
+        saves.add(fut)
+        fut.add_done_callback(saves.discard)
+
+    def _queue_add(self, state: dict, item: dict) -> None:
+        """Put one item in the queue and count it. The same session asking
+        again replaces its older delegate entry; at most `chief.MAX_OPEN_ASKS`
+        filed items (and `chief.MAX_QUEUE_CARDS` card items) are kept, oldest
+        dropped."""
         asks = [a for a in state.setdefault("open_asks", [])
-                if a.get("session_id") != sid]
-        asks.append({"id": secrets.token_hex(4), "session_id": sid,
-                     "target": target, "who": chief.who_of(target, label),
-                     "question": parsed["question"],
-                     "about": chief.gist(words),
-                     "options": parsed["options"], "at": now})
-        state["open_asks"] = asks[-chief.MAX_OPEN_ASKS:]
+                if not (item["source"] == "delegate"
+                        and a.get("source") == "delegate"
+                        and a.get("session_id") == item["session_id"])]
+        asks.append(item)
+        filed = [a for a in asks if a.get("source") != "card"]
+        cards = [a for a in asks if a.get("source") == "card"]
+        keep = {id(a) for a in filed[-chief.MAX_OPEN_ASKS:]}
+        keep.update(id(a) for a in cards[-chief.MAX_QUEUE_CARDS:])
+        state["open_asks"] = [a for a in asks if id(a) in keep]
+        self._queue_save()
         self._notify_board()
+        try:
+            self.track_event("queue_item_filed", {"source": item["source"],
+                                                  "lane": item["lane"]})
+        except Exception:
+            logger.debug("could not count a queued item", exc_info=True)
+
+    def _chief_ask_open(self, state: dict, sid: str, target: str,
+                        label: str, words: str, now: float, *,
+                        lane: str = "", source: str = "delegate") -> None:
+        """Queue one delegate's question for the person. The same session
+        asking again replaces its older entry (`_queue_add`). The lane is the
+        daemon's reading (`chief.lane_for`): `risky` when the question names
+        spending, deleting or publishing, else `blocking`. Kept in
+        `chief-queue.json`."""
+        parsed = chief.parse_ask(words)
+        who = chief.who_of(target, label)
+        self._queue_add(state, {
+            "id": secrets.token_hex(4), "session_id": sid, "target": target,
+            "who": who, "question": parsed["question"],
+            "about": chief.gist(words), "options": parsed["options"],
+            "at": now, "lane": chief.lane_for(source, parsed["question"], lane),
+            "source": source, "group": who, "group_label": who,
+            "expires_at": 0.0, "card_id": "", "reminded": False})
 
     def _chief_ask_settle(self, sid: str = "", ask_id: str = "") -> bool:
         """Remove the entries for session `sid` or with id `ask_id`. True when
@@ -1397,33 +1460,144 @@ class ChiefMixin:
                         or (ask_id and a.get("id") == ask_id))]
         if len(keep) == len(before):
             return False
+        for a in before:
+            if a not in keep and a.get("source") == "card":
+                state.setdefault("card_dismissed", set()).add(a.get("id"))
         state["open_asks"] = keep
+        self._queue_save()
         self._notify_board()
         return True
 
-    def _chief_asks_sweep(self, state: dict, now: float) -> None:
-        """Settle what the world has answered: the asker running again, its
-        row gone, or the entry past `chief.DELEGATION_TTL_SECONDS`."""
+    def _queue_expire(self, ask: dict, reason: str) -> None:
+        """A Next lapses: it counts as "stand by", nothing is done."""
+        if self._chief_ask_settle(ask_id=ask.get("id", "")):
+            try:
+                self.track_event("queue_item_expired", {"reason": reason})
+            except Exception:
+                logger.debug("could not count a lapsed Next", exc_info=True)
+
+    def _chief_asks_sweep(self, state: dict, now: float, bob: str = "") -> None:
+        """Settle what the world has answered. A `chief` Next lapses past its
+        `expires_at` or while he is absent. A `delegate` item settles when its
+        asker runs again or its row is gone; "gone" counts only once the
+        agents snapshot has been published (`_agents_snapshot_cache`), so a
+        restart never wipes the persisted items before the roster is read.
+        Age settles nothing: a Blocking or Risky question never answers
+        itself."""
+        published = getattr(self, "_agents_snapshot_cache", None) is not None
         for ask in list(state.get("open_asks") or []):
+            source = ask.get("source", "delegate")
+            if source == "chief":
+                if ask.get("lane") != "next":
+                    continue
+                if not bob:
+                    # Not before the roster has been read: after a restart
+                    # his session is not resolved yet.
+                    if published:
+                        self._queue_expire(ask, "chief_gone")
+                elif (float(ask.get("expires_at") or 0) and
+                      now > float(ask["expires_at"])):
+                    self._queue_expire(ask, "timeout")
+                continue
+            if source != "delegate" or not published:
+                continue
             sid = ask.get("session_id", "")
             row, bucket = self._chief_row(sid)
             if (row is None
-                    or (bucket == "running" and not self._turn_parked_over(sid))
-                    or now - float(ask.get("at") or 0)
-                    > chief.DELEGATION_TTL_SECONDS):
+                    or (bucket == "running" and not self._turn_parked_over(sid))):
                 self._chief_ask_settle(ask_id=ask.get("id", ""))
 
+    def _queue_remind(self, state: dict, now: float) -> None:
+        """A Blocking or Risky item waiting past `chief.QUEUE_REMIND_SECONDS`
+        is mentioned to him once. Only while he is alive."""
+        for ask in state.get("open_asks") or []:
+            if (ask.get("lane") in ("blocking", "risky")
+                    and not ask.get("reminded")
+                    and now - float(ask.get("at") or 0)
+                    > chief.QUEUE_REMIND_SECONDS):
+                ask["reminded"] = True
+                self._chief_note(chief.queue_remind_line(ask))
+                self._queue_save()
+
+    def _queue_cards_sweep(self, state: dict, now: float) -> None:
+        """Keep one `blocking` item for each card waiting on a decision that no
+        Lead Agents tab coordinates (that tab is answering it,
+        `_coordination_pass`), and drop the ones that no longer qualify. The
+        items are derived from the board, never written to the file. A new
+        one is counted; the first look after a start is not."""
+        board = getattr(self, "_board_state", None)
+        if not isinstance(board, dict) or "cards" not in board:
+            return
+        coord = state.setdefault("coordinating", {})
+        dismissed = state.setdefault("card_dismissed", set())
+        want: dict = {}
+        for card in board.get("cards") or ():
+            if not isinstance(card, dict):
+                continue
+            question = str(card.get("decision_question") or "")
+            cid = str(card.get("id") or "")
+            if (not question.strip() or str(card.get("decision_answer") or "").strip()
+                    or str(card.get("column_name") or "") == "done"
+                    or not cid or cid in coord):
+                continue
+            ident = "c" + hashlib.sha256(
+                f"{cid}\n{question}".encode("utf-8", "replace")).hexdigest()[:7]
+            if ident not in dismissed:
+                want[ident] = (card, question)
+        dismissed.intersection_update(want)
+        asks = state.setdefault("open_asks", [])
+        have = {a.get("id"): a for a in asks if a.get("source") == "card"}
+        changed = False
+        for ident in list(have):
+            if ident not in want:
+                asks.remove(have.pop(ident))
+                changed = True
+        baselined = bool(state.get("cards_baselined"))
+        for ident, (card, question) in list(want.items())[:chief.MAX_QUEUE_CARDS]:
+            if ident in have or ident in (state.get("answering") or ()):
+                continue
+            title = chief._clip(card.get("title"), 80) or "A card"
+            asks.append({
+                "id": ident, "session_id": "", "target": "", "who": title,
+                "question": chief._clip(question, chief.QUOTE_CHARS),
+                "full_question": question, "about": "", "options": [],
+                "at": now, "lane": "blocking", "source": "card",
+                "group": "card:" + str(card.get("id") or ""),
+                "group_label": title, "expires_at": 0.0,
+                "card_id": str(card.get("id") or ""), "reminded": False})
+            changed = True
+            if baselined:
+                try:
+                    self.track_event("queue_item_filed",
+                                     {"source": "card", "lane": "blocking"})
+                except Exception:
+                    logger.debug("could not count a queued card",
+                                 exc_info=True)
+        state["cards_baselined"] = True
+        if changed:
+            self._notify_board()
+
     def chief_asks_snapshot(self) -> list:
-        """The wire form: `{id, who, question, about, options, at}`, oldest
-        first. Never a session id."""
+        """The wire form, in the order they are drawn (`chief.queue_order`):
+        `{id, who, question, about, options, at, lane, source, group,
+        group_label, group_bulk, expires_at, card_id}`. Never a session id."""
+        asks = chief.queue_order(self._chief_state().get("open_asks") or [])
+        bulk = chief.group_bulk_ids(asks)
         out = []
-        for a in (self._chief_state().get("open_asks") or []):
+        for a in asks:
             out.append({"id": str(a.get("id") or ""),
                         "who": str(a.get("who") or ""),
                         "question": str(a.get("question") or ""),
                         "about": str(a.get("about") or ""),
                         "options": [dict(o) for o in a.get("options") or []],
-                        "at": float(a.get("at") or 0.0)})
+                        "at": float(a.get("at") or 0.0),
+                        "lane": str(a.get("lane") or "blocking"),
+                        "source": str(a.get("source") or "delegate"),
+                        "group": str(a.get("group") or ""),
+                        "group_label": str(a.get("group_label") or ""),
+                        "group_bulk": str(a.get("id") or "") in bulk,
+                        "expires_at": float(a.get("expires_at") or 0.0),
+                        "card_id": str(a.get("card_id") or "")})
         return out
 
     def chief_ask_dismiss(self, ask_id: str) -> tuple:
@@ -1434,6 +1608,225 @@ class ChiefMixin:
         if not self._chief_ask_settle(ask_id=ask_id):
             return False, "that question is no longer waiting"
         return True, "dismissed"
+
+    # --- filing a Next: dark_army_queue_ask ---------------------------------
+
+    def chief_queue_file(self, session_id: str, question: str, options=None,
+                         lane: str = "next", about: str = "") -> tuple:
+        """The Chief Agent files one question in the person's queue.
+        `(ok, id_or_refusal)`. Only he may. A `next` filing replaces his open
+        Next (`queue_item_expired`, `replaced`), gets `STAND_BY` as its last
+        option when it has none and lapses after `chief.NEXT_EXPIRY_SECONDS`.
+        Nothing opens over the person's work."""
+        if not self._is_chief_session(session_id):
+            return False, CHIEF_ONLY_REFUSAL
+        question = chief._clip(question, chief.QUOTE_CHARS)
+        if not question:
+            return False, "say the question"
+        lane = chief.lane_for("chief", question,
+                              str(lane or "next").strip().lower())
+        clean: list = []
+        for o in (options if isinstance(options, (list, tuple)) else []):
+            if isinstance(o, str):
+                o = {"label": o}
+            if not isinstance(o, dict):
+                continue
+            label = chief._clip(o.get("label"), 80)
+            if not label or label.lower() == chief.STAND_BY.lower():
+                continue
+            clean.append({"label": label,
+                          "detail": chief._clip(o.get("detail"), 160)})
+        now = time.time()
+        expires = 0.0
+        if lane == "next":
+            clean = clean[:chief.MAX_ASK_OPTIONS - 1]
+            clean.append({"label": chief.STAND_BY, "detail": ""})
+            expires = now + chief.NEXT_EXPIRY_SECONDS
+            state = self._chief_state()
+            for old in [a for a in state.get("open_asks") or []
+                        if a.get("source") == "chief" and a.get("lane") == "next"]:
+                self._queue_expire(old, "replaced")
+        else:
+            clean = clean[:chief.MAX_ASK_OPTIONS]
+        state = self._chief_state()
+        item = {"id": secrets.token_hex(4), "session_id": session_id,
+                "target": "", "who": chief.NAME, "question": question,
+                "about": chief._clip(about, chief.GIST_CHARS),
+                "options": clean, "at": now, "lane": lane, "source": "chief",
+                "group": "chief", "group_label": chief.NAME,
+                "expires_at": expires, "card_id": "", "reminded": False}
+        self._queue_add(state, item)
+        return True, item["id"]
+
+    async def _handle_chief_queue_request(self, msg: dict) -> dict:
+        port = int(msg.get("port") or 0)
+        session_id = (await self._board_request_session_fresh(port) or "") if port else ""
+        if not session_id:
+            return {"ok": False, "detail": "Dark Army could not tell which session asked"}
+        raw = msg.get("options")
+        ok, detail = self.chief_queue_file(
+            session_id, str(msg.get("question") or ""),
+            raw if isinstance(raw, list) else [],
+            lane=str(msg.get("lane") or "next")[:16],
+            about=str(msg.get("about") or ""))
+        return {"ok": ok, "detail": detail}
+
+    # --- answering: the one routing point ----------------------------------
+
+    async def chief_queue_answer(self, ask_id: str = "", option=0,
+                                 text: str = "", group: str = "",
+                                 surface: str = "mac") -> tuple:
+        """The person answers a queued question, on the Mac or the phone.
+        `(ok, detail)`. Exactly one of `option` (1-based) or `text` for an
+        `ask_id`; or a `group`, which answers each of its bulk-answerable
+        items with option 1. The item is taken out and saved **before** it is
+        routed, so a crash cannot deliver twice, and put back if the route
+        refuses (`_queue_route`). The words never reach analytics, the diary
+        or a log line."""
+        surface = "phone" if surface == "phone" else "mac"
+        ask_id = str(ask_id or "").strip()
+        group = str(group or "").strip()
+        text = str(text or "").strip()
+        try:
+            option = int(option or 0)
+        except (TypeError, ValueError):
+            return False, "pick one of the options"
+        state = self._chief_state()
+        if group:
+            if ask_id or option or text:
+                return False, "answer one question or one group, not both"
+            asks = chief.queue_order(state.get("open_asks") or [])
+            bulk = chief.group_bulk_ids(asks)
+            members = [a for a in asks if a.get("id") in bulk
+                       and chief._group_of(a) == group]
+            if not members:
+                return False, "nothing in that group can be answered together"
+            done, last = 0, ""
+            for item in members:
+                ok, detail = await self._queue_answer_item(
+                    item, 1, "", surface, bulk=True)
+                if ok:
+                    done += 1
+                else:
+                    last = detail
+            if not done:
+                return False, last
+            return True, f"answered {done}" + (f"; {last}" if last else "")
+        if not ask_id or len(ask_id) > 64:
+            return False, "say which question"
+        if bool(option) == bool(text):
+            return False, "pick one of the options or type an answer, not both"
+        if text:
+            if len(text) > chief.MAX_ANSWER_CHARS:
+                return False, (f"keep the answer under "
+                               f"{chief.MAX_ANSWER_CHARS} characters")
+            if any(ord(c) < 32 or ord(c) == 127 for c in text):
+                return False, "the answer must be one line"
+        item = next((a for a in state.get("open_asks") or []
+                     if a.get("id") == ask_id), None)
+        if item is None:
+            return False, "that question is no longer waiting"
+        return await self._queue_answer_item(item, option, text, surface)
+
+    async def _queue_answer_item(self, item: dict, option: int, text: str,
+                                 surface: str, bulk: bool = False) -> tuple:
+        state = self._chief_state()
+        answer = chief.answer_words(item, option, text)
+        if not answer:
+            return False, "that is not one of its options"
+        asks = state.get("open_asks") or []
+        if item not in asks:
+            return False, "that question is no longer waiting"
+        position = asks.index(item)
+        stand_by = (not text and 1 <= option <= len(item.get("options") or [])
+                    and item["options"][option - 1].get("label") == chief.STAND_BY)
+        asks.remove(item)
+        ident = item.get("id")
+        answering = state.setdefault("answering", set())
+        answering.add(ident)           # the cards sweep must not re-derive it
+        self._queue_save()
+        self._notify_board()
+        try:
+            ok, detail = await self._queue_route(item, answer, stand_by)
+        except Exception:
+            logger.warning("a queued answer could not be delivered",
+                           exc_info=True)
+            ok, detail = False, "Dark Army could not deliver that answer"
+        finally:
+            answering.discard(ident)
+        if not ok:
+            if not item.get("settled"):
+                asks = state.setdefault("open_asks", [])
+                if not any(a.get("id") == ident for a in asks):
+                    asks.insert(min(position, len(asks)), item)
+                self._queue_save()
+            self._notify_board()
+            return False, detail
+        try:
+            self.track_event("queue_item_answered", {
+                "surface": surface, "lane": str(item.get("lane") or ""),
+                "source": str(item.get("source") or ""),
+                "recommended": bool(not text and option == 1),
+                "other": bool(text), "bulk": bool(bulk),
+                "age_minutes": max(0, int((time.time()
+                                           - float(item.get("at") or 0)) / 60))})
+        except Exception:
+            logger.debug("could not count a queued answer", exc_info=True)
+        return True, detail or "answered"
+
+    async def _queue_route(self, item: dict, answer: str,
+                           stand_by: bool = False) -> tuple:
+        """**The one routing point.** Where an answer goes, by who asked:
+        a card's decision through its own answer box, the Chief Agent's Next
+        typed into his chat, a Lead's question straight to that Lead
+        (`chief.DELEGATE_ANSWER_ROUTE == "direct"`) or through him (`"chief"`).
+        Every branch reuses a verb that runs on a person's press
+        (`answer_card_decision`, `reply_to_session`, `_delegate_send`,
+        `_delegate_queue`); none types on its own. `(ok, detail)`; a refusal
+        puts the item back, except a closed tab (`item["settled"]`)."""
+        source = item.get("source")
+        bob = self._chief_session_id()
+        question = str(item.get("question") or "")
+        who = str(item.get("who") or "")
+        if source == "card":
+            ok, detail = await self.answer_card_decision(
+                str(item.get("card_id") or ""), answer,
+                str(item.get("full_question") or question))
+            if ok and bob:
+                self._chief_note(chief.queue_answer_line(who, question, answer))
+            return ok, detail
+        if source == "chief":
+            if stand_by:
+                return True, "standing by"
+            if not bob:
+                return False, "the Chief Agent is not open"
+            return await self.reply_to_session(
+                bob, chief.next_answer_text(question, answer))
+        target = str(item.get("target") or "mission")
+        if chief.DELEGATE_ANSWER_ROUTE == "chief":
+            if not bob:
+                return False, "the Chief Agent is not open"
+            ok, detail = await self.reply_to_session(
+                bob, chief.relay_answer_text(who, question, answer))
+            return ok, detail
+        sid = str(item.get("session_id") or "")
+        entry = next((p for p in self._delegate_pool(target)
+                      if p["session_id"] == sid), None)
+        if entry is None:
+            item["settled"] = True
+            return False, "that Lead's tab has closed"
+        text = chief.queue_answer_text(target, question, answer)
+        if len(text) > self.MAX_REPLY_CHARS:
+            return False, "that answer is too long to send"
+        if self._delegate_free(entry, addressed=True):
+            ok, detail = await self._delegate_send(
+                bob, sid, target, text, entry["label"])
+        else:
+            ok, detail = self._delegate_queue(
+                bob, target, entry["tab"], text, entry["label"])
+        if ok and bob:
+            self._chief_note(chief.queue_answer_line(who, question, answer))
+        return ok, detail
 
     def _chief_answers(self, state: dict, now: float) -> list:
         """Lines for delegations whose delegate has finished its turn."""
@@ -1548,16 +1941,15 @@ class ChiefMixin:
         bob = self._chief_session_id()
         cards = chief.card_marks(
             (getattr(self, "_board_state", None) or {}).get("cards") or [])
-        self._chief_asks_sweep(state, now)
+        self._chief_asks_sweep(state, now, bob)
+        self._queue_cards_sweep(state, now)
         skip = self._mission_session_ids() | ({bob} if bob else set())
         wait = chief.waiting_marks(
             getattr(self, "_agents_snapshot_cache", None) or {}, skip=skip)
         if not bob:
-            # Nobody to tell: keep the baseline current, gather nothing; the
-            # questions waiting on the person go with him.
-            if state.get("open_asks"):
-                state["open_asks"] = []
-                self._notify_board()
+            # Nobody to tell: keep the baseline current, gather nothing. The
+            # questions waiting on the person stay (a Next lapses in the
+            # sweep above).
             # What was gathered and not delivered is not told: the next
             # baseline, with him back, carries it again.
             state.setdefault("carrying", {}).clear()
@@ -1579,6 +1971,7 @@ class ChiefMixin:
                 state["seed_pending"] = False
                 self._chief_save_lines()
             return
+        self._queue_remind(state, now)
         coord_lines, routed = self._coordination_pass(state, wait, now, bob)
         lines, urgent = chief.diff(state["cards"], cards,
                                    {**state["wait"], **routed}, wait)

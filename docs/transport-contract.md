@@ -364,6 +364,16 @@ the existing sealed `terminal` read on a 4 s loop, with the check-in's own termi
 instead (`docs/phone-contract.md`, *Live when away*). Pinned by
 `test_phone_parity_verbs.py`.
 
+**`chief_queue_answer`** (21 Dec 2026, the person's question queue,
+`docs/chief-agent.md`, *The question queue*) is chosen on its own line on both
+tuples: answer-only (one `id` with an `option` or a `text`, or a `group`, each
+a string the door bounds at 64, 4 digits and 1000 characters), judged by the
+verified sender and on `BOT_NEVER_ACTIONS` because an answer is a person's
+decision, and `chief_ask_dismiss` stays loopback only. The queue on the wire,
+`mission.chief_asks`, carries no session id; question words already cross the
+sealed door inside `mission` and must never reach a push body or the Live
+Activity, which stay closed sets. Pinned by `test_chief_queue.py`.
+
 ## The terminal stream is a sealed held-open route
 
 **The phone reads and types into a Dark Army-hosted terminal on the

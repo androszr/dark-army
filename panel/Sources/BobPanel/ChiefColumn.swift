@@ -4,7 +4,7 @@ import SwiftUI
 /// the window's right side on every top view, in place of the Inbox / Agents /
 /// Map / Chief tab strip. From the top: his face and mood, a one-line count of
 /// the team, a short Needs you list (the inbox, its rows and presses
-/// unchanged), the questions his delegates queued for him, then his chat with
+/// unchanged), the person's question queue, then his chat with
 /// its fixed question dock and the composer with hold-to-talk filling the rest.
 ///
 /// The column only arranges what the panel hands it; every verb is the
@@ -18,8 +18,8 @@ import SwiftUI
 enum ChiefColumnRules {
     /// Needs you rows visible before the list scrolls: about four.
     static let needsMaxHeight: CGFloat = 232
-    /// The delegates' queue's cap, so the chat keeps the room.
-    static let asksMaxHeight: CGFloat = 150
+    /// The question queue's cap, so the chat keeps the room: three lanes fit.
+    static let asksMaxHeight: CGFloat = 220
     /// How long a jump to Needs you lights it.
     static let flashSeconds: Double = 1.4
     /// The corner-office scene, at the header's right beside his name: a

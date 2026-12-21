@@ -148,6 +148,10 @@ enum PhoneActions {
     /// Route: `BobDaemon.open_mission_tab(chief=True)` — the Chief Agent tab opens
     /// the Chief Agent, or finds him alive. No field is read.
     static let chiefOpen = "chief_open"
+    /// Route: `BobDaemon.chief_queue_answer` — answer one queued question
+    /// (`id` plus `option` or `text`) or a whole group (`group`). A person's
+    /// decision, answer-only: Dismiss stays on the Mac. No session id.
+    static let chiefQueueAnswer = "chief_queue_answer"
     /// Route: `BoardVerbsMixin.end_mission` — close Lead Agents'
     /// terminal, the one thing that ends it. Armed then confirmed; rides
     /// `post`; not in `settlingActions`.
