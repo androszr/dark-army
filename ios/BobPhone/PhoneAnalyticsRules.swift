@@ -114,9 +114,9 @@ enum PhoneAnalyticsRules {
     /// The screen on top: a sheet over an overlay over a menu section over
     /// a tab. All four arrive as the words the app already uses (a sheet
     /// kind's raw value, an overlay's screen word, a menu section's raw
-    /// value, a tab's raw value). Two menu sections are named exceptions:
-    /// `usage` reports `usage` and `comm` reports `comm` (the word the Comm
-    /// tab used); the Chief Agent tab reports `chief`.
+    /// value, a tab's raw value). Three menu sections are named exceptions:
+    /// `usage` reports `usage`, `comm` reports `comm` and `fleet` reports
+    /// `fleet` (the words those tabs used); the Chief Agent tab reports `chief`.
     static func derive(sheet: String?, overlay: String?, menu: String?, tab: String) -> PhoneScreen {
         if let sheet, !sheet.isEmpty {
             return PhoneScreen(rawValue: "sheet_" + snake(sheet)) ?? .other
@@ -127,6 +127,7 @@ enum PhoneAnalyticsRules {
         if let menu, !menu.isEmpty {
             if menu == "usage" { return .usage }
             if menu == "comm" { return .comm }
+            if menu == "fleet" { return .fleet }
             return PhoneScreen(rawValue: "menu_" + snake(menu)) ?? .other
         }
         return PhoneScreen(rawValue: tab) ?? .other
