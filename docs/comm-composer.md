@@ -99,6 +99,17 @@ from the main thread, any other file as its name; a press opens it in its own
 app, and a file no longer on disk reads as its name, struck out. The phone
 draws the caption only: the paths name the Mac's disk, which it cannot read.
 
+**A question with no reply text shows the agent's thinking** (21 Dec 2026).
+Claude Code writes one journal record per content block, sharing a
+`message.id`. When a message asks a question (`AskUserQuestion`) and wrote no
+`text` block, `fold_claude` pushes one `agent` turn ahead of the question's
+turn: `conversation.THINKING_LEAD`, then the message's non-empty `thinking`
+blocks. The state lives on the cached `_Accum` (`msg_id`, `msg_spoke`,
+`msg_thought`), so a message split across two delta reads still links. Never
+for an ordinary tool, never when text came, never across messages. It is an
+ordinary `agent` turn, so both clients draw it unchanged; `CommAskStub.lead`
+reports `text` / `thinking` / `none` on `comm_ask_dock_shown`.
+
 ## The route (`comm_complete.py`)
 
 Loopback `GET /api/comm/complete?session=&kind=slash|file&q=`: **desk token**
@@ -239,7 +250,9 @@ cross-fades its words in place, keyed on the question id; the settle window
 says `askAnsweredLine`. A reader at the foot stays at the foot when the dock's
 height moves (no animation); a reader scrolled up is not moved. The phone
 still scrolls to the foot for a new permission, which stays in the scroll, but
-not for a question. The Mac counts `comm_ask_dock_shown {surface, kind, chief}`
+not for a question. The transcript's one-line stub (`CommAskStub.line`)
+matches the question's own turn only (its first line ends with the question's
+first line); a status that merely quotes the question draws in full. The Mac counts `comm_ask_dock_shown {surface, kind, chief, lead}`
 once per question id. Pinned by `test_chief_voice.py` (`-k dock`) and
 `ChiefTalkTests`. What no test sees: whether the motion feels steady.
 

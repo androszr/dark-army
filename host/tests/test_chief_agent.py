@@ -323,8 +323,12 @@ async def test_every_tab_busy_opens_one_more_up_to_four(daemon, monkeypatch):
     tabs["c"] = "l4"
     cats["l4"] = "running"
     ok, detail = await d.chief_delegate("bob", "mission", "do V")
-    assert not ok and "all 4" in detail
+    # Four open and all busy: it joins the shortest line, untied, instead
+    # of the old "all 4 busy" refusal (`test_chief_delegate_balance.py`).
+    assert ok and "shortest line" in detail
     assert opened.await_count == 1
+    for task in list(d._chief_state().get("queue_tasks", {}).values()):
+        task.cancel()
 
 
 @pytest.mark.asyncio
