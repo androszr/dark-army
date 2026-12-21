@@ -151,3 +151,21 @@ def test_prev_is_a_private_file():
     assert "preferences.json.prev" in paths._PRIVATE_FILES
     assert paths.PREFS_PREV_PATH.name == "preferences.json.prev"
     assert os.path.dirname(paths.PREFS_PREV_PATH) == str(paths.STATE_DIR)
+
+
+def test_one_incident_is_reported_once_however_many_saves_meet_it(prefs):
+    seen = []
+    preferences.set_guard_reporter(lambda g, n: seen.append((g, n)))
+    _forty(prefs)
+    save_preferences(path=prefs, updates={})
+    prefs.write_text(json.dumps({"notification_sound": False}), encoding="utf-8")
+    for i in range(5):
+        save_preferences(path=prefs, updates={f"new_{i}": i})
+    assert seen == [("shrank", 40)]
+    prefs.write_text("not json", encoding="utf-8")
+    for i in range(3):
+        save_preferences(path=prefs, updates={"a": i})
+    assert seen[1:] == [("refused_damaged", 0)]
+    prefs.write_text("other damage", encoding="utf-8")
+    save_preferences(path=prefs, updates={"a": 9})
+    assert seen[2:] == [("refused_damaged", 0)]
