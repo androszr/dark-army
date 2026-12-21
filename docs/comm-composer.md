@@ -64,6 +64,23 @@ a hairline. `Markdown.Block.lang` carries the fence's info string.
 `DecryptButton` on the Mac (`CommReading.swift`) is a plain `Button` so the
 pinned file names one button on both sides.
 
+**Selecting, Mac (21 Dec 2026)** (`ChatProse.swift`, `CommSelection.swift`).
+`.textSelection` never crosses from one `Text` into the next, so a message is
+**one read-only TextKit 1 `NSTextView`** built from `Markdown.blocks` /
+`Markdown.inline` (the parser stays byte-pinned): headings, bullets, quotes,
+tables and code all sit in one run a drag crosses; a person's bubble is the same
+view, words verbatim. Code wraps by character, its copy glyph at the box's
+corner. Charts, comparison cards, checklists and banners stay pictures and split
+the run; only `Markdown.isWebLink` links open. A drag leaving its message by
+more than 4 pt, a shift-click on a second message or Select All makes a **range
+of whole messages** (`CommTranscriptSelection`, bubble ids), each row softly
+highlighted (`CommRangeMark`); a plain click clears it. ⌘C copies
+`CommTranscript.copyText`: plain text, oldest first, `You · HH:mm` or the
+agent's name above each change of speaker, a folded message in full, steps and
+notes left out. Echo rows stay unselectable; the talk key types only into an
+editable view (`DictationFocus.promotionTarget`). Event `comm_selection_copied
+{surface: mac, messages, via: drag|shift|all}`.
+
 **Copy, phone** (`CommChatView.swift`). A long press on a reply raises a
 context menu *Copy*, *Copy markdown*, *Share* (the whole run); a code block's
 copy button keeps a 44 pt target (`contentShape` inset −11). Tapping a bubble

@@ -65,7 +65,9 @@ The same chart at the screen's width (`FleetMap.layout`, its column counts and
 portrait sizes the panel's), one `Canvas` in a `TimelineView` paused when the
 screen is not in front, under Reduce Motion or with nothing in flight. A
 portrait press opens that agent's sheet. Counted as `phone_screen_viewed`
-with `screen: menu_map`.
+with `screen: menu_map`. On the Dashboard it is `embedded`:
+no scroll of its own, its natural height in the page's scroll; the Menu's Map
+page keeps its scroll.
 
 **Faces and spacing.** You is Androll's portrait (`FleetMap.youSlug`); every face is
 centred on its layout point (`portraitDrop`), the Chief's name ends above the
@@ -76,7 +78,9 @@ its `mcp__<server>__` prefix (`shortTool`).
 
 **Layout.** `FleetMap.layout` computes positions from `fleetRailWidth` and the
 counts, wraps groups, and shrinks portraits (48, 40, 32, 26pt at 13+): no
-`GeometryReader`.
+`GeometryReader`. The dashboard's Map has no scroll of its own: the pane draws
+at its natural height inside the dashboard's one scroll, its box measures only
+its width (`DashboardView.mapPanel`), never a fixed height.
 
 **Rings.** Every face wears one `FleetRing` (`FleetRing.swift`, byte-equal on
 the phone and registered in its project). `FleetMap.ringState(category:errors:)`
