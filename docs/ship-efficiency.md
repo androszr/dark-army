@@ -721,6 +721,7 @@ against the tree on that date; the digests are the bound, the counts a reading.
 | `88620543ce52` | Refinement is `dispatch_card`'s sibling | `docs/context-board.md` (the channel's tools renamed `dark_army_*`, 23 Sep 2026) | 180 → 180 |
 | `a0cda1a78752` | A card reaches Done only because somebody | `docs/context-board.md` (the channel's tools renamed `dark_army_*`, 23 Sep 2026) | 219 → 219 |
 | `81e740756c3a` | And a way to carry on past a usage limit | `docs/context-panel.md` (the typing router named correctly, 3 Oct 2026) | 214 → 214 |
+| `514b3ced68b0` | How many agents may work at once in one project | `docs/context-board.md` (a re-scored queued card is re-placed, 21 Dec 2026) | 205 → 231 |
 | `ad0d0a6af80e` | How important a card is, is the third | `docs/context-board.md` (the channel's tools renamed `dark_army_*`, 23 Sep 2026) | 183 → 183 |
 | `d46331c22687` | A card can name its area (`Areas.swift`) | `docs/context-panel.md` (the channel's tools renamed `dark_army_*`, 23 Sep 2026) | 177 → 177 |
 | `38c4fb148689` | dark_army_menubar/ — macOS status bar app | `docs/context-host.md` (the installed paths moved to Dark Army, 22 Sep 2026) | 991 → 991 |

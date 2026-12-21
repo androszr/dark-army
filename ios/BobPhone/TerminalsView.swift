@@ -182,10 +182,12 @@ enum TerminalSwitcher {
             agents.filter { $0.ownTerminal }.map {
                 TerminalTabs.Entry(sessionId: $0.sessionId, project: $0.project,
                                    cardTitle: $0.cardTitle, nickname: $0.nickname,
-                                   bucket: bucket, startedAt: $0.startedAt)
+                                   bucket: bucket, startedAt: $0.startedAt,
+                                   originBy: $0.originBy)
             }
         }
-        return TerminalTabs.entries(rows, mission: snapshot.mission.sessionId)
+        return TerminalTabs.entries(rows, mission: snapshot.mission.sessionId,
+                                    tabs: snapshot.mission.tabs.map(\.sessionId))
     }
 
     /// Open the agent on its Terminal tab — the chat, with the raw screen

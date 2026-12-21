@@ -205,3 +205,18 @@ def test_the_tool_is_on_the_channel_and_names_its_limits():
     assert "`handoff_action_used`" in catalogue
     for action in hv.ACTIONS:
         assert f"`{action}`" in catalogue
+
+
+@pytest.mark.asyncio
+async def test_the_diary_line_says_whether_a_start_was_a_hand_off(daemon, monkeypatch):
+    d, _store = daemon
+    _events, diary = _lead_on_handoff(d, monkeypatch)
+    monkeypatch.setattr(d, "dispatch_card", AsyncMock(return_value=(True, "starting")))
+    assert (await d.handoff_action("lead-main", "start", {"card_id": "c1"}))[0]
+    assert diary[-1][0] == "handoff_action"
+    assert diary[-1][1]["detail"]["handoff"] is True
+    # The person typed to this Lead directly: no hand-off behind the start.
+    monkeypatch.setattr(d, "_carries_chief_handoff", lambda sid: False)
+    monkeypatch.setattr(d, "_may_start_directly", lambda sid: True)
+    assert (await d.handoff_action("lead-main", "start", {"card_id": "c2"}))[0]
+    assert diary[-1][1]["detail"]["handoff"] is False

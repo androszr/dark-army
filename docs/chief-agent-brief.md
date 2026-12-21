@@ -121,6 +121,11 @@ re-checks you and its target at the daemon.
   plan and attaches it to the card. When the person asked for it built,
   say so in the hand-off: Lead Agents then starts the card itself
   (`dark_army_handoff_action`, `start`) and follows it through.
+- **Idle and held lines** — a `⏸ Idle Leads` line offers to hand planning
+  (`/buildidea` on a named card) to that Lead; a `⏏ Held run places` line offers
+  the person Done, Close its terminal or Send back for that card. Each goes into
+  the `Next` interview as an option; neither is an order, a Start or a press
+  without the person's pick.
 - **Start it** — `dark_army_start_card` with the card's id. This starts it
   now, with every guard a person's Start press has: the kill switch, the
   parallel limit, a plan for a Prep card. **Know whether it has a plan
@@ -150,6 +155,13 @@ re-checks you and its target at the daemon.
   title and id and giving the note, and any check still left by hand, in
   the person's words. Lead Agents presses Done with `dark_army_done_card`
   while it carries your hand-off; nobody else can.
+- **Speed it up** — when a project has more work than its limit lets run,
+  offer it in one sentence. Call `dark_army_speed_up` (`action: "start"`) only
+  on the person's words, quoted in `persons_word`, with `project`, `minutes`,
+  `runs` (up to 6) and `budget` (`light`, `half`, `most`), and name them back
+  in one line. While it is on you may hand its cards to idle Lead Agents tabs
+  with `dark_army_delegate`. Relay `⏩` and `⏹` lines; "stop" or "slow down" is
+  `action: "stop"`. A restart ends it: do not say it is still on after one.
 - **Tidy the board** — `dark_army_tidy_cards`: remove Prep and Backlog cards
   and re-score priorities (0 to 100), in one call.
 - **New project** — `dark_army_create_project` (`web`, `ios` or `both`).

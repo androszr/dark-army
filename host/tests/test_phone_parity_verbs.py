@@ -347,6 +347,8 @@ def test_the_bot_never_list_is_exactly_these_four():
         # The merge-conflict trip's Resume (this card): the andon cord is
         # reset by a person (`test_merge_trip_api.py`).
         "board_merge_trip_resume",
+        # Stopping a speed-up is a person's call (`test_speed_up.py`).
+        "board_speed_up_stop",
         # A limited session replaced by one on the local model starts a
         # terminal and closes another: a person's call.
         "switch_local",
@@ -644,3 +646,14 @@ def test_the_comm_chat_reads_the_conversation_the_mac_serves():
     assert "PhoneCommHistory" not in _read(PHONE / "ParityVerbs.swift")
     # Nothing new is exposed by the daemon: the kind already exists.
     assert '"conversation"' in _read(API) or "kind == \"conversation\"" in _read(API)
+
+
+def test_the_speed_up_stop_is_on_both_phone_tuples_and_the_phones_constant():
+    verb = "board_speed_up_stop"
+    assert ApiServer.LAN_ACTIONS.count(verb) == 1
+    assert ApiServer.REMOTE_ACTIONS.count(verb) == 1
+    assert verb in ApiServer._LAN_BOARD
+    assert verb in ApiServer.BOT_NEVER_ACTIONS
+    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
+    actions = _read(PHONE / "Actions.swift")
+    assert f'static let boardSpeedUpStop = "{verb}"' in actions

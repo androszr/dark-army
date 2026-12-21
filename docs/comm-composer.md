@@ -64,6 +64,23 @@ a hairline. `Markdown.Block.lang` carries the fence's info string.
 `DecryptButton` on the Mac (`CommReading.swift`) is a plain `Button` so the
 pinned file names one button on both sides.
 
+**Selecting, Mac (21 Dec 2026)** (`ChatProse.swift`, `CommSelection.swift`).
+`.textSelection` never crosses from one `Text` into the next, so a message is
+**one read-only TextKit 1 `NSTextView`** built from `Markdown.blocks` /
+`Markdown.inline` (the parser stays byte-pinned): headings, bullets, quotes,
+tables and code all sit in one run a drag crosses; a person's bubble is the same
+view, words verbatim. Code wraps by character, its copy glyph at the box's
+corner. Charts, comparison cards, checklists and banners stay pictures and split
+the run; only `Markdown.isWebLink` links open. A drag leaving its message by
+more than 4 pt, a shift-click on a second message or Select All makes a **range
+of whole messages** (`CommTranscriptSelection`, bubble ids), each row softly
+highlighted (`CommRangeMark`); a plain click clears it. ⌘C copies
+`CommTranscript.copyText`: plain text, oldest first, `You · HH:mm` or the
+agent's name above each change of speaker, a folded message in full, steps and
+notes left out. Echo rows stay unselectable; the talk key types only into an
+editable view (`DictationFocus.promotionTarget`). Event `comm_selection_copied
+{surface: mac, messages, via: drag|shift|all}`.
+
 **Copy, phone** (`CommChatView.swift`). A long press on a reply raises a
 context menu *Copy*, *Copy markdown*, *Share* (the whole run); a code block's
 copy button keeps a 44 pt target (`contentShape` inset −11). Tapping a bubble
@@ -109,6 +126,17 @@ blocks. The state lives on the cached `_Accum` (`msg_id`, `msg_spoke`,
 for an ordinary tool, never when text came, never across messages. It is an
 ordinary `agent` turn, so both clients draw it unchanged; `CommAskStub.lead`
 reports `text` / `thinking` / `none` on `comm_ask_dock_shown`.
+
+**Dark Army's own lines fold (21 Dec 2026).** A line Dark Army typed into a
+conversation itself draws as one dim row (chevron, kind, for a briefing its
+change count, the time), not a person bubble; pressing it shows the words
+verbatim beneath. `CommChat.foldLeads`, in the byte-equal pair, is a closed,
+case-sensitive list of exact leading words (`*` is one name): briefing,
+hand-off, milestone, analytics review, goal wake, nudge, account hand-off,
+opening. A person's words are never folded. A briefing's count is each
+non-empty line after the first ("… and N more" adds N). Collapsed by default;
+opening is view state. Events `comm_fold_expanded` and
+`phone_comm_fold_expanded` `{kind}`; `host/tests/test_comm_fold.py`.
 
 ## The route (`comm_complete.py`)
 

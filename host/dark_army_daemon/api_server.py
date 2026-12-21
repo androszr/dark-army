@@ -4607,6 +4607,11 @@ class ApiServer:
                      # (`docs/card-worktrees.md`). On both phone tuples,
                      # `_LAN_BOARD` and `BOT_NEVER_ACTIONS`.
                      "board_merge_trip_resume",
+                     # A person's Stop on a speed-up (`docs/speed-up.md`);
+                     # keyed on `root`, handled above the `no card_id`
+                     # line. On both phone tuples, `_LAN_BOARD` and
+                     # `BOT_NEVER_ACTIONS`.
+                     "board_speed_up_stop",
                      "board_accept_outcome", "board_request_revision",
                      # Person-only knowledge review. Loopback only: not on
                      # LAN_ACTIONS / REMOTE_ACTIONS / _LAN_BOARD. Handled
@@ -4726,6 +4731,10 @@ class ApiServer:
         # nothing itself and a person could have started every card it
         # releases. Keyed on `root`, handled above the `card_id` check.
         "board_merge_trip_resume",
+        # Stopping a speed-up from the phone: it only narrows, starts and
+        # stops nothing, and is clear-never-set. Keyed on `root`, handled
+        # above the `card_id` check.
+        "board_speed_up_stop",
         # Showing a project on the board's list from the phone. Keyed on
         # `root`, handled above the card_id check, and the enrolment is
         # re-read at the write. It starts and moves nothing.
@@ -5045,6 +5054,9 @@ class ApiServer:
         # starts nothing itself, and away it rides the 24-hour lease like
         # every other write.
         "board_merge_trip_resume",
+        # Away as well as at home: Stop on a speed-up only narrows, and away
+        # it rides the 24-hour lease like every other write.
+        "board_speed_up_stop",
         # Away as well as at home, on `board_start_project`'s argument: a
         # list of names on a screen changes nothing a person could not
         # undo with the opposite press.
@@ -5324,7 +5336,10 @@ class ApiServer:
         # The andon cord is reset by a person, never by an agent with a
         # Write grant (`docs/card-worktrees.md`, *Merges that keep stopping
         # pause a project's automatic starts*).
-        "board_merge_trip_resume"})
+        "board_merge_trip_resume",
+        # Stopping a speed-up is a person's call, never an agent's with a
+        # Write grant (`docs/speed-up.md`).
+        "board_speed_up_stop"})
 
     #: The board names inside `LAN_ACTIONS`. Membership, not a prefix.
     _LAN_BOARD = frozenset({
@@ -5333,7 +5348,7 @@ class ApiServer:
         "board_approve_plan",
         "board_unqueue", "board_queue_move", "board_start_project",
         # Keyed on `root`, handled above the `card_id` check.
-        "board_merge_trip_resume",
+        "board_merge_trip_resume", "board_speed_up_stop",
         # The two project-list verbs reach `_board_action` with `root` intact.
         "board_project_show", "board_project_hide",
         # `_lan_run` hands these straight to `_board_action` with the payload
@@ -5403,7 +5418,7 @@ class ApiServer:
             # Claude, judged by the verified sender and never a payload name.
             payload = {k: v for k, v in payload.items() if k != "model"}
         if action in self._LAN_BOARD:
-            return await self._board_action(action, payload)
+            return await self._board_action(action, payload, by="phone")
         if action == "hide_session":
             session_id = payload.get("session_id")
             if not isinstance(session_id, str) or not session_id.strip():
@@ -7741,8 +7756,11 @@ class ApiServer:
         """
         return {k: str(payload.get(k) or "") for k in keys if k in payload}
 
-    async def _board_action(self, action: str, payload: dict):
-        """Run one board write and answer with its outcome.
+    async def _board_action(self, action: str, payload: dict,
+                            by: str = "mac"):
+        """Run one board write and answer with its outcome. `by` is which
+        door the press came through (`mac` on loopback, `phone` from the
+        sealed doors), read by the one verb that counts who pressed it.
 
         409 on a refusal, in the shape `delete_agent` uses: the request was
         well-formed and the daemon declined it (a card that has moved, a project
@@ -7829,6 +7847,17 @@ class ApiServer:
             if not root:
                 return 400, "application/json", b'{"error":"no root"}'
             ok, detail = await self._daemon.resume_merge_trip(root)
+            body = json.dumps({"ok": ok, "detail": detail}).encode()
+            return (200 if ok else 409), "application/json", body
+        if action == "board_speed_up_stop":
+            # Project-scoped, so above the `no card_id` line for
+            # `board_start_project`'s reason. Always `{ok, detail}`: 409 with
+            # the refusal in words when no speed-up is on for that project.
+            # Stops nothing that runs: it only returns the limit.
+            root = str(payload.get("root") or "").strip()
+            if not root:
+                return 400, "application/json", b'{"error":"no root"}'
+            ok, detail = await self._daemon.speed_up_stop(root, by=by)
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action in ("knowledge_confirm", "knowledge_stale", "knowledge_edit"):
