@@ -557,13 +557,13 @@ struct DashboardView: View {
         }
     }
 
-    // MARK: - budgets (the rail's usage band)
+    // MARK: - limits (one usage dial per account)
 
     private func limits(_ f: Figures) -> some View {
         DashPanel(title: "limits", symbol: "gauge.with.needle", ink: Theme.phosphor,
                   tag: f.narrowed ? "all projects" : nil,
                   trailing: nil, onTrailing: nil) {
-            UsageRow(client: client).padding(12)
+            UsageDialRow(client: client, place: .dashboard).padding(12)
         }
     }
 
