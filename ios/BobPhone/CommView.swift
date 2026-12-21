@@ -51,6 +51,9 @@ struct CommView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var draft = ""
+    /// The Chief Agent tab's **Queue | Chat** switch: Queue when the queue
+    /// holds anything at the visit's start, else Chat (`ChiefQueuePane`).
+    @State private var chiefPane: ChiefQueuePane = .chat
     /// The microphone was started by a talk link (Control Center, the widget):
     /// the next stop runs the release decision (`mode: armed`).
     @State private var armedTalk = false
@@ -215,6 +218,7 @@ struct CommView: View {
             if chief {
                 ChiefAgentHeader(status: chiefTabId.isEmpty
                                    ? (opening ? "starting" : "off") : status)
+                if !chiefTabId.isEmpty { chiefPaneSwitch }
             } else if mission.available, mission.alive || !mission.tabs.isEmpty {
                 terminalHeader
             }
@@ -222,7 +226,9 @@ struct CommView: View {
             if !tabs.isEmpty {
                 tabStrip(tabs)
             }
-            if !helper.isEmpty, tabs.contains(where: { $0.id == helper }) {
+            if chief, chiefPane == .queue, !chiefTabId.isEmpty {
+                ChiefQueueView(client: client, items: mission.chiefAsks)
+            } else if !helper.isEmpty, tabs.contains(where: { $0.id == helper }) {
                 HelperConversationPane(
                     client: client,
                     session: mission.sessionId,
@@ -258,6 +264,7 @@ struct CommView: View {
         .background(Theme.bg)
         .onAppear {
             openedThisVisit = false
+            if chief { chiefPane = .initial(count: mission.chiefAsks.count) }
             if chief, !chiefTabId.isEmpty { terminalTab = chiefTabId }
             openIfNeeded(force: false)
             armTalkIfAsked()
@@ -282,6 +289,7 @@ struct CommView: View {
         .onChange(of: selected) { _, isSelected in
             if isSelected {
                 openedThisVisit = false
+                if chief { chiefPane = .initial(count: mission.chiefAsks.count) }
                 openIfNeeded(force: false)
                 armTalkIfAsked()
             } else {
@@ -879,6 +887,18 @@ struct CommView: View {
             .buttonStyle(.plain)
         }
         .padding(.horizontal, 12)
+    }
+
+    /// The Chief Agent tab's **Queue and Chat** switch, under his header.
+    private var chiefPaneSwitch: some View {
+        Picker("", selection: $chiefPane) {
+            Text(ChiefQueuePane.queueLabel(count: mission.chiefAsks.count))
+                .tag(ChiefQueuePane.queue)
+            Text(ChiefQueuePane.chatLabel).tag(ChiefQueuePane.chat)
+        }
+        .pickerStyle(.segmented)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
     }
 
     /// The Chief Agent's one press for his status and proposed next steps:

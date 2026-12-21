@@ -1694,9 +1694,10 @@ struct PanelView: View {
         if !terminalsOpen { toggleTerminals() }
     }
 
-    /// The column's queue: every question his delegates put to him, oldest
-    /// first. His own question to the person is not drawn here — it is in
-    /// his chat's dock, once (`ChiefColumnRules.chiefLine` points at it).
+    /// The column's queue: everything waiting on the person, in the daemon's
+    /// order. His own question to the person is not drawn here: with the
+    /// pop-up denied to him, only a permission prompt opens his dock, and
+    /// that has its own place (`ChiefColumnRules.chiefLine`).
     private var chiefAsksPane: some View {
         VStack(spacing: 0) {
             chiefQueueList
@@ -1704,31 +1705,22 @@ struct PanelView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// The delegates' queue (`mission.chief_asks`).
+    /// The person's question queue (`mission.chief_asks`). A press goes to the
+    /// daemon, which delivers the answer to whoever asked.
     private var chiefQueueList: some View {
-        let mission = snapshot.mission
-        let chiefTab = ProjectRailRules.chiefTab(in: mission)
-        let sid = chiefTab?.sessionId ?? ""
-        return ChiefAsksList(
-            asks: mission.chiefAsks,
-            canAnswer: chiefTab != nil && !sid.isEmpty,
-            onOption: { ask, label in
-                guard !sid.isEmpty else { return }
-                PanelAnalytics.track("chief_ask_answered", ["via": "option"])
-                let line = ChiefAsks.answer(ask, label)
-                let echo = CommChat.Echo(id: UUID().uuidString, text: line,
-                                         sentAt: Date().timeIntervalSince1970)
-                CommChatFeed.shared.addEcho(echo, session: sid)
-                Task { @MainActor in
-                    let result = await client.terminalInput(session: sid, text: line)
-                    CommChatFeed.shared.settleEcho(echo.id, session: sid,
-                                                   refusal: result.ok ? "" : result.detail)
-                    if result.ok {
-                        _ = await client.chiefAskDismiss(ask.id)
-                    } else {
-                        CommDrafts.restore(sid, line)
-                    }
-                }
+        ChiefQueueList(
+            asks: snapshot.mission.chiefAsks,
+            onOption: { ask, option in
+                let result = await client.chiefQueueAnswer(id: ask.id, option: option)
+                return result.ok ? "" : result.detail
+            },
+            onText: { ask, text in
+                let result = await client.chiefQueueAnswer(id: ask.id, text: text)
+                return result.ok ? "" : result.detail
+            },
+            onGroup: { group in
+                let result = await client.chiefQueueAnswerGroup(group)
+                return result.ok ? "" : result.detail
             },
             onChat: { ask in
                 PanelAnalytics.track("chief_ask_answered", ["via": "chat"])
@@ -2659,7 +2651,8 @@ struct PanelView: View {
     private func chiefColumn(inbox: [InboxItem]) -> some View {
         ChiefColumn(
             client: client,
-            inboxCount: inbox.count,
+            inboxCount: ChiefQueueRules.needsRows(
+                inbox, asks: snapshot.mission.chiefAsks).count,
             missionShown: terminalsOpen && terminalsMission,
             flash: needsFlash,
             hasOwnQuestion: chiefOwnQuestionShown,
@@ -2683,7 +2676,9 @@ struct PanelView: View {
             },
             needs: {
                 InboxView(client: client, board: board,
-                          groups: Inbox.groups(inbox), onOpen: open(item:),
+                          groups: Inbox.groups(ChiefQueueRules.needsRows(
+                              inbox, asks: snapshot.mission.chiefAsks)),
+                          onOpen: open(item:),
                           faceFor: inboxFace(for:),
                           onOpenBoard: { showBoard() })
             },
@@ -3486,6 +3481,13 @@ struct PanelView: View {
                       tint: Theme.phosphor)
                 Tally(label: "idle", value: snapshot.counts.idle, tint: Theme.faint)
                 Tally(label: "need you", value: snapshot.counts.attention, tint: Theme.needsYou)
+                // The person's question queue, beside it and never added into
+                // it: `need you` is the one bucket count (`_activity_counts`).
+                if !snapshot.mission.chiefAsks.isEmpty {
+                    Tally(label: "queued", value: snapshot.mission.chiefAsks.count,
+                          tint: ChiefQueueRules.queueIsUrgent(snapshot.mission.chiefAsks)
+                              ? Theme.needsYou : Theme.muted)
+                }
                 Spacer()
             }
             .contentShape(Rectangle())
