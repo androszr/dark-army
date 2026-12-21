@@ -55,3 +55,11 @@ def test_the_screen_draws_with_one_paused_canvas_and_opens_agents():
 def test_the_open_is_counted_as_a_menu_screen():
     rules = (PHONE / "PhoneAnalyticsRules.swift").read_text()
     assert 'case menuMap = "menu_map"' in rules
+
+
+def test_both_maps_draw_one_portrait_per_session_and_one_lead_per_tab():
+    """A /clear leaves the predecessor's row stamped `mission`; both maps
+    route their rows through `FleetMap.mapRows`, which drops it and any
+    session listed twice (`FleetMapRulesTests`)."""
+    assert "FleetMap.mapRows(" in (PANEL / "PanelView.swift").read_text()
+    assert "FleetMap.mapRows(" in (PHONE / "FleetMapScreen.swift").read_text()

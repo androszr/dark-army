@@ -13,6 +13,14 @@ The panel's rail and the phone's Menu > Map draw it. Inspired by lot-map (MIT); 
 rows with none form the last group, `no card`. A closed Chief or Lead tier shows
 a dashed placeholder.
 
+**One portrait per session, one Lead per tab.** Both maps pass their rows
+through `FleetMap.mapRows` first: a row stamped `mission` that is no longer
+the main tab's or a tab's current session (a `/clear`, a hand-off clearing
+the tab or a restart leaves the predecessor's row behind) draws nothing, and a
+session listed twice (a Lead Agents tab with live helpers is a Fleet row too)
+draws once. With no mission section every row is drawn
+(`FleetMapRulesTests`, `test_phone_fleet_map.py`).
+
 **Stations.** `fleet_map.station_for` classifies a call; the panel never
 re-derives it: `you` (ask tools), `files`, `shell`, `web`, `helpers`, `skills`,
 else `tools`. Daemon order `you, tools, files, shell, skills, web, helpers`; `you`

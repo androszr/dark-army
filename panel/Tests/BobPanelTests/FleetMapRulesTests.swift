@@ -191,6 +191,34 @@ final class FleetMapRulesTests: XCTestCase {
         XCTAssertEqual(roles.filter { $0 == .agent }.count, split.projects.count)
     }
 
+    /// One Lead per tab: a `/clear`ed predecessor still stamped `mission`
+    /// draws nothing, and a session listed twice draws once.
+    func testOneLeadPerTabAfterAClearAndNoSessionTwice() throws {
+        let m = mission(chief: "c", main: "m", extra: ["x"])
+        var old = try agent("m-before-clear")
+        old.originBy = "mission"
+        var oldChief = try agent("c-before-clear")
+        oldChief.originBy = "mission"
+        var main = try agent("m")
+        main.originBy = "mission"
+        var tab = try agent("x")
+        tab.originBy = "mission"
+        let card = try agent("p1")
+        let rows = [card, main, old, tab, main, try agent("c"), oldChief]
+        let drawn = FleetMap.mapRows(rows, sessionId: { $0.sessionId },
+                                     originBy: { $0.originBy }, mission: m)
+        XCTAssertEqual(drawn.map(\.sessionId), ["p1", "m", "x", "c"])
+        let leads = drawn.filter {
+            FleetMap.role(sessionId: $0.sessionId, originBy: $0.originBy, mission: m) == .lead
+        }
+        XCTAssertEqual(leads.map(\.sessionId), ["m", "x"])
+        // An older Mac with no mission section draws every row, once.
+        let none = FleetMap.mapRows(rows, sessionId: { $0.sessionId },
+                                    originBy: { $0.originBy }, mission: MissionSection())
+        XCTAssertEqual(none.map(\.sessionId),
+                       ["p1", "m", "m-before-clear", "x", "c", "c-before-clear"])
+    }
+
     func testGroupsByCardThenOriginWithNoCardLast() throws {
         var board = Board()
         board.available = true

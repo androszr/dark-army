@@ -3034,7 +3034,10 @@ struct PanelView: View {
     /// sessions, which belong to no project and so are on every map.
     private var mapRows: [SectionRow] {
         let project = tabSlices?.live ?? byStart(liveRows)
-        return project + missionLiveRows
+        return FleetMap.mapRows(project + missionLiveRows,
+                                sessionId: { $0.agent.sessionId },
+                                originBy: { $0.agent.originBy },
+                                mission: snapshot.mission)
     }
 
     private func isMission(_ row: SectionRow) -> Bool {
