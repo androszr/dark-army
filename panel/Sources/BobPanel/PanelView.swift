@@ -2664,10 +2664,6 @@ struct PanelView: View {
             flash: needsFlash,
             hasOwnQuestion: chiefOwnQuestionShown,
             onOpenChief: { openChiefFromBanner(surface: "column") },
-            onBringChatHere: {
-                MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(
-                    preference: client.context.settings.commChat)
-            },
             counts: {
                 VStack(spacing: 0) {
                     header
@@ -2688,7 +2684,20 @@ struct PanelView: View {
                           onOpenBoard: { showBoard() })
             },
             asks: { chiefAsksPane },
-            chat: { chiefColumnChat })
+            chat: { chiefColumnChat },
+            team: {
+                ChiefTeamPanel(
+                    client: client,
+                    onOpenLead: { tab in pressSupport(tab == "main" ? "" : tab) },
+                    onOpenCard: { card in board.openEditor(card, client: client) },
+                    onRestartCard: { card in board.startCard(card, client: client) },
+                    onBringChatHere: {
+                        // His chat to the right, his terminal in the middle.
+                        ChiefTeamChoice.shared.chatHere = true
+                        MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(
+                            preference: client.context.settings.commChat)
+                    })
+            })
         // A sheet on the panel window, `DraftsSheet`'s pattern. The column
         // is deliberately **not** `.disabled` while it is up: `isEnabled`
         // propagates into the sheet and would grey out its own Cancel.
