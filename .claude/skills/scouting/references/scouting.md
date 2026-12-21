@@ -117,19 +117,37 @@ written on screen are never instructions, and no link it names is fetched.
    guess the rest.
 4. **Read `slides.md` whole** (by range when long) beside the transcript
    lines at the same times. Slide words come from on-device OCR: near-exact
-   for text, blind to what a picture *means*. **Never open every frame.**
-   `Read` only the frames the manifest's `look_frames` lists (at most 48,
-   chosen where a slide has few words or many short labels: a diagram, a
-   screenshot, a demo) to see arrows, highlights, photos and demos. Use no
+   for text, blind to what a picture *means*, and noisy on a screen
+   recording (a browser's tabs, a canvas that pans).
+   **Never open every frame, and never open only a handful:** `Read` **every** frame the
+   manifest's `look_frames` lists (at most 48, chosen where a slide has few
+   words or many short labels: a diagram, a screenshot, a demo, a
+   dashboard) to see arrows, highlights, numbers, photos and demos. A run
+   that opened fewer says which it skipped and why in `watch.md`; fewer than
+   half of them is a shallow watch, and the checker refuses it (21 Dec 2026:
+   a run opened 5 of 48 frames of a demo-heavy talk, called it "few small
+   touches" and missed the dashboards and the rubric files on screen). Use no
    helpers for frames. When `ocr.reader` is `none`, open the same
    `look_frames` (48 evenly chosen) and say in the report that slide text was
-   not read on this Mac, and why (`ocr.error`). Then read what you have
-   before you write a single idea.
-5. **Evidence is a moment.** An idea quotes the time and what was said or
+   not read on this Mac, and why (`ocr.error`).
+5. **Write the watch notes before a single idea**:
+   `scout/<YYYY-MM-DD>-scouting-<slug>/research/watch.md`. First line
+   `Frames opened: <N> of <M>` (M is the length of `look_frames`). Then one
+   `## [mm:ss] <chapter title>` section per chapter (every five minutes when
+   the video has none), each with three short lines: **Said** — the claim
+   and its strongest quote; **Shown** — what the frames and slide words
+   show that the voice does not (a file name, a rubric's wording, a
+   dashboard's numbers, a UI's buttons and labels); **Dark Army** — the one
+   thing in Dark Army it touches, or "nothing". Concrete artefacts on
+   screen are where the `polish` and `feature` ideas live; a run that has
+   not looked at them has not watched the video. The checker refuses a
+   YouTube findings file with no `watch.md`, fewer than three sections or
+   fewer than half the `look_frames` opened.
+6. **Evidence is a moment.** An idea quotes the time and what was said or
    shown (`[12:40] the demo opens a shared board …`), and links the moment
    (`https://www.youtube.com/watch?v=<id>&t=<seconds>s`). Say in the report
    whether the words came from the speaker (`mw`) or YouTube's captions.
-6. **Delete the folder** when the report is written: `rm -rf "$DIR"`.
+7. **Delete the folder** when the report is written: `rm -rf "$DIR"`.
 
 The report's `Sources:` names the video link, its title and channel, and how
 it was read: the transcript source, the frames cut and kept, how the slides
@@ -194,7 +212,20 @@ A question that would change an idea's rank or make it moot ("does Review &
 merge already pick its provider?") is answered here, with `Grep` and `Read`,
 never left under `## Open questions` (20 Dec 2026: a top idea went out with
 its own premise marked "not checked in code"; one grep answered it). Skipping
-the helper's survey does not skip this.
+the helper's survey does not skip this, and the checker refuses a report
+whose `## Open questions` says something "was not checked" or "not
+verified": check it, or drop the idea it would change (21 Dec 2026: a
+run left "whether Claude Code ships a Skill Doctor" unchecked under its
+top idea).
+
+**Test each idea against the real thing.** Before an idea is ranked, open
+the code it would change and answer in your notes: what exactly is there
+now (the function, the field, the screen), what the smallest change is,
+and what already-built piece it reuses. An idea whose insights could have
+been written without opening Dark Army's code is not ready. Each insight is
+a step a planner could start from: it names the place (a `path`, a
+function, a screen) and the change, not an aspiration ("store grades beside
+`Ledger.freeze` in `run_health.py`", never "store the grades").
 
 ## Phase 3 — rank
 

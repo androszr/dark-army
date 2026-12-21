@@ -1201,11 +1201,13 @@ DELEGATE_TOOL = {
         "Army opens one more and delivers it once it is up. The message "
         "arrives as the person's own words, prefixed as coming from you; "
         "its answer, or its question for the person, comes back to you in a "
-        "Dark Army briefing naming the tab. Give `tab` (that id, or 'main') "
+        "Dark Army briefing naming the tab by its name (Alpha, Bravo, "
+        "Charlie, Delta). Give `tab` (that name, its id, or 'main') "
         "to continue one conversation, uncleared — how you pass the "
         "person's answer back to a delegate that asked. A named tab that is "
         "busy holds the message in its line and gets it the moment it "
-        "finishes, so send it now rather than later. Only the Chief "
+        "finishes, so send it now rather than later. To the person, name a "
+        "tab only by its name, never by an id. Only the Chief "
         "Agent may call it."
     ),
     "inputSchema": {
@@ -1216,8 +1218,9 @@ DELEGATE_TOOL = {
             "message": {"type": "string", "maxLength": 2000,
                         "description": "What to do, in plain words."},
             "tab": {"type": "string", "maxLength": 32,
-                    "description": "Optional: the tab to continue (its id "
-                                   "from a briefing, or 'main')."},
+                    "description": "Optional: the tab to continue (its name "
+                                   "from a briefing, e.g. 'Bravo', its id, "
+                                   "or 'main')."},
         },
         "required": ["target", "message"],
     },
@@ -2412,20 +2415,49 @@ class ChannelServer:
             self._parent = parent_command(os.getppid())
         return self._parent
 
+    def _attach_msg(self) -> dict:
+        """The `channel_attach` line this process announces itself with."""
+        sid = session_env_id() if self.host == HOST_CLAUDE else ""
+        return attach_message(self.port, os.getppid(), session_cwd(sid),
+                              sid,
+                              is_channel(self.parent_command(), self.name)
+                              if self.host == HOST_CLAUDE else False,
+                              secret=self.secret, host=self.host,
+                              name=self.name)
+
+    #: How long a tool call waits for its re-attach before going ahead anyway.
+    REATTACH_TIMEOUT = 2.0
+
+    def reattach(self) -> bool:
+        """Announce this process again and wait until the daemon has taken it.
+
+        Run before every tool call. A restarted daemon has forgotten every
+        channel until each one's next heartbeat, up to HEARTBEAT_SECONDS
+        later, and a board call inside that gap was refused with "Dark Army
+        could not tell which session asked" (21 Dec 2026: Lead Agents filed
+        a card 21 s after a restart, three times, all refused). The attach
+        answers nothing, so the daemon closes the connection only once it has
+        handled the line: reading to that close is the barrier. Repeating it
+        is a heartbeat, which the daemon only refreshes. Never raises."""
+        if not self.active:
+            return False
+        try:
+            with self._connect_daemon(self.REATTACH_TIMEOUT) as sock:
+                sock.sendall(json.dumps(self._keyed(self._attach_msg()))
+                             .encode("utf-8") + b"\n")
+                sock.settimeout(self.REATTACH_TIMEOUT)
+                sock.makefile("r", encoding="utf-8").readline()
+            return True
+        except OSError:
+            return False
+
     def heartbeat(self, once: bool = False) -> None:
         # Resolved once: the parent's command line cannot change under us.
         if not self.active:
             # A passive copy never attaches: its active sibling holds this
             # session, and `_attach_is_displaced` would refuse a second port.
             return
-        ppid = os.getppid()
-        sid = session_env_id() if self.host == HOST_CLAUDE else ""
-        msg = attach_message(self.port, ppid, session_cwd(sid),
-                             sid,
-                             is_channel(self.parent_command(), self.name)
-                             if self.host == HOST_CLAUDE else False,
-                             secret=self.secret, host=self.host,
-                             name=self.name)
+        msg = self._attach_msg()
         while True:
             self.notify_daemon(msg)
             if once:
@@ -2465,6 +2497,7 @@ class ChannelServer:
         if name not in allowed:
             return self._tool_result(
                 f"tool unavailable for {self.host}: {name}", is_error=True)
+        self.reattach()
         args = params.get("arguments")
         if not isinstance(args, dict):
             args = {}

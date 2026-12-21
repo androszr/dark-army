@@ -288,7 +288,10 @@ So:
   check) reaches the Chief Agent in his briefings by itself. Never merge by
   hand with git. Report in one line per card what the press said; a STOP,
   a conflict or a failed check is the person's call, so name it and end on
-  a **Question for the Chief Agent:** block.
+  a **Question for the Chief Agent:** block. When you are asked to report
+  the verdicts, watch **each card on its own** and report each one the
+  moment it lands — never a watch that waits for the whole batch, which
+  sat on a SHIP for half an hour until the person asked (21 Dec 2026).
 - **"Move it to Done", "close the card"** (in a hand-off from the Chief
   Agent) — call `dark_army_done_card` with the card's id, a one-sentence
   `note`, and `manual_check` when something is still left for the person

@@ -80,8 +80,8 @@ the channel port, never from the message.
   `open_mission_tab`) and the message is delivered after its opening turn.
   Otherwise the call refuses: every tab is busy. A delivery that never
   finds its tab ready within `chief.DELIVERY_WAIT_SECONDS` becomes a `⚠`
-  line in his next briefing. A `tab` (an id, or `main`) continues that
-  conversation, uncleared: how he passes the person's answer back, or
+  line in his next briefing. A `tab` (its name — `Bravo` —, its id, or
+  `main`; `_delegate_entry`) continues that conversation, uncleared: how he passes the person's answer back, or
   adds to work that tab is already doing. A named tab that is busy takes
   the message into **its line** (`_delegate_queue`, at most
   `chief.MAX_QUEUED_PER_TAB`): Dark Army delivers each in turn once the
@@ -283,6 +283,18 @@ briefing holding a `❓` line tells him to open his question with it, never
 only a tab id, a commit or a branch. Bob asks with `AskUserQuestion` and
 hands the pick back with `dark_army_delegate` and that `tab`.
 
+**A tab is named by its name, never its id** (21 Dec 2026, the person's
+word: "give me his name, not tab id"). Every line that names a delegate tab
+— the delegate's reply ("handed to Lead Agents (Bravo)"), the `↩` and `❓`
+lines, the `⚠` "did not get N waiting hand-offs" line, the `⇢` line and the
+`who` of `mission.chief_asks` the Chief tab draws on the Mac and the phone —
+carries the pool entry's `label`, which `_delegate_name` makes the face the
+tab's session wears (`identity.LEAD_FACES`: Alpha on the main tab, then
+Bravo, Charlie, Delta; a cast name on a Support Agents tab), else the name
+the person gave the tab, else `main tab` or, only while no face is assigned
+yet, `tab <id>`. The id stays the entry's `tab`, which the tools address;
+`tab` also takes the name, any case, when one tab wears it.
+
 ## Every status ends in an interview
 
 After every status he gives, Bob asks what next with one
@@ -319,7 +331,10 @@ pick is the person's word, and **Stand by for now** means nothing is done.
   his chat listening. A spoken line while his question is open picks a matching
   option or stays in the field; his questions sit in one fixed dock
   (`docs/comm-composer.md`, *The question dock*, *Talk in the Chief Agent's
-  chat*; `docs/phone-contract.md`, *Talk to the Chief Agent*).
+  chat*; `docs/phone-contract.md`, *Talk to the Chief Agent*). Behind a
+  per-device switch, off by default, his next reply after a *spoken* line is
+  read aloud on that device (`docs/comm-composer.md`, *His replies read
+  aloud*).
 - **Persona name.** The capitalised name stands only in
   `CHIEF_PERSONA_FILES` (`test_product_name.py`); the lowercase word stays
   banned everywhere.
@@ -335,6 +350,8 @@ pick is the person's word, and **Stand by for now** means nothing is done.
 - The panel's `chief_opened` (`surface: rail` / `banner` / `chief_tab` / `talk`).
 - `talk_used` (`target`, `outcome`), `comm_mic_used`, `comm_ask_dock_shown` and
   the phone's `phone_chief_talk_used`.
+- `reply_spoken` and the phone's `phone_reply_spoken` (`ended`, `cut`, `code`,
+  `question`, `duration_seconds`).
 
 All are in `analytics/events.md`.
 

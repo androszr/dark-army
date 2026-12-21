@@ -48,7 +48,7 @@ import logging
 import secrets
 import time
 
-from . import chief, mission
+from . import chief, identity, mission
 
 logger = logging.getLogger("dark-army.chief")
 
@@ -316,13 +316,17 @@ class ChiefMixin:
         """Every live conversation `target` names, as `{tab, session_id,
         label}`: for `mission` Lead Agents' main tab and its extra tabs on
         Claude (no local model, no router, never Bob's own), for `support`
-        the Support Agents tabs. Oldest first."""
+        the Support Agents tabs. Oldest first. `label` is the tab's name as
+        the person knows it (`_delegate_name`: Alpha, Bravo, …), never its
+        id; `tab` is the id the tools address it by."""
         snap = self.mission_snapshot() or {}
         extras = {str(e.get("id") or ""): e for e in self._mission_extras()}
         pool = []
         if target == "mission" and snap.get("alive") and snap.get("session_id"):
-            pool.append({"tab": "main", "session_id": str(snap["session_id"]),
-                         "label": "main tab"})
+            sid = str(snap["session_id"])
+            pool.append({"tab": "main", "session_id": sid,
+                         "label": self._delegate_name(
+                             sid, str(snap.get("main_name") or ""), "main tab")})
         for t in snap.get("tabs") or []:
             tab = str(t.get("id") or "")
             entry = extras.get(tab, {})
@@ -334,10 +338,52 @@ class ChiefMixin:
             elif (t.get("support") or t.get("local_model")
                   or entry.get("router_model")):
                 continue
-            name = str(t.get("name") or "")
-            pool.append({"tab": tab, "session_id": str(t.get("session_id") or ""),
-                         "label": f"{name or 'tab'} {tab}".strip()})
+            sid = str(t.get("session_id") or "")
+            pool.append({"tab": tab, "session_id": sid,
+                         "label": self._delegate_name(
+                             sid, str(t.get("name") or ""), f"tab {tab}")})
         return pool
+
+    def _delegate_name(self, sid: str, custom: str, fallback: str) -> str:
+        """The name a person knows a delegate tab by, for every line Bob and
+        Dark Army show (21 Dec 2026, the person's word: "give me his name,
+        not tab id"): the face its session wears (`identity.LEAD_FACES` —
+        Alpha, Bravo, Charlie, Delta — on a Lead Agents tab, a cast name on a
+        Support Agents one), else the name the person gave the tab, else
+        `fallback` (`main tab`, or `tab <id>` while no face is assigned yet,
+        so the line still names something Bob can address)."""
+        face = ""
+        if sid:
+            face = str((self.__dict__.get("_nicknames_shown") or {}).get(sid)
+                       or "")
+            if not face:
+                ids = self.__dict__.get("_identities")
+                try:
+                    face = str((ids.assigned() if ids is not None else {})
+                               .get(sid) or "")
+                except Exception:
+                    face = ""
+        if face == identity.CHIEF_FACE:
+            face = ""
+        return face or custom.strip() or fallback
+
+    def _delegate_entry(self, pool: list, tab: str):
+        """The pool entry `tab` names: its id, `main`, or its name
+        (`_delegate_name`, any case), so Bob may address a tab by the name
+        the briefing gave him. `None` when nothing matches."""
+        want = str(tab or "").strip()
+        if not want:
+            return None
+        hit = next((p for p in pool if p["tab"] == want), None)
+        if hit is not None:
+            return hit
+        low = want.lower()
+        if low.startswith("tab ") and len(low) > 4:
+            hit = next((p for p in pool if p["tab"] == want[4:].strip()), None)
+            if hit is not None:
+                return hit
+        named = [p for p in pool if str(p.get("label") or "").lower() == low]
+        return named[0] if len(named) == 1 else None
 
     def _delegate_ready(self, sid: str) -> bool:
         """`sid` can take words now: not working, no dialog or question on
@@ -407,7 +453,8 @@ class ChiefMixin:
         deadline = loop.time() + chief.DELIVERY_WAIT_SECONDS
         detail = "it did not become ready in time"
         seen_working = False
-        label = ""
+        label = next((p["label"] for p in self._delegate_pool(target)
+                      if p["tab"] == tab), "")
         try:
             while loop.time() < deadline:
                 await asyncio.sleep(2.0)
@@ -485,7 +532,8 @@ class ChiefMixin:
         loop = asyncio.get_running_loop()
         deadline = loop.time() + chief.QUEUED_WAIT_SECONDS
         gone_since = None
-        label = ""
+        label = next((p["label"] for p in self._delegate_pool(target)
+                      if p["tab"] == tab), "")
         detail = "it stayed busy"
         try:
             while line and loop.time() < deadline:
@@ -523,7 +571,7 @@ class ChiefMixin:
             state.setdefault("queue_tasks", {}).pop(tab, None)
         if left:
             self._chief_note(
-                f"\u26a0 {chief.who_of(target, label or tab)} did not get "
+                f"\u26a0 {chief.who_of(target, label)} did not get "
                 f"{left} waiting hand-off{'s' if left > 1 else ''} ({detail}); "
                 "hand them over again.")
 
@@ -536,8 +584,9 @@ class ChiefMixin:
         holds an earlier conversation; when none is free, one more is opened
         (Bob's standing gesture, the verb the rail's tiles press) while fewer
         than `chief.MAX_LEAD_AGENTS` Lead Agents (`MAX_SUPPORT_TABS` Support
-        Agents) are open, else a refusal. With a `tab` (its id, or `main`):
-        that conversation, uncleared, when it is free."""
+        Agents) are open, else a refusal. With a `tab` (its id, `main`, or
+        its name — Alpha, Bravo, …): that conversation, uncleared, when it is
+        free."""
         if not self._is_chief_session(session_id):
             return False, CHIEF_ONLY_REFUSAL
         target = str(target or "").strip().lower()
@@ -553,9 +602,10 @@ class ChiefMixin:
         pool = self._delegate_pool(target)
         tab = str(tab or "").strip()
         if tab:
-            entry = next((p for p in pool if p["tab"] == tab), None)
+            entry = self._delegate_entry(pool, tab)
             if entry is None:
                 return False, CHIEF_NO_TAB_REFUSAL.format(who=who, tab=tab)
+            tab = entry["tab"]
             if not self._delegate_free(entry):
                 queued = self._delegate_queue(session_id, target, tab, text,
                                               entry["label"])
