@@ -8,34 +8,42 @@ final class ChiefColumnTests: XCTestCase {
         XCTAssertTrue(ChiefColumnRules.listsNeeds(count: 1))
     }
 
-    func testTheQueueIsASectionOnlyWhileItHoldsADelegatesQuestion() {
-        // His own question is never a section of its own: it is the dock's.
-        XCTAssertFalse(ChiefColumnRules.showsAsks([]))
+    // MARK: each fact once (24 Dec 2026)
+
+    func testWhileHeAsksTheColumnSaysNeedsYouExactlyOnce() {
+        // The person's screenshot: one question from him, nothing else in
+        // the inbox, one delegate question queued behind his.
+        let signals = ChiefColumnRules.needsSignals(mood: .needsYou, inbox: 0, chiefAsking: true,
+                                                    tally: 1, delegateAsks: 1)
+        XCTAssertEqual(signals, ["tally"])
     }
 
-    // MARK: one question, one place (21 Dec 2026)
-
-    func testHisQuestionIsCountedNotCopied() {
-        XCTAssertEqual(ChiefColumnRules.needsCount(inbox: 0, chiefAsking: true), 1)
-        XCTAssertEqual(ChiefColumnRules.needsCount(inbox: 2, chiefAsking: true), 3)
-        XCTAssertEqual(ChiefColumnRules.needsCount(inbox: 2, chiefAsking: false), 2)
-        // His question alone draws no list: the inbox does not hold it.
-        XCTAssertFalse(ChiefColumnRules.listsNeeds(count: 0))
+    func testAnotherAgentWaitingIsListedBesideTheTally() {
+        let signals = ChiefColumnRules.needsSignals(mood: .needsYou, inbox: 1, chiefAsking: true,
+                                                    tally: 2, delegateAsks: 0)
+        XCTAssertEqual(signals, ["tally", "needs"])
     }
 
-    func testNothingNeedsYouNeverStandsBesideHisQuestion() {
-        XCTAssertFalse(ChiefColumnRules.saysNothing(inbox: 0, chiefAsking: true))
-        XCTAssertTrue(ChiefColumnRules.saysNothing(inbox: 0, chiefAsking: false))
-        XCTAssertFalse(ChiefColumnRules.saysNothing(inbox: 1, chiefAsking: false))
+    func testTheHeaderNeverRepeatsHisQuestion() {
+        XCTAssertNotEqual(ChiefColumnRules.headline(.needsYou), ChiefBannerRules.line(.needsYou))
+        XCTAssertFalse(ChiefColumnRules.headerAlerts(.needsYou))
     }
 
-    func testHisLinePointsAtTheChatAndNeverCarriesTheWords() {
-        XCTAssertNil(ChiefColumnRules.chiefLine(chiefAsking: false, chatHere: true))
-        let below = ChiefColumnRules.chiefLine(chiefAsking: true, chatHere: true) ?? ""
-        let middle = ChiefColumnRules.chiefLine(chiefAsking: true, chatHere: false) ?? ""
-        XCTAssertTrue(below.contains("below"))
-        XCTAssertTrue(middle.contains("middle"))
-        XCTAssertNotEqual(below, middle)
+    func testTheNeedsSectionStepsAsideForHisQuestionAlone() {
+        XCTAssertEqual(ChiefColumnRules.needsSection(inbox: 0, chiefAsking: true), .hidden)
+        XCTAssertEqual(ChiefColumnRules.needsSection(inbox: 0, chiefAsking: false), .nothing)
+        XCTAssertEqual(ChiefColumnRules.needsSection(inbox: 2, chiefAsking: true), .list)
+    }
+
+    func testTheQueueWaitsBehindHisQuestion() {
+        XCTAssertFalse(ChiefColumnRules.showsAsks(count: 0, chiefAsking: false))
+        XCTAssertTrue(ChiefColumnRules.showsAsks(count: 1, chiefAsking: false))
+        XCTAssertFalse(ChiefColumnRules.showsAsks(count: 1, chiefAsking: true))
+    }
+
+    func testHisChatWearsNoPillWhileHeAsks() {
+        XCTAssertFalse(ChiefColumnRules.showsPhaseBar(.needsYou))
+        XCTAssertTrue(ChiefColumnRules.showsPhaseBar(.working))
     }
 
     func testHisChatIsMountedInOnePlace() {
@@ -85,7 +93,7 @@ final class ChiefColumnTests: XCTestCase {
     }
 
     func testTheHeaderSaysWhatTheBannerSaid() {
-        for mood in [ChiefBannerRules.Mood.needsYou, .browsing, .working, .coffee, .offDuty] {
+        for mood in [ChiefBannerRules.Mood.browsing, .working, .coffee, .offDuty] {
             XCTAssertEqual(ChiefColumnRules.headline(mood), ChiefBannerRules.line(mood))
         }
     }
