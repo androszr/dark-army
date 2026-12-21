@@ -19,8 +19,6 @@ from dark_army_daemon.board import BoardStore
 from dark_army_daemon.daemon import BobDaemon
 from dark_army_daemon import enrollment, plan_index
 
-REPO = Path(__file__).resolve().parents[2]
-
 PLAN = """# The phone reads plans
 
 - **Date:** 2026-09-25
@@ -142,24 +140,40 @@ async def test_loopback_index_lists_the_plan_without_its_body(setup):
     assert b"## What this does" not in body
 
 
+FIXTURE_TITLE = "The phone lists every project's plans and reads one"
+FIXTURE_PLANS = {
+    "2026-09-24-older.md": "# An older plan\n\n- **Status:** draft\n",
+    "2026-09-25-phone-plans-library.md":
+        "# " + FIXTURE_TITLE + "\n\n- **Status:** draft\n",
+    "2026-12-20-newer.md": "# A newer plan\n\n- **Status:** draft\n",
+    "2026-12-21-newest.md": "# The newest plan\n\n- **Status:** draft\n",
+    "README.md": "# Plans\n\n- **Status:** draft\n",
+    "answerable-questions.md": "# Questions\n\n- **Status:** draft\n",
+}
+
+
 @pytest.mark.asyncio
 async def test_loopback_lists_this_checkouts_plans(tmp_path, monkeypatch):
-    """The success criterion's list: this repository's plans, newest
-    first, this plan listed with its title, no readme or question list.
+    """A checkout's plans folder is listed over loopback with titles,
+    without its readme, question list or subfolder, newest day first.
 
-    The plan is looked for anywhere in the list, never in the first ten:
-    `plans/` is the live, git-ignored folder every planning run writes to,
-    so a fixed rank decays as newer plans arrive (it read 16th by
-    26 Sep 2026). Newest-first is pinned by the day order below."""
-    repo = os.path.realpath(REPO)
-    if not os.path.isfile(os.path.join(
-            repo, "plans", "2026-09-25-phone-plans-library.md")):
-        pytest.skip("this plan is not in the checkout")
+    It builds its own folder: the real `plans/` is git-ignored and grows
+    with every planning run, so reading it decayed twice (past rank 10 by
+    26 Sep 2026, then off the 300 KB page at ~900 plans by 21 Dec 2026),
+    and it skipped where the folder was absent. This never skips."""
+    checkout = tmp_path / "dark-army"
+    plans = checkout / "plans"
+    (plans / "dark-army-cast-rebrand").mkdir(parents=True)
+    for name, text in FIXTURE_PLANS.items():
+        (plans / name).write_text(text)
+    (plans / "dark-army-cast-rebrand" / "2026-12-19-inside.md").write_text(
+        "# Inside a subfolder\n")
+    root = os.path.realpath(checkout)
     daemon = BobDaemon(headless=True)
     store = BoardStore(tmp_path / "board.db")
     store.connect()
     daemon._board = store
-    _enrol(monkeypatch, repo)
+    _enrol(monkeypatch, root)
     api = ApiServer(daemon, port=0)
     api.token = "token"
     try:
@@ -170,13 +184,15 @@ async def test_loopback_lists_this_checkouts_plans(tmp_path, monkeypatch):
     rows = json.loads(body)["rows"]
     names = [r["name"] for r in rows]
     listed = {r["name"]: r for r in rows}
-    assert "2026-09-25-phone-plans-library.md" in listed, names[:10]
     assert listed["2026-09-25-phone-plans-library.md"]["title"] == \
-        "The phone lists every project's plans and reads one"
+        FIXTURE_TITLE
     assert "README.md" not in names
     assert "answerable-questions.md" not in names
-    days = [r["day"] for r in rows if r["day"]]
-    assert days == sorted(days, reverse=True)
+    assert not any("cast-rebrand" in n or "inside" in n for n in names)
+    assert names == ["2026-12-21-newest.md", "2026-12-20-newer.md",
+                     "2026-09-25-phone-plans-library.md",
+                     "2026-09-24-older.md"]
+    assert {r["project"] for r in rows} == {"dark-army"}
 
 
 @pytest.mark.asyncio

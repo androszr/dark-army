@@ -54,15 +54,25 @@ on first use and reused after (`DARK_ARMY_SCOUT_OCR_CACHE` overrides); a Mac
 without developer tools (`/usr/bin/xcode-select -p` fails) never runs `xcrun`
 and reads no slides. Its timeout is 180 s + 2 s a frame, at most 5,400 s.
 `slides.md` has one line per slide by three rules: a line on more than 40% of
-the frames (read at least 5) is chrome, listed once at the top; lines are read
+the frames (read at least 5) is chrome, listed once at the top; a line is kept
+only at Vision confidence 0.4 or more, at least 0.8% of the picture tall and
+with two letters or digits, and a frame left with fewer than six is blank
+(Magpie's filters, 21 Dec 2026: a browser-recorded talk's tab titles and
+menu bar otherwise read as 300 KB of slides); lines are read
 column by column, the tallest line in the top 30% is the title; consecutive
 frames with the same words collapse into one line with its first time and
 frame range. The manifest records `ocr` (`reader` `vision` or `none`, counts,
 seconds, `error`) and `look_frames`, at most 48 pictures chosen where a slide
 has few words or many short labels (evenly chosen when the Mac could not
 read). A failed reading never fails the run. The run reads the whole
-transcript and `slides.md`, opens only `look_frames`, quotes ideas as a moment
-(`[mm:ss]` and a `&t=` link) and deletes the folder. Built 19 Dec 2026
+transcript and `slides.md`, opens every frame in `look_frames` (never only a
+handful), writes `research/watch.md` — `Frames opened: N of M` and a said /
+shown / Dark Army section per chapter — before any idea, quotes ideas as a
+moment (`[mm:ss]` and a `&t=` link) and deletes the folder.
+`scouting_check.py` refuses a YouTube findings file without watch notes, with
+fewer than half the chosen frames opened, or whose report leaves a premise
+"not checked" under Open questions (21 Dec 2026: a run opened 5 of 48 frames
+and filed a thin page with its top idea's premise unchecked). Built 19 Dec 2026
 (`plans/2026-12-19-scouting-youtube.md`); slides read on this Mac 20 Dec 2026
 (`plans/2026-12-20-scouting-video-ocr.md`): the same habit in Magpie, Opus
 reading about 1,000 pictures a talk, spent a five-hour limit in twenty

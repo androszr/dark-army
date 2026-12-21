@@ -183,3 +183,55 @@ def test_the_module_stays_stdlib_only_and_python_39_safe():
         elif isinstance(node, ast.ImportFrom):
             imported.add((node.module or "").split(".")[0])
     assert imported <= set(sys.stdlib_module_names), imported
+
+
+# The folder around a findings file (21 Dec 2026: a YouTube run opened 5 of
+# 48 chosen frames and left its top idea's premise "not checked").
+
+def _youtube(tmp_path, notes=None, report=None):
+    obj = _good()
+    obj["source"]["url"] = "https://www.youtube.com/watch?v=pz74r-4dGfQ"
+    path = tmp_path / "findings.json"
+    path.write_text(json.dumps(obj))
+    if notes is not None:
+        (tmp_path / "research").mkdir()
+        (tmp_path / "research" / "watch.md").write_text(notes)
+    if report is not None:
+        (tmp_path / "report.md").write_text(report)
+    return str(path), obj
+
+
+_NOTES = "Frames opened: %d of 48\n\n" + "".join(
+    "## [%02d:00] Chapter %d\nSaid: x\nShown: y\nDark Army: z\n\n" % (i * 5, i) for i in range(4))
+
+
+def test_a_youtube_run_without_watch_notes_is_refused(tmp_path):
+    path, obj = _youtube(tmp_path)
+    assert any("watch.md is missing" in p for p in sf.folder_problems(path, obj))
+
+
+def test_a_shallow_watch_is_refused_and_a_full_one_passes(tmp_path):
+    path, obj = _youtube(tmp_path, notes=_NOTES % 5)
+    assert any("5 of 48" in p for p in sf.folder_problems(path, obj))
+    (tmp_path / "research" / "watch.md").write_text(_NOTES % 40)
+    assert sf.folder_problems(path, obj) == []
+
+
+def test_watch_notes_need_chapter_sections(tmp_path):
+    path, obj = _youtube(tmp_path, notes="Frames opened: 48 of 48\n## [00:00] Only one\n")
+    assert any("sections" in p for p in sf.folder_problems(path, obj))
+
+
+def test_an_unchecked_premise_under_open_questions_is_refused(tmp_path):
+    report = ("# R\n\n## Open questions\n\n- Whether X ships was not checked.\n"
+              "- Cost was not measured here.\n\n## Other\n- not checked elsewhere is fine\n")
+    path, obj = _youtube(tmp_path, notes=_NOTES % 48, report=report)
+    problems = sf.folder_problems(path, obj)
+    assert len(problems) == 1 and "Whether X ships" in problems[0]
+
+
+def test_an_article_needs_no_watch_notes(tmp_path):
+    obj = _good()
+    path = tmp_path / "findings.json"
+    path.write_text(json.dumps(obj))
+    assert sf.folder_problems(str(path), obj) == []
