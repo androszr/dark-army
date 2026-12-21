@@ -87,6 +87,11 @@ def claims(cards: Iterable[Mapping], project: str,
     session yet, which is the whole point of that state — and passing `None`
     keeps the old behaviour for a caller that cannot say which sessions are
     live.
+
+    A session in a terminal Dark Army hosts is never evicted while that
+    terminal runs (`_hosted_and_running`), so a finished hosted run keeps its
+    claim until its card moves on or its terminal closes; the Chief Agent's
+    `⏹` line is what says so (`docs/chief-agent.md`, *Held run places*).
     """
     name = str(project or "")
     return [card for card in (cards or ())

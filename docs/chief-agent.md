@@ -298,6 +298,8 @@ turn ends. `chief.diff` turns what changed into lines:
 | ↩ | a delegate's answer (urgent) |
 | ❓ | a delegate's question for the person (urgent) |
 | ⇢ | a coordinated card's milestone handed to its Lead Agents tab |
+| ⏹ | a card run holds a run place with no work (`Held run places`) |
+| ⏸ | a Lead Agents tab idles while Prep ideas wait unplanned (`Idle Leads`) |
 
 Lead Agents' own sessions and his own are left out of the waiting marks.
 
@@ -309,13 +311,41 @@ stays gathered for the next tick: a delegate's `↩` or `❓` on the pass that
 sees it (`AT_ONCE_MARKS`), other urgent lines at most once a minute
 (`URGENT_SECONDS`), the rest every ten minutes (`DIGEST_SECONDS`), at most 24
 lines (`MAX_LINES`) and `BRIEFING_CHARS` (1,900) characters, under the typed
-line's 2,000: needs-you lines first (`❓ ↩ ⏳ ⛔ ⚠`), the rest counted as
+line's 2,000: needs-you lines first (`❓ ↩ ⏳ ⛔ ⚠ ⏹ ⏸`), the rest counted as
 "… and N more" (21 Dec 2026: 111 `−` lines made every briefing too long to
 type, the gathered lines only grew, and a delegate's answer never arrived).
 Nothing is gathered or pushed while he is not alive, and the first look
 after he appears is only a baseline. Diary `chief_briefing_sent`, with
 `state` (`urgent` or `digest`) and `count`. This is the daemon's seventh
 place of acting on a session (`docs/context-host.md`).
+
+**Idle Leads** (`⏸`, 21 Dec 2026). A Lead Agents tab on Claude is idle when
+its turn is over (`_delegate_ready(addressed=True)`, a parked turn included),
+nothing of his is pending, taking, queued or delegated to it, and no card it
+coordinates has a session waiting on the person. After
+`chief.IDLE_LEAD_MINUTES` (10) of that, and only while Prep cards with no plan
+exist (`chief.unplanned_prep`: the top three by priority), the next briefing
+names the tab, those cards and the run queue's length once per idle stretch;
+the stretch re-arms only after the tab has worked again. The line is an offer
+for his `Next` question: planning (`/buildidea` through `dark_army_delegate`),
+never a Start. `chief.due_spells` holds the bookkeeping, in memory only.
+
+**Held run places** (`⏹`, 21 Dec 2026). A card in In progress whose
+`work_active` is true holds one of its project's run places. When its session
+is idle (bucket `sleeping`, not parked) for `chief.HELD_SLOT_MINUTES` (10), or
+mid-turn with no helper, no park and no event for `chief.HELD_STALL_MINUTES`
+(60, `background_watch.PARK_MAX_SECONDS`), the next briefing names the card,
+its agent, the time and the cards waiting behind it, once per card and session
+stretch; it re-arms when the agent works again, the card moves or the run
+changes. Why it happens: a session in a terminal Dark Army hosts is never
+evicted while that terminal runs (`_hosted_and_running`), so a finished card
+run that leaves its terminal open keeps its claim. The line offers the
+person Done, Close its terminal or Send back, never an action of Dark Army's
+own. A session waiting on the person and a card with no session row are left
+out.
+
+Both lines are inside the seventh place, not an eighth: they type nothing into
+any Lead or card session and start, move, close and free nothing.
 
 His brief turns each briefing into a formatted update, needs-you first.
 
@@ -430,6 +460,8 @@ pick is the person's word, and **Stand by for now** means nothing is done.
 - `chief_held_line_returned` (`why`, `count`) and `chief_line_balanced`
   (`count`).
 - `chief_briefing_sent` (`state`, `count`).
+- `lead_idle_noted` (`leads`, `cards`, `queue_full`).
+- `run_slot_held_noted` (`reason`, `minutes`, `queued`, `coordinated`).
 - The panel's `chief_opened` (`surface: rail` / `banner` / `column` / `palette` / `talk`).
 - `talk_used` (`target`, `outcome`), `comm_mic_used`, `comm_ask_dock_shown` and
   the phone's `phone_chief_talk_used`.
