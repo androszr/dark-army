@@ -1,6 +1,7 @@
 import SwiftUI
 
-// The rail's Map tab: the software factory as an org chart read top to bottom
+// The dashboard's Map, with no scroll of its own (it draws at its natural
+// height inside the page's one scroll): the software factory as an org chart read top to bottom
 // (you, the Chief Agent, Lead and Support Agents, the board's four columns,
 // the card agents grouped under their cards, and the six stations along the
 // bottom), every tool call flying down to its station in that agent's colour
@@ -104,26 +105,24 @@ struct FleetMapPane: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 12) {
-                if !activity.available || stations.isEmpty {
-                    Text("No activity yet")
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.dim)
-                        .frame(maxWidth: .infinity, minHeight: 80)
-                } else {
-                    FleetRingLegend(font: 9)
-                        .padding(.horizontal, 4)
-                    mapBody
-                }
-                FleetFeed(rows: FleetMap.feedRows(sessions: callsBySession,
-                                                  names: nameMap, in: ids),
-                          labels: Dictionary(stations.map { ($0.id, $0.label) },
-                                             uniquingKeysWith: { first, _ in first }),
-                          moves: FleetMap.moveLines(moves.map { ($0.move, $0.title) }))
+        VStack(spacing: 12) {
+            if !activity.available || stations.isEmpty {
+                Text("No activity yet")
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.dim)
+                    .frame(maxWidth: .infinity, minHeight: 80)
+            } else {
+                FleetRingLegend(font: 9)
+                    .padding(.horizontal, 4)
+                mapBody
             }
-            .padding(.vertical, 6)
+            FleetFeed(rows: FleetMap.feedRows(sessions: callsBySession,
+                                              names: nameMap, in: ids),
+                      labels: Dictionary(stations.map { ($0.id, $0.label) },
+                                         uniquingKeysWith: { first, _ in first }),
+                      moves: FleetMap.moveLines(moves.map { ($0.move, $0.title) }))
         }
+        .padding(.vertical, 6)
         .onAppear {
             watchingSince = now()
             previousColumns = columnsNow
