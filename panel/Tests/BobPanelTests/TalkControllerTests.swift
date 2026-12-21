@@ -29,6 +29,12 @@ private final class FakeTransport: TalkTransport {
         return openResult
     }
 
+    func fetchChief() async -> TalkMissionReading? { nil }
+    func chiefOpen() async -> ActionResult { ActionResult(ok: true, detail: "") }
+    func answerQuestion(_ session: String, questionId: String, index: Int) async -> ActionResult {
+        ActionResult(ok: true, detail: "")
+    }
+
     func terminalInput(session: String, text: String) async -> ActionResult {
         calls.append("terminalInput")
         typed.append((session, text))

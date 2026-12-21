@@ -51,6 +51,15 @@ struct CommView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var draft = ""
+    /// The microphone was started by a talk link (Control Center, the widget):
+    /// the next stop runs the release decision (`mode: armed`).
+    @State private var armedTalk = false
+    /// The draft as it stood when listening began: a spoken pick clears only
+    /// what the hold added.
+    @State private var preHold = ""
+    @State private var talkEntry = "chat"
+    @ObservedObject private var router = PhoneRouter.shared
+    @ObservedObject private var voice = DictationEngine.shared
     @State private var note = ""
     @State private var opening = false
     @State private var openedThisVisit = false
@@ -149,9 +158,13 @@ struct CommView: View {
     /// The composer's empty words say what typing does now
     /// (`CommChat.phaseHint`), the plain invitation where the phase has none.
     private var composerHint: String {
-        let hint = CommChat.phaseHint(phase(for: terminalTab))
-        return hint.isEmpty ? CommChat.placeholder : hint
+        let hint = CommChat.phaseHint(phase(for: terminalTab), name: who)
+        return hint.isEmpty ? "Message \(who)" : hint
     }
+
+    /// Whom this chat speaks to in its labels: the Chief Agent in his tab,
+    /// Lead Agents everywhere else (21 Dec 2026).
+    private var who: String { chief ? ChiefAgent.role : CommChat.title }
 
     /// The extra tabs' ids, in the Mac's order. The Chief Agent's tab is
     /// his own tab's page, never one of Comm's.
@@ -239,11 +252,30 @@ struct CommView: View {
             openedThisVisit = false
             if chief, !chiefTabId.isEmpty { terminalTab = chiefTabId }
             openIfNeeded(force: false)
+            armTalkIfAsked()
+        }
+        .onChange(of: router.talkSignal) { _, _ in armTalkIfAsked() }
+        .onChange(of: chiefTabId) { _, _ in armTalkIfAsked() }
+        .onChange(of: voice.activeField) { old, new in
+            if chief, new == "comm.ask" { preHold = draft }
+            guard chief, old == "comm.ask", new == nil else { return }
+            if armedTalk {
+                armedTalk = false
+                // Act only on the person's own stop; a cap, a recogniser end,
+                // leaving the app or an interruption keeps the words.
+                spoke(draft, mode: "armed", byPerson: DictationEngine.shared.lastStop == .person)
+            } else if holdEnded {
+                holdEnded = false
+            } else if !CommRules.line(from: draft).isEmpty {
+                // A tap's dictation stays in the field, as it always did.
+                PhoneAnalytics.shared.chiefTalked(entry: "chat", mode: "tap", outcome: "kept")
+            }
         }
         .onChange(of: selected) { _, isSelected in
             if isSelected {
                 openedThisVisit = false
                 openIfNeeded(force: false)
+                armTalkIfAsked()
             } else {
                 arm.disarm()
                 composerFocused = false
@@ -279,7 +311,7 @@ struct CommView: View {
             // words into the arriving page's message. Only Comm's own mic —
             // a field elsewhere keeps listening.
             if DictationEngine.shared.isListening("comm.ask") {
-                DictationEngine.shared.stop()
+                DictationEngine.shared.stop(.system)
             }
             let next = MissionPages.swap(
                 current: MissionPages.Parked(draft: draft, staged: staged,
@@ -604,7 +636,8 @@ struct CommView: View {
     /// a neighbour mounted beside it never takes the watched conversation.
     private func missionPage(_ id: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            pageHeader(id)
+            // His own header (`ChiefAgentHeader`) is already above the pager.
+            if !chief { pageHeader(id) }
             CommPhoneSweep(phase: phase(for: id), ticking: selected && id == terminalTab)
             if CommRules.showsOpen(status: status(for: id)) || !mission.available {
                 closed(id)
@@ -898,7 +931,7 @@ struct CommView: View {
         }
         .disabled(!CommRules.canAsk(status: status))
         .opacity(CommRules.canAsk(status: status) ? 1 : 0.45)
-        .accessibilityLabel("More for Lead Agents")
+        .accessibilityLabel("More for \(who)")
     }
 
     private var composerRow: some View {
@@ -906,7 +939,7 @@ struct CommView: View {
             if pageHasMessages { moreMenu }
             CyberTextField(text: $draft,
                            placeholder: CommRules.canAsk(status: status)
-                               ? composerHint : "Lead Agents is \(status)",
+                               ? composerHint : "\(who) is \(status)",
                            focused: $composerFocused,
                            busy: status == "thinking",
                            sentAt: sentAt,
@@ -914,7 +947,7 @@ struct CommView: View {
                            textColor: UIColor(Theme.text),
                            placeholderColor: UIColor(Theme.faint),
                            fill: UIColor(Theme.well),
-                           accessibilityLabel: "Message for Lead Agents")
+                           accessibilityLabel: "Message for \(who)")
                 .hidesKeyboard(when: composerFocused)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 12)
@@ -934,6 +967,7 @@ struct CommView: View {
                 MicButton(id: "comm.ask", text: $draft, compact: true)
                 photoButton
             }
+            .environment(\.micHoldEnd, chief ? { words in spoke(words, mode: "hold") } : nil)
             if stopShown {
                 DecryptButton(action: { press(CommRules.stopKey) }) {
                     RoundedRectangle(cornerRadius: 3, style: .continuous)
@@ -944,7 +978,7 @@ struct CommView: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Stop Lead Agents")
+                .accessibilityLabel("Stop \(who)")
             } else {
                 DecryptButton(action: { send(draft) }) {
                     Image(systemName: "arrow.up")
@@ -956,7 +990,7 @@ struct CommView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!sendable)
-                .accessibilityLabel("Send to Lead Agents")
+                .accessibilityLabel("Send to \(who)")
             }
         }
         // The terminal's Enter episode over the whole dock on send.
@@ -1246,6 +1280,65 @@ struct CommView: View {
             if result.ok { held[at].taken = true } else { held[at].refusal = result.detail }
             echoes[sid] = held
         }
+    }
+
+    /// A hold's release was decided, so the engine stopping under it is not
+    /// also counted as a tap.
+    @State private var holdEnded = false
+
+    /// A talk link (`bobphone://chief?talk=1`) brought the Chief Agent's chat
+    /// forward: start the microphone once, only when his chat is showing and
+    /// he is running. The microphone never starts behind the face check:
+    /// this view exists only once the app is unlocked.
+    private func armTalkIfAsked() {
+        guard chief, selected, !chiefTabId.isEmpty, !opening else { return }
+        guard router.takeTalk() else { return }
+        guard ChiefTalkRules.armsOnArrival(talk: true, listening: voice.isListening("comm.ask")) else { return }
+        talkEntry = router.talkEntry
+        Task { @MainActor in
+            await DictationEngine.shared.start(field: "comm.ask", text: $draft)
+            // Armed only once listening really began (a refusal leaves it off).
+            armedTalk = DictationEngine.shared.isListening("comm.ask")
+        }
+    }
+
+    /// A spoken line ended in his chat: send it, pick his open question's
+    /// option, or keep the words with a line saying why. Never typed while a
+    /// question is open (the Mac refuses it).
+    private func spoke(_ words: String, mode: String, byPerson: Bool = true) {
+        if mode == "hold" { holdEnded = true }
+        let entry = mode == "armed" ? talkEntry : "chat"
+        let questions = row?.0.questionList ?? []
+        let single = (questions.count == 1 && !questions[0].multiSelect) ? questions[0] : nil
+        var outcome = ChiefTalkRules.afterRelease(
+            words: words, status: status, questionOpen: !questions.isEmpty,
+            singleChoiceOptions: single?.options ?? [])
+        if !byPerson, outcome != .empty { outcome = .keep }
+        let word: String
+        switch outcome {
+        case .empty:
+            word = "empty"
+        case .keep:
+            word = "kept"
+            say(!byPerson ? ChiefTalkRules.endedLine
+                    : CommRules.canAsk(status: status) ? ChiefTalkRules.keepLine
+                    : ChiefTalkRules.notReadyLine, for: terminalTab)
+        case .send:
+            word = "sent"
+            send(draft)
+        case .pick(let index):
+            word = "picked"
+            // Only what the hold added goes; what was typed before stays.
+            draft = preHold
+            guard let asked = single, !activeSessionId.isEmpty else { break }
+            let sid = activeSessionId
+            Task { @MainActor in
+                let refusal = await AnswerBox.pickByVoice(index: index, question: asked,
+                                                          session: sid, client: client)
+                if !refusal.isEmpty { say(refusal, for: terminalTab) }
+            }
+        }
+        PhoneAnalytics.shared.chiefTalked(entry: entry, mode: mode, outcome: word)
     }
 
     /// The pair's End: the one press that ends Lead Agents.

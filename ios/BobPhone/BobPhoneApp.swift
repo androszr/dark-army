@@ -184,7 +184,7 @@ struct BobPhoneApp: App {
                     place.flushNow()
                     PhoneAnalytics.shared.setForeground(false)
                     PhoneAnalytics.shared.backgrounded()
-                    DictationEngine.shared.stop()
+                    DictationEngine.shared.stop(.system)
                     lock.lock()
                     // The lock is unconditional, as before. The poller is
                     // paused, not stopped: `suspend()` stamps the departure

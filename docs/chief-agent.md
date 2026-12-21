@@ -255,6 +255,13 @@ pick is the person's word, and **Stand by for now** means nothing is done.
   - Comm moved into the Menu (`MenuSection.comm`).
   - `PhoneTab.comm` stays as a case, so a draft, a link or a jump naming
     `comm` lands on the Menu's Comm (`landComm`).
+- **Voice (21 Dec 2026).** The Mac's talk key goes to him by default
+  (`talk_to_chief`); his chat has a hold-to-talk microphone on the Mac and the
+  phone; the phone has a *Talk to Chief Agent* control and widget that open
+  his chat listening. A spoken line while his question is open picks a matching
+  option or stays in the field; his questions sit in one fixed dock
+  (`docs/comm-composer.md`, *The question dock*, *Talk in the Chief Agent's
+  chat*; `docs/phone-contract.md`, *Talk to the Chief Agent*).
 - **Persona name.** The capitalised name stands only in
   `CHIEF_PERSONA_FILES` (`test_product_name.py`); the lowercase word stays
   banned everywhere.
@@ -267,7 +274,9 @@ pick is the person's word, and **Stand by for now** means nothing is done.
 - `chief_card_done` (`manual_check`).
 - `chief_delegated` (`kind`).
 - `chief_briefing_sent` (`state`, `count`).
-- The panel's `chief_opened` (`surface: rail`).
+- The panel's `chief_opened` (`surface: rail` / `banner` / `chief_tab` / `talk`).
+- `talk_used` (`target`, `outcome`), `comm_mic_used`, `comm_ask_dock_shown` and
+  the phone's `phone_chief_talk_used`.
 
 All are in `analytics/events.md`.
 

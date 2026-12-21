@@ -687,8 +687,8 @@ struct AnswerBox: View {
     @discardableResult
     private func send(key: String, action: String,
                       fields: [String: String]) async -> Bool {
-        let result = await client.enqueue(action: action, fields: fields,
-                                          scope: agent.sessionId)
+        let result = await Self.queue(client: client, action: action, fields: fields,
+                                      scope: agent.sessionId)
         if result.ok {
             sendingKey = busy ? key : nil
             note = ""
@@ -699,6 +699,30 @@ struct AnswerBox: View {
     }
 }
 
+
+extension AnswerBox {
+    /// The one seam every press of this box rides: queued, scoped to the
+    /// session.
+    @MainActor
+    static func queue(client: PhoneClient, action: String, fields: [String: String],
+                      scope: String) async -> PhoneActionResult {
+        await client.enqueue(action: action, fields: fields, scope: scope)
+    }
+
+    /// A spoken pick in the Chief Agent's chat (`ChiefTalkRules`): the very
+    /// press an option button makes, so this stays the one file that posts
+    /// the verb. Answers the Mac's refusal in words, `""` when it went.
+    @MainActor
+    static func pickByVoice(index: Int, question: AgentQuestion, session: String,
+                            client: PhoneClient) async -> String {
+        let result = await queue(
+            client: client, action: PhoneActions.answerQuestion,
+            fields: ["session_id": session, "question_id": question.id,
+                     "option_index": String(index)],
+            scope: session)
+        return result.ok ? "" : result.detail
+    }
+}
 
 /// The control a queued press belongs to, read off the press itself — the
 /// keys `AnswerBox.send` uses. Pure. A press for another question, or a

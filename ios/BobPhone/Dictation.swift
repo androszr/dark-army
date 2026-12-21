@@ -183,6 +183,13 @@ final class DictationEngine: ObservableObject {
     /// locking would unmount the composer and destroy the half-typed card.
     @Published private(set) var requestingConsent = false
 
+    /// Why listening last ended. Only `.person` (a tap, a release, the field
+    /// giving way to another) is the person's own act; the cap, the
+    /// recogniser's end, leaving the app and an audio interruption are not,
+    /// and an armed talk never sends on them.
+    enum StopReason { case person, cap, recogniser, system }
+    private(set) var lastStop: StopReason = .person
+
     /// Server-based recognition cuts out around a minute anyway; this makes
     /// the ceiling ours and visible. Deliberately no silence timeout — a
     /// pause is thinking, not finishing.
@@ -207,11 +214,11 @@ final class DictationEngine: ObservableObject {
         let center = NotificationCenter.default
         center.addObserver(forName: UIApplication.willResignActiveNotification,
                            object: nil, queue: nil) { [weak self] _ in
-            Task { @MainActor in self?.stop() }
+            Task { @MainActor in self?.stop(.system) }
         }
         center.addObserver(forName: AVAudioSession.interruptionNotification,
                            object: nil, queue: nil) { [weak self] _ in
-            Task { @MainActor in self?.stop() }
+            Task { @MainActor in self?.stop(.system) }
         }
     }
 
@@ -302,7 +309,7 @@ final class DictationEngine: ObservableObject {
                     self.write(hypothesis, utteranceEnded: ended)
                 }
                 if finished || failed {
-                    self.stop()
+                    self.stop(.recogniser)
                 }
             }
         }
@@ -310,12 +317,13 @@ final class DictationEngine: ObservableObject {
         capTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: Self.maxListenSeconds * 1_000_000_000)
             if Task.isCancelled { return }
-            await MainActor.run { self?.stop() }
+            await MainActor.run { self?.stop(.cap) }
         }
     }
 
     /// Idempotent, and every exit lands here.
-    func stop() {
+    func stop(_ reason: StopReason = .person) {
+        if activeField != nil { lastStop = reason }
         capTask?.cancel()
         capTask = nil
         if engine.isRunning {
@@ -406,34 +414,108 @@ struct MicButton: View {
     /// The Comm dock's 44×44 square, beside the photo button; every other
     /// field keeps the full one.
     var compact: Bool = false
+    /// Set only in the Chief Agent's chat: a press held `ChiefTalkRules.holdSeconds`
+    /// listens until release and hands the words back; a tap still toggles.
+    var onHoldEnd: ((String) -> Void)?
+    /// The same handler, handed down through the environment (the Comm dock
+    /// keeps its `MicButton(...)` line as it was).
+    @Environment(\.micHoldEnd) private var inheritedHoldEnd
+    private var holdEnd: ((String) -> Void)? { onHoldEnd ?? inheritedHoldEnd }
     @ObservedObject private var engine = DictationEngine.shared
+    @State private var pressing = false
+    @State private var holding = false
+    @State private var holdStart: Task<Void, Never>?
 
     private var listening: Bool { engine.isListening(id) }
 
     var body: some View {
-        DecryptButton {
-            Task { await engine.toggle(field: id, text: $text) }
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: listening ? "stop.fill" : "mic")
-                    .font(Theme.mono(12))
-                    .foregroundStyle(listening ? Theme.alarm : Theme.faint)
-                    // The button below carries the name; the glyph is the
-                    // same fact drawn twice.
-                    .accessibilityHidden(true)
-                if listening {
-                    Text("REC")
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.alarm)
+        if holdEnd != nil {
+            label
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { _ in beginPress() }
+                    .onEnded { _ in endPress() })
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction {
+                    Task { await engine.toggle(field: id, text: $text) }
                 }
+                .accessibilityLabel(listening ? "Stop dictating" : "Dictate, or hold to talk")
+        } else {
+            DecryptButton {
+                Task { await engine.toggle(field: id, text: $text) }
+            } label: {
+                label
             }
-            .frame(minWidth: compact ? nil : 44, minHeight: compact ? nil : 44)
-            .frame(width: compact ? 44 : nil, height: compact ? 44 : nil)
-            .padding(.horizontal, compact ? 0 : 6)
-            .overlay(Rectangle().stroke(listening ? Theme.alarm : Theme.hair, lineWidth: 1))
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityLabel(listening ? "Stop dictating" : "Dictate")
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(listening ? "Stop dictating" : "Dictate")
+    }
+
+    private func beginPress() {
+        guard !pressing else { return }
+        pressing = true
+        holding = false
+        holdStart = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(ChiefTalkRules.holdSeconds * 1e9))
+            guard !Task.isCancelled, pressing else { return }
+            holding = true
+            Haptics.light()
+            await engine.start(field: id, text: $text)
+        }
+    }
+
+    private func endPress() {
+        guard pressing else { return }
+        pressing = false
+        let wasHolding = holding
+        holding = false
+        let started = holdStart
+        holdStart = nil
+        if wasHolding {
+            Task { @MainActor in
+                await started?.value
+                // A cap or recogniser end mid-hold already reported itself
+                // (the keep path); only a hold still listening is released.
+                let stillListening = engine.isListening(id)
+                engine.stop()
+                if stillListening { holdEnd?(text) }
+            }
+        } else {
+            started?.cancel()
+            Task { await engine.toggle(field: id, text: $text) }
+        }
+    }
+
+    private var label: some View {
+        HStack(spacing: 4) {
+            Image(systemName: listening ? "stop.fill" : "mic")
+                .font(Theme.mono(12))
+                .foregroundStyle(listening ? Theme.alarm : Theme.faint)
+                // The button below carries the name; the glyph is the
+                // same fact drawn twice.
+                .accessibilityHidden(true)
+            if listening {
+                Text("REC")
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.alarm)
+            }
+        }
+        .frame(minWidth: compact ? nil : 44, minHeight: compact ? nil : 44)
+        .frame(width: compact ? 44 : nil, height: compact ? 44 : nil)
+        .padding(.horizontal, compact ? 0 : 6)
+        .overlay(Rectangle().stroke(listening ? Theme.alarm : Theme.hair, lineWidth: 1))
+        .contentShape(Rectangle())
+    }
+}
+
+private struct MicHoldEndKey: EnvironmentKey {
+    static let defaultValue: ((String) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    /// Set only around the Chief Agent's composer: a held microphone hands its
+    /// words back here (`ChiefTalkRules`).
+    var micHoldEnd: ((String) -> Void)? {
+        get { self[MicHoldEndKey.self] }
+        set { self[MicHoldEndKey.self] = newValue }
     }
 }
