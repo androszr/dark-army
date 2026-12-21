@@ -165,6 +165,8 @@ def test_the_markdown_renderer_is_the_same_renderer():
     for name, region in (("panel", panel), ("phone", phone)):
         assert len(region) >= 8000, f"parsed too little from the {name} renderer"
         assert "struct MarkdownText" in region, f"no MarkdownText in the {name} region"
+        assert "case native(" in region, f"no native block piece in the {name} region"
+        assert "struct MarkdownNativeBlock" in region, f"no MarkdownNativeBlock in the {name} region"
     assert panel == phone, (
         "the phone's Markdown.swift has drifted from the panel's. Mirror the "
         "edit onto the other side in this same commit — never re-baseline one "

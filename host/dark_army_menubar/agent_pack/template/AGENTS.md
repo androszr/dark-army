@@ -164,6 +164,53 @@ after the session ends; otherwise a git-ignored `build` folder in the
 project, which you remove yourself when you finish. Never put them in bare
 `/tmp` or `/private/tmp`: nothing cleans those up.
 
+## Native blocks
+
+Dark Army's panel and phone draw three fenced blocks as pictures from the same
+text; anywhere else the body still reads as an ordinary table or list. Use one
+when a reply or report has numbers to compare, options to weigh or steps to
+follow. Claude gets this from Dark Army's hook too.
+
+- `chart`: a Markdown table (header, `|---|---|` row, data rows). The first
+  column is the row's label; each other column is a number series, one to
+  three of them, at most 24 rows. A number may carry `$`, `€` or `£`, thousands
+  commas, a `%` or a short unit, and is never negative. Example body:
+
+  ```
+  Tests per area
+  | Area | Tests |
+  |---|---|
+  | Mac | 120 |
+  | Phone | 80 |
+  ```
+
+- `compare`: a Markdown table with one row per option: the first cell is the
+  option's name, the other columns its details. At most 12 rows and 6 columns.
+  Example body:
+
+  ```
+  | Option | Cost | Risk |
+  |---|---|---|
+  | Rewrite | high | low |
+  | Patch | low | medium |
+  ```
+
+- `checklist`: up to 40 lines, each `- [ ] text`, `- [x] text` or `1. text`; a
+  line indented two spaces carries on the one above. Example body:
+
+  ```
+  1. [x] Write the test
+  2. [ ] Make it pass
+  3. Ship it
+  ```
+
+Open the fence with exactly the lowercase kind (three backticks and the kind),
+and close it with three backticks. One plain line above the table or list is
+its caption. Choose no colours, sizes or axes: the theme decides. A block over
+a limit (a body of 8,000 bytes, a cell of 160 characters) or broken in any rule
+shows as ordinary code, never cut short, so check the table has a header, an
+alignment row and the same cell count on every row.
+
 ## Finishing a piece of work
 
 When the task is complete and you are not waiting on anything, the final
