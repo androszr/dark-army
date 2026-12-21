@@ -81,12 +81,54 @@ OPENING_PROMPT = (
 #: (`CommRules.chiefStatus`, pinned word for word by `test_comm_rules.py`).
 #: The sealed door counts a phone press by matching it exactly
 #: (`api_server._track_phone_comm`); the words themselves are never sent.
-STATUS_LINE = (
-    "Status and next steps: brief me on what is happening right now from "
-    "the Bearings digest, needs-you first, then ask what next with one "
-    "AskUserQuestion headed Next: up to three concrete next steps you "
-    "propose, your recommendation first, and Stand by for now as the last "
-    "option.")
+#: The chat draws it as its short label (`CommRules.chipLabel`).
+#:
+#: Two endings, one opening. The *plain ending* is used until the Chief
+#: question queue (`dark_army_queue_ask`, `channel_server.QUEUE_ASK_TOOL_NAME`)
+#: exists; the *queue ending* replaces only the last two sentences once it
+#: does. Whichever card lands second takes the matching ending and keeps the
+#: opening (tally and length) as it is.
+STATUS_OPENING = (
+    "Status and next: answer in at most twelve short lines. Open with the "
+    "Tally line of the Bearings digest as it stands now, then each thing "
+    "that needs me, most urgent first, one line each naming the card or the "
+    "agent, then one line on what landed and one on what is underway.")
+STATUS_PLAIN_ENDING = (
+    " End with Next: a numbered list of up to three concrete steps you "
+    "propose, your recommendation first and marked recommended, and Stand by "
+    "for now last. Do not use AskUserQuestion for this; I will answer with a "
+    "number or press Go.")
+STATUS_QUEUE_ENDING = (
+    " End by filing up to three concrete next steps with dark_army_queue_ask, "
+    "your recommendation first, and say in one line that they are in my "
+    "queue. Never use AskUserQuestion.")
+STATUS_LINE = STATUS_OPENING + STATUS_PLAIN_ENDING
+
+#: His other four buttons, `(key, label, line)`, in their row's order after
+#: Status & next. `key` is the `chief_chip_pressed` analytics value; the
+#: lines are the person's own most repeated words, restated byte for byte in
+#: `CommRules.chiefChips` (`test_comm_rules.py`).
+CHIEF_CHIPS = (
+    ("go", "Go", "Proceed with your recommendation."),
+    ("fix", "Fix it",
+     "Find the root cause of what I just showed you, fix it directly from "
+     "here, then commit on main, rebuild and restart."),
+    ("leads", "Leads?",
+     "Are any Lead Agents stuck or idle? Say which, why, and give idle ones "
+     "queued work."),
+    ("lineup", "Lineup",
+     "List the queue and what each Lead Agent is working on, in priority "
+     "order."),
+)
+
+
+def chip_for(text: str) -> str:
+    """The key of an exact `CHIEF_CHIPS` line, whitespace collapsed; else ``""``."""
+    said = " ".join(str(text).split())
+    for key, _label, line in CHIEF_CHIPS:
+        if said == line:
+            return key
+    return ""
 
 #: The row name before anybody asked him anything, and the prefix after.
 READY_NAME = "Bob - Ready"

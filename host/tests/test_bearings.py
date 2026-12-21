@@ -15,6 +15,8 @@ from dark_army_daemon.event_log import _has_forbidden
 NOW = 1_700_000_000.0
 
 EMPTY_TEXT = (
+    "Tally: 0 running · 0 queued · 0 stuck · 0 waiting on merge\n"
+    "\n"
     "## Needs your call\n"
     "Nobody needs your call.\n"
     "\n"
@@ -29,6 +31,8 @@ EMPTY_TEXT = (
 )
 
 FIXTURE_TEXT = (
+    "Tally: 1 running · 1 queued · 0 stuck · 1 waiting on merge\n"
+    "\n"
     "## Needs your call\n"
     "- Cipher wants to run Bash: rm -rf build\n"
     "- Mira asked: Should we ship?\n"
@@ -435,3 +439,50 @@ def test_a_card_already_in_review_and_merge_is_underway_not_the_persons_call():
     assert [i["card_id"] for i in
             bearings.needs_your_call({}, {}, (), [stopped], ())] == ["s"]
     assert bearings.underway({}, [stopped]) == []
+
+
+def test_tally_counts_cards_by_column_and_health():
+    snapshot = {
+        "running": [_row("live-1", "Cipher", 1), _row("sick-1", "Vex", 1),
+                    _row("loose", "Mira", 1)],
+    }
+    cards = [
+        {"id": "ip-live", "title": "Live", "column_name": "in_progress",
+         "session_id": "live-1", "link_state": "live",
+         "run_health": {"class": "large", "attention": False}},
+        {"id": "ip-sick", "title": "Sick", "column_name": "in_progress",
+         "session_id": "sick-1", "link_state": "live",
+         "run_health": {"class": "large", "attention": True}},
+        {"id": "ip-gone", "title": "Gone", "column_name": "in_progress",
+         "session_id": "nobody"},
+        {"id": "b-q", "title": "Queued", "column_name": "backlog",
+         "queue_state": "queued"},
+        {"id": "b-n", "title": "Unqueued", "column_name": "backlog"},
+        {"id": "d-open", "title": "Unreviewed", "column_name": "done",
+         "closed_by": "s-1", "reviewed_at": None},
+        {"id": "d-ok", "title": "Reviewed", "column_name": "done",
+         "closed_by": "s-1", "reviewed_at": 5},
+    ]
+    out = _compose(snapshot=snapshot, cards=cards)
+    assert out["tally"] == {"running": 1, "queued": 1, "stuck": 2,
+                            "waiting_on_merge": 1}
+    assert tuple(out["tally"]) == bearings.TALLY_KEYS
+    assert out["text"].startswith(
+        "Tally: 1 running · 1 queued · 2 stuck · 1 waiting on merge\n\n## ")
+    assert all(isinstance(v, int) and v >= 0 for v in out["tally"].values())
+
+
+def test_tally_is_stable():
+    first = bearings.compose(**_fixture())
+    second = bearings.compose(**_fixture())
+    assert first["tally"] == second["tally"] == {
+        "running": 1, "queued": 1, "stuck": 0, "waiting_on_merge": 1}
+
+
+def test_underway_words_unchanged_by_the_refactor():
+    out = bearings.compose(**_fixture())
+    underway = [s for s in out["sections"] if s["key"] == "underway"][0]
+    assert _texts(underway["items"]) == [
+        "Ledger is on Ship the digest in beta — working, large run",
+        "Cipher is working in alpha on unbound work",
+    ]
