@@ -370,6 +370,46 @@ async def test_a_restart_on_a_folder_holding_earlier_work_says_to_continue_it(
     assert _git(path, "status", "--porcelain").count("\n") == 2
 
 
+@pytest.mark.asyncio
+async def test_start_on_an_ended_card_reuses_its_folder_and_asks_for_a_check(
+        daemon, repo, monkeypatch):
+    """The run ended partway: the new run opens in the same folder, the
+    earlier files stay as they were and it is told to verify them first."""
+    d, store = daemon
+    opened: list = []
+    _stub(d, monkeypatch, repo, opened)
+    card = _make(store, repo)
+    path = worktrees.worktree_dir(repo, card["id"])
+    branch = worktrees.branch_name(card)
+    _git(repo, "worktree", "add", "-q", "-b", branch, path, "main")
+    with open(os.path.join(path, "a.txt"), "a") as fh:
+        fh.write("edited, not committed\n")
+    with open(os.path.join(path, "c.txt"), "w") as fh:
+        fh.write("new, not committed\n")
+    store.record_worktree(card["id"], path, branch)
+    store.update(card["id"], {"column_name": "in_progress",
+                              "session_id": "s-old", "link_state": "ended"})
+    before = _git(path, "status", "--porcelain")
+    d._agents_snapshot_cache = {"running": []}
+    calls: list = []
+    real_run_git = d._run_git
+
+    async def recording(argv, *a, **kw):
+        calls.append(list(argv))
+        return await real_run_git(argv, *a, **kw)
+
+    monkeypatch.setattr(d, "_run_git", recording)
+
+    ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
+    assert ok, detail
+    assert opened[0]["kw"]["cwd"] == path
+    assert not any("worktree" in c and "add" in c for c in calls), calls
+    prompt = next(a for a in opened[0]["argv"]
+                  if dispatch.RESUME_BLOCK_HEAD.strip() in a)
+    assert dispatch.RESUME_ENDED_LINE.strip() in prompt
+    assert _git(path, "status", "--porcelain") == before
+
+
 # --- a batch shares the head's folder --------------------------------------------------
 
 @pytest.mark.asyncio

@@ -49,7 +49,11 @@ executable is resolved:
    reused folder holds earlier work — commits the trunk lacks, or anything
    `git status` lists — the Start prompt ends with `dispatch.resume_block`,
    telling the session to read that work and continue it, never redo or
-   discard it (`_resume_note`; a fresh folder adds nothing).
+   discard it (`_resume_note`; a fresh folder adds nothing). A Start on a
+   card whose run `ended` does the same: the dispatch write clears the stale
+   `session_id` and `session_ended_at` with the `dispatching` link, and the
+   resume note adds `dispatch.RESUME_ENDED_LINE`, asking the new run to
+   check the unverified work against the plan first.
 2. Otherwise, if the head is already being prepared, refuses in
    `dispatch.WORKTREE_PREPARING_REFUSAL`'s words. That constant is
    **transient**: a queued replay holds rather than being dequeued.
