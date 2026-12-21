@@ -22235,6 +22235,45 @@ class BoardVerbsMixin:
             sessions_by_account=sessions, handing_off_by_account=handing,
             helpers_by_account=dict(self._helper_tally))
 
+    def claude_accounts_read(self, now=None) -> dict:
+        """`GET /api/claude-accounts`'s body: the ordered account folders
+        another app on this Mac may run `claude` on, by the launch rule
+        (`launch_accounts.caller_accounts`). In-memory state only, so it is
+        safe on the loop; folders and a room bool, never a reading, label or
+        credential. Any failure answers the switch-off shape, so the caller
+        keeps its own default (`docs/launch-accounts.md`, *Other apps on this
+        Mac ask which account*)."""
+        off = {"schema": launch_accounts.CALLER_SCHEMA, "enabled": False,
+               "accounts": []}
+        rows: list = []
+        try:
+            if self.launch_accounts_enabled:
+                readings = self.launch_account_readings(now)
+                rows = launch_accounts.caller_accounts(
+                    self._launch_accounts_ready(readings), readings,
+                    enabled=True, choice=self.launch_account_choice,
+                    ceiling=float(self.launch_account_five_hour_percent),
+                    seven_day_ceiling=float(
+                        self.launch_account_seven_day_percent),
+                    main_dir=os.path.realpath(os.path.expanduser("~/.claude")),
+                    now=now)
+        except Exception:
+            logger.warning("claude accounts read failed", exc_info=True)
+            rows = []
+        body = off if not rows else {
+            "schema": launch_accounts.CALLER_SCHEMA, "enabled": True,
+            "accounts": rows}
+        try:
+            self.analytics().track("claude_accounts_read", {
+                "first": ("off" if not rows else
+                          "main" if rows[0]["id"] == launch_accounts.MAIN_ID
+                          else "other"),
+                "listed": len(rows),
+                "room": sum(1 for r in rows if r["room"])})
+        except Exception:
+            logger.debug("claude accounts analytics failed", exc_info=True)
+        return body
+
     async def _account_wrap(self, tool: str, argv: list, *, ceiling=None,
                             unknown_holds: bool = False,
                             local: str = "", router: str = "") -> tuple:

@@ -1211,6 +1211,14 @@ six), 404 before the panel has published a list. The panel posts the list and
 `state` reads; none of the verbs is on `LAN_ACTIONS`, `REMOTE_ACTIONS` or
 `SESSION_ACTIONS`. The phone gets nothing.
 
+## Other apps' account read is loopback-only
+
+`GET /api/claude-accounts` is an ungated loopback read like
+`/api/settings-list`, with no CORS header, on no sealed read kind, relay route,
+phone tuple, action list or state section: it names a folder to nothing but a
+process on this Mac (`docs/launch-accounts.md`, *Other apps on this Mac ask
+which account*).
+
 **The `fleet_activity` section rides both sealed doors** (the phone's Menu > Map,
 `docs/fleet-map-contract.md`): in `_OMITTABLE_SECTIONS`, no longer in
 `_LOOPBACK_ONLY_SECTIONS`. Words, ids, counts and call `seq` only; at most eight
