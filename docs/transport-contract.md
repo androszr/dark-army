@@ -1230,3 +1230,25 @@ is the Mac panel's own loopback verb (desk token and Origin through
 `mission_tab_open` takes one **optional string `model`**, a bare Ollama tag (a non-string or one over 100 characters is a 400): Comm's + sends it for Local. It is honoured only while the Mac's own `mission_local_enabled` switch is on (retired 2026-12-20: the app no longer turns it on, so today it is always refused and the rail's Support Agents, the loopback-only `support_open`, is the local door), re-checked against the list Ollama itself reports under `_dispatch_lock`, and refused in words otherwise, never silently dropped; a paired bot's `model` is **dropped** in `_lan_run` by the verified sender and its tab opens on Claude. The `mission` section carries `local_offer` (`offered`, `model`, `label`, `suggested`, `caveat`) and each tab a `local_model`; they hold words and a tag, **no path, URL or key**.
 
 `model = local:<tag>` is accepted on the existing `board_update` / `board_create` `model` field of both sealed doors (shape-checked in the store; Start re-checks the tag against Ollama's live list). `step_model` is **loopback-only**: `_door_payload` drops it from **every** sealed action (not a named list: `board_reset`, `board_reorder` and any verb added later that reads `_board_fields` are covered) on both doors and for the paired bot, dropped rather than refused so the rest of the write lands.
+
+## An answer may be the person's own words (21 Dec 2026)
+
+`answer_question` takes an optional string **`other_text`** on both doors
+(loopback, and the sealed one on `LAN_ACTIONS` and `REMOTE_ACTIONS`; no tuple
+changes). A pick carries `option_index`; an answer in the person's own words
+carries `other_text` and **no** `option_index`: both together, or a
+non-string `other_text`, is a 400. The daemon (`answer_question`,
+`_answer_in_own_words_now`) refuses in words, before any keystroke: a blank
+answer, any C0 control character or DEL (refused, never stripped, like
+`message_card`), more than `OWN_WORDS_MAX_CHARS` (500), a Grok or Codex
+session, a multi-select, preview-layout or option-less question, and the
+existing several-questions, stale-id, permission-prompt and waiting guards.
+`_type_answer_burst` then steps Down (`OWN_WORDS_STEP_KEY`) until
+`prompt_dialogs.claude_own_words_row` reads the free-text row focused on the
+hosted screen, types the words only when it reads focused and empty, and
+presses Enter only once `claude_own_words_typed` sees them in that row. **Never
+a digit, never Escape.** The words reach no journal intent, decision capture,
+diary line, log line or event; `question_answered_own_words` carries `door`,
+`outcome` and `chars_bucket` only. The fixtures under
+`host/tests/fixtures/ask_own_words/` were written by hand from the installed
+client's label and pointer (2.1.352), not recorded.

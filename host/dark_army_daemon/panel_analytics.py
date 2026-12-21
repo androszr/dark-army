@@ -78,7 +78,7 @@ COMM_SURFACES = ("mac", "phone")
 COMM_TARGETS = ("mission", "agent", "unknown")
 COMM_COMPLETIONS = ("slash", "file")
 #: How a hold of the talk shortcut ended (never the words).
-TALK_OUTCOMES = ("sent", "picked", "empty", "refused")
+TALK_OUTCOMES = ("sent", "picked", "other", "empty", "refused")
 COMM_COPIES = ("reply", "markdown", "code")
 CHARS_BUCKETS = ("lt_50", "lt_200", "lt_800", "gte_800")
 COLUMNS = ("prep", "backlog", "in_progress", "done", "other")
@@ -210,7 +210,7 @@ PANEL_EVENTS: dict = {
     "comm_ask_dock_shown": {"surface": _set(("mac",)),
                             "kind": _set(("question", "permission")), "chief": bool},
     # One hold of the Chief Agent's chat mic on the Mac.
-    "comm_mic_used": {"outcome": _set(("sent", "picked", "kept", "empty", "refused"))},
+    "comm_mic_used": {"outcome": _set(("sent", "picked", "other", "kept", "empty", "refused"))},
     # The right column's usage dials: which account's details were opened,
     # by hover or a pinning click, and how full its rings were.
     "usage_dial_opened": {"provider": _set(("claude", "codex", "grok", "other")),
