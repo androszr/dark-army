@@ -1233,6 +1233,11 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// band starts from before `runActive` splits it into working and over.
     var isInFlight: Bool { linkState == "live" || linkState == "dispatching" }
     var sessionEnded: Bool { linkState == "ended" }
+    /// No run holds this card: it never had a session, or the one it had
+    /// `ended`. Start is offered on such a card. The daemon decides at the
+    /// press: it refuses when the recorded session is live again or the card
+    /// is a batch member.
+    var runLinkFree: Bool { sessionId.isEmpty || linkState == "ended" }
     /// A refinement is underway (binding or bound). What draws "refining…" and
     /// withholds Refine.
     var isRefining: Bool { refineState == "dispatching" || refineState == "live" }
