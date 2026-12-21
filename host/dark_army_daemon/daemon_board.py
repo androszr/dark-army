@@ -17751,7 +17751,12 @@ class BoardVerbsMixin:
             return (merges.SCOUT_CARD_REFUSAL,) + out
         if not branch:
             return (merges.NO_BRANCH_REFUSAL,) + out
-        if str(card.get("merge_state") or "") == "merged":
+        if str(card.get("merge_state") or "") == "merged" and (
+                cached or not self._branch_ahead_sync(root, branch)):
+            # A merged mark refuses — unless, at a press (never the
+            # snapshot's cached read, which runs no git), the branch holds
+            # commits the trunk lacks: the mark is stale (an empty close
+            # recorded it, then work was committed) and the press lifts it.
             return (merges.ALREADY_MERGED_REFUSAL,) + out
         refusal = self._merge_manual_refusal(card, cached=cached,
                                              open_ok=open_ok)
@@ -17844,6 +17849,31 @@ class BoardVerbsMixin:
             root)
         return bool(contained)
 
+    def _branch_ahead_sync(self, root: str, branch: str) -> bool:
+        """Whether the branch holds commits the trunk lacks. **Executor.**
+        False when anything cannot be read: only a definite answer lifts a
+        merged mark (`_merge_gate_sync`)."""
+        if not root or not branch:
+            return False
+        trunk = self._merge_trunk_sync(root)
+        if not trunk:
+            return False
+        ok, out, _why = self._git_blocking(
+            merges.argv_ahead_behind(root, f"refs/heads/{trunk}",
+                                     f"refs/heads/{branch}"), root)
+        if not ok:
+            return False
+        return merges.parse_ahead_behind(out)[1] > 0
+
+    def _uncommitted_beside_empty_sync(self, root: str, branch: str,
+                                       path: str) -> bool:
+        """Whether the branch has nothing ahead of the trunk while its
+        folder holds uncommitted work (or cannot be read). **Executor.**"""
+        if not path or not os.path.isdir(path):
+            return False
+        return (not self._folder_settled_sync(path)
+                and self._branch_contained_sync(root, branch))
+
     def _nothing_to_merge_sync(self, card, root: str, branch: str,
                                path: str) -> bool:
         """Whether this Done card's branch brings nothing the trunk lacks.
@@ -17853,6 +17883,10 @@ class BoardVerbsMixin:
         nothing, its empty branch tidied away. False on any doubt: the
         fail-safe answer keeps the press a review."""
         if not root or not branch:
+            return False
+        if path and not self._folder_settled_sync(path):
+            # Uncommitted work in the card's folder is not "nothing": an
+            # empty branch beside it was never merged, only never committed.
             return False
         if self._branch_contained_sync(root, branch):
             return True
@@ -18189,6 +18223,12 @@ class BoardVerbsMixin:
                 skipped.append((title, refusal))
                 continue
             branch = str((card or {}).get("worktree_branch") or "")
+            if branch and await loop.run_in_executor(
+                    None, self._uncommitted_beside_empty_sync, root, branch,
+                    str(_p or "")):
+                # Work in the folder that was never committed: not merged.
+                skipped.append((title, merges.UNCOMMITTED_WORK_REFUSAL))
+                continue
             if branch and await loop.run_in_executor(
                     None, self._branch_contained_sync, root, branch):
                 # Nothing ahead of the trunk: refused in words, and the card
@@ -19122,8 +19162,24 @@ class BoardVerbsMixin:
                 if closed is not None:
                     return closed
             return False, refusal
+        if _branch and _root and str(
+                (_card or {}).get("merge_state") or "") == "merged":
+            # The gate let a merged card through: its branch has commits the
+            # trunk lacks, so the mark is stale. Lift it, so every surface
+            # stops saying merged while the review runs.
+            await self._board_call("record_merge", str(card_id), "")
+            _card = {**_card, "merge_state": "", "merge_note": ""}
+            logger.info("card %s: a stale merged mark was lifted; its branch "
+                        "has commits main lacks", str(card_id)[:8])
         if _branch and _root and not str(
                 (_card or {}).get("merge_state") or ""):
+            loop = asyncio.get_running_loop()
+            if await loop.run_in_executor(
+                    None, self._uncommitted_beside_empty_sync, _root,
+                    _branch, _path):
+                # Never recorded merged: the work is in the folder, not yet
+                # on the branch.
+                return False, merges.UNCOMMITTED_WORK_REFUSAL
             # Nothing ahead of the trunk (a run that changed nothing, its
             # work already on main): no reviewer — it could only say STOP on
             # an empty branch. Recorded merged as a batch MERGE records it,
@@ -20738,6 +20794,11 @@ class BoardVerbsMixin:
                         or str(card.get("worktree_branch") or "")
                         != str(item.get("branch") or "")
                         or str(card.get("merge_state") or "") == "merged"):
+                    continue
+                if not await loop.run_in_executor(
+                        None, self._folder_settled_sync,
+                        str(card.get("worktree_path") or "")):
+                    # Uncommitted work in its folder: never merged yet.
                     continue
                 result = await self._board_call(
                     "record_merge", cid, "merged", merges.ALREADY_MERGED_NOTE)
