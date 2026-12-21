@@ -256,6 +256,11 @@ first line); a status that merely quotes the question draws in full. The Mac cou
 once per question id. Pinned by `test_chief_voice.py` (`-k dock`) and
 `ChiefTalkTests`. What no test sees: whether the motion feels steady.
 
+**The Chief Agent raises no dialogs** (21 Dec 2026): `AskUserQuestion` is denied
+to him at launch, and his "what next" is filed in the person's question queue
+instead (`docs/chief-agent.md`, *The question queue*), so his dock shows only
+permissions. Lead tabs' docks are unchanged.
+
 ## Talk in the Chief Agent's chat (21 Dec 2026)
 
 A hold-to-talk microphone (`ChiefTalkButton`, `ChiefTalk.swift`) sits in his

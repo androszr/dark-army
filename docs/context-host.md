@@ -886,6 +886,7 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   `kind="fleet"` channel event into the Chief Agent's own session, and a
   coordinated card's milestone into its Lead Agents tab through his
   delegate line; `docs/chief-agent.md`).
+  The question queue adds none (`docs/chief-agent.md`).
   Withholding a card (`_parked_reason`, `_finished_quietly`, `_mission_reply`,
   `_handoff_reply`) is not an eighth: none of them types, delivers or evicts.
   `limit_resume.py` shares auto-compact's place and its rules — the same

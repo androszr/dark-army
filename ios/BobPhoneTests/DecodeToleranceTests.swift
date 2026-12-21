@@ -759,4 +759,51 @@ extension DecodeToleranceTests {
     func testANicknameWearsTheFaceOfItsStem() {
         XCTAssertEqual(Cast.character(forNickname: "Cipher-ab12"), "cipher")
     }
+
+    // MARK: - the person's question queue
+
+    func testAnAbsentChiefQueueIsEmpty() throws {
+        let section = try decode(MissionSection.self, #"{"available": true}"#)
+        XCTAssertEqual(section.chiefAsks, [])
+    }
+
+    func testTheChiefQueueDecodesAndAMalformedEntryIsSkipped() throws {
+        let section = try decode(MissionSection.self, #"""
+            {"available": true, "chief_asks": [
+              {"id": "a1", "who": "Chief Agent", "question": "What next?",
+               "options": [{"label": "Merge it", "detail": "reviewed"}, {"detail": "no label"}, 7],
+               "lane": "next", "source": "chief", "group": "chief",
+               "group_label": "Chief Agent", "expires_at": 99.5},
+              {"id": "", "question": "no id"},
+              "garbage",
+              {"id": "b2", "who": "Lead Agents", "question": "Which?"}]}
+            """#)
+        XCTAssertEqual(section.chiefAsks.map(\.id), ["a1", "b2"])
+        XCTAssertEqual(section.chiefAsks[0].options,
+                       [ChiefQueueItem.Option(label: "Merge it", detail: "reviewed")])
+        XCTAssertEqual(section.chiefAsks[0].lane, "next")
+        XCTAssertEqual(section.chiefAsks[0].expiresAt, 99.5)
+        XCTAssertEqual(section.chiefAsks[1].lane, "blocking")
+        XCTAssertEqual(section.chiefAsks[1].source, "delegate")
+        XCTAssertFalse(section.chiefAsks[1].groupBulk)
+    }
+
+    func testTheQueuePaneOpensOnQueueOnlyWhenSomethingWaits() {
+        XCTAssertEqual(ChiefQueuePane.initial(count: 0), .chat)
+        XCTAssertEqual(ChiefQueuePane.initial(count: 2), .queue)
+        XCTAssertEqual(ChiefQueuePane.queueLabel(count: 3), "Queue \u{00B7} 3")
+    }
+
+    func testTheQueueSectionsFollowTheMacsOrder() {
+        let items = [
+            ChiefQueueItem(id: "b1", question: "q", group: "A", groupBulk: true),
+            ChiefQueueItem(id: "b2", question: "q", group: "A", groupBulk: true),
+            ChiefQueueItem(id: "n1", question: "q", lane: "next", source: "chief"),
+        ]
+        let sections = ChiefQueuePane.sections(items)
+        XCTAssertEqual(sections.map(\.lane), ["blocking", "next"])
+        XCTAssertTrue(sections[0].groups[0].bulk)
+        XCTAssertEqual(sections[0].groups[0].items.map(\.id), ["b1", "b2"])
+        XCTAssertFalse(sections[1].groups[0].bulk)
+    }
 }

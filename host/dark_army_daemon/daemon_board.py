@@ -8904,7 +8904,8 @@ class BoardVerbsMixin:
                 chief_mod.allowed_tools(canonical, sorted(roots)),
                 chief_mod.AGENT_NAME,
                 prompt if prompt is not None else chief_mod.OPENING_PROMPT,
-                display_name=chief_mod.DISPLAY_NAME, session_id=session_id)
+                display_name=chief_mod.DISPLAY_NAME, session_id=session_id,
+                disallowed_tools=chief_mod.DISALLOWED_TOOLS)
         else:
             argv = dispatch.mission_argv(
                 executable,

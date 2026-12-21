@@ -1578,6 +1578,8 @@ CHANNEL_MESSAGE_TYPES = (
     # The Chief Agent's three verbs (`daemon_chief.ChiefMixin`): answered
     # like the board verbs; only the Chief Agent may call any of them.
     "chief_start_request", "chief_delegate_request", "chief_review_request",
+    # The Chief Agent files one question in the person's queue.
+    "chief_queue_request",
     # Lead Agents' Done press on a card, only while it carries a hand-off of
     # the Chief Agent's (`ChiefMixin.chief_done_card`).
     "chief_done_request",
@@ -3626,6 +3628,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                         "setting_propose_request", "setting_open_request",
                         "chief_start_request", "chief_delegate_request",
                         "chief_review_request", "chief_done_request",
+                        "chief_queue_request",
                         "handoff_action_request",
                         "pilot_lessons_read_request",
                         "pilot_lessons_write_request"):
@@ -3722,6 +3725,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             return await self._handle_chief_review_request(msg)
         if msg.get("type") == "chief_done_request":
             return await self._handle_chief_done_request(msg)
+        if msg.get("type") == "chief_queue_request":
+            return await self._handle_chief_queue_request(msg)
         if msg.get("type") == "handoff_action_request":
             return await self._handle_handoff_action_request(msg)
         if msg.get("event") == "statusline":

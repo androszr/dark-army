@@ -200,6 +200,12 @@ MISSION_PATH = STATE_DIR / "mission.json"
 # themselves and digests of questions — so it is in `_PRIVATE_FILES`; a missing
 # or damaged file reads as empty.
 CHIEF_LINES_PATH = STATE_DIR / "chief-lines.json"
+# The person's question queue (`chief.py`'s `load_queue`, `daemon_chief.py`):
+# the Chief Agent's Next and the Leads' closing questions waiting on an answer.
+# It holds question words and session ids, so it is in `_PRIVATE_FILES`; a
+# missing or damaged file reads as empty. A card's item is derived from the
+# board and never written.
+CHIEF_QUEUE_PATH = STATE_DIR / "chief-queue.json"
 # The last successful Rebuild & restart (rebuild_state.py): when it started and
 # when it finished, written by the menu-bar app just before it restarts, so the
 # fresh daemon can say the rebuild landed. It also holds the last phone press's
@@ -420,6 +426,7 @@ _PRIVATE_FILES = (MAINTENANCE_PATH.name,
                   # (`CHIEF_LINES_PATH`): removed from the file the moment a
                   # line is typed or handed back, like `steer_queue`.
                   CHIEF_LINES_PATH.name,
+                  CHIEF_QUEUE_PATH.name,
                   # Review runs' records (review_run.py): project roots and
                   # broker handles, so the same ring.
                   "review-runs.json",

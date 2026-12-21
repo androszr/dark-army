@@ -352,7 +352,10 @@ def test_the_bot_never_list_is_exactly_these_four():
         "switch_local",
         # Opening the Chief Agent: the person's delegate, who starts cards
         # and presses Review & merge for them (`docs/chief-agent.md`).
-        "chief_open"}
+        "chief_open",
+        # An answer to a queued question is a person's decision
+        # (`test_chief_queue.py`).
+        "chief_queue_answer"}
 
 
 @pytest.fixture
