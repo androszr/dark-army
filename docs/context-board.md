@@ -344,6 +344,9 @@ card, in `queue_key` order, when a place is free. The count comes from
 when the work does**), the predicate the snapshot publishes as
 `work_active`, never a second walk over `link_state`; a fresh press joins the
 back of the line, and a queued replay is held only by cards queued *before* it.
+A person's (or their Lead's) change of a queued card's score re-places it
+through `move_queued`, by `board_queue.rescore_before_id`, in
+`update_card`; Dark Army's own score suggestion never does.
 
 **A project whose merges keep stopping starts nothing by itself** until a
 person's Resume (`_auto_start_hold`, asked by every automatic start):
@@ -709,8 +712,9 @@ real columns and to what the prompt builders send.
   sort (`CAST('' AS INTEGER)` is 0). Scores are **absolute**: the helper
   sees one card, never the board. The number is the board's first ordering
   term inside every column, so a drag only rearranges cards that share
-  one; the queue, the plan gate, `dispatch.guard` and `start_project` are
-  untouched. `dark_army_add_card` gains **no** priority argument.
+  one; a person's change of a queued card's score also re-places it in the
+  queue (stated under the queue paragraph), and the plan gate,
+  `dispatch.guard` and `start_project` are untouched. `dark_army_add_card` gains **no** priority argument.
   `priority_supported` on `_pipeline_writable()` is the version marker, so
   an older Mac draws the number box **absent** rather than 400ing.
 

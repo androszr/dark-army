@@ -130,6 +130,7 @@ DIARY_EVENTS = {
     "branch_merge_all": "branch_merge_all_started",
     "merge_trip_resumed": "merge_trip_resumed",
     "board_tidy": "board_cards_tidied",
+    "queue_rescored": "queued_card_rescored",
     # Standing loops (`docs/standing-loops.md`).
     "loop_renewed": "loop_renewed",
     "loop_lapsed": "loop_lapsed",
