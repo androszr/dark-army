@@ -64,8 +64,7 @@ tools: Read, Write, Edit, Glob, Grep, Bash
    test can check gets `tests_first.py none --scratch "$SCRATCH" --reason '…'`.
    On a re-dispatch the record exists and is never redone. It is not a gate,
    writes no ledger row and never runs once product code exists.
-4. Implement every step in order (`parts:` under `speed_up: on`: only
-   those). Keep to the plan's scope: if you discover work
+4. Implement every step in order. Keep to the plan's scope: if you discover work
    the plan missed, do it only if it is required for the plan's own acceptance
    criteria to pass — otherwise list it under `Follow-ups` in your report.
 5. Read the ledger, then run the gates in the order `## Gates` states. On
