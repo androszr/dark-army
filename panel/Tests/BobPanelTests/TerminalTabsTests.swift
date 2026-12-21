@@ -6,9 +6,38 @@ import XCTest
 final class TerminalTabsTests: XCTestCase {
     private func entry(_ sid: String, _ project: String, bucket: String = "running",
                        card: String = "", nick: String = "Zosia",
-                       started: Double = 0) -> TerminalTabs.Entry {
+                       started: Double = 0, origin: String = "") -> TerminalTabs.Entry {
         TerminalTabs.Entry(sessionId: sid, project: project, cardTitle: card,
-                           nickname: nick, bucket: bucket, startedAt: started)
+                           nickname: nick, bucket: bucket, startedAt: started,
+                           originBy: origin)
+    }
+
+    func testEntriesDropALeadTabStampedMissionWithHelpers() {
+        let rows = [entry("d", "dark-army", started: 1, origin: "mission"),
+                    entry("c", "dark-army", started: 2, origin: "card"),
+                    entry("l", "dark-army", started: 3)]
+        let kept = TerminalTabs.entries(rows, mission: "m")
+        XCTAssertEqual(kept.map(\.sessionId), ["c", "l"])
+    }
+
+    func testEntriesDropAnUnstampedExtraTabById() {
+        let rows = [entry("t2", "dark-army", started: 1), entry("c", "dark-army", started: 2)]
+        let kept = TerminalTabs.entries(rows, mission: "m", tabs: ["t2"])
+        XCTAssertEqual(kept.map(\.sessionId), ["c"])
+    }
+
+    func testEntriesDropTheChiefTab() {
+        let rows = [entry("chief", "dark-army", started: 1, origin: "mission"),
+                    entry("c", "dark-army", started: 2, origin: "card")]
+        let kept = TerminalTabs.entries(rows, mission: "m", tabs: ["m", "chief"])
+        XCTAssertEqual(kept.map(\.sessionId), ["c"])
+    }
+
+    func testProjectsCountNoLeadTabs() {
+        let rows = [entry("d", "dark-army", origin: "mission"),
+                    entry("c", "dark-army", origin: "card"), entry("l", "dark-army")]
+        let projects = TerminalTabs.projects(TerminalTabs.entries(rows, mission: "m"))
+        XCTAssertEqual(projects.map(\.count), [2])
     }
 
     func testEntriesDropMissionAndDuplicatesAndKeepAStableOrder() {
