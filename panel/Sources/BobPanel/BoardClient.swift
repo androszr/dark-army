@@ -517,6 +517,13 @@ extension DaemonClient {
         await post(["action": "board_merge_trip_resume", "root": root])
     }
 
+    /// Stop a project's speed-up (`board_speed_up_stop`, keyed on `root`).
+    /// It only returns the limit: every agent that was working keeps
+    /// working. The daemon refuses in words when none is on.
+    func stopSpeedUp(root: String) async -> ActionResult {
+        await post(["action": "board_speed_up_stop", "root": root])
+    }
+
     /// The project strip's + (`show`) and confirmed × (not `show`): which
     /// enrolled projects the strip above the board lists. It starts, closes
     /// and moves nothing; a removed project's cards stay under ALL.

@@ -828,7 +828,9 @@ def test_tools_list_names_exactly_the_twenty_seven_verbs():
         # Lead Agents' Done press on a Chief Agent hand-off.
         "dark_army_done_card",
         # Every other press on a Chief Agent hand-off.
-        "dark_army_handoff_action"]
+        "dark_army_handoff_action",
+        # The Chief Agent's speed-up (`daemon_speed_up.py`).
+        "dark_army_speed_up"]
 
 
 def test_host_argument_defaults_to_claude_and_accepts_codex():

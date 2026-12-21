@@ -116,6 +116,10 @@ PHONE_EVENTS: dict = {
     # pressed; the one finding button the phone has (Open the board).
     "phone_history_range_changed": {"range": frozenset({"7d", "30d", "90d"})},
     "phone_history_finding_pressed": {"kind": frozenset({"unmerged"})},
+    # A folded line of Dark Army's own opened in a phone chat (21 Dec 2026).
+    "phone_comm_fold_expanded": {"kind": frozenset({
+        "briefing", "handoff", "milestone", "review", "wake", "nudge", "account",
+        "opening"})},
     "phone_chief_talk_used": {"entry": frozenset({"chat", "control", "widget"}),
                               "mode": frozenset({"hold", "tap", "armed"}),
                               "outcome": frozenset({"sent", "picked", "kept", "empty",

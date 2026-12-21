@@ -78,6 +78,9 @@ enum CommChat {
         /// For `.agent`: the files it handed the person; for `.person`: the
         /// pictures they pasted. In order.
         var files: [String] = []
+        /// For `.person`: set when the words are a line Dark Army typed
+        /// itself (`CommChat.fold`). The role stays `.person`.
+        var fold: Fold? = nil
     }
 
     /// The journal as bubbles, oldest first: empty turns dropped, results
@@ -93,7 +96,8 @@ enum CommChat {
                 // what the person sent.
                 guard !words.isEmpty || !turn.files.isEmpty else { continue }
                 out.append(Bubble(id: turn.seq, role: .person, text: words,
-                                  ts: turn.ts, lastSeq: turn.seq, files: turn.files))
+                                  ts: turn.ts, lastSeq: turn.seq, files: turn.files,
+                                  fold: fold(words)))
             case "agent":
                 guard !words.isEmpty else { continue }
                 out.append(Bubble(id: turn.seq, role: .agent, text: words,
@@ -752,6 +756,92 @@ enum CommChat {
         if s < 3600 { return "\(Int(s / 60))m" }
         if s < 86_400 { return "\(Int(s / 3600))h" }
         return "\(Int(s / 86_400))d"
+    }
+}
+
+// MARK: Dark Army's own lines (21 Dec 2026)
+
+/// The lines Dark Army types into a conversation itself, recognised by a
+/// closed list of exact leading words and drawn folded behind a chevron.
+/// Case-sensitive, at position 0 of the trimmed text, so a person's own
+/// words are never folded. `*` stands for one name: one or more characters
+/// that are not a space, a comma or a line break.
+extension CommChat {
+    enum FoldKind: String, CaseIterable {
+        case briefing, handoff, milestone, review, wake, nudge, account, opening
+    }
+
+    struct Fold: Equatable {
+        var kind: FoldKind
+        /// For a briefing: the change lines it carries; otherwise 0.
+        var changes: Int
+    }
+
+    static let foldLeads: [(lead: String, kind: FoldKind)] = [
+        ("BRIEFING from Dark Army", .briefing),
+        ("From *, the Chief Agent, on the person's behalf, to ", .handoff),
+        ("From Dark Army, for the card you coordinate", .milestone),
+        ("ANALYTICS REVIEW ", .review),
+        ("Goal thread: ", .wake),
+        ("Dark Army noticed the same failure three times in this turn.", .nudge),
+        ("Dark Army is moving this work to another Claude account.", .account),
+        ("Introduce yourselves as Lead Agents in one line", .opening),
+        ("Introduce yourselves as Support Agents in one line", .opening),
+        ("Introduce yourself as *, the Chief Agent, in one line", .opening),
+    ]
+
+    /// Whether `text` begins with `lead`, a `*` taking one name.
+    private static func leads(_ text: String, with lead: String) -> Bool {
+        let parts = lead.components(separatedBy: "*")
+        guard parts.count == 2 else { return text.hasPrefix(lead) }
+        guard text.hasPrefix(parts[0]) else { return false }
+        let rest = text.dropFirst(parts[0].count)
+        let name = rest.prefix { $0 != " " && $0 != "," && !$0.isNewline }
+        guard !name.isEmpty else { return false }
+        return rest.dropFirst(name.count).hasPrefix(parts[1])
+    }
+
+    /// The fold for a person-role line, or nil when the person typed it.
+    static func fold(_ text: String) -> Fold? {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let hit = foldLeads.first(where: { leads(words, with: $0.lead) }) else {
+            return nil
+        }
+        guard hit.kind == .briefing else { return Fold(kind: hit.kind, changes: 0) }
+        var changes = 0
+        let lines = words.components(separatedBy: "\n").dropFirst()
+        for raw in lines {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty { continue }
+            let tail = "\u{2026} and "
+            if line.hasPrefix(tail), line.hasSuffix(" more"),
+               let n = Int(line.dropFirst(tail.count).dropLast(" more".count)) {
+                changes += n
+            } else {
+                changes += 1
+            }
+        }
+        return Fold(kind: .briefing, changes: changes)
+    }
+
+    static func foldLabel(_ kind: FoldKind) -> String {
+        switch kind {
+        case .briefing: return "Briefing"
+        case .handoff: return "Hand-off from the Chief Agent"
+        case .milestone: return "Card milestone"
+        case .review: return "Analytics review"
+        case .wake: return "Goal thread wake"
+        case .nudge: return "Nudge from Dark Army"
+        case .account: return "Account hand-off"
+        case .opening: return "Opening instructions"
+        }
+    }
+
+    /// The collapsed row's words: "Briefing · 2 changes".
+    static func foldLine(_ fold: Fold) -> String {
+        let label = foldLabel(fold.kind)
+        guard fold.kind == .briefing, fold.changes > 0 else { return label }
+        return label + " \u{00B7} \(fold.changes) " + (fold.changes == 1 ? "change" : "changes")
     }
 }
 

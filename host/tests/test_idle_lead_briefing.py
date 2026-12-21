@@ -120,9 +120,9 @@ def test_idle_lead_line_stays_within_its_length():
 def test_the_marks_rank_last_and_survive_a_crowded_briefing():
     assert chief._RANK_MARKS[-2:] == (chief.HELD_SLOT_MARK, chief.IDLE_LEAD_MARK)
     lines = [f"\u2212 Card {i} removed" for i in range(150)]
-    lines += ["\u23f8 Idle Leads: Charlie 14 min.", "\u23f9 Held run places: x"]
+    lines += ["\u23f8 Idle Leads: Charlie 14 min.", "\u23cf Held run places: x"]
     out = chief.render(lines)
-    assert "\u23f8 Idle Leads" in out and "\u23f9 Held run places" in out
+    assert "\u23f8 Idle Leads" in out and "\u23cf Held run places" in out
 
 
 # --- through the Chief Agent's pass --------------------------------------------

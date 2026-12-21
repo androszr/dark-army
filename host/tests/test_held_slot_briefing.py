@@ -51,7 +51,7 @@ def test_held_slot_line_is_empty_without_a_due_card():
 
 def test_held_slot_line_names_the_card_the_agent_and_the_queue():
     line = chief.held_slot_line([("k", "x", 26.4)], {"k": _detail()})
-    assert line.startswith("\u23f9 Run places held with no work")
+    assert line.startswith("\u23cf Run places held with no work")
     for word in ("Right column: show the Chief's team", "(dark-army)", CARD_ID,
                  "Cipher idle 26 min", "8 cards wait for dark-army's 2 places",
                  "never on your own", "Done", "Close", "Send back"):
@@ -131,7 +131,7 @@ async def _at(d, t, quiet):
 
 def _held_lines(pushed):
     return [ln for t in pushed for ln in t.splitlines()
-            if ln.startswith("\u23f9")]
+            if ln.startswith("\u23cf")]
 
 
 @pytest.mark.asyncio

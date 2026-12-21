@@ -928,6 +928,6 @@ Focus on mount, Escape reaching the composer before `RailLayout.escapeRung`,
 ↑ recall, the "…" menu once a chat has words, `/` and `@` completion and the
 picture tiles: `docs/comm-composer.md`. Event `comm_completion_used {kind}`.
 Question dock, Chief Agent chat mic, replies read aloud: `docs/comm-composer.md`.
-Copy (the run's hover row, a code block's 22 pt header), earlier messages
-loading at the top, day dividers: *Reading and history* there; event
+Copy (hover row, code header), earlier messages at the top, day dividers,
+selecting across messages: *Reading and history* there; event
 `comm_copy_pressed {surface, what}`.

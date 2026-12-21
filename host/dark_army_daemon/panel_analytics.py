@@ -75,6 +75,10 @@ REASONS = ("refused", "conflict", "too_large", "rate", "server", "no_answer",
 #: The kind of refusal (`refusals.CODES`), plus `none` for a non-409.
 REFUSAL_CODES = _REFUSAL_CODES + ("none",)
 COMM_SURFACES = ("mac", "phone")
+#: The kinds of line Dark Army types itself that a chat folds
+#: (`CommChat.FoldKind`, pinned by `test_comm_fold.py`).
+COMM_FOLD_KINDS = ("briefing", "handoff", "milestone", "review", "wake", "nudge",
+                   "account", "opening")
 COMM_TARGETS = ("mission", "agent", "unknown")
 COMM_COMPLETIONS = ("slash", "file")
 #: How a hold of the talk shortcut ended (never the words).
@@ -205,6 +209,14 @@ PANEL_EVENTS: dict = {
     "comm_completion_used": {"kind": _set(COMM_COMPLETIONS)},
     "comm_copy_pressed": {"surface": _set(COMM_SURFACES),
                           "what": _set(COMM_COPIES)},
+    # A folded line of Dark Army's own opened in a chat (21 Dec 2026).
+    "comm_fold_expanded": {"surface": _set(("mac",)), "kind": _set(COMM_FOLD_KINDS)},
+    # Several whole messages copied from a Mac chat: drag across messages,
+    # shift-click or Select All, then Copy
+    # (`plans/2026-12-21-chat-select-across-lines.md`).
+    "comm_selection_copied": {"surface": _set(("mac",)),
+                              "messages": (1, 400),
+                              "via": _set(("drag", "shift", "all"))},
     # An agent banner's monitor opened from the chat, with what the chat knew
     # of its helper: running, done, or unknown where nobody said.
     "comm_banner_opened": {"surface": _set(COMM_SURFACES),
