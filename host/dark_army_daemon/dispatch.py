@@ -842,10 +842,27 @@ def is_transient(detail: str) -> bool:
     return str(detail or "") in _TRANSIENT_REFUSALS
 
 
+def ended_run_restartable(card: dict, live_session_ids) -> bool:
+    """Whether this card's run has really gone, so a Start may open a new one.
+
+    Pure. True only for an `ended` link whose recorded session is not among
+    `live_session_ids` (an `ended` card flips back to `live` when its session
+    returns) and which is no batch member (a batch member its session moved
+    past is `ended` while that session lives on, on the next card).
+    """
+    card = card or {}
+    if str(card.get("link_state") or "") != "ended":
+        return False
+    if str(card.get("batch_id") or ""):
+        return False
+    return str(card.get("session_id") or "") not in set(live_session_ids or ())
+
+
 def guard(card: dict, *, roots: Iterable[str], in_flight: Iterable[dict],
           now: float, last_attempt: Optional[float] = None,
           local_tags: Iterable[str] = (),
-          router_models: Iterable[str] = ()) -> tuple:
+          router_models: Iterable[str] = (),
+          live_session_ids: Optional[Iterable[str]] = None) -> tuple:
     """Whether this card may be dispatched right now. `(ok, detail)`.
 
     `local_tags` is the tag list Ollama itself reported on this Mac, last
@@ -857,12 +874,18 @@ def guard(card: dict, *, roots: Iterable[str], in_flight: Iterable[dict],
     Pure, and given the card as the store just returned it — the point of the
     check is that it is made against the database at the moment of dispatch
     rather than against whatever a surface last rendered.
+
+    `live_session_ids`, when given, is the set of sessions alive at this
+    instant; with it an `ended`, unbatched card whose session is not in it may
+    be started again. `None` (a batch, a replay) keeps the id-only refusal.
     """
     if not card:
         return False, "no such card"
     if card.get("column_name") not in _STARTABLE_COLUMNS:
         return False, "only a card in Prep, Backlog or In progress can be started"
-    if card.get("session_id"):
+    if card.get("session_id") and not (
+            live_session_ids is not None
+            and ended_run_restartable(card, live_session_ids)):
         return False, "this card is already being worked on"
     if card.get("link_state") == "dispatching":
         return False, "this card is already starting"
@@ -1623,7 +1646,15 @@ def door_block(rubric: dict) -> str:
 RESUME_BLOCK_HEAD = "\n\nThis card was started before and its folder still holds that run's work"
 
 
-def resume_block(*, branch: str, commits: int, changed: int) -> str:
+#: Appended to the resume note when the earlier run `ended` unclosed.
+RESUME_ENDED_LINE = (
+    "\nThe earlier run ended before it closed this card, so none of that work "
+    "has been verified yet: before building anything more, run the plan's "
+    "acceptance criteria against what is in this folder and fix what fails.")
+
+
+def resume_block(*, branch: str, commits: int, changed: int,
+                 ended: bool = False) -> str:
     """The pick-up-where-it-left-off note for a Start that reopens a card's
     folder holding an earlier run's work, or `""` when there is none.
 
@@ -1645,12 +1676,13 @@ def resume_block(*, branch: str, commits: int, changed: int) -> str:
     if changed:
         held.append(f"{changed} uncommitted "
                     f"file{'s' if changed != 1 else ''}")
-    return (RESUME_BLOCK_HEAD + " (" + " and ".join(held) + ").\n"
+    note = (RESUME_BLOCK_HEAD + " (" + " and ".join(held) + ").\n"
             "Pick up where it left off: first read `git status`, `git log` "
             "and `git diff` in this folder, compare them with the plan, and "
             "continue from there. Keep what is already done and correct; "
             "redo only what is missing or wrong. Never reset, stash, check "
             "out over or delete that work.")
+    return note + RESUME_ENDED_LINE if ended else note
 
 
 def refine_guard(card: dict, *, roots: Iterable[str], in_flight: Iterable[dict],
