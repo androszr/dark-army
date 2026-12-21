@@ -1067,3 +1067,31 @@ async def test_a_local_switch_refused_as_busy_is_not_retried(world, monkeypatch)
     assert ep.state == ah.GAVE_UP and ep.fail_reason == "launch_refused"
     assert w.kinds() == ["session_switch_local_failed"]
     assert ep.busy_retries == 0 and ep.retry_at == 0.0
+
+
+@pytest.mark.asyncio
+async def test_a_retry_that_raises_before_its_spawn_is_not_read_as_busy(
+        world, monkeypatch):
+    """The busy test reads this try's refusal only: a retry that raises
+    before it reaches the spawn gives up, never waits again on the last
+    try's sentence."""
+    w = world
+    _lead_agents(w)
+    w.d._mission_attempt = time.time()
+    w.d._decide_account_handoffs({"waiting": [w.row()]})
+    await w.flush()
+    ep = w.d._handoff_policy().episode("old")
+    assert ep.state == ah.PAUSED and ep.refusal == COOLDOWN_WORDS
+
+    def boom(*_a, **_k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(w.d, "_handoff_write_brief", boom)
+    ep.retry_at = 1.0
+    w.d._decide_account_handoffs({"waiting": [w.row()]})
+    await w.flush()
+    assert w.spawned == []
+    assert w.kinds() == ["session_handoff_failed"]
+    detail = w.events[0][1]["detail"]
+    assert detail["reason"] == "launch_refused" and detail["busy_retries"] == 1
+    assert not w.d._handoff_policy().owns("old")
