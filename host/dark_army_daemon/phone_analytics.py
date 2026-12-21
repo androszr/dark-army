@@ -33,7 +33,8 @@ SEEN_BATCHES = 32
 
 #: The phone's screens (`PhoneScreen` raw values, byte for byte).
 PHONE_SCREENS = (
-    "dashboard", "fleet", "board", "comm", "menu", "menu_history",
+    "dashboard", "fleet", "board", "chief", "comm", "menu",
+    "menu_history",
     "menu_scouting", "menu_checks", "menu_plans", "menu_rebuild",
     "menu_design_system", "menu_terminals", "menu_files", "menu_flags",
     "menu_autopilot", "menu_map", "usage", "profile", "needs_you", "composer",
