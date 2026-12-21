@@ -582,6 +582,21 @@ struct MissionChatPane: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let foot = "commchat.foot"
+    /// The pane's height, for the dock's cap (view-local, moves by > 1 pt).
+    @State private var paneHeight: Double = 0
+    /// The ask ids already counted in `comm_ask_dock_shown`.
+    @State private var dockSeen = CommDockSeen()
+    private var dockCap: Double { max(120, paneHeight * CommChat.askDockMaxFraction) }
+    private var askKey: String { questions.first?.id ?? permissions.first?.requestId ?? "" }
+
+    private func trackDock(_ key: String) {
+        guard !key.isEmpty, dockSeen.ids.insert(key).inserted else { return }
+        PanelAnalytics.track("comm_ask_dock_shown", [
+            "surface": "mac",
+            "kind": permissions.isEmpty ? "question" : "permission",
+            "chief": chief,
+        ])
+    }
 
     init(session: String, client: DaemonClient, status: String,
          onInputFocus: @escaping (Bool) -> Void = { _ in },
@@ -665,14 +680,17 @@ struct MissionChatPane: View {
                 // No veil (13 Dec 2026): a conversation already held shows at
                 // once at its newest message; a cold read is one quiet row.
             CommNewPill(reader: reader)
-            if let answers {
-                if !permissions.isEmpty || !questions.isEmpty {
-                    answerCard(answers)
-                } else {
-                    answerBars(answers)
-                }
-            } else if !permissions.isEmpty || !questions.isEmpty {
-                askCard
+            if let answers, permissions.isEmpty, questions.isEmpty {
+                answerBars(answers)
+            }
+            // One fixed dock, always in the layout: it holds its height from
+            // one question to the next, so the messages above never jump
+            // (`CommChat.askDockShows`, 21 Dec 2026).
+            CommAskDock(hasAsk: !permissions.isEmpty || !questions.isEmpty,
+                        cap: dockCap,
+                        key: questions.first?.id ?? permissions.first?.requestId ?? "",
+                        onHeight: { if reader.atBottom { reader.snapToFoot?() } }) {
+                askDockContent
             }
             CommComposerMac(session: session, name: name, canAsk: canAsk,
                             folder: row?.0.cwd ?? "",
@@ -684,15 +702,36 @@ struct MissionChatPane: View {
                                 : canAsk ? phasePlaceholder : unavailable,
                             dictation: facts.facts.dictation,
                             onInputFocus: onInputFocus,
-                            press: press, send: send, complete: complete)
+                            press: press, send: send, complete: complete,
+                            chiefRelease: chief ? chiefRelease : nil)
                 .equatable()
         }
         .background(Theme.bg)
+        .background(GeometryReader { geo in
+            Color.clear.onAppear { paneHeight = geo.size.height }
+                .onChange(of: geo.size.height) { _, h in
+                    if abs(h - paneHeight) > 1 { paneHeight = h }
+                }
+        })
+        .onChange(of: askKey, initial: true) { _, key in trackDock(key) }
         .task(id: "\(session)|\(running)|\(echoes.filter { $0.refusal.isEmpty }.count)") {
             await follow()
         }
         .onChange(of: visible) { _, now in if now { pace.touch() } }
         .onDisappear { onInputFocus(false) }
+    }
+
+    /// A line spoken into the Chief Agent's mic: send, pick his open option
+    /// (the same press the answer bars make) or keep the words.
+    private func chiefRelease(_ words: String) -> ChiefTalkDecision {
+        let decision = ChiefTalkDecision.after(words: words, canAsk: canAsk, questions: questions)
+        if case .pick(let index) = decision, let open = ChiefTalkPick.openQuestion(questions) {
+            let sid = session
+            Task { @MainActor in
+                _ = await client.answerQuestion(sid, questionId: open.id, index: index)
+            }
+        }
+        return decision
     }
 
     private func follow() async {
@@ -827,6 +866,11 @@ struct MissionChatPane: View {
             })
             .onAppear {
                 proxy.scrollTo(Self.foot, anchor: .bottom)
+                reader.snapToFoot = {
+                    withTransaction(Transaction(animation: nil)) {
+                        proxy.scrollTo(Self.foot, anchor: .bottom)
+                    }
+                }
                 // The pill's press: to the newest message, gliding.
                 reader.jump = {
                     Motion.animate(.easeOut(duration: 0.2), reduced: reduceMotion) {
@@ -1071,74 +1115,54 @@ struct MissionChatPane: View {
             .environment(\.answerProse, true)
     }
 
-    private func answerCard(_ answers: CommAnswers) -> some View {
+    /// What the dock holds: the lead, then the answer bars (or the plain
+    /// ask), then the terminal route. The dock's own frame, tint and
+    /// padding wrap it (`CommAskDock`).
+    @ViewBuilder
+    private var askDockContent: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(askLead.uppercased())
                 .font(Theme.mono(10, weight: .semibold))
                 .tracking(0.8)
                 .foregroundStyle(Theme.attention)
-            if permissions.isEmpty, questions.count == 1 {
-                Text(questions[0].text)
-                    .font(Theme.prose(13, weight: .medium))
-                    .foregroundStyle(Theme.text)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            answerBars(answers)
-            Button("Answer in the terminal") { onShowTerminal() }
-                .buttonStyle(.plain)
-                .font(Theme.mono(10))
-                .foregroundStyle(Theme.dim)
-                .clickable()
-                .accessibilityHint("Opens the terminal, to type an answer that is not on the list")
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.attention.opacity(0.08)))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.attention.opacity(0.5), lineWidth: 1))
-        .padding(.horizontal, 18)
-        .padding(.bottom, 6)
-        .frame(maxWidth: 860)
-        .frame(maxWidth: .infinity)
-        .id(questions.first?.id ?? permissions.first?.requestId ?? "")
-        .transition(.opacity)
-    }
-
-    private var askCard: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(askLead.uppercased())
-                .font(Theme.mono(10, weight: .semibold))
-                .tracking(0.8)
-                .foregroundStyle(Theme.attention)
-            ForEach(permissions) { prompt in
-                Text("Wants to run \(prompt.toolName)\(prompt.detail.isEmpty ? "" : ": \(prompt.detail)")")
-                    .font(Theme.prose(12))
-                    .foregroundStyle(Theme.text)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            ForEach(Array(questions.enumerated()), id: \.offset) { _, question in
-                Text(question.text)
-                    .font(Theme.prose(12))
-                    .foregroundStyle(Theme.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                if !question.options.isEmpty {
-                    Text(question.options.map { "· \($0)" }.joined(separator: "   "))
-                        .font(Theme.mono(10))
-                        .foregroundStyle(Theme.dim)
+            if let answers {
+                if permissions.isEmpty, questions.count == 1 {
+                    Text(questions[0].text)
+                        .font(Theme.prose(13, weight: .medium))
+                        .foregroundStyle(Theme.text)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                answerBars(answers)
+                Button("Answer in the terminal") { onShowTerminal() }
+                    .buttonStyle(.plain)
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.dim)
+                    .clickable()
+                    .accessibilityHint("Opens the terminal, to type an answer that is not on the list")
+            } else {
+                ForEach(permissions) { prompt in
+                    Text("Wants to run \(prompt.toolName)\(prompt.detail.isEmpty ? "" : ": \(prompt.detail)")")
+                        .font(Theme.prose(12))
+                        .foregroundStyle(Theme.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                ForEach(Array(questions.enumerated()), id: \.offset) { _, question in
+                    Text(question.text)
+                        .font(Theme.prose(12))
+                        .foregroundStyle(Theme.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !question.options.isEmpty {
+                        Text(question.options.map { "· \($0)" }.joined(separator: "   "))
+                            .font(Theme.mono(10))
+                            .foregroundStyle(Theme.dim)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Button("Answer in the terminal") { onShowTerminal() }
+                    .buttonStyle(AlarmOutline(color: Theme.attention, size: 10))
+                    .clickable()
             }
-            Button("Answer in the terminal") { onShowTerminal() }
-                .buttonStyle(AlarmOutline(color: Theme.attention, size: 10))
-                .clickable()
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.attention.opacity(0.08)))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.attention.opacity(0.5), lineWidth: 1))
-        .padding(.horizontal, 18)
-        .padding(.bottom, 6)
-        .frame(maxWidth: 860)
-        .frame(maxWidth: .infinity)
     }
 
     // MARK: the composer
@@ -1229,6 +1253,111 @@ struct MissionChatPane: View {
     }
 }
 
+// MARK: the question dock
+
+/// Ask ids already counted (a reference, so counting redraws nothing).
+final class CommDockSeen { var ids: Set<String> = [] }
+
+private struct CommDockHeight: PreferenceKey {
+    static let defaultValue: Double = 0
+    static func reduce(value: inout Double, nextValue: () -> Double) { value = max(value, nextValue()) }
+}
+
+/// The fixed box above the composer that holds the open question or
+/// permission. Always in the layout; its height is the largest its content
+/// measured within one run of questions, capped (`CommChat.askDockHeight`),
+/// so a new question changes the words in place and the messages above never
+/// move. For `CommChat.askSettle` after the last ask clears it stays and says
+/// the answer went in.
+private struct CommAskDock<Content: View>: View {
+    let hasAsk: Bool
+    let cap: Double
+    let key: String
+    let onHeight: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    @State private var shown = false
+    @State private var measured: Double = 0
+    @State private var held: Double = 0
+    @State private var clearedAt: Double?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var height: Double { CommChat.askDockHeight(measured: measured, held: held, cap: cap) }
+
+    private var measuredContent: some View {
+        ZStack {
+            if hasAsk {
+                content().id(key).transition(.opacity)
+            } else {
+                Text(CommChat.askAnsweredLine)
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.dim)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .transition(.opacity)
+            }
+        }
+        .animation(Motion.animation(.easeInOut(duration: 0.15), reduced: reduceMotion),
+                   value: hasAsk ? key : "")
+        .padding(.vertical, 12)
+        .background(GeometryReader { geo in
+            Color.clear.preference(key: CommDockHeight.self, value: geo.size.height)
+        })
+    }
+
+    var body: some View {
+        Group {
+            if shown || hasAsk {
+                Group {
+                    if height > 0 {
+                        ScrollView { measuredContent }
+                            .scrollBounceBehavior(.basedOnSize)
+                            .frame(height: height)
+                    } else {
+                        // Before the first measure: size to the content, never
+                        // to everything a ScrollView is offered.
+                        measuredContent
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Theme.attention.opacity(0.08)))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.attention.opacity(0.5), lineWidth: 1))
+                .padding(.horizontal, 18)
+                .padding(.bottom, 6)
+                .frame(maxWidth: 860)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .onPreferenceChange(CommDockHeight.self) { h in
+            guard abs(h - measured) > 1 else { return }
+            measured = h
+            held = max(held, min(h, cap))
+            onHeight()
+        }
+        .onChange(of: hasAsk, initial: true) { _, now in
+            if now {
+                clearedAt = nil
+                if !shown { shown = true; onHeight() }
+            } else if shown {
+                let at = Date().timeIntervalSince1970
+                clearedAt = at
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: UInt64(CommChat.askSettle * 1_000_000_000) + 50_000_000)
+                    guard clearedAt == at,
+                          !CommChat.askDockShows(hasAsk: hasAsk, clearedAt: at,
+                                                 now: Date().timeIntervalSince1970) else { return }
+                    shown = false
+                    measured = 0
+                    held = 0
+                    clearedAt = nil
+                    onHeight()
+                }
+            }
+        }
+    }
+}
+
 // MARK: where the reader is
 
 /// Where the reader is in the conversation and how many messages arrived
@@ -1241,6 +1370,8 @@ final class CommReader: ObservableObject {
     @Published var unseen = 0
     /// Scroll to the newest message (set by the pane's scroll reader).
     var jump: (() -> Void)?
+    /// Scroll to the newest message without animation (the dock's height moved).
+    var snapToFoot: (() -> Void)?
 
     func reached() {
         if !atBottom { atBottom = true }
@@ -1404,6 +1535,8 @@ private struct CommComposerMac: View, Equatable {
     let send: (String) -> Bool
     /// The `/` and `@` popover's read (kind, typed text).
     let complete: (String, String) async -> [CommCompletionItem]
+    /// The Chief Agent's chat mic: what a spoken line does. Nil elsewhere.
+    let chiefRelease: ((String) -> ChiefTalkDecision)?
 
     /// Skipped (`.equatable()`) when none of its values moved: a frame for
     /// the session re-runs the pane, never the field. The closures are not
@@ -1436,7 +1569,9 @@ private struct CommComposerMac: View, Equatable {
          chips: Bool, chief: Bool = false, hasMessages: Bool = false, placeholder: String, dictation: Bool,
          onInputFocus: @escaping (Bool) -> Void,
          press: @escaping (String) -> Void, send: @escaping (String) -> Bool,
-         complete: @escaping (String, String) async -> [CommCompletionItem] = { _, _ in [] }) {
+         complete: @escaping (String, String) async -> [CommCompletionItem] = { _, _ in [] },
+         chiefRelease: ((String) -> ChiefTalkDecision)? = nil) {
+        self.chiefRelease = chiefRelease
         self.session = session
         self.name = name
         self.canAsk = canAsk
@@ -1461,10 +1596,20 @@ private struct CommComposerMac: View, Equatable {
     /// When the last message went out: the dock plays the terminal's Enter
     /// episode from then (`CyberField`), nil at rest.
     @State private var sentAt: Double?
+    /// A line about the last spoken hold ("pick an answer above"), cleared
+    /// by the next hold.
+    @State private var voiceNote = ""
 
     var body: some View {
         VStack(spacing: 8) {
             if chief { statusRow }
+            if !voiceNote.isEmpty {
+                Text(voiceNote)
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.dim)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if CommRules.showsChips(messageCount: hasMessages ? 1 : 0), chips {
                 chipRow
             }
@@ -1521,6 +1666,10 @@ private struct CommComposerMac: View, Equatable {
                         engagement.engaged = true
                         focused = true
                     })
+                }
+                if let chiefRelease {
+                    ChiefTalkButton(draft: $draft, note: $voiceNote, canAsk: canAsk,
+                                    release: chiefRelease, submit: { submit() })
                 }
                 if stopShown {
                     Button { press(CommRules.stopKey) } label: {

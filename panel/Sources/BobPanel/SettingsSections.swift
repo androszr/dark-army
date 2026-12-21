@@ -25,7 +25,7 @@ enum SettingsSectionID: String, CaseIterable, Identifiable {
     var subtitle: String {
         switch self {
         case .general:
-            return "How Dark Army gets your attention, how big the panel draws, dictation, and talking to Lead Agents."
+            return "How Dark Army gets your attention, how big the panel draws, dictation, and talking to the Chief Agent."
         case .sessions:
             return "What Dark Army does inside a running session."
         case .board:

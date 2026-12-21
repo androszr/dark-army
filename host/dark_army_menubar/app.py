@@ -1066,6 +1066,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # Hold to talk to Lead Agents from any app. Off by default;
             # the key reads the default when the stored value is malformed.
             "talk_enabled": prefs.get("talk_enabled") is True,
+            "talk_to_chief": prefs.get("talk_to_chief") is not False,
             "talk_shortcut": _talk_shortcut_or_default(
                 prefs.get("talk_shortcut")),
             # Whether a card arriving in Done disposes the terminal tab.
@@ -3409,6 +3410,13 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         self._settings["talk_enabled"] = bool(enabled)
         save_preferences(updates={"talk_enabled": bool(enabled)})
 
+    def _set_talk_to_chief(self, enabled) -> None:
+        """The talk key goes to the Chief Agent (on) or to Lead Agents (off).
+        A preference only, like `_set_talk_enabled`: the panel reads it off
+        the next context push."""
+        self._settings["talk_to_chief"] = bool(enabled)
+        save_preferences(updates={"talk_to_chief": bool(enabled)})
+
     def _set_talk_shortcut(self, value) -> None:
         """Remember the talk key, or decline it with one log line.
 
@@ -4506,6 +4514,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_battery_buzz_percent":   lambda app, v: app._set_battery_buzz_percent(int(v)),
         "set_dictation_shortcut":     lambda app, v: app._set_dictation_shortcut(v),
         "set_talk_enabled":           lambda app, v: app._set_talk_enabled(bool(v)),
+        "set_talk_to_chief":          lambda app, v: app._set_talk_to_chief(bool(v)),
         "set_talk_shortcut":          lambda app, v: app._set_talk_shortcut(v),
         "dictate":                    lambda app, _v: app._on_dictate(),
         "dictate_down":               lambda app, _v: app._on_dictate_down(),
@@ -4696,6 +4705,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 # validation the setter uses, so a malformed stored value
                 # reaches the panel as the default and never as garbage.
                 "talk_enabled": self._settings.get("talk_enabled") is True,
+                "talk_to_chief": self._settings.get("talk_to_chief") is not False,
                 "talk_shortcut": _talk_shortcut_or_default(
                     self._settings.get("talk_shortcut")),
                 # Which model each agent runs on, for the settings window:

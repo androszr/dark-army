@@ -108,6 +108,31 @@ def test_the_talk_preferences_default_off_with_control_option_space():
         "key_code": 49, "modifiers": 786432, "label": "⌃⌥Space"}
 
 
+def test_the_talk_key_goes_to_the_chief_agent_by_default():
+    assert DEFAULTS["talk_to_chief"] is True
+
+
+def test_set_talk_to_chief_is_a_panel_action_and_stores_a_bool(monkeypatch):
+    assert "set_talk_to_chief" in BobCompanionApp.PANEL_ACTIONS
+    saved = []
+    monkeypatch.setattr(A, "save_preferences", lambda updates: saved.append(updates))
+    instance = _action_app()
+    _dispatch(instance, "set_talk_to_chief", False)
+    assert instance._settings["talk_to_chief"] is False
+    _dispatch(instance, "set_talk_to_chief", 1)
+    assert instance._settings["talk_to_chief"] is True
+    assert saved == [{"talk_to_chief": False}, {"talk_to_chief": True}]
+
+
+def test_the_context_push_carries_talk_to_chief_absent_meaning_on():
+    app = _pushing_app({})
+    app._push_panel_context()
+    assert app._panel.contexts[-1]["settings"]["talk_to_chief"] is True
+    off = _pushing_app({"talk_to_chief": False})
+    off._push_panel_context()
+    assert off._panel.contexts[-1]["settings"]["talk_to_chief"] is False
+
+
 # (5)(6) the two actions ------------------------------------------------------
 
 def test_both_talk_actions_are_panel_actions_and_store(monkeypatch):

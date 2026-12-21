@@ -256,12 +256,13 @@ enum TalkRules {
     static let heading = "Lead Agents"
 
     /// The line the pill draws for a phase while a hold is in flight.
-    static func pillLine(phase: Phase, words: String, message: String) -> String {
+    static func pillLine(phase: Phase, words: String, message: String,
+                         target: Target = .lead) -> String {
         switch phase {
         case .listening: return words.isEmpty ? listeningLine : words
-        case .starting: return startingLine
+        case .starting: return startingLine(target)
         case .sending: return sendingLine
-        case .waiting: return waitingLine
+        case .waiting: return waitingLine(target)
         case .empty: return emptyLine
         case .refused: return message
         case .reply, .asking, .idle: return message
@@ -277,6 +278,35 @@ enum TalkRules {
         }
         return "…" + cut
     }
+
+    // MARK: Target
+
+    /// Whom a held line goes to: Lead Agents as before, or the Chief Agent
+    /// (the default since 21 Dec 2026, `talk_to_chief`).
+    enum Target: Equatable {
+        case lead
+        case chief
+    }
+
+    static func heading(_ t: Target) -> String {
+        t == .chief ? "Chief Agent" : heading
+    }
+    static func startingLine(_ t: Target) -> String {
+        t == .chief ? "starting the Chief Agent…" : startingLine
+    }
+    static func waitingLine(_ t: Target) -> String {
+        t == .chief ? "waiting for the Chief Agent…" : waitingLine
+    }
+    static func askingLine(_ t: Target) -> String {
+        t == .chief ? "The Chief Agent is asking you \u{2014} pick an answer in his chat." : askingLine
+    }
+    static func openLabel(_ t: Target) -> String {
+        t == .chief ? "Open Chief Agent" : openComm
+    }
+    static func startTimeoutLine(_ t: Target) -> String {
+        t == .chief ? "The Chief Agent did not start in time. Open his chat to see why." : startTimeoutLine
+    }
+    static let chiefUnavailableLine = "This Mac's Dark Army cannot start the Chief Agent."
 
     // MARK: Outcome
 
