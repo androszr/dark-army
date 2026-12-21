@@ -463,6 +463,42 @@ def choose_helper(accounts_ready: Iterable[Mapping], readings: Mapping, *,
     return dict(acc), "ready"
 
 
+CALLER_SCHEMA = 1
+
+
+def caller_accounts(accounts_ready: Iterable[Mapping], readings: Mapping, *,
+                    enabled: bool, choice: str, ceiling: Optional[float] = None,
+                    seven_day_ceiling: Optional[float] = None,
+                    main_dir: str = "", now: Optional[float] = None) -> list:
+    """The ordered candidates another app on this Mac may run `claude` on
+    (`GET /api/claude-accounts`): `[{"id", "config_dir", "room"}]`, empty with
+    the switch off. First the account `choose` picks for a launch now, then
+    the other ready accounts (Main included) in Automatic's walk order, those
+    with room ahead of full ones. `room` is False at or over a limit; no
+    reading, or a passed reset, reads room. Folders and a bool only. Pure;
+    reads no credential."""
+    if not enabled:
+        return []
+    now = time.time() if now is None else now
+    accounts = [a for a in accounts_ready if isinstance(a, Mapping)]
+    first, _reason = choose(accounts, readings, enabled=True, choice=choice,
+                            ceiling=ceiling, seven_day_ceiling=seven_day_ceiling,
+                            unknown_holds=False, now=now)
+
+    def room(acc: Mapping) -> bool:
+        return near_limit(readings.get(acc.get("id")), ceiling, now,
+                          seven_day_ceiling=seven_day_ceiling) is not True
+
+    walk = [main_account()] + [a for a in accounts if a.get("ready")]
+    rest = [a for a in walk if a.get("id") != first.get("id")]
+    rest.sort(key=lambda a: not room(a))
+    return [{"id": str(a["id"]),
+             "config_dir": (main_dir if a["id"] == MAIN_ID
+                            else str(a.get("config_dir") or "")),
+             "room": room(a)}
+            for a in [first] + rest]
+
+
 def helper_decision(account: Mapping, reason: str, choice: str,
                     now: Optional[float] = None) -> dict:
     """What the helper wrappers read from `helper-account.json`: ids and an

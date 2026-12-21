@@ -2361,6 +2361,16 @@ class ApiServer:
                 return 404, "text/plain; charset=utf-8", \
                     (setting_asks.NO_LIST_REFUSAL + "\n").encode("utf-8")
             return 200, "text/plain; charset=utf-8", text.encode("utf-8")
+        if request.path == "/api/claude-accounts" and request.method == "GET":
+            # An ungated loopback read like `/api/settings-list`: past
+            # `_loopback_host`, on no sealed door and no action list.
+            # Folders and a room bool only; never a reading, label, email
+            # or key (`docs/launch-accounts.md`, *Other apps on this Mac ask
+            # which account*). No Access-Control-Allow-Origin, ever.
+            read = getattr(self._daemon, "claude_accounts_read", None)
+            if not callable(read):
+                return 404, "application/json", b'{"error":"not found"}'
+            return 200, "application/json", json.dumps(read()).encode()
         if request.path == "/api/state/pretty" and request.method == "GET":
             # The same picture, indented — for a reader that works in lines.
             # `/api/state` is one line of ~100 KB, which Lead Agents'
