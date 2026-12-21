@@ -77,6 +77,11 @@ KINDS = (
     # card only, never the question or the answer.
     "card_decision",
     "card_decision_answered",
+    # A plan's interview copied onto its card — the card and two counts,
+    # never a question or an answer.
+    "card_decisions",
+    # A person reopened one recorded decision — the card only.
+    "card_decision_reopened",
     "card_dispatch_failed",
     "card_plan_attached",
     "card_plan_approved",
@@ -367,6 +372,10 @@ def sentence(kind: str, **fields) -> str:
         return f"{title or 'a card'} is waiting on your decision"
     if kind == "card_decision_answered":
         return f"you answered the decision on {title or 'a card'}"
+    if kind == "card_decision_reopened":
+        return f"you reopened a decision on {title or 'a card'}"
+    if kind == "card_decisions":
+        return f"the plan's decisions were recorded on {title or 'a card'}"
     if kind == "card_manual_outcome":
         outcome = str(merged.get("status") or "").strip().lower()
         word = outcome if outcome in ("passed", "failed") else "recorded"

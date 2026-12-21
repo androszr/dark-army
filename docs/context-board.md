@@ -588,7 +588,7 @@ real columns and to what the prompt builders send.
   `check_same_thread=False` behind a `threading.Lock`, WAL capped at
   `WAL_SIZE_LIMIT_BYTES` (8 MiB, `journal_size_limit`, so the coalesce
   `VACUUM` leaves no 177 MB `-wal` behind), `busy_timeout=5000`, an idempotent `_SCHEMA`, `_ADDED_COLUMNS` and a
-  forward-only `SCHEMA_VERSION` (42; v42 adds the `card_line_notes` table, each change a `#: vNN` comment in
+  forward-only `SCHEMA_VERSION` (45; v45 adds the `card_decisions` table, each change a `#: vNN` comment in
   `board.py`; the retired `initiatives` columns are emptied, never dropped —
   **there is no folder concept on the board**; epics: `docs/epics.md`; v36 also
   adds `run_account`, `docs/launch-accounts.md`). Four columns:
@@ -605,9 +605,9 @@ real columns and to what the prompt builders send.
   |---|---|---|
   | `title`, `summary`, `prompt`, `workflow`, `tool`, `root`, `column_name`, `priority`, `area`, `kind` | any surface (`_WRITABLE` ∩ `ApiServer._BOARD_FIELDS`) | things a person states |
   | `session_id`, `link_state`, `refine_session_id`, `refine_state` | the daemon, through `update` (`_WRITABLE` only; the refine pair is `REFINE_STATES`-validated) | Dark Army's own bookkeeping; a surface may clear a dead link via `board_reset`, never set one |
-  | `plan_path` | `attach_plan` alone | a surface that could set it could stamp a card "planned" and walk it past the plan gate with no plan behind it |
+  | `plan_path` | `attach_plan` (set) · `reopen_card_decision` (clear only) | a surface that could set it could stamp a card "planned" and walk it past the plan gate with no plan behind it |
   | `report_path` | `attach_report` alone | a surface that could set it could show a scout as reported against a file nobody wrote |
-  | `plan_approved`, `plan_approved_at` | `approve_plan` alone | a surface that could set them could show a card as approved against a plan nobody read |
+  | `plan_approved`, `plan_approved_at` | `approve_plan` (set) · `reopen_card_decision` (clear only) | a surface that could set them could show a card as approved against a plan nobody read |
   | `agent_trail` | `BobDaemon._record_card_stages` alone | a surface that could write it could claim a stage happened that never did |
   | `closed_by`, `close_note` | `declare_done` alone | it could otherwise paint a hand-dragged card with a verifier's signature |
   | `evidence_path` | `declare_done` alone (v39) | a surface that could set it could attach proof nobody ran |
@@ -647,6 +647,35 @@ real columns and to what the prompt builders send.
   puts `timeline` beside `plan` on the two readers, never on
   `_cards_sync_page` or SSE; marker `card_timeline_supported`,
   `CardTimeline` the third byte-pinned card rule (`test_card_timeline.py`).
+
+  **A card's decisions ride the same on-open read.** `card_decisions` (v45,
+  `board_card_decisions_store.py`; a table of its own, `card_runs`' shape: no
+  `cards` column, no `_WRITABLE` member, no `_BOARD_FIELDS` key, no `revision`
+  step) holds the interview a plan recorded under `## Interview record`: the
+  question, the options, the choice, `person` or `assumed`, the plan's date
+  and one line of why. The only writer is `seed_card_decisions`, called from
+  `_seed_from_plan` at the attach on every route; it replaces the card's
+  `source = 'plan'` rows in one transaction, so planning a card again leaves
+  one set. A surface that could write it could put words in the person's
+  mouth about a choice they never made. Rows go with their card at the three
+  deletion sites and `connect()` sweeps orphans. `_card_collect` puts
+  `decisions` beside `timeline` and never on the card dict, SSE or
+  `_cards_sync_page`; a failed read leaves the key absent. The card screen's
+  DECISIONS section (Plan tab) draws it on both clients. The name is
+  `card_decisions` because `decision_store.py` is the phone's answered-ask
+  history. **Reopen** (`board_decision_reopen`, a person's press on the Mac,
+  loopback only: on neither `LAN_ACTIONS`, `REMOTE_ACTIONS` nor `_LAN_BOARD`;
+  the phone draws no Reopen) is `reopen_card_decision`: in one write guarded
+  in its own `WHERE` (Prep or Backlog, not queued, no live run, no refine in
+  flight, the decision the card's own and not yet reopened) it marks the
+  decision, moves a Backlog card to Prep, steps `revision` and **clears the
+  plan** (`plan_path` and its approval pair). That makes it `plan_path`'s
+  second named writer, **clear only** (`attach_plan` stays the only setter),
+  and it is why the next Refine is admitted by `refine_guard` and
+  `attach_plan` unchanged. The next Refine's prompt ends with
+  `dispatch.reopened_block` (single and batch) naming the question and its old
+  choice; the next attach replaces the `source = 'plan'` rows, clearing the
+  reopened state.
 
   **A build run's own reported steps join the timeline** as `run_*` steps and
   a `run_path` (`card_run_steps.py`, `docs/channel-tools.md`,

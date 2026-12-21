@@ -4651,6 +4651,9 @@ struct CardFull: Decodable {
     /// The card's timeline, a sibling of `plan` on the on-open read alone.
     /// Nil from an older Mac, which draws the TIMELINE row absent.
     var timeline: CardTimelineReport?
+    /// The questions the card's plan recorded, a sibling of `timeline` on the
+    /// on-open read alone. Nil from an older Mac, which draws no DECISIONS.
+    var decisions: [CardDecision]?
     /// The check file the card was flagged with (`manual_check_path`),
     /// `report`'s twin on the on-open read. Nil from an older Mac.
     var manualCheck: CardPlan?
@@ -4665,7 +4668,7 @@ struct CardFull: Decodable {
     var thread: GoalThread?
 
     enum CodingKeys: String, CodingKey {
-        case available, cards, plan, report, timeline, evidence, thread
+        case available, cards, plan, report, timeline, decisions, evidence, thread
         case manualCheck = "manual_check"
     }
 
@@ -4677,12 +4680,63 @@ struct CardFull: Decodable {
         plan = c.value(.plan, CardPlan())
         report = c.maybe(.report)
         timeline = c.maybe(.timeline)
+        decisions = c.maybe(.decisions)
         manualCheck = c.maybe(.manualCheck)
         evidence = c.maybe(.evidence)
         thread = c.maybe(.thread)
     }
 
     init() {}
+}
+
+/// One question a planning interview asked, as the plan recorded it and the
+/// daemon copied it onto the card (`card_decisions`): the options, the one
+/// chosen, who chose it (`person` or `assumed`), the plan's date and one line
+/// of why. Served on the on-open card read alone, beside the timeline; drawn
+/// verbatim, never derived from plan text. Every key is tolerant.
+struct CardDecision: Decodable, Equatable, Identifiable {
+    var id = ""
+    var question = ""
+    var options: [String] = []
+    var chosen = ""
+    var decidedBy = ""
+    var why = ""
+    var decidedOn = ""
+    var reopened = false
+
+    enum CodingKeys: String, CodingKey {
+        case id, question, options, chosen, why, reopened
+        case decidedBy = "decided_by"
+        case decidedOn = "decided_on"
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = c.value(.id, "")
+        question = c.value(.question, "")
+        options = c.value(.options, [String]())
+        chosen = c.value(.chosen, "")
+        decidedBy = c.value(.decidedBy, "")
+        why = c.value(.why, "")
+        decidedOn = c.value(.decidedOn, "")
+        reopened = c.value(.reopened, false)
+    }
+
+    /// The options the person did not take.
+    var others: [String] { options.filter { $0 != chosen } }
+
+    /// `"you · 6 Dec 2026"` or `"assumed · 6 Dec 2026"`; the date is left off
+    /// where the plan carried none.
+    var byLine: String {
+        let who = decidedBy == "person" ? "you" : "assumed"
+        let parts = decidedOn.split(separator: "-").compactMap { Int($0) }
+        let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                      "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        guard parts.count == 3, (1...12).contains(parts[1]) else { return who }
+        return "\(who) · \(parts[2]) \(months[parts[1] - 1]) \(parts[0])"
+    }
 }
 
 /// One post on a goal's thread, as the Mac projected it: a closed set of

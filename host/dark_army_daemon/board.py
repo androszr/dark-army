@@ -52,6 +52,10 @@ from .board_epic_store import EpicStoreMixin
 from .board_journal_store import JournalStoreMixin
 from .board_line_notes_store import LineNotesStoreMixin
 from .board_run_steps_store import RunStepsStoreMixin
+from .board_card_decisions_store import (  # noqa: F401 - re-exported bounds
+    CardDecisionsStoreMixin, MAX_CARD_DECISIONS, MAX_DECISION_CHOSEN_CHARS,
+    MAX_DECISION_OPTION_CHARS, MAX_DECISION_OPTIONS,
+    MAX_DECISION_QUESTION_CHARS, MAX_DECISION_WHY_CHARS)
 from .board_steering_store import SteeringStoreMixin
 from .board_lifecycle_store import LifecycleStoreMixin
 from .board_outcome_store import OutcomeStoreMixin
@@ -196,7 +200,15 @@ logger = logging.getLogger("dark-army.board")
 #: reported about itself (`board_run_steps_store.py`, `card_run_steps.py`).
 #: Additive: no `cards` column, nothing in `_WRITABLE`, rows dropped with their
 #: card; a v44 build never reads it.
-SCHEMA_VERSION = 44
+#: Reopening a decision (`reopen_card_decision`) is `plan_path`'s second named
+#: writer, **clear only**: it blanks the plan (and its approval pair) of a Prep
+#: or Backlog card so the next Refine is admitted; it can never set one.
+#: v45 adds one table, `card_decisions` (`board_card_decisions_store.py`,
+#: `docs/context-board.md`): the interview a plan recorded, copied onto its
+#: card at the attach. Additive, `card_runs`' shape: no `cards` column, nothing
+#: in `_WRITABLE`, written by `seed_card_decisions` alone, rows dropped with
+#: their card; a v44 build never reads it and leaves orphans this build sweeps.
+SCHEMA_VERSION = 45
 
 #: Ceiling for board.db-wal, applied per connection in `connect()`. SQLite
 #: reuses a WAL file from its start after a checkpoint but never shrinks
@@ -1095,7 +1107,9 @@ def model_allowed(tool: str, model: str) -> bool:
 #: Tests pin all three legs: disjoint from `_WRITABLE`, every verb exists, and
 #: the API's own allow-list stays inside `_WRITABLE`. `project` (relabel_root)
 #: is deliberately absent — it is also legitimately written by surfaces, so it
-#: lives in `_WRITABLE`, not this ring.
+#: lives in `_WRITABLE`, not this ring. One clear-only exception:
+#: `reopen_card_decision` blanks `plan_path` and the approval pair on a person's
+#: Reopen; it can never set them, so the table keeps its one setter each.
 SINGLE_WRITER = {
     "plan_path": "attach_plan",
     "report_path": "attach_report",
@@ -1277,7 +1291,8 @@ CARD_ORDER_SQL = (" ORDER BY column_name,"
 
 class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 JournalStoreMixin, SteeringStoreMixin, EpicStoreMixin,
-                IssueStoreMixin, LineNotesStoreMixin, RunStepsStoreMixin):
+                IssueStoreMixin, LineNotesStoreMixin, RunStepsStoreMixin,
+                CardDecisionsStoreMixin):
     """Thread-safe SQLite wrapper for the board. Synchronous — see the docstring."""
 
     #: Columns a caller may set. Anything else in a fields dict is ignored
@@ -1725,6 +1740,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         self._connect_issues()
         self._connect_line_notes()
         self._connect_run_steps()
+        self._connect_card_decisions()
         # Last, and not swept: the knowledge notes are keyed on the project
         # root, not on a card, so they have no orphan to sweep.
         self._connect_knowledge()
@@ -4666,6 +4682,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 self._conn.execute(
                     "DELETE FROM card_run_steps WHERE card_id = ?",
                     (str(card_id),))
+                self._conn.execute(
+                    "DELETE FROM card_decisions WHERE card_id = ?",
+                    (str(card_id),))
                 cur = self._conn.execute("DELETE FROM cards WHERE id = ?",
                                          (str(card_id),))
         return (cur.rowcount > 0), ("deleted" if cur.rowcount else "no such card")
@@ -4714,6 +4733,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                         [(i,) for i in ids])
                     self._conn.executemany(
                         "DELETE FROM card_run_steps WHERE card_id = ?",
+                        [(i,) for i in ids])
+                    self._conn.executemany(
+                        "DELETE FROM card_decisions WHERE card_id = ?",
                         [(i,) for i in ids])
                 cur = self._conn.execute(
                     "DELETE FROM cards WHERE column_name = 'done'")
@@ -4897,6 +4919,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                         [(i,) for i in ids])
                     self._conn.executemany(
                         "DELETE FROM card_run_steps WHERE card_id = ?",
+                        [(i,) for i in ids])
+                    self._conn.executemany(
+                        "DELETE FROM card_decisions WHERE card_id = ?",
                         [(i,) for i in ids])
                 cur = self._conn.execute(
                     "DELETE FROM cards WHERE column_name = 'done'"

@@ -62,8 +62,19 @@ def test_the_six_stages_and_every_section_label_are_tabled():
     for label in ('case status = "STATUS"', 'case manualCheck = "MANUAL CHECK"',
                   'case workRecord = "WHAT CHANGED"', 'case editor = "EDIT CARD"',
                   'case danger = "DELETE"', 'case plan = "PLAN"',
-                  'case timeline = "TIMELINE"'):
+                  'case timeline = "TIMELINE"',
+                  'case decisions = "DECISIONS"'):
         assert label in block, label
+    # Appended after the last case, so the earlier labels keep their lines.
+    assert block.index('case decision = "DECISION"') < block.index(
+        'case decisions = "DECISIONS"')
+
+
+def test_both_card_screens_draw_the_decisions_section_from_the_on_open_read():
+    for path in (PANEL_VIEW, PHONE_VIEW):
+        code = " ".join(_code(_read(path)).split())
+        assert "case .decisions: return !decisionRows.isEmpty" in code, path
+        assert "case .decisions: decisionsSection" in code, path
 
 
 def test_the_phone_copy_is_written_exactly_as_the_panels():

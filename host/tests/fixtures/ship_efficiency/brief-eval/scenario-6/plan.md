@@ -34,6 +34,10 @@ The phone's shortcuts are scattered. This keeps the shortcut verbs in one small 
 
 Add `host/dark_army_daemon/phone_shortcuts.py` with `SHORTCUT_VERBS` and `allow_shortcuts(server_cls)`, which makes sure each shortcut verb is on the server class's phone list, and call it once from the daemon after the server is built.
 
+## Interview record
+
+- none
+
 ## Context
 
 `ApiServer` is built once in `BobDaemon.__init__` (`host/dark_army_daemon/daemon.py`). The module is new and deliberately small; the verb list starts with the one verb the Needs-you card already offers on the Mac.

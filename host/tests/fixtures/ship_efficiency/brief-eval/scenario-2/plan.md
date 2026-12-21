@@ -34,6 +34,10 @@ Reports that list sizes today print one ragged line per item. This adds one smal
 
 Give the tools one shared way to print a table of names and byte counts: right-aligned figures with thousands separators, biggest first, ties by name, and a `total` line.
 
+## Interview record
+
+- none
+
 ## Context
 
 `tools/ship_efficiency.py` prints byte counts as ragged lines today. The tools are stdlib only (`CLAUDE.md`, *Build and test*), and a tool's tests live under `host/tests/` and are named after it. The repository's lint is `ruff check` with the error-class rules.

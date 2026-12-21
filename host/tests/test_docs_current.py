@@ -105,6 +105,11 @@ DOCS = (
     # 29 Nov 2026: both cite files by path.
     "docs/terminal-launchers.md",
     "docs/machine-load.md",
+    # The decision records cite commits, plans and contract documents by path.
+    *sorted(
+        f"docs/decisions/{p.name}"
+        for p in (Path(__file__).resolve().parents[2] / "docs" / "decisions").glob("*.md")
+    ),
 )
 
 # Scan the *raw* text rather than backtick pairs. A naive `` `([^`]+)` ``

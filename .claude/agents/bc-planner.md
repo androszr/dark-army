@@ -83,6 +83,8 @@ tools: Read, Write, Edit, Glob, Grep, Bash
    otherwise from the idea and the answers in the person's own words. Dark Army
    copies them onto the card's empty objective boxes, so never leave a
    placeholder or `NONE` there; propose `**Door:**` and `**Cleanup:**` too.
+   Write each answer and assumption under `## Interview record`: `By: assumed`
+   for anything nobody was asked.
    Write `- **Card:** <id>` when `card_id` was given, otherwise omit the
    line: in a batch it is how Dark Army attaches the plan to the right card,
    and a wrong id lands the plan on the wrong card for good.

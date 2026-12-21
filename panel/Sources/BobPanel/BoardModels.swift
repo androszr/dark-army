@@ -26,12 +26,15 @@ struct BoardReport: Decodable {
     /// top-level sibling of `plan`, never on the card. Nil from an older
     /// daemon, and nil on every other shape.
     var timeline: CardTimelineReport?
+    /// The questions the card's plan recorded, a sibling of `timeline` on the
+    /// on-open read alone. Nil from an older daemon (the section draws absent).
+    var decisions: [CardDecision]?
     /// What the agent checked itself before it closed the card, on the
     /// single-card read (`docs/agent-checks.md`). Nil from an older daemon.
     var evidence: CardEvidence?
 
     enum CodingKeys: String, CodingKey {
-        case available, cards, timeline, evidence
+        case available, cards, timeline, decisions, evidence
         case doneClearToken = "done_clear_token"
         case doneViewToken = "done_view_token"
     }
@@ -44,10 +47,61 @@ struct BoardReport: Decodable {
         doneClearToken = c.value(.doneClearToken, "")
         doneViewToken = c.value(.doneViewToken, "")
         timeline = c.maybe(.timeline)
+        decisions = c.maybe(.decisions)
         evidence = c.maybe(.evidence)
     }
 
     init() {}
+}
+
+/// One question a planning interview asked, as the plan recorded it and the
+/// daemon copied it onto the card (`card_decisions`): the options, the one
+/// chosen, who chose it (`person` or `assumed`), the plan's date and one line
+/// of why. Served on the on-open card read alone, beside the timeline; drawn
+/// verbatim, never derived from plan text. Every key is tolerant.
+struct CardDecision: Decodable, Equatable, Identifiable {
+    var id = ""
+    var question = ""
+    var options: [String] = []
+    var chosen = ""
+    var decidedBy = ""
+    var why = ""
+    var decidedOn = ""
+    var reopened = false
+
+    enum CodingKeys: String, CodingKey {
+        case id, question, options, chosen, why, reopened
+        case decidedBy = "decided_by"
+        case decidedOn = "decided_on"
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = c.value(.id, "")
+        question = c.value(.question, "")
+        options = c.value(.options, [String]())
+        chosen = c.value(.chosen, "")
+        decidedBy = c.value(.decidedBy, "")
+        why = c.value(.why, "")
+        decidedOn = c.value(.decidedOn, "")
+        reopened = c.value(.reopened, false)
+    }
+
+    /// The options the person did not take.
+    var others: [String] { options.filter { $0 != chosen } }
+
+    /// `"you · 6 Dec 2026"` or `"assumed · 6 Dec 2026"`; the date is left off
+    /// where the plan carried none.
+    var byLine: String {
+        let who = decidedBy == "person" ? "you" : "assumed"
+        let parts = decidedOn.split(separator: "-").compactMap { Int($0) }
+        let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                      "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        guard parts.count == 3, (1...12).contains(parts[1]) else { return who }
+        return "\(who) · \(parts[2]) \(months[parts[1] - 1]) \(parts[0])"
+    }
 }
 
 /// One file the agent's `evidence.md` names: its name and the absolute path
