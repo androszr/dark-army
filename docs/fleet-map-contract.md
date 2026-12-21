@@ -110,11 +110,15 @@ arc (`FleetMap.satelliteAngles`), with `FleetMap.helperLabel` (`+n helpers`)
 under the note.
 
 **Presses.** A project agent's face opens its row in the wide pane
-(`PanelView.show`, a way back to the dashboard); Lead Agents' main portrait
-opens Terminals, the Chief, a Support Agent or an extra tab its own tab
-(`pressSupport(tab.id)`). Counted as `fleet_map_portrait_pressed` (`tier`, `ring`; on
-the Mac `where`: `dashboard` / `map_full`). The dashboard sets `fleetRailWidth`
-to its width + 24 (640pt at most, 900 expanded).
+(`PanelView.show`, a way back to the dashboard). Every Lead Agents face (the
+main tab's included), the Chief and a Support Agent open their own tab
+through `FleetMapPress.target` and one non-toggling verb (`openMissionTab`,
+`""` for main); a press never closes the view. Only the rail's Lead Agents
+tile toggles (`pressMission()`). Counted as `fleet_map_portrait_pressed`
+(`tier`, `ring`, `tab`: `main` / `extra` / `none`; on the Mac `where`:
+`dashboard` / `map_full`), and logged once as `map press <tier> → <tab>`.
+The dashboard sets `fleetRailWidth` to its width + 24 (640pt at most, 900
+expanded).
 
 **Motion.** One `TimelineView` on `AnimationTimelineSchedule(paused:)`, `paused`
 naming `visible`, `reduceMotion` and nothing in flight (calls, rings, glides,

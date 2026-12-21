@@ -1681,8 +1681,14 @@ struct PanelView: View {
             if terminalsOpen { toggleTerminals() }
             return
         }
+        openMissionTab(tab)
+    }
+
+    /// Show one Lead Agents conversation (a tab id, `""` for the main one)
+    /// and never close anything: the Map's verb, unlike `pressMission()`.
+    private func openMissionTab(_ id: String) {
         if dashboardOpen { leaveDashboardForRail() }
-        MissionTabChoice.shared.selected = tab
+        MissionTabChoice.shared.selected = id
         terminalsMission = true
         CommFocusGesture.arm()
         if !terminalsOpen { toggleTerminals() }
@@ -3094,22 +3100,29 @@ struct PanelView: View {
         let ring = FleetMap.ringState(
             category: row.category,
             errors: client.snapshot.fleetActivity.sessions[row.agent.sessionId]?.errors ?? 0)
+        let word = FleetMapPress.tabWord(FleetMapPress.target(
+            sessionId: row.agent.sessionId, originBy: row.agent.originBy,
+            mission: client.snapshot.mission))
+        // One rare line, enum words only: where the press went.
+        Trace.log("map press \(role.rawValue) → \(word)")
         PanelAnalytics.track("fleet_map_portrait_pressed",
-                             ["tier": role.rawValue, "ring": ring.rawValue, "where": place])
+                             ["tier": role.rawValue, "ring": ring.rawValue,
+                              "where": place, "tab": word])
     }
 
-    /// A mission-tier portrait: a mission tab's own conversation (the Chief
-    /// Agent's, a Support Agent's, an extra Lead Agents tab), else Lead Agents'
-    /// main terminal. Over the dashboard each press opens it (`pressSupport`
-    /// and `pressMission` leave the dashboard first).
+    /// A mission-tier portrait: its own conversation, the main tab's
+    /// included (`FleetMapPress.target`), opened by the non-toggling
+    /// `openMissionTab`. Never the rail tile's `pressMission()`, which closes
+    /// the view when Lead Agents already shows.
     private func pressMissionRow(_ row: SectionRow) {
-        let sid = row.agent.sessionId
-        if let tab = client.snapshot.mission.tabs.first(where: {
-            $0.sessionId == sid && !$0.sessionId.isEmpty
-        }) {
-            pressSupport(tab.id)
-        } else {
-            pressMission()
+        switch FleetMapPress.target(sessionId: row.agent.sessionId,
+                                    originBy: row.agent.originBy,
+                                    mission: client.snapshot.mission) {
+        case .missionTab(let id):
+            openMissionTab(id)
+        case .row:
+            leaveDashboard()
+            show(row)
         }
     }
 
