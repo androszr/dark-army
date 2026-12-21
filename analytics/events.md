@@ -104,7 +104,7 @@ anonymous `distinct_id`.
 | `hard_rules_counted` | a root's hard-rule counts change from its last measurement (and once per root after a daemon start) | `prose_only`, `enforced`, `judgment`, `total`, `own_checkout` | Does the number of only-asked-for rules fall once people have seen it? | live |
 | `settings_opened` | the Settings window opens | — | How often are settings changed? | live |
 | `permission_answer_pressed` | Allow or Deny pressed on a panel prompt | `allow` | How many prompts are answered at the desk? | live |
-| `panel_screen_viewed` | a panel view or rail pair leaves the front (moved off, or the window went away); dwells under 1 s are not sent | `screen`, `previous`, `rail`, `via`, `ended`, `duration_seconds`, `arrow_moves` | Which views and rail tabs are used, reached how, and for how long? | live |
+| `panel_screen_viewed` | a panel view or rail pair leaves the front (moved off, or the window went away); dwells under 1 s are not sent | `screen`, `previous`, `rail`, `via`, `ended`, `duration_seconds`, `arrow_moves` | Which views and rail tabs are used, reached how, and for how long? (`via: inbox` = the top bar's waiting tally, since 21 Dec 2026) | live |
 | `panel_window_shown` | the panel window comes on screen from away | `how`, `cold` | How is the panel opened: strip, banner, Dock or the board? | live |
 | `panel_window_hidden` | the panel window is put away | `how`, `duration_seconds` | How long is the panel kept open, and how is it closed? | live |
 | `card_window_closed` | a card's window closes or swaps to another card | `column`, `duration_seconds`, `verbs` | How long are cards read, and are verbs pressed from the window? | live |
@@ -113,7 +113,7 @@ anonymous `distinct_id`.
 | `history_range_changed` | a range chip (7, 30 or 90 days) is pressed on History | `range` | Which ranges do people read? | live |
 | `history_finding_pressed` | a What to do next button is pressed on History | `kind`, `verb` | Which findings earn a press, and which are candidates to drop? | live |
 | `card_merge_held` | a MERGE or Fix press on a stopped card is finally refused because a session is open in its folder | `verb` (`merge` or `fix`), `state` | How often does an open session, not Dark Army's Fix assistant, hold a stopped merge back, and on which stop? | live |
-| `session_verb_pressed` | an agent verb is sent | `verb`, `via` | Which agent verbs are used, by key, button or palette? | live |
+| `session_verb_pressed` | an agent verb is sent | `verb`, `via` | Which agent verbs are used, by key, button or palette? (`inbox_dismiss*` no longer sent by the Mac since 21 Dec 2026) | live |
 | `finished_row_dismissed` | a finished agent's row is cleared off Fleet by a person (`dismiss_finished_session`) | `provider`, `end_reason`, `via`, `minutes_since_finish` | Do people clear finished agents by hand, which kinds, and how soon after they finish? | live |
 | `needs_you_ended` | a raised Stop or idle-Notification card is dropped (`BobDaemon._end_needs_you`) | `outcome` (`self_resumed`, `finished`, `person`, `machine_prompt`, `ended`, `dismissed`), `seconds`, `card_run` | How many Needs you stretches end without a person typing, and how long do they last? | live |
 | `panel_shortcut_used` | a keyboard shortcut is pressed (arrows ride `arrow_moves`) | `shortcut` | How much of the panel is driven from the keyboard? | live |

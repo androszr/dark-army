@@ -23,11 +23,11 @@ with a per-agent face from `assets/cast`. Launched and driven over stdin by the
 menu bar (`panel_process.py`), not respawned per click.
 
 **The right side is the Chief column** (`ChiefColumn.swift`; no Inbox / Agents /
-Map / Chief tab strip) on every top view: his face and mood, the counts, a
-short **Needs you** list (the `Inbox` rows, lit by the bar's status tally),
-his delegates' questions, then his chat. His question shows once, in the
+Map / Chief tab strip) on every top view: his face and mood, the counts,
+his delegates' questions, then his chat; no Needs you list (the bar's waiting
+tally opens the top entry, `docs/panel-window-contract.md`). His question shows once, in the
 dock (`CommAskStub`); his chat mounts once (`ChiefPlacement`), his team in its slot while he is in the middle (`ChiefTeam.swift`). 400pt by default, dragged 360–640. No
-agents table: agents open from the Map, a Needs you row or a banner tap;
+agents table: agents open from the Map, the waiting tally or a banner tap;
 nothing selects itself on open, arrows walk agents only while one is open,
 ⌃Tab walks the board and the tucked pages (`Tab` stays, always `.agents`).
 
@@ -212,7 +212,7 @@ compares unequal on every snapshot — with times in `HoldStamps`, a reference
 box `@State` cannot invalidate on. Nothing that needs a human is ever held
 *back*.
 
-**Everything waiting on a person is one list** (`Inbox.swift`, `InboxView.swift`).
+**Everything waiting on a person is one list** (`Inbox.swift`, `InboxView.swift` retired 21 Dec 2026: the Mac counts and opens it, the phone lists it).
 The right side has no tabs now (the Chief column, above); Reports,
 Autopilot, History and Scouting are segments of the top bar's view switch
 (`Tab.tucked`), a second press back to the board; ⌃Tab walks the board and those four.
@@ -309,11 +309,10 @@ reason), drawn only where non-empty.
 
 **The inbox routes; it does not answer, on both surfaces.** The whole row
 is one press: a session entry calls `show(_ row:)`, a card entry
-`showCard(card:)`; the phone opens the agent or card sheet. The Mac row
-also draws that press as a `.primary` verb by kind (`InboxLayout.verb`). Every board
+`showCard(card:)`; the phone opens the agent or card sheet. Every board
 verb, the answer box and the Mac's permission verdict live on the destination;
 only the phone's row answers a permission ask (`docs/phone-contract.md`). **One verb,
-one meaning: Dismiss.** A row's Dismiss (a quiet × on the Mac, a swipe on
+one meaning: Dismiss.** A row's Dismiss (a swipe on
 the phone) and the header's **Dismiss all** (armed then confirmed, disarmed by a changed list)
 are `inbox_ack` — a daemon-shared hide until the subject changes; **a
 session subject also drops its card and demotes `confused`/`error` to
@@ -322,7 +321,7 @@ quiet too. `InboxWireKind.dismissable` is every kind but `permission`
 (`inbox_ack.ACK_KINDS` / `NEVER_KINDS`, the same partition; a retired kind
 is refused as unknown). Acknowledge, Clear all and the phone's
 swipe-to-delete are gone; snooze stays absent. **Every entry draws the
-agent's own face** (`inboxFace(for:)`; never a hashed stranger) and **how
+agent's own face** (never a hashed stranger) and **how
 long it has waited** from an absolute `since` stamped once in
 `Inbox.items(now:)`; undated draws no clock. The phone's Needs you list (off its Dashboard tab) is
 the same list as **compact rows** (`InboxRow`; a card entry is undated),
