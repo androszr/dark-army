@@ -119,8 +119,7 @@ boundary, not authentication**: a forged stamp grants nothing, a missing one
 draws nothing (`docs/session-state-contract.md`, `docs/codex-contract.md`).
 **Subagents are not drawn as rows**: both clients fold `_subagent_rows` into
 `Agent.subagentSummary` and the helpers line. The Mac Fleet row's CMD column
-leads with the newest live helper's role before the parent's task, so the
-working stage is visible without opening the detail. A row carries the parent's
+leads with the newest live helper's role, so the stage shows unopened. A row carries the parent's
 origin card as a **second** field (`card_title`, read as
 `SubagentRow.qualified`), never folded into `label`, which keys
 `liveStageNames`: folding it in stops a card highlighting its stage. **The detail has up to three tabs — Summary, Card where the session is on
@@ -129,25 +128,21 @@ Summary draws no tab bar**: `DetailTab` (`DetailTab.swift`, copied
 byte-equal into `ios/BobPhone/AgentDetailView.swift`) is five pure rules —
 `defaultTab`, `tabs`, `showsTabBar`, `pane`, `terminalAttached` — that both surfaces
 read and neither re-derives, tabled in `DetailTabTests.swift`. **Summary**
-(the `details` case) is what a decision reads, most urgent first: a compact
-header, the amber `NeedsYouBand` holding the asks (`StdoutPane` with its
+(the `details` case) is what a decision reads, most urgent first: header, the amber `NeedsYouBand` holding the asks (`StdoutPane` with its
 message hidden) when the session waits on a person, `AgentProgressBand` (the
 card's `run_estimate` ring and bar, the Now line, the journey rail), the last
 message (`StdoutPane`, `messageHidden: false`, `barsAbove` when the band took
 the asks), a vitals row (`AgentFacts.vitals`) and the card's footnote; it is
-where a session with nothing remembered lands. **Card** holds the long
-reading: `CardBriefBand`, the journey, every fact tile, the origin and area
+where a session with nothing remembered lands. **Card** is the long read: `CardBriefBand`, the journey, every fact tile, the origin and area
 lines and the collaboration map; each reopens on the tab and Terminal view it
 was left on (`DetailMemory`, panel memory, pruned with the snapshot). **Terminal** is the live screen, `TerminalPane` filling what is
 left, with permission, question, reply, wrap-up and low-priority bars kept
 above it as a compact strip when they have something to show
-(`StdoutPane.messageHidden`) — a permission ask must be answerable without
-leaving the screen it is about. **Leaving the Terminal tab is the
+(`StdoutPane.messageHidden`) — a permission ask is answered on its own screen. **Leaving the Terminal tab is the
 disconnect**: not drawing the pane fires its `.onDisappear`, which cancels
 the socket and sends `panel_terminal` empty, so `_panel_focused_sessions()`
-empties and the pty's width goes to the phone; returning re-attaches and
-every connection opens with `Screen.paint()`, so nothing is lost by
-leaving. `alerts.py` re-arms this session's banners while Details shows,
+empties and the pty's width goes to the phone; returning re-attaches, and
+`Screen.paint()` opens every connection, so leaving loses nothing. `alerts.py` re-arms this session's banners while Details shows,
 because the screen is not on screen. ⌥⌘1 / ⌥⌘2 / ⌥⌘3 switch tabs
 (`docs/panel-window-contract.md`).
 **The pane is one socket, not
@@ -223,52 +218,44 @@ box `@State` cannot invalidate on. Nothing that needs a human is ever held
 The rail's tabs are **Inbox**, Agents, Map, **History**, **Reports** and **Autopilot**;
 Inbox, Agents and Map are the strip (`Tab.primary`); Reports, Autopilot, History and Scouting
 are segments of the top bar's view switch (`Tab.tucked`), a second press back to Inbox; ⌃Tab still walks all seven.
-The panel has no Review or Worktrees page: a review run's Needs you entry
-opens the run's own terminal row, and a card's folder and branch are read on
-its card.
-The view switch sits on the bar's left, right after the mask and before the
-prompt: it decides what fills the window's left side. Comm is no tab — its door is
+No Review or Worktrees page: a review run's Needs you entry opens its
+terminal row; a card's folder and branch are on its card.
+The view switch, on the bar's left between mask and prompt, decides the left side. Comm is no tab — its door is
 the **Lead Agents** tile at the foot of the project rail (below).
 Empty states are one `Blankslate`; the bar's prompt is the bare path
 `~/board/<scope>`; Increase Contrast swaps `line`/`muted` for
-`control`/`text` (`docs/panel-window-contract.md`, *One empty state*). Inbox is the first case of `Tab` and the panel's default. The Reports
-tab is the scout-report list in the board's place
+`control`/`text` (`docs/panel-window-contract.md`, *One empty state*). Inbox is the first case of `Tab` and the panel's default. Reports is the scout-report list in the board's place
 (`RailLayout.LeftPane.reports`, `ScoutReportsPane`), the rail its search and
-project rows (`ScoutReportsRail`), a text search merged in after a pause;
-Escape closes an open report, then leaves
-the tab (`closeReport`, `leaveReports`); `docs/sealed-reads-contract.md` holds
+project rows (`ScoutReportsRail`); Escape closes a report, then the tab
+(`closeReport`, `leaveReports`); `docs/sealed-reads-contract.md` holds
 the two reads. The column opens with the shared `PageColumnHeader` (`# reports`,
-freshness, Refresh, ‹ Board), then the `Search reports` line, a newest / oldest /
-verdict switch (`ScoutReportSort`, `UserDefaults` `scoutReportsSort`) and the
-project rows with their counts; each list row draws a confidence and a checked
-badge where the daemon sent them (`ScoutReportBadges`, byte-pinned with the
+freshness, Refresh, ‹ Board), then `Search reports`, a newest / oldest / verdict switch
+(`ScoutReportSort`, `UserDefaults` `scoutReportsSort`) and project rows with
+counts; a row draws confidence and checked badges when sent (`ScoutReportBadges`, byte-pinned with the
 phone); the reader's Card line opens the card window (`onOpenCard`) and each
 Follow-up files a Prep card through `board_create`, the second press confirming
 (`ScoutFollowUp`); the keyboard walk is `ScoutReportListNav` over
 `ScoutReportsPane.shown`. History is the desk-only
-wide page in the board's place (`RailLayout.LeftPane.history`), drawn the
-whole width with no page column. It opens on **insights the daemon composes**
-(`insights.py`; loopback `GET /api/history-insights`, `Insights.Report`): one
-headline sentence naming where cards lose time, three figures with their change
-against the previous range, a trend of waiting-for-you against agent-working
+full-width page in the board's place (`RailLayout.LeftPane.history`), no page column. It opens on **insights the daemon composes**
+(`insights.py`; loopback `GET /api/history-insights`, `Insights.Report`): a
+headline naming where cards lose time, three figures with their change on the
+previous range, a trend of waiting-for-you against agent-working
 with release lines and shaded rule spans, cards finished per day, **What to do
-next** (each line's one button: Review & merge all leaves History and arms the
-Done heading's bulk button for the person's confirm, Lead Agents opens the
-chat, the model router opens Settings → Board, *Show the cards* unfolds the
-line's cards, each opening its card window), where an average card's time goes
-and tokens per finished card (`HistoryInsightsViews.swift`; words drawn
-verbatim, `Theme` colours only). Then the lower panels (By project, By model,
+next** (each line's one button: Review & merge all arms the Done heading's bulk
+button for the person's confirm, Lead Agents opens the chat, the model router
+opens Settings → Board, *Show the cards* unfolds the line's cards), an average card's time and tokens
+per finished card (`HistoryInsightsViews.swift`; words verbatim, `Theme`
+colours only). Then the lower panels (By project, By model,
 Helpers, Skills, Rhythm, Limits: `DeskBreakdowns`, folded by `HistoryDesk.prepare`)
 and the acceptance and footnote lines. One filter bar: **7, 30 and 90 days**
 (a held `today` or `all` reads as 30 days), project and the two assistants;
-there is no person switch, no per-day card list and no per-card cost drill-in, and
-Escape leaves History at once. Folds are cached on report and filters
+no person switch, per-day card list or per-card cost drill-in; Escape leaves
+History at once. Folds are cached on report and filters
 (`HistoryFoldCache`), the page observes `HistoryFeed` and `HistoryPageState`
 (the unfolded line, the once-per-visit count), never the client, and a held
-report or insights answer shows while re-read (`historyHeld` / `insightsHeld`,
-10 min; daemon 30 s); fetched on open and on a range or project change, not on
-the SSE loop (`HistoryView`'s task runs `loadHistory` and `loadInsights`
-together). `Insights` is byte-pinned with the phone's copy from `enum Insights {`
+answer shows while re-read (`historyHeld` / `insightsHeld`, 10 min; daemon
+30 s); fetched on open and on a range or project change, never on SSE
+(`HistoryView` runs `loadHistory` and `loadInsights` together). `Insights` is byte-pinned with the phone's copy from `enum Insights {`
 down (`test_insights_pin.py`; the models decode through `c.value` / `c.maybe`
 only); events `history_viewed`, `history_range_changed`,
 `history_finding_pressed`. `GET /api/lifecycle`
@@ -288,7 +275,7 @@ is the Backlog tab's, a closed card awaiting review the Done column's, a
 burst of refused knocks the access-log window's. No tag, every edge red,
 and the count is the length of the list on every surface.
 
-**The Autopilot page** (13 Dec 2026, `plans/2026-12-13-autopilot-page.md`; its Trouble section carries one **Fix with an agent** button, `BoardClient.autopilotFix(goal:)` posting `autopilot_fix` with the goal's id and drawing the daemon's words, disabled in flight, counted as `autopilot_fix_pressed`) is a tucked page built the way Reports is: `RailLayout.LeftPane.autopilot`, `EscapeRung.leaveAutopilot` (`keys.autopilotOpen`), drawn as one column (`pageWithStrip`): the goals as a strip of choices across the top (`AutopilotRail`, scrolling sideways when they outgrow it) and the chosen goal's page below (`AutopilotPane`), both across the pane's full width — no side column and no capped centred column: header and progress bar, **Needs you** (each item a button that opens the card window; an old Done card the live board no longer carries is fetched whole first), **Cards** in filing order (headed **Route**, in route order with each step's next, after, held-by or replaced words, on a goal whose pilot filed a route) with chip, review verdict, door, risk and recap, **Trouble** and the **Charter**; a standing loop's page adds a **Readings** section (its number, limit, daily readings marked in line or over, open cards against the cap, the week's end) and the **Keep going for a week** button (`BoardClient.renewLoop(goal:)`, `board_loop_renew`, loopback only; `docs/standing-loops.md`). Every word is the daemon's (`GET /api/autopilot`, `autopilot_view.py`); the models (`AutopilotModels.swift`, copied to the phone) decode tolerantly and the only client-side rule is a chip's tone. The pane re-reads every 15 s while shown; `AutopilotPageState` is observed by the rail and pane alone.
+**The Autopilot page** (13 Dec 2026, `plans/2026-12-13-autopilot-page.md`; Trouble's one **Fix with an agent** button posts `autopilot_fix` via `BoardClient.autopilotFix(goal:)`, draws the daemon's words, is disabled in flight and counts `autopilot_fix_pressed`) is a tucked page built like Reports: `RailLayout.LeftPane.autopilot`, `EscapeRung.leaveAutopilot` (`keys.autopilotOpen`), one full-width column (`pageWithStrip`): a sideways-scrolling strip of goals (`AutopilotRail`) over the chosen goal's page (`AutopilotPane`): header and progress bar, **Needs you** (each opens the card window, fetching an old Done card whole), **Cards** in filing order (headed **Route**, in route order with each step's next, after, held-by or replaced words, once a route is filed) with chip, review verdict, door, risk and recap, **Trouble** and the **Charter**; a standing loop's page adds a **Readings** section (number, limit, daily readings in line or over, open cards against the cap, week's end) and the **Keep going for a week** button (`BoardClient.renewLoop(goal:)`, `board_loop_renew`, loopback only; `docs/standing-loops.md`). Every word is the daemon's (`GET /api/autopilot`, `autopilot_view.py`); `AutopilotModels.swift` (copied to the phone) decodes tolerantly, and a chip's tone is the only client rule. It re-reads every 15 s while shown; only the rail and pane observe `AutopilotPageState`.
 
 **Which side decided each.** The daemon decides `endedWork` (`needs_you`) and
 `manualCheck` (`manual_check_due`) — both need hook-stream freshness that is
@@ -596,19 +583,18 @@ plus the card's objective — `beneficiary`, `intended_benefit`,
 `success_criterion` (`OBJECTIVE_LABELS`, `parse_objective`,
 `objective_refusal`: over `board_outcomes.OBJECTIVE_LIMITS` refuses the
 press, empty and `NONE` are no suggestion). **A suggestion lands only in an
-empty box** on both composers — title and summary are overwritten because
-idea mode asked for them; the objective is the person's whenever typed. The
+empty box** on both composers — idea mode overwrites title and summary; a
+typed objective is the person's. The
 three boxes sit under Instructions on both composers before the first save,
 bank with the draft, ride `board_create` only when non-empty, and the phone
 draws them only where `objective_on_create_supported` rides
 `_pipeline_writable()` (an older Mac 403s the whole sealed create).
-Neither mode saves anything; the answer lands in the composer as editable
-text. The two heads and two parsers are separate, so a legacy answer echoing
+Neither mode saves; the answer lands in the composer, editable. The two heads and two parsers are separate, so a legacy answer echoing
 `SUMMARY:` cannot change legacy parsing. Compatibility, on both clients: the
 idea rides in `summary` too when nothing was typed there, the daemon prefers
 `idea`, and a returned `title`/`summary` is applied **only when non-empty**.
-`idea` is composer scratch — no card, no store column, no snapshot; only
-`card-drafts.json` and the phone's draft slot. **The helper is the card's own
+`idea` is composer scratch, kept only in `card-drafts.json` and the phone's
+draft slot. **The helper is the card's own
 assistant, on that assistant's cheap model** (`card_prepare.HELPER_MODELS`,
 `helper_tool`): `codex exec` on `gpt-6-luna`, `grok -p` on `grok-4.5`,
 and claude — or a name Dark Army cannot run headless — `claude -p` on Haiku with
@@ -616,15 +602,14 @@ its five flags (no transcript, no hooks, no MCP servers, `--model haiku`, `--too
 The brief is the named agent `bc-card-preparer` — a project copy wins, then
 a user copy, then the shipped `card_preparer_brief.BRIEF`; a copy that no
 longer asks for the labelled answer is set aside for the bundled one. Claude
-is started *as* that agent (`--agents` / `--agent`); grok by `--agent` on a
-file Dark Army writes under the state directory; Codex, which has no such switch,
-gets the brief at the top of the prompt. The data half (which labels to fill,
+starts *as* that agent (`--agents` / `--agent`); grok by `--agent` on a
+file under the state directory; Codex, with no such switch, gets the brief
+atop the prompt. The data half (which labels to fill,
 the roster, the fields) still rides the prompt, never `--system-prompt`. The
-roster excludes the preparer, so a card never lists it as a stage. Codex gets
+roster omits the preparer, never a card's stage. Codex gets
 `--ephemeral`, `--ignore-user-config` and a `read-only` sandbox, grok
-`--no-subagents`, `--disable-web-search`, `--no-plan`. Neither of those two
-can switch Dark Army's hooks off, so `card_prepare.env_for` points
-both hook addresses at `QUIET_HOOK_*` and the helper is never a row. The
+`--no-subagents`, `--disable-web-search`, `--no-plan`. Neither can switch hooks off, so `card_prepare.env_for` points both hook
+addresses at `QUIET_HOOK_*` and the helper is never a row. The
 executable is `dispatch.resolve_executable(helper)`. With attachments, Claude
 reads them (`--tools Read`) under a per-file `--allowed-tools` grant and is told **not** to
 list their paths; codex and grok have no per-file grant, so Prepare refuses those two in words.
@@ -719,9 +704,9 @@ snapshots it** — its entire involvement is `card-drafts.json` in
 blocks line by line. `http`/`https` links, written or bare, are live and
 open in the default browser; any other scheme becomes its label; only `.md` is rendered; list-item
 hanging indents fold into the item; a single newline is not a line break.
-`Markdown.tableRows` drops table alignment rows and renders a `MarkdownTableLayout` of inline
-cells; code spans are tinted. The phone copy from `enum Markdown {` down is
-byte-pinned by `test_phone_theme_drift.py`: edit both copies together. Memoised.
+`Markdown.tableAlignments` obeys a table's `:--` marks, else trails all-figure columns, in a
+`MarkdownTableLayout`; code spans are tinted. The phone copy from `enum Markdown {` down is
+byte-pinned by `test_phone_theme_drift.py`: edit both copies together. Memoised. `chart`/`compare`/`checklist` fences: `MarkdownBlocks`, pinned by `test_markdown_blocks.py` (`docs/agent-pack.md`, *Native blocks*).
 
 **An agent banner is a monitor, and a burst of them is one row** (the
 control room, `AgentBanner` / `MarkdownPiece` / `AgentBannerWall` in the same

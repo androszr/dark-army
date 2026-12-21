@@ -3845,6 +3845,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// column — decodes `""`, which draws no badge and matches no chosen
     /// source.
     var source = ""
+    /// Who filed the card (`author`): `dark-army` for Dark Army's own card,
+    /// which wears its face (`BoardFacets.authorFace`). Absent decodes `""`,
+    /// which draws nothing.
+    var author = ""
     /// The card's kind. `""` is a build card; `"scout"` is an investigation.
     /// An absent key — a Mac older than the column — decodes `""`.
     var kind = ""
@@ -3969,7 +3973,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case planApprovedAt = "plan_approved_at"
         case startWhenPlanned = "start_when_planned"
         case withPartner = "with_partner"
-        case priority, area, kind, source
+        case priority, area, kind, source, author
         case createdAt = "created_at"
         case reportPath = "report_path"
         case reportVerdict = "report_verdict"
@@ -4073,6 +4077,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         createdAt = c.value(.createdAt, 0)
         area = c.value(.area, "")
         source = c.value(.source, "")
+        author = c.value(.author, "")
         kind = c.value(.kind, "")
         reportPath = c.value(.reportPath, "")
         // An absent key — a Mac older than the column — decodes "".

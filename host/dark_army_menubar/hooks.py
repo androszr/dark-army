@@ -122,7 +122,7 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
     daemon message, and forwards it through Dark Army's private hook socket.
     No external dependencies.
     """
-    # NOTIFY_SCRIPT_VERSION: 2026-12-15-no-manual-flag
+    # NOTIFY_SCRIPT_VERSION: 2026-12-20-native-blocks
 
     import json
     import os
@@ -315,6 +315,24 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         "them in bare /tmp or /private/tmp: nothing cleans those up. Dark Army "
         "clears a session's scratch folder after the session ends, and the "
         "/buildidea close-out empties the run's build folder."
+    )
+
+    # The sixth standing instruction, same vehicle: the three native blocks the
+    # panel and the phone draw as pictures (docs/agent-pack.md, *Native blocks*).
+    # Printed directly, never formatted, but it carries no brace all the same,
+    # and like WORK_REPORT_HINT it must never contain a literal bob-actions or
+    # bob-tldr HTML comment.
+    BLOCKS_HINT = (
+        "Dark Army's panel and phone draw three fenced blocks as pictures. "
+        "When a reply or report has numbers to compare, options to weigh or "
+        "steps to follow, you may open a fence named chart (a Markdown table: "
+        "first column the label, one to three number columns, at most 24 "
+        "rows), compare (a Markdown table, one row per option, at most 12 rows "
+        "and 6 columns) or checklist (up to 40 lines of '- [ ] text', "
+        "'- [x] text' or '1. text'). One plain line above the table or "
+        "list is its caption. Choose no colours, sizes or axes: the theme "
+        "decides. A block that breaks these rules, or any other fence, shows "
+        "as ordinary code, so the text stays readable everywhere."
     )
 
     # The learned command facts (repo_facts.py): working spellings of commands
@@ -1541,6 +1559,7 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
             # SEARCH_SCOPE_HINT, read fresh from the search-scope file.
             print(_search_scope_hint())
             print(BUILD_SCRATCH_HINT)
+            print(BLOCKS_HINT)
             facts = _repo_facts_hint()
             if facts:
                 print(facts)

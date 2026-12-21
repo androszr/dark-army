@@ -383,7 +383,8 @@ struct BoardCardSheet: View {
                 if live.isAgentAuthored {
                     let name = live.authorName.isEmpty ? live.author : live.authorName
                     HStack(spacing: 6) {
-                        AvatarView(character: Cast.character(forNickname: name),
+                        AvatarView(character: Cast.character(forAuthor: live.author,
+                                                             name: name),
                                    state: .sleep, size: 20)
                         Text("written by \(name)")
                             .font(Theme.Text.meta.prose())

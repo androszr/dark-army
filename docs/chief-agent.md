@@ -193,6 +193,8 @@ His brief turns each briefing into a formatted update, needs-you first.
 Lead Agents, Support Agents and their helpers never interview the person
 (`docs/mission-control-brief.md`, *You never ask the person*): a decision
 they need ends their report on `chief.ASK_MARKER` (**Question for the Chief Agent:**).
+Only a *closing* block counts (`chief.ask_block`, the one reader, both
+spellings); a report that merely quotes the words is a `↩`, never a `❓`.
 A delegation's answer that carries it is split into a `↩` line and a `❓`
 line (`_delegate_lines`); a turn the person sent a tab directly is watched
 by `_chief_asks`, which carries a new question once and takes a baseline
@@ -251,7 +253,7 @@ All are in `analytics/events.md`.
 
 ## Questions waiting on the person
 
-A delegate's `Question for the Chief Agent:` block is parsed (`chief.parse_ask`:
+A delegate's closing `Question for the Chief Agent:` block (`chief.ask_block`) is parsed (`chief.parse_ask`:
 the question, at most four numbered options split into label and detail) and
 queued in `_chief_state()["open_asks"]` wherever `chief.ask_line` is emitted,
 never in the baseline pass. Memory only; one entry per asking session (a new
@@ -264,7 +266,7 @@ neither `LAN_ACTIONS` nor `REMOTE_ACTIONS`). The pass settles every tick, and
 empties the queue while the Chief Agent is absent.
 
 On the wire: `mission.chief_asks`, `[{id, who, question, options:[{label,
-detail}], at}]`, oldest first, never a session id. The panel's fourth rail
+detail}], about, at}]`, oldest first, never a session id. The panel's fourth rail
 tab, **Chief**, lists them with the count beside its name; an option press
 types `Answer to <who>'s question "<question>": <label>` into his
 conversation and dismisses the ask. Counted as `chief_ask_answered`.
