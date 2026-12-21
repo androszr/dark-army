@@ -1539,7 +1539,15 @@ with nothing ahead of the trunk, or a branch and folder both gone whose
 `review_tip` is on the trunk, is recorded merged and answered
 `NOTHING_TO_MERGE_REFUSAL` — no reviewer is sent to an empty branch, where
 it could only say STOP. A gone branch with no reviewed tip on the trunk is
-never recorded merged on a guess. Rows carry `removable` and `behind` (commits the
+never recorded merged on a guess. **Uncommitted work is not "nothing"** (21
+Dec 2026): an empty branch beside a folder holding uncommitted files (or one
+`git status` cannot read) is never recorded merged — Review & merge and the
+batch answer `UNCOMMITTED_WORK_REFUSAL`, and the dependency look skips it.
+**A stale merged mark yields to new commits**: at a press (never the
+snapshot's cached read, which runs no git), `_merge_gate_sync` refuses
+`merged` only when the branch has nothing ahead of the trunk
+(`_branch_ahead_sync`, false on any failed read); Review & merge lifts a
+stale mark before its reviewer starts. Rows carry `removable` and `behind` (commits the
 trunk has that the branch lacks; -1 where not read).
 
 **DELETE a leftover folder** (`board_worktree_remove` on `BOARD_ACTIONS`, both
