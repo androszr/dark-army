@@ -863,8 +863,9 @@ real columns and to what the prompt builders send.
   figure and no clock depends on the frame's stamp. `run_figures_supported` on
   `_pipeline_writable()` is the phone's marker; the wording rule is
   `RunFigures.swift`, byte-pinned Mac/phone from `enum RunFigures {` down
-  (`test_run_figures.py`), drawn on the card face, in the card window and
-  on the phone's card screen — never on the process table or the strip.
+  (`test_run_figures.py`), drawn on the card face, in the card window, on
+  the phone's card screen and on the Map's card tiles — never on the
+  process table or the strip.
 
   **Estimated progress** (`run_estimate.py`): a live In-progress card
   carries `run_estimate`, weighted against the newest 400 Done cards'
@@ -941,8 +942,9 @@ real columns and to what the prompt builders send.
   `_pipeline_writable()` is the phone's marker; the panel decodes no
   markers and draws the line whenever the card carries one. The wording
   rule is `RunHealthLine` (`RunHealth.swift`, byte-pinned Mac/phone),
-  drawn on the card face, in the card window's status section and on the
-  phone's card screen — never on the process table or the strip. **The
+  drawn on the card face, in the card window's status section, on the
+  phone's card screen and, as the short `RunHealthLine.chip`, on the Map's
+  card tiles — never on the process table or the strip. **The
   Inbox gets no new kind for a worrying run** (13 Sep 2026): the Inbox is
   everything waiting on a person, and a worrying run waits on nobody —
   there is no verb to press except Stop, `inbox_ack` hides session

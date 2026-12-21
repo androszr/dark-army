@@ -78,10 +78,41 @@ its `mcp__<server>__` prefix (`shortTool`).
 counts, wraps groups, and shrinks portraits (48, 40, 32, 26pt at 13+): no
 `GeometryReader`.
 
+**Rings.** Every face wears one `FleetRing` (`FleetRing.swift`, byte-equal on
+the phone and registered in its project). `FleetMap.ringState(category:errors:)`
+picks the state: waiting first (the person's turn), then a standing error
+count (`fleet_activity`'s `errors`, cleared on the agent's next prompt), then
+running, else asleep. `ringFill` is context used, a full ring where none is
+reported and always full while asleep. `FleetRing.colour` is the one place a
+Map ring's colour is chosen (accent working, attention waiting, danger
+failing with a ✕ badge, a dashed subtle ring asleep); the stroke is
+`UsageDialRings.innerWidth`'s weight and has no time tick and no figure, so
+it is never mistaken for a usage ring. `FleetRingLegend` above the map names
+the four colours and `ring fill = context used`. The state mark stays beside
+the name (`docs/panel-window-contract.md`, *One state mark*). No motion.
+
+**Card tiles.** A card's group box is a tile: the whole title on up to two
+lines, `FleetMap.cardTag` (the short id), `RunFigures.line` and
+`RunHealthLine.chip` drawn verbatim and only when the card has them, and a
+border `FleetMap.tileTint` turns amber while a member waits and coral while
+one fails. Each card agent's note line is `FleetMap.agentNote` (station, then
+the running tool). Geometry: `tileHeader`, `tileMinWidth`.
+
+**Board flow.** The four lanes are joined by arrows (`laneGap`).
+`FleetMap.inProgressNote` reads `n/limit` and `parallel limit full` (`full`
+in a narrow lane) and `backlogNote` the queued count, both from the client's
+own `Board.running(in:)`, `queued(in:)` and `resolvedLimit` for one project;
+several projects sum the counts and show no limit. Done is unchanged: the
+Mac's frame is `done=review`, so neither client can count what landed today.
+
+**Helpers.** An agent's helpers are up to eight small grey dots on the upper
+arc (`FleetMap.satelliteAngles`), with `FleetMap.helperLabel` (`+n helpers`)
+under the note.
+
 **Presses.** A project agent's face opens its row in the wide pane
 (`PanelView.show`, a way back to the dashboard); Lead Agents' main portrait
 opens Terminals, the Chief, a Support Agent or an extra tab its own tab
-(`pressSupport(tab.id)`). Counted as `fleet_map_portrait_pressed` (`tier`; on
+(`pressSupport(tab.id)`). Counted as `fleet_map_portrait_pressed` (`tier`, `ring`; on
 the Mac `where`: `dashboard` / `map_full`). The dashboard sets `fleetRailWidth`
 to its width + 24 (640pt at most, 900 expanded).
 

@@ -35,7 +35,9 @@ final class UsageDialRulesTests: XCTestCase {
         XCTAssertEqual(main.outer?.kind, "session")
         XCTAssertEqual(main.inner?.kind, "weekly_all")
         XCTAssertEqual(main.minor.map(\.kind), ["weekly_scoped"])
-        XCTAssertEqual(UsageDialRules.minorLine(main), "Fable 0%")
+        // What the details row shows for the per-model week.
+        XCTAssertEqual(UsageDialRules.longName(main.minor[0]), "Fable week")
+        XCTAssertEqual(UsageChipText.figure(percent: main.minor[0].percent, stale: main.minor[0].stale), "0%")
     }
 
     func testCodexWindowsAreSlottedByTheirLabel() throws {

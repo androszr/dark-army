@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		F1EE7A0000000000000003B1 /* FleetMapScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1EE7A0000000000000003A1 /* FleetMapScreen.swift */; };
 		F1EE7A0000000000000002B1 /* FleetMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1EE7A0000000000000002A1 /* FleetMap.swift */; };
+		F1EE7A00000000000000FA01 /* FleetRing.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1EE7A00000000000000FA02 /* FleetRing.swift */; };
 		AC0220000000000000000006 /* CollaborationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0220000000000000000005; };
 		AC0220000000000000000004 /* CollaborationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0220000000000000000003; };
 		AC0220000000000000000002 /* Collaboration.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0220000000000000000001; };
@@ -292,6 +293,7 @@ DEC1510B000000000000002D = {isa = PBXBuildFile; fileRef = 7B0B0E1A00000000000001
 /* Begin PBXFileReference section */
 		F1EE7A0000000000000003A1 /* FleetMapScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FleetMapScreen.swift; sourceTree = "<group>"; };
 		F1EE7A0000000000000002A1 /* FleetMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FleetMap.swift; sourceTree = "<group>"; };
+		F1EE7A00000000000000FA02 /* FleetRing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FleetRing.swift; sourceTree = "<group>"; };
 		AC0220000000000000000005 /* CollaborationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhoneTests/CollaborationTests.swift; sourceTree = SOURCE_ROOT; };
 		AC0220000000000000000003 /* CollaborationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhone/CollaborationView.swift; sourceTree = SOURCE_ROOT; };
 		AC0220000000000000000001 /* Collaboration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhone/Collaboration.swift; sourceTree = SOURCE_ROOT; };
@@ -756,6 +758,7 @@ DEC1510B000000000000003F = {isa = PBXFrameworksBuildPhase; buildActionMask = 214
 				F1A6F1A600000000000000E2 /* MagpieScreen.swift */,
 				F1EE7A0000000000000003A1 /* FleetMapScreen.swift */,
 				F1EE7A0000000000000002A1 /* FleetMap.swift */,
+				F1EE7A00000000000000FA02 /* FleetRing.swift */,
 				A1B2010B0000000000000003 /* KnowledgeView.swift */,
 				A1B20C4D0000000000000005 /* ManualChecksView.swift */,
 				A1B20C4D0000000000000003 /* ManualCheckModels.swift */,
@@ -1164,6 +1167,7 @@ DEC1510B0000000000000042 = {isa = PBXNativeTarget; buildConfigurationList = DEC1
 				F1A6F1A600000000000000E1 /* MagpieScreen.swift in Sources */,
 				F1EE7A0000000000000003B1 /* FleetMapScreen.swift in Sources */,
 				F1EE7A0000000000000002B1 /* FleetMap.swift in Sources */,
+				F1EE7A00000000000000FA01 /* FleetRing.swift in Sources */,
 				A1B2010B0000000000000004 /* KnowledgeView.swift in Sources */,
 				A1B20C4D0000000000000006 /* ManualChecksView.swift in Sources */,
 				A1B20C4D0000000000000004 /* ManualCheckModels.swift in Sources */,

@@ -120,7 +120,7 @@ PHONE_LINE_LIMIT_CEILING = {
     "CommView.swift": 1,
     "AgentDetailView.swift": 1,
     "Markdown.swift": 3,
-    "FleetMapScreen.swift": 8,
+    "FleetMapScreen.swift": 13,
 }
 
 #: The floor of `.fixedSize(horizontal: false, vertical: true)` under each

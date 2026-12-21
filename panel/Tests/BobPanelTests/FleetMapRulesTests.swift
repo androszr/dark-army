@@ -360,4 +360,146 @@ final class FleetMapRulesTests: XCTestCase {
         XCTAssertEqual(FleetMap.portraitSize(count: 13), 26)
         XCTAssertEqual(FleetMap.portraitSize(count: 20), 26)
     }
+
+    // MARK: - Rings, tiles, flow and helpers
+
+    func testRingStateWaitingWinsOverFailing() {
+        XCTAssertEqual(FleetMap.ringState(category: .waiting, errors: 3), .waiting)
+    }
+
+    func testRingStateFailingWhileErrorsStand() {
+        XCTAssertEqual(FleetMap.ringState(category: .running, errors: 1), .failing)
+        XCTAssertEqual(FleetMap.ringState(category: .sleeping, errors: 1), .failing)
+    }
+
+    func testRingStateWorkingAndAsleep() {
+        XCTAssertEqual(FleetMap.ringState(category: .running, errors: 0), .working)
+        for c in [Category.sleeping, .finished, .abandoned] {
+            XCTAssertEqual(FleetMap.ringState(category: c, errors: 0), .asleep)
+        }
+    }
+
+    func testRingFillIsContextElseFull() {
+        XCTAssertEqual(FleetMap.ringFill(state: .working, ctxPercent: 61), 0.61, accuracy: 0.0001)
+        XCTAssertEqual(FleetMap.ringFill(state: .working, ctxPercent: nil), 1)
+        XCTAssertEqual(FleetMap.ringFill(state: .waiting, ctxPercent: 140), 1)
+        XCTAssertEqual(FleetMap.ringFill(state: .failing, ctxPercent: -5), 0)
+    }
+
+    func testAsleepRingIsFullWhateverTheContext() {
+        XCTAssertEqual(FleetMap.ringFill(state: .asleep, ctxPercent: 12), 1)
+        XCTAssertEqual(FleetMap.ringFill(state: .asleep, ctxPercent: nil), 1)
+    }
+
+    func testLegendNamesTheFourStatesInOrderAndTheFill() {
+        XCTAssertEqual(FleetMap.legendStates.map(FleetMap.ringWord),
+                       ["working", "waiting on you", "failing", "asleep"])
+        XCTAssertEqual(FleetMap.legendFill, "ring fill = context used")
+    }
+
+    func testTileTintWaitingThenFailingElseNil() {
+        XCTAssertEqual(FleetMap.tileTint([.working, .failing, .waiting]), .waiting)
+        XCTAssertEqual(FleetMap.tileTint([.working, .failing]), .failing)
+        XCTAssertNil(FleetMap.tileTint([.working, .asleep]))
+        XCTAssertNil(FleetMap.tileTint([]))
+    }
+
+    func testCardTagIsTheEightCharacterShortId() {
+        XCTAssertEqual(FleetMap.cardTag("0123456789abcdef"), "⌗01234567")
+        XCTAssertEqual(FleetMap.cardTag("abc"), "⌗abc")
+        XCTAssertEqual(FleetMap.cardTag(""), "")
+    }
+
+    func testAgentNoteNamesStationThenShortTool() {
+        XCTAssertEqual(FleetMap.agentNote(stationLabel: "files", tool: "Edit"), "files · Edit")
+        XCTAssertEqual(FleetMap.agentNote(stationLabel: "tools",
+                                          tool: "mcp__dark-army__dark_army_delegate"),
+                       "tools · dark_army_delegate")
+        XCTAssertEqual(FleetMap.agentNote(stationLabel: "files", tool: ""), "files")
+        XCTAssertEqual(FleetMap.agentNote(stationLabel: "", tool: "Edit"), "")
+    }
+
+    func testInProgressNoteCountsAgainstTheLimit() {
+        XCTAssertEqual(FleetMap.inProgressNote(running: 2, limit: 3, wide: true), "2/3")
+        XCTAssertEqual(FleetMap.inProgressNote(running: 3, limit: 3, wide: true),
+                       "3/3 · parallel limit full")
+        XCTAssertEqual(FleetMap.inProgressNote(running: 3, limit: 3, wide: false), "3/3 · full")
+        XCTAssertEqual(FleetMap.inProgressNote(running: 4, limit: 3, wide: true),
+                       "4/3 · parallel limit full")
+        XCTAssertEqual(FleetMap.inProgressNote(running: 0, limit: nil, wide: true), "")
+        XCTAssertEqual(FleetMap.inProgressNote(running: 2, limit: nil, wide: false), "2 running")
+        XCTAssertEqual(FleetMap.inProgressNote(running: 1, limit: 0, wide: false), "1/1 · full")
+    }
+
+    func testBacklogNoteIsEmptyAtZero() {
+        XCTAssertEqual(FleetMap.backlogNote(queued: 0), "")
+        XCTAssertEqual(FleetMap.backlogNote(queued: 2), "2 queued")
+    }
+
+    func testHelperLabelLongAndShort() {
+        XCTAssertEqual(FleetMap.helperLabel(count: 0, portrait: 48), "")
+        XCTAssertEqual(FleetMap.helperLabel(count: 3, portrait: 40), "+3 helpers")
+        XCTAssertEqual(FleetMap.helperLabel(count: 3, portrait: 26), "+3")
+    }
+
+    func testSatelliteAnglesStayOnTheUpperArcAndCapAtEight() {
+        let angles = FleetMap.satelliteAngles(count: 12)
+        XCTAssertEqual(angles.count, 8)
+        XCTAssertEqual(Set(angles).count, 8)
+        for a in angles {
+            XCTAssertGreaterThanOrEqual(a, 200 * Double.pi / 180 - 1e-9)
+            XCTAssertLessThanOrEqual(a, 340 * Double.pi / 180 + 1e-9)
+        }
+        XCTAssertEqual(FleetMap.satelliteAngles(count: 0), [])
+        XCTAssertEqual(FleetMap.satelliteAngles(count: 1).count, 1)
+    }
+
+    func testTilesAreAtLeastMinWidthAndClearTheirHeader() {
+        for width in [336.0, 616.0] {
+            let l = FleetMap.layout(width: width, leads: 1, groupSizes: [1, 3, 2], stations: 6)
+            for g in l.groups {
+                XCTAssertGreaterThanOrEqual(g.rect.width,
+                                            min(FleetMap.tileMinWidth, width - 8))
+                XCTAssertLessThanOrEqual(g.rect.maxX, width)
+                for c in g.centers {
+                    XCTAssertGreaterThanOrEqual(c.y, g.rect.minY + FleetMap.tileHeader)
+                }
+            }
+        }
+    }
+
+    func testLanesLeaveThreeArrowGaps() {
+        let l = FleetMap.layout(width: 336, leads: 1, groupSizes: [], stations: 6)
+        XCTAssertEqual(l.lanes.count, 4)
+        for (a, b) in zip(l.lanes, l.lanes.dropFirst()) {
+            XCTAssertEqual(b.minX - a.maxX, FleetMap.laneGap, accuracy: 0.0001)
+        }
+        for lane in l.lanes {
+            XCTAssertEqual(lane.height, FleetMap.laneHeight)
+            XCTAssertGreaterThanOrEqual(lane.minX, 0)
+            XCTAssertLessThanOrEqual(lane.maxX, 336)
+        }
+    }
+
+    func testALeadNodeReadsLAAndItsName() {
+        XCTAssertEqual(FleetMap.nodeName(nickname: "Alpha", sessionId: "abcdef123",
+                                         role: .lead), "LA Alpha")
+        XCTAssertEqual(FleetMap.nodeName(nickname: "Vex", sessionId: "abcdef123",
+                                         role: .agent), "Vex")
+        XCTAssertEqual(FleetMap.nodeName(nickname: "Chief", sessionId: "abcdef123",
+                                         role: .chief), "Chief")
+        XCTAssertEqual(FleetMap.nodeName(nickname: "", sessionId: "abcdef123",
+                                         role: .lead), "abcdef")
+    }
+
+    func testFleetRingWeighsAsTheUsageDialsInnerRing() {
+        XCTAssertEqual(FleetRing.lineWidth, UsageDialRings.innerWidth)
+    }
+
+    func testFleetRingColoursAreTheSignalTokens() {
+        XCTAssertEqual(FleetRing.colour(.working), Theme.accent)
+        XCTAssertEqual(FleetRing.colour(.waiting), Theme.attention)
+        XCTAssertEqual(FleetRing.colour(.failing), Theme.danger)
+        XCTAssertEqual(FleetRing.colour(.asleep), Theme.subtle)
+    }
 }

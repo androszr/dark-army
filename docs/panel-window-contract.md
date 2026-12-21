@@ -764,7 +764,10 @@ pill and the green dot).
 **What went, because it only repeated the mark.** The 2pt red edge on a
 `waiting` row (Mac and phone), the red dot beside a project tab's `!` and on
 the Terminals project tab, and the amber ring round a waiting agent on the
-fleet map. The detail header's state word takes the shared colour.
+fleet map. That ring came back on 2026-12-21 as the Map's four-state
+`FleetRing` (working, waiting on you, failing, asleep), worn by every face
+with the state mark kept beside the name; it no longer only repeats the
+mark. The detail header's state word takes the shared colour.
 
 **What deliberately stayed.** The red edge on a Mac row that is *not*
 `waiting` yet holds an open ask (`attention && category != .waiting`: a
