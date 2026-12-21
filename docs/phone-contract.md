@@ -2529,6 +2529,21 @@ everywhere (header, placeholder, "…", Stop, Send) and draws one header.
 Pinned by `test_chief_voice.py`. What no test sees: the microphone, Control
 Center and the system opening the app from a control: checked on a device.
 
+**His replies read aloud (21 Dec 2026).** Menu has a switch, *Read the Chief
+Agent's replies aloud* (`@AppStorage("voice.speakReplies")`, default off, this
+phone only). With it on, a spoken send or pick in his chat (hold, or armed from
+the control or widget) arms one reading of his next reply
+(`CommChat.speakDue`, 300 s); a typed line, leaving the tab or the app
+disarms. `ReplySpeaker` (`Dictation.swift`) sets `.playback` / `.spokenAudio`
+with `.duckOthers` on every reading (it plays through the silent switch: the
+reading only follows a line just spoken, behind an off-by-default switch) and
+deactivates with `.notifyOthersOnDeactivation`; `DictationEngine.start` stops
+it first, for every field, so no microphone listens over the voice.
+`UIBackgroundModes` stays `fetch`: leaving the app stops it. A **Stop reading**
+row shows above the field. Event `phone_reply_spoken` (`ended`, `cut`, `code`,
+`question`, `duration_seconds`); `phone_app_opened` carries `speak_replies`.
+Pinned by `test_spoken_replies.py`; audio and ducking are checked on a device.
+
 ## Siri asks Dark Army
 
 (17 Dec 2026, `plans/2026-12-17-siri-ask-dark-army.md`.) Two App Shortcuts in
