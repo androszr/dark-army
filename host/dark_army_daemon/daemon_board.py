@@ -3005,10 +3005,50 @@ class BoardVerbsMixin:
                     return None, refusal
             card, detail = await self._board_call(
                 "update", card_id, dict(fields or {}))
+            if card is not None and "priority" in (fields or {}):
+                try:
+                    card = await self._replace_rescored_queued(before, card)
+                except Exception:
+                    logger.warning("re-placing a re-scored queued card failed",
+                                   exc_info=True)
         if card is not None:
             await self._publish_board()
             await self._after_board_write(before, card)
         return card, detail
+
+    async def _replace_rescored_queued(self, before: dict, card: dict) -> dict:
+        """A person's new score on a queued card re-places it in its queue.
+
+        Called inside `update_card`'s `_board_write_lock` after a landed
+        write; the placement rule is `board_queue.rescore_before_id` and the
+        one writer of `queue_rank` stays `BoardStore.move_queued`. Keyed on
+        the stored score *changing*, never on the key being present: the
+        card editor sends `priority` with every save. A lost race with the
+        drain is not a failure of the score. Dark Army's own automatic
+        suggestion (`_consider_priority`) writes through `_board_call`
+        directly and never gets here: only a person's or their Lead's score
+        moves a line.
+        """
+        if str(card.get("queue_state") or "") != "queued":
+            return card
+        if str(before.get("priority") or "").strip() == str(
+                card.get("priority") or "").strip():
+            return card
+        rows = await self._board_call("queued_cards", card.get("project")) or []
+        others = [r for r in rows if r.get("id") != card.get("id")]
+        before_id = board_queue.rescore_before_id(
+            others, card, previous=before.get("priority"))
+        if before_id is None:
+            self._log_event("queue_rescored", detail={"outcome": "kept"})
+            return card
+        moved, why = await self._board_call(
+            "move_queued", str(card.get("id")), before_id)
+        if moved is None:
+            logger.info("re-scored queued card could not move: %s", why)
+            self._log_event("queue_rescored", detail={"outcome": "missed"})
+            return card
+        self._log_event("queue_rescored", detail={"outcome": "moved"})
+        return moved
 
     async def _after_board_write(self, before: dict, after: dict) -> None:
         """The one place the card → session direction lives.
@@ -5358,15 +5398,19 @@ class BoardVerbsMixin:
         return hits[0], ""
 
     @staticmethod
-    def _tidy_refusal(card: dict) -> str:
-        """Why `tidy_cards` may not touch `card`, or "" if it may. Pure."""
+    def _tidy_refusal(card: dict, *, rescore: bool = False) -> str:
+        """Why `tidy_cards` may not touch `card`, or "" if it may. Pure.
+
+        A queue place refuses a removal but not a re-score: `update_card`
+        re-places a queued card whose score changed, the same write the
+        board's priority box makes."""
         if str(card.get("column_name") or "") not in BoardVerbsMixin.TIDY_COLUMNS:
             return "only a card in Prep or Backlog can be tidied"
         if card.get("session_id") or card.get("link_state") == "dispatching":
             return "this card is being worked on"
         if card.get("refine_state") in ("dispatching", "live"):
             return "this card is being refined"
-        if card.get("queue_state"):
+        if card.get("queue_state") and not rescore:
             return "this card is queued to start"
         return ""
 
@@ -5390,8 +5434,10 @@ class BoardVerbsMixin:
         `refused`, each a list of `(id, title[, note])`.
 
         Only the Lead Agents session may call it, and only on cards in
-        Prep or Backlog with no run, start, planner or queue place
-        (`_tidy_refusal`), judged on the card as it is when the call lands.
+        Prep or Backlog with no run, start or planner (`_tidy_refusal`), judged
+        on the card as it is when the call lands. A removal also refuses a
+        card holding a queue place; a score on a queued card is allowed and
+        re-places it in its project's queue (`update_card`).
         A removal is the person's own `delete_card` — the same locks, the
         same live-run refusal, the same worktree and attachment clean-up. A
         score is the ordinary `update_card` of the `priority` field, the
@@ -5437,7 +5483,7 @@ class BoardVerbsMixin:
             if card is not None and str(card.get("id")) in doomed:
                 why = "removed in this same call"
             elif card is not None:
-                why = self._tidy_refusal(card)
+                why = self._tidy_refusal(card, rescore=True)
             if not why and not 0 <= score <= 100:
                 why = "a score is a whole number from 0 to 100"
             if why:
