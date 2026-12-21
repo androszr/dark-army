@@ -49,7 +49,7 @@ import secrets
 import threading
 import time
 
-from . import chief, identity, mission, paths
+from . import board_queue, chief, identity, mission, paths
 
 logger = logging.getLogger("dark-army.chief")
 
@@ -124,6 +124,10 @@ class ChiefMixin:
                      "urgent": False, "first_at": 0.0, "sent_at": 0.0,
                      "delegations": {}, "pending": {}, "asked": {},
                      "open_asks": [], "coordinating": {},
+                     # Memory only: when each idle Lead tab and each held run
+                     # place was first seen, and whether it was told
+                     # (`chief.due_spells`).
+                     "idle_leads": {}, "held_slots": {},
                      # `chief-lines.json`: the questions already carried to
                      # Bob (`{session id: digest}`), the ones gathered but
                      # not yet delivered, and whether the next baseline
@@ -1206,6 +1210,165 @@ class ChiefMixin:
         out.discard("")
         return out
 
+    # --- sessions that sit idle while work waits (21 Dec 2026) -------------
+    #
+    # Two briefing lines inside the seventh place, not an eighth: they type
+    # into no session, start, move, close and free nothing, and deliver only
+    # through `_chief_deliver` (`docs/chief-agent.md`, *Idle Leads*, *Held
+    # run places*).
+
+    def _board_cards(self) -> list:
+        return [c for c in (getattr(self, "_board_state", None) or {}
+                            ).get("cards") or () if isinstance(c, dict)]
+
+    def _lead_idle(self, entry: dict, wait: dict) -> bool:
+        """A Lead Agents tab whose turn is over with nothing waiting for it:
+        no question, no pending clear, no queued message, no hand-off of
+        Bob's, and no card it looks after whose session waits on a person."""
+        sid = str(entry.get("session_id") or "")
+        tab = str(entry.get("tab") or "")
+        if not sid or not self._delegate_ready(sid, addressed=True):
+            return False
+        state = self._chief_state()
+        if (tab in state["pending"]
+                or tab in state.setdefault("taking", set())
+                or state.setdefault("queued", {}).get(tab)
+                or sid in state["delegations"]):
+            return False
+        cards = {str(c.get("id")): c for c in self._board_cards()}
+        for card_id, rec in state.setdefault("coordinating", {}).items():
+            if rec.get("tab") != tab:
+                continue
+            if str((cards.get(card_id) or {}).get("session_id") or "") in wait:
+                return False
+        return True
+
+    def _idle_lead_pass(self, state: dict, wait: dict, now: float) -> list:
+        """The `\u23f8 Idle Leads` line, once per idle stretch, when Prep ideas
+        wait unplanned. Memory only; never types into a Lead."""
+        try:
+            now_map = {}
+            for entry in self._delegate_pool("mission"):
+                if not self._lead_idle(entry, wait):
+                    continue
+                row = self._session_states.get(entry["session_id"]) or {}
+                quiet = self._seconds_since_event(row)
+                hint = now - quiet if quiet and quiet > 0 else 0.0
+                now_map[entry["tab"]] = (entry["label"], hint)
+            spells, due = chief.due_spells(
+                state.get("idle_leads") or {}, now_map, now,
+                chief.IDLE_LEAD_SECONDS)
+            state["idle_leads"] = spells
+            cards = self._board_cards()
+            prep = chief.unplanned_prep(
+                cards, skip_ids=state.get("coordinating", {}).keys())
+            queued = chief.queued_count(cards)
+            line = chief.idle_lead_line(due, prep, queued)
+            if not line:
+                return []
+            for key, _, _ in due:
+                spells[key]["told"] = True
+            try:
+                self.track_event("lead_idle_noted", {
+                    "leads": len(due), "cards": len(prep),
+                    "queue_full": queued > 0})
+            except Exception:
+                logger.debug("could not count an idle-Lead line", exc_info=True)
+            return [line]
+        except Exception:
+            logger.debug("the idle-Lead pass failed", exc_info=True)
+            return []
+
+    def _held_slot_reason(self, card: dict, bob: str) -> tuple:
+        """`(reason, seconds quiet)` when `card` holds a run place with no
+        live work, else `("", 0.0)`. `idle`: the run's turn is over
+        (bucket `sleeping`, not parked). `stalled`: mid-turn with no helper,
+        no park and no event for `chief.HELD_STALL_SECONDS`. A session
+        waiting on the person, a parked turn and a card with no session row
+        (the Grok and Codex registers) are never held."""
+        none = ("", 0.0)
+        sid = str(card.get("session_id") or "")
+        if (str(card.get("column_name") or "") != "in_progress"
+                or card.get("work_active") is not True
+                or not sid or sid == bob
+                or sid in self._mission_session_ids()):
+            return none
+        row = self._session_states.get(sid)
+        if not isinstance(row, dict) or row.get("turn_parked_at"):
+            return none
+        quiet = self._seconds_since_event(row)
+        if quiet is None:
+            return none
+        bucket = self._reconciled_categories().get(sid)
+        if bucket == "sleeping":
+            return "idle", quiet
+        if (bucket != "waiting"
+                and row.get("state") in board_queue.MID_TURN_STATES
+                and not row.get("subagents")
+                and not row.get("async_park_at")
+                and quiet >= chief.HELD_STALL_SECONDS):
+            return "stalled", quiet
+        return none
+
+    def _held_slot_pass(self, state: dict, now: float, bob: str) -> list:
+        """The `\u23f9 Run places held` line, once per card and session
+        stretch. Memory only; frees, moves and closes nothing."""
+        try:
+            cards = self._board_cards()
+            now_map: dict = {}
+            info: dict = {}
+            for card in cards:
+                reason, quiet = self._held_slot_reason(card, bob)
+                if not reason:
+                    continue
+                key = f"{card.get('id')}:{card.get('session_id')}"
+                now_map[key] = (str(card.get("id") or ""), now - quiet)
+                info[key] = (card, reason)
+            spells, due = chief.due_spells(
+                state.get("held_slots") or {}, now_map, now,
+                chief.HELD_SLOT_SECONDS)
+            state["held_slots"] = spells
+            if not due:
+                return []
+            pool = {}
+            try:
+                pool = {p["tab"]: p["label"]
+                        for p in self._delegate_pool("mission")}
+            except Exception:
+                logger.debug("no Lead pool for a held line", exc_info=True)
+            details: dict = {}
+            for key, _, _ in due:
+                card, reason = info[key]
+                rec = state.get("coordinating", {}).get(str(card.get("id")))
+                lead = ""
+                if rec:
+                    lead = str(pool.get(rec.get("tab")) or rec.get("label") or "")
+                details[key] = {
+                    "title": card.get("title"), "project": card.get("project"),
+                    "card_id": str(card.get("id") or ""),
+                    "who": self._identities.peek(str(card.get("session_id"))),
+                    "reason": reason,
+                    "queued": chief.queued_count(cards, card.get("project")),
+                    "limit": card.get("parallel_limit"), "lead": lead}
+            line = chief.held_slot_line(due, details)
+            if not line:
+                return []
+            for key, _, minutes in due[:chief.HELD_SLOT_CARDS]:
+                spells[key]["told"] = True
+                d = details[key]
+                try:
+                    self.track_event("run_slot_held_noted", {
+                        "reason": d["reason"],
+                        "minutes": 5 * (int(minutes) // 5),
+                        "queued": d["queued"], "coordinated": bool(d["lead"])})
+                except Exception:
+                    logger.debug("could not count a held-place line",
+                                 exc_info=True)
+            return [line]
+        except Exception:
+            logger.debug("the held-place pass failed", exc_info=True)
+            return []
+
     # --- the questions waiting on the person ---------------------------------
 
     def _chief_ask_open(self, state: dict, sid: str, target: str,
@@ -1399,14 +1562,15 @@ class ChiefMixin:
             # baseline, with him back, carries it again.
             state.setdefault("carrying", {}).clear()
             state.update(sid="", cards=cards, wait=wait, lines=[], urgent=False,
-                         first_at=0.0)
+                         first_at=0.0, idle_leads={}, held_slots={})
             return
         # A waiting hand-off restored from `chief-lines.json` is resumed now
         # that he is alive, and not before.
         self._chief_resume_lines(bob)
         if state["sid"] != bob or state["cards"] is None:
             state.update(sid=bob, cards=cards, wait=wait, lines=[], urgent=False,
-                         first_at=0.0, sent_at=now)
+                         first_at=0.0, sent_at=now, idle_leads={},
+                         held_slots={})
             state.setdefault("carrying", {}).clear()
             carried = self._chief_asks(state, baseline=True, now=now)
             if carried:
@@ -1418,7 +1582,11 @@ class ChiefMixin:
         coord_lines, routed = self._coordination_pass(state, wait, now, bob)
         lines, urgent = chief.diff(state["cards"], cards,
                                    {**state["wait"], **routed}, wait)
-        lines = coord_lines + lines
+        # Two lines that only inform him (an idle Lead, a run place held with
+        # no work): nothing is typed into any session because of them.
+        held_lines = self._held_slot_pass(state, now, bob)
+        idle_lines = self._idle_lead_pass(state, wait, now)
+        lines = coord_lines + held_lines + idle_lines + lines
         lines = self._chief_answers(state, now) + self._chief_asks(state, now=now) + lines
         state["cards"], state["wait"] = cards, wait
         if lines:

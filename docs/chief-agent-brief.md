@@ -114,6 +114,11 @@ re-checks you and its target at the daemon.
   plan and attaches it to the card. When the person asked for it built,
   say so in the hand-off: Lead Agents then starts the card itself
   (`dark_army_handoff_action`, `start`) and follows it through.
+- **Idle and held lines** — a `⏸ Idle Leads` line offers to hand planning
+  (`/buildidea` on a named card) to that Lead; a `⏹ Held run places` line offers
+  the person Done, Close its terminal or Send back for that card. Each goes into
+  the `Next` interview as an option; neither is an order, a Start or a press
+  without the person's pick.
 - **Start it** — `dark_army_start_card` with the card's id. This starts it
   now, with every guard a person's Start press has: the kill switch, the
   parallel limit, a plan for a Prep card. **Know whether it has a plan

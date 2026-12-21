@@ -28,6 +28,7 @@ from typing import NamedTuple, Optional
 from pathlib import Path
 
 from . import channel_server, mission, paths
+from .board_queue import CLAIMING_LINK_STATES
 
 #: The person-facing role and the persona.
 NAME = "Chief Agent"
@@ -161,13 +162,38 @@ AT_ONCE_MARKS = ("\u2753", "\u21a9")
 #: question for the person, a delegate's answer, a session waiting on the
 #: person, a stopped merge, a worrying run; everything else after, in its
 #: own order.
-_RANK_MARKS = ("\u2753", "\u21a9", "\u23f3", "\u26d4", "\u26a0")
+_RANK_MARKS = ("\u2753", "\u21a9", "\u23f3", "\u26d4", "\u26a0",
+               "\u23f9", "\u23f8")
 #: How long a delegation waits for its answer before it is forgotten.
 DELEGATION_TTL_SECONDS = 6 * 3600
 #: The longest quote of a delegate's last words.
 QUOTE_CHARS = 600
 
 BRIEFING_HEAD = "BRIEFING"
+
+# --- sessions that sit idle while work waits (21 Dec 2026) -------------------
+#
+# Two lines inside the briefing, not an eighth place the daemon acts: they
+# type nothing into any Lead or card session, move, close and free nothing.
+
+#: How long a Lead Agents tab sits idle before the briefing says so.
+IDLE_LEAD_MINUTES = 10
+IDLE_LEAD_SECONDS = IDLE_LEAD_MINUTES * 60
+#: The most unplanned Prep cards the idle-Lead line names.
+IDLE_LEAD_CARDS = 3
+IDLE_LEAD_MARK = "\u23f8"
+#: How long a card run's turn is over, while its card holds a run place,
+#: before the briefing says so.
+HELD_SLOT_MINUTES = 10
+HELD_SLOT_SECONDS = HELD_SLOT_MINUTES * 60
+#: How long a run still `working` may say nothing before it counts as stalled;
+#: equal to `background_watch.PARK_MAX_SECONDS`, past which even an open tool
+#: call no longer exempts a session from eviction.
+HELD_STALL_MINUTES = 60
+HELD_STALL_SECONDS = HELD_STALL_MINUTES * 60
+#: The most held cards one line names.
+HELD_SLOT_CARDS = 3
+HELD_SLOT_MARK = "\u23f9"
 
 # --- a card a Lead Agents tab coordinates ---------------------------------
 #
@@ -962,3 +988,139 @@ def save_lines(path, data: dict) -> None:
                    if items},
         "delivered": delivered})
 
+
+# --- idle Leads and held run places (21 Dec 2026) ----------------------------
+
+
+def due_spells(spells: dict, now_map: dict, now: float,
+               threshold: float) -> tuple:
+    """`(new spells, due)`: the stretches a condition has lasted, and the ones
+    now worth a line. `spells` is `{key: {"since", "told", "label"}}`,
+    `now_map` `{key: (label, since_hint)}` for every key that holds on this
+    pass. A key absent from `now_map` is dropped, which re-arms it; a new key
+    starts at `min(now, since_hint)` when the hint is positive, else `now`;
+    an existing one keeps `since` and `told`. `due` is `[(key, label,
+    minutes)]` for each spell not yet told and at least `threshold` old,
+    oldest first. Pure: the input is never changed."""
+    out: dict = {}
+    for key, (label, hint) in now_map.items():
+        old = spells.get(key)
+        if isinstance(old, dict):
+            out[key] = {"since": float(old.get("since") or now),
+                        "told": bool(old.get("told")), "label": label}
+            continue
+        try:
+            hint = float(hint or 0)
+        except (TypeError, ValueError):
+            hint = 0.0
+        out[key] = {"since": min(now, hint) if hint > 0 else now,
+                    "told": False, "label": label}
+    due = [(key, spell["label"], (now - spell["since"]) / 60.0)
+           for key, spell in sorted(out.items(), key=lambda kv: kv[1]["since"])
+           if not spell["told"] and now - spell["since"] >= threshold]
+    return out, due
+
+
+def unplanned_prep(cards, skip_ids=(), limit: int = IDLE_LEAD_CARDS) -> list:
+    """`[(card_id, title, project)]`: the highest-priority Prep cards that
+    still have no plan and no run, none in `skip_ids`. Pure."""
+    skip = {str(i) for i in skip_ids}
+    found = []
+    for index, card in enumerate(cards or ()):
+        if not needs_plan(card):
+            continue
+        if str(card.get("link_state") or "") in CLAIMING_LINK_STATES:
+            continue
+        cid = str(card.get("id") or "")
+        if not cid or cid in skip:
+            continue
+        try:
+            priority = int(card.get("priority") or 0)
+        except (TypeError, ValueError):
+            priority = 0
+        found.append((-priority, index, (cid, _one_line(card.get("title"), 60),
+                                         str(card.get("project") or ""))))
+    found.sort(key=lambda row: (row[0], row[1]))
+    return [row[2] for row in found[:max(0, int(limit))]]
+
+
+def queued_count(cards, project=None) -> int:
+    """How many cards wait for a run place, in `project` when given."""
+    return sum(1 for card in cards or ()
+               if isinstance(card, dict)
+               and str(card.get("queue_state") or "") == "queued"
+               and (project is None
+                    or str(card.get("project") or "") == str(project)))
+
+
+def _waits(n: int) -> str:
+    return f"{n} card waits" if n == 1 else f"{n} cards wait"
+
+
+def idle_lead_line(due: list, prep: list, queued: int) -> str:
+    """The briefing line for Lead Agents tabs idle while Prep ideas wait
+    unplanned; `""` with no idle Lead or no idea. An offer to put to the
+    person, never an order and never a Start. No session or tab id."""
+    if not due or not prep:
+        return ""
+    who = ", ".join(f"{label} {int(minutes)} min" for _, label, minutes in due)
+    line = ""
+    # The offer at the end is the load-bearing part: shorten the titles
+    # before anything is clipped.
+    for room in (60, 40, 24, 12):
+        cards = " \u00b7 ".join(
+            f"\u201c{_one_line(title, room)}\u201d ({project}) [{cid}]"
+            for cid, title, project in prep)
+        line = (f"{IDLE_LEAD_MARK} Idle Leads: {who}. "
+                f"Prep cards with no plan: {cards}.")
+        if queued > 0:
+            line += f" {_waits(queued)} in the run queue."
+        line += (" If the person agrees in your Next question, hand one to an "
+                 "idle Lead with dark_army_delegate (tab: its name) to plan "
+                 "with /buildidea \u2014 planning only, never a Start.")
+        if len(line) <= 600:
+            break
+    return _clip(line, 600)
+
+
+def held_slot_line(due: list, details: dict) -> str:
+    """The briefing line for card runs that hold a run place with no work.
+    `details[key]` is `{title, project, card_id, who, reason, queued, limit,
+    lead}`. Names at most `HELD_SLOT_CARDS` cards, then "and N more". An
+    offer of presses that already exist, never an action; `""` with nothing
+    due. No session or tab id."""
+    if not due:
+        return ""
+    line = ""
+    for room in (60, 40, 24, 12, 6):
+        parts = []
+        for key, _, minutes in due[:HELD_SLOT_CARDS]:
+            d = details.get(key) or {}
+            who = str(d.get("who") or "its agent")
+            mins = int(minutes)
+            sat = (f"{who} silent {mins} min mid-turn"
+                   if d.get("reason") == "stalled"
+                   else f"{who} idle {mins} min")
+            text = (f"\u201c{_one_line(d.get('title'), room)}\u201d "
+                    f"({d.get('project') or ''}) [{d.get('card_id') or ''}] "
+                    f"\u2014 {sat}")
+            if d.get("lead"):
+                text += f" ({d['lead']} looks after it)"
+            queued = int(d.get("queued") or 0)
+            if queued > 0:
+                text += (f", {_waits(queued)} for {d.get('project') or ''}'s "
+                         f"{int(d.get('limit') or 0)} places")
+            parts.append(text)
+        more = len(due) - len(parts)
+        line = (f"{HELD_SLOT_MARK} Run places held with no work (cards still "
+                f"In progress): "
+                + "; ".join(parts))
+        if more > 0:
+            line += f"; and {more} more"
+        line += (". A place frees only when its card moves on: in your Next "
+                 "question offer the person Done, Close its terminal or Send "
+                 "back (on their pick a Lead with your hand-off can press "
+                 "Done or close) \u2014 never on your own.")
+        if len(line) <= 700:
+            break
+    return _clip(line, 700)
