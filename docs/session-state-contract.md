@@ -219,7 +219,7 @@ nothing from the menu bar, spawns nothing, reads no file); the daemon half is
   column and never finishes one.
 - **A busy launch waits and tries again.** A spawn refused by a sentence
   `dispatch.is_transient` names (the cooldown after another start, the machine
-  or the project busy) moves the episode `launching` to `paused` on a timer,
+  or the project busy, a card's worktree still being prepared) moves the episode `launching` to `paused` on a timer,
   `retry_at`, `BUSY_RETRY_SECONDS` (30 s, never under
   `dispatch.DISPATCH_COOLDOWN`), through `HandoffPolicy.retry_later`. It keeps
   its brief and the consent baseline, so nothing is asked twice, holds the one
