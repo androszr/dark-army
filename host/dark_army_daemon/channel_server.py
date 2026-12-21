@@ -108,7 +108,7 @@ VERBS = ("add_card", "close_card", "attach_plan", "nothing_to_plan",
          "tidy_cards", "propose_setting", "open_setting",
          "pilot_lessons_read", "pilot_lessons_write", "report_step",
          "start_card", "delegate", "review_merge", "done_card",
-         "handoff_action")
+         "handoff_action", "speed_up")
 
 
 def _known_name(name) -> str:
@@ -1367,6 +1367,45 @@ HANDOFF_TOOL = {
 }
 
 
+#: **Speed it up** (`daemon_speed_up.SpeedUpMixin`, `docs/speed-up.md`): the
+#: Chief Agent's alone. Starting needs the person's own words quoted; the
+#: daemon answers only his session, and nothing running is ever stopped.
+SPEED_UP_TOOL_NAME = tool_name("speed_up")
+
+SPEED_UP_TOOL = {
+    "name": SPEED_UP_TOOL_NAME,
+    "description": (
+        "The Chief Agent's alone: put more agents on one project for a "
+        "while, or stop that. action start needs project (its name on the "
+        "board, or root, its folder), persons_word (the person's own words "
+        "asking for it, quoted), and optionally minutes (30-480, default "
+        "120), runs (how many cards at once, 2-6, default 4, above the "
+        "project's own limit) and budget (light, half or most of the "
+        "five-hour usage, default half). It starts the project's planned "
+        "cards, plans the waiting ideas while others build, and adds agents "
+        "only while the Mac has room and the budget allows. action stop "
+        "ends it (project optional). Either way nothing running is ever "
+        "stopped. Say what you did to the person in one line."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "action": {"type": "string", "enum": ["start", "stop"]},
+            "project": {"type": "string", "maxLength": 200},
+            "root": {"type": "string", "maxLength": 1024},
+            "minutes": {"type": "integer", "minimum": 30, "maximum": 480},
+            "runs": {"type": "integer", "minimum": 2, "maximum": 6},
+            "budget": {"type": "string",
+                       "enum": ["light", "half", "most"]},
+            "persons_word": {"type": "string", "maxLength": 400,
+                             "description": "The person's words that asked "
+                                            "for the speed-up, quoted."},
+        },
+        "required": ["action"],
+    },
+}
+
+
 #: The tenth tool: a batch session saying it has finished (or is leaving) the
 #: card it is on and is ready for the next. Named for what it does to Dark
 #: Army, like its siblings.
@@ -1855,7 +1894,8 @@ def _tools_for_host(host: str) -> list[dict]:
             PROPOSE_SETTING_TOOL, OPEN_SETTING_TOOL,
             PILOT_LESSONS_READ_TOOL, PILOT_LESSONS_WRITE_TOOL,
             REPORT_STEP_TOOL, START_CARD_TOOL, DELEGATE_TOOL,
-            REVIEW_MERGE_TOOL, DONE_CARD_TOOL, HANDOFF_TOOL]
+            REVIEW_MERGE_TOOL, DONE_CARD_TOOL, HANDOFF_TOOL,
+            SPEED_UP_TOOL]
 
 
 def host_from_argv(argv=None) -> str:
@@ -2579,6 +2619,8 @@ class ChannelServer:
             return self._call_done_card(args)
         if verb == "handoff_action":
             return self._call_handoff_action(args)
+        if verb == "speed_up":
+            return self._call_speed_up(args)
         return self._tool_result(f"unknown tool: {name}", is_error=True)
 
     @staticmethod
@@ -2919,6 +2961,40 @@ class ChannelServer:
         return self._tool_result(
             f"{action} done{where}: {reply.get('detail') or 'done'}. Tell "
             "the Chief Agent in one line.")
+
+    def _call_speed_up(self, args: dict) -> dict:
+        """`dark_army_speed_up`. See `SPEED_UP_TOOL`."""
+        action = str(args.get("action") or "").strip()[:16]
+        if action not in ("start", "stop"):
+            return self._tool_result("action is start or stop", is_error=True)
+        passed = {k: args[k] for k in ("project", "root", "minutes", "runs",
+                                       "budget", "persons_word")
+                  if k in args and isinstance(args[k], (str, int))
+                  and not isinstance(args[k], bool)}
+        reply = self.call_daemon({
+            "type": "speed_up_request",
+            # Who is asking is resolved by the daemon from the port.
+            "port": self.port,
+            "pid": os.getppid(),
+            "action": action,
+            "args": passed,
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — nothing was changed.",
+                is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the speed-up."),
+                is_error=True)
+        if action == "stop":
+            return self._tool_result(
+                f"{reply.get('detail') or 'Speed-up stopped'}. Tell the "
+                "person in one line.")
+        return self._tool_result(
+            f"Sped up {reply.get('project') or 'the project'} to "
+            f"{reply.get('runs')} at once until {reply.get('until')}, budget "
+            f"{reply.get('budget')}. Tell the person in one line.")
 
     def _call_delegate(self, args: dict) -> dict:
         """`dark_army_delegate`. See `DELEGATE_TOOL`."""

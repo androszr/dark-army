@@ -191,7 +191,8 @@ stated in full, with its reasons, in the subject document named. Standing no's: 
   and autopilot*). A maintenance schedule the person switched on is a
   standing gesture for its chores, bounded by the Light share, once a day per
   chore, one Prep card a day per chore and Dark Army's own checkout
-  (`docs/maintenance-runs.md`). The Chief Agent is the person's standing
+  (`docs/maintenance-runs.md`). A speed-up the Chief Agent starts on the
+  person's quoted word is bounded (`docs/speed-up.md`). The Chief Agent is the person's standing
   delegate while they keep him open: his start, Review & merge and
   delegate verbs are the person's own presses, guards and all; only Lead
   Agents shares one (Review & merge), plus, on his live hand-off,
