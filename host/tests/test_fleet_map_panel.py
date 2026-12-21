@@ -121,5 +121,19 @@ def test_the_org_chart_is_handed_the_mission_and_the_ring_is_gone():
 
 def test_a_mission_tab_press_opens_that_tab_and_is_counted():
     view = _read("PanelView.swift")
-    assert "pressSupport(tab.id)" in view
+    assert "FleetMapPress.target" in view
+    assert "openMissionTab(id)" in view
     assert "fleet_map_portrait_pressed" in view
+
+
+def test_a_map_press_never_borrows_the_rail_toggle():
+    view = _read("PanelView.swift")
+    start = view.index("private func pressMissionRow")
+    rest = view[start + 10:]
+    ends = [i for i in (rest.find("\n    private func "), rest.find("\n    /// "))
+            if i >= 0]
+    body = view[start:start + 10 + min(ends)]
+    assert "FleetMapPress.target" in body
+    assert "openMissionTab(" in body
+    assert "pressMission()" not in body
+    assert "func openMissionTab(_ id: String)" in view
