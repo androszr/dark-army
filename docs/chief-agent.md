@@ -48,8 +48,18 @@ that happens below him. He never writes code.
   most), baked by the same tool into the brand folder's
   `lead-<slug>.png` and mapped by `cast.character_for`, both
   `Cast.character(for:)` copies and `Cast.leadFace(nickname:)` (the Comm
-  chat's badge). A tab keeps its face for life; no other session wears one.
-  Captcha, the single face every tab once shared, is ordinary cast again.
+  chat's badge). A tab keeps its face across a `/clear`: the successor takes
+  over the face of the session it replaced in the same process
+  (`IdentityStore.hand_over`, from `_forget_cleared_predecessors`) and the
+  cleared session's tombstone is dropped, so one row carries the tab's name
+  (21 Dec 2026: two rows once read Delta). Live tabs choose faces before any
+  tombstone; no other session wears one. Captcha is ordinary cast again.
+- **A Lead Agents row is named `LA <face>`** (`mission.row_name`): `LA Alpha:
+  <five words>`, or `LA Alpha` while nothing is asked (`mission.is_ready_name`,
+  read by `_delegate_has_history`). The tab strip (`MissionTabRules.topic`),
+  the Mac and phone rows, the terminal title (`terminal_title.title_for`) and
+  the Map node (`FleetMap.nodeName`) show it; a person's own tab name wins.
+  Support Agents and the Chief keep theirs.
 - **His row name** is `Bob - Ready`, then `[Chief]: ` followed by five
   words. A `BRIEFING` line is never his title.
 
@@ -67,19 +77,50 @@ the channel port, never from the message.
   standing gesture (CLAUDE.md, *Only a deliberate human gesture*). Diary
   `chief_card_started`.
 - **`dark_army_delegate`** (`chief_delegate_request`) takes `target`
-  (`mission` or `support`), `message` (at most 2000 characters) and an
-  optional `tab`. It sends the message, through `reply_to_session` (the
+  (`mission` or `support`), `message` (at most `chief.message_room` —
+  1640 on the tool, `channel_server.DELEGATE_MESSAGE_CHARS` — characters)
+  and an optional `tab`. **The limit is what the delegate's terminal takes
+  with Dark Army's own lines around it** (`chief.DELIVERY_CHARS`, equal to
+  `MAX_REPLY_CHARS`): a longer message is refused at the call, whole, with
+  the real numbers (`chief.too_long_line`), and the channel never cuts it.
+  The cap used to count only his words, so a message near 2000 was accepted,
+  queued and then refused at the terminal ("Too long — 2000 characters
+  max") where nobody read it (21 Dec 2026). It sends the message, through `reply_to_session` (the
   person's own reply lane), to the first **free** tab of the pool
   (`_delegate_pool`): for `mission` Lead Agents' main tab and its extra
   tabs on Claude, for `support` the Support Agents tabs. Free means not
   working, no dialog or question on its input line and no hand-off of his
-  already pending. A free tab whose row is named for an earlier request is
+  already pending — and **a tab whose turn has ended counts as free even
+  while it watches something in the background** (`background_ok`,
+  `_delegate_parked`: a merge watch kept its bucket `running`, so Bob was
+  refused "all 4 busy" beside an idle Lead, 21 Dec 2026). `_delegate_pick`
+  prefers an idle tab with no conversation, then an idle one, then a
+  watching one. A watching tab is typed to as it is, never cleared, so its
+  watch goes on; an idle tab whose row is named for an earlier request is
   `/clear`ed first (`wrap_up_session`) and the message is delivered to its
   successor once it is up. When no tab is free and fewer than
   `chief.MAX_LEAD_AGENTS` (4) Lead Agents — or `MAX_SUPPORT_TABS` Support
   Agents — are open, one more is opened (`open_mission` /
   `open_mission_tab`) and the message is delivered after its opening turn.
-  Otherwise the call refuses: every tab is busy. A delivery that never
+  Otherwise **it joins the shortest line, untied**
+  (`_delegate_join_shortest`), refused only when even that line is full.
+  **The lines balance themselves** (`_delegate_rebalance`): while a tab
+  cannot take its line, a free Lead (by the untargeted rule above, with
+  nothing of its own waiting and no card to coordinate) takes the first
+  *untied* hand-off from it, and Bob gets one `⇄` line naming both Leads
+  (`chief.balance_line`, `chief_line_balanced`). A *tied* line — anything
+  sent to a named tab: a relay of the person's answer, a follow-up to its
+  own work — stays put, and only a tied line goes stale on a `/clear`.
+  `chief-lines.json` keeps `tied`; an older file's lines read tied. Every
+  result ends with each Lead's state (`chief.lead_states_line`: `Leads now:
+  Alpha working, 1 waiting · Bravo free (watching in the background) · …`),
+  so he picks the next hand-off on it. Each tab's line rides the snapshot:
+  `mission.tabs[].message_queue` and `mission.main_message_queue`
+  (`chief.line_detail`: the Chief's waiting hand-offs, then the terminal's
+  own typing lane, in the agent row's `{headline, items, more_line}`
+  shape), and the Lead's own agent row carries the same list as its
+  `message_queue` (`_chief_waiting_by_session`), so the agent detail on the
+  Mac and the phone already draws it. A delivery that never
   finds its tab ready within `chief.DELIVERY_WAIT_SECONDS` becomes a `⚠`
   line in his next briefing. A `tab` (its name — `Bravo` —, its id, or
   `main`; `_delegate_entry`) continues that conversation, uncleared: how he passes the person's answer back, or
@@ -88,9 +129,20 @@ the channel port, never from the message.
   `chief.MAX_QUEUED_PER_TAB`): Dark Army delivers each in turn once the
   tab is ready and its previous answer has gone into a briefing, and a
   line still undelivered after `chief.QUEUED_WAIT_SECONDS` (or a tab gone
-  for `DELIVERY_WAIT_SECONDS`) becomes a `⚠` line. The line, never his
+  for `DELIVERY_WAIT_SECONDS`) becomes a `⚠` line carrying its words. The line, never his
   memory, carries the work: the busy tab once refused "try again", and he
-  told the person "queued" with nothing queued (20 Dec 2026). The message is prefixed as coming from the Chief Agent
+  told the person "queued" with nothing queued (20 Dec 2026). **A message
+  addressed to a tab finds it free once its turn has ended** (`_turn_over`,
+  `addressed=True`): parked on a background task or idle after a typed turn
+  takes it, and coordinating a card does not hold it (that only keeps
+  untargeted `/clear`s off); an open prompt or dialog still does. **A waiting
+  line is addressed to a conversation** (`conv`): if the person clears the
+  chat first it is not typed into the new one but handed back as one `⚠`
+  line quoting each message (`chief.held_back_line`, `chief_held_line_returned`);
+  one queued behind his own clear follows the successor. The lines are
+  **durable** in `chief-lines.json` (`paths.CHIEF_LINES_PATH`, 0600, words
+  only while they wait), read in `run()` and resumed from `_chief_pass` only
+  while he is alive; a shutdown leaves the file as it was. The message is prefixed as coming from the Chief Agent
   (`chief.delegation_text`) and tells the delegate to ask nothing of the
   person. The delegation is remembered, and the delegate's answer travels
   back in a briefing naming the tab. Diary `chief_delegated`, `kind`.
@@ -290,8 +342,8 @@ word: "give me his name, not tab id"). Every line that names a delegate tab
 lines, the `⚠` "did not get N waiting hand-offs" line, the `⇢` line and the
 `who` of `mission.chief_asks` the Chief column and the phone's Chief tab draw —
 carries the pool entry's `label`, which `_delegate_name` makes the face the
-tab's session wears (`identity.LEAD_FACES`: Alpha on the main tab, then
-Bravo, Charlie, Delta; a cast name on a Support Agents tab), else the name
+tab's session wears (`identity.LEAD_FACES`: Alpha, Bravo, Charlie, Delta;
+a cast name on a Support Agents tab), else the name
 the person gave the tab, else `main tab` or, only while no face is assigned
 yet, `tab <id>`. The id stays the entry's `tab`, which the tools address;
 `tab` also takes the name, any case, when one tab wears it.
@@ -350,6 +402,8 @@ pick is the person's word, and **Stand by for now** means nothing is done.
 - `chief_card_reviewed`.
 - `chief_card_done` (`manual_check`).
 - `chief_delegated` (`kind`).
+- `chief_held_line_returned` (`why`, `count`) and `chief_line_balanced`
+  (`count`).
 - `chief_briefing_sent` (`state`, `count`).
 - The panel's `chief_opened` (`surface: rail` / `banner` / `column` / `palette` / `talk`).
 - `talk_used` (`target`, `outcome`), `comm_mic_used`, `comm_ask_dock_shown` and
@@ -367,8 +421,18 @@ queued in `_chief_state()["open_asks"]` wherever `chief.ask_line` is emitted,
 never in the baseline pass. Memory only; one entry per asking session (a new
 ask replaces it); at most `chief.MAX_OPEN_ASKS` (12), oldest dropped.
 
+**Every such question reaches him, a restart included** (21 Dec 2026). A tab
+whose turn ended **parked** on background work reads `running` on the strip but
+its turn is over (`turn_parked_at`, `_turn_parked_over`), so the answers, asks
+and sweep treat it as finished. A question goes in `state["carrying"]` when
+gathered and into `state["delivered"]` (`{session id: digest}`,
+`chief.ask_digest`, in `chief-lines.json`) only once `_chief_deliver` returned
+True; the baseline after a restart carries one not delivered
+(`chief_ask_carried`, `via: after_restart`), never one he has, and a first run
+with no file seeds the marks and carries nothing.
+
 An entry settles when `chief_delegate` sends or queues to that session, when
-the delegate's row runs again, when its row is gone, after
+the delegate's row runs again (a parked tab does not count as running again), when its row is gone, after
 `DELEGATION_TTL_SECONDS`, or on the loopback `chief_ask_dismiss` (`id`; on
 neither `LAN_ACTIONS` nor `REMOTE_ACTIONS`). The pass settles every tick, and
 empties the queue while the Chief Agent is absent.

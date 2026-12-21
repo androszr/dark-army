@@ -146,20 +146,16 @@ struct DashboardView: View {
                     mapPanel(f)
                 } else {
                     tiles(f)
-                    // The Map is the page's centre; the machine, the limits
-                    // and what is using this Mac sit in a row below it.
+                    // The Map is the page's centre. The machine's five charts
+                    // take the full width below it — in a half column every
+                    // name and figure was cut to "cpu 5…" — and the limits
+                    // and the local model follow, each full width too (the
+                    // local model draws nothing while no model is set up, so
+                    // a shared row would leave the limits a half-empty one).
                     mapPanel(f)
-                    HStack(alignment: .top, spacing: 14) {
-                        VStack(spacing: 14) {
-                            machine(f)
-                        }
-                        .frame(minWidth: 0, maxWidth: .infinity)
-                        VStack(spacing: 14) {
-                            limits(f)
-                            localModelBox(f)
-                        }
-                        .frame(minWidth: 0, maxWidth: .infinity)
-                    }
+                    machine(f)
+                    limits(f)
+                    localModelBox(f)
                     if let census, census.available {
                         processes(f, census)
                     } else {
@@ -557,13 +553,13 @@ struct DashboardView: View {
         }
     }
 
-    // MARK: - budgets (the rail's usage band)
+    // MARK: - limits (one usage dial per account)
 
     private func limits(_ f: Figures) -> some View {
         DashPanel(title: "limits", symbol: "gauge.with.needle", ink: Theme.phosphor,
                   tag: f.narrowed ? "all projects" : nil,
                   trailing: nil, onTrailing: nil) {
-            UsageRow(client: client).padding(12)
+            UsageDialRow(client: client, place: .dashboard).padding(12)
         }
     }
 
