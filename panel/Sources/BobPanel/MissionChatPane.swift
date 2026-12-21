@@ -1212,10 +1212,11 @@ struct MissionChatPane: View {
                                 + (open ? "open" : "folded"))
             if open {
                 // Verbatim, never markdown: a briefing's marks are not bullets.
-                Text(bubble.text)
-                    .font(Theme.prose(12))
+                // One selectable run, like every message (`ChatProse.swift`).
+                ChatProseView(source: bubble.text, base: 12, plain: true,
+                              messageId: bubble.id, selection: selection)
+                    .equatable()
                     .foregroundStyle(Theme.dim)
-                    .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
