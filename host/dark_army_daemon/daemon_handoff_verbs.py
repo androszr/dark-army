@@ -133,6 +133,7 @@ class HandoffVerbsMixin:
                             card_id=str(args.get("card_id") or "")[:64],
                             session_id=session_id, nickname="",
                             detail={"action": action, "ok": bool(ok),
+                                    "handoff": bool(on_handoff),
                                     "persons_word": word})
         except Exception:
             logger.debug("could not log a hand-off action", exc_info=True)
