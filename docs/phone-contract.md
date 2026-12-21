@@ -2551,6 +2551,22 @@ row shows above the field. Event `phone_reply_spoken` (`ended`, `cut`, `code`,
 `question`, `duration_seconds`); `phone_app_opened` carries `speak_replies`.
 Pinned by `test_spoken_replies.py`; audio and ducking are checked on a device.
 
+## The Chief Agent tab's question queue (21 Dec 2026)
+
+Under his header the Chief Agent tab has a **Queue · N | Chat** switch
+(`ChiefQueuePane`, `CommView.chiefPaneSwitch`). Queue is the person's question
+queue (`docs/chief-agent.md`, *The question queue*): `MissionSection.chiefAsks`
+(`mission.chief_asks`, lossy decode, `[]` from an older Mac) drawn by
+`ChiefQueueView` in the Mac's order, in the same three lanes (BLOCKING, RISKY,
+NEXT), with each question's options as buttons (the recommended one first,
+filled and marked), **Other…** (one typed line) and, for a group of related
+questions, **Answer all with the recommended choice**. A press is
+`PhoneActions.chiefQueueAnswer` through `client.post`, the receipt token and
+the sealed door, at home and away; a refusal in the Mac's words shows under the
+item. The initial pane is `ChiefQueuePane.initial(count:)` at the visit's
+start: Queue when anything waits, else Chat. Dismiss stays on the Mac. What no
+test sees: the drawing and the round trip on a device.
+
 ## Siri asks Dark Army
 
 (17 Dec 2026, `plans/2026-12-17-siri-ask-dark-army.md`.) Two App Shortcuts in

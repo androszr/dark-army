@@ -104,8 +104,10 @@ async def test_running_vanishing_ttl_and_dismiss_settle(daemon, monkeypatch):
     d._agents_snapshot_cache = _rows(l1=ASK)       # l2 vanished
     await d._chief_pass(1030.0)
     assert [a["session_id"] for a in d._chief_state()["open_asks"]] == ["l1"]
+    # Age settles nothing: a Blocking or Risky question never answers itself
+    # (`plans/2026-12-21-chief-question-queue.md`).
     await d._chief_pass(1030.0 + chief.DELEGATION_TTL_SECONDS + 1)
-    assert d._chief_state()["open_asks"] == []
+    assert [a["session_id"] for a in d._chief_state()["open_asks"]] == ["l1"]
     await _queued(d, monkeypatch)
     wire = d.chief_asks_snapshot()
     ok, _ = d.chief_ask_dismiss(wire[0]["id"])
@@ -114,12 +116,15 @@ async def test_running_vanishing_ttl_and_dismiss_settle(daemon, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_the_queue_empties_while_he_is_absent(daemon, monkeypatch):
+async def test_only_next_items_lapse_while_he_is_absent(daemon, monkeypatch):
     d, _store = daemon
     await _queued(d, monkeypatch)
+    ok, _ = d.chief_queue_file("bob", "Next?", [{"label": "a"}])
+    assert ok and len(d._chief_state()["open_asks"]) == 3
     monkeypatch.setattr(d, "_chief_session_id", lambda: "")
     await d._chief_pass(1100.0)
-    assert d._chief_state()["open_asks"] == []
+    assert [a["source"] for a in d._chief_state()["open_asks"]] == [
+        "delegate", "delegate"]
 
 
 @pytest.mark.asyncio
@@ -128,7 +133,9 @@ async def test_the_wire_carries_no_session_id(daemon, monkeypatch):
     await _queued(d, monkeypatch)
     wire = d.mission_snapshot()["chief_asks"]
     assert len(wire) == 2
-    assert set(wire[0]) == {"id", "who", "question", "about", "options", "at"}
+    assert set(wire[0]) == {
+        "id", "who", "question", "about", "options", "at", "lane", "source",
+        "group", "group_label", "group_bulk", "expires_at", "card_id"}
     assert wire[0]["about"] == "Done."
     assert "l1" not in json.dumps(wire) and "session" not in json.dumps(wire)
 
