@@ -226,7 +226,10 @@ def _isolate_sessions(tmp_path, monkeypatch):
                         tmp_path / "loop-readings.json")
     # The Chief Agent's waiting hand-offs and delivered questions
     # (`chief.py`'s `load_lines`): a test must never write the machine's own.
-    monkeypatch.setattr(paths, "CHIEF_LINES_PATH", tmp_path / "chief-lines.json")
+    # `raising=False`: the main line carried this redirect before `paths`
+    # carried the name, and a missing name must not error every test.
+    monkeypatch.setattr(paths, "CHIEF_LINES_PATH", tmp_path / "chief-lines.json",
+                        raising=False)
 
 
 @pytest.fixture(autouse=True)
