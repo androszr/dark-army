@@ -33,7 +33,7 @@ def _events(d, monkeypatch):
 
 
 def _as_bob(d, monkeypatch, tabs=None, cats=None):
-    """Bob is `bob`; Lead tabs `tabs` ({tab: sid}) all asleep."""
+    """The Chief Agent is `bob`; Lead tabs `tabs` ({tab: sid}) all asleep."""
     tabs = tabs if tabs is not None else {"main": "l1", "t2": "l2"}
     _pool(d, monkeypatch, tabs, cats or {s: "sleeping" for s in tabs.values()})
     monkeypatch.setattr(d, "_mission_session_ids", lambda: set())
