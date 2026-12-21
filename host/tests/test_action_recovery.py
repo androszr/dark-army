@@ -171,6 +171,41 @@ async def test_record_open_inside_the_window_finishes_the_write(daemon, monkeypa
 
 @pytest.mark.slow
 @pytest.mark.asyncio
+async def test_a_restart_cut_short_is_finished_on_an_ended_card(daemon, monkeypatch):
+    d, store = daemon
+    card = _make(store)
+    _a, _s, rec, now = _start(store, card["id"], spawn="spawned", record="open")
+    store.update(card["id"], {"column_name": "in_progress", "session_id": "s-old",
+                              "link_state": "ended",
+                              "session_ended_at": now - 100})
+    monkeypatch.setattr(daemon_mod.psutil, "pid_exists", lambda pid: True)
+    await d.recover_actions()
+    got = store.get(card["id"])
+    assert got["link_state"] == "dispatching"
+    assert got["session_id"] == ""
+    assert _results(store)[rec] == aj.REPLAYED
+    restart_events = [f for k, f in d.events if k == "card_dispatched"
+                      and f["detail"].get("restart")]
+    assert restart_events
+
+
+@pytest.mark.slow
+@pytest.mark.asyncio
+async def test_a_card_that_ended_after_the_press_has_moved_on(daemon, monkeypatch):
+    d, store = daemon
+    card = _make(store)
+    _a, _s, rec, now = _start(store, card["id"], spawn="spawned", record="open")
+    store.update(card["id"], {"column_name": "in_progress", "session_id": "s-old",
+                              "link_state": "ended",
+                              "session_ended_at": now + 100})
+    monkeypatch.setattr(daemon_mod.psutil, "pid_exists", lambda pid: True)
+    await d.recover_actions()
+    assert store.get(card["id"])["link_state"] == "ended"
+    assert _results(store)[rec] == aj.INTERRUPTED
+
+
+@pytest.mark.slow
+@pytest.mark.asyncio
 async def test_a_receipt_for_a_pid_that_is_gone_is_not_restored(daemon, monkeypatch):
     d, store = daemon
     card = _make(store)

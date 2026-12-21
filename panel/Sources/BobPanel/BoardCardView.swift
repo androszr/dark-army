@@ -94,7 +94,7 @@ struct BoardCardView: View {
         chrome.dispatchEnabled
             && card.column != BoardColumn.done.rawValue
             && !card.tool.isEmpty
-            && card.sessionId.isEmpty
+            && card.runLinkFree
             && !card.isDispatching
             && !card.isRefining
             // A card waiting its turn in a batch is bound by that batch's
