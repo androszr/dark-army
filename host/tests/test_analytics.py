@@ -44,6 +44,25 @@ def test_diary_lines_map_to_named_events_with_named_details_only():
     assert event == "card_start_failed" and props == {"reason": "project_busy"}
 
 
+def test_the_cleanup_card_kinds_map_and_pass_only_their_enums():
+    event, props = analytics.event_from_diary("card_cleanup_filed", {
+        "detail": {"mode": "merged", "door": "two-way", "title": "x y"}})
+    assert (event, props) == ("cleanup_card_filed",
+                              {"mode": "merged", "door": "two-way"})
+    event, props = analytics.event_from_diary("card_cleanup_skipped", {
+        "detail": {"reason": "run_filed", "title": "x y"}})
+    assert (event, props) == ("cleanup_card_skipped", {"reason": "run_filed"})
+    _event, props = analytics.event_from_diary("card_cleanup_skipped", {
+        "detail": {"reason": "a sentence about /Users/x"}})
+    assert props == {}
+    event, props = analytics.event_from_diary("card_cleanup_failed", {
+        "detail": {"reason": "refused"}})
+    assert (event, props) == ("cleanup_card_failed", {"reason": "refused"})
+    _event, props = analytics.event_from_diary("card_cleanup_failed", {
+        "detail": {"reason": "some long sentence"}})
+    assert props == {"reason": "error"}
+
+
 def test_the_taste_canvas_signals_pass_the_property_rules():
     event, props = analytics.event_from_diary("card_taste_canvas", {
         "detail": {"status": "new", "count": 1, "path": "taste/acme/index.html"}})

@@ -63,6 +63,9 @@ anonymous `distinct_id`.
 | `card_work_recorded` | a run's work record is collected | `files`, `added`, `removed`, `delegations`, `research`, `risk` | How big is a typical card's change? | mapped |
 | `card_review_finished` | a review gives its verdict | `verdict`, `door`, `mode`, `risk` | How often does review say STOP? | mapped |
 | `card_merged` | Review & merge lands a card | `mode` (a goal's card only: `goal_route` or `goal_cards`) | How many cards reach main, and how many of a goal's under a filed route? | mapped |
+| `cleanup_card_filed` | a landed merge files its cleanup card (diary `card_cleanup_filed`) | `mode` (`merged` / `already`), `door` (`two-way` / `one-way`) | Does a review's "Cleanup: needed" turn into a card on the board? | mapped |
+| `cleanup_card_skipped` | a landed merge finds a cleanup card already waiting (diary `card_cleanup_skipped`) | `reason` (`run_filed` / `same_title`) | How often had the building run already filed its own cleanup card? | mapped |
+| `cleanup_card_failed` | the cleanup card could not be filed (diary `card_cleanup_failed`) | `reason` (`refused` / `error`) | Does filing a cleanup card ever fail? | mapped |
 | `card_folder_seeded` | a new card folder is made in a project with a copy list (diary `card_seeded`) | `count`, `skipped`, `status` | Do card folders start with their heavy folders copied, and on which disks is the copy skipped? | mapped |
 | `taste_canvas_made` | a card run's work record shows `taste/<slug>/index.html` added or changed (diary `card_taste_canvas`) | `status`, `count` | Do people make taste canvases, and once a project has one, do its screen cards get pointed at it (`card_started` with `taste`)? | mapped |
 | `card_partner_switched` | a person flips a card's *Run with a partner* switch (diary `card_partner_switched`) | `state`, `tool` | Do people turn the partner on, and on which assistants? | mapped |

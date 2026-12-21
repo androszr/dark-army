@@ -2554,6 +2554,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # `_work_open_tasks`' shape exactly: a set with a discarding
         # done-callback, so a task neither leaks nor is collected mid-flight.
         self._auto_start_tasks: set = set()
+        # The cleanup cards a landed merge files (`merge_cleanup.py`):
+        # `_auto_start_tasks`' shape, so a task neither leaks nor is collected.
+        self._cleanup_card_tasks: set = set()
         self._work_recorded: dict = {}
         # Writing a new card's instructions from its description
         # (card_prepare.py). Always offered; `prepare_card_text` is the
