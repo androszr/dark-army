@@ -562,7 +562,7 @@ def test_identical_consecutive_frames_make_one_line():
 
 def test_a_return_to_the_first_slide_is_a_third_run():
     frames = _frames(3)
-    a, b = [ln("A", top=0.1, h=0.1)], [ln("B", top=0.1, h=0.1)]
+    a, b = [ln("Alpha slide", top=0.1, h=0.1)], [ln("Beta slide", top=0.1, h=0.1)]
     runs, _ = yt.analyse(frames, {frames[0].name: a, frames[1].name: b, frames[2].name: a})
     assert len(runs) == 3
 
@@ -600,7 +600,7 @@ def test_look_frames_prefer_sparse_and_diagram_slides():
                for k in range(8)]
     for i in (10, 50, 90):
         texts[frames[i].name] = diagram
-    texts[frames[30].name] = [ln("Tiny")]
+    texts[frames[30].name] = [ln("Tiny note")]
     look = yt.choose_look_frames(frames, texts)
     names = {f.name for f in look}
     assert {frames[i].name for i in (10, 30, 50, 90)} <= names
@@ -788,3 +788,34 @@ def test_old_cache_folders_are_pruned_after_a_compile(tmp_path):
 
 def test_the_backup_tolerance_is_tight():
     assert yt.is_floor_pick(10.0, 13.05) and not yt.is_floor_pick(10.0, 13.15)
+
+
+def test_magpie_line_filters_drop_unsure_tiny_and_letterless_lines():
+    kept = yt.kept_lines([
+        ln("Sure words", conf=0.9),
+        ln("Noise at 0.3", conf=0.3),
+        ln("Menu bar text", h=0.005),
+        ln("x"),
+        ln("ok"),
+    ])
+    assert [l.text for l in kept] == ["Sure words", "ok"]
+
+
+def test_a_picture_with_a_few_stray_letters_reads_as_blank():
+    frames = _frames(2)
+    runs, _ = yt.analyse(frames, {frames[0].name: [ln("Tabs", top=0.1, h=0.1)],
+                                  frames[1].name: [ln("The self-improvement loop", top=0.1, h=0.1)]})
+    assert [r.status for r in runs] == ["blank", "text"]
+
+
+def test_a_page_set_in_one_size_keeps_only_its_first_line_as_title():
+    lines = [ln("Line %d of the page" % i, top=0.02 + 0.05 * i, h=0.04) for i in range(5)]
+    title, body = yt.slide_text(lines)
+    assert title == "Line 0 of the page"
+    assert "Line 4 of the page" in body
+
+
+def test_the_reference_asks_for_every_look_frame_and_watch_notes():
+    text = REFERENCE.read_text()
+    assert "never open only a handful" in text and "research/watch.md" in text
+    assert "Frames opened: <N> of <M>" in text
