@@ -941,7 +941,10 @@ struct BoardCardView: View {
                 // The author chip exists only while nothing is running the
                 // card: once a worker or a refiner resolves, that session is
                 // the card's subject and owns the card's one jump chip.
-                reporterRow(name: card.authorName.isEmpty ? card.author : card.authorName,
+                let authorShown = card.authorName.isEmpty ? card.author : card.authorName
+                reporterRow(character: Cast.character(forAuthor: card.author,
+                                                      name: authorShown),
+                            name: authorShown,
                             prefix: "added by",
                             jumpTarget: (agent == nil && refinerAgent == nil)
                                 ? authorAgent?.agent : nil,
@@ -960,7 +963,9 @@ struct BoardCardView: View {
                 // row *is* the closer — resolving `closedBy` separately would
                 // be a second copy of the same fact. If that guard is ever
                 // loosened to accept a card id, this aim stops being right.
-                reporterRow(name: card.closedByName.isEmpty ? card.closedBy : card.closedByName,
+                let closerShown = card.closedByName.isEmpty ? card.closedBy : card.closedByName
+                reporterRow(character: Cast.character(forNickname: closerShown),
+                            name: closerShown,
                             prefix: "closed by",
                             jumpTarget: agent?.agent,
                             jumpHelp: "Jump to the session that closed this card")
@@ -1364,11 +1369,11 @@ struct BoardCardView: View {
         return Theme.hair
     }
 
-    private func reporterRow(name: String, prefix: String,
+    private func reporterRow(character: String, name: String, prefix: String,
                              jumpTarget: Agent? = nil,
                              jumpHelp: String = "") -> some View {
         HStack(spacing: 6) {
-            PixelMark(character: Cast.character(forNickname: name),
+            PixelMark(character: character,
                       state: .sleep, size: 16)
             Text("\(prefix) \(name)")
                 .font(Theme.Text.micro.mono())

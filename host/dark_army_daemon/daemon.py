@@ -7111,7 +7111,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         if isinstance(states, dict):
             for sid in [s for s in self._fleet_calls if s not in states]:
                 self._fleet_calls.pop(sid, None)
-        return fleet_map.compose(self._fleet_calls, rows)
+        chief_state = getattr(self, "_chief_state", None)
+        delegations = chief_state()["delegations"] if callable(chief_state) else {}
+        return fleet_map.compose(self._fleet_calls, rows, handoffs=delegations)
 
     def _track_pending_question(self, event: str, session_id: str,
                                 msg: dict) -> None:

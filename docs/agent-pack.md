@@ -486,3 +486,64 @@ printed hint) and `test_hooks_install.py` (the Grok rules).
   `close-out.sh` empties `$SCRATCH/build` before the hand-off, only when the
   scratch folder resolves inside `/private/tmp/claude-<uid>` and `build` is
   no link, silently. Pinned by `host/tests/test_build_output_rule.py`.
+
+## Native blocks
+
+Added 20 Dec 2026 (the *markdown block vocabulary* plan). Instead of a new
+screen per kind of agent output, an agent writes one of three fenced Markdown
+blocks, the info string naming the block, and the byte-pinned renderer
+(`MarkdownBlocks.swift`, `MarkdownNativeBlock` in `Markdown.swift`; the Mac
+panel and the phone) draws it natively. The body is a Markdown table or a short
+list, so the text still reads anywhere else. **The grammar, written once:**
+
+- **Opening.** A fence whose info string's first word is exactly `chart`,
+  `compare` or `checklist`, lowercase. Anything else is not a block. An
+  unclosed fence at the end of a document is still a code block and never
+  native.
+- **Caps, checked first.** Body at most 8,000 UTF-8 bytes; any cell or item at
+  most 160 characters. Chart: at most 24 rows, one to three series. Compare:
+  at most 12 rows, two to six columns. Checklist: at most 40 items. Over a cap
+  is a fallback, never a truncation: a cut chart would state a wrong picture.
+- **Caption.** At most one non-empty line before the table or list, not itself
+  a row or an item, drawn above the block as inline Markdown. Two is malformed.
+- **Tables (chart, compare).** Strict: a header row, the `|---|` alignment row
+  (required, so the text is a valid table elsewhere), at least one data row;
+  every row starts and ends with `|` and has the header's cell count; no blank
+  line inside. `MarkdownBlocks` has its own splitter, deliberately stricter than
+  the forgiving prose reader (`Markdown.tableRows`): it rejects rather than
+  repairs.
+- **chart.** First column: the row's label. Every other column is a series,
+  named by its header. Every value is a number: optionally one leading `$`,
+  `€` or `£`; digits with optional `,` thousands separators and at most one
+  `.`; optionally a trailing `%` or a unit of one to three ASCII letters, with
+  or without one space. No negatives (bars grow from zero) and at least one
+  value above zero. The value is drawn as written; the bar is the value over
+  the largest value of the whole chart. A legend is drawn for two or three
+  series.
+- **compare.** One row per option: the first cell is the option's name, the
+  header names the other columns, drawn as `label: value` lines under it. Cards
+  reflow, so the phone stacks them. No winner highlight.
+- **checklist.** Each non-empty line is `- `, `* ` or `N. `, then optionally
+  `[ ]`, `[x]` or `[X]`, then the text; a line indented two spaces or more
+  continues the previous item. Anything else is malformed. Drawn read-only: an
+  empty box, a ticked box or no box, the number kept as written.
+- **Fallback.** Unknown kind, over a cap or malformed in any rule: the
+  ordinary code block, info string in its header, copy intact. Never blank,
+  never partial. Every block also has a small **text** switch that shows the
+  original text with its copy button.
+- **No settings.** No colour, size, axis, sort or style syntax exists: the theme decides.
+
+| Carrier | Reaches |
+|---|---|
+| `BLOCKS_HINT` in `NOTIFY_SCRIPT` (`docs/hook-door-contract.md`) | every Claude session, on `session_start` |
+| `## Native blocks` in the pack's `template/AGENTS.md` | Claude, Codex and Grok in every project the pack keeps in step |
+
+**Non-goal: `choice`.** A block an agent asks the person to pick from needs a
+write path from the renderer back to a session, which this read-only
+vocabulary refuses; it is not a follow-up. The Mac counts each block it shows,
+once per document, as `markdown_block_shown` (`kind`, `drawn`: `native` or
+`fallback`); the phone is not counted.
+
+Pinned by `host/tests/test_markdown_blocks.py` (the two copies under `swiftc`
+over one case table), `test_native_blocks_guidance.py` (each carrier names
+every kind and the fallback) and `MarkdownBlocksTests.swift`.

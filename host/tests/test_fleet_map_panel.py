@@ -98,3 +98,20 @@ def test_mission_control_is_drawn_on_every_map():
     assert "missionLiveRows" in rows
     mission = view[view.index("private var missionLiveRows"):][:700]
     assert "CommRules.isMissionRow(" in mission
+
+
+def test_the_org_chart_is_handed_the_mission_and_the_ring_is_gone():
+    view = _read("PanelView.swift")
+    pane = view[view.index("private func fleetMapPane"):][:900]
+    assert "mission: client.snapshot.mission" in pane
+    code = _code("FleetMapView.swift") + _code("FleetMap.swift")
+    assert "stationPoint(index:" not in code
+    assert "portraitCenters(" not in code
+    assert "func ties(" not in code
+    assert "FleetMap.cardGlide" in _code("FleetMapView.swift")
+
+
+def test_a_mission_tab_press_opens_that_tab_and_is_counted():
+    view = _read("PanelView.swift")
+    assert "pressSupport(tab.id)" in view
+    assert "fleet_map_portrait_pressed" in view

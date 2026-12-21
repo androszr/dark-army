@@ -1,10 +1,35 @@
 import SwiftUI
 
-// The rail's Map tab: the selected project's live agents as portraits in the
-// middle of a ring of stations, every tool call flying to its station in that
-// agent's colour. Everything on it is a fact the daemon already stated (bucket,
-// context figure, card ties, stations, calls); the pane only draws. Read-only
-// apart from selecting an agent. `docs/fleet-map-contract.md`.
+// The rail's Map tab: the software factory as an org chart read top to bottom
+// (you, the Chief Agent, Lead and Support Agents, the board's four columns,
+// the card agents grouped under their cards, and the six stations along the
+// bottom), every tool call flying down to its station in that agent's colour
+// and every card move gliding across the board strip. Everything on it is a
+// fact the daemon already stated (bucket, context figure, stations, calls,
+// hand-offs); the pane only draws. Read-only apart from opening an agent.
+// `docs/fleet-map-contract.md`.
+
+/// A card's column change the pane saw while watching.
+struct FleetMoveStamp: Equatable {
+    var move: FleetCardMove
+    var title: String
+    /// 0 when seen while settling or hidden (reads as landed).
+    var seenAt: Double
+}
+
+/// Everything the canvas needs, folded once per body, never per frame.
+private struct FleetChartPlan {
+    var layout: FleetMapLayout
+    var rowStations: [FleetStation]
+    var positions: [String: CGPoint]
+    var roles: [String: FleetRole]
+    var groups: [FleetGroup]
+    var counts: [String: Int]
+    var failed: [String: Int]
+    var laneCounts: [String: Int]
+    var hasChief: Bool
+    var leadIds: [String]
+}
 
 /// The map and the feed beneath it. `agents` are the tab's live rows in
 /// `byStart` order; the colour slot is the index in that order.
@@ -12,6 +37,8 @@ struct FleetMapPane: View {
     let agents: [SectionRow]
     let activity: FleetActivitySection
     let board: Board
+    let mission: MissionSection
+    let project: String?
     let visible: Bool
     let reduceMotion: Bool
     let selected: String?
@@ -24,6 +51,9 @@ struct FleetMapPane: View {
     @State private var settle = 0
     @State private var previousCategory: [String: Category] = [:]
     @State private var endedAt: [String: Double] = [:]
+    @State private var previousColumns: [String: String] = [:]
+    @State private var moves: [FleetMoveStamp] = []
+    @State private var handoffSeen: [String: Double] = [:]
 
     private static let palette: [Color] = [
         Color(red: 0.30, green: 0.80, blue: 0.95),
@@ -52,11 +82,22 @@ struct FleetMapPane: View {
 
     private func now() -> Double { Date().timeIntervalSince1970 }
 
+    private var columnsNow: [String: String] {
+        FleetMap.columns(cards: board.cards, project: project)
+    }
+
     private var anyInFlight: Bool {
         let t = now()
         return arrivals.contains { _, seen in
             seen > 0 && FleetMap.pulseProgress(seenAt: seen, now: t) < 1
         } || endedAt.values.contains { t - $0 < 0.8 }
+            || moves.contains {
+                $0.seenAt > 0 && FleetMap.pulseProgress(seenAt: $0.seenAt, now: t,
+                                                       flight: FleetMap.cardGlide) < 1
+            }
+            || handoffSeen.values.contains {
+                $0 > 0 && FleetMap.pulseProgress(seenAt: $0, now: t) < 1
+            }
     }
 
     var body: some View {
@@ -73,17 +114,21 @@ struct FleetMapPane: View {
                 FleetFeed(rows: FleetMap.feedRows(sessions: callsBySession,
                                                   names: nameMap, in: ids),
                           labels: Dictionary(stations.map { ($0.id, $0.label) },
-                                             uniquingKeysWith: { first, _ in first }))
+                                             uniquingKeysWith: { first, _ in first }),
+                          moves: FleetMap.moveLines(moves.map { ($0.move, $0.title) }))
             }
             .padding(.vertical, 6)
         }
         .onAppear {
             watchingSince = now()
+            previousColumns = columnsNow
             mint()
             noteCategories()
+            noteHandoffs()
         }
-        .onChange(of: activity) { _, _ in mint(); noteCategories() }
+        .onChange(of: activity) { _, _ in mint(); noteCategories(); noteHandoffs() }
         .onChange(of: agents.map(\.category)) { _, _ in noteCategories() }
+        .onChange(of: columnsNow) { _, current in noteMoves(current) }
         .onChange(of: visible) { _, nowVisible in
             if nowVisible { watchingSince = now() }
         }
@@ -118,6 +163,39 @@ struct FleetMapPane: View {
         if changed { scheduleSettle() }
     }
 
+    /// Stamp a hand-off the first time it is seen; forget the ones that ended.
+    private func noteHandoffs() {
+        let t = now()
+        let settling = t - watchingSince < 1.0
+        var changed = false
+        for sid in activity.handoffs.keys where handoffSeen[sid] == nil {
+            handoffSeen[sid] = (settling || !visible) ? 0 : t
+            if !settling && visible { changed = true }
+        }
+        if handoffSeen.count != activity.handoffs.count {
+            handoffSeen = handoffSeen.filter { activity.handoffs[$0.key] != nil }
+        }
+        if changed { scheduleSettle() }
+    }
+
+    /// A column change seen while watching: its feed line is always kept, its
+    /// glide only when the pane was watching.
+    private func noteMoves(_ current: [String: String]) {
+        let found = FleetMap.cardMoves(previous: previousColumns, current: current)
+        previousColumns = current
+        guard !found.isEmpty else { return }
+        let t = now()
+        let settling = t - watchingSince < 1.0
+        for move in found {
+            let title = board.cards.first { $0.id == move.cardId }?.title ?? ""
+            moves.append(FleetMoveStamp(
+                move: move, title: title.isEmpty ? "card \(move.cardId.prefix(6))" : title,
+                seenAt: (settling || !visible) ? 0 : t))
+        }
+        if moves.count > 4 { moves.removeFirst(moves.count - 4) }
+        if !settling && visible { scheduleSettle() }
+    }
+
     private func noteCategories() {
         let t = now()
         for row in agents {
@@ -134,87 +212,254 @@ struct FleetMapPane: View {
     /// One state change after the flight, so `anyInFlight` is re-read and the
     /// clock pauses; the TimelineView would otherwise keep ticking.
     private func scheduleSettle() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + FleetMap.flight + 0.3) {
+        DispatchQueue.main.asyncAfter(deadline: .now()
+                                      + max(FleetMap.flight, FleetMap.cardGlide) + 0.3) {
             settle += 1
         }
     }
 
     // MARK: - The map
 
+    private func role(_ row: SectionRow) -> FleetRole {
+        FleetMap.role(sessionId: row.agent.sessionId, originBy: row.agent.originBy,
+                      mission: mission)
+    }
+
+    private var plan: FleetChartPlan {
+        let chief = agents.first { role($0) == .chief }
+        let leads = agents.filter { [.lead, .support].contains(role($0)) }
+        let cardRows = agents.filter { role($0) == .agent }
+        let groups = FleetMap.groups(rows: cardRows.map(\.agent), board: board)
+        let row = FleetMap.rowStations(stations)
+        let layout = FleetMap.layout(width: side, leads: leads.count,
+                                     groupSizes: groups.map { $0.sessionIds.count },
+                                     stations: row.count)
+        var positions: [String: CGPoint] = [:]
+        if let chief { positions[chief.agent.sessionId] = layout.chief }
+        for (i, lead) in leads.enumerated() where i < layout.leads.count {
+            positions[lead.agent.sessionId] = layout.leads[i]
+        }
+        for (group, frame) in zip(groups, layout.groups) {
+            for (sid, centre) in zip(group.sessionIds, frame.centers) { positions[sid] = centre }
+        }
+        let roles = Dictionary(agents.map { ($0.agent.sessionId, role($0)) },
+                               uniquingKeysWith: { first, _ in first })
+        return FleetChartPlan(
+            layout: layout, rowStations: row, positions: positions, roles: roles,
+            groups: groups,
+            counts: FleetMap.stationCounts(calls: callsBySession, in: ids),
+            failed: FleetMap.failedCounts(sessions: activity.sessions, in: ids),
+            laneCounts: FleetMap.laneCounts(columnsNow),
+            hasChief: chief != nil,
+            leadIds: leads.map(\.agent.sessionId))
+    }
+
     private var mapBody: some View {
-        let centers = FleetMap.portraitCenters(count: agents.count, side: side)
-        let size = FleetMap.portraitSize(count: agents.count)
+        let plan = plan
+        let layout = plan.layout
         // Reading `settle` makes its bump re-run this body (so `anyInFlight` is
         // re-read and the clock pauses) without replacing a single view.
         _ = settle
         let paused = !visible || reduceMotion || !anyInFlight
-        // Folded once per body, not once per frame: the canvas redraws at
-        // 30fps while anything is in flight and none of these move with time.
-        let counts = FleetMap.stationCounts(calls: callsBySession, in: ids)
-        let failed = FleetMap.failedCounts(sessions: activity.sessions, in: ids)
-        let ties = FleetMap.ties(rows: agents.map(\.agent), board: board)
+        let rowsById = Dictionary(agents.map { ($0.agent.sessionId, $0) },
+                                  uniquingKeysWith: { first, _ in first })
+        let asks = ChiefAsks.count(mission.chiefAsks)
         return ZStack {
             // `AnimationTimelineSchedule` is the type behind `.animation(...)`; spelled
             // out so the reduced-motion sweep sees no bare modifier.
             TimelineView(AnimationTimelineSchedule(minimumInterval: 1.0 / 30.0,
                                                    paused: paused)) { context in
                 Canvas { gc, _ in
-                    draw(&gc, centers: centers, size: size,
-                         counts: counts, failed: failed, ties: ties,
-                         t: context.date.timeIntervalSince1970)
+                    draw(&gc, plan: plan, t: context.date.timeIntervalSince1970)
                 }
             }
-            .frame(width: side, height: side)
+            .frame(width: side, height: layout.height)
             .accessibilityHidden(true)
-            ForEach(Array(agents.enumerated()), id: \.element.id) { i, row in
-                if i < centers.count {
-                    portrait(row, size: size)
-                        .position(centers[i])
+            Text("You")
+                .font(Theme.mono(10, weight: .medium))
+                .foregroundStyle(Theme.phosphorBright)
+                .position(x: layout.you.x, y: layout.you.y)
+            if asks > 0 {
+                Text("❓\(asks)")
+                    .font(Theme.mono(10, weight: .medium))
+                    .foregroundStyle(Theme.amber)
+                    .position(x: layout.you.x + 20, y: (layout.you.y + layout.chief.y) / 2 - 8)
+            }
+            if !plan.hasChief {
+                Text("chief agent · not open")
+                    .font(Theme.mono(9))
+                    .foregroundStyle(Theme.faint)
+                    .position(x: layout.chief.x, y: layout.chief.y + 30)
+            }
+            if plan.leadIds.isEmpty {
+                Text("lead agents · none open")
+                    .font(Theme.mono(9))
+                    .foregroundStyle(Theme.faint)
+                    .position(x: layout.chief.x, y: layout.chief.y + 58)
+            }
+            ForEach(Array(layout.lanes.enumerated()), id: \.offset) { i, lane in
+                let key = FleetMap.lanes[i]
+                Text("\(FleetMap.laneWords[key] ?? key) \(plan.laneCounts[key] ?? 0)")
+                    .font(Theme.mono(9))
+                    .foregroundStyle(Theme.dim)
+                    .lineLimit(1)
+                    .frame(width: lane.width - 4)
+                    .position(x: lane.midX, y: lane.midY)
+            }
+            ForEach(Array(zip(plan.groups, layout.groups).enumerated()), id: \.offset) { _, pair in
+                Text(pair.0.title)
+                    .font(Theme.mono(9))
+                    .foregroundStyle(Theme.dim)
+                    .lineLimit(1)
+                    .frame(width: max(10, pair.1.rect.width - 8))
+                    .position(x: pair.1.rect.midX, y: pair.1.rect.minY + 8)
+            }
+            ForEach(Array(plan.positions.keys.sorted()), id: \.self) { sid in
+                if let row = rowsById[sid], let at = plan.positions[sid] {
+                    let kind = plan.roles[sid] ?? .agent
+                    let edge = kind == .chief ? 44.0
+                        : (kind == .agent ? layout.portrait : layout.leadPortrait)
+                    portrait(row, size: edge, role: kind,
+                             labelWidth: kind == .agent ? layout.portrait + 16 : 64,
+                             note: kind == .agent ? nil : runningStation(sid))
+                        .position(x: at.x, y: at.y + 9)
                 }
             }
         }
-        .frame(width: side, height: side)
+        .frame(width: side, height: layout.height)
     }
 
-    private func stationIndex(_ id: String) -> Int {
-        stations.firstIndex { $0.id == id } ?? (stations.count - 1)
+    /// The station label of a running call, for the tiers that draw no paths.
+    private func runningStation(_ sid: String) -> String? {
+        guard let call = activity.sessions[sid]?.calls.last(where: { $0.end == .running })
+        else { return nil }
+        if call.station == "you" { return "You" }
+        return stations.first { $0.id == call.station }?.label ?? call.station
     }
 
-    private func stationPoint(_ id: String) -> CGPoint {
-        FleetMap.stationPoint(index: stationIndex(id), count: stations.count, side: side)
+    private func point(_ id: String, _ plan: FleetChartPlan) -> CGPoint {
+        switch FleetMap.anchor(forStation: id, in: plan.rowStations) {
+        case .you: return plan.layout.you
+        case .station(let sid):
+            if let i = plan.rowStations.firstIndex(where: { $0.id == sid }),
+               i < plan.layout.stations.count {
+                return plan.layout.stations[i]
+            }
+            return plan.layout.stations.last ?? plan.layout.you
+        }
     }
 
-    private func draw(_ gc: inout GraphicsContext, centers: [CGPoint],
-                      size: Double, counts: [String: Int], failed: [String: Int],
-                      ties: [[String]], t: Double) {
-        let mid = CGPoint(x: side / 2, y: side / 2)
+    /// A quadratic curve from `from` to `to`, bowing straight down/up first.
+    private func bezier(_ from: CGPoint, _ to: CGPoint, _ p: Double) -> CGPoint {
+        let c = CGPoint(x: from.x, y: (from.y + to.y) / 2)
+        let u = 1 - p
+        return CGPoint(x: u * u * from.x + 2 * u * p * c.x + p * p * to.x,
+                       y: u * u * from.y + 2 * u * p * c.y + p * p * to.y)
+    }
 
-        // Spokes.
-        for station in stations {
-            var spoke = Path()
-            spoke.move(to: mid)
-            spoke.addLine(to: stationPoint(station.id))
-            gc.stroke(spoke, with: .color(Theme.hair), lineWidth: 1)
+    private func curve(_ from: CGPoint, _ to: CGPoint) -> Path {
+        var path = Path()
+        path.move(to: from)
+        path.addQuadCurve(to: to, control: CGPoint(x: from.x, y: (from.y + to.y) / 2))
+        return path
+    }
+
+    private func draw(_ gc: inout GraphicsContext, plan: FleetChartPlan, t: Double) {
+        let layout = plan.layout
+
+        // You, the Chief Agent and the edge between them.
+        gc.stroke(Path(ellipseIn: CGRect(x: layout.you.x - 28, y: layout.you.y - 11,
+                                         width: 56, height: 22)),
+                  with: .color(Theme.phosphor.opacity(0.6)), lineWidth: 1)
+        var spine = Path()
+        spine.move(to: CGPoint(x: layout.you.x, y: layout.you.y + 11))
+        spine.addLine(to: CGPoint(x: layout.chief.x, y: layout.chief.y - 30))
+        gc.stroke(spine, with: .color(Theme.hair), lineWidth: 1)
+        if !plan.hasChief {
+            gc.stroke(Path(ellipseIn: CGRect(x: layout.chief.x - 24, y: layout.chief.y - 24,
+                                             width: 48, height: 48)),
+                      with: .color(Theme.hair),
+                      style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
         }
 
-        // Ties between sessions bound to one card.
-        for group in ties {
-            let points = group.compactMap { sid in
-                ids.firstIndex(of: sid).flatMap { $0 < centers.count ? centers[$0] : nil }
+        // Hand-off edges: Chief Agent down to each Lead / Support Agent.
+        let byId = Dictionary(agents.map { ($0.agent.sessionId, $0) },
+                              uniquingKeysWith: { first, _ in first })
+        for sid in plan.leadIds {
+            guard let at = plan.positions[sid], let row = byId[sid] else { continue }
+            let lit = FleetMap.handoffLit(target: activity.handoffs[sid], category: row.category)
+            var edge = Path()
+            edge.move(to: CGPoint(x: layout.chief.x, y: layout.chief.y + 24))
+            edge.addLine(to: CGPoint(x: at.x, y: at.y - layout.leadPortrait / 2 - 3))
+            gc.stroke(edge, with: .color(lit ? Theme.phosphor : Theme.hair),
+                      lineWidth: lit ? 2 : 1)
+            if !reduceMotion, lit,
+               let seen = handoffSeen[sid], seen > 0 {
+                let p = FleetMap.pulseProgress(seenAt: seen, now: t)
+                if p < 1 {
+                    let from = CGPoint(x: layout.chief.x, y: layout.chief.y + 24)
+                    let to = CGPoint(x: at.x, y: at.y - layout.leadPortrait / 2 - 3)
+                    let dot = CGPoint(x: from.x + (to.x - from.x) * p,
+                                      y: from.y + (to.y - from.y) * p)
+                    gc.fill(Path(ellipseIn: CGRect(x: dot.x - 4, y: dot.y - 4,
+                                                   width: 8, height: 8)),
+                            with: .color(Theme.phosphorBright))
+                }
             }
-            guard let first = points.first else { continue }
-            var tie = Path()
-            tie.move(to: first)
-            for p in points.dropFirst() { tie.addLine(to: p) }
-            gc.stroke(tie, with: .color(Theme.phosphor.opacity(0.7)),
-                      style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+        }
+
+        // The board strip: four columns, glides, and the in-progress hairlines.
+        for (i, lane) in layout.lanes.enumerated() {
+            let n = plan.laneCounts[FleetMap.lanes[i]] ?? 0
+            let rect = Path(roundedRect: lane, cornerRadius: 3)
+            if n > 0 { gc.fill(rect, with: .color(Theme.phosphor.opacity(0.08))) }
+            gc.stroke(rect, with: .color(n > 0 ? Theme.phosphor.opacity(0.5) : Theme.hair),
+                      lineWidth: 1)
+        }
+        if layout.lanes.count == 4 {
+            let inProgress = layout.lanes[2]
+            for (group, frame) in zip(plan.groups, layout.groups) where group.column == "in_progress" {
+                var line = Path()
+                line.move(to: CGPoint(x: inProgress.midX, y: inProgress.maxY))
+                line.addLine(to: CGPoint(x: frame.rect.midX, y: frame.rect.minY))
+                gc.stroke(line, with: .color(Theme.hair), lineWidth: 1)
+            }
+            if !reduceMotion {
+                for stamp in moves {
+                    let p = FleetMap.pulseProgress(seenAt: stamp.seenAt, now: t,
+                                                   flight: FleetMap.cardGlide)
+                    guard p < 1,
+                          let a = FleetMap.lanes.firstIndex(of: stamp.move.from),
+                          let b = FleetMap.lanes.firstIndex(of: stamp.move.to) else { continue }
+                    let from = layout.lanes[a], to = layout.lanes[b]
+                    let centre = CGPoint(x: from.midX + (to.midX - from.midX) * p,
+                                         y: from.midY + (to.midY - from.midY) * p)
+                    let tile = CGRect(x: centre.x - 27, y: centre.y - 7, width: 54, height: 14)
+                    gc.fill(Path(roundedRect: tile, cornerRadius: 3),
+                            with: .color(Theme.bg))
+                    gc.stroke(Path(roundedRect: tile, cornerRadius: 3),
+                              with: .color(Theme.phosphorBright), lineWidth: 1)
+                    gc.draw(Text(String(stamp.title.prefix(8))).font(Theme.mono(8))
+                                .foregroundStyle(Theme.phosphorBright), at: centre)
+                }
+            }
+        }
+
+        // Group boxes.
+        for frame in layout.groups {
+            gc.stroke(Path(roundedRect: frame.rect, cornerRadius: 4),
+                      with: .color(Theme.hair),
+                      style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
         }
 
         // Paths, pulses, parked waiters.
-        for (i, row) in agents.enumerated() where i < centers.count {
+        for (i, row) in agents.enumerated() {
             let sid = row.agent.sessionId
-            let from = centers[i]
+            guard let from = plan.positions[sid] else { continue }
+            let kind = plan.roles[sid] ?? .agent
             let ink = colour(sid)
+            let size = kind == .chief ? 44.0
+                : (kind == .agent ? layout.portrait : layout.leadPortrait)
             let activitySession = activity.sessions[sid]
             // Helpers circle their parent as small still dots.
             let helpers = min(8, row.agent.subagentRows.count)
@@ -228,35 +473,39 @@ struct FleetMapPane: View {
             }
             if FleetMap.waitingLine(category: row.category) {
                 var park = Path()
-                park.move(to: from)
-                park.addLine(to: stationPoint("you"))
+                park.move(to: CGPoint(x: from.x, y: from.y - size / 2 - 2))
+                park.addLine(to: CGPoint(x: layout.you.x, y: layout.you.y + 11))
                 gc.stroke(park, with: .color(Theme.amber), lineWidth: 2)
                 continue
             }
+            // The Chief, Lead and Support tiers draw no station paths: their
+            // current station is a label under the face.
+            guard kind == .agent else { continue }
+            let start = CGPoint(x: from.x, y: from.y + size / 2 + 4)
             for (station, n) in (activitySession?.stationCounts ?? [:]) {
-                var path = Path()
-                path.move(to: from)
-                path.addLine(to: stationPoint(station))
-                gc.stroke(path, with: .color(ink.opacity(0.35)),
+                let to = point(station, plan)
+                gc.stroke(curve(start, to), with: .color(ink.opacity(0.2)),
                           lineWidth: FleetMap.thickness(count: n))
             }
             let calls = FleetMap.pulsingCalls(category: row.category,
                                               calls: activitySession?.calls ?? [])
             for call in calls {
-                let to = stationPoint(call.station)
+                let to = point(call.station, plan)
                 if reduceMotion {
                     // Still mark: the running call's dot sits at its station.
                     if call.end == .running {
-                        let dot = CGRect(x: to.x - 4 + Double(i) * 3, y: to.y + 12,
+                        let dot = CGRect(x: to.x - 4 + Double(i % 5) * 3, y: to.y + 12,
                                          width: 8, height: 8)
                         gc.fill(Path(ellipseIn: dot), with: .color(ink))
                     }
                     continue
                 }
+                if call.end == .running {
+                    gc.stroke(curve(start, to), with: .color(ink.opacity(0.6)), lineWidth: 1)
+                }
                 let p = FleetMap.pulseProgress(seenAt: arrivals[call.seq] ?? 0, now: t)
                 guard p < 1 else { continue }
-                let at = CGPoint(x: from.x + (to.x - from.x) * p,
-                                 y: from.y + (to.y - from.y) * p)
+                let at = bezier(start, to, p)
                 let tint: Color = call.end == .failed ? Theme.alarm : ink
                 gc.fill(Path(ellipseIn: CGRect(x: at.x - 4, y: at.y - 4,
                                                width: 8, height: 8)),
@@ -272,33 +521,46 @@ struct FleetMapPane: View {
             }
         }
 
+        // A `you` count or failure sits beside the You node.
+        if let n = plan.counts["you"], n > 0 {
+            gc.draw(Text("\(n)").font(Theme.mono(10, weight: .medium))
+                        .foregroundStyle(Theme.phosphorBright),
+                    at: CGPoint(x: layout.you.x + 40, y: layout.you.y))
+        }
+        if let bad = plan.failed["you"], bad > 0 {
+            gc.draw(Text("✕\(bad)").font(Theme.mono(10, weight: .medium))
+                        .foregroundStyle(Theme.alarm),
+                    at: CGPoint(x: layout.you.x - 40, y: layout.you.y))
+        }
+
         // Stations: node, label, count, failed count.
-        for station in stations {
-            let p = stationPoint(station.id)
-            let n = counts[station.id] ?? 0
+        for (i, station) in plan.rowStations.enumerated() where i < layout.stations.count {
+            let p = layout.stations[i]
+            let n = plan.counts[station.id] ?? 0
             let node = CGRect(x: p.x - 9, y: p.y - 9, width: 18, height: 18)
             if n > 0 {
                 gc.fill(Path(ellipseIn: node), with: .color(Theme.phosphor.opacity(0.25)))
             }
             gc.stroke(Path(ellipseIn: node),
                       with: .color(n > 0 ? Theme.phosphor : Theme.hair), lineWidth: 1)
-            gc.draw(Text(station.label).font(Theme.mono(10)).foregroundStyle(Theme.dim),
-                    at: CGPoint(x: p.x, y: p.y - 18))
+            gc.draw(Text(station.label).font(Theme.mono(9)).foregroundStyle(Theme.dim),
+                    at: CGPoint(x: p.x, y: p.y + 20))
             if n > 0 {
                 gc.draw(Text("\(n)").font(Theme.mono(10, weight: .medium))
                             .foregroundStyle(Theme.phosphorBright), at: p)
             }
-            if let bad = failed[station.id], bad > 0 {
+            if let bad = plan.failed[station.id], bad > 0 {
                 gc.draw(Text("✕\(bad)").font(Theme.mono(10, weight: .medium))
                             .foregroundStyle(Theme.alarm),
-                        at: CGPoint(x: p.x, y: p.y + 18))
+                        at: CGPoint(x: p.x, y: p.y + 32))
             }
         }
     }
 
     // MARK: - A portrait
 
-    private func portrait(_ row: SectionRow, size: Double) -> some View {
+    private func portrait(_ row: SectionRow, size: Double, role: FleetRole,
+                          labelWidth: Double, note: String?) -> some View {
         let agent = row.agent
         let state = Cast.state(for: agent, category: row.category)
         let pct = max(0, min(100, agent.metrics.ctxUsedPct ?? 0))
@@ -332,14 +594,30 @@ struct FleetMapPane: View {
                         .foregroundStyle(selected == row.id ? Theme.phosphorBright : Theme.dim)
                         .lineLimit(1)
                 }
+                .frame(maxWidth: labelWidth)
+                if let note {
+                    Text(note)
+                        .font(Theme.mono(8))
+                        .foregroundStyle(Theme.faint)
+                        .lineLimit(1)
+                }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .clickable()
-        .accessibilityLabel("\(name), \(stateWord(row.category))"
+        .accessibilityLabel("\(Self.rolePrefix(role))\(name), \(stateWord(row.category))"
                             + (isWaiting ? ", needs you" : ""))
         .accessibilityValue(ctx)
+    }
+
+    private static func rolePrefix(_ role: FleetRole) -> String {
+        switch role {
+        case .chief: return "Chief Agent, "
+        case .lead: return "Lead Agents, "
+        case .support: return "Support Agents, "
+        case .agent: return ""
+        }
     }
 
     @ViewBuilder
@@ -378,9 +656,17 @@ struct FleetMapPane: View {
 struct FleetFeed: View {
     let rows: [FleetFeedRow]
     let labels: [String: String]
+    /// Card moves, newest first (`FleetMap.moveLines`).
+    var moves: [String] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
+            ForEach(Array(moves.enumerated()), id: \.offset) { _, line in
+                Text(line)
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.dim)
+                    .lineLimit(1)
+            }
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                 Text(line(row))
                     .font(Theme.mono(10))
