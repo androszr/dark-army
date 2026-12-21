@@ -169,6 +169,7 @@ anonymous `distinct_id`.
 | `analytics_review_ran` | the daily analytics review is sent to Lead Agents, closes or is missed | `status`, `count`, `projects`, `reason` | Does the daily review run, and why does it not? | mapped |
 | `analytics_card_proposed` | Lead Agents calls `dark_army_propose_card` during the review | `status`, `kind` | Are the suggested cards filed or turned down, and of which kind? Do they get taken forward? | mapped |
 | `board_cards_tidied` | Lead Agents calls `dark_army_tidy_cards` at the person's word (diary `board_tidy`) | `removed`, `count`, `refused` | Is the board tidied from Lead Agents, and how much does each tidy remove, re-score or have refused? | mapped |
+| `queued_card_rescored` | a person's or Lead's new score lands on a queued card (diary `queue_rescored`) | `outcome` (`moved` \| `kept` \| `missed`) | When a waiting card's score changes, does it move in its project's line, and how often? | mapped |
 
 ### Agents (mapped from the diary)
 
