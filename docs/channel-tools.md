@@ -13,6 +13,15 @@ an `isError` result for `tools/call`, a JSON-RPC error otherwise
 unanswered tool call. `session_cwd` never raises: a session whose card folder
 was released under it falls back to the shell's `PWD`.
 
+**Every tool call re-announces the channel first.** `call_tool` runs
+`reattach()`: the heartbeat's own `channel_attach` line, sent and read to the
+daemon's close (it answers nothing, so the close means it was handled), at
+most 2 s, never raising. A restarted daemon has forgotten every channel until
+its next 30 s heartbeat, and a board call in that gap was refused with "Dark
+Army could not tell which session asked" (21 Dec 2026). The test suite turns
+it off (`conftest._no_live_reattach`): with no address it dials the live hook
+socket under the developer's session id.
+
 `tools_for_host` is the single capability boundary and `call_tool` re-checks
 it, because omitting a tool from `tools/list` is not a guard. Claude gets all
 twenty-five; `HOST_CODEX` gets `dark_army_add_card` + `dark_army_close_card` +
