@@ -20,11 +20,14 @@ stand only in the closed list of files that draw him.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
-from typing import NamedTuple
+import time
+from typing import NamedTuple, Optional
 from pathlib import Path
 
-from . import channel_server, mission
+from . import channel_server, mission, paths
 
 #: The person-facing role and the persona.
 NAME = "Chief Agent"
@@ -93,8 +96,13 @@ TITLE_PREFIX = "[Chief]: "
 #: card Bob only asks for, Apply on a setting — stay the person's.
 CHANNEL_RULE = f"mcp__{channel_server.CURRENT_NAME}"
 
-#: The longest delegation Bob may hand down in one call.
+#: The longest delegation Bob may hand down in one call: a stored-entry
+#: clamp. The limit he is actually held to is `message_room`.
 MAX_DELEGATION_CHARS = 2000
+#: The most a delegate's terminal takes in one typed message, Dark Army's
+#: own lines (`delegation_text`) included: `BobDaemon.MAX_REPLY_CHARS`, kept
+#: equal by `test_chief_delegate_balance.py`.
+DELIVERY_CHARS = 2000
 #: Who Bob may hand work to.
 DELEGATES = ("mission", "support")
 #: The most Lead Agents conversations on Claude (the main tab and its
@@ -297,6 +305,89 @@ def delegation_text(target: str, message: str) -> str:
             "person anything yourself (no AskUserQuestion): if you need a "
             f"decision, end your report with \"{ASK_MARKER}\" and the "
             "question with up to three options, your recommendation first.")
+
+
+def message_room(target: str) -> int:
+    """How long Bob's own message may be so that the whole typed hand-off
+    (`delegation_text`, preamble and footer included) fits the delegate's
+    terminal (`DELIVERY_CHARS`). A longer one used to be accepted and then
+    refused at the terminal ("Too long — 2000 characters max"), where
+    nobody read it (21 Dec 2026); `chief_delegate` now refuses it at once
+    with this number."""
+    return max(0, min(MAX_DELEGATION_CHARS,
+                      DELIVERY_CHARS - len(delegation_text(target, ""))))
+
+
+def too_long_line(target: str, length: int) -> str:
+    """The refusal for a hand-off that would not fit, with the real limit."""
+    return (f"too long to hand over: {length} characters, and a hand-off to "
+            f"{who_of(target)} holds {message_room(target)} (Dark Army's own "
+            f"lines fill the rest of the {DELIVERY_CHARS} its terminal "
+            "takes); nothing was sent — split it into parts, or file it as a "
+            "card and hand over the card")
+
+
+def balance_line(target: str, taker: str, giver: str, excerpt: str) -> str:
+    """Bob's one line when a free Lead takes waiting work from a busy Lead's
+    line (`_delegate_queued`): both names, and the work's first words."""
+    return (f"\u21c4 {who_of(target, taker)} took a waiting hand-off from "
+            f"{giver}'s line: \u201c{excerpt}\u201d.")
+
+
+def lead_states_line(states: list) -> str:
+    """`Leads now: Alpha working, 1 waiting · Bravo free · …` from
+    `[(label, words)]`, so Bob picks his next hand-off on what each Lead is
+    doing. `""` for no tabs."""
+    parts = [f"{label} {words}" for label, words in states if label]
+    return ("Leads now: " + " \u00b7 ".join(parts)) if parts else ""
+
+
+def line_detail(entries, typed=None) -> Optional[dict]:
+    """One Lead tab's `message_queue` on `mission.tabs`: the Chief's
+    hand-offs waiting in its line (`entries`), then what waits in the
+    terminal's own typing lane (`typed`, the agent row's `message_queue`).
+    The agent row's shape exactly (`steering.compose_detail`: `{headline,
+    items, more_line}`), so the Map and the Lead rows draw it with the code
+    they already have. `None` for nothing. Pure."""
+    items = []
+    for e in entries or ():
+        if not isinstance(e, dict):
+            continue
+        try:
+            clock = time.strftime("%H:%M",
+                                  time.localtime(float(e.get("at") or 0.0)))
+        except (TypeError, ValueError, OverflowError, OSError):
+            clock = ""
+        label = "Hand-off from the Chief Agent" + (f", {clock}" if clock
+                                                    else "")
+        items.append({
+            "group": "waiting", "label": label,
+            "status": ("waiting for whichever Lead is free first"
+                       if e.get("tied", True) is False
+                       else "waiting for this Lead to finish"),
+            "excerpt": held_excerpt(e.get("text", ""), LINE_EXCERPT_CHARS),
+            "why": ""})
+    typed = typed if isinstance(typed, dict) else {}
+    typed_items = [i for i in typed.get("items") or [] if isinstance(i, dict)]
+    if not items and not typed_items:
+        return None
+    parts = []
+    if items:
+        parts.append(f"{len(items)} hand-off{'s' if len(items) != 1 else ''} "
+                     "waiting")
+    if typed.get("headline"):
+        parts.append(str(typed["headline"]))
+    every = items + typed_items
+    shown = every[:LINE_DETAIL_ITEMS]
+    rest = len(every) - len(shown)
+    return {"headline": " \u00b7 ".join(parts), "items": shown,
+            "more_line": f"and {rest} more" if rest > 0 else ""}
+
+
+#: `line_detail`'s caps: `steering.DETAIL_MAX_ITEMS` and
+#: `steering.DETAIL_EXCERPT_CHARS`, the agent row's own.
+LINE_DETAIL_ITEMS = 6
+LINE_EXCERPT_CHARS = 80
 
 
 def who_of(target: str, label: str = "") -> str:
@@ -747,3 +838,125 @@ def render(lines: list, limit: int = BRIEFING_CHARS) -> str:
     if more > 0:
         shown.append(f"\u2026 and {more} more")
     return head + "\n" + "\n".join(shown)
+
+
+# --- the waiting hand-offs and the questions already carried (21 Dec 2026) ----
+
+#: How many characters of each waiting message a hand-back quotes.
+HELD_EXCERPT_CHARS = 80
+#: The most "already carried to the Chief" digests kept, oldest dropped.
+MAX_DELIVERED_ASKS = 64
+
+_DELEGATION_HEAD_RE = re.compile(
+    r"^From Bob, the Chief Agent, on the person's behalf, to "
+    r"(?:Lead|Support) Agents:\s*")
+_DELEGATION_TAIL = " \u2014 When you are done"
+
+
+def ask_digest(words) -> str:
+    """Sixteen hex characters naming a delegate's closing question: the
+    SHA-256 of the ask block's own text, not the report above it, so the same
+    question is the same question however the report around it changes.
+    `""` when the words end on no question."""
+    text = str(words or "")
+    b = ask_block(text)
+    if b is None:
+        return ""
+    block = " ".join(text[b.start:b.end].split())
+    return hashlib.sha256(block.encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def held_excerpt(text, limit: int = HELD_EXCERPT_CHARS) -> str:
+    """The start of what a waiting hand-off said: the Chief's own message
+    without the standing preamble `delegation_text` put around it."""
+    body = " ".join(str(text or "").split())
+    body = _DELEGATION_HEAD_RE.sub("", body, count=1)
+    cut = body.find(_DELEGATION_TAIL)
+    if cut > 0:
+        body = body[:cut]
+    return _one_line(body, limit)
+
+
+_HELD_WHY = {
+    "cleared": "chat was cleared before {n} waiting hand-off{s} reached it",
+    "gone": "tab closed before {n} waiting hand-off{s} reached it",
+    "stayed_busy": "tab stayed busy, so it did not get {n} waiting hand-off{s}",
+}
+
+
+def held_back_line(target: str, label: str, why: str, excerpts: list) -> str:
+    """The Chief's line when waiting messages are handed back instead of
+    typed: who, why, and each message's first words, so he can decide what
+    still applies."""
+    n = len(excerpts)
+    reason = _HELD_WHY.get(why, _HELD_WHY["stayed_busy"]).format(
+        n=n, s="s" if n != 1 else "")
+    quoted = " ".join(f"{i}) \u201c{e}\u201d" for i, e in enumerate(excerpts, 1))
+    return (f"\u26a0 {who_of(target, label)}'s {reason}: {quoted}; "
+            "send again what still applies.")
+
+
+def _clean_entry(raw):
+    """One waiting hand-off as it is kept: `{text, at, conv, target, label,
+    tied}`, or `None` for anything that is not one. `tied` (absent in an
+    older file: true, which was every waiting line then) keeps it in its own
+    tab's line; an untied one, which joined the shortest line, may be taken
+    by whichever Lead is free first."""
+    if not isinstance(raw, dict):
+        return None
+    text = raw.get("text")
+    if not isinstance(text, str) or not text.strip():
+        return None
+    try:
+        at = float(raw.get("at") or 0.0)
+    except (TypeError, ValueError):
+        at = 0.0
+    return {"text": text[:MAX_DELEGATION_CHARS * 2], "at": at,
+            "conv": str(raw.get("conv") or "")[:80],
+            "target": str(raw.get("target") or "mission")[:16],
+            "label": str(raw.get("label") or "")[:40],
+            "tied": raw.get("tied") is not False}
+
+
+def load_lines(path) -> dict:
+    """`{queued: {tab: [entry]}, delivered: {sid: digest}, fresh: bool}` from
+    the private file at `path`. Every key is defaulted, an unknown key and a
+    bad entry are skipped, and a missing or damaged file reads as empty with
+    `fresh` true (nothing is known, so nothing already in a Lead's last turn
+    is carried again)."""
+    out = {"queued": {}, "delivered": {}, "fresh": True}
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeError):
+        return out
+    if not isinstance(raw, dict):
+        return out
+    out["fresh"] = False
+    queued = raw.get("queued")
+    if isinstance(queued, dict):
+        for tab, items in queued.items():
+            if not isinstance(tab, str) or not isinstance(items, list):
+                continue
+            kept = [e for e in (_clean_entry(i) for i in items) if e]
+            if kept:
+                out["queued"][tab[:32]] = kept[:MAX_QUEUED_PER_TAB]
+    delivered = raw.get("delivered")
+    if isinstance(delivered, dict):
+        for sid, digest in delivered.items():
+            if isinstance(sid, str) and isinstance(digest, str) and digest:
+                out["delivered"][sid] = digest
+    return out
+
+
+def save_lines(path, data: dict) -> None:
+    """Write the waiting hand-offs and delivered digests atomically, 0600.
+    Raises `OSError`; the caller decides how loud to be."""
+    delivered = dict(list((data.get("delivered") or {}).items())
+                     [-MAX_DELIVERED_ASKS:])
+    paths.atomic_write_json(path, {
+        "v": 1,
+        "queued": {tab: [dict(e) for e in items]
+                   for tab, items in (data.get("queued") or {}).items()
+                   if items},
+        "delivered": delivered})
+
