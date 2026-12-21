@@ -447,6 +447,18 @@ enum DashboardRules {
             text = String(text.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
             break
         }
+        // `LA Alpha: what it is on` (or a bare `LA Alpha`): the daemon's own
+        // name for the tab (`mission.row_name`). The tab is shown beside the
+        // line, so the face comes off; a bare one says nothing yet.
+        if text.hasPrefix("LA ") {
+            let rest = text.dropFirst(3)
+            if let colon = rest.firstIndex(of: ":"), !rest[..<colon].contains(" ") {
+                text = String(rest[rest.index(after: colon)...])
+                    .trimmingCharacters(in: .whitespaces)
+            } else if !rest.contains(" ") {
+                text = ""
+            }
+        }
         if text.isEmpty || text == "Lead Agents" || text == "Lead Agents - Ready" {
             return activity == "busy" ? "working on a request" : "waiting for a message"
         }
