@@ -600,12 +600,13 @@ struct MissionChatPane: View {
     private var dockCap: Double { max(120, paneHeight * CommChat.askDockMaxFraction) }
     private var askKey: String { questions.first?.id ?? permissions.first?.requestId ?? "" }
 
-    private func trackDock(_ key: String) {
+    private func trackDock(_ key: String, bubbles: [CommChat.Bubble] = []) {
         guard !key.isEmpty, dockSeen.ids.insert(key).inserted else { return }
         PanelAnalytics.track("comm_ask_dock_shown", [
             "surface": "mac",
             "kind": permissions.isEmpty ? "question" : "permission",
             "chief": chief,
+            "lead": CommAskStub.lead(bubbles, open: questions.map(\.text)),
         ])
     }
 
@@ -732,7 +733,7 @@ struct MissionChatPane: View {
                     if abs(h - paneHeight) > 1 { paneHeight = h }
                 }
         })
-        .onChange(of: askKey, initial: true) { _, key in trackDock(key) }
+        .onChange(of: askKey, initial: true) { _, key in trackDock(key, bubbles: bubbles) }
         .task(id: "\(session)|\(running)|\(echoes.filter { $0.refusal.isEmpty }.count)") {
             await follow()
         }
@@ -1408,16 +1409,46 @@ enum CommAskStub {
     /// The one-line stub for an agent turn that carries an open question,
     /// or nil when it carries none (the turn draws in full).
     static func line(_ text: String, open: [String]) -> String? {
-        let body = text.replacingOccurrences(of: "**", with: "")
+        // Only the question's own turn: `conversation.question_text` opens
+        // it with the question (`**Next** · <q>`). A status whose last line
+        // merely repeats the question draws in full (21 Dec 2026).
+        let firstLine = text.replacingOccurrences(of: "**", with: "")
+            .split(whereSeparator: \.isNewline).first.map(String.init)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         for question in open {
             let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
                 .replacingOccurrences(of: "**", with: "")
-            guard q.count >= minMatch, body.contains(q) else { continue }
-            let first = q.split(whereSeparator: \.isNewline).first.map(String.init) ?? q
+            let first = (q.split(whereSeparator: \.isNewline).first.map(String.init) ?? q)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard q.count >= minMatch, !first.isEmpty, firstLine.hasSuffix(first) else { continue }
             let cut = first.count > maxWords ? String(first.prefix(maxWords)) + "\u{2026}" : first
             return "Asked: " + cut + suffix
         }
         return nil
+    }
+
+    /// The label the daemon puts ahead of an agent's reasoning shown in place
+    /// of reply text (`conversation.THINKING_LEAD`, byte for byte).
+    static let thinkingLead = "*From its thinking (no reply text came with this question):*"
+
+    /// What came with the newest question: `text` (written words above it),
+    /// `thinking` (the labelled reasoning) or `none`. Counted on
+    /// `comm_ask_dock_shown`, never the words.
+    static func lead(_ bubbles: [CommChat.Bubble], open: [String]) -> String {
+        guard let at = bubbles.lastIndex(where: {
+            $0.role == .agent && line($0.text, open: open) != nil
+        }) else { return "none" }
+        var spoke = false
+        var i = at - 1
+        while i >= 0, bubbles[i].role != .person {
+            // An earlier question's own turn is not words written for this one.
+            if bubbles[i].role == .agent, line(bubbles[i].text, open: open) == nil {
+                if bubbles[i].text.hasPrefix(thinkingLead) { return "thinking" }
+                spoke = true
+            }
+            i -= 1
+        }
+        return spoke ? "text" : "none"
     }
 
     /// Whether the dock's answer bars leave out the session's housekeeping

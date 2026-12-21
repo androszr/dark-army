@@ -11,7 +11,7 @@ import SwiftUI
 /// panel's own. **Each of his questions shows once, in his chat's dock**
 /// (21 Dec 2026, after the first build drew it three times): the Needs you
 /// section counts it and points at the dock in one line, never a copy; the
-/// transcript keeps a one-line stub (`CommChat.askStub`). His chat is mounted
+/// transcript keeps a one-line stub (`CommAskStub.line`). His chat is mounted
 /// once: here, unless the middle column shows his chat, in which case this
 /// slot says so and offers to bring it back (`ChiefPlacement`).
 enum ChiefColumnRules {
