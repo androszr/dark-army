@@ -22,38 +22,59 @@ enum ChiefColumnRules {
     /// How long a jump to Needs you lights it.
     static let flashSeconds: Double = 1.4
 
-    /// The header's second line: his mood in plain words.
+    /// The header's second line: his mood in plain words — except while he
+    /// asks, when the dock is the one place that says so (the counts' tally
+    /// is the one needs-you signal); the header then reads quietly.
     static func headline(_ mood: ChiefBannerRules.Mood) -> String {
-        ChiefBannerRules.line(mood)
+        mood == .needsYou ? askingHeadline : ChiefBannerRules.line(mood)
     }
+    static let askingHeadline = "Chief Agent is on duty"
+    /// Whether the header wears the red alert (tint and mark): never — the
+    /// counts' "need you" tally is the column's one needs-you signal.
+    static func headerAlerts(_ mood: ChiefBannerRules.Mood) -> Bool { false }
 
     /// Whether the Needs you section is drawn as a list: only while the
-    /// inbox holds something. His own question is never a row here — it is
-    /// counted and pointed at (`chiefLine`), its words are in his dock.
+    /// inbox holds something. His own question is never a row here — its
+    /// words are in his dock.
     static func listsNeeds(count: Int) -> Bool { count > 0 }
 
-    /// The section's number: the inbox plus his own open question.
-    static func needsCount(inbox: Int, chiefAsking: Bool) -> Int {
-        inbox + (chiefAsking ? 1 : 0)
+    /// What the Needs you section draws (24 Dec 2026, after the person saw
+    /// "needs you" three times in one column): the inbox's rows when it
+    /// holds any; nothing at all while only his own question waits (the dock
+    /// has it, the tally counts it); one quiet line when nothing waits.
+    enum NeedsSection: Equatable { case list, hidden, nothing }
+    static func needsSection(inbox: Int, chiefAsking: Bool) -> NeedsSection {
+        if inbox > 0 { return .list }
+        return chiefAsking ? .hidden : .nothing
     }
 
-    /// The one line that stands for his question: where to answer it, never
-    /// its words. Nil when he asks nothing.
-    static func chiefLine(chiefAsking: Bool, chatHere: Bool) -> String? {
-        guard chiefAsking else { return nil }
-        return chatHere ? "He is asking you \u{2014} answer in his chat below."
-            : "He is asking you \u{2014} answer in his chat in the middle."
+    /// Whether the delegates' queue is drawn: only while it holds a question
+    /// and he is not asking one himself — his question *is* the queue's
+    /// question carried to the person, so both would say it twice.
+    static func showsAsks(count: Int, chiefAsking: Bool) -> Bool {
+        count > 0 && !chiefAsking
     }
 
-    /// "Nothing needs you." only when nothing does — never beside his line.
-    static func saysNothing(inbox: Int, chiefAsking: Bool) -> Bool {
-        needsCount(inbox: inbox, chiefAsking: chiefAsking) == 0
-    }
+    /// Whether his chat's phase pill is drawn: not while he asks (the dock
+    /// below is that signal).
+    static func showsPhaseBar(_ phase: CommChat.Phase) -> Bool { phase != .needsYou }
 
-    /// Whether the delegates' queue is drawn at all: only while it holds a
-    /// question — an empty queue is no section. His own question is not in
-    /// it: that is the dock's.
-    static func showsAsks(_ asks: [ChiefAsk]) -> Bool { !asks.isEmpty }
+    /// Every surface in the column that says "something needs you", for one
+    /// state — the test pins it to one while he asks.
+    static func needsSignals(mood: ChiefBannerRules.Mood, inbox: Int, chiefAsking: Bool,
+                             tally: Int, delegateAsks: Int) -> [String] {
+        var out: [String] = []
+        if tally > 0 { out.append("tally") }
+        if headerAlerts(mood) || headline(mood) == ChiefBannerRules.line(.needsYou) {
+            out.append("header")
+        }
+        if needsSection(inbox: inbox, chiefAsking: chiefAsking) == .list { out.append("needs") }
+        if chiefAsking, showsAsks(count: delegateAsks, chiefAsking: chiefAsking) {
+            out.append("queue")
+        }
+        if chiefAsking, showsPhaseBar(.needsYou) { out.append("pill") }
+        return out
+    }
 
     /// The chat slot's words while the middle column holds his chat.
     static let chatElsewhere = "His chat is open in the middle column."
@@ -117,9 +138,6 @@ struct ChiefColumn<Counts: View, Needs: View, Asks: View, Chat: View>: View {
             preference: client.context.settings.commChat,
             flipped: tabChoice.flipped)
     }
-    private var needsCount: Int {
-        ChiefColumnRules.needsCount(inbox: inboxCount, chiefAsking: hasOwnQuestion)
-    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -127,7 +145,8 @@ struct ChiefColumn<Counts: View, Needs: View, Asks: View, Chat: View>: View {
             counts()
             Divider()
             needsSection
-            if ChiefColumnRules.showsAsks(client.snapshot.mission.chiefAsks) {
+            if ChiefColumnRules.showsAsks(count: client.snapshot.mission.chiefAsks.count,
+                                          chiefAsking: hasOwnQuestion) {
                 // Clipped: a capped frame does not clip in SwiftUI, and the
                 // first build's taller card drew over Needs you and the chat.
                 asks()
@@ -148,7 +167,7 @@ struct ChiefColumn<Counts: View, Needs: View, Asks: View, Chat: View>: View {
     }
 
     private var header: some View {
-        let alert = mood == .needsYou
+        let alert = ChiefColumnRules.headerAlerts(mood)
         let tint = alert ? Theme.needsYou : Theme.phosphor
         return Button(action: onOpenChief) {
             HStack(spacing: 10) {
@@ -168,9 +187,11 @@ struct ChiefColumn<Counts: View, Needs: View, Asks: View, Chat: View>: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 6)
-                Image(systemName: ChiefBannerRules.symbol(mood))
-                    .font(.system(size: 12))
-                    .foregroundStyle(alert ? Theme.needsYou : Theme.faint)
+                if mood != .needsYou {
+                    Image(systemName: ChiefBannerRules.symbol(mood))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.faint)
+                }
             }
             .padding(.horizontal, 14)
             .padding(.top, 10)
@@ -183,47 +204,42 @@ struct ChiefColumn<Counts: View, Needs: View, Asks: View, Chat: View>: View {
         .accessibilityHint(ChiefAgent.openHint)
     }
 
+    @ViewBuilder
     private var needsSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                Text("NEEDS YOU")
-                    .font(Theme.mono(10, weight: .semibold))
-                    .tracking(0.8)
-                    .foregroundStyle(needsCount > 0 ? Theme.needsYou : Theme.faint)
-                if needsCount > 0 {
-                    Text("\(needsCount)")
+        switch ChiefColumnRules.needsSection(inbox: inboxCount, chiefAsking: hasOwnQuestion) {
+        case .hidden:
+            EmptyView()
+        case .list, .nothing:
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 6) {
+                    Text("NEEDS YOU")
                         .font(Theme.mono(10, weight: .semibold))
-                        .foregroundStyle(Theme.needsYou)
+                        .tracking(0.8)
+                        .foregroundStyle(inboxCount > 0 ? Theme.needsYou : Theme.faint)
+                    if inboxCount > 0 {
+                        Text("\(inboxCount)")
+                            .font(Theme.mono(10, weight: .semibold))
+                            .foregroundStyle(Theme.needsYou)
+                    }
+                    Spacer()
                 }
-                Spacer()
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                if inboxCount > 0 {
+                    needs()
+                        .frame(maxHeight: ChiefColumnRules.needsMaxHeight)
+                        .clipped()
+                } else {
+                    Text("Nothing needs you.")
+                        .font(Theme.mono(11))
+                        .foregroundStyle(Theme.dim)
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 8)
+                }
+                Divider()
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 6)
-            if let line = ChiefColumnRules.chiefLine(chiefAsking: hasOwnQuestion,
-                                                     chatHere: !middleShowsChat) {
-                Label(line, systemImage: middleShowsChat ? "arrow.left" : "arrow.down")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.needsYou)
-                    .labelStyle(.titleAndIcon)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 8)
-            }
-            if ChiefColumnRules.listsNeeds(count: inboxCount) {
-                needs()
-                    .frame(maxHeight: ChiefColumnRules.needsMaxHeight)
-                    .clipped()
-            } else if ChiefColumnRules.saysNothing(inbox: inboxCount,
-                                                   chiefAsking: hasOwnQuestion) {
-                Text("Nothing needs you.")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.dim)
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 8)
-            }
-            Divider()
+            .background(lit ? Theme.needsYou.opacity(0.12) : Color.clear)
         }
-        .background(lit ? Theme.needsYou.opacity(0.12) : Color.clear)
     }
 
     private var chatElsewhere: some View {

@@ -676,7 +676,11 @@ struct MissionChatPane: View {
         let bubbles = self.bubbles
         let echoes = self.echoes
         VStack(spacing: 0) {
-            CommPhaseBar(phase: phase, detail: phaseDetail(bubbles), ticking: visible)
+            // His chat: no pill while he asks — the dock below is that
+            // signal (`ChiefColumnRules.showsPhaseBar`).
+            if !chief || ChiefColumnRules.showsPhaseBar(phase) {
+                CommPhaseBar(phase: phase, detail: phaseDetail(bubbles), ticking: visible)
+            }
             CommLinkStrip(down: log.linkDown, lastGood: log.lastGood) {
                 let sid = session
                 Task { @MainActor in await feed.pull(sid, client: client) }
