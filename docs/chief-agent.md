@@ -80,8 +80,8 @@ the channel port, never from the message.
   `open_mission_tab`) and the message is delivered after its opening turn.
   Otherwise the call refuses: every tab is busy. A delivery that never
   finds its tab ready within `chief.DELIVERY_WAIT_SECONDS` becomes a `⚠`
-  line in his next briefing. A `tab` (an id, or `main`) continues that
-  conversation, uncleared: how he passes the person's answer back, or
+  line in his next briefing. A `tab` (its name — `Bravo` —, its id, or
+  `main`; `_delegate_entry`) continues that conversation, uncleared: how he passes the person's answer back, or
   adds to work that tab is already doing. A named tab that is busy takes
   the message into **its line** (`_delegate_queue`, at most
   `chief.MAX_QUEUED_PER_TAB`): Dark Army delivers each in turn once the
@@ -282,6 +282,18 @@ first prose line), and the Actions tab's entry carries it as `about`; a
 briefing holding a `❓` line tells him to open his question with it, never
 only a tab id, a commit or a branch. Bob asks with `AskUserQuestion` and
 hands the pick back with `dark_army_delegate` and that `tab`.
+
+**A tab is named by its name, never its id** (21 Dec 2026, the person's
+word: "give me his name, not tab id"). Every line that names a delegate tab
+— the delegate's reply ("handed to Lead Agents (Bravo)"), the `↩` and `❓`
+lines, the `⚠` "did not get N waiting hand-offs" line, the `⇢` line and the
+`who` of `mission.chief_asks` the Chief tab draws on the Mac and the phone —
+carries the pool entry's `label`, which `_delegate_name` makes the face the
+tab's session wears (`identity.LEAD_FACES`: Alpha on the main tab, then
+Bravo, Charlie, Delta; a cast name on a Support Agents tab), else the name
+the person gave the tab, else `main tab` or, only while no face is assigned
+yet, `tab <id>`. The id stays the entry's `tab`, which the tools address;
+`tab` also takes the name, any case, when one tab wears it.
 
 ## Every status ends in an interview
 
