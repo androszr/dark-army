@@ -1,0 +1,57 @@
+"""The phone's Menu > Map: the section rides the sealed doors, the rules are
+the panel's, and the screen is reachable from the menu (`docs/fleet-map-contract.md`)."""
+
+import re
+from pathlib import Path
+
+from dark_army_daemon import api_server as api_mod
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+PANEL = ROOT / "panel" / "Sources" / "BobPanel"
+PHONE = ROOT / "ios" / "BobPhone"
+
+
+def _code(path: Path) -> list:
+    """Source lines with comments and blanks dropped."""
+    return [ln.strip() for ln in path.read_text().splitlines()
+            if ln.strip() and not ln.strip().startswith("//")]
+
+
+def test_the_rules_are_the_panels_byte_for_byte_but_comments():
+    assert _code(PHONE / "FleetMap.swift") == _code(PANEL / "FleetMap.swift")
+    panel = _code(PANEL / "FleetMapModels.swift")[1:]  # drop `import Foundation`
+    phone = _code(PHONE / "Models.swift")
+    at = phone.index(panel[0])
+    assert phone[at:at + len(panel)] == panel
+
+
+def test_the_section_is_on_the_phones_picture_and_decoded_tolerantly():
+    assert "fleet_activity" not in api_mod._LOOPBACK_ONLY_SECTIONS
+    assert "fleet_activity" in api_mod._OMITTABLE_SECTIONS
+    models = (PHONE / "Models.swift").read_text()
+    assert 'case fleetActivity = "fleet_activity"' in models
+    assert "c.value(.fleetActivity, FleetActivitySection())" in models
+    assert "case fleet_activity" in models  # the delta's carry list
+
+
+def test_the_menu_has_a_map_tile_that_opens_the_screen():
+    menu = (PHONE / "MenuView.swift").read_text()
+    assert re.search(r"\bcase comm\b[^\n]*\n(?:\s*//[^\n]*\n)*\s*case map\n", menu)
+    assert 'case .map: return "Map"' in menu
+    assert "FleetMapScreen(client: client, selected: selected)" in menu
+    assert "fleetMap: client.snapshot.fleetActivity.available" in menu
+
+
+def test_the_screen_draws_with_one_paused_canvas_and_opens_agents():
+    screen = (PHONE / "FleetMapScreen.swift").read_text()
+    assert screen.count("Canvas {") == 1
+    assert "AnimationTimelineSchedule(minimumInterval: 1.0 / 30.0" in screen
+    assert "paused: paused" in screen
+    assert "!visible || reduceMotion || !anyInFlight" in screen
+    assert "sheets.show(.agent(agent, row.category))" in screen
+    assert "ProgressView" not in screen
+
+
+def test_the_open_is_counted_as_a_menu_screen():
+    rules = (PHONE / "PhoneAnalyticsRules.swift").read_text()
+    assert 'case menuMap = "menu_map"' in rules

@@ -1,27 +1,28 @@
 #!/usr/bin/env python3
-"""Bake the Chief Agent's portrait from the cast's own portraits.
+"""Bake the staff portraits — the Chief Agent's and Lead Agents' four — from
+the cast's own portraits.
 
-The Chief Agent is a persona, not a cast member: his face never rotates
-onto another session, so it lives outside the cast roster
+The Chief Agent and the Lead Agents tabs are staff, not cast members: their
+faces never rotate onto another session, so they live outside the cast roster
 (`identity.NAMES` / `ART_ONLY`) in the brand folders, which both clients
 already bundle as folder references:
 
-    assets/brand/chief-agent.png                         the master
-    panel/Sources/BobPanel/Resources/brand/chief-agent.png   byte copy
-    ios/BobPhone/Resources/brand/chief-agent.png             byte copy
+    assets/brand/chief-agent.png                        the masters
+    assets/brand/lead-{alpha,bravo,charlie,delta}.png
+    panel/Sources/BobPanel/Resources/brand/…            byte copies
+    ios/BobPhone/Resources/brand/…                      byte copies
 
-How it is made, so it reads as one of the cast and yet as nobody in it:
+How each is made, so it reads as one of the cast and yet as nobody in it:
 
-* **The face** is the Androll photograph, mirrored, so it is never the
-  same picture as Androll's own tile.
+* **The face** is two cast photographs blended half and half, then mirrored,
+  so it is a new person and never the same picture as either source tile
+  (`STAFF` names the pair for each). Androll is never a source: his face is
+  the person's own, drawn on the map's You node.
 * **The light** is the family's low key: the mids pulled down and a soft
   oval of light on the face, fading to black at the edges, as every cast
   portrait is lit.
-* **The glitch streaks** are Overwatch's — his right half, thresholded —
-  laid into the dark around the face: Overwatch, Cipher's alter ego,
-  leaves its mark.
-* **The colour** is the cast's green-on-black. No headset, no rank and no
-  halftone: he is drawn as staff, like everybody else.
+* **The glitch streaks** are the sources' own, carried through the blend.
+* **The colour** is the cast's green-on-black.
 
 Pillow only, deterministic (no randomness), 512 x 512 RGB like every
 portrait. Rerun after any source portrait changes:
@@ -42,11 +43,20 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ROOT / "assets" / "portraits"
-MASTER = ROOT / "assets" / "brand" / "chief-agent.png"
-COPIES = (
-    ROOT / "panel" / "Sources" / "BobPanel" / "Resources" / "brand" / "chief-agent.png",
-    ROOT / "ios" / "BobPhone" / "Resources" / "brand" / "chief-agent.png",
+BRAND = ROOT / "assets" / "brand"
+COPY_DIRS = (
+    ROOT / "panel" / "Sources" / "BobPanel" / "Resources" / "brand",
+    ROOT / "ios" / "BobPhone" / "Resources" / "brand",
 )
+# File name -> the two cast portraits blended into that face. Lead Agents'
+# four follow `identity.LEAD_FACES` in order (Alpha, Bravo, Charlie, Delta).
+STAFF: dict[str, tuple[str, str]] = {
+    "chief-agent.png": ("cipher", "quiet"),
+    "lead-alpha.png": ("hex", "quiet"),
+    "lead-bravo.png": ("vex", "mira"),
+    "lead-charlie.png": ("canon", "ledger"),
+    "lead-delta.png": ("mira", "watch"),
+}
 SIZE = 512
 
 
@@ -56,28 +66,18 @@ def _luma(name: str) -> Image.Image:
     return img.split()[1]
 
 
-def _streaks(over: Image.Image) -> Image.Image:
-    """Overwatch's glitch streaks: his bright, thin horizontal marks, right
-    half only."""
-    mask = over.point(lambda p: 255 if p > 150 else 0)
-    half = Image.new("L", (SIZE, SIZE), 0)
-    half.paste(mask.crop((SIZE // 2, 0, SIZE, SIZE)), (SIZE // 2, 0))
-    return half
-
-
-def bake() -> bytes:
-    face = ImageOps.mirror(_luma("androll"))
-    # The family's low key: darker mids, crushed blacks.
-    face = face.point(lambda p: int(255 * ((p / 255) ** 1.7)))
+def bake(pair: tuple[str, str]) -> bytes:
+    face = ImageOps.mirror(Image.blend(_luma(pair[0]), _luma(pair[1]), 0.5))
+    # The sources are already low key; stretch the blend back to the cast's
+    # range (a half-and-half blend flattens the contrast), lift the mids a
+    # little so the face reads at a 36pt tile.
+    face = ImageOps.autocontrast(face, cutoff=1)
+    face = face.point(lambda p: int(255 * ((p / 255) ** 0.85)))
     # Light falls on the face and fades to black at the edges.
     light = Image.new("L", (SIZE, SIZE), 0)
-    ImageDraw.Draw(light).ellipse((60, 20, 452, 500), fill=255)
+    ImageDraw.Draw(light).ellipse((50, 10, 462, 510), fill=255)
     light = light.filter(ImageFilter.GaussianBlur(70))
-    face = ImageChops.multiply(face, light.point(lambda p: int(70 + 185 * p / 255)))
-    # Overwatch's streaks, only in the dark around the face.
-    streaks = ImageChops.multiply(_streaks(_luma("overwatch")),
-                                  ImageChops.invert(light))
-    lum = ImageChops.lighter(face, streaks.point(lambda p: int(p * 0.6)))
+    lum = ImageChops.multiply(face, light.point(lambda p: int(110 + 145 * p / 255)))
     # Green on black, the cast's colour.
     img = Image.merge("RGB", (lum.point(lambda p: int(p * 0.18)), lum,
                               lum.point(lambda p: int(p * 0.12))))
@@ -92,20 +92,25 @@ def main(argv=None) -> int:
                         help="verify the master and both copies agree")
     args = parser.parse_args(argv)
     if args.check:
-        if not MASTER.exists():
-            print(f"missing {MASTER}", file=sys.stderr)
-            return 1
-        want = hashlib.sha256(MASTER.read_bytes()).hexdigest()
-        bad = [str(p) for p in COPIES
-               if not p.exists() or hashlib.sha256(p.read_bytes()).hexdigest() != want]
-        for p in bad:
-            print(f"drift: {p}", file=sys.stderr)
+        bad: list[str] = []
+        for name in STAFF:
+            master = BRAND / name
+            if not master.exists():
+                bad.append(f"missing {master}")
+                continue
+            want = hashlib.sha256(master.read_bytes()).hexdigest()
+            bad += [f"drift: {d / name}" for d in COPY_DIRS
+                    if not (d / name).exists()
+                    or hashlib.sha256((d / name).read_bytes()).hexdigest() != want]
+        for line in bad:
+            print(line, file=sys.stderr)
         return 1 if bad else 0
-    data = bake()
-    for path in (MASTER, *COPIES):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
-        print(f"wrote {path.relative_to(ROOT)} ({len(data)} bytes)")
+    for name, pair in STAFF.items():
+        data = bake(pair)
+        for path in (BRAND / name, *(d / name for d in COPY_DIRS)):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            print(f"wrote {path.relative_to(ROOT)} ({len(data)} bytes)")
     return 0
 
 

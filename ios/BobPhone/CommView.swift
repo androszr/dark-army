@@ -660,7 +660,10 @@ struct CommView: View {
 
     private func pageHeaderLine(_ id: String) -> some View {
         HStack(spacing: 10) {
-            CommPhoneBadge(size: 30)
+            CommPhoneBadge(size: 30, nickname: client.snapshot.agents.row(
+                session: id.isEmpty ? mission.sessionId
+                    : (mission.tabs.first { $0.id == id }?.sessionId ?? "")
+            )?.0.nickname ?? "")
             VStack(alignment: .leading, spacing: 2) {
                 Text(CommChat.title)
                     .font(Theme.Text.body.mono(.semibold))

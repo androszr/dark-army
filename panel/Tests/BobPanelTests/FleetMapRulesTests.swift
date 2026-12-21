@@ -229,6 +229,26 @@ final class FleetMapRulesTests: XCTestCase {
         XCTAssertLessThanOrEqual(l.stations.map(\.y).max() ?? 0, l.height)
     }
 
+    func testTheChiefsNameClearsTheBusAndTheLeadRow() {
+        let l = FleetMap.layout(width: 336, leads: 4, groupSizes: [], stations: 6)
+        let chiefNameBottom = l.chief.y + FleetMap.chiefFace / 2 + 2 + FleetMap.labelBlock
+        XCTAssertLessThan(l.you.y + FleetMap.youFace / 2, l.chief.y - FleetMap.chiefFace / 2)
+        XCTAssertLessThan(chiefNameBottom, l.leadBus)
+        for lead in l.leads {
+            XCTAssertLessThan(l.leadBus, lead.y - l.leadPortrait / 2)
+        }
+        // No card agent running: the strip and the stations sit close.
+        XCTAssertTrue(l.groups.isEmpty)
+        XCTAssertLessThan((l.stations.first?.y ?? 0) - (l.lanes.last?.maxY ?? 0), 70)
+    }
+
+    func testAnMCPToolReadsWithoutItsServerPrefix() {
+        XCTAssertEqual(FleetMap.shortTool("mcp__dark-army__dark_army_delegate"),
+                       "dark_army_delegate")
+        XCTAssertEqual(FleetMap.shortTool("Bash"), "Bash")
+        XCTAssertEqual(FleetMap.shortTool("mcp__odd"), "mcp__odd")
+    }
+
     func testTwentyAgentsWrapWithoutOverlap() {
         for width in [336.0, 616.0] {
             let l = FleetMap.layout(width: width, leads: 3,

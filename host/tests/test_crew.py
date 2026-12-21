@@ -54,9 +54,10 @@ def test_delivery_partition():
     from dark_army_daemon import areas
     flat = [c for area in areas.AREAS for c in area.pool]
     assert len(flat) == len(set(flat)) == 18
-    # Cipher is the chief of staff; Captcha is Lead Agents' own face.
+    # Cipher is the chief of staff; Captcha, Lead Agents' face until the
+    # four staff faces (`identity.LEAD_FACES`), is in no delivery pool.
     assert set(flat) == {n.lower() for n in identity.NAMES
-                         if n not in ("Cipher", identity.MISSION_FACE)}
+                         if n not in ("Cipher", "Captcha")}
     assert len(crew.ROLES) == 7
     assert areas.CHIEF_OF_STAFF == "cipher"
     assert all(not set(a.pool).intersection(identity.ART_ONLY) for a in areas.AREAS)

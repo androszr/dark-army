@@ -33,7 +33,10 @@ having to track it.
 """
 from __future__ import annotations
 
-from .identity import NAMES
+from .identity import LEAD_FACES, NAMES
+
+# Lead Agents' staff faces as slugs (`Cast.leadFaces` on both clients).
+LEAD_SLUGS: tuple[str, ...] = tuple(f.lower() for f in LEAD_FACES)
 
 # The three poses the art was drawn in, one per thing an agent can be doing.
 STATE_WORK = "work"
@@ -71,8 +74,9 @@ def character_for(nickname: str, session_id: str) -> str:
     that way since `character(forNickname:)` arrived.
     """
     nick = (nickname or "").lower()
-    if nick == "chief":
-        # The Chief Agent's own face (`identity.CHIEF_FACE`).
+    if nick == "chief" or nick in LEAD_SLUGS:
+        # The Chief Agent's own face (`identity.CHIEF_FACE`), or a Lead
+        # Agents tab's (`identity.LEAD_FACES`).
         return nick
     for name in NAMES:
         if name.lower() == nick:

@@ -32,6 +32,7 @@ struct CommRowFacts: Equatable {
         row.question = agent.question
         row.questions = agent.questions
         row.canTerminalInput = agent.canTerminalInput
+        row.nickname = agent.nickname
         return row
     }
 

@@ -5,7 +5,7 @@ The panel rail's **Map** tab draws the factory as an org chart, top to bottom:
 (Prep, Backlog, In progress, Done, counted), **card agents** grouped under their
 card titles, and the **six stations** along the bottom. Scope: the selected
 project tab's live agents (all with no tab) plus Lead Agents' own sessions.
-Mac panel only. Inspired by lot-map (MIT); no code or art copied.
+The panel's rail and the phone's Menu > Map draw it. Inspired by lot-map (MIT); no code or art copied.
 
 **Tiers.** `FleetMap.role` sorts rows in `ProjectRailRules.split`'s order
 (chief, support, `CommRules.isMissionRow`, else card agent), pinned by a test.
@@ -41,9 +41,28 @@ whose column changed; empty previous is a baseline). A move glides a tile over
 `cardGlide` (1.0 s) and adds a `⇄ title From → To` feed line (`moveLines`, 4
 newest first). Moves seen in the first second or while hidden are stamped 0.
 
-**Loopback-only.** `fleet_activity` is one of five `_LOOPBACK_ONLY_SECTIONS`
-(with `spend`, `setting_asks`, `model_router`, `local_split`);
-`phone_picture` drops it before both phone digest sites.
+**On the phone's doors too.** `fleet_activity` is in `_OMITTABLE_SECTIONS` and
+**not** in `_LOOPBACK_ONLY_SECTIONS` (those four are `spend`, `setting_asks`,
+`model_router`, `local_split`), so both sealed `state` reads carry it and name
+it in `section_digests` / `sections_unchanged`. It holds station ids and labels,
+tool names, call `seq` and `end`, counts and hand-off words: no clock, path,
+command or key. Size: at most `MAX_CALLS_PER_SESSION` (8) calls a live session,
+a few KB for twenty, far inside `PHONE_PICTURE_MAX_BYTES`.
+
+**The phone's Map** (`ios/BobPhone/FleetMapScreen.swift`, rules in
+`FleetMap.swift`, wire at the end of `Models.swift`): Menu tile `Map`, read-only.
+The same chart at the screen's width (`FleetMap.layout`, its column counts and
+portrait sizes the panel's), one `Canvas` in a `TimelineView` paused when the
+screen is not in front, under Reduce Motion or with nothing in flight. A
+portrait press opens that agent's sheet. Counted as `phone_screen_viewed`
+with `screen: menu_map`.
+
+**Faces and spacing.** You is Androll's portrait (`FleetMap.youSlug`); every face is
+centred on its layout point (`portraitDrop`), the Chief's name ends above the
+hand-off bus (`leadBus`), the Chief-to-Lead lines are an org-chart elbow, and
+with no card agent running the strip and stations close up around one hint line.
+The feed sits under a RECENT rule in aligned columns, an MCP tool shown without
+its `mcp__<server>__` prefix (`shortTool`).
 
 **Layout.** `FleetMap.layout` computes positions from `fleetRailWidth` and the
 counts, wraps groups, and shrinks portraits (48, 40, 32, 26pt at 13+): no

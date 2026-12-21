@@ -385,8 +385,11 @@ _OMITTABLE_SECTIONS = (
 # the dashboard's day at API prices; the phone keeps `fleet_figures`.
 # `setting_asks` is Lead Agents' Settings proposals and open request:
 # Mac only, the phone gets nothing (`docs/transport-contract.md`).
-_LOOPBACK_ONLY_SECTIONS = ("fleet_activity", "spend", "setting_asks",
-                           "model_router", "local_split")
+# `fleet_activity` is NOT here: the phone's Menu > Map draws it (station ids,
+# tool names, call seq/end, counts and hand-off words only, never a clock,
+# path, command or key; `docs/fleet-map-contract.md`).
+_LOOPBACK_ONLY_SECTIONS = ("spend", "setting_asks", "model_router",
+                           "local_split")
 
 
 # What the phone's picture may weigh, counted the way the sealed envelope

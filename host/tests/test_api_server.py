@@ -4526,8 +4526,8 @@ async def test_the_phone_stop_refuses_a_non_string_session_id(server):
 
 
 @pytest.mark.asyncio
-async def test_fleet_activity_is_loopback_only(server):
-    """The map's section rides `/api/state` and never a sealed door."""
+async def test_fleet_activity_rides_the_phone_picture(server):
+    """The map's section rides `/api/state` and both sealed doors (the phone's Menu > Map)."""
     srv, daemon = server
     daemon._note_fleet_call("tool_use", "PreToolUse", "s1", "Read")
     # A ring rides only while its session has state (a stray hook's does not).
@@ -4543,8 +4543,8 @@ async def test_fleet_activity_is_loopback_only(server):
     assert status == status2 == 200
     for body in (home, away):
         answer = json.loads(body)
-        assert "fleet_activity" not in answer
-        assert "fleet_activity" not in answer["section_digests"]
+        assert answer["fleet_activity"]["sessions"]["s1"]["calls"][0]["station"] == "files"
+        assert "fleet_activity" in answer["section_digests"]
 
 
 def test_board_open_issue_is_a_loopback_only_board_verb():

@@ -36,7 +36,7 @@ PHONE_SCREENS = (
     "dashboard", "fleet", "board", "comm", "menu", "menu_history",
     "menu_scouting", "menu_checks", "menu_plans", "menu_rebuild",
     "menu_design_system", "menu_terminals", "menu_files", "menu_flags",
-    "menu_autopilot", "usage", "profile", "needs_you", "composer",
+    "menu_autopilot", "menu_map", "usage", "profile", "needs_you", "composer",
     "sheet_agent", "sheet_card", "sheet_catch_up", "sheet_decision",
     "sheet_work_file", "sheet_notification", "other",
 )

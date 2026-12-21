@@ -120,6 +120,7 @@ PHONE_LINE_LIMIT_CEILING = {
     "CommView.swift": 1,
     "AgentDetailView.swift": 1,
     "Markdown.swift": 3,
+    "FleetMapScreen.swift": 8,
 }
 
 #: The floor of `.fixedSize(horizontal: false, vertical: true)` under each
@@ -141,7 +142,7 @@ PHONE_NAVIGATION_TITLES = {
     '"scouting"', '"manual checks"', '"scout reports"', '"report"',
     '"Design system"', '"plans"', '"plan"', '"history"', '"rebuild"',
     '"terminals"', '"files"', '"flags"', '"maintenance"', '"magpie"', '"quick decisions"',
-    '"needs you"', '"autopilot"', '"goal"', '"accounts"', '"comm"'}
+    '"needs you"', '"autopilot"', '"goal"', '"accounts"', '"comm"', '"map"'}
 
 #: Exactly-n counts over one Swift file: `(folder, file, block_start, needle,
 #: n, strip_comments)`. `block_start` scopes the count to the braces-balanced

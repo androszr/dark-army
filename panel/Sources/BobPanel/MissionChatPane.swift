@@ -356,13 +356,14 @@ struct CommCaret: View {
     }
 }
 
-/// Lead Agents' mark beside its bubbles: its own portrait
-/// (`Cast.missionFace`), the monogram only where the art is missing.
+/// Lead Agents' mark beside its bubbles: the tab's own portrait
+/// (`Cast.leadFace(nickname:)`), the monogram only where the art is missing.
 struct CommBadge: View {
+    var nickname: String = ""
     var body: some View {
         ZStack {
             Circle().fill(Theme.accent.opacity(0.16))
-            if let face = Cast.portrait(Cast.missionFace) {
+            if let face = Cast.portrait(Cast.leadFace(nickname: nickname)) {
                 Image(nsImage: face)
                     .resizable()
                     .interpolation(.high)
@@ -869,7 +870,7 @@ struct MissionChatPane: View {
     private var empty: some View {
         VStack(spacing: 12) {
             if isMission {
-                CommBadge().scaleEffect(1.6).padding(.bottom, 6)
+                CommBadge(nickname: facts.facts.agent?.nickname ?? "").scaleEffect(1.6).padding(.bottom, 6)
             } else {
                 Text("✻")
                     .font(Theme.mono(30, weight: .bold))

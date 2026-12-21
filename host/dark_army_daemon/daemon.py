@@ -5701,7 +5701,6 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         """
         busy = {n.split("-")[0].lower() for n in taken}
         busy |= {s.lower() for s in identity.ART_ONLY}
-        busy.add(identity.MISSION_FACE.lower())
         if kind == "refine":
             who = areas.CHIEF_OF_STAFF
         elif kind == "start":
@@ -13306,30 +13305,41 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         previous = self._nicknames_shown
         roles = self._card_roles_by_session()
 
-        # Lead Agents wears `identity.MISSION_FACE`, every Comm tab of it
-        # at once, outside the collision walk below; any other session that
-        # held that face goes back through `name_for`, which renames it.
+        # Each Lead Agents tab wears its own `identity.LEAD_FACES` face,
+        # outside the collision walk below: the tabs that already hold a
+        # free one keep it first, then the rest take the free ones in order.
+        # Any other session that held a staff face goes back through
+        # `name_for`, which renames it.
         own_root = enrollment.self_root()
         claims: dict[str, list[str]] = {}
         pending: list[str] = []
+        leads: list[str] = []
         for stub, _transcript, _stats in parsed:
             sid = stub["session_id"]
             stamp = _origin_raw(
                 (self._session_states.get(sid) or {}).get("origin")
                 or stub.get("origin") or "", stub, own_root)
             if origin.parse(stamp).get("by") == "mission":
-                assigned[sid] = (
-                    self._identities.name_for(sid, chief=True)
-                    if self._is_chief_session(sid)
-                    else self._identities.name_for(sid, mission=True))
-                self._identities.touch(sid)
+                if self._is_chief_session(sid):
+                    assigned[sid] = self._identities.name_for(sid, chief=True)
+                    self._identities.touch(sid)
+                else:
+                    leads.append(sid)
                 continue
-            if sid in held and held[sid].split("-", 1)[0] == identity.MISSION_FACE:
+            if sid in held and held[sid] in (*identity.LEAD_FACES, identity.CHIEF_FACE):
                 pending.append(sid)
             elif sid in held:
                 claims.setdefault(held[sid], []).append(sid)
             else:
                 pending.append(sid)
+
+        lead_faces: set[str] = set()
+        keeping = [s for s in leads if held.get(s) in identity.LEAD_FACES]
+        for sid in keeping + [s for s in leads if s not in keeping]:
+            face = self._identities.name_for(sid, taken=lead_faces, mission=True)
+            assigned[sid] = face
+            lead_faces.add(face)
+            self._identities.touch(sid)
 
         taken = set(claims)
         for name, claimants in claims.items():
