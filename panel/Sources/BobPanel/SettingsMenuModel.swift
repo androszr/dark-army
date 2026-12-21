@@ -378,6 +378,7 @@ enum SettingsMenuModel {
         "set_analytics_enabled",
         "set_analytics_review_enabled",
         "set_talk_enabled",
+        "set_talk_to_chief",
         "set_lan_access",
         "set_magpie_enabled",
         "set_remote_access",
@@ -731,7 +732,7 @@ enum SettingsMenuModel {
         out.append(submenu("Dictation", id: "submenu:dictation",
                            rows: dictationRows(s, recordingShortcut: recordingShortcut)))
 
-        out.append(submenu("Talk to Lead Agents", id: "submenu:talk",
+        out.append(submenu("Talk by voice", id: "submenu:talk",
                            rows: talkRows(s, recordingTalkShortcut: recordingTalkShortcut,
                                           consent: talkConsent, clash: talkClash,
                                           registrationRefusal: talkRegistrationRefusal)))
@@ -1249,7 +1250,7 @@ enum SettingsMenuModel {
         return rows
     }
 
-    /// The "Talk to Lead Agents" group: the switch, the key, and a line
+    /// The "Talk by voice" group: the switch, the key, and a line
     /// for each thing that can keep it from working — the Mac's own use of
     /// the combo, another app holding it, a refused permission.
     static func talkRows(_ s: DaemonClient.Settings,
@@ -1261,10 +1262,15 @@ enum SettingsMenuModel {
             ? "Press the new shortcut…"
             : "\(s.talkShortcut.label) — record again"
         var rows: [SettingsRow] = [
-            toggle("Hold a key to talk to Lead Agents", action: "set_talk_enabled",
+            toggle("Hold a key to talk", action: "set_talk_enabled",
                    isOn: s.talkEnabled,
                    tooltip: "Hold the key in any app, speak, let go. Speech is recognised "
-                       + "on this Mac and the words go to Lead Agents' chat."),
+                       + "on this Mac and the words go to the Chief Agent's chat, "
+                       + "or Lead Agents' when the switch below is off."),
+            toggle("Talk goes to the Chief Agent", action: "set_talk_to_chief",
+                   isOn: s.talkToChief,
+                   tooltip: "On: the key talks to the Chief Agent, and opens him if he is "
+                       + "closed. Off: it talks to Lead Agents."),
             SettingsRow(
                 id: "custom:recordTalkShortcut",
                 title: recordTitle,

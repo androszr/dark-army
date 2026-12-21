@@ -2800,6 +2800,11 @@ struct PanelView: View {
 
     private func receiveNavigation(_ note: Foundation.Notification) {
         if note.name == .panelOpenComm {
+            // The talk bubble of a hold that went to the Chief Agent.
+            if note.object as? String == "chief" {
+                openChiefFromBanner(surface: "talk")
+                return
+            }
             openMissionComm()
             return
         }

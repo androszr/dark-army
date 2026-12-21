@@ -2502,6 +2502,33 @@ every write intent demanding the unlock, the openers writing nothing),
 running an intent from a locked phone, the unlock prompt and the Lock Screen
 rendering — checked on a device.
 
+## Talk to the Chief Agent (21 Dec 2026)
+
+Three ways in, one rule. **Hold the microphone** in his chat (a press held
+`ChiefTalkRules.holdSeconds`, 0.35 s, listens until release; a tap still
+dictates into the field): `MicButton`'s `onHoldEnd` runs
+`ChiefTalkRules.afterRelease` (`VoiceAskRules.swift`, Foundation only): empty
+does nothing; a line while one of his questions is open picks the matching
+option of a single pick-one question with `CommChat.spokenPick` (the same
+`answer_question` post `AnswerBox` makes) or stays in the field with
+`keepLine`; otherwise it is sent. The daemon refuses a typed line while a
+question is open, so voice never types then. **The control** `ChiefTalkControl`
+(iOS 18, Control Center, Lock Screen, Action button) and **the widget**
+`ChiefTalkWidget` (`.accessoryCircular`, `.systemSmall`, one never-reloading
+entry, no network, no note read) open `bobphone://chief?talk=1`
+(`FleetLinks.chiefTalkURL`, tagged `control`; the widget's tagged `widget`)
+with `OpenURLIntent`: no App Intent of Dark Army's own is added, and a control
+cannot record, so the microphone starts in the app. `PhoneRouter.open` stores
+the request (`takeTalk()`, consumed once, stale after 20 s) and `CommView(chief:
+true)` starts `DictationEngine` on arrival once he is running; `CommView` exists
+only behind the face check, so a locked phone never starts the microphone. The
+next stop runs the same release decision (mode `armed`). Event
+`phone_chief_talk_used {entry: chat | control | widget, mode: hold | tap |
+armed, outcome: sent | picked | kept | empty | refused}`. His chat names him
+everywhere (header, placeholder, "…", Stop, Send) and draws one header.
+Pinned by `test_chief_voice.py`. What no test sees: the microphone, Control
+Center and the system opening the app from a control: checked on a device.
+
 ## Siri asks Dark Army
 
 (17 Dec 2026, `plans/2026-12-17-siri-ask-dark-army.md`.) Two App Shortcuts in

@@ -114,6 +114,10 @@ PHONE_EVENTS: dict = {
     # pressed; the one finding button the phone has (Open the board).
     "phone_history_range_changed": {"range": frozenset({"7d", "30d", "90d"})},
     "phone_history_finding_pressed": {"kind": frozenset({"unmerged"})},
+    "phone_chief_talk_used": {"entry": frozenset({"chat", "control", "widget"}),
+                              "mode": frozenset({"hold", "tap", "armed"}),
+                              "outcome": frozenset({"sent", "picked", "kept", "empty",
+                                                    "refused"})},
     "phone_voice_asked": {"kind": frozenset({"needs", "ask"}),
                           "outcome": frozenset(VOICE_OUTCOMES),
                           "duration_seconds": (0, 60)},

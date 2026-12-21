@@ -218,7 +218,7 @@ struct TalkPillView: View {
                         .lineLimit(2)
                 case .starting, .sending, .waiting:
                     LoadingLine(text: TalkRules.pillLine(phase: state.phase, words: "",
-                                                         message: ""),
+                                                         message: "", target: state.target),
                                 font: Theme.Text.body.prose())
                 case .empty:
                     Text(TalkRules.emptyLine)
@@ -244,7 +244,7 @@ struct TalkBubbleView: View {
         TalkSurface(allowed: model.glassAllowed) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text(TalkRules.heading)
+                    Text(TalkRules.heading(model.state.target))
                         .font(Theme.Text.meta.mono())
                         .foregroundStyle(Theme.muted)
                     Spacer(minLength: 0)
@@ -262,7 +262,7 @@ struct TalkBubbleView: View {
                     .foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)
                 Button { model.onOpenComm?() } label: {
-                    Text(TalkRules.openComm)
+                    Text(TalkRules.openLabel(model.state.target))
                         .font(Theme.Text.meta.mono())
                         .foregroundStyle(Theme.accent)
                 }

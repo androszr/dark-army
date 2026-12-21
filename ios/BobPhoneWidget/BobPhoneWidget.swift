@@ -17,10 +17,12 @@ import WidgetKit
 struct BobPhoneWidgetBundle: WidgetBundle {
     var body: some Widget {
         BobFleetWidget()
+        ChiefTalkWidget()
         NeedsYouActivityWidget()
         if #available(iOS 18.0, *) {
             NeedsYouControl()
             NewCardControl()
+            ChiefTalkControl()
         }
     }
 }

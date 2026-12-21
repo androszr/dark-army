@@ -662,6 +662,80 @@ enum CommChat {
         running || helpers > 0
     }
 
+    // MARK: - The question dock
+
+    /// How long the dock stays after the last question cleared, so the next
+    /// question changes its words in place instead of the box closing and
+    /// reopening (21 Dec 2026).
+    static let askSettle: TimeInterval = 1.5
+    /// The dock never takes more than this share of the chat's height.
+    static let askDockMaxFraction = 0.45
+    static let askAnsweredLine = "Answered \u{2014} waiting for the reply"
+
+    /// Whether the dock holds its place: while an ask waits, or for
+    /// `askSettle` after the last one cleared.
+    static func askDockShows(hasAsk: Bool, clearedAt: Double?, now: Double) -> Bool {
+        if hasAsk { return true }
+        guard let clearedAt else { return false }
+        return now - clearedAt < askSettle
+    }
+
+    /// The dock's height: the larger of what the content measures and what
+    /// was held, capped, so it never shrinks within one run of questions.
+    static func askDockHeight(measured: Double, held: Double, cap: Double) -> Double {
+        min(cap, max(measured, held))
+    }
+
+    /// The option a spoken line picks, or nil. Whole normalised labels, one
+    /// containing label or an explicit ordinal; two matches are nil, never a
+    /// guess. Only for a single, pick-one question.
+    static func spokenPick(words: String, options: [String]) -> Int? {
+        func norm(_ t: String) -> String {
+            let kept = t.lowercased().unicodeScalars.map { scalar -> Character in
+                CharacterSet.alphanumerics.contains(scalar) ? Character(scalar) : " "
+            }
+            return String(kept).split(separator: " ").joined(separator: " ")
+        }
+        let spoken = norm(words)
+        guard !spoken.isEmpty, !options.isEmpty else { return nil }
+        let labels = options.map(norm)
+        let exact = labels.indices.filter { !labels[$0].isEmpty && labels[$0] == spoken }
+        if exact.count == 1 { return exact[0] }
+        if exact.count > 1 { return nil }
+        // Containment never guesses through a negation ("don't cancel it") or a
+        // long hedge around the label; only an exact label or an ordinal does.
+        let spokenTokens = spoken.split(separator: " ").map(String.init)
+        let negations: Set<String> = ["not", "dont", "don", "no", "never", "t", "cant", "wont", "without"]
+        let negated = spokenTokens.contains { negations.contains($0) }
+        let padded = " " + spoken + " "
+        let inside = labels.indices.filter {
+            !labels[$0].isEmpty && padded.contains(" " + labels[$0] + " ")
+        }
+        if !inside.isEmpty, negated { return nil }
+        if inside.count == 1 {
+            let extra = spokenTokens.count - labels[inside[0]].split(separator: " ").count
+            return extra <= 3 ? inside[0] : nil
+        }
+        if inside.count > 1 { return nil }
+        // A phrase of two or more words that sits inside exactly one label
+        // ("stand by" for "Stand by for now"); a single word never does.
+        if spoken.contains(" "), !negated {
+            let within = labels.indices.filter { (" " + labels[$0] + " ").contains(padded) }
+            if within.count == 1 { return within[0] }
+            if within.count > 1 { return nil }
+        }
+        let ordinals = ["one": 1, "first": 1, "1st": 1, "two": 2, "second": 2, "2nd": 2,
+                        "three": 3, "third": 3, "3rd": 3, "four": 4, "fourth": 4, "4th": 4,
+                        "five": 5, "fifth": 5, "5th": 5, "six": 6, "sixth": 6]
+        var tokens = spoken.split(separator: " ").map(String.init)
+        if tokens.first == "option" || tokens.first == "number" { tokens.removeFirst() }
+        if tokens.first == "the" { tokens.removeFirst() }
+        guard tokens.count == 1 else { return nil }
+        let n = Int(tokens[0]) ?? ordinals[tokens[0]]
+        guard let n, n >= 1, n <= options.count else { return nil }
+        return n - 1
+    }
+
     static let title = "Lead Agents"
     static let placeholder = "Message Lead Agents"
     static let emptyTitle = "Ask Lead Agents anything"

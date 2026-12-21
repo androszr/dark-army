@@ -296,3 +296,50 @@ enum VoiceAskFlow {
         return (.sent, nil)
     }
 }
+
+// MARK: - Talk to the Chief Agent
+
+/// The decisions behind holding the microphone in the Chief Agent's chat, and
+/// arriving there from a Control Center button or a widget
+/// (`docs/phone-contract.md`, *Talk to the Chief Agent*). Foundation only.
+///
+/// A line is never typed while his question is open (the daemon refuses it,
+/// `TERMINAL_QUESTION_REFUSAL`): a matching option is picked, anything else
+/// stays in the field with a line saying why.
+enum ChiefTalkRules {
+    /// A press held this long listens until release; a shorter one is a tap.
+    static let holdSeconds = 0.35
+
+    enum Outcome: Equatable {
+        case send
+        case pick(Int)
+        case keep
+        case empty
+    }
+
+    /// What a finished hold does. `questionOpen` is any ask waiting on him;
+    /// `singleChoiceOptions` is its options only when it is one pick-one
+    /// question (else empty, and a spoken pick never matches).
+    static func afterRelease(words: String, status: String, questionOpen: Bool,
+                             singleChoiceOptions: [String]) -> Outcome {
+        let line = CommRules.line(from: words)
+        if line.isEmpty { return .empty }
+        if questionOpen {
+            if let index = CommChat.spokenPick(words: line, options: singleChoiceOptions) {
+                return .pick(index)
+            }
+            return .keep
+        }
+        return CommRules.canAsk(status: status) ? .send : .keep
+    }
+
+    /// Whether arriving by a talk link starts the microphone: only when the
+    /// link asked for it and nothing is listening yet.
+    static func armsOnArrival(talk: Bool, listening: Bool) -> Bool {
+        talk && !listening
+    }
+
+    static let keepLine = "The Chief Agent is asking you \u{2014} pick an answer above; your words are in the field."
+    static let endedLine = "Listening ended on its own \u{2014} your words are in the field; send them when ready."
+    static let notReadyLine = "The Chief Agent is not ready \u{2014} your words are in the field."
+}

@@ -378,6 +378,10 @@ DEFAULTS = {
     # this default. Not `dictation_shortcut`: that one is MacWhisper's.
     "talk_enabled": False,
     "talk_shortcut": {"key_code": 49, "modifiers": 786432, "label": "⌃⌥Space"},
+    # Whether the global talk key goes to the Chief Agent (on, the default
+    # from 21 Dec 2026) or to Lead Agents. New key, read as `is not False`;
+    # an older build ignores it.
+    "talk_to_chief": True,
     # Which Claude account the sessions Dark Army opens run on
     # (`docs/launch-accounts.md`). **Off** by default — while off nothing
     # changes and every launch is Main. `launch_accounts` is the person's

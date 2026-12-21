@@ -313,7 +313,9 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # (`BoardCardSheet.decisionsSection`): 340 to 341.
     # 2026-12-20 the native blocks' text / block switch
     # (`MarkdownBlockSwitch`, `docs/agent-pack.md`): 341 to 342.
-    assert 80 <= count <= 342, (
+    # 2026-12-21 the Chief Agent chat's hold-to-talk microphone
+    # (`ChiefTalkButton`, `docs/comm-composer.md`): 342 to 343.
+    assert 80 <= count <= 343, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

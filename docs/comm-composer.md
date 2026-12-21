@@ -120,11 +120,24 @@ rows; an unknown session is 404. Pinned by `test_comm_complete.py`.
 ## Hold to talk from any app (17 Dec 2026)
 
 Hold a key in any app, speak, let go: the words are recognised on this Mac,
-typed into **Lead Agents' chat** as if the person had typed them, and its
+typed into the **Chief Agent's chat** (default, `talk_to_chief`) or **Lead
+Agents' chat** as if the person had typed them, and its
 answer appears in a small bubble under the menu-bar strip, with no window
 opening. Plan: `plans/2026-12-17-hold-to-talk-mission-control.md`.
 
-**The switch and the key.** Settings ▸ General ▸ *Talk to Lead Agents*
+**The target (21 Dec 2026).** Settings ▸ General ▸ *Talk by voice* has a second
+switch, **Talk goes to the Chief Agent** (`talk_to_chief`, on by default, read
+as `is not False`, set by the panel action `set_talk_to_chief`). On, a hold
+reads `fetchChief()` (his tab from `ProjectRailRules.chiefTab`, his row's
+`questionList`), opens him once per hold with `chiefOpen()` when he is closed,
+and types into his session. While one of his questions is open nothing is
+typed (`TERMINAL_QUESTION_REFUSAL`): `CommChat.spokenPick` picks a matching
+option through `answer_question` (outcome `picked`), else the hold ends refused
+in `TalkRules.askingLine(.chief)` with **Open Chief Agent**
+(`.panelOpenComm` with object `"chief"`, routed by `PanelView` to
+`openChiefFromBanner(surface: "talk")`). Off, everything below is as before.
+
+**The switch and the key.** Settings ▸ General ▸ *Talk by voice*
 (`submenu:talk`, after Dictation): the switch `talk_enabled` (off by default)
 and the key `talk_shortcut` (`{key_code, modifiers, label}`, default
 Control-Option-Space, 49 / 786432). Both are menu-bar preferences set by the
@@ -208,3 +221,35 @@ once per hold, `PanelAnalytics.track` through the controller's `track`
 closure; never the words, the reply, the locale or the key. Pinned by
 `test_mac_talk.py`, `TalkRulesTests`, `TalkShortcutTests` and
 `TalkControllerTests`.
+
+## The question dock (21 Dec 2026)
+
+His questions and permissions no longer insert and remove a card between the
+messages and the composer (the Mac) or sit inside the scroll's last rows (the
+phone): that made the chat jump. One **dock** is always in the layout under the
+messages. `CommChat` holds its rules, byte-equal on both clients:
+`askDockShows(hasAsk:clearedAt:now:)` (true while an ask waits and for
+`askSettle`, 1.5 s, after the last one cleared), `askDockHeight(measured:held:cap:)`
+(the height never shrinks within a run of questions) and `askDockMaxFraction`
+(0.45 of the chat; the content scrolls inside past it). A new question
+cross-fades its words in place, keyed on the question id; the settle window
+says `askAnsweredLine`. A reader at the foot stays at the foot when the dock's
+height moves (no animation); a reader scrolled up is not moved. The phone
+still scrolls to the foot for a new permission, which stays in the scroll, but
+not for a question. The Mac counts `comm_ask_dock_shown {surface, kind, chief}`
+once per question id. Pinned by `test_chief_voice.py` (`-k dock`) and
+`ChiefTalkTests`. What no test sees: whether the motion feels steady.
+
+## Talk in the Chief Agent's chat (21 Dec 2026)
+
+A hold-to-talk microphone (`ChiefTalkButton`, `ChiefTalk.swift`) sits in his
+Mac composer, an AppKit mouseDown / mouseUp probe, one `.clickable()`. It owns
+one `TalkListening` (on device, no network); live words go to the draft; on
+release the three-way `ChiefTalkDecision.after` runs: send through `submit()`,
+pick his open single-choice question's option through `answerQuestion`, or keep
+the words in the field with a line saying why. A multi-question or multi-select
+ask is never answered by voice. `TalkMic.chatBusy` and the global hold refuse
+each other (one microphone); every end path clears it. Event
+`comm_mic_used {outcome: sent | picked | kept | empty | refused}`, never the
+words. The phone's equivalent is in `docs/phone-contract.md`, *Talk to the Chief
+Agent*.

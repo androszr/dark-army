@@ -929,6 +929,7 @@ green in hue and lightness), ended `Theme.faint` with a hollow dot.
 Focus on mount, Escape reaching the composer before `RailLayout.escapeRung`,
 ↑ recall, the "…" menu once a chat has words, `/` and `@` completion and the
 picture tiles: `docs/comm-composer.md`. Event `comm_completion_used {kind}`.
+The question dock and the Chief Agent chat's microphone: `docs/comm-composer.md`.
 Copy (the run's hover row, a code block's 22 pt header), earlier messages
 loading at the top, day dividers: *Reading and history* there; event
 `comm_copy_pressed {surface, what}`.

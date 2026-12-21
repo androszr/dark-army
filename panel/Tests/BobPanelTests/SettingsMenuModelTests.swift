@@ -164,7 +164,7 @@ final class SettingsMenuModelTests: XCTestCase {
             "Hosted terminal",
             "Analytics",
             "Dictation",
-            "Talk to Lead Agents",
+            "Talk by voice",
             "—",
             "Projects",
             "Devices",
@@ -186,7 +186,7 @@ final class SettingsMenuModelTests: XCTestCase {
         }
         XCTAssertEqual(submenus, [
             "Notifications", "Pipeline", "Model router", "Local model", "Accounts", "Maintenance", "Agent models", "Panel size", "Hosted terminal", "Analytics",
-            "Dictation", "Talk to Lead Agents",
+            "Dictation", "Talk by voice",
             "Projects", "Devices", "Security", "Pilot lessons", "Design system", "Advanced",
             "Temporary folders",
         ])
