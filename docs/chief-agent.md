@@ -63,7 +63,7 @@ that happens below him. He never writes code.
 - **His row name** is `Bob - Ready`, then `[Chief]: ` followed by five
   words. A `BRIEFING` line is never his title.
 
-## His three verbs
+## His verbs
 
 Only the Chief Agent may call any of them; the daemon resolves the caller from
 the channel port, never from the message.
@@ -178,6 +178,15 @@ the channel port, never from the message.
   delegation lives in memory, so a hand-off made before a Dark Army restart
   no longer counts after it: Bob hands it again. Diary `chief_card_done`
   (`manual_check`, a bool).
+
+- **`dark_army_speed_up`** (`speed_up_request`) speeds one project up for a
+  while on the person's quoted word (`persons_word`) and ends it on `stop`:
+  the project's limit rises to at most six, its Prep cards without a plan are
+  planned while others build, and every extra place obeys the load ceiling,
+  the budget share and the usage limits. Nothing running is ever stopped, and
+  a restart ends it. The record, the holds and the wind-down are
+  `docs/speed-up.md`; a start queues a `⏩` line and an end a `⏹` line for his
+  next briefing (`_chief_note`).
 
 ## What a hand-off may do
 
@@ -298,8 +307,10 @@ turn ends. `chief.diff` turns what changed into lines:
 | ↩ | a delegate's answer (urgent) |
 | ❓ | a delegate's question for the person (urgent) |
 | ⇢ | a coordinated card's milestone handed to its Lead Agents tab |
-| ⏹ | a card run holds a run place with no work (`Held run places`) |
+| ⏏ | a card run holds a run place with no work (`Held run places`) |
 | ⏸ | a Lead Agents tab idles while Prep ideas wait unplanned (`Idle Leads`) |
+| ⏩ | a speed-up started (Dark Army's own line, urgent) |
+| ⏹ | a speed-up ended, and why (Dark Army's own line, urgent) |
 
 Lead Agents' own sessions and his own are left out of the waiting marks.
 
@@ -311,7 +322,7 @@ stays gathered for the next tick: a delegate's `↩` or `❓` on the pass that
 sees it (`AT_ONCE_MARKS`), other urgent lines at most once a minute
 (`URGENT_SECONDS`), the rest every ten minutes (`DIGEST_SECONDS`), at most 24
 lines (`MAX_LINES`) and `BRIEFING_CHARS` (1,900) characters, under the typed
-line's 2,000: needs-you lines first (`❓ ↩ ⏳ ⛔ ⚠ ⏹ ⏸`), the rest counted as
+line's 2,000: needs-you lines first (`❓ ↩ ⏳ ⛔ ⚠ ⏏ ⏸`), the rest counted as
 "… and N more" (21 Dec 2026: 111 `−` lines made every briefing too long to
 type, the gathered lines only grew, and a delegate's answer never arrived).
 Nothing is gathered or pushed while he is not alive, and the first look
@@ -330,7 +341,7 @@ the stretch re-arms only after the tab has worked again. The line is an offer
 for his `Next` question: planning (`/buildidea` through `dark_army_delegate`),
 never a Start. `chief.due_spells` holds the bookkeeping, in memory only.
 
-**Held run places** (`⏹`, 21 Dec 2026). A card in In progress whose
+**Held run places** (`⏏`, 21 Dec 2026). A card in In progress whose
 `work_active` is true holds one of its project's run places. When its session
 is idle (bucket `sleeping`, not parked) for `chief.HELD_SLOT_MINUTES` (10), or
 mid-turn with no helper, no park and no event for `chief.HELD_STALL_MINUTES`

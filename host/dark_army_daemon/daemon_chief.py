@@ -1311,7 +1311,7 @@ class ChiefMixin:
         return none
 
     def _held_slot_pass(self, state: dict, now: float, bob: str) -> list:
-        """The `\u23f9 Run places held` line, once per card and session
+        """The `\u23cf Run places held` line, once per card and session
         stretch. Memory only; frees, moves and closes nothing."""
         try:
             cards = self._board_cards()

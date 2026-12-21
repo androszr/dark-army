@@ -595,6 +595,61 @@ struct StaleBanner: View {
     }
 }
 
+/// The dashboard's speed-up strip (`docs/speed-up.md`): the Mac's `line`
+/// verbatim and, behind `speed_up_stop_writable`, a **Stop**. Absent with no
+/// speed-up, and Stop is absent (never inert) against an older Mac. The press
+/// goes through `post`, which reads the refusal, never banked; stopping
+/// narrows only, so every agent that was working keeps working.
+struct PhoneSpeedUpStrip: View {
+    @ObservedObject var client: PhoneClient
+    @State private var busy = false
+    @State private var refusal = ""
+
+    private var board: Board { client.snapshot.board }
+
+    var body: some View {
+        if let sped = board.speedUp.first {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(sped.line)
+                    .font(Theme.mono(12, weight: .semibold))
+                    .foregroundStyle(Theme.attention)
+                    .fixedSize(horizontal: false, vertical: true)
+                if board.speedUpStopWritable {
+                    DecryptButton(action: { stop(sped) }) {
+                        Text(busy ? "Stopping…" : "Stop")
+                            .font(Theme.mono(13, weight: .semibold))
+                            .foregroundStyle(Theme.phosphor)
+                            .frame(minHeight: 44)
+                    }
+                    .disabled(busy)
+                    .accessibilityLabel("Stop the speed-up on \(sped.project)")
+                }
+                if !refusal.isEmpty {
+                    Text(refusal)
+                        .font(Theme.mono(12))
+                        .foregroundStyle(Theme.attention)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityLabel("Dark Army says: \(refusal)")
+                }
+            }
+            .accessibilityElement(children: .contain)
+        }
+    }
+
+    private func stop(_ sped: SpeedUp) {
+        guard !busy else { return }
+        busy = true
+        refusal = ""
+        Task { @MainActor in
+            let result = await client.post(
+                action: PhoneActions.boardSpeedUpStop,
+                fields: ["root": sped.root])
+            if !result.ok { refusal = result.detail }
+            busy = false
+        }
+    }
+}
+
 /// "// as of 5m ago · the Mac is out of reach": the age of a held picture,
 /// on the phone's own clock, ticking. `StaleBanner`'s one-clock
 /// `TimelineView` pattern; the figure is `FleetAge`'s compact age, spoken in

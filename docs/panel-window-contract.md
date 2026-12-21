@@ -675,7 +675,7 @@ session's `AgentDetailPane` on its Terminal tab below. Its **git** switch
 draws `ProjectGitPane`: the project checkout's branch, upstream counts,
 operation in progress, changed files and one file's diff against `HEAD`
 (`GET /api/project-git`, sealed kind `project_git`; the phone's Files
-screen). Lead Agents is not listed; it has Comm.
+screen). No Lead Agents tab is listed (main, extra or the Chief Agent's, helpers or not: `CommRules.isMissionRow`, in `TerminalTabs.entries`); they live under Lead Agents and the Chief's team.
 
 **Lead Agents has up to four terminal tabs** (`MAX_MISSION_TABS`):
 `mission_tab_open` / `mission_tab_close` (both phone tuples), drawn as a strip

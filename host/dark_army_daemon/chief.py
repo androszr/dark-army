@@ -163,7 +163,7 @@ AT_ONCE_MARKS = ("\u2753", "\u21a9")
 #: person, a stopped merge, a worrying run; everything else after, in its
 #: own order.
 _RANK_MARKS = ("\u2753", "\u21a9", "\u23f3", "\u26d4", "\u26a0",
-               "\u23f9", "\u23f8")
+               "\u23cf", "\u23f8")
 #: How long a delegation waits for its answer before it is forgotten.
 DELEGATION_TTL_SECONDS = 6 * 3600
 #: The longest quote of a delegate's last words.
@@ -193,7 +193,7 @@ HELD_STALL_MINUTES = 60
 HELD_STALL_SECONDS = HELD_STALL_MINUTES * 60
 #: The most held cards one line names.
 HELD_SLOT_CARDS = 3
-HELD_SLOT_MARK = "\u23f9"
+HELD_SLOT_MARK = "\u23cf"
 
 # --- a card a Lead Agents tab coordinates ---------------------------------
 #
