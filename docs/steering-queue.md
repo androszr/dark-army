@@ -66,6 +66,11 @@ line or a snapshot; a card's not-delivered note carries an 80-character
 excerpt on that card's own thread. A store that cannot be written is logged
 once and the entry runs memory-only: typing is never refused for it.
 
+Each body runs under its own entry's caller (`steering.calling` with the
+entry's `source` and `dedupe`, in `Lanes._run_one`): the worker task keeps
+the context of whichever press started it, so without this a phone entry
+queued behind a Mac one, or replayed, would read as the Mac's.
+
 ## Restart
 
 `recover_steering()` runs in `run()` after `recover_actions()`, in its own
