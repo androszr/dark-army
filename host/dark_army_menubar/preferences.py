@@ -13,6 +13,7 @@ which case the good copy is kept and a warning is logged
 (``docs/backups.md``, *The settings file's own copies*).
 """
 
+import hashlib
 import json
 import logging
 import os
@@ -469,18 +470,26 @@ def load_preferences(path: Path = PREFS_PATH) -> dict:
 SHRINK_WARN_KEYS = 3
 
 _guard_reporter = None
+# Incidents already reported this run, so one damaged file or one wipe is
+# counted once, not again on every later save that meets the same state.
+_reported = set()
 
 
 def set_guard_reporter(fn) -> None:
-    """Register ``fn(guard, keys_dropped)``, called when a guard trips."""
+    """Register ``fn(guard, keys_dropped)``, called once per incident a run."""
     global _guard_reporter
     _guard_reporter = fn
+    _reported.clear()
 
 
-def _report(guard: str, keys_dropped: int) -> None:
+def _report(guard: str, keys_dropped: int, path: Path, evidence: bytes) -> None:
     fn = _guard_reporter
     if fn is None:
         return
+    incident = (str(path), guard, hashlib.sha256(evidence).hexdigest())
+    if incident in _reported:
+        return
+    _reported.add(incident)
     try:
         fn(guard, keys_dropped)
     except Exception:  # a reporter must never break a save
@@ -573,12 +582,14 @@ def save_preferences(path: Path = PREFS_PATH, updates: dict = None) -> bool:
             "preferences: refused to save %s (%s); the file was left as it "
             "is%s", sorted(updates), kind,
             f"; a copy is {copied}" if copied else "")
-        _report("refused_" + kind, 0)
+        _report("refused_" + kind, 0, path, raw or b"")
         return False
     prev = path.with_name(path.name + ".prev")
     prev_keys = None
+    prev_raw = b""
     try:
-        parsed = json.loads(prev.read_text(encoding="utf-8"))
+        prev_raw = prev.read_bytes()
+        parsed = json.loads(prev_raw.decode("utf-8"))
         if isinstance(parsed, dict):
             prev_keys = set(parsed)
     except (OSError, ValueError):
@@ -592,7 +603,7 @@ def save_preferences(path: Path = PREFS_PATH, updates: dict = None) -> bool:
                 "preferences: %s holds %d keys where its last-good copy "
                 "holds %d; the copy is kept", path.name, len(existing),
                 len(prev_keys))
-            _report("shrank", dropped)
+            _report("shrank", dropped, path, prev_raw)
     if raw is not None and not keep_prev:
         try:
             _write_private_copy(prev, raw)
