@@ -1632,8 +1632,9 @@ struct PanelView: View {
         }
     }
 
-    /// Every live hosted session as a Terminals tab — Lead Agents is
-    /// already out of `liveRows`.
+    /// Every live hosted session as a Terminals tab. Lead Agents is not
+    /// already out of `liveRows` (`staysOffFleet` keeps a Lead row with
+    /// helpers for Fleet), so `TerminalTabs.entries` drops every Lead tab.
     private var terminalEntries: [TerminalTabs.Entry] {
         TerminalTabs.entries(
             liveRows.filter { $0.agent.ownTerminal }.map { row in
@@ -1642,9 +1643,11 @@ struct PanelView: View {
                                    cardTitle: row.agent.cardTitle,
                                    nickname: row.agent.nickname,
                                    bucket: row.category.rawValue,
-                                   startedAt: row.agent.startedAt)
+                                   startedAt: row.agent.startedAt,
+                                   originBy: row.agent.originBy)
             },
-            mission: snapshot.mission.sessionId)
+            mission: snapshot.mission.sessionId,
+            tabs: snapshot.mission.tabs.map(\.sessionId))
     }
 
     /// The terminals the rail's project choice lets the Terminals view list
@@ -2664,10 +2667,6 @@ struct PanelView: View {
             flash: needsFlash,
             hasOwnQuestion: chiefOwnQuestionShown,
             onOpenChief: { openChiefFromBanner(surface: "column") },
-            onBringChatHere: {
-                MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(
-                    preference: client.context.settings.commChat)
-            },
             counts: {
                 VStack(spacing: 0) {
                     header
@@ -2688,7 +2687,20 @@ struct PanelView: View {
                           onOpenBoard: { showBoard() })
             },
             asks: { chiefAsksPane },
-            chat: { chiefColumnChat })
+            chat: { chiefColumnChat },
+            team: {
+                ChiefTeamPanel(
+                    client: client,
+                    onOpenLead: { tab in pressSupport(tab == "main" ? "" : tab) },
+                    onOpenCard: { card in board.openEditor(card, client: client) },
+                    onRestartCard: { card in board.startCard(card, client: client) },
+                    onBringChatHere: {
+                        // His chat to the right, his terminal in the middle.
+                        ChiefTeamChoice.shared.chatHere = true
+                        MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(
+                            preference: client.context.settings.commChat)
+                    })
+            })
         // A sheet on the panel window, `DraftsSheet`'s pattern. The column
         // is deliberately **not** `.disabled` while it is up: `isEnabled`
         // propagates into the sheet and would grey out its own Cancel.
