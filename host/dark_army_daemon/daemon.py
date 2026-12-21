@@ -13708,6 +13708,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # from this one's start would land right behind it.
         self._last_agents_push = time.monotonic()
         self._notify_observers("on_agents_change", snapshot)
+        # A delegate of the Chief Agent's may just have finished its turn.
+        self._chief_nudge()
         # The board's own reconcile, after the snapshot rather than before, and
         # for `_deliver_alerts`' reason: a card naming a session must never reach
         # a surface before the snapshot that lists it. On the executor because it

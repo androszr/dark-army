@@ -794,8 +794,11 @@ class ChiefMixin:
         if not state["lines"]:
             return
         since = now - float(state["sent_at"] or 0)
-        due = since >= (chief.URGENT_SECONDS if state["urgent"]
-                        else chief.DIGEST_SECONDS)
+        # A delegate's answer or question goes out on the pass that sees it:
+        # Bob is waiting on it, and the minute's hold was pure lag.
+        due = any(str(line).startswith(chief.AT_ONCE_MARKS)
+                  for line in state["lines"]) or since >= (
+            chief.URGENT_SECONDS if state["urgent"] else chief.DIGEST_SECONDS)
         if not due:
             return
         text = chief.render(state["lines"])
@@ -830,8 +833,19 @@ class ChiefMixin:
             logger.info("the Chief Agent's briefing was not typed (%s)", detail)
         return bool(ok)
 
+    def _chief_nudge(self) -> None:
+        """A new agents snapshot while a delegation of Bob's is out: look now
+        rather than at the next tick, so the delegate's answer reaches him
+        seconds after its turn ends, not up to `TICK_SECONDS` later. On the
+        loop only (the snapshot push is)."""
+        wake = self.__dict__.get("_chief_wake")
+        if wake is not None and self._chief_state()["delegations"]:
+            wake.set()
+
     async def _chief_briefer(self) -> None:
-        """The briefing clock. Only in the run path."""
+        """The briefing clock. Only in the run path. A pass every
+        `TICK_SECONDS`, or sooner when `_chief_nudge` wakes it."""
+        wake = self.__dict__["_chief_wake"] = asyncio.Event()
         while True:
             try:
                 await self._chief_pass(time.time())
@@ -840,4 +854,10 @@ class ChiefMixin:
             except Exception:
                 logger.warning("chief briefing pass failed; continuing",
                                exc_info=True)
-            await asyncio.sleep(chief.TICK_SECONDS)
+            wake.clear()
+            try:
+                await asyncio.wait_for(wake.wait(), chief.TICK_SECONDS)
+                # A burst of snapshots is one look, not one look each.
+                await asyncio.sleep(chief.WAKE_SETTLE_SECONDS)
+            except asyncio.TimeoutError:
+                pass

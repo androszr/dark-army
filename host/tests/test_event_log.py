@@ -54,11 +54,41 @@ def test_every_kind_has_a_sentence_case_here():
         "local_run_ended", "local_launch_refused", "local_speed_tested",
         "model_router_changed", "router_launch_started",
         "router_launch_refused", "local_split_changed",
+        "chief_briefing_sent", "chief_card_started", "chief_card_reviewed",
+        "chief_card_done", "chief_delegated", "handoff_action",
+        "mission_tab_opened",
     }
     assert covered == set(KINDS)
     for kind in KINDS:
         assert sentence(kind, nickname="Vex", title="t", project="bob",
                         tool="Bash", outcome="allow") != ""
+
+
+def test_the_chief_agents_kinds_are_recorded_with_plain_sentences(tmp_path):
+    assert sentence("chief_briefing_sent", count=3) == \
+        "The Chief Agent was briefed on 3 changes"
+    assert sentence("chief_card_done", title="Lamps",
+                    detail={"manual_check": True}).endswith(
+        "hand-off, with a check left for you")
+    assert sentence("chief_delegated", detail={"kind": "support"}) == \
+        "The Chief Agent handed work to Support Agents"
+    assert "refused" in sentence("handoff_action", title="T",
+                                 detail={"action": "remove", "ok": False})
+    log = _log(tmp_path)
+    for kind in ("chief_briefing_sent", "chief_delegated", "mission_tab_opened"):
+        assert log.append(kind, detail={"kind": "mission", "count": 1})
+    # The person's quoted word stays in the file and reaches no reader.
+    entry = log.append("handoff_action", title="T", detail={
+        "action": "deploy", "ok": True, "persons_word": "ship it"})
+    assert entry and "persons_word" not in entry["detail"]
+    assert all("persons_word" not in r["detail"] for r in log.recent())
+    assert "ship it" not in sentence("handoff_action", detail={
+        "action": "deploy", "ok": True, "persons_word": "ship it"})
+    assert "ship it" in (tmp_path / "log.jsonl").read_text()
+    # Its event is sent by the verb itself, never a second time from here.
+    from dark_army_daemon import analytics
+    assert analytics.event_from_diary("handoff_action", {"detail": {
+        "action": "deploy", "ok": True}}) is None
 
 
 def test_the_loop_sentences_say_what_happened_and_hold_no_path():

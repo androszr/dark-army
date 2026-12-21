@@ -127,10 +127,31 @@ ASK_MARKERS = (ASK_MARKER, LEGACY_ASK_MARKER)
 #: The briefing's pacing: a person-waiting change goes out after at most
 #: `URGENT_SECONDS`, everything else is gathered for `DIGEST_SECONDS`.
 TICK_SECONDS = 30
+#: After an agents snapshot wakes the briefer early (`_chief_nudge`), how
+#: long it lets a burst of snapshots settle before its one look.
+WAKE_SETTLE_SECONDS = 2
 URGENT_SECONDS = 60
 DIGEST_SECONDS = 600
 #: The most lines one briefing carries; the rest is counted.
 MAX_LINES = 24
+#: The most characters one briefing carries, header included. His tab has no
+#: channel, so a briefing is typed into his terminal, and that line refuses
+#: anything past `daemon.TERMINAL_MAX_INPUT_CHARS` (2,000). 21 Dec 2026: 111
+#: cards removed at once made 111 `−` lines; every tick's briefing was refused
+#: as too long, the lines stayed gathered and only grew, and a delegate's
+#: answer and question waited behind them indefinitely.
+BRIEFING_CHARS = 1900
+#: The shortest clipped line worth sending rather than counting.
+MIN_CLIPPED_LINE = 120
+#: Marks that go out on the tick they are seen, never held for
+#: `URGENT_SECONDS`: a delegate's answer and question are what Bob is waiting
+#: on, and the person with him.
+AT_ONCE_MARKS = ("\u2753", "\u21a9")
+#: The order lines are kept in when a briefing must leave some out: a
+#: question for the person, a delegate's answer, a session waiting on the
+#: person, a stopped merge, a worrying run; everything else after, in its
+#: own order.
+_RANK_MARKS = ("\u2753", "\u21a9", "\u23f3", "\u26d4", "\u26a0")
 #: How long a delegation waits for its answer before it is forgotten.
 DELEGATION_TTL_SECONDS = 6 * 3600
 #: The longest quote of a delegate's last words.
@@ -585,16 +606,44 @@ def parse_ask(words) -> dict:
         return empty
 
 
-def render(lines: list) -> str:
+def _rank(line) -> int:
+    text = str(line)
+    for i, mark in enumerate(_RANK_MARKS):
+        if text.startswith(mark):
+            return i
+    return len(_RANK_MARKS)
+
+
+def render(lines: list, limit: int = BRIEFING_CHARS) -> str:
     """One briefing, as Bob receives it. Dark Army's own words, never the
-    person's: Bob turns it into a well-formatted update."""
-    shown = list(lines[:MAX_LINES])
-    more = len(lines) - len(shown)
+    person's: Bob turns it into a well-formatted update.
+
+    Never longer than `limit`: needs-you lines first (`_RANK_MARKS`), each
+    kept whole while it fits, a needs-you line clipped to the room left, and
+    whatever still does not fit counted as "… and N more" — a briefing that
+    is refused for its length is never delivered at all."""
+    ordered = sorted((str(x) for x in lines), key=_rank)
+    about = (" " + ABOUT_RULE) if any(
+        line.startswith("\u2753") for line in ordered) else ""
+    head = (f"{BRIEFING_HEAD} from Dark Army \u2014 tell the person what "
+            "changed, formatted for reading, needs-you first. "
+            + NEXT_QUESTION + about)
+    # Room for the lines: the header, and a counted tail should one be needed.
+    room = limit - len(head) - len(f"\n\u2026 and {len(ordered)} more")
+    shown: list = []
+    for line in ordered:
+        if len(shown) >= MAX_LINES:
+            break
+        need = len(line) + 1                     # its line break
+        if need <= room:
+            shown.append(line)
+            room -= need
+        elif _rank(line) < len(_RANK_MARKS) and room - 1 >= MIN_CLIPPED_LINE:
+            shown.append(_clip(line, room - 1))
+            room = 0
+        else:
+            break
+    more = len(ordered) - len(shown)
     if more > 0:
         shown.append(f"\u2026 and {more} more")
-    about = (" " + ABOUT_RULE) if any(
-        str(line).startswith("\u2753") for line in shown) else ""
-    return (f"{BRIEFING_HEAD} from Dark Army \u2014 tell the person what "
-            "changed, formatted for reading, needs-you first. "
-            + NEXT_QUESTION + about + "\n"
-            + "\n".join(shown))
+    return head + "\n" + "\n".join(shown)
