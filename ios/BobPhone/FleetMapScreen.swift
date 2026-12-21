@@ -95,7 +95,10 @@ struct FleetMapScreen: View {
         let rows = all.running.map { FleetRow(agent: $0, category: .running) }
             + all.waiting.map { FleetRow(agent: $0, category: .waiting) }
             + all.sleeping.map { FleetRow(agent: $0, category: .sleeping) }
-        return rows.sorted { $0.agent.sessionId < $1.agent.sessionId }
+        return FleetMap.mapRows(rows.sorted { $0.agent.sessionId < $1.agent.sessionId },
+                                sessionId: { $0.agent.sessionId },
+                                originBy: { $0.agent.originBy },
+                                mission: mission)
     }
     private var ids: [String] { agents.map(\.agent.sessionId) }
     /// Visible means in front and the app active.

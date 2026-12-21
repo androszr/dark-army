@@ -158,6 +158,37 @@ enum FleetMap {
         return .agent
     }
 
+    /// Whether a live row gets a portrait. A row Lead Agents' terminal
+    /// opened (`originBy == "mission"`) does only while it is the main tab's
+    /// or a tab's current session: after a `/clear`, a hand-off clearing the
+    /// tab or a restart, the predecessor's row lingers in the roster under
+    /// the same stamp, and drawing it would show two Lead Agents for one
+    /// tab. With no mission section (an older Mac) every row is drawn.
+    static func drawsOnMap(sessionId: String, originBy: String,
+                           mission: MissionSection) -> Bool {
+        guard originBy == "mission" else { return true }
+        let current = ([mission.sessionId] + mission.tabs.map(\.sessionId))
+            .filter { !$0.isEmpty }
+        guard !current.isEmpty else { return true }
+        return current.contains(sessionId)
+    }
+
+    /// The rows the map draws: `drawsOnMap`, then the first row per session
+    /// id, order kept, so a session listed twice (a Lead Agents tab with
+    /// live helpers is both a Fleet row and a Lead Agents row) is one
+    /// portrait. One portrait per session, one Lead per tab.
+    static func mapRows<Row>(_ rows: [Row], sessionId: (Row) -> String,
+                             originBy: (Row) -> String,
+                             mission: MissionSection) -> [Row] {
+        var seen = Set<String>()
+        return rows.filter { row in
+            let sid = sessionId(row)
+            guard drawsOnMap(sessionId: sid, originBy: originBy(row),
+                             mission: mission) else { return false }
+            return sid.isEmpty || seen.insert(sid).inserted
+        }
+    }
+
     /// Agents grouped under the card they work on: the board's binding
     /// (`card(forSession:)`), else the row's `originCard`. Singles are kept,
     /// groups stay in row order, and rows with no card form one last group.
