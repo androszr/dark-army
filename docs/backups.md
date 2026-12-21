@@ -132,6 +132,21 @@ the `backups/` folder, and a copy taken by a newer build restores into an
 older one through `board.py`'s forward-only `_migrate`, which reads a newer
 file and logs a warning (the restore prints the same warning).
 
+## The settings file's own copies
+
+`save_preferences` keeps two sidecars beside `preferences.json`, both 0600:
+
+- `preferences.json.prev` is the file as it stood before the last save. When
+  the file has shrunk by more than three keys against it, the save logs a
+  warning and leaves `.prev` alone, so the good copy survives.
+- `preferences.json.corrupt-<stamp>` is a byte copy of a file a save could not
+  read (damaged, empty, not UTF-8, not an object). The original stays in
+  place and the change is refused with a warning in the log.
+
+To put either back by hand, quit Dark Army and copy it over
+`preferences.json`. There is no automatic restore. An older build ignores both
+files.
+
 ## Risks kept in view
 
 - The copy connection is read-only, so the board's `journal_size_limit`
