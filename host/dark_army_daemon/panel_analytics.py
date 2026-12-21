@@ -185,7 +185,8 @@ PANEL_EVENTS: dict = {
     "fleet_map_portrait_pressed": {
         "tier": _set(("chief", "lead", "support", "agent")),
         "ring": _set(("working", "waiting", "failing", "asleep")),
-        "where": _set(("dashboard", "map_full"))},
+        "where": _set(("dashboard", "map_full")),
+        "tab": _set(("main", "extra", "none"))},
     # The Chief Agent's one-press status check-in
     # (`plans/2026-12-20-chief-status-button.md`).
     "chief_status_pressed": {"surface": _set(COMM_SURFACES)},
@@ -223,11 +224,13 @@ PANEL_EVENTS: dict = {
                                     "replaced", "expired", "cancelled")),
                      "cut": bool, "code": bool, "question": bool,
                      "duration_seconds": (0, 600)},
-    # The right column's usage dials: which account's details were opened,
-    # by hover or a pinning click, and how full its rings were.
+    # The dashboard's usage dials and the top bar's rings: which account's
+    # details were opened, where, by hover or a pinning click, and how full
+    # its rings were.
     "usage_dial_opened": {"provider": _set(("claude", "codex", "grok", "other")),
                           "pinned": bool,
-                          "worst": _set(("calm", "tight", "critical", "unknown"))},
+                          "worst": _set(("calm", "tight", "critical", "unknown")),
+                          "where": _set(("dashboard", "top_bar"))},
     # A file opened in a Done card's CHANGES list: whether it is a test, its
     # listing index (tests sit lowest) and how many tests the page listed.
     "card_change_opened": {"is_test": bool, "position": (0, 200),
