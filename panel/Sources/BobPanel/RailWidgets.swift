@@ -41,32 +41,6 @@ struct EnrolButton: View {
     }
 }
 
-/// One account's budget reading, as the header's right-hand chip.
-struct BudgetChip: Identifiable {
-    var id: String { account.isEmpty ? provider : "\(provider)|\(account)" }
-    let provider: String
-    let label: String
-    let tint: Color
-    /// The Claude account's label, `""` for Main (`docs/launch-accounts.md`):
-    /// a second subscription's window is its own budget, so its own chip.
-    var account = ""
-}
-
-/// Drawn as its own view rather than inline in `tallies`: the header stack is
-/// already at the edge of what the type checker will solve in one expression.
-struct BudgetChipView: View {
-    let chip: BudgetChip
-
-    var body: some View {
-        HStack(spacing: 4) {
-            ProviderMark(provider: chip.provider, size: 9, tint: chip.tint)
-            Text(chip.label)
-                .font(.caption.monospacedDigit())
-        }
-        .foregroundStyle(chip.tint)
-    }
-}
-
 /// One fleet-wide signal, drawn as a full-width strip under the tallies.
 struct FleetSignal: View {
     let signal: Signal
@@ -131,6 +105,10 @@ struct Tally: View {
                 .font(.caption)
                 .foregroundStyle(Theme.muted)
         }
+        // A tally is one unit: in a narrow column "16 working" broke into
+        // "1" over "6" and "wor-king" (21 Dec 2026). Its ideal size, always.
+        .lineLimit(1)
+        .fixedSize()
     }
 }
 

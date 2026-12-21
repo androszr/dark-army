@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The right column's usage band as **one dial per account**
+/// The dashboard's limits panel as **one dial per account**
 /// (`UsageDialRules`): the 5-hour window as the outer ring, the 7-day window
 /// as the inner one, the fuller of the two in the centre, and a white tick on
 /// each ring at how far through its window the clock is — colour past the
@@ -8,14 +8,16 @@ import SwiftUI
 /// per-model week (Fable) is a row in the details, never on the tile.
 ///
 /// Hovering a dial opens its details; a click pins them open until the next
-/// click or a click elsewhere. Colour keeps the strip's tiers: green, amber
+/// click or a click elsewhere (`UsageDialButton`, shared with the top bar's
+/// rings, `UsageTopBarRings`). Colour keeps the strip's tiers: green, amber
 /// from 75%, red from 90%. A window that has already reset draws a dashed
 /// track and no arc, never a zero.
 ///
-/// The Dashboard's limits panel keeps the wide chips (`UsageRow`); both read
-/// the same list (`UsageRow.collect`).
+/// Both places read the same list (`UsageRow.collect`).
 struct UsageDialRow: View {
     @ObservedObject var client: DaemonClient
+    /// Where the row is drawn, for the analytics event.
+    let place: UsageDialRules.Place
 
     private var dials: [UsageDialRules.Dial] {
         UsageDialRules.dials(UsageRow.collect(client))
@@ -29,14 +31,13 @@ struct UsageDialRow: View {
                 .foregroundStyle(Theme.subtle)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
-            // Wraps to a second line rather than squeezing: five dials need
-            // more than the column's width at its narrowest.
+            // Wraps to a second line rather than squeezing.
             LazyVGrid(columns: [GridItem(.adaptive(minimum: UsageDialView.width,
                                                    maximum: UsageDialView.width + 12),
                                          spacing: 4, alignment: .top)],
                       alignment: .leading, spacing: 6) {
                 ForEach(list) { dial in
-                    UsageDialView(dial: dial, email: email(for: dial))
+                    UsageDialView(dial: dial, email: email(for: dial), place: place)
                 }
             }
         }
@@ -48,13 +49,30 @@ struct UsageDialRow: View {
     }
 }
 
-/// One account's dial, with its details on hover and pinned on click.
-struct UsageDialView: View {
+/// The hover-and-pin behaviour both places share: the label, a short wait
+/// before the details open on hover, a click that pins them, and the one
+/// `usage_dial_opened` event. The label closure is told whether the details
+/// are open (or the pointer is over it) and whether they are pinned.
+struct UsageDialButton<Label: View>: View {
     let dial: UsageDialRules.Dial
     var email = ""
+    let place: UsageDialRules.Place
+    /// The window to highlight in the details (a bar id), for a one-window ring.
+    var focus: String? = nil
+    /// What VoiceOver says; nil says the whole account's windows.
+    var spokenLabel: String? = nil
+    let label: (_ lit: Bool, _ pinned: Bool) -> Label
 
-    static let width: CGFloat = 72
-    static let ring: CGFloat = 42
+    init(dial: UsageDialRules.Dial, email: String = "", place: UsageDialRules.Place,
+         focus: String? = nil, spokenLabel: String? = nil,
+         @ViewBuilder label: @escaping (_ lit: Bool, _ pinned: Bool) -> Label) {
+        self.dial = dial
+        self.email = email
+        self.place = place
+        self.focus = focus
+        self.spokenLabel = spokenLabel
+        self.label = label
+    }
 
     @State private var hovering = false
     @State private var shown = false
@@ -71,34 +89,7 @@ struct UsageDialView: View {
                 shown = hovering
             }
         } label: {
-            VStack(spacing: 3) {
-                UsageDialRings(dial: dial)
-                    .frame(width: Self.ring, height: Self.ring)
-                HStack(spacing: 4) {
-                    ProviderMark(provider: dial.provider, size: 9)
-                    Text(dial.name)
-                        .font(Theme.Text.meta.prose(.medium))
-                        .foregroundStyle(Theme.phosphorBright)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-                Text(UsageDialRules.subline(dial))
-                    .font(Theme.Text.micro.mono())
-                    .foregroundStyle(Theme.dim)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .minimumScaleFactor(0.85)
-            }
-            .padding(.vertical, 6)
-            .padding(.horizontal, 4)
-            .frame(width: Self.width)
-            .background(
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(shown || hovering ? SignalTokens.raised : Color.clear))
-            .overlay(
-                RoundedRectangle(cornerRadius: 8)
-                    .stroke(pinned ? Theme.hair : Color.clear, lineWidth: 1))
-            .contentShape(Rectangle())
+            label(shown || hovering, pinned)
         }
         .buttonStyle(.plain)
         .clickable()
@@ -124,9 +115,9 @@ struct UsageDialView: View {
                 shown = open
                 if !open { pinned = false }
             }), arrowEdge: .bottom) {
-            UsageDialDetails(dial: dial, email: email, pinned: pinned)
+            UsageDialDetails(dial: dial, email: email, pinned: pinned, focus: focus)
         }
-        .accessibilityLabel(spoken)
+        .accessibilityLabel(spokenLabel ?? spoken)
         .accessibilityHint("Shows this account's usage windows")
     }
 
@@ -135,6 +126,7 @@ struct UsageDialView: View {
             "provider": ["claude", "codex", "grok"].contains(dial.provider) ? dial.provider : "other",
             "pinned": pinned,
             "worst": UsageDialRules.worst(dial).rawValue,
+            "where": place.rawValue,
         ])
     }
 
@@ -143,6 +135,54 @@ struct UsageDialView: View {
             "\(UsageDialRules.longName(bar)) \(UsageChipText.figure(percent: bar.percent, stale: bar.stale))"
         }
         return "\(dial.name) usage: " + parts.joined(separator: ", ")
+    }
+}
+
+/// One account's dial, with its details on hover and pinned on click.
+struct UsageDialView: View {
+    let dial: UsageDialRules.Dial
+    var email = ""
+    let place: UsageDialRules.Place
+
+    static let width: CGFloat = 72
+    static let ring: CGFloat = 42
+    /// The line under the name. Proportional: "resets 22 Dec" is 81pt in the
+    /// monospaced face and would be cut off on the 64pt of text the tile has.
+    static let subline = Theme.Text.micro.prose()
+    /// How far the line may shrink before it is cut.
+    static let sublineScale: CGFloat = 0.85
+
+    var body: some View {
+        UsageDialButton(dial: dial, email: email, place: place) { lit, pinned in
+            VStack(spacing: 3) {
+                UsageDialRings(dial: dial)
+                    .frame(width: Self.ring, height: Self.ring)
+                HStack(spacing: 4) {
+                    ProviderMark(provider: dial.provider, size: 9)
+                    Text(dial.name)
+                        .font(Theme.Text.meta.prose(.medium))
+                        .foregroundStyle(Theme.phosphorBright)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                Text(UsageDialRules.subline(dial))
+                    .font(Self.subline)
+                    .foregroundStyle(Theme.dim)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .minimumScaleFactor(Self.sublineScale)
+            }
+            .padding(.vertical, 6)
+            .padding(.horizontal, 4)
+            .frame(width: Self.width)
+            .background(
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(lit ? SignalTokens.raised : Color.clear))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .stroke(pinned ? Theme.hair : Color.clear, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
     }
 }
 
@@ -234,10 +274,12 @@ struct UsageDialRings: View {
 
 /// The popover: one row per window — its bar with the time tick, when it
 /// resets, the pace, and how old the figure is — then where it came from.
+/// `focus` (a bar id) draws that window's name bright: the ring pointed at.
 struct UsageDialDetails: View {
     let dial: UsageDialRules.Dial
     var email = ""
     var pinned = false
+    var focus: String? = nil
 
     private var title: String {
         switch dial.provider {
@@ -291,8 +333,9 @@ struct UsageDialDetails: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack {
                 Text(UsageDialRules.longName(bar))
-                    .font((minor ? Theme.Text.micro : Theme.Text.meta).prose())
-                    .foregroundStyle(Theme.dim)
+                    .font((minor ? Theme.Text.micro : Theme.Text.meta)
+                        .prose(bar.id == focus ? .semibold : .regular))
+                    .foregroundStyle(bar.id == focus ? Theme.phosphorBright : Theme.dim)
                 Spacer()
                 Text(UsageChipText.figure(percent: bar.percent, stale: bar.stale))
                     .font((minor ? Theme.Text.micro : Theme.Text.meta).mono(.semibold))

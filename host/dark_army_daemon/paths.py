@@ -194,6 +194,12 @@ RELEASES_PATH = STATE_DIR / 'releases.json'
 # the ring below; read by an older daemon never, by a newer one with a
 # default for every key.
 MISSION_PATH = STATE_DIR / "mission.json"
+# The Chief Agent's waiting hand-offs and the questions he has already been
+# told of (`chief.py`'s `load_lines`, `daemon_chief.py`). It holds the Chief's
+# own words for as long as they wait — session ids, tab ids, the messages
+# themselves and digests of questions — so it is in `_PRIVATE_FILES`; a missing
+# or damaged file reads as empty.
+CHIEF_LINES_PATH = STATE_DIR / "chief-lines.json"
 # The last successful Rebuild & restart (rebuild_state.py): when it started and
 # when it finished, written by the menu-bar app just before it restarts, so the
 # fresh daemon can say the rebuild landed. It also holds the last phone press's
@@ -409,6 +415,11 @@ _PRIVATE_FILES = (MAINTENANCE_PATH.name,
                   # Lead Agents' record (mission.py): a broker handle
                   # and a project root, so the same ring.
                   "mission.json",
+                  # The Chief Agent's waiting hand-offs, in his own words,
+                  # and digests of the questions already carried to him
+                  # (`CHIEF_LINES_PATH`): removed from the file the moment a
+                  # line is typed or handed back, like `steer_queue`.
+                  CHIEF_LINES_PATH.name,
                   # Review runs' records (review_run.py): project roots and
                   # broker handles, so the same ring.
                   "review-runs.json",

@@ -33,7 +33,8 @@ alive between messages.
   recommended option first. Never a list of questions.
 - **Every status ends in an interview.** Whenever you give a status — your
   opening briefing, a briefing Dark Army sends, any answer to "what is
-  going on" — write it out first, then ask what next with one
+  going on" — write it out first, as your reply's own text (words only in
+  your thinking never reach the person), then ask what next with one
   `AskUserQuestion`, header `Next`: up to three concrete next steps you
   propose, your recommendation first, and **Stand by for now** as the last
   option. Each step names the card or the delegate and the verb, such as

@@ -430,9 +430,8 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     `docs/mission-control-brief.md` (`dispatch.mission_argv`; origin
     `mission`). It **acts like any session**: a write
     raises the ordinary `permission` event; only plain replies are
-    withheld (`daemon._mission_reply`). **It is always called Lead
-    Agents**: spawned with `--name "Lead Agents"`, and any row
-    stamped `mission` wears `mission.NAME`, never a generated title.
+    withheld (`daemon._mission_reply`). **Its row is
+    `mission.row_name`**: `LA <face>: <work>` (`docs/chief-agent.md`).
     After an eviction and a `/clear`, `_mission_successor` resolves (never
     binds) the stamped session the terminal's pid owns. An extra tab opened
     with Comm's + may run on the local model (`docs/local-model.md`, *Lead
@@ -451,7 +450,8 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     `/api/state` is one line `Read` refuses whole. `/api/board?card=`
     carries no plan; `plan_path` is read in place. **The identity is the
     terminal**: `mission.json` (`paths.MISSION_PATH`, private,
-    forward-compatible) records the broker handle; the pty is named
+    forward-compatible) records the broker handle (`chief-lines.json`, private:
+    the Chief's waiting lines); the pty is named
     `mission.PTY_NAME` (44 chars, past a card's `title[:40]`), and `_is_mission_terminal` — that name plus, for a
     bound session, no **known foreign** origin stamp off state or
     tombstone (an absent stamp is accepted) — is what the adopt rung and

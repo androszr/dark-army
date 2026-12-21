@@ -93,13 +93,15 @@ VALID = {
     "reply_spoken": {"surface": "bubble", "ended": "finished", "cut": True, "code": False,
                      "question": False, "duration_seconds": 12},
     "card_change_opened": {"is_test": True, "position": 0, "tests": 3},
-    "usage_dial_opened": {"provider": "codex", "pinned": True, "worst": "tight"},
+    "usage_dial_opened": {"provider": "codex", "pinned": True, "worst": "tight",
+                          "where": "top_bar"},
     "history_viewed": {"range": "30d", "findings": 4, "headline": "wait"},
     "history_range_changed": {"range": "7d"},
     "history_finding_pressed": {"kind": "unmerged", "verb": "review_merge_all"},
     "chief_opened": {"surface": "rail"},
     "chief_ask_answered": {"via": "option"},
-    "fleet_map_portrait_pressed": {"tier": "chief", "ring": "working"},
+    "fleet_map_portrait_pressed": {"tier": "chief", "ring": "working",
+                                   "tab": "main"},
 }
 
 FORGED = {"project": "dark-army", "title": "fix login", "root": "/Users/x/repo"}
