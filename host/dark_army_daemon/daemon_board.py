@@ -4314,6 +4314,25 @@ class BoardVerbsMixin:
                                 "%s: %s",
                                 os.path.basename(str(resolved or "")),
                                 str(card.get("id") or "")[:8], detail)
+        # The interview the plan recorded, copied onto the card
+        # (`card_decisions`): replaced, never added to, when the card is
+        # planned again. A refusal is logged like the dependencies' and never
+        # fails the attach. A route step takes the same (it is a plan too).
+        # Called on every attach, even for a plan with no record: an empty
+        # list clears the card's earlier plan rows, so a superseded plan's
+        # decisions (or a reopened flag) never outlive it.
+        records = await loop.run_in_executor(
+            None, board_workflow.read_plan_interview_record, resolved)
+        count, detail = await self._board_call(
+            "seed_card_decisions", card["id"], records, resolved)
+        if count is None:
+            logger.info("plan %s: decisions not recorded on card %s: %s",
+                        os.path.basename(str(resolved or "")),
+                        str(card.get("id") or "")[:8], detail)
+        elif count > 0:
+            self._log_card_event(
+                card, "card_decisions", count=count,
+                assumed=sum(1 for r in records if r.get("by") != "person"))
         return card
 
     async def attach_plan_by_session(self, session_id: str, path: str, *, _author_guard=None) -> tuple:
@@ -4765,6 +4784,21 @@ class BoardVerbsMixin:
         return {"ok": True, "detail": "report attached — the card stays in progress",
                 "card_id": card["id"], "column": card["column_name"],
                 "title": card["title"]}
+
+    async def reopen_card_decision(self, card_id: str, decision_id: str) -> tuple:
+        """A person's Reopen on one recorded decision (`(ok, detail)`): the
+        store marks it, moves a Backlog card to Prep and clears the plan, so
+        the next Refine is told which question to ask again. Loopback only, a
+        person's press (`board_decision_reopen`)."""
+        if self._board is None:
+            return False, "the board is not open"
+        card, detail = await self._board_call(
+            "reopen_card_decision", card_id, decision_id)
+        if card is None:
+            return False, detail
+        self._log_card_event(card, "card_decision_reopened")
+        await self._publish_board()
+        return True, detail
 
     async def reset_card(self, card_id: str, fields: dict = None) -> tuple:
         """Forget a card's session and any dispatch note. `(card_or_None, detail)`.
@@ -7155,6 +7189,10 @@ class BoardVerbsMixin:
         # session is told who benefits and what counts as success, so the
         # plan's acceptance criteria can answer the person's own criterion.
         prompt += dispatch.objective_block(card)
+        # Decisions a person reopened on this card, to be asked again; empty
+        # for every other card, so its argv is byte-identical to before.
+        prompt += dispatch.reopened_block(
+            await self._board_call("reopened_decisions", card["id"]))
         argv = dispatch.argv_for(
             tool, executable, prompt,
             model=self._agent_model_for(card.get("root"), tool, "main"),
@@ -7334,7 +7372,15 @@ class BoardVerbsMixin:
         # attachments under a line naming its place. The batch prompt bakes
         # in no path lines, so nothing is stripped; a vanished copy is
         # omitted, as a single Refine omits it.
-        prompt = dispatch.refine_batch_prompt(cards)
+        reopened = {}
+        for card in cards:
+            found = await self._board_call(
+                "reopened_decisions", card["id"]) or []
+            if found:
+                reopened[str(card["id"])] = found
+        prompt = dispatch.refine_batch_prompt(
+            [dict(c, reopened_decisions=reopened[str(c["id"])])
+             if str(c["id"]) in reopened else c for c in cards])
         for k, card in enumerate(cards, start=1):
             rels = attachments.split_field(card.get("attachments"))
             if not rels:

@@ -218,7 +218,10 @@ and the phone re-derives none of it.** Since 6 Dec 2026 the MORE row and its
 fold rows are gone: a row of `PhoneCardTab` pills at 44pt — Summary,
 Work, Plan, Messages, Edit (`CardSections.tabs(for:)`; every section lives
 in one tab by `CardSections.tab(for:)`, the timeline in Work) — is fixed at
-the top of the screen (`safeAreaInset`), never in the scroll; Summary opens
+the top of the screen (`safeAreaInset`), never in the scroll; the Plan tab's
+DECISIONS section lists the questions the plan recorded (`decisions`, a
+sibling of `timeline` on the sealed card read, `CardFull.decisions`, tolerant;
+read-only on the phone, nothing re-derived from plan text); Summary opens
 with the lead and `CardSections.summaryHead` (status, DONE & CLOSE, the
 message box, queued) in a raised panel, and every tab draws its sections in
 the stage's order, each under its `rowText` heading; a tab change starts at

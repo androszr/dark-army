@@ -1486,6 +1486,11 @@
    "home": ".claude/skills/buildidea/references/implement.md",
    "anchor": "never the plan or the check file (both are git-ignored and never committed)",
    "why": "the commit paragraph no longer stages the git-ignored plan and check file"
+  },
+  "92675ff8f793": {
+   "home": "docs/decisions/0001-macos-only.md",
+   "anchor": "Dark Army runs on macOS only. There is no `sys.platform` branch in `host/` without an explicit decision recorded here",
+   "why": "The standing no moved into a numbered decision record (20 Dec 2026); AGENTS.md now points at docs/decisions/ and CLAUDE.md keeps the invariant."
   }
  }
 }

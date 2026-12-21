@@ -4582,6 +4582,13 @@ class ApiServer:
                      # LAN_ACTIONS, REMOTE_ACTIONS nor _LAN_BOARD, because it
                      # publishes outside the Mac (a phone press is a follow-up).
                      "board_open_issue",
+                     # A person's Reopen on one decision a plan recorded
+                     # (`card_decisions`): marks it, sends the card back to
+                     # Prep and clears its plan. **Loopback only**, the
+                     # `knowledge_*` precedent: on neither LAN_ACTIONS,
+                     # REMOTE_ACTIONS nor _LAN_BOARD (a phone press is a
+                     # follow-up).
+                     "board_decision_reopen",
                      # A person's Keep going for a week on a standing loop
                      # (`docs/standing-loops.md`). **Loopback only**, the
                      # desk token alone: on neither LAN_ACTIONS,
@@ -8054,6 +8061,13 @@ class ApiServer:
                 str(payload.get("expected_decision_question") or ""))
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
+        if action == "board_decision_reopen":
+            # A person's press, loopback and desk token only; the store
+            # re-checks the column, the queue and the run at the write.
+            ok, detail = await self._daemon.reopen_card_decision(
+                card_id, str(payload.get("decision_id") or "")[:64])
+            body = json.dumps({"ok": ok, "detail": detail}).encode()
+            return (200 if ok else 409), "application/json", body
         if action == "board_ask":
             text = str(payload.get("text") or "")
             ok, detail = await self._daemon.ask_card(card_id, text)
@@ -8250,6 +8264,16 @@ class ApiServer:
             report["manual_check"] = self._card_manual_check(card)
         if with_timeline:
             report["timeline"] = self._card_timeline(card)
+            # The decisions its plan recorded ride beside the timeline, on the
+            # two on-open reads only: never on the card dict, the snapshot or
+            # the sync page. A failure leaves the key absent, so a client
+            # draws no section rather than a wrong one.
+            if isinstance(card, dict):
+                try:
+                    report["decisions"] = store.card_decisions(card_id)
+                except Exception:
+                    logger.debug("could not read the decisions of %s",
+                                 card_id[:8], exc_info=True)
         if with_thread and isinstance(card, dict) \
                 and str(card.get("kind") or "") == goals.KIND_GOAL:
             try:

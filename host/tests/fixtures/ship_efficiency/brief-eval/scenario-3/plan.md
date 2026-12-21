@@ -35,6 +35,10 @@ Files that grow past their agreed length are noticed late today. This adds a sma
 
 A checker that is given `{name: line_count}` and a budget and returns the names strictly over it, sorted; a negative budget is a `ValueError`.
 
+## Interview record
+
+- none
+
 ## Context
 
 Stdlib-only tools live under `tools/` and are tested from `host/tests/` by loading them by path. The repository's lint is `ruff check` with the error-class rules.

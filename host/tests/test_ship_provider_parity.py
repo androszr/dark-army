@@ -102,7 +102,11 @@ def test_codex_board_tool_list_matches_registered_surface():
 def test_P04_bounded_interview_and_answers_handoff(name, text):
     assert 'Load `templates/questions.md`' in text
     assert '**at most 3**' in text and 'zero' in text
-    assert 'key/value map' in text and 'Objective:' in text and 'verbatim' in text
+    # The answers are records (question, options, chosen, person or assumed,
+    # why) in this checkout's own skill; the agent pack's copy still hands a
+    # key/value map until its follow-up card lands.
+    assert ('key/value map' in text or 'person or assumed' in text)
+    assert 'Objective:' in text and 'verbatim' in text
     assert 'use recommendations' in text
     assert 'original Codex session' in text
     assert 'request_user_input_async' in text and 'collaboration mode' in text

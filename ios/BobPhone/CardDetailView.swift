@@ -725,6 +725,7 @@ struct PhoneCardDetailView: View {
         case .dependencies:
             return !card.dependencies.isEmpty || !card.dependents.isEmpty
         case .timeline: return board.cardTimelineSupported && cardFull?.timeline != nil
+        case .decisions: return !decisionRows.isEmpty
         case .danger: return true
         }
     }
@@ -873,6 +874,7 @@ struct PhoneCardDetailView: View {
                 .foregroundStyle(Theme.dim)
         case .dependencies: dependenciesSection
         case .timeline: timelineSection
+        case .decisions: decisionsSection
         case .danger: dangerSection
         case .collaboration:
             CollaborationView(client: client, focus: .card(card.id),
@@ -1571,6 +1573,48 @@ struct PhoneCardDetailView: View {
         } else {
             arm.arm(.manualClear, id: card.id)
         }
+    }
+
+    /// The decisions the plan recorded for the card on screen; `[]` until the
+    /// on-open read lands for it, and from an older Mac.
+    private var decisionRows: [CardDecision] {
+        guard let full = cardFull, full.card?.id == card.id else { return [] }
+        return full.decisions ?? []
+    }
+
+    /// The questions asked when the plan was written: each with the option
+    /// chosen, who chose it and when, and one line of why. Read-only — a
+    /// record of choices, with no Reopen on the phone.
+    @ViewBuilder
+    private var decisionsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(decisionRows) { row in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.question)
+                        .font(Theme.Text.meta.mono())
+                        .foregroundStyle(Theme.phosphor)
+                        .fixedSize(horizontal: false, vertical: true)
+                    (Text("Chose ").foregroundColor(Theme.dim)
+                        + Text(row.chosen.isEmpty ? "—" : row.chosen)
+                            .fontWeight(.semibold).foregroundColor(Theme.phosphor)
+                        + Text(row.others.isEmpty ? "" : "  ·  not " + row.others.joined(separator: ", "))
+                            .foregroundColor(Theme.dim))
+                        .font(Theme.Text.meta.mono())
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(row.byLine + (row.reopened ? " · Reopened" : ""))
+                        .font(Theme.Text.micro.mono())
+                        .foregroundStyle(Theme.dim)
+                    if !row.why.isEmpty {
+                        Text(row.why)
+                            .font(Theme.Text.micro.mono())
+                            .foregroundStyle(Theme.dim)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
@@ -4307,6 +4351,11 @@ enum CardSections {
         /// labels keep their lines). Pinned and first after STATUS, and
         /// it draws nothing on a card with no question.
         case decision = "DECISION"
+        /// The questions asked when the plan was written, each with the
+        /// option chosen, who chose it, when and why (added 20 Dec 2026,
+        /// after DECISION so the earlier labels keep their lines). Lives in
+        /// the Plan tab; draws nothing on a card whose plan recorded none.
+        case decisions = "DECISIONS"
     }
 
     /// Where the card is in its life. Four columns, with In progress split
@@ -4362,32 +4411,32 @@ enum CardSections {
         switch stage {
         case .prep:
             return [.status, .decision, .verbs, .queue, .dependencies, .more, .report, .editor, .objective,
-                    .instructions, .crew, .otherVerbs, .collaboration, .timeline,
+                    .decisions, .instructions, .crew, .otherVerbs, .collaboration, .timeline,
                     .attachments, .documents, .thread, .danger]
         case .backlog:
-            return [.status, .decision, .verbs, .queue, .dependencies, .more, .plan, .report, .editor,
+            return [.status, .decision, .verbs, .queue, .dependencies, .more, .plan, .decisions, .report, .editor,
                     .objective, .instructions, .crew, .otherVerbs, .collaboration,
                     .timeline, .documents, .attachments, .thread, .danger]
         case .running:
             return [.status, .decision, .verbs, .queue, .dependencies, .more, .report, .session, .thread,
-                    .manualCheck, .workRecord, .plan, .instructions, .editor,
+                    .manualCheck, .workRecord, .plan, .decisions, .instructions, .editor,
                     .crew, .run, .otherVerbs, .objective, .collaboration,
                     .timeline, .attachments, .documents, .danger]
         case .manualCheck:
             return [.status, .decision, .manualCheck, .verbs, .queue, .dependencies, .more, .workRecord,
-                    .report, .run, .plan, .instructions, .editor, .crew, .session,
+                    .report, .run, .plan, .decisions, .instructions, .editor, .crew, .session,
                     .thread, .otherVerbs, .objective, .collaboration, .timeline,
                     .attachments, .documents, .danger]
         case .ended:
             return [.status, .decision, .report, .verbs, .queue, .dependencies, .more, .workRecord,
                     .changes, .run,
-                    .manualCheck, .closeSignature, .plan, .instructions, .editor,
+                    .manualCheck, .closeSignature, .plan, .decisions, .instructions, .editor,
                     .session, .thread, .crew, .otherVerbs, .objective,
                     .collaboration, .timeline, .attachments,
                     .documents, .danger]
         case .done:
             return [.status, .decision, .manualCheck, .closeSignature, .report, .verbs, .queue, .dependencies, .more,
-                    .objective, .workRecord, .changes, .run, .plan, .instructions, .crew,
+                    .objective, .workRecord, .changes, .run, .plan, .decisions, .instructions, .crew,
                     .session, .thread, .editor, .otherVerbs, .collaboration,
                     .timeline, .attachments, .documents, .danger]
         }
@@ -4632,7 +4681,7 @@ enum CardSections {
             return .summary
         case .workRecord, .changes, .run, .session, .collaboration, .timeline:
             return .work
-        case .plan, .instructions, .crew, .documents, .attachments: return .plan
+        case .plan, .decisions, .instructions, .crew, .documents, .attachments: return .plan
         case .thread: return .messages
         case .editor, .danger: return .edit
         }

@@ -34,6 +34,10 @@ The first time someone opens the app there is nothing to read. This adds one sho
 
 Keep the welcome tip in `host/tips/welcome.txt` and add `load_tip()` in `host/dark_army_menubar/welcome_tip.py`, which reads it from the `host/tips/` folder.
 
+## Interview record
+
+- none
+
 ## Context
 
 The menu-bar app reads its icons and its agent pack off disk at runtime. The helper does not yet have a caller: wiring it into the first-run screen is a later card.

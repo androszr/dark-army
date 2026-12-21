@@ -35,7 +35,7 @@ def test_every_kind_has_a_sentence_case_here():
     covered = {
         "session_start", "session_end", "session_error", "permission_ask",
         "permission_resolved", "card_dispatched", "card_done", "card_manual",
-        "card_manual_outcome", "card_decision", "card_decision_answered",
+        "card_manual_outcome", "card_decision", "card_decision_answered", "card_decisions", "card_decision_reopened",
         "card_dispatch_failed", "card_plan_attached", "card_plan_approved",
         "card_no_work", "card_work_recorded", "access_burst", "card_merged",
         "card_merge_blocked", "card_review_verdict", "action_interrupted",

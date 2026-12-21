@@ -1417,6 +1417,9 @@ def batch_blocks(cards: list) -> str:
         objective = objective_block(card).strip()
         if objective:
             lines.append(objective)
+        reopened = reopened_block(card.get("reopened_decisions")).strip()
+        if reopened:
+            lines.append(reopened)
         blocks.append("\n".join(lines))
     return "\n\n".join(blocks)
 
@@ -1528,6 +1531,33 @@ def objective_block(card: dict) -> str:
     if not lines:
         return ""
     return OBJECTIVE_BLOCK_HEAD + "\n".join(lines)
+
+
+#: The head of the block `reopened_block` appends to a Refine prompt: the
+#: decisions a person reopened on the card, to be asked again.
+REOPENED_BLOCK_HEAD = ("\n\nReopened decisions — ask these again before "
+                       "planning:\n")
+
+
+def reopened_block(records) -> str:
+    """The reopened decisions as a block for a Refine prompt, or `""` when
+    none is reopened. Pure, `objective_block`'s shape: one line per record,
+    `- <question> (was: <chosen>; <why>)`, each collapsed to one line. Appended
+    after `refine_guard` judged the one-line prompt."""
+    lines = []
+    for r in records or []:
+        if not (r or {}).get("reopened"):
+            continue
+        question = " ".join(str(r.get("question") or "").split())
+        if not question:
+            continue
+        was = " ".join(str(r.get("chosen") or "").split())
+        why = " ".join(str(r.get("why") or "").split())
+        tail = "; ".join(x for x in (was, why) if x)
+        lines.append(f"- {question}" + (f" (was: {tail})" if tail else ""))
+    if not lines:
+        return ""
+    return REOPENED_BLOCK_HEAD + "\n".join(lines)
 
 
 #: The head of `decision_block`, so a test and a reader can find it.
