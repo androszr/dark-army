@@ -55,7 +55,25 @@ recorded baseline. On a re-dispatch the packet adds `gaps:` — the concrete
 unresolved findings, and nothing else from the reviewers' prose.
 
 If the opening prompt carries a line starting `Partner: on`, add `partner: on`
-to the packet; otherwise `partner: off`.
+to the packet; otherwise `partner: off`. If it carries a line starting
+`Speed-up: on`, add `speed_up: on` too (*Splitting a sped-up card*, below).
+
+### Splitting a sped-up card
+
+Only under `Speed-up: on` (`docs/speed-up.md`), when the plan's `## Files to
+change` splits its `## Steps` into groups with **disjoint** files. The split
+is this session's (a sub-agent cannot spawn sub-agents).
+
+1. Name up to `3` parts: step numbers and files.
+2. Spawn that many `bc-implementer` agents **in one message**, each with
+   `isolation: "worktree"`, the packet plus `parts:`, each told to build
+   only the steps its `parts:` names; they run no gate,
+   verifier or reviewer and report the files they touched.
+3. Bring the parts back **one at a time** (`git -C <agent worktree> diff
+   <base> | git apply --3way`); a part that does not apply cleanly is re-done
+   serially by one `bc-implementer`. Remove each agent worktree after.
+4. The gates and Phase 6f onward then run exactly as today, once, serially.
+   The Workflow tool is not used.
 
 ### Phase 6.5: the run budget and the question
 
