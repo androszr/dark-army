@@ -2216,6 +2216,21 @@ def test_rescore_ignores_scouts_and_never_moves_one():
         others, _qc("x", "90", 30.0, kind="scout")) is None
 
 
+def test_rescore_follows_the_direction_of_the_change():
+    # The queue is not sorted by score: a raise never sends a card back
+    # behind a higher card ahead of it, a lowering never sends it forward.
+    others = [_qc("a", "90", 10.0), _qc("b", "30", 30.0), _qc("d", "5", 40.0)]
+    c = _qc("c", "20", 20.0)
+    assert board_queue.rescore_before_id(others, c) == "d"
+    assert board_queue.rescore_before_id(others, c, previous="10") is None
+    assert board_queue.rescore_before_id(others, c, previous="40") == "d"
+    others = [_qc("a", "10", 10.0), _qc("d", "20", 30.0)]
+    c = _qc("c", "30", 20.0)
+    assert board_queue.rescore_before_id(others, c) == "a"
+    assert board_queue.rescore_before_id(others, c, previous="50") is None
+    assert board_queue.rescore_before_id(others, c, previous="15") == "a"
+
+
 def _queue3(store):
     ids = []
     for title, stamp, score in (("a", 10.0, "40"), ("b", 20.0, "30"),
