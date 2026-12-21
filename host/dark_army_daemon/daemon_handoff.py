@@ -608,6 +608,9 @@ class HandoffMixin:
         S = account_handoff
         loop = asyncio.get_running_loop()
         policy = self._handoff_policy()
+        # Only this try's own refusal may read as busy: a try that raises
+        # before its spawn must not inherit the last try's sentence.
+        ep.refusal = ""
         card = None
         if ep.kind == "card":
             cid = ep.lineage.split(":", 1)[1]
