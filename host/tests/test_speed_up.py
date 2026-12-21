@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from dark_army_daemon import analytics, dispatch, goals, speed_up
+from dark_army_daemon import analytics, chief, dispatch, goals, speed_up
 from dark_army_daemon.api_server import ApiServer
 from dark_army_daemon.board import BoardStore
 from dark_army_daemon.daemon import BobDaemon
@@ -77,7 +77,7 @@ def test_the_strip_line_and_the_chief_lines_read_plainly():
     assert start.startswith("⏩") and end.startswith("⏹")
     assert "the time ran out" in end
     for line in (start, end, wire["line"]):
-        assert "Bob" not in line and WORD not in line
+        assert chief.PERSONA not in line and WORD not in line
 
 
 def test_plan_candidates_skip_what_is_not_a_plain_unplanned_build_card(
@@ -347,7 +347,7 @@ async def test_start_presses_start_project_once_and_tells_the_chief(
     assert record is not None and detail == "1 started"
     assert calls == [ROOT]
     assert len(d.notes) == 1 and d.notes[0].startswith("⏩")
-    assert "Bob" not in d.notes[0] and WORD not in d.notes[0]
+    assert chief.PERSONA not in d.notes[0] and WORD not in d.notes[0]
     started = [p for e, p in d.events if e == "speed_up_started"]
     assert started == [{"minutes": 60, "runs": 4, "base": 2,
                         "budget": "light", "queued": 0}]

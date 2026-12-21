@@ -60,14 +60,14 @@ to the packet; otherwise `partner: off`. If it carries a line starting
 
 ### Splitting a sped-up card
 
-Only under `Speed-up: on` (`docs/speed-up.md`), and only when the plan's
-`## Files to change` partitions its `## Steps` into groups with **disjoint**
-files; never for a batch or a goal's child. The split is this session's, not
-`bc-implementer`'s (a sub-agent cannot spawn sub-agents).
+Only under `Speed-up: on` (`docs/speed-up.md`), when the plan's `## Files to
+change` splits its `## Steps` into groups with **disjoint** files. The split
+is this session's (a sub-agent cannot spawn sub-agents).
 
 1. Name up to `3` parts: step numbers and files.
 2. Spawn that many `bc-implementer` agents **in one message**, each with
-   `isolation: "worktree"`, the packet plus `parts:`; they run no gate,
+   `isolation: "worktree"`, the packet plus `parts:`, each told to build
+   only the steps its `parts:` names; they run no gate,
    verifier or reviewer and report the files they touched.
 3. Bring the parts back **one at a time** (`git -C <agent worktree> diff
    <base> | git apply --3way`); a part that does not apply cleanly is re-done
