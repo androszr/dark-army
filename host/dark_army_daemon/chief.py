@@ -391,21 +391,27 @@ def _closing_candidate(lines: list, offs: list, first: int, last: int,
             pre = before.lstrip().lstrip("#").strip().rstrip("*_ \t")
             if pre and not pre.endswith(_SENTENCE_ENDS):
                 continue
+            wrapped = False
             if not pre and not before.strip().lstrip("#").strip("*_ \t"):
                 prev = lines[i - 1].strip() if i - 1 >= first else ""
-                if (i - 1 >= first and i - 1 not in skip and prev
-                        and not prev.startswith("#")
-                        and not prev.rstrip("*_` ").endswith(_SENTENCE_ENDS)):
-                    continue
-            if _tail_ok(lines, i, last, at + size):
+                wrapped = bool(
+                    i - 1 >= first and i - 1 not in skip and prev
+                    and not prev.startswith("#")
+                    and not prev.rstrip("*_` ").endswith(_SENTENCE_ENDS))
+            if _tail_ok(lines, i, last, at + size, strict=wrapped):
                 return offs[i] + at, offs[i] + at + size
     return None
 
 
-def _tail_ok(lines: list, i: int, last: int, col: int) -> bool:
-    """Whether everything from the marker on is the question and its options."""
+def _tail_ok(lines: list, i: int, last: int, col: int,
+             strict: bool = False) -> bool:
+    """Whether everything from the marker on is the question and its options.
+    `strict` (the line above ran on without ending a sentence, so the marker
+    may only be a wrapped mention) allows no continuation line: the question,
+    then only blank, option or indented lines. A report whose last line ends
+    on a list item, a label or a colon still raises its closing block."""
     need_q = not lines[i][col:].strip("*_ \t\r\n")
-    in_opts = False
+    in_opts = strict and not need_q
     for row in lines[i + 1:last]:
         if not row.strip():
             if not need_q:
@@ -413,6 +419,7 @@ def _tail_ok(lines: list, i: int, last: int, col: int) -> bool:
             continue
         if need_q:
             need_q = False
+            in_opts = strict
             continue
         if _OPT_LINE_RE.match(row):
             in_opts = True
@@ -430,10 +437,11 @@ def ask_block(words):
       fence), and a marker inside one does not count, except a fenced block
       that is the final element and opens with the marker;
     * the last marker (either spelling) wins, if it is outside an inline code
-      span and a quote or table row, begins a sentence on its line, and does
-      not begin a line that wrapped mid-sentence;
+      span and a quote or table row, and begins a sentence on its line;
     * what follows it is the question, its continuation, then only blank,
-      numbered, bullet or indented lines. Any other prose means the marker was
+      numbered, bullet or indented lines (no continuation when the line above
+      ran on mid-sentence: then the marker may be a wrapped mention, and only
+      a bare question and options count). Any other prose means the marker was
       only mentioned. Pure; never raises."""
     try:
         text = str(words or "")
@@ -552,7 +560,7 @@ def parse_ask(words) -> dict:
             return empty
         body = text[b.after:b.end]
         rows = body.splitlines()
-        inline = rows[0].strip().lstrip("*_ ") if rows else ""
+        inline = rows[0].strip().strip("*_ ") if rows else ""
         rest = rows[1:]
         if not inline:
             while rest and not rest[0].strip():
