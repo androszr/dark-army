@@ -1201,11 +1201,13 @@ DELEGATE_TOOL = {
         "Army opens one more and delivers it once it is up. The message "
         "arrives as the person's own words, prefixed as coming from you; "
         "its answer, or its question for the person, comes back to you in a "
-        "Dark Army briefing naming the tab. Give `tab` (that id, or 'main') "
+        "Dark Army briefing naming the tab by its name (Alpha, Bravo, "
+        "Charlie, Delta). Give `tab` (that name, its id, or 'main') "
         "to continue one conversation, uncleared — how you pass the "
         "person's answer back to a delegate that asked. A named tab that is "
         "busy holds the message in its line and gets it the moment it "
-        "finishes, so send it now rather than later. Only the Chief "
+        "finishes, so send it now rather than later. To the person, name a "
+        "tab only by its name, never by an id. Only the Chief "
         "Agent may call it."
     ),
     "inputSchema": {
@@ -1216,8 +1218,9 @@ DELEGATE_TOOL = {
             "message": {"type": "string", "maxLength": 2000,
                         "description": "What to do, in plain words."},
             "tab": {"type": "string", "maxLength": 32,
-                    "description": "Optional: the tab to continue (its id "
-                                   "from a briefing, or 'main')."},
+                    "description": "Optional: the tab to continue (its name "
+                                   "from a briefing, e.g. 'Bravo', its id, "
+                                   "or 'main')."},
         },
         "required": ["target", "message"],
     },

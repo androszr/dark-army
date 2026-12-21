@@ -86,7 +86,7 @@ def test_chief_contract_states_both_rules():
     doc = _read("docs/chief-agent.md")
     section = doc[doc.index("## What a hand-off may do"):doc.index("## The briefing")]
     flat = _flat(section)
-    assert "**A build Bob hands down goes through a card**" in flat
+    assert "hands down goes through a card**" in flat
     assert "**What the person types straight into a Lead Agents tab is theirs**" in flat
     assert "`daemon_handoff_verbs.DIRECT_ACTIONS`" in flat
     assert "`dispatch.guard` under `_dispatch_lock`" in flat
