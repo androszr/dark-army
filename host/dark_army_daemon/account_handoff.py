@@ -14,7 +14,10 @@ the loop. The long-form contract is `docs/session-state-contract.md`,
 Every episode is one per session: a finished or abandoned one is remembered
 by sid until `forget`. A person typing to the agent mid-move is "not now": the
 episode pauses, waits until the session has been quiet for `QUIET_SECONDS`
-and tries again, `MAX_TRIES` in all within `GIVE_UP_SECONDS`. A lineage (a card, Lead Agents or one
+and tries again, `MAX_TRIES` in all within `GIVE_UP_SECONDS`. A launch Dark
+Army refused only because it was busy starting something else waits
+`BUSY_RETRY_SECONDS` in the same paused state and tries again, counted against
+the same `MAX_TRIES`. A lineage (a card, Lead Agents or one
 of its tabs) is not moved again for `LINEAGE_COOLDOWN_SECONDS`.
 """
 from __future__ import annotations
@@ -33,6 +36,9 @@ BRIEF_TIMEOUT_SECONDS = 300.0
 NEW_SESSION_TIMEOUT_SECONDS = 120.0
 #: How long a paused hand-off needs the session quiet before it tries again.
 QUIET_SECONDS = 120.0
+#: How long a launch refused as busy waits before the next try; at least
+#: dispatch's cooldown.
+BUSY_RETRY_SECONDS = 30.0
 #: Tries per episode: the first and at most two after a person typed.
 MAX_TRIES = 3
 #: An episode that has not finished in this long is abandoned.
@@ -405,6 +411,11 @@ _FAIL_WORDS = {
 }
 
 
+def reason_words(reason: str) -> str:
+    """The words for a `FAIL_REASONS` word (the word itself when unknown)."""
+    return _FAIL_WORDS.get(reason, reason)
+
+
 def line(state: str, *, to_label: str = "", from_label: str = "",
          trigger: str = "", pct=None, reason: str = "",
          local: bool = False, router: bool = False) -> str:
@@ -444,6 +455,8 @@ def line(state: str, *, to_label: str = "", from_label: str = "",
                 "step")
     if state == "paused":
         return f"Handing off to {to}: waiting until you have finished"
+    if state == "busy":
+        return f"Handing off to {to}: waiting for another start to finish"
     if state == "asking":
         return f"Handing off to {to}: asking for a brief"
     if state == "composing":
@@ -521,6 +534,12 @@ class Episode:
     #: When a local episode was first seen given up, so its row keeps the
     #: reason for `FAILED_DISPLAY_SECONDS` even with account switches off.
     failed_at: float = 0.0
+    #: When a busy-refused launch may try again; 0 = not waiting on a timer.
+    retry_at: float = 0.0
+    #: The last spawn refusal's words (at most 80 characters), in memory only.
+    refusal: str = ""
+    #: How many launches this episode waited out as busy.
+    busy_retries: int = 0
 
 
 class HandoffPolicy:
@@ -579,6 +598,8 @@ class HandoffPolicy:
             self.fail(sid, "person_typed")
             return False
         ep.state = PAUSED
+        ep.retry_at = 0.0
+        ep.refusal = ""
         ep.quiet_since = None
         ep.quiet_submits = submits
         ep.asked_at = None
@@ -587,6 +608,28 @@ class HandoffPolicy:
         ep.new_sid = ""
         ep.journal = ""
         ep.stage = ""
+        return True
+
+    def retry_later(self, sid: str, now: float) -> bool:
+        """A launch was refused only because Dark Army was busy: wait
+        `BUSY_RETRY_SECONDS` and try again. Only from LAUNCHING. False (and
+        the episode fails as `launch_refused`) when the tries are spent. The
+        brief and the consent baseline are kept, so nothing is asked twice;
+        `opened_at` and the lineage are never touched."""
+        ep = self._episodes.get(sid)
+        if ep is None or ep.state != LAUNCHING:
+            return False
+        if ep.tries >= MAX_TRIES:
+            self.fail(sid, "launch_refused")
+            return False
+        ep.state = PAUSED
+        ep.retry_at = now + BUSY_RETRY_SECONDS
+        ep.busy_retries += 1
+        ep.phase = ""
+        ep.new_sid = ""
+        ep.journal = ""
+        ep.stage = ""
+        ep.quiet_since = None
         return True
 
     def note_launching(self, sid: str) -> None:
@@ -643,6 +686,23 @@ class HandoffPolicy:
             return WAIT
         blocked = (facts.prompt_open or facts.question_open
                    or (facts.other_card and not facts.limit_card))
+        if ep.state == PAUSED and ep.retry_at:
+            typed = facts.submits > ep.asked_submits + (
+                1 if ep.asked_at is not None else 0)
+            if typed:
+                # The person typed during the wait: the quiet pause governs.
+                ep.retry_at = 0.0
+                ep.own_brief = ""
+                ep.asked_at = None
+                ep.quiet_since = None
+                ep.quiet_submits = facts.submits
+                return WAIT
+            if blocked or now < ep.retry_at:
+                return WAIT
+            ep.tries += 1
+            ep.retry_at = 0.0
+            ep.state = LAUNCHING
+            return LAUNCH if ep.own_brief else COMPOSE
         if ep.state == PAUSED:
             # Quiet is a turn boundary with nothing open: a limit card is one
             # too (`Facts.idle` excludes any card).

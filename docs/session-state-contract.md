@@ -217,6 +217,21 @@ nothing from the menu bar, spawns nothing, reads no file); the daemon half is
 - **Why a fourth place** (since then the stuck-turn nudge made five). It types (the ask) and opens and closes terminals,
   which only the first three did, so it is named. It starts no card, moves no
   column and never finishes one.
+- **A busy launch waits and tries again.** A spawn refused by a sentence
+  `dispatch.is_transient` names (the cooldown after another start, the machine
+  or the project busy) moves the episode `launching` to `paused` on a timer,
+  `retry_at`, `BUSY_RETRY_SECONDS` (30 s, never under
+  `dispatch.DISPATCH_COOLDOWN`), through `HandoffPolicy.retry_later`. It keeps
+  its brief and the consent baseline, so nothing is asked twice, holds the one
+  slot and `owns`, relaunches (`LAUNCH`, or `COMPOSE` with no brief) and counts
+  against `MAX_TRIES`; after the last it ends `launch_refused`. A person typing
+  during the wait turns it into the quiet pause. Every other refusal, and a
+  switch to the local model, gives up at once. The row reads *waiting for
+  another start to finish*. The log says why: one INFO line per refused spawn
+  (the refusal's words and whether it retries) and one per (session, reason)
+  when a session stopped on its usage limit is not moved (no account has room,
+  with each candidate's usage, or the launch guard's word). The diary's two
+  events carry `busy_retries` when above 0.
 - **Crash scenario.** Journal action `account_handoff` with steps `ask`,
   `spawn`, `close`, all `NEVER`: a restart in the middle logs
   `action_interrupted` and recovery never repeats a step; the person may see
