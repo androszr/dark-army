@@ -1191,6 +1191,11 @@ START_CARD_TOOL = {
 #: **This hands one message down**: to Lead Agents' main conversation
 #: or to Support Agents, as that conversation's own person. Only the Chief
 #: Agent may call it; the answer comes back to him in a briefing.
+#: The longest message `dark_army_delegate` takes: what fits a delegate's
+#: terminal beside Dark Army's own lines (`chief.message_room`, kept at or
+#: above this by `test_chief_delegate_balance.py`).
+DELEGATE_MESSAGE_CHARS = 1640
+
 DELEGATE_TOOL = {
     "name": DELEGATE_TOOL_NAME,
     "description": (
@@ -1206,7 +1211,17 @@ DELEGATE_TOOL = {
         "to continue one conversation, uncleared — how you pass the "
         "person's answer back to a delegate that asked. A named tab that is "
         "busy holds the message in its line and gets it the moment it "
-        "finishes, so send it now rather than later. To the person, name a "
+        "finishes, so send it now rather than later. Without `tab`, a Lead "
+        "whose turn is over counts as free even while it watches something "
+        "in the background (it is typed to as it is, never cleared); when "
+        "every Lead is busy and four are open, the message joins the "
+        "shortest line and whichever Lead is free first takes it, and you "
+        "get one \u21c4 line naming both. The result ends with each Lead's "
+        "state (free, working, waiting lines), so pick the next one on it. "
+        "A message holds at most 1640 characters (Dark Army's own lines "
+        "fill the rest of the 2000 a terminal takes): a longer one is "
+        "refused whole with the real limit, never cut or dropped, so split "
+        "it or file it as a card. To the person, name a "
         "tab only by its name, never by an id. Only the Chief "
         "Agent may call it."
     ),
@@ -1215,8 +1230,10 @@ DELEGATE_TOOL = {
         "properties": {
             "target": {"type": "string", "enum": ["mission", "support"],
                        "description": "Who does the work."},
-            "message": {"type": "string", "maxLength": 2000,
-                        "description": "What to do, in plain words."},
+            "message": {"type": "string",
+                        "maxLength": DELEGATE_MESSAGE_CHARS,
+                        "description": "What to do, in plain words; at most "
+                                       "1640 characters."},
             "tab": {"type": "string", "maxLength": 32,
                     "description": "Optional: the tab to continue (its name "
                                    "from a briefing, e.g. 'Bravo', its id, "
@@ -2906,7 +2923,9 @@ class ChannelServer:
     def _call_delegate(self, args: dict) -> dict:
         """`dark_army_delegate`. See `DELEGATE_TOOL`."""
         target = str(args.get("target") or "").strip().lower()[:16]
-        message = str(args.get("message") or "").strip()[:2000]
+        # Never cut here: a cut message would arrive as if whole. The daemon
+        # measures it and refuses a long one with the real limit.
+        message = str(args.get("message") or "").strip()[:8000]
         if target not in ("mission", "support"):
             return self._tool_result("delegate to 'mission' or 'support'",
                                      is_error=True)

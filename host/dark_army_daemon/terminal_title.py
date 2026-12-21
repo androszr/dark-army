@@ -172,6 +172,9 @@ ORIGIN_PREFIX = {"card-refine": "refine: ", "card-consult": "ask: ",
 #: is pure and the daemon imports it, not the other way round.
 _UNNAMED = "New session"
 
+#: `mission.LEAD_TITLE_PREFIX`, spelled here for the same reason.
+_LEAD_TITLE_PREFIX = "LA "
+
 #: `dispatch.stacked_title`'s shape with an agent in front.
 _STACKED = re.compile(r"^[^·]+ · (Stacked cards \d+)$")
 
@@ -199,6 +202,12 @@ def title_for(entry: dict) -> str:
     stacked = _STACKED.match(name)
     if stacked:
         name = stacked.group(1)
+    if (name and str(entry.get("origin_by") or "") == "mission"
+            and name.startswith(_LEAD_TITLE_PREFIX)):
+        # A Lead Agents row already starts with who it is (`LA Alpha: …`, or
+        # `LA Alpha` idle — `mission.row_name`): the title is that name alone,
+        # not a three-letter badge in front of it.
+        return name[:MAX_TITLE]
     if name:
         name = ORIGIN_PREFIX.get(str(entry.get("origin_by") or ""), "") + name
     return compose(entry.get("nickname", ""), name, entry.get("project", ""))
