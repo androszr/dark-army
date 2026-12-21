@@ -583,7 +583,8 @@ struct DashboardView: View {
     /// The org chart (`FleetMapScreen`, the Menu's Map) as the page's centre,
     /// after the tiles; a press on a face opens that agent's sheet as it
     /// does there. An older Mac that publishes no fleet activity draws
-    /// nothing here, and the Menu's tile keeps its "not yet" page.
+    /// nothing here, and the Menu's tile keeps its "not yet" page. It is
+    /// `embedded`: no scroll of its own, its natural height in the page's scroll.
     @ViewBuilder
     private var mapBox: some View {
         if snapshot.fleetActivity.available {
@@ -591,8 +592,7 @@ struct DashboardView: View {
                 Text("map")
                     .font(Theme.mono(11)).foregroundStyle(Theme.dim)
                     .accessibilityAddTraits(.isHeader)
-                FleetMapScreen(client: client, selected: true)
-                    .frame(height: 520)
+                FleetMapScreen(client: client, selected: true, embedded: true)
                     .clipShape(RoundedRectangle(cornerRadius: Theme.corner))
                     .overlay(RoundedRectangle(cornerRadius: Theme.corner)
                         .stroke(Theme.rule, lineWidth: 1))
