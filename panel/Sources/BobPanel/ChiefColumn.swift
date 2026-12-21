@@ -11,9 +11,10 @@ import SwiftUI
 /// panel's own. **Each of his questions shows once, in his chat's dock**
 /// (21 Dec 2026, after the first build drew it three times): the Needs you
 /// section counts it and points at the dock in one line, never a copy; the
-/// transcript keeps a one-line stub (`CommChat.askStub`). His chat is mounted
-/// once: here, unless the middle column shows his chat, in which case this
-/// slot says so and offers to bring it back (`ChiefPlacement`).
+/// transcript keeps a one-line stub (`CommAskStub.line`). His chat is mounted
+/// once: here, unless his conversation fills the middle column, in which case
+/// the slot shows his team instead (`ChiefTeam.swift`) and a link brings his
+/// chat back (`ChiefPlacement.slot`).
 enum ChiefColumnRules {
     /// Needs you rows visible before the list scrolls: about four.
     static let needsMaxHeight: CGFloat = 232
@@ -21,8 +22,10 @@ enum ChiefColumnRules {
     static let asksMaxHeight: CGFloat = 150
     /// How long a jump to Needs you lights it.
     static let flashSeconds: Double = 1.4
-    /// The corner-office scene under the header's name line.
-    static let officeHeight: CGFloat = 64
+    /// The corner-office scene, at the header's right beside his name: a
+    /// low header (21 Dec 2026), the scene's own 96 × 28 shape.
+    static let officeHeight: CGFloat = 48
+    static let officeWidth: CGFloat = officeHeight * 96 / 28
 
     /// The header's second line: his mood in plain words — except while he
     /// asks, when the dock is the one place that says so (the counts' tally
@@ -78,9 +81,6 @@ enum ChiefColumnRules {
         return out
     }
 
-    /// The chat slot's words while the middle column holds his chat.
-    static let chatElsewhere = "His chat is open in the middle column."
-    static let bringHere = "Show it here"
 }
 
 /// **Where the Chief Agent's chat is mounted** — one place at a time. The
@@ -100,6 +100,23 @@ enum ChiefPlacement {
     /// Whether the column mounts his chat.
     static func columnMountsChat(middleShowsChat: Bool) -> Bool { !middleShowsChat }
 
+    /// Whether his tab is the one the middle column shows (chat or terminal).
+    static func middleShowsChief(missionShown: Bool, chiefSelected: Bool) -> Bool {
+        missionShown && chiefSelected
+    }
+
+    /// What the column's lower slot holds: his chat or his team. His chat is
+    /// never here while the middle draws it; over his terminal the team shows
+    /// unless the person pinned his chat here.
+    enum Slot: Equatable { case chat, team }
+
+    static func slot(middleShowsChief: Bool, middleShowsChat: Bool,
+                     chatPinnedHere: Bool) -> Slot {
+        if middleShowsChat { return .team }
+        if !middleShowsChief { return .chat }
+        return chatPinnedHere ? .chat : .team
+    }
+
     /// The `flipped` value that makes the middle draw a terminal, whatever
     /// the setting: "Answer in the terminal" means the terminal.
     static func flippedForTerminal(preference: Bool) -> Bool { preference }
@@ -108,7 +125,7 @@ enum ChiefPlacement {
     static func flippedForChat(preference: Bool) -> Bool { !preference }
 }
 
-struct ChiefColumn<Counts: View, Needs: View, Asks: View, Chat: View>: View {
+struct ChiefColumn<Counts: View, Needs: View, Asks: View, Chat: View, Team: View>: View {
     @ObservedObject var client: DaemonClient
     /// What the inbox holds, the same number the brand bar draws.
     let inboxCount: Int
@@ -120,15 +137,15 @@ struct ChiefColumn<Counts: View, Needs: View, Asks: View, Chat: View>: View {
     let flash: Int
     let hasOwnQuestion: Bool
     let onOpenChief: () -> Void
-    /// Bring his chat back into this column: the middle flips to his terminal.
-    let onBringChatHere: () -> Void
     @ViewBuilder let counts: () -> Counts
     @ViewBuilder let needs: () -> Needs
     @ViewBuilder let asks: () -> Asks
     @ViewBuilder let chat: () -> Chat
+    @ViewBuilder let team: () -> Team
 
     @State private var lit = false
     @ObservedObject private var tabChoice = MissionTabChoice.shared
+    @ObservedObject private var teamChoice = ChiefTeamChoice.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var mood: ChiefBannerRules.Mood { ChiefBannerRules.mood(in: client.snapshot) }
@@ -139,6 +156,29 @@ struct ChiefColumn<Counts: View, Needs: View, Asks: View, Chat: View>: View {
             chiefSelected: tabChoice.extra(in: client.snapshot.mission)?.chief == true,
             preference: client.context.settings.commChat,
             flipped: tabChoice.flipped)
+    }
+
+    private var middleShowsChief: Bool {
+        ChiefPlacement.middleShowsChief(
+            missionShown: missionShown,
+            chiefSelected: tabChoice.extra(in: client.snapshot.mission)?.chief == true)
+    }
+
+    private var slot: ChiefPlacement.Slot {
+        ChiefPlacement.slot(middleShowsChief: middleShowsChief,
+                            middleShowsChat: middleShowsChat,
+                            chatPinnedHere: teamChoice.chatHere)
+    }
+
+    /// Tell the daemon-side count the team slot turned on, once per turn.
+    private func trackTeamShown() {
+        let snapshot = client.snapshot
+        let under = ChiefTeamRules.underWay(chain: snapshot.mission.chiefChain,
+                                            cards: snapshot.board.cards)
+        PanelAnalytics.track("chief_team_shown", [
+            "middle": middleShowsChat ? "chat" : "terminal",
+            "waiting": ChiefTeamRules.anyWaiting(snapshot: snapshot),
+            "under_way": min(50, under.cards.count + under.more)])
     }
 
     var body: some View {
@@ -156,23 +196,36 @@ struct ChiefColumn<Counts: View, Needs: View, Asks: View, Chat: View>: View {
                     .clipped()
                 Divider()
             }
-            if ChiefPlacement.columnMountsChat(middleShowsChat: middleShowsChat) {
+            switch slot {
+            case .team:
+                team()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
+            case .chat:
+                if middleShowsChief { showTeamBar }
                 chat()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .clipped()
-            } else {
-                chatElsewhere
             }
         }
         .backgroundUnlessGlass(Theme.bg)
         .onChange(of: flash) { _, _ in light() }
+        .onAppear { if slot == .team { trackTeamShown() } }
+        .onChange(of: slot) { _, now in if now == .team { trackTeamShown() } }
+        // The pin never outlives the reason for it: gone when the middle
+        // stops showing him, or draws his chat itself.
+        .onChange(of: middleShowsChief) { _, now in
+            if !now { teamChoice.chatHere = false }
+        }
+        .onChange(of: middleShowsChat) { _, now in
+            if now { teamChoice.chatHere = false }
+        }
     }
 
     private var header: some View {
         let alert = ChiefColumnRules.headerAlerts(mood)
         let tint = alert ? Theme.needsYou : Theme.phosphor
         return Button(action: onOpenChief) {
-            VStack(spacing: 6) {
             HStack(spacing: 10) {
                 Image(systemName: ChiefAgent.railSymbol)
                     .font(.system(size: 15, weight: .semibold))
@@ -184,18 +237,19 @@ struct ChiefColumn<Counts: View, Needs: View, Asks: View, Chat: View>: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.text)
                         .lineLimit(1)
+                    // May take a second line in a narrow column, never a third.
                     Text(ChiefColumnRules.headline(mood))
                         .font(Theme.mono(10))
                         .foregroundStyle(alert ? Theme.needsYou : Theme.muted)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer(minLength: 6)
-            }
-            // His corner office, live: what he is doing, drawn
-            // (`ChiefOffice.swift`); it took the place of the mood's icon.
-            ChiefOfficeView(mood: mood)
-                .frame(maxWidth: .infinity)
-                .frame(height: ChiefColumnRules.officeHeight)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // His corner office, live, beside his name: what he is
+                // doing, drawn (`ChiefOffice.swift`).
+                ChiefOfficeView(mood: mood)
+                    .frame(width: ChiefColumnRules.officeWidth,
+                           height: ChiefColumnRules.officeHeight)
             }
             .padding(.horizontal, 14)
             .padding(.top, 10)
@@ -246,19 +300,22 @@ struct ChiefColumn<Counts: View, Needs: View, Asks: View, Chat: View>: View {
         }
     }
 
-    private var chatElsewhere: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(ChiefColumnRules.chatElsewhere)
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.dim)
-                .fixedSize(horizontal: false, vertical: true)
-            Button(ChiefColumnRules.bringHere, action: onBringChatHere)
-                .clickable()
-                .controlSize(.small)
-                .buttonStyle(.bordered)
+    private var showTeamBar: some View {
+        HStack {
+            Button {
+                PanelAnalytics.track("chief_team_pressed", ["target": "team_here"])
+                teamChoice.chatHere = false
+            } label: {
+                Text(ChiefTeamRules.teamHereLink)
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.accent)
+            }
+            .buttonStyle(.plain)
+            .clickable()
+            Spacer()
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
     }
 
     private func light() {

@@ -191,9 +191,14 @@ struct MissionTab: Decodable, Equatable, Identifiable {
     /// The rail's **Chief Agent** tab (`chief.py`) — one at most; false
     /// from an older Mac.
     var chief = false
+    /// What waits for this tab: the Chief Agent's hand-offs in its line and
+    /// the terminal's own typing lane (`mission.tabs[].message_queue`); nil
+    /// when nothing waits or from an older Mac.
+    var messageQueue: MessageQueue?
 
     enum CodingKeys: String, CodingKey {
         case id, alive, name, support, chief
+        case messageQueue = "message_queue"
         case sessionId = "session_id"
         case openedAt = "opened_at"
         case localModel = "local_model"
@@ -222,6 +227,7 @@ struct MissionTab: Decodable, Equatable, Identifiable {
         localModel = (try? c.decodeIfPresent(String.self, forKey: .localModel)) ?? ""
         support = (try? c.decodeIfPresent(Bool.self, forKey: .support)) ?? false
         chief = (try? c.decodeIfPresent(Bool.self, forKey: .chief)) ?? false
+        messageQueue = c.maybe(.messageQueue)
     }
 }
 
@@ -285,10 +291,18 @@ struct MissionSection: Decodable, Equatable {
     /// (`plans/2026-12-20-chief-asks-queue.md`): `[]` from an older Mac, and
     /// a malformed entry is skipped, never the section.
     var chiefAsks: [ChiefAsk] = []
+    /// The main tab's waiting line (each extra tab carries its own); nil
+    /// when nothing waits or from an older Mac.
+    var mainMessageQueue: MessageQueue?
+    /// The cards the Chief Agent's hand-offs started and the last that
+    /// finished (`chief_chain.py`); empty from an older Mac.
+    var chiefChain = ChiefChain()
 
     enum CodingKeys: String, CodingKey {
         case available, alive, exited, root, name, tabs
         case chiefAsks = "chief_asks"
+        case chiefChain = "chief_chain"
+        case mainMessageQueue = "main_message_queue"
         case localOffer = "local_offer"
         case sessionId = "session_id"
         case openedAt = "opened_at"
@@ -320,6 +334,9 @@ struct MissionSection: Decodable, Equatable {
         mainName = c.value(.mainName, "")
         let asks: [ChiefAskLossy] = c.value(.chiefAsks, [])
         chiefAsks = asks.compactMap(\.ask)
+        mainMessageQueue = c.maybe(.mainMessageQueue)
+        chiefChain = (try? c.decodeIfPresent(ChiefChain.self, forKey: .chiefChain))
+            ?? ChiefChain()
         localOffer = (try? c.decodeIfPresent(MissionLocalOffer.self,
                                              forKey: .localOffer)) ?? MissionLocalOffer()
     }
