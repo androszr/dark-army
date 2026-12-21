@@ -18,15 +18,16 @@ from collections import deque
 
 from .protocol import is_ask_user_question
 
-# Ordered: the panel draws the ring in this order.
+# Ordered: the panel draws the stations row in this order (`you` is the top
+# node of the chart, the rest run left to right along the bottom).
 STATIONS = (
     ("you", "You"),
+    ("tools", "Tools"),
     ("files", "Files"),
     ("shell", "Shell"),
+    ("skills", "Skills"),
     ("web", "Web"),
     ("helpers", "Helpers"),
-    ("skills", "Skills"),
-    ("tools", "Tools"),
 )
 STATION_IDS = frozenset(sid for sid, _ in STATIONS)
 
@@ -170,7 +171,25 @@ def _rows_by_session(rows) -> dict:
     return out
 
 
-def compose(rings, rows) -> dict:
+_HANDOFF_TARGETS = ("mission", "support")
+
+
+def _handoffs(delegations) -> dict:
+    """Session id to the one word naming who the Chief Agent handed work to.
+    Only the target crosses: the entry's clock and words never do."""
+    out: dict = {}
+    if not isinstance(delegations, dict):
+        return out
+    for sid, entry in delegations.items():
+        if not isinstance(entry, dict):
+            continue
+        target = str(entry.get("target") or "mission")
+        if target in _HANDOFF_TARGETS:
+            out[str(sid)] = target
+    return out
+
+
+def compose(rings, rows, handoffs=None) -> dict:
     """The `fleet_activity` section. No timestamps, no paths, no keys."""
     by_sid = _rows_by_session(rows)
     sessions = {}
@@ -188,4 +207,5 @@ def compose(rings, rows) -> dict:
         "available": True,
         "stations": [{"id": i, "label": label} for i, label in STATIONS],
         "sessions": sessions,
+        "handoffs": _handoffs(handoffs),
     }

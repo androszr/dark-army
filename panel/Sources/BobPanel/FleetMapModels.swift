@@ -5,7 +5,8 @@ import Foundation
 // helpers so one absent key cannot blank the panel, and the section carries
 // no timestamp: the pane stamps arrival itself (`docs/fleet-map-contract.md`).
 
-/// One of the seven stations on the ring, in the order the daemon sends them.
+/// One of the seven stations, in the order the daemon sends them (`you` is
+/// the chart's top node, the other six run along its bottom).
 struct FleetStation: Decodable, Equatable, Identifiable {
     var id = ""
     var label = ""
@@ -96,14 +97,19 @@ struct FleetActivitySection: Decodable, Equatable {
     var available = false
     var stations: [FleetStation] = []
     var sessions: [String: FleetSessionActivity] = [:]
+    /// Session id to `mission` / `support`: the delegates the Chief Agent has
+    /// handed work to right now. Words only, no clock; absent reads as empty.
+    var handoffs: [String: String] = [:]
 
-    enum CodingKeys: String, CodingKey { case available, stations, sessions }
+    enum CodingKeys: String, CodingKey { case available, stations, sessions, handoffs }
 
     init(available: Bool = false, stations: [FleetStation] = [],
-         sessions: [String: FleetSessionActivity] = [:]) {
+         sessions: [String: FleetSessionActivity] = [:],
+         handoffs: [String: String] = [:]) {
         self.available = available
         self.stations = stations
         self.sessions = sessions
+        self.handoffs = handoffs
     }
 
     init(from decoder: Decoder) throws {
@@ -111,5 +117,7 @@ struct FleetActivitySection: Decodable, Equatable {
         available = c.value(.available, false)
         stations = c.value(.stations, [])
         sessions = c.value(.sessions, [:])
+        let raw: [String: String] = c.value(.handoffs, [:])
+        handoffs = raw.filter { $0.value == "mission" || $0.value == "support" }
     }
 }

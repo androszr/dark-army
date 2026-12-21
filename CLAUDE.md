@@ -225,7 +225,7 @@ stated in full, with its reasons, in the subject document named.
 - **Shared rules are byte-pinned across clients, and both copies move
   together**: `BoardRowFold` (folds persisted as `board_row_flips`),
   `BoardEpics`, `DetailTab` / `TerminalWhereabouts`, `CardSections`, `CardTimeline`, `PrepareClock`,
-  `ProviderChoice`, `Markdown`, `Areas`, `Specialists`, `AgentChatter`,
+  `ProviderChoice`, `Markdown`, `MarkdownBlocks`, `Areas`, `Specialists`, `AgentChatter`,
   `LedgerWeek`, `LimitPressure`, `Insights`, `RefusalRecovery`, `CastQuotes`, `WorkReport`, `AgentStateMark`, `BoardCardDelta`, `Inbox.oneEntryPerSubject`, `FlagRules`, `GoalThreadRule`; each pair's pinning test is in `docs/context-panel.md`.
 - **A card outlines one verb, chosen by its column** (`CardActionWeight`,
   the board tile's rule, byte-equal on the phone's card screen):

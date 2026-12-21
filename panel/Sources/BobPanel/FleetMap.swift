@@ -62,22 +62,6 @@ enum FleetMap {
         return out
     }
 
-    /// Groups of two or more sessions bound to one card, each group sorted by
-    /// the order of `rows`; a group of one draws nothing. The card is the
-    /// board's binding (`card(forSession:)`), else the row's `originCard`.
-    static func ties(rows: [Agent], board: Board) -> [[String]] {
-        var order: [String] = []
-        var groups: [String: [String]] = [:]
-        for agent in rows {
-            let bound = board.card(forSession: agent.sessionId)?.id ?? ""
-            let key = bound.isEmpty ? agent.originCard : bound
-            guard !key.isEmpty else { continue }
-            if groups[key] == nil { order.append(key) }
-            groups[key, default: []].append(agent.sessionId)
-        }
-        return order.compactMap { groups[$0] }.filter { $0.count >= 2 }
-    }
-
     static func symbol(for end: FleetCallEnd) -> String {
         switch end {
         case .running: return "●"
@@ -151,36 +135,243 @@ enum FleetMap {
         previous == .running && current != .running
     }
 
-    // MARK: - Geometry (a fixed square, never measured)
+    // MARK: - Tiers and groups
 
-    /// A station's centre: `count` points on a ring, the first at the top.
-    static func stationPoint(index: Int, count: Int, side: Double) -> CGPoint {
-        let radius = side / 2 - 40
-        let angle = 2 * Double.pi * Double(index) / Double(max(1, count)) - Double.pi / 2
-        return CGPoint(x: side / 2 + radius * cos(angle),
-                       y: side / 2 + radius * sin(angle))
+    /// The chart's one-word role for a live row, in `ProjectRailRules.split`'s
+    /// order: chief, support, lead (Lead Agents' own sessions), then a card or
+    /// project agent.
+    static func role(sessionId: String, originBy: String,
+                     mission: MissionSection) -> FleetRole {
+        if !sessionId.isEmpty {
+            if mission.tabs.contains(where: { $0.chief && $0.sessionId == sessionId }) {
+                return .chief
+            }
+            if mission.tabs.contains(where: { $0.support && $0.sessionId == sessionId }) {
+                return .support
+            }
+        }
+        if CommRules.isMissionRow(sessionId: sessionId, originBy: originBy,
+                                  missionSessionId: mission.sessionId,
+                                  tabSessionIds: mission.tabs.map(\.sessionId)) {
+            return .lead
+        }
+        return .agent
     }
 
-    /// Where `count` portraits sit in the middle: one at the centre, more on
-    /// a small circle.
-    static func portraitCenters(count: Int, side: Double) -> [CGPoint] {
-        guard count > 0 else { return [] }
-        let mid = CGPoint(x: side / 2, y: side / 2)
-        if count == 1 { return [mid] }
-        let radius = min(side * 0.2, 40 + Double(count) * 6)
-        return (0..<count).map { i in
-            let angle = 2 * Double.pi * Double(i) / Double(count) - Double.pi / 2
-            return CGPoint(x: mid.x + radius * cos(angle),
-                           y: mid.y + radius * sin(angle))
+    /// Agents grouped under the card they work on: the board's binding
+    /// (`card(forSession:)`), else the row's `originCard`. Singles are kept,
+    /// groups stay in row order, and rows with no card form one last group.
+    static func groups(rows: [Agent], board: Board) -> [FleetGroup] {
+        var order: [String] = []
+        var members: [String: [String]] = [:]
+        var noCard: [String] = []
+        for agent in rows {
+            let bound = board.card(forSession: agent.sessionId)?.id ?? ""
+            let key = bound.isEmpty ? agent.originCard : bound
+            if key.isEmpty {
+                noCard.append(agent.sessionId)
+                continue
+            }
+            if members[key] == nil { order.append(key) }
+            members[key, default: []].append(agent.sessionId)
+        }
+        var out: [FleetGroup] = order.map { key in
+            let card = board.cards.first { $0.id == key }
+            let title = card.map { $0.title.isEmpty ? "card \(key.prefix(6))" : $0.title }
+                ?? "card \(key.prefix(6))"
+            return FleetGroup(key: key, title: title, column: card?.column ?? "",
+                              sessionIds: members[key] ?? [])
+        }
+        if !noCard.isEmpty {
+            out.append(FleetGroup(key: "", title: "no card", column: "", sessionIds: noCard))
+        }
+        return out
+    }
+
+    // MARK: - Stations row
+
+    /// The daemon's stations without `you`, which is the chart's top node.
+    static func rowStations(_ all: [FleetStation]) -> [FleetStation] {
+        all.filter { $0.id != "you" }
+    }
+
+    /// Where a call flies: asks go up to You, anything the row does not hold
+    /// goes to `tools` by id.
+    static func anchor(forStation id: String, in row: [FleetStation] = []) -> FleetAnchor {
+        if id == "you" { return .you }
+        if row.isEmpty || row.contains(where: { $0.id == id }) { return .station(id) }
+        return .station("tools")
+    }
+
+    // MARK: - The board strip
+
+    static let lanes = ["prep", "backlog", "in_progress", "done"]
+    static let laneWords = ["prep": "Prep", "backlog": "Backlog",
+                            "in_progress": "In progress", "done": "Done"]
+
+    /// One card glides for this long.
+    static let cardGlide: Double = 1.0
+
+    /// Card id to column for the scope: every card, or one project's.
+    static func columns(cards: [BoardCard], project: String?) -> [String: String] {
+        var out: [String: String] = [:]
+        for card in cards where project == nil || card.project == project {
+            out[card.id] = card.column
+        }
+        return out
+    }
+
+    static func laneCounts(_ columns: [String: String]) -> [String: Int] {
+        var out = Dictionary(uniqueKeysWithValues: lanes.map { ($0, 0) })
+        for column in columns.values where out[column] != nil { out[column, default: 0] += 1 }
+        return out
+    }
+
+    /// Cards present in both snapshots whose column changed, by id. An empty
+    /// `previous` is a baseline, not a burst of moves.
+    static func cardMoves(previous: [String: String],
+                          current: [String: String]) -> [FleetCardMove] {
+        guard !previous.isEmpty else { return [] }
+        return current.keys.sorted().compactMap { id in
+            guard let was = previous[id], let now = current[id], was != now else { return nil }
+            return FleetCardMove(cardId: id, from: was, to: now)
         }
     }
 
-    /// Portrait edge: shrinks as the tab fills, so the middle stays legible.
+    /// Feed lines for moves given oldest first: newest first, at most `limit`.
+    static func moveLines(_ moves: [(FleetCardMove, title: String)], limit: Int = 4) -> [String] {
+        moves.reversed().prefix(max(0, limit)).map { move, title in
+            let from = laneWords[move.from] ?? move.from
+            let to = laneWords[move.to] ?? move.to
+            return "⇄ \(title.prefix(28))  \(from) → \(to)"
+        }
+    }
+
+    // MARK: - Hand-offs
+
+    /// A hand-off line is lit while the delegate is live; a sleeping one is
+    /// dark at once, whatever the wire still says.
+    static func handoffLit(target: String?, category: Category) -> Bool {
+        target != nil && (category == .running || category == .waiting)
+    }
+
+    // MARK: - Layout (computed, never measured)
+
+    /// Portrait edge: shrinks as the chart fills, so twenty still fit.
     static func portraitSize(count: Int) -> Double {
         switch count {
         case ...3: return 48
         case 4...6: return 40
-        default: return 32
+        case 7...12: return 32
+        default: return 26
         }
     }
+
+    static func layout(width: Double, leads: Int, groupSizes: [Int],
+                       stations: Int) -> FleetMapLayout {
+        let total = groupSizes.reduce(0, +)
+        let portrait = portraitSize(count: total)
+        let leadPortrait = 36.0
+        let youY = 22.0
+        let chiefY = 84.0
+        // Leads row: wraps past what the width holds.
+        let perRow = max(1, Int(width / 64))
+        let leadRows = max(1, Int((Double(max(leads, 1)) / Double(perRow)).rounded(.up)))
+        let leadPitch = 64.0
+        let leadRowH = leadPortrait + 30
+        let leadsTop = chiefY + 58
+        var leadPoints: [CGPoint] = []
+        for i in 0..<leads {
+            let row = i / perRow
+            let inRow = min(perRow, leads - row * perRow)
+            let col = i % perRow
+            let x = width / 2 + (Double(col) - Double(inRow - 1) / 2) * leadPitch
+            leadPoints.append(CGPoint(x: x, y: leadsTop + Double(row) * leadRowH))
+        }
+        let leadsBottom = leadsTop + Double(leadRows - 1) * leadRowH + leadPortrait / 2 + 22
+        // Board strip: four equal lanes.
+        let laneTop = leadsBottom + 12
+        let laneH = 30.0
+        let laneW = (width - 8) / 4
+        let laneRects = (0..<4).map {
+            CGRect(x: 4 + Double($0) * laneW, y: laneTop, width: laneW - 2, height: laneH)
+        }
+        // Groups flow left to right and wrap.
+        let pitch = portrait + 16
+        let rowH = portrait + 30
+        let maxCols = max(1, Int((width - 16) / pitch))
+        var frames: [FleetGroupFrame] = []
+        var cursorX = 4.0
+        var cursorY = laneTop + laneH + 26
+        var lineH = 0.0
+        for size in groupSizes {
+            let cols = max(1, min(size, maxCols))
+            let rows = max(1, Int((Double(size) / Double(cols)).rounded(.up)))
+            let w = Double(cols) * pitch + 8
+            let h = 16 + Double(rows) * rowH
+            if cursorX + w > width - 4 && cursorX > 4 {
+                cursorX = 4
+                cursorY += lineH + 6
+                lineH = 0
+            }
+            let rect = CGRect(x: cursorX, y: cursorY, width: w, height: h)
+            let centers = (0..<size).map { i in
+                CGPoint(x: rect.minX + 4 + pitch * (Double(i % cols) + 0.5),
+                        y: rect.minY + 16 + Double(i / cols) * rowH + portrait / 2 + 2)
+            }
+            frames.append(FleetGroupFrame(rect: rect, centers: centers))
+            cursorX += w + 6
+            lineH = max(lineH, h)
+        }
+        let groupsBottom = frames.isEmpty ? laneTop + laneH + 26 : cursorY + lineH
+        let stationsY = groupsBottom + 56
+        let n = max(1, stations)
+        let points = (0..<stations).map {
+            CGPoint(x: width * (Double($0) + 0.5) / Double(n), y: stationsY)
+        }
+        return FleetMapLayout(width: width, height: stationsY + 40,
+                              portrait: portrait, leadPortrait: leadPortrait,
+                              you: CGPoint(x: width / 2, y: youY),
+                              chief: CGPoint(x: width / 2, y: chiefY),
+                              leads: leadPoints, lanes: laneRects,
+                              groups: frames, stations: points)
+    }
+}
+
+enum FleetRole: String, Equatable { case chief, lead, support, agent }
+
+enum FleetAnchor: Equatable {
+    case you
+    case station(String)
+}
+
+struct FleetGroup: Equatable {
+    var key: String
+    var title: String
+    var column: String
+    var sessionIds: [String]
+}
+
+struct FleetGroupFrame: Equatable {
+    var rect: CGRect
+    var centers: [CGPoint]
+}
+
+struct FleetCardMove: Equatable {
+    var cardId: String
+    var from: String
+    var to: String
+}
+
+struct FleetMapLayout: Equatable {
+    var width: Double
+    var height: Double
+    var portrait: Double
+    var leadPortrait: Double
+    var you: CGPoint
+    var chief: CGPoint
+    var leads: [CGPoint]
+    var lanes: [CGRect]
+    var groups: [FleetGroupFrame]
+    var stations: [CGPoint]
 }

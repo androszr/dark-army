@@ -16,6 +16,14 @@ final class BoardFacetsTests: XCTestCase {
         return card
     }
 
+    func testDarkArmysOwnCardsWearOverwatch() {
+        XCTAssertEqual(BoardFacets.authorFace("dark-army"), "overwatch")
+        for other in ["user", "", "bob", "Dark-Army", "Dark Army", " dark-army",
+                      "8f1c2a4e-5b6d-4e7f-9a0b-1c2d3e4f5a6b"] {
+            XCTAssertEqual(BoardFacets.authorFace(other), "", other)
+        }
+    }
+
     func testBadgeWordsAndTheAddedLine() {
         XCTAssertEqual(BoardFacets.badge("owner"), "")
         XCTAssertEqual(BoardFacets.badge(""), "")
