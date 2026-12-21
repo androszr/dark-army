@@ -63,20 +63,6 @@ final class FleetMapRulesTests: XCTestCase {
         XCTAssertEqual(FleetMap.colorIndex(sessionId: "nobody", in: ids), 0)
     }
 
-    func testTiesGroupSessionsOnOneCardAndDropSingles() throws {
-        var board = Board()
-        board.available = true
-        var card = BoardCard()
-        card.id = "c1"
-        card.sessionId = "a"
-        board.cards = [card]
-        let rows = [try agent("a"), try agent("b", origin: "c1"),
-                    try agent("c", origin: "other")]
-        // "a" is bound to c1 through the board; "b" names c1 as its origin.
-        XCTAssertEqual(FleetMap.ties(rows: rows, board: board), [["a", "b"]])
-        XCTAssertTrue(FleetMap.ties(rows: [rows[2]], board: board).isEmpty)
-    }
-
     func testFeedFoldsRepeatedFinishedCallsAtOneStation() {
         let calls = [call(1, "files", .done), call(2, "files", .done),
                      call(3, "files", .done), call(4, "shell", .done, tool: "Bash")]
@@ -173,15 +159,157 @@ final class FleetMapRulesTests: XCTestCase {
                        ["shell": 1])
     }
 
-    func testGeometryStaysInsideTheSquare() {
-        let side = 496.0
-        for i in 0..<7 {
-            let p = FleetMap.stationPoint(index: i, count: 7, side: side)
-            XCTAssertTrue(p.x > 0 && p.x < side && p.y > 0 && p.y < side)
+    // MARK: - The org chart
+
+    private func mission(chief: String = "", support: String = "",
+                         main: String = "", extra: [String] = []) -> MissionSection {
+        var m = MissionSection(available: true, alive: true, sessionId: main)
+        var tabs: [MissionTab] = []
+        if !chief.isEmpty { tabs.append(MissionTab(id: "t-chief", sessionId: chief, alive: true, chief: true)) }
+        if !support.isEmpty { tabs.append(MissionTab(id: "t-support", sessionId: support, alive: true, support: true)) }
+        for (i, sid) in extra.enumerated() { tabs.append(MissionTab(id: "t\(i)", sessionId: sid, alive: true)) }
+        m.tabs = tabs
+        return m
+    }
+
+    func testRoleAgreesWithTheRailsSplit() throws {
+        let m = mission(chief: "c", support: "s", main: "m", extra: ["x"])
+        var stamped = try agent("o")
+        stamped.originBy = "mission"
+        var rows = [try agent("c"), try agent("s"), try agent("m"), try agent("x"),
+                    stamped, try agent("p1"), try agent("p2")]
+        rows[5].project = "alpha"
+        rows[6].project = "beta"
+        let roles = rows.map {
+            FleetMap.role(sessionId: $0.sessionId, originBy: $0.originBy, mission: m)
         }
-        XCTAssertEqual(FleetMap.portraitCenters(count: 1, side: side),
-                       [CGPoint(x: 248, y: 248)])
-        XCTAssertEqual(FleetMap.portraitCenters(count: 5, side: side).count, 5)
-        XCTAssertTrue(FleetMap.portraitCenters(count: 0, side: side).isEmpty)
+        XCTAssertEqual(roles, [.chief, .support, .lead, .lead, .lead, .agent, .agent])
+        let split = ProjectRailRules.split(rows, mission: m)
+        XCTAssertEqual(roles.filter { $0 == .chief }.count, split.chief)
+        XCTAssertEqual(roles.filter { $0 == .support }.count, split.support)
+        XCTAssertEqual(roles.filter { $0 == .lead }.count, split.mission)
+        XCTAssertEqual(roles.filter { $0 == .agent }.count, split.projects.count)
+    }
+
+    func testGroupsByCardThenOriginWithNoCardLast() throws {
+        var board = Board()
+        board.available = true
+        var card = BoardCard()
+        card.id = "c1"
+        card.title = "Fix login"
+        card.column = "in_progress"
+        card.sessionId = "a"
+        board.cards = [card]
+        let rows = [try agent("z"), try agent("a"), try agent("b", origin: "c1"),
+                    try agent("c", origin: "other")]
+        let groups = FleetMap.groups(rows: rows, board: board)
+        XCTAssertEqual(groups.map(\.key), ["c1", "other", ""])
+        XCTAssertEqual(groups[0].sessionIds, ["a", "b"])
+        XCTAssertEqual(groups[0].title, "Fix login")
+        XCTAssertEqual(groups[0].column, "in_progress")
+        XCTAssertEqual(groups[1].sessionIds, ["c"])
+        XCTAssertEqual(groups[1].title, "card other")
+        XCTAssertEqual(groups[2].title, "no card")
+        XCTAssertEqual(groups[2].sessionIds, ["z"])
+    }
+
+    func testTiersStackTopToBottom() {
+        let l = FleetMap.layout(width: 336, leads: 2, groupSizes: [3, 2], stations: 6)
+        XCTAssertLessThan(l.you.y, l.chief.y)
+        for lead in l.leads { XCTAssertLessThan(l.chief.y, lead.y) }
+        XCTAssertEqual(l.lanes.count, 4)
+        for lane in l.lanes {
+            for lead in l.leads { XCTAssertLessThan(lead.y, lane.minY) }
+            for g in l.groups { XCTAssertLessThan(lane.maxY, g.rect.minY) }
+        }
+        for g in l.groups {
+            for s in l.stations { XCTAssertLessThan(g.rect.maxY, s.y) }
+        }
+        XCTAssertEqual(l.stations.count, 6)
+        XCTAssertLessThanOrEqual(l.stations.map(\.y).max() ?? 0, l.height)
+    }
+
+    func testTwentyAgentsWrapWithoutOverlap() {
+        for width in [336.0, 616.0] {
+            let l = FleetMap.layout(width: width, leads: 3,
+                                    groupSizes: [5, 5, 4, 3, 2, 1], stations: 6)
+            XCTAssertEqual(l.portrait, 26)
+            let centers = l.groups.flatMap(\.centers)
+            XCTAssertEqual(centers.count, 20)
+            for c in centers {
+                XCTAssertTrue(c.x >= 0 && c.x <= width && c.y >= 0 && c.y <= l.height)
+            }
+            for i in 0..<centers.count {
+                for j in (i + 1)..<centers.count {
+                    let d = hypot(centers[i].x - centers[j].x, centers[i].y - centers[j].y)
+                    XCTAssertGreaterThanOrEqual(d, l.portrait, "\(i) \(j) at \(width)")
+                }
+            }
+            XCTAssertGreaterThan(Set(l.groups.map { $0.rect.minY }).count, 1)
+        }
+    }
+
+    func testStationsRowDropsYouInDaemonOrder() {
+        let all = ["you", "tools", "files", "shell", "skills", "web", "helpers"]
+            .map { FleetStation(id: $0, label: $0) }
+        XCTAssertEqual(FleetMap.rowStations(all).map(\.id),
+                       ["tools", "files", "shell", "skills", "web", "helpers"])
+    }
+
+    func testAnchorSendsAskCallsUpAndUnknownToTools() {
+        let row = ["tools", "files"].map { FleetStation(id: $0, label: $0) }
+        XCTAssertEqual(FleetMap.anchor(forStation: "you", in: row), .you)
+        XCTAssertEqual(FleetMap.anchor(forStation: "files", in: row), .station("files"))
+        XCTAssertEqual(FleetMap.anchor(forStation: "mystery", in: row), .station("tools"))
+    }
+
+    func testCardMovesAreColumnChangesOnly() {
+        XCTAssertTrue(FleetMap.cardMoves(previous: [:], current: ["a": "backlog"]).isEmpty)
+        let moves = FleetMap.cardMoves(
+            previous: ["b": "backlog", "a": "backlog", "gone": "done", "same": "prep"],
+            current: ["b": "in_progress", "a": "in_progress", "new": "prep", "same": "prep"])
+        XCTAssertEqual(moves, [FleetCardMove(cardId: "a", from: "backlog", to: "in_progress"),
+                               FleetCardMove(cardId: "b", from: "backlog", to: "in_progress")])
+    }
+
+    func testColumnsScopeToTheProject() {
+        var a = BoardCard(); a.id = "a"; a.project = "alpha"; a.column = "backlog"
+        var b = BoardCard(); b.id = "b"; b.project = "beta"; b.column = "done"
+        XCTAssertEqual(FleetMap.columns(cards: [a, b], project: "alpha"), ["a": "backlog"])
+        XCTAssertEqual(FleetMap.columns(cards: [a, b], project: nil).count, 2)
+    }
+
+    func testLaneCountsSumToTheScopedCards() {
+        let counts = FleetMap.laneCounts(["a": "backlog", "b": "backlog", "c": "done", "d": "weird"])
+        XCTAssertEqual(counts, ["prep": 0, "backlog": 2, "in_progress": 0, "done": 1])
+    }
+
+    func testMoveLinesNewestFirstCappedAtFourWithColumnWords() {
+        let titled = (1...6).map {
+            (FleetCardMove(cardId: "c\($0)", from: "backlog", to: "in_progress"), "Card \($0)")
+        }
+        let lines = FleetMap.moveLines(titled)
+        XCTAssertEqual(lines.count, 4)
+        XCTAssertEqual(lines[0], "⇄ Card 6  Backlog → In progress")
+        XCTAssertEqual(lines[3], "⇄ Card 3  Backlog → In progress")
+        let long = FleetMap.moveLines([(FleetCardMove(cardId: "x", from: "prep", to: "done"),
+                                        String(repeating: "w", count: 40))])
+        XCTAssertEqual(long[0], "⇄ " + String(repeating: "w", count: 28) + "  Prep → Done")
+    }
+
+    func testHandoffLitOnlyWhileTheDelegateIsLive() {
+        XCTAssertTrue(FleetMap.handoffLit(target: "mission", category: .running))
+        XCTAssertTrue(FleetMap.handoffLit(target: "support", category: .waiting))
+        for c in [Category.sleeping, .finished, .abandoned] {
+            XCTAssertFalse(FleetMap.handoffLit(target: "mission", category: c))
+        }
+        XCTAssertFalse(FleetMap.handoffLit(target: nil, category: .running))
+    }
+
+    func testPortraitSizeShrinksAtThirteen() {
+        XCTAssertEqual(FleetMap.portraitSize(count: 3), 48)
+        XCTAssertEqual(FleetMap.portraitSize(count: 12), 32)
+        XCTAssertEqual(FleetMap.portraitSize(count: 13), 26)
+        XCTAssertEqual(FleetMap.portraitSize(count: 20), 26)
     }
 }
