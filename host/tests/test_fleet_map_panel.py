@@ -40,12 +40,15 @@ def test_the_only_clock_is_a_timeline_paused_by_visibility_and_reduce_motion():
 
 def test_a_portrait_press_and_a_row_press_share_one_handler():
     view = _read("PanelView.swift")
-    assert view.count("tapRow(") >= 3
+    # The Map is the dashboard's centre now (21 Dec 2026): a face leaves the
+    # dashboard and opens the row through `show(_:)`, the same aiming the
+    # dashboard's own agent presses use; a mission face takes the mission path.
     assert "func tapRow(_ row: SectionRow)" in view
     assert "onSelect: { tapRow(row) }" in view
-    pane = view[view.index("private func fleetMapPane"):][:900]
-    assert "tapRow(row)" in pane
+    pane = view[view.index("private func dashboardMap"):][:1500]
+    assert "show(row)" in pane
     assert "isMission(row)" in pane
+    assert "markCameFromDashboard()" in pane
     assert "RailLayout.selectionAfterTap" in view[view.index("func tapRow"):][:900]
 
 
@@ -73,10 +76,15 @@ def test_the_section_is_decoded_and_carried_like_the_others():
 
 def test_the_map_and_the_feed_are_wired_in_the_rail():
     view = _read("PanelView.swift")
+    # Wired in the dashboard now, not a rail tab (21 Dec 2026).
     assert "case map = \"Map\"" in view
-    assert "} else if tab == .map {" in view
-    assert "fleetMapPane(mapRows)" in view
+    assert "} else if tab == .map {" not in view
+    assert "mapPane: { expanded in" in view
+    assert "dashboardMap(expanded: expanded)" in view
     assert "FleetMapPane(" in view
+    dashboard = _read("DashboardView.swift")
+    assert "mapPane(mapExpanded)" in dashboard
+    assert "FleetMapPane(" not in dashboard
     assert "client.snapshot.fleetActivity" in view
 
 
@@ -102,7 +110,7 @@ def test_mission_control_is_drawn_on_every_map():
 
 def test_the_org_chart_is_handed_the_mission_and_the_ring_is_gone():
     view = _read("PanelView.swift")
-    pane = view[view.index("private func fleetMapPane"):][:900]
+    pane = view[view.index("private func dashboardMap"):][:900]
     assert "mission: client.snapshot.mission" in pane
     code = _code("FleetMapView.swift") + _code("FleetMap.swift")
     assert "stationPoint(index:" not in code

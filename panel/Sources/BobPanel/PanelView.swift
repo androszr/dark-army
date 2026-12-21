@@ -78,9 +78,13 @@ struct PanelView: View {
         static let tucked: [Tab] = [.reports, .autopilot, .history, .scouting]
     }
 
-    /// The rail's tab — always one of `Tab.primary`. A tucked page never
-    /// lands here: it is `page`, so opening one leaves the rail as it was.
-    @State private var tab: Tab = .inbox
+    /// The rail's tab. The right side is the Chief column now
+    /// (`ChiefColumn`) and draws no tab strip, so this stays `.agents` — the
+    /// value under which a selected row's detail may fill the wide pane
+    /// (`Tab.showsFleet`). A tucked page never lands here: it is `page`.
+    @State private var tab: Tab = .agents
+    /// Bumped by a jump to Needs you; the Chief column lights that section.
+    @State private var needsFlash = 0
     /// The tucked page filling the wide pane (`Tab.tucked`), or nil. Each
     /// page draws its own controls in a column at its left edge; the right
     /// rail is not touched (5 Dec 2026).
@@ -801,15 +805,29 @@ struct PanelView: View {
                 // included, greyed out: a wedge only Quit recovers.
                 HStack(spacing: 0) {
                     widePane
-                    // The fleet rail: dragged between 360 and 640pt by the
+                        // Covered, never unmounted — the same rule as the board
+                        // under a detail: opacity, no hits, no VoiceOver.
+                        .opacity(dashboardOpen ? 0 : 1)
+                        .allowsHitTesting(!dashboardOpen)
+                        .accessibilityHidden(dashboardOpen)
+                        // Its hands off too: the covered detail kept its
+                        // tracking areas live, so the pointer over a dashboard
+                        // button was answered by whatever lay underneath it.
+                        .cursorAffordances(!dashboardOpen)
+                        // The dashboard fills the wide pane only: the Chief
+                        // column beside it stays visible and usable.
+                        .overlay {
+                            if dashboardOpen {
+                                dashboard(inbox: inbox)
+                            }
+                        }
+                    // The Chief column: dragged between 360 and 640pt by the
                     // divider, hidden by ⌥⌘0 or the bar's rail button, when the
                     // wide pane takes the room (`FleetRailLayout`).
                     if !railHidden {
                         FleetRailDivider(width: $railWidth,
                                          commit: { PanelPlacement.saveFleetRailWidth($0) })
-                        AgentFilterRail(filter: agentFilter, onText: { _ in reaimIfSelectionLeft() }) {
-                            rail(inbox: inbox)
-                        }
+                        chiefColumn(inbox: inbox)
                             .frame(maxHeight: .infinity, alignment: .top)
                             // Glass on: an inset glass inspector inside the rail's
                             // width (the frame below holds the total, the inset
@@ -817,20 +835,6 @@ struct PanelView: View {
                             .glassInsetPane()
                             .frame(width: railWidth)
                             .environment(\.fleetRailWidth, railWidth)
-                    }
-                }
-                // Covered, never unmounted — the same rule as the board
-                // under a detail: opacity, no hits, no VoiceOver.
-                .opacity(dashboardOpen ? 0 : 1)
-                .allowsHitTesting(!dashboardOpen)
-                .accessibilityHidden(dashboardOpen)
-                // Its hands off too: the covered rail and detail kept their
-                // tracking areas live, so the pointer over a dashboard
-                // button was answered by whatever lay underneath it.
-                .cursorAffordances(!dashboardOpen)
-                .overlay {
-                    if dashboardOpen {
-                        dashboard(inbox: inbox)
                     }
                 }
             }
@@ -1022,6 +1026,10 @@ struct PanelView: View {
     /// Drops a selection whose row is no longer listed. Also run from the
     /// rail's shell on every keystroke in the filter, so the detail pane does
     /// not keep an agent the filter just hid until the typing pause ends.
+    /// Whether opening the panel aims the selection at the top waiter — off
+    /// with the agents table.
+    private var aimsAtAttention: Bool { false }
+
     private func reaimIfSelectionLeft() {
         let ids = Set(visibleRows.map(\.id))
         if RailLayout.reaimAfterListChange(selected: selected, listed: ids) {
@@ -1097,11 +1105,9 @@ struct PanelView: View {
     private func handle(_ intent: TriageIntent) {
         switch intent {
         case .focusFilter:
-            // The filter lives on the fleet rail: asking for it brings a
-            // hidden rail back (⌥⌘0).
-            setRailHidden(false)
-            setProjectsVisible(true)
-            filterFocused = true
+            // The agents table and its filter field left the right side with
+            // the Chief column; there is no field for the key to focus.
+            break
         case .clearFilter:
             filter = ""
             filterFocused = false
@@ -1234,6 +1240,9 @@ struct PanelView: View {
         // An open page owns the arrows' surface: walking the rail under it
         // would pick a row and close the page from beneath the reader.
         guard page == nil else { return }
+        // With no agents table on the right, an arrow only walks between
+        // agents while one is already open; from the board it picks nothing.
+        guard selected != nil, !dashboardOpen else { return }
         let items = visibleItems
         guard !items.isEmpty else { return }
         // Arming is aimed at the row it was pressed on. Moving off that row
@@ -1292,23 +1301,19 @@ struct PanelView: View {
         }
     }
 
-    /// ⌃Tab / ⌃⇧Tab: the rail's tabs — Inbox, Agents, Map, History,
-    /// Reports — in order, wrapping, exactly as pressing the tab would. A
-    /// plain Tab is AppKit's since 25 Sep 2026 and walks the drawn buttons;
-    /// a project tab is one of those buttons.
+    /// ⌃Tab / ⌃⇧Tab: the top bar's pages — Reports, Autopilot, History,
+    /// Scouting — in order, wrapping, with the board (no page) as the first
+    /// stop, exactly as pressing the chip would. The rail's tab strip is gone
+    /// (the Chief column has none); a plain Tab is AppKit's since 25 Sep 2026
+    /// and walks the drawn buttons.
     private func cycleRailTab(_ step: Int) {
-        let all = Tab.allCases
-        guard let i = all.firstIndex(of: shownTab) else { return }
+        let all: [Tab?] = [nil] + Tab.tucked.map { Optional($0) }
+        guard let i = all.firstIndex(where: { $0 == page }) else { return }
         let count = all.count
         let next = all[(i + step % count + count) % count]
         actions.disarm()
-        if Tab.tucked.contains(next) {
-            // A page fills the wide pane; the rail keeps its tab.
-            page = next
-        } else {
-            page = nil
-            tab = next
-        }
+        if dashboardOpen { dashboardOpen = false; backToDashboard = false }
+        page = next
         syncKeyFlags()
     }
 
@@ -1576,7 +1581,8 @@ struct PanelView: View {
                                       client: client,
                                       onInputFocus: { setStripEditing($0) },
                                       onTerminalFocus: { keys.terminalFocused = $0 },
-                                      answers: { missionAnswers($0) })
+                                      answers: { missionAnswers($0) },
+                                      chiefInColumn: !railHidden)
                                   .frame(maxWidth: .infinity, maxHeight: .infinity)
                               }) { sid in
                     if let row = liveRows.first(where: { $0.agent.sessionId == sid }) {
@@ -1696,7 +1702,7 @@ struct PanelView: View {
             if let own {
                 ChiefOwnQuestionCard(text: ChiefOwnQuestionRules.text(own),
                                      options: own.question.options,
-                                     onOpen: { openChiefFromBanner(surface: "chief_tab") })
+                                     onOpen: { openChiefFromBanner(surface: "column") })
                     .padding(.horizontal, 12)
                     .padding(.top, 12)
             }
@@ -2168,6 +2174,12 @@ struct PanelView: View {
     /// the two would ping-pong. Raw `attentionRows` spans every tab and is
     /// deliberately not consulted here.
     private func selectTopAttentionIfNeeded() {
+        // The right side lists no agents any more (the Chief column's Needs
+        // you list is what the panel opens onto), so there is no row for the
+        // highlight to land on, and a selection opens a detail over the
+        // board: nothing selects itself. A press, a banner tap or a focus
+        // request still selects through `show(_:)`.
+        if !aimsAtAttention { return }
         // A card was just revealed on the board, and the board is what the
         // reader asked for: the top waiter's detail must not cover it. Read,
         // not consumed — the same hold has to survive to the snapshot aim
@@ -2251,7 +2263,6 @@ struct PanelView: View {
         actions.disarm()
         // A request for a row outranks a card hold.
         revealedForCard = false
-        if tab == .inbox { PanelUsage.shared.stamp(.inbox) }
         tab = .agents
         // A filter is a view of the fleet, and the row asked for may not be in
         // it. Clearing it is the same call the disclosure makes when it folds.
@@ -2650,56 +2661,37 @@ struct PanelView: View {
             onSelect: selectTab)
     }
 
-    /// The fleet, as a right rail. BrandBar and the board sit outside this
-    /// stack so a second identity row does not appear above the list.
-    ///
-    /// Token chips stay in `header` (`SidebarUsageBand`) — the htop table
-    /// does not replace them.
-    private func rail(inbox: [InboxItem]) -> some View {
-        VStack(spacing: 0) {
-            header
-            VStack(spacing: 0) {
-                tabs(blocking: inbox.count)
-                if tab.showsFleet { projectTabStrip }
-                if tab == .agents, offersAdhocTerminal {
-                    AdhocTerminalButton {
-                        adhocRefusal = ""
-                        adhocSheetShown = true
+    /// The Chief column — the right side on every top view
+    /// (`ChiefColumn.swift`). BrandBar and the board sit outside it.
+    private func chiefColumn(inbox: [InboxItem]) -> some View {
+        ChiefColumn(
+            client: client,
+            needsCount: inbox.count,
+            flash: needsFlash,
+            hasOwnQuestion: chiefOwnQuestionShown,
+            onOpenChief: { openChiefFromBanner(surface: "column") },
+            counts: {
+                VStack(spacing: 0) {
+                    header
+                    if offersAdhocTerminal {
+                        AdhocTerminalButton {
+                            adhocRefusal = ""
+                            adhocSheetShown = true
+                        }
                     }
+                    checklistBand
+                    enrolmentBanner
                 }
-                if showsProjectFacts, case .project(let name) = resolvedTab {
-                    // Half a minute is the resolution of the figure it draws
-                    // (`lastActive` is rounded to the minute on the way in),
-                    // and it keeps counting while the fleet section is quiet.
-                    TimelineView(.periodic(from: .now, by: 30)) { context in
-                        ProjectFactsBar(
-                            line: factsLine(
-                                for: name,
-                                now: context.date.timeIntervalSince1970))
-                    }
-                }
-                if tab == .agents, showsFilter { filterField }
-                Divider()
-            }
-
-            // The first-run checklist, above whatever the tab shows — so the
-            // default Inbox opening carries it and nothing below is hidden
-            // or unmounted by it.
-            // Everything below the chrome is content and stays opaque Signal,
-            // so the rows keep their dark ground on the glass inspector. The
-            // wrapper exists only where glass is on.
-            GlassReader { glass in
-            if glass {
-                VStack(spacing: 0) { railBody(inbox: inbox) }
-                    .frame(maxHeight: .infinity)
-                    .background(Theme.bg)
-            } else {
-                railBody(inbox: inbox)
-            }
-            }
-        }
-        .backgroundUnlessGlass(Theme.bg)
-        // A sheet on the panel window, `DraftsSheet`'s pattern. The rail
+            },
+            needs: {
+                InboxView(client: client, board: board,
+                          groups: Inbox.groups(inbox), onOpen: open(item:),
+                          faceFor: inboxFace(for:),
+                          onOpenBoard: { showBoard() })
+            },
+            asks: { chiefAsksPane },
+            chat: { chiefColumnChat })
+        // A sheet on the panel window, `DraftsSheet`'s pattern. The column
         // is deliberately **not** `.disabled` while it is up: `isEnabled`
         // propagates into the sheet and would grey out its own Cancel.
         .sheet(isPresented: $adhocSheetShown) {
@@ -2720,32 +2712,50 @@ struct PanelView: View {
         }
     }
 
-    /// The rail's body under its chrome: the checklist, the enrolment banner
-    /// and whichever tab is showing.
+    /// His own question to the person is on the board of the column.
+    private var chiefOwnQuestionShown: Bool {
+        let chiefIds = Set(snapshot.mission.tabs.filter(\.chief).map(\.sessionId)
+            .filter { !$0.isEmpty })
+        return ChiefOwnQuestionRules.row(waiting: snapshot.agents.waiting,
+                                         chiefIds: chiefIds) != nil
+    }
+
+    /// The Chief Agent's chat, mounted in the column and nowhere else: his
+    /// conversation with its question dock and the composer with hold-to-talk.
+    /// None alive: one line and an Open press.
     @ViewBuilder
-    private func railBody(inbox: [InboxItem]) -> some View {
-            checklistBand
-
-            if tab == .agents { enrolmentBanner }
-
-            if tab == .inbox {
-                InboxView(client: client, board: board,
-                          groups: Inbox.groups(inbox), onOpen: open(item:),
-                          faceFor: inboxFace(for:),
-                          onOpenBoard: { showBoard() })
-                    .frame(maxHeight: .infinity)
-            } else if tab == .chief {
-                chiefAsksPane
-            } else if tab == .map {
-                // Before `allEmpty`: Lead Agents alone still draws a map.
-                fleetMapPane(mapRows)
-            } else if allEmpty {
-                empty
-            } else if processRows.isEmpty, !filter.isEmpty {
-                noMatches
-            } else {
-                processSplit
+    private var chiefColumnChat: some View {
+        let mission = snapshot.mission
+        if let tab = ProjectRailRules.chiefTab(in: mission), !tab.sessionId.isEmpty {
+            let status = CommRules.status(
+                available: mission.available, alive: tab.alive,
+                exited: false, sessionId: tab.sessionId,
+                rowState: snapshot.agents.row(session: tab.sessionId)?.1 ?? "")
+            MissionChatPane(session: tab.sessionId, client: client,
+                            status: status,
+                            onInputFocus: { setStripEditing($0) },
+                            onShowTerminal: { pressSupport(tab.id) },
+                            name: ChiefAgent.title,
+                            chief: true,
+                            answers: missionAnswers(tab.sessionId))
+                .equatable()
+                .id(tab.sessionId)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .modifier(MissionFocusHeartbeat(session: tab.sessionId, client: client))
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("The Chief Agent is off duty. Open him to talk to your agents.")
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Open Chief Agent") { openChiefFromBanner(surface: "column") }
+                    .clickable()
+                    .controlSize(.small)
+                    .buttonStyle(.bordered)
             }
+            .padding(14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
     }
 
     /// Whether + TERMINAL is drawn. One read of `AdhocSpawn.shouldOffer`, so
@@ -3034,8 +3044,8 @@ struct PanelView: View {
         })
     }
 
-    /// What the Map tab draws: the selected project's live agents (every
-    /// live agent when no project tab is chosen), then Lead Agents'
+    /// What the dashboard's Map draws: the selected project's live agents
+    /// (every live agent when no project is chosen), then Lead Agents'
     /// sessions, which belong to no project and so are on every map.
     private var mapRows: [SectionRow] {
         let project = tabSlices?.live ?? byStart(liveRows)
@@ -3045,16 +3055,13 @@ struct PanelView: View {
                                 mission: snapshot.mission)
     }
 
-    private func isMission(_ row: SectionRow) -> Bool {
-        missionLiveRows.contains { $0.id == row.id }
-    }
-
-    /// The Map tab's pane: the rows above, the daemon's activity section and
-    /// the board's cards. A portrait press is a row press (`tapRow`);
-    /// Lead Agents' portrait opens the Terminals view instead, where
-    /// its terminal lives, and the Chief or a Support Agent opens its own tab.
-    private func fleetMapPane(_ live: [SectionRow]) -> some View {
-        FleetMapPane(agents: live,
+    /// The Map, embedded in the dashboard (`FleetMapPane`, the view the Map
+    /// tab drew). A portrait press leaves the dashboard the way the
+    /// dashboard's own agent presses do: a project agent opens its row in the
+    /// wide pane, Lead Agents' own tabs open in the Terminals view, and the
+    /// way back leads to the dashboard.
+    private func dashboardMap(expanded: Bool) -> some View {
+        FleetMapPane(agents: mapRows,
                      activity: client.snapshot.fleetActivity,
                      board: client.snapshot.board,
                      mission: client.snapshot.mission,
@@ -3064,29 +3071,42 @@ struct PanelView: View {
                      reduceMotion: reduceMotion,
                      selected: selected,
                      onSelect: { row in
-                         trackMapPress(row)
-                         if isMission(row) { pressMissionRow(row) } else { tapRow(row) }
+                         trackMapPress(row, where: expanded ? "map_full" : "dashboard")
+                         if isMission(row) {
+                             pressMissionRow(row)
+                         } else {
+                             leaveDashboard()
+                             show(row)
+                         }
+                         markCameFromDashboard()
                      })
             .frame(maxHeight: .infinity, alignment: .top)
     }
 
-    /// Count which tier of the org chart a press reached (the tier word only).
-    private func trackMapPress(_ row: SectionRow) {
+    private func isMission(_ row: SectionRow) -> Bool {
+        missionLiveRows.contains { $0.id == row.id }
+    }
+
+    /// Count which tier of the org chart a press reached (the tier word only)
+    /// and where the Map was drawn (`dashboard` or `map_full`).
+    private func trackMapPress(_ row: SectionRow, where place: String) {
         let role = FleetMap.role(sessionId: row.agent.sessionId, originBy: row.agent.originBy,
                                  mission: client.snapshot.mission)
-        PanelAnalytics.track("fleet_map_portrait_pressed", ["tier": role.rawValue])
+        PanelAnalytics.track("fleet_map_portrait_pressed",
+                             ["tier": role.rawValue, "where": place])
     }
 
     /// A mission-tier portrait: a mission tab's own conversation (the Chief
     /// Agent's, a Support Agent's, an extra Lead Agents tab), else Lead Agents'
-    /// main terminal.
+    /// main terminal. Over the dashboard each press opens it (`pressSupport`
+    /// and `pressMission` leave the dashboard first).
     private func pressMissionRow(_ row: SectionRow) {
         let sid = row.agent.sessionId
         if let tab = client.snapshot.mission.tabs.first(where: {
             $0.sessionId == sid && !$0.sessionId.isEmpty
         }) {
             pressSupport(tab.id)
-        } else if !(terminalsOpen && terminalsMission) {
+        } else {
             pressMission()
         }
     }
@@ -3173,14 +3193,7 @@ struct PanelView: View {
         // flush they read as one striped block, and two facts about two
         // different budgets are not one fact.
         VStack(alignment: .leading, spacing: 0) {
-            // The Chief Agent's banner: always there, an alert while he
-            // waits on the person, gone while his conversation shows
-            // (`ChiefBanner.swift`).
-            ChiefBanner(client: client,
-                        missionShown: terminalsOpen && terminalsMission && !dashboardOpen,
-                        onOpen: { openChiefFromBanner() })
             tallies
-            SidebarUsageBand(client: client)
             // Fleet-level signals: facts about the *account*, not about any one
             // row. The daemon has always sent these and the panel decoded them
             // into nothing. "84% of the 5h budget with three agents running" is
@@ -3214,52 +3227,6 @@ struct PanelView: View {
 
     private var hasSignals: Bool {
         !snapshot.signals.isEmpty || snapshot.reconcilerAvailable == false
-    }
-
-    private func tabs(blocking: Int) -> some View {
-        // The badge and the top bar draw the same number — every entry, since
-        // nothing FYI is listed any more.
-        HStack(spacing: 0) {
-            ForEach(Tab.primary, id: \.self) { item in
-                Button {
-                    tab = item
-                } label: {
-                    HStack(spacing: 4) {
-                        GlassReader { on in
-                            Text(item.rawValue.uppercased())
-                                .font(Theme.mono(10, weight: tab == item ? .semibold : .regular))
-                                .tracking(0.8)
-                                .foregroundStyle(tab == item ? Theme.phosphor
-                                                 : (on ? Theme.muted : Theme.faint))
-                                .fixedSizeWhenGlass()
-                        }
-                        // The same number the top bar draws, from the same
-                        // function: two readouts of one count, never two rules.
-                        if item == .inbox, blocking > 0 {
-                            Text("\(blocking)")
-                                .font(Theme.mono(10, weight: .semibold))
-                                .foregroundStyle(Theme.needsYou)
-                        }
-                        if item == .chief, !snapshot.mission.chiefAsks.isEmpty {
-                            Text("\(ChiefAsks.count(snapshot.mission.chiefAsks))")
-                                .font(Theme.mono(10, weight: .semibold))
-                                .foregroundStyle(Theme.attention)
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-                    .background(tab == item ? Theme.well : Color.clear)
-                    .quietHover()
-                }
-                .buttonStyle(.plain)
-                .clickable()
-                .reportsKeyboardFocus()
-            }
-        }
-        .modifier(RailTabSwitchLook())
-        .padding(.horizontal, 12)
-        .padding(.top, 8)
-        .padding(.bottom, 8)
     }
 
     /// A top-bar page chip: open that page in the wide pane, or — pressed
@@ -3332,14 +3299,11 @@ struct PanelView: View {
             },
             onPage: { target in
                 leaveDashboard()
-                if Tab.tucked.contains(target) {
-                    if page != target { openPage(target) }
-                } else {
-                    showBoard()
-                    tab = target
-                    syncKeyFlags()
-                }
+                if page != target { openPage(target) }
                 markCameFromDashboard()
+            },
+            mapPane: { expanded in
+                AnyView(dashboardMap(expanded: expanded))
             },
             onMission: {
                 leaveDashboard()
@@ -3411,7 +3375,7 @@ struct PanelView: View {
     /// the wide pane.
     private func openInbox() {
         showBoard()
-        tab = .inbox
+        needsFlash += 1
     }
 
     // MARK: - The fleet rail and the command palette (UI audit B4)
@@ -3461,7 +3425,11 @@ struct PanelView: View {
             switch name {
             case "Board": showBoard()
             case "Terminals": if !terminalsOpen { toggleTerminals() }
-            case "Inbox": openInbox()
+            case "Inbox", "Needs you": openInbox()
+            case "Dashboard": if !dashboardOpen { toggleDashboard() }
+            // The old rail tabs: the agents are on the Map in the dashboard.
+            case "Agents", "Map": if !dashboardOpen { toggleDashboard() }
+            case "Chief": openChiefFromBanner(surface: "palette")
             default:
                 guard let next = Tab(rawValue: name) else { return }
                 if Tab.tucked.contains(next) {

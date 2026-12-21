@@ -77,12 +77,13 @@ enum CommandPalette {
     }
 
     /// The views, in the brand bar's and the rail's order, with the key
-    /// that walks to them. ⌃⇥ walks the rail's five tabs; Board and
-    /// Terminals are the bar's segments and have no key.
+    /// that walks to them. ⌃⇥ walks the board and the tucked pages; the
+    /// dashboard, Board and Terminals are the bar's segments and have no
+    /// key. Needs you and Chief are the Chief column's two parts.
     static let views: [(name: String, shortcut: String)] = [
-        (name: "Inbox", shortcut: "⌃⇥"),
-        (name: "Agents", shortcut: "⌃⇥"),
-        (name: "Map", shortcut: "⌃⇥"),
+        (name: "Dashboard", shortcut: ""),
+        (name: "Needs you", shortcut: ""),
+        (name: "Chief", shortcut: ""),
         (name: "Board", shortcut: ""),
         (name: "Terminals", shortcut: ""),
         (name: "Reports", shortcut: "⌃⇥"),
@@ -125,8 +126,6 @@ enum CommandPalette {
         }
         out.append(Entry(id: "window:keys", group: .window, title: "Keyboard shortcuts",
                          detail: "", shortcut: "?", action: .intent(.toggleKeys)))
-        out.append(Entry(id: "window:filter", group: .window, title: "Filter agents",
-                         detail: "", shortcut: "/", action: .intent(.focusFilter)))
         out.append(Entry(id: "project:", group: .projects, title: "All projects",
                          detail: "", shortcut: "", action: .project("")))
         for project in projects {

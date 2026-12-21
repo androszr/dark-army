@@ -237,12 +237,9 @@ struct DashboardView: View {
                 machine
                 resources
                 tiles(inbox: inbox, shownInbox: shownInbox, shownLive: shownLive)
-                decisions(inbox: inbox, shown: shownInbox)
-                fleet(all: live, shown: shownLive)
-                missionControl
+                mapBox
                 limits
                 localModelBox
-                pipeline(shownLive: shownLive)
                 jumps
             }
             .padding(14)
@@ -540,148 +537,7 @@ struct DashboardView: View {
         }
     }
 
-    // MARK: - decide now
-
-    private func decisions(inbox: [PhoneInboxItem], shown: [PhoneInboxItem]) -> some View {
-        let cut = DashboardRules.shown(count: shown.count, cap: 6)
-        return DashBox(title: "decide now", symbol: "signpost.right",
-                       warn: !inbox.isEmpty, trailing: "needs you",
-                       onTrailing: { showingInbox = true }) {
-            if shown.isEmpty {
-                DashEmpty(text: inbox.isEmpty ? "Nothing is waiting on you."
-                                              : "Nothing is waiting on you here.")
-            } else {
-                ForEach(shown[..<cut.rows]) { item in
-                    DecryptButton(action: { open(item) }) {
-                        HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            Text(item.kind.word.lowercased())
-                                .font(Theme.mono(11, weight: .bold))
-                                .foregroundStyle(Theme.amber)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.title)
-                                    .font(Theme.prose(14, weight: .semibold))
-                                    .foregroundStyle(Theme.phosphorBright)
-                                // The first line only: the whole of it is
-                                // one press away, on the screen it opens.
-                                Text(item.project.isEmpty ? headline(item.detail)
-                                     : item.project + " · " + headline(item.detail))
-                                    .font(Theme.mono(11))
-                                    .foregroundStyle(Theme.dim)
-                            }
-                            Spacer(minLength: 4)
-                            if item.since > 0 { ageClock(since: item.since) }
-                        }
-                        .padding(.horizontal, 12).padding(.vertical, 9)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel("Open \(item.title)")
-                    Divider().overlay(Theme.hair)
-                }
-                if cut.more > 0 {
-                    DashFoot(text: "\(cut.more) more — open Needs you",
-                             action: { showingInbox = true })
-                }
-            }
-            if let elsewhere = DashboardRules.elsewhere(total: inbox.count, shown: shown.count) {
-                DashFoot(text: elsewhere, action: { showingInbox = true }, warn: true)
-            }
-        }
-    }
-
-    private func headline(_ detail: String) -> String {
-        detail.split(separator: "\n", omittingEmptySubsequences: true).first
-            .map(String.init) ?? detail
-    }
-
-    private func open(_ item: PhoneInboxItem) {
-        if PhoneInboxRoute.opens(item, snapshot: snapshot) {
-            PhoneInboxRoute.open(item, snapshot: snapshot, sheets: sheets,
-                                     choice: choice)
-        } else {
-            // An orphan permission is answered where it is listed.
-            showingInbox = true
-        }
-    }
-
-    /// A row's age, ticking on the second.
-    private func ageClock(since: Double) -> some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            Text(FleetAge.text(startedAt: since, now: context.date.timeIntervalSince1970))
-                .font(Theme.mono(11).monospacedDigit())
-                .foregroundStyle(Theme.dim)
-        }
-        .accessibilityHidden(true)
-    }
-
-    // MARK: - live fleet
-
-    private func fleet(all: [FleetView.Row], shown: [FleetView.Row]) -> some View {
-        let cut = DashboardRules.shown(count: shown.count, cap: 8)
-        return DashBox(title: "live fleet", symbol: "terminal", warn: false,
-                       trailing: "fleet", onTrailing: { PhoneRouter.shared.go(.fleet) }) {
-            if shown.isEmpty {
-                DashEmpty(text: all.isEmpty ? "No session is running."
-                                            : "No session is running here.")
-            } else {
-                ForEach(shown[..<cut.rows]) { row in
-                    DecryptButton(action: { sheets.show(.agent(row.agent, row.category)) }) {
-                        HStack(spacing: 8) {
-                            StateDot(category: row.category)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(name(row.agent))
-                                    .font(Theme.mono(12, weight: .bold))
-                                    .foregroundStyle(Theme.phosphorBright)
-                                Text(row.agent.project.isEmpty ? doing(row.agent)
-                                     : row.agent.project + " · " + doing(row.agent))
-                                    .font(Theme.mono(11))
-                                    .foregroundStyle(Theme.dim)
-                            }
-                            if LocalMark.shown(row.agent) {
-                                Text(LocalMark.word(row.agent))
-                                    .font(Theme.mono(10, weight: .bold))
-                                    .foregroundStyle(Theme.phosphor)
-                                    .padding(.horizontal, 3)
-                                    .overlay(Rectangle().strokeBorder(Theme.phosphor.opacity(0.6),
-                                                                      lineWidth: 1))
-                                    .accessibilityHidden(true)
-                            }
-                            Spacer(minLength: 4)
-                            // The Fleet row's estimated-progress ring
-                            // (`PhoneProcessRow.estimateLine`), compact.
-                            if let est = snapshot.board.card(forSession: row.agent.sessionId)?.runEstimate {
-                                HStack(spacing: 4) {
-                                    EstimateRing(fraction: RunEstimate.fraction(est),
-                                                 over: est.over, size: 13)
-                                    Text(est.over ? "over" : RunEstimate.percent(est))
-                                        .font(Theme.mono(11).monospacedDigit())
-                                        .foregroundStyle(est.over ? Theme.amber : Theme.dim)
-                                }
-                                .accessibilityLabel(RunEstimate.spoken(est))
-                            }
-                            if let start = row.agent.startedAt, start > 0 {
-                                ageClock(since: start)
-                            }
-                            if let ctx = row.agent.metrics.ctxUsedPct {
-                                Text("\(Int(ctx.rounded()))%")
-                                    .font(Theme.mono(11)).foregroundStyle(Theme.dim)
-                            }
-                        }
-                        .padding(.horizontal, 12).padding(.vertical, 7)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel("\(name(row.agent)), \(doing(row.agent))")
-                }
-                if cut.more > 0 {
-                    DashFoot(text: "\(cut.more) more — open Fleet",
-                             action: { PhoneRouter.shared.go(.fleet) })
-                }
-            }
-        }
-    }
+    // MARK: - row helpers
 
     private func name(_ agent: Agent) -> String {
         agent.nickname.isEmpty ? String(agent.sessionId.prefix(6)) : agent.nickname
@@ -693,41 +549,41 @@ struct DashboardView: View {
         return agent.currentTool.isEmpty ? "—" : agent.currentTool
     }
 
-    // MARK: - Lead Agents
+    private func stages(shownLive: [FleetView.Row]) -> [DashboardRules.Stage] {
+        let board = snapshot.board
+        let deployed = board.deploy.projects
+            .filter { DashboardRules.inScope($0.project, chosen: chosen) }
+            .reduce(0) { $0 + $1.cards.count }
+        let counts: [String: Int]
+        if narrowed {
+            counts = DashboardRules.columnCounts(board.cards
+                .filter { DashboardRules.inScope($0.project, chosen: chosen) }.map(\.column))
+        } else {
+            counts = board.counts.isEmpty
+                ? DashboardRules.columnCounts(board.cards.map(\.column)) : board.counts
+        }
+        return DashboardRules.stages(counts: counts, working: workingCount(shownLive),
+                                     deploy: deployed)
+    }
 
-    private var missionControl: some View {
-        let rows = missionRows
-        let mission = snapshot.mission
-        return DashBox(title: "lead agents · " + DashboardRules.missionCount(rows.count),
-                       symbol: "dot.radiowaves.left.and.right", warn: false,
-                       tag: narrowed ? "all projects" : nil,
-                       trailing: "comm", onTrailing: { PhoneRouter.shared.go(.comm) }) {
-            if rows.isEmpty {
-                DashEmpty(text: "No Lead Agents is open.")
-            } else {
-                ForEach(rows) { row in
-                    let tab = DashboardRules.missionTab(
-                        sessionId: row.agent.sessionId, mainSessionId: mission.sessionId,
-                        mainName: mission.mainName, tabs: mission.tabs)
-                    let line = DashboardRules.missionLine(title: row.agent.name,
-                                                          running: row.category == .running)
-                    DecryptButton(action: { PhoneRouter.shared.go(.comm) }) {
-                        HStack(spacing: 8) {
-                            StateDot(category: row.category)
-                            Text(tab)
-                                .font(Theme.mono(12, weight: .bold))
-                                .foregroundStyle(Theme.phosphorBright)
-                            Text(line)
-                                .font(Theme.mono(11)).foregroundStyle(Theme.phosphorBright)
-                            Spacer(minLength: 4)
-                        }
-                        .padding(.horizontal, 12).padding(.vertical, 7)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel("Lead Agents \(tab), \(line)")
-                }
+    // MARK: - the Map
+
+    /// The org chart (`FleetMapScreen`, the Menu's Map) as the page's centre,
+    /// after the tiles; a press on a face opens that agent's sheet as it
+    /// does there. An older Mac that publishes no fleet activity draws
+    /// nothing here, and the Menu's tile keeps its "not yet" page.
+    @ViewBuilder
+    private var mapBox: some View {
+        if snapshot.fleetActivity.available {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("map")
+                    .font(Theme.mono(11)).foregroundStyle(Theme.dim)
+                    .accessibilityAddTraits(.isHeader)
+                FleetMapScreen(client: client, selected: true)
+                    .frame(height: 520)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.corner))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.corner)
+                        .stroke(Theme.rule, lineWidth: 1))
             }
         }
     }
@@ -812,60 +668,6 @@ struct DashboardView: View {
         }
     }
 
-    // MARK: - pipeline
-
-    private func stages(shownLive: [FleetView.Row]) -> [DashboardRules.Stage] {
-        let board = snapshot.board
-        let deployed = board.deploy.projects
-            .filter { DashboardRules.inScope($0.project, chosen: chosen) }
-            .reduce(0) { $0 + $1.cards.count }
-        let counts: [String: Int]
-        if narrowed {
-            counts = DashboardRules.columnCounts(board.cards
-                .filter { DashboardRules.inScope($0.project, chosen: chosen) }.map(\.column))
-        } else {
-            counts = board.counts.isEmpty
-                ? DashboardRules.columnCounts(board.cards.map(\.column)) : board.counts
-        }
-        return DashboardRules.stages(counts: counts, working: workingCount(shownLive),
-                                     deploy: deployed)
-    }
-
-    private func pipeline(shownLive: [FleetView.Row]) -> some View {
-        DashBox(title: "pipeline", symbol: "arrow.triangle.branch", warn: false,
-                trailing: "board", onTrailing: { PhoneRouter.shared.go(.board) }) {
-            LazyVGrid(columns: columns, spacing: 8) {
-                ForEach(stages(shownLive: shownLive), id: \.column) { stage in
-                    DecryptButton(action: { PhoneRouter.shared.go(.board) }) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(alignment: .firstTextBaseline) {
-                                Text(stage.name)
-                                    .font(Theme.prose(13, weight: .semibold))
-                                    .foregroundStyle(Theme.phosphorBright)
-                                Spacer(minLength: 2)
-                                Text("\(stage.count)")
-                                    .font(Theme.mono(18, weight: .bold).monospacedDigit())
-                                    .foregroundStyle(stage.warn ? Theme.amber : Theme.phosphorBright)
-                            }
-                            Text(stage.note)
-                                .font(Theme.mono(11)).foregroundStyle(Theme.dim)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .padding(10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: Theme.corner)
-                            .stroke(stage.warn ? Theme.amber.opacity(0.6) : Theme.rule, lineWidth: 1))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel("\(stage.name), \(stage.count), \(stage.note)")
-                }
-            }
-            .padding(12)
-        }
-    }
-
     // MARK: - jumps: the gateway
 
     /// Every other place in the app, one press away: the three tabs, the
@@ -877,7 +679,6 @@ struct DashboardView: View {
                 .accessibilityAddTraits(.isHeader)
             LazyVGrid(columns: columns, spacing: 8) {
                 DashJump(title: "Needs you", symbol: "exclamationmark.bubble") { showingInbox = true }
-                DashJump(title: "Fleet", symbol: "list.bullet") { PhoneRouter.shared.go(.fleet) }
                 DashJump(title: "Board", symbol: "rectangle.split.3x1") { PhoneRouter.shared.go(.board) }
                 DashJump(title: "Comm", symbol: "text.bubble") { PhoneRouter.shared.go(.comm) }
                 DashJump(title: "New card", symbol: "plus") { PhoneRouter.shared.openComposer() }
