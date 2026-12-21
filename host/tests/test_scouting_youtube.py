@@ -78,6 +78,8 @@ def test_a_video_card_is_titled_by_id_and_sent_to_phase_1v():
     assert "Phase 1V" in fields["prompt"]
     assert "slides.md" in fields["prompt"] and "every frame" not in fields["prompt"]
     assert "youtube_read.py" in fields["prompt"]
+    assert "open all the frames its look_frames lists" in fields["prompt"]
+    assert "research/watch.md" in fields["prompt"] and "open only" not in fields["prompt"]
     assert ".claude/skills/scouting/SKILL.md" in fields["prompt"]
     assert dispatch.prompt_refusal("claude", fields["prompt"]) is None
     assert scouting.is_page_card(fields)

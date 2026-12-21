@@ -188,8 +188,10 @@ def page_card_fields(url: str, today: str) -> dict:
             "reference's Phase 1V: youtube_read.py downloads it, transcribes "
             "its voice on this Mac, cuts its key frames and reads their "
             "words on this Mac; read the transcript and slides.md, the "
-            "slide text read on this Mac, and open only the frames its "
-            "look_frames lists), write scout/" + today
+            "slide text read on this Mac, open all the frames its "
+            "look_frames lists and write research/watch.md, a said / "
+            "shown / Dark Army section per chapter, before any idea), "
+            "write scout/" + today
             + "-scouting-<slug>/findings.json and report.md, check both, "
             "attach the report and close the card.")
         summary = ("Watch the YouTube video " + video + " (its frames and "
