@@ -153,6 +153,23 @@ final class RunHealthTests: XCTestCase {
         XCTAssertEqual(c.title, "t")
         XCTAssertNil(c.runHealth)
     }
+
+    func testChipLeadsWithTheSizeWordAndOnlyNonZeroCounters() {
+        var h = RunHealth()
+        h.sizeClass = "large"
+        h.asks = 3
+        h.attempts = 2
+        h.returns = 0
+        XCTAssertEqual(RunHealthLine.chip(h), "LARGE · asks 3 · attempt 2")
+        var calm = RunHealth()
+        calm.sizeClass = "typical"
+        calm.attempts = 1
+        XCTAssertEqual(RunHealthLine.chip(calm), "TYPICAL")
+        var back = RunHealth()
+        back.returns = 1
+        XCTAssertTrue(RunHealthLine.chip(back).hasPrefix("UNSIZED"))
+        XCTAssertEqual(RunHealthLine.chip(back), "UNSIZED · back 1")
+    }
 }
 
 final class ChangeRiskLabelTests: XCTestCase {

@@ -9,8 +9,8 @@ import Foundation
 /// (seven days). A provider with one window only (Grok's week) is drawn as one
 /// thick ring, so its long window takes the outer slot and there is no inner.
 /// Every other window an account reports — the per-model week (Fable) above
-/// all — is **minor**: one quiet line under the dial and a row in its details,
-/// never a ring.
+/// all — is **minor**: a row in the dial's details and a word in its spoken label,
+/// never a ring and never on the tile.
 ///
 /// The runs come from `UsageAccountRules`: one per provider, and within
 /// Claude one per account, in the band's order. A provider that has sent no
@@ -176,12 +176,6 @@ enum UsageDialRules {
             return UsageResetText.label(at: Date(timeIntervalSince1970: at), now: now)
         }
         return ""
-    }
-
-    /// The quiet line for the minor windows: "Fable 0%".
-    static func minorLine(_ dial: Dial) -> String {
-        dial.minor.map { "\(tag($0)) \(UsageChipText.figure(percent: $0.percent, stale: $0.stale))" }
-            .joined(separator: " · ")
     }
 
     /// The strip's tiers: calm under 75%, tight to 90%, critical from 90%.

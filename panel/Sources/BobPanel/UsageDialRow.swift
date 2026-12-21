@@ -5,7 +5,7 @@ import SwiftUI
 /// as the inner one, the fuller of the two in the centre, and a white tick on
 /// each ring at how far through its window the clock is — colour past the
 /// tick means the window is being spent faster than time passes. The
-/// per-model week (Fable) is one quiet line under the name.
+/// per-model week (Fable) is a row in the details, never on the tile.
 ///
 /// Hovering a dial opens its details; a click pins them open until the next
 /// click or a click elsewhere. Colour keeps the strip's tiers: green, amber
@@ -53,8 +53,8 @@ struct UsageDialView: View {
     let dial: UsageDialRules.Dial
     var email = ""
 
-    static let width: CGFloat = 92
-    static let ring: CGFloat = 58
+    static let width: CGFloat = 72
+    static let ring: CGFloat = 42
 
     @State private var hovering = false
     @State private var shown = false
@@ -87,14 +87,7 @@ struct UsageDialView: View {
                     .foregroundStyle(Theme.dim)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                let minor = UsageDialRules.minorLine(dial)
-                if !minor.isEmpty {
-                    Text(minor)
-                        .font(Theme.Text.micro.mono())
-                        .foregroundStyle(Theme.subtle)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
+                    .minimumScaleFactor(0.85)
             }
             .padding(.vertical, 6)
             .padding(.horizontal, 4)
@@ -157,10 +150,15 @@ struct UsageDialView: View {
 struct UsageDialRings: View {
     let dial: UsageDialRules.Dial
 
-    static let outerWidth: CGFloat = 5
-    static let innerWidth: CGFloat = 3.5
+    static let outerWidth: CGFloat = 4
+    static let innerWidth: CGFloat = 3
     /// The gap between the two rings.
-    static let gap: CGFloat = 3
+    static let gap: CGFloat = 2
+
+    /// The clear width inside both rings.
+    static func interior(_ side: CGFloat) -> CGFloat {
+        side - 2 * (outerWidth + gap + innerWidth)
+    }
 
     static func tint(_ percent: Double?) -> Color {
         switch UsageDialRules.tier(percent) {
@@ -185,7 +183,7 @@ struct UsageDialRings: View {
                     ring(inner, width: Self.innerWidth, inset: innerInset,
                          thick: false, side: side)
                 }
-                centre
+                centre(side: side)
             }
             .frame(width: side, height: side)
         }
@@ -222,20 +220,15 @@ struct UsageDialRings: View {
         }
     }
 
-    private var centre: some View {
+    private func centre(side: CGFloat) -> some View {
         let bar = UsageDialRules.centre(dial)
         let live = bar.flatMap(UsageDialRules.live)
-        return VStack(spacing: 0) {
-            Text(live.map { "\(Int($0))%" } ?? "–")
-                .font(Theme.mono(12, weight: .semibold).monospacedDigit())
-                .foregroundStyle(Self.tint(live))
-            Text(bar.map(UsageDialRules.tag) ?? "no read")
-                .font(Theme.Text.micro.mono())
-                .foregroundStyle(Theme.subtle)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-        }
-        .frame(width: 34)
+        return Text(live.map { "\(Int($0))%" } ?? "–")
+            .font(Theme.mono(11, weight: .semibold).monospacedDigit())
+            .foregroundStyle(Self.tint(live))
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .frame(width: Self.interior(side))
     }
 }
 

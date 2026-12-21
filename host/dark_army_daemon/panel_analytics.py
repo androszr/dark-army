@@ -184,6 +184,7 @@ PANEL_EVENTS: dict = {
     # (`plans/2026-12-21-chief-column-dashboard-map.md`).
     "fleet_map_portrait_pressed": {
         "tier": _set(("chief", "lead", "support", "agent")),
+        "ring": _set(("working", "waiting", "failing", "asleep")),
         "where": _set(("dashboard", "map_full"))},
     # The Chief Agent's one-press status check-in
     # (`plans/2026-12-20-chief-status-button.md`).

@@ -3087,13 +3087,17 @@ struct PanelView: View {
         missionLiveRows.contains { $0.id == row.id }
     }
 
-    /// Count which tier of the org chart a press reached (the tier word only)
-    /// and where the Map was drawn (`dashboard` or `map_full`).
+    /// Count which tier of the org chart a press reached, the ring it wore
+    /// and where the Map was drawn (`dashboard` or `map_full`) — enum words,
+    /// nothing typed.
     private func trackMapPress(_ row: SectionRow, where place: String) {
         let role = FleetMap.role(sessionId: row.agent.sessionId, originBy: row.agent.originBy,
                                  mission: client.snapshot.mission)
+        let ring = FleetMap.ringState(
+            category: row.category,
+            errors: client.snapshot.fleetActivity.sessions[row.agent.sessionId]?.errors ?? 0)
         PanelAnalytics.track("fleet_map_portrait_pressed",
-                             ["tier": role.rawValue, "where": place])
+                             ["tier": role.rawValue, "ring": ring.rawValue, "where": place])
     }
 
     /// A mission-tier portrait: a mission tab's own conversation (the Chief

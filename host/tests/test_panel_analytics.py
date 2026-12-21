@@ -99,7 +99,7 @@ VALID = {
     "history_finding_pressed": {"kind": "unmerged", "verb": "review_merge_all"},
     "chief_opened": {"surface": "rail"},
     "chief_ask_answered": {"via": "option"},
-    "fleet_map_portrait_pressed": {"tier": "chief"},
+    "fleet_map_portrait_pressed": {"tier": "chief", "ring": "working"},
 }
 
 FORGED = {"project": "dark-army", "title": "fix login", "root": "/Users/x/repo"}

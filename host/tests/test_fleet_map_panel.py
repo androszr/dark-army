@@ -52,8 +52,8 @@ def test_a_portrait_press_and_a_row_press_share_one_handler():
     assert "RailLayout.selectionAfterTap" in view[view.index("func tapRow"):][:900]
 
 
-def test_the_ring_reads_the_rows_own_ctx_function():
-    assert "ProcessRow.ctxColor(agent.metrics)" in _read("FleetMapView.swift")
+def test_the_ring_is_the_shared_fleet_ring():
+    assert "FleetRing(state:" in _read("FleetMapView.swift")
     table = _read("ProcessTable.swift")
     assert "static func ctxColor(_ metrics: Metrics) -> Color" in table
     assert "private var ctxColor: Color { Self.ctxColor(agent.metrics) }" in table
