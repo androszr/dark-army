@@ -34,6 +34,7 @@ USAGE_EVENTS = (
     "machine_processes_expanded", "chief_opened", "chief_status_pressed",
     "chief_ask_answered", "fleet_map_portrait_pressed",
     "comm_ask_dock_shown", "comm_mic_used", "reply_spoken",
+    "chief_team_shown", "chief_team_pressed",
 )
 EXISTING_EVENTS = (
     "panel_opened", "board_viewed", "composer_opened", "settings_opened",
@@ -102,6 +103,8 @@ VALID = {
     "chief_ask_answered": {"via": "option"},
     "fleet_map_portrait_pressed": {"tier": "chief", "ring": "working",
                                    "tab": "main"},
+    "chief_team_shown": {"middle": "chat", "waiting": True, "under_way": 3},
+    "chief_team_pressed": {"target": "card_restart"},
 }
 
 FORGED = {"project": "dark-army", "title": "fix login", "root": "/Users/x/repo"}
@@ -361,3 +364,13 @@ def test_refusal_is_admitted_for_every_code_and_dropped_for_a_forged_one():
         "kind": "board_dispatch", "refusal": "busy"}
     assert panel_analytics.admit("card_save_merged", {"outcome": "collided"}) == {"outcome": "collided"}
     assert panel_analytics.admit("card_save_merged", {"outcome": "typed words"}) == {}
+
+
+def test_the_chief_team_events_take_closed_values_only():
+    admit = panel_analytics.admit
+    assert admit("chief_team_pressed", {"target": "lead_open"}) == {"target": "lead_open"}
+    assert admit("chief_team_pressed", {"target": "Delta's design"}) == {}
+    assert admit("chief_team_shown", {"middle": "terminal", "waiting": False,
+                                      "under_way": 999}) == {
+        "middle": "terminal", "waiting": False, "under_way": 50}
+    assert admit("chief_team_shown", {"middle": "elsewhere"}) == {}

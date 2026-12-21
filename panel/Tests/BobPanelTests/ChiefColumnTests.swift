@@ -58,6 +58,10 @@ final class ChiefColumnTests: XCTestCase {
                                                       preference: true, flipped: false))
         for middle in [true, false] {
             XCTAssertNotEqual(ChiefPlacement.columnMountsChat(middleShowsChat: middle), middle)
+            // The slot agrees: his chat is in the column only when the middle has it not.
+            let slot = ChiefPlacement.slot(middleShowsChief: middle, middleShowsChat: middle,
+                                           chatPinnedHere: false)
+            XCTAssertEqual(slot == .chat, ChiefPlacement.columnMountsChat(middleShowsChat: middle))
         }
     }
 

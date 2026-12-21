@@ -48,6 +48,7 @@ from . import board_queue
 from . import board_workflow
 from . import card_epics
 from . import chief as chief_mod
+from . import chief_chain
 from . import card_line_notes
 from . import card_run_steps
 from . import card_source
@@ -9409,7 +9410,27 @@ class BoardVerbsMixin:
             # Questions waiting on the person, oldest first: the Chief
             # Agent's Actions tab (`docs/chief-agent.md`). No session id.
             "chief_asks": self.chief_asks_snapshot(),
+            # The cards his hand-offs started and the last that finished
+            # (`chief_chain.py`); read off the diary, no session id.
+            "chief_chain": self._chief_chain_snapshot(tabs, session_id),
         }
+
+    def _chief_chain_snapshot(self, tabs: list, main_session: str) -> dict:
+        """`mission.chief_chain` — empty on any failure, never raises."""
+        empty = {"cards": [], "landed": []}
+        log = getattr(self, "_event_log", None)
+        if log is None:
+            return empty
+        try:
+            return chief_chain.compose(
+                log.recent(),
+                [("main", main_session)]
+                + [(t["id"], t["session_id"]) for t in tabs],
+                time.time())
+        except Exception:
+            logger.debug("could not compose the Chief Agent's chain",
+                         exc_info=True)
+            return empty
 
     def _mission_successor(self, term, listed_only: bool = False) -> str:
         """The live session running inside Lead Agents' terminal when
