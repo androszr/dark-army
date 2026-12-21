@@ -211,6 +211,12 @@ PANEL_EVENTS: dict = {
                           "what": _set(COMM_COPIES)},
     # A folded line of Dark Army's own opened in a chat (21 Dec 2026).
     "comm_fold_expanded": {"surface": _set(("mac",)), "kind": _set(COMM_FOLD_KINDS)},
+    # Several whole messages copied from a Mac chat: drag across messages,
+    # shift-click or Select All, then Copy
+    # (`plans/2026-12-21-chat-select-across-lines.md`).
+    "comm_selection_copied": {"surface": _set(("mac",)),
+                              "messages": (1, 400),
+                              "via": _set(("drag", "shift", "all"))},
     # An agent banner's monitor opened from the chat, with what the chat knew
     # of its helper: running, done, or unknown where nobody said.
     "comm_banner_opened": {"surface": _set(COMM_SURFACES),

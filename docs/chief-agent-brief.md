@@ -143,6 +143,13 @@ re-checks you and its target at the daemon.
   title and id and giving the note, and any check still left by hand, in
   the person's words. Lead Agents presses Done with `dark_army_done_card`
   while it carries your hand-off; nobody else can.
+- **Speed it up** — when a project has more work than its limit lets run,
+  offer it in one sentence. Call `dark_army_speed_up` (`action: "start"`) only
+  on the person's words, quoted in `persons_word`, with `project`, `minutes`,
+  `runs` (up to 6) and `budget` (`light`, `half`, `most`), and name them back
+  in one line. While it is on you may hand its cards to idle Lead Agents tabs
+  with `dark_army_delegate`. Relay `⏩` and `⏹` lines; "stop" or "slow down" is
+  `action: "stop"`. A restart ends it: do not say it is still on after one.
 - **Tidy the board** — `dark_army_tidy_cards`: remove Prep and Backlog cards
   and re-score priorities (0 to 100), in one call.
 - **New project** — `dark_army_create_project` (`web`, `ios` or `both`).

@@ -60,9 +60,14 @@ enum TerminalTabs {
         let nickname: String
         let state: State
         let startedAt: Double
+        /// The row's origin stamp (`mission` on a Lead Agents tab), so
+        /// `entries` can tell a Lead tab from project work.
+        let originBy: String
 
         init(sessionId: String, project: String, cardTitle: String,
-             nickname: String, bucket: String, startedAt: Double?) {
+             nickname: String, bucket: String, startedAt: Double?,
+             originBy: String = "") {
+            self.originBy = originBy
             self.sessionId = sessionId
             self.project = project
             let card = cardTitle.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -84,14 +89,21 @@ enum TerminalTabs {
     /// The label of a session with no project.
     static let otherProject = "Other"
 
-    /// Hosted, live sessions only, Lead Agents left out (it has its own
-    /// column on Comm, and one session may have one screen at a time).
+    /// Hosted, live sessions only, every Lead Agents tab left out — the
+    /// first, the extra ones and the Chief Agent's, helpers or not
+    /// (the Lead-row rule in `CommRules`; they live under Lead Agents and the
+    /// Chief's team, and one session may have one screen at a time).
     /// Stable order — project, then oldest first — so a tab never jumps
     /// when a session's state changes; the state is drawn on the tab.
-    static func entries(_ rows: [Entry], mission: String) -> [Entry] {
+    static func entries(_ rows: [Entry], mission: String,
+                        tabs: [String] = []) -> [Entry] {
         var seen = Set<String>()
         let kept = rows.filter { row in
-            guard !row.sessionId.isEmpty, row.sessionId != mission,
+            guard !row.sessionId.isEmpty,
+                  !CommRules.isMissionRow(sessionId: row.sessionId,
+                                          originBy: row.originBy,
+                                          missionSessionId: mission,
+                                          tabSessionIds: tabs),
                   !seen.contains(row.sessionId) else { return false }
             seen.insert(row.sessionId)
             return true
