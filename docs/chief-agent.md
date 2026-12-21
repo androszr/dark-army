@@ -63,7 +63,7 @@ that happens below him. He never writes code.
 - **His row name** is `Bob - Ready`, then `[Chief]: ` followed by five
   words. A `BRIEFING` line is never his title.
 
-## His three verbs
+## His verbs
 
 Only the Chief Agent may call any of them; the daemon resolves the caller from
 the channel port, never from the message.
@@ -178,6 +178,15 @@ the channel port, never from the message.
   delegation lives in memory, so a hand-off made before a Dark Army restart
   no longer counts after it: Bob hands it again. Diary `chief_card_done`
   (`manual_check`, a bool).
+
+- **`dark_army_speed_up`** (`speed_up_request`) speeds one project up for a
+  while on the person's quoted word (`persons_word`) and ends it on `stop`:
+  the project's limit rises to at most six, its Prep cards without a plan are
+  planned while others build, and every extra place obeys the load ceiling,
+  the budget share and the usage limits. Nothing running is ever stopped, and
+  a restart ends it. The record, the holds and the wind-down are
+  `docs/speed-up.md`; a start queues a `⏩` line and an end a `⏹` line for his
+  next briefing (`_chief_note`).
 
 ## What a hand-off may do
 
@@ -298,6 +307,8 @@ turn ends. `chief.diff` turns what changed into lines:
 | ↩ | a delegate's answer (urgent) |
 | ❓ | a delegate's question for the person (urgent) |
 | ⇢ | a coordinated card's milestone handed to its Lead Agents tab |
+| ⏩ | a speed-up started (Dark Army's own line, urgent) |
+| ⏹ | a speed-up ended, and why (Dark Army's own line, urgent) |
 
 Lead Agents' own sessions and his own are left out of the waiting marks.
 
