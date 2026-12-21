@@ -331,7 +331,10 @@ pick is the person's word, and **Stand by for now** means nothing is done.
   his chat listening. A spoken line while his question is open picks a matching
   option or stays in the field; his questions sit in one fixed dock
   (`docs/comm-composer.md`, *The question dock*, *Talk in the Chief Agent's
-  chat*; `docs/phone-contract.md`, *Talk to the Chief Agent*).
+  chat*; `docs/phone-contract.md`, *Talk to the Chief Agent*). Behind a
+  per-device switch, off by default, his next reply after a *spoken* line is
+  read aloud on that device (`docs/comm-composer.md`, *His replies read
+  aloud*).
 - **Persona name.** The capitalised name stands only in
   `CHIEF_PERSONA_FILES` (`test_product_name.py`); the lowercase word stays
   banned everywhere.
@@ -347,6 +350,8 @@ pick is the person's word, and **Stand by for now** means nothing is done.
 - The panel's `chief_opened` (`surface: rail` / `banner` / `chief_tab` / `talk`).
 - `talk_used` (`target`, `outcome`), `comm_mic_used`, `comm_ask_dock_shown` and
   the phone's `phone_chief_talk_used`.
+- `reply_spoken` and the phone's `phone_reply_spoken` (`ended`, `cut`, `code`,
+  `question`, `duration_seconds`).
 
 All are in `analytics/events.md`.
 

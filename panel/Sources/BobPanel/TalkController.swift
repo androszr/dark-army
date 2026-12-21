@@ -61,10 +61,14 @@ struct TalkViewState: Equatable {
     var bubble: TalkRules.Bubble?
     /// Whom the hold talks to; the windows draw his name.
     var target: TalkRules.Target = .lead
+    /// The Chief Agent's reply is being read aloud (`speak_replies`): the
+    /// bubble stays open and shows the mark, and its timer is held.
+    var speaking = false
 }
 
 /// Drives `TalkRules` over a transport and a listener: hold → words → one
-/// line into Lead Agents' chat → its answer in a bubble.
+/// line into the Chief Agent's chat (or Lead Agents') → its answer in a
+/// bubble, read aloud when the switch is on and the target is the Chief Agent.
 ///
 /// All state is main-actor. A new press, `closeWindows()` and every terminal
 /// phase end the old hold through `generation`: a stale flow notices after its
@@ -92,6 +96,10 @@ final class TalkController: ObservableObject {
     /// Lead Agents until a context push says otherwise (`talk_to_chief`).
     private(set) var target: TalkRules.Target = .lead
     private var picked = false
+    /// The id of the question this hold's spoken pick answered, still on his
+    /// row for a moment: never read as his next question.
+    private var pickedQuestionId = ""
+    private var speaker: ReplySpeaking?
 
     init(transport: TalkTransport? = nil,
          listener: TalkListening? = nil,
@@ -99,7 +107,9 @@ final class TalkController: ObservableObject {
          track: ((String, [String: Any]) -> Void)? = nil,
          sleep: @escaping (TimeInterval) async -> Void = { seconds in
              try? await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1e9))
-         }) {
+         },
+         speaker: ReplySpeaking? = nil) {
+        self.speaker = speaker
         self.transport = transport
         self.listener = listener
         self.windows = windows
@@ -113,6 +123,7 @@ final class TalkController: ObservableObject {
         guard transport == nil else { return }
         transport = client
         listener = TalkEngine()
+        if speaker == nil { speaker = ReplySpeaker.shared }
         windows = TalkWindows(client: client)
         wireWindows()
         TalkHotKey.shared.onPress = { [weak self] in self?.pressed() }
@@ -131,6 +142,7 @@ final class TalkController: ObservableObject {
     func apply(settings: DaemonClient.Settings, anchor: CGRect?) {
         if let anchor { self.anchor = anchor }
         target = settings.talkToChief ? .chief : .lead
+        speaker?.enabled = settings.speakReplies
         guard transport != nil else { return }
         if settings.talkEnabled {
             if lastCombo != settings.talkShortcut || TalkHotKey.shared.registeredCombo == nil {
@@ -150,6 +162,9 @@ final class TalkController: ObservableObject {
     func pressed() {
         guard state.phase != .listening else { return }
         guard let listener else { return }
+        // The voice stops before anything listens, so the microphone never
+        // hears him.
+        speaker?.stop(.barged)
         if TalkMic.chatBusy {
             // One microphone: the chat's mic is listening.
             endCurrent()
@@ -165,6 +180,7 @@ final class TalkController: ObservableObject {
         opened = false
         tracked = false
         picked = false
+        pickedQuestionId = ""
         state = TalkViewState(phase: TalkRules.next(state.phase, .pressed))
         state.target = target
         publish()
@@ -311,6 +327,7 @@ final class TalkController: ObservableObject {
                 return
             }
             picked = true
+            pickedQuestionId = open.id
             state.phase = TalkRules.next(state.phase, .sent)
             publish()
             trackOnce(outcome: "picked")
@@ -349,6 +366,8 @@ final class TalkController: ObservableObject {
         var bucket = ""
         let every = max(1, Int((TalkRules.statePoll / TalkRules.conversationPoll).rounded()))
         var reply = ""
+        var turns: [CommChat.Turn] = []
+        var questions: [AgentQuestion] = []
         while elapsed < TalkRules.replyWaitSeconds {
             await sleep(TalkRules.conversationPoll)
             guard alive(mine) else { return }
@@ -356,12 +375,14 @@ final class TalkController: ObservableObject {
             if tick % every == 0, let r = await read(transport) {
                 guard alive(mine) else { return }
                 bucket = r.rowState
+                questions = r.questions
             }
             tick += 1
             var userSeen = false
             if let page = await transport.conversationPage(session: session,
                                                            since: baseline, key: "") {
                 guard alive(mine) else { return }
+                turns = page.turns
                 if picked {
                     // A pick types no user turn: his words after the baseline are the reply.
                     reply = page.turns.filter { $0.seq >= baseline && $0.kind == "agent" }
@@ -378,6 +399,7 @@ final class TalkController: ObservableObject {
                                                          userSeen: userSeen))
             if phase == .reply {
                 showBubble(phase: .reply, reply: reply)
+                speakBubble(turns: turns, baseline: baseline, questions: questions, mine: mine)
                 return
             }
             if phase == .asking {
@@ -385,6 +407,12 @@ final class TalkController: ObservableObject {
                 state.message = TalkRules.askingLine(target)
                 state.bubble = TalkRules.Bubble(text: TalkRules.askingLine(target), truncated: false)
                 publish()
+                if questions.isEmpty, target == .chief, speaker?.enabled == true,
+                   let fresh = await read(transport) {
+                    guard alive(mine) else { return }
+                    questions = fresh.questions
+                }
+                speakBubble(turns: turns, baseline: baseline, questions: questions, mine: mine)
                 return
             }
         }
@@ -405,6 +433,30 @@ final class TalkController: ObservableObject {
         state.bubble = TalkRules.bubble(reply: CommChat.plainText(reply),
                                         maxLines: 4, maxChars: 320)
         publish()
+    }
+
+    /// Read his reply aloud, on the Chief Agent's target with the switch on.
+    /// The reply is his last turn after this hold's line; his open question
+    /// and its options follow, unless it is the one this hold just picked.
+    private func speakBubble(turns: [CommChat.Turn], baseline: Int,
+                             questions: [AgentQuestion], mine: Int) {
+        guard target == .chief, let speaker, speaker.enabled else { return }
+        let open = questions.first {
+            (!$0.text.isEmpty || !$0.options.isEmpty)
+                && !($0.id == pickedQuestionId && !pickedQuestionId.isEmpty)
+        }
+        let reply = CommChat.spokenReply(turns: turns, baseline: baseline, picked: picked)
+        guard let script = CommChat.speechScript(
+            reply: reply,
+            question: open.map { CommChat.SpeakQuestion(id: $0.id, text: $0.text, options: $0.options) })
+        else { return }
+        state.speaking = true
+        publish()
+        speaker.speak(script, surface: "bubble") { [weak self] _ in
+            guard let self, self.generation == mine else { return }
+            self.state.speaking = false
+            self.publish()
+        }
     }
 
     // MARK: Ends
@@ -434,6 +486,7 @@ final class TalkController: ObservableObject {
     /// The bubble's × / Escape / reading timer, or the pill's hold running
     /// out. The window is the last thing to go.
     func dismiss() {
+        if let speaker, speaker.speaking, speaker.surface == "bubble" { speaker.stop(.dismissed) }
         endCurrent()
         generation += 1
         state = TalkViewState()

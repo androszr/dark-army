@@ -123,7 +123,9 @@ Hold a key in any app, speak, let go: the words are recognised on this Mac,
 typed into the **Chief Agent's chat** (default, `talk_to_chief`) or **Lead
 Agents' chat** as if the person had typed them, and its
 answer appears in a small bubble under the menu-bar strip, with no window
-opening. Plan: `plans/2026-12-17-hold-to-talk-mission-control.md`.
+opening. Plan: `plans/2026-12-17-hold-to-talk-mission-control.md`. With
+*Read the Chief Agent's replies aloud* on, his answer in the bubble is also
+read (*His replies read aloud*, below).
 
 **The target (21 Dec 2026).** Settings ▸ General ▸ *Talk by voice* has a second
 switch, **Talk goes to the Chief Agent** (`talk_to_chief`, on by default, read
@@ -216,7 +218,8 @@ again dismisses it. A hover pauses the clock for 30 s at most. The 60 s listenin
 panel is on screen and suppresses banners for every agent. They poll instead,
 bounded by the two waits above.
 
-**The event.** `talk_used {outcome: sent | empty | refused, opened: bool}`,
+**The event.** `talk_used {outcome: sent | picked | empty | refused, opened: bool,
+target: lead | chief}`,
 once per hold, `PanelAnalytics.track` through the controller's `track`
 closure; never the words, the reply, the locale or the key. Pinned by
 `test_mac_talk.py`, `TalkRulesTests`, `TalkShortcutTests` and
@@ -253,3 +256,38 @@ each other (one microphone); every end path clears it. Event
 `comm_mic_used {outcome: sent | picked | kept | empty | refused}`, never the
 words. The phone's equivalent is in `docs/phone-contract.md`, *Talk to the Chief
 Agent*.
+
+## His replies read aloud (21 Dec 2026)
+
+`plans/2026-12-21-chief-replies-read-aloud.md`. Behind a per-device switch,
+**off by default**, the Chief Agent's next reply after a line the person
+*spoke* is read aloud by the system's on-device voice (`AVSpeechSynthesizer`,
+default voice for the device language, no network). A typed line never makes
+him speak. Mac: Settings ▸ General ▸ *Talk by voice* ▸ *Read the Chief Agent's
+replies aloud*, preference `speak_replies` (new key, read as `is True`, carried
+in the context push, set by the panel action `set_speak_replies`; not
+proposable). Phone: `@AppStorage("voice.speakReplies")` on the Menu screen
+(`docs/phone-contract.md`).
+
+**The shared rule** is `CommChat`'s *Spoken replies* extension, byte-equal on
+both clients and run under `swiftc` by `test_spoken_replies.py`. `speakable`
+drops HTML comments, fenced code (one "There is code in the chat."), tables,
+link targets, URLs ("a link"), paths and file names; `spokenReply` is his
+**last** agent turn after the line; `speechScript` cuts to four sentences or 400
+characters, at a sentence end, with "The rest is in the chat.", and, when he
+ends on a question, reads "He asks: ..." and "Option one: ..." to four options
+(the words `spokenPick` accepts); `speakDue` waits while his row is working,
+ignores the question a pick just answered and expires an arm after 300 s.
+
+**The arm.** One "speak the next reply" per spoken line: a spoken send or pick
+arms *after* its own send, a typed line disarms. **Surfaces.** The talk key's
+bubble (`TalkController.speakBubble`; the bubble's timer is held while he is
+read and a "reading aloud" mark shows; x, Escape or the key again stops it) and
+the Chief chat (`MissionChatPane.speakLoop`, **Stop reading** above the
+composer, the one added `.clickable()`). **Barge-in.** The voice stops before
+any microphone listens (`TalkController.pressed`, `ChiefTalkModel.begin`, and on
+the phone `DictationEngine.start`), so it never hears itself. One voice per
+device; a newer reply replaces an older. **Event.** `reply_spoken {surface:
+bubble | chat, ended: finished | stopped | barged | dismissed | replaced |
+expired | cancelled, cut, code, question, duration_seconds}`, never the words.
+What no test sees: sound out of the speakers and how fast it stops.
