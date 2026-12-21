@@ -185,7 +185,16 @@ PANEL_EVENTS: dict = {
     "fleet_map_portrait_pressed": {
         "tier": _set(("chief", "lead", "support", "agent")),
         "ring": _set(("working", "waiting", "failing", "asleep")),
-        "where": _set(("dashboard", "map_full"))},
+        "where": _set(("dashboard", "map_full")),
+        "tab": _set(("main", "extra", "none"))},
+    # The team panel in the right column while his conversation is in the
+    # middle (`plans/2026-12-21-right-column-team-panel.md`): once each time
+    # the slot turns to the team, and every press inside it.
+    "chief_team_shown": {"middle": _set(("chat", "terminal")), "waiting": bool,
+                         "under_way": (0, 50)},
+    "chief_team_pressed": {"target": _set((
+        "lead_preview", "lead_open", "card_open", "card_restart",
+        "chat_here", "team_here"))},
     # The Chief Agent's one-press status check-in
     # (`plans/2026-12-20-chief-status-button.md`).
     "chief_status_pressed": {"surface": _set(COMM_SURFACES)},
@@ -212,7 +221,8 @@ PANEL_EVENTS: dict = {
     # The Chief Agent's question dock: once per question or permission shown
     # (`plans/2026-12-21-chief-voice-chat-push-to-talk.md`).
     "comm_ask_dock_shown": {"surface": _set(("mac",)),
-                            "kind": _set(("question", "permission")), "chief": bool},
+                            "kind": _set(("question", "permission")), "chief": bool,
+                            "lead": _set(("text", "thinking", "none"))},
     # One hold of the Chief Agent's chat mic on the Mac.
     "comm_mic_used": {"outcome": _set(("sent", "picked", "kept", "empty", "refused"))},
     # The Chief Agent's reply read aloud after a spoken line, one per armed

@@ -1687,7 +1687,7 @@ struct BoardCardSheet: View {
                 && !live.noWorkDue
                 && live.column != BoardColumn.done.rawValue
                 && !live.tool.isEmpty
-                && live.sessionId.isEmpty
+                && live.runLinkFree
                 && !live.isDispatching
                 && !live.isRefining,
             canReply: messagesTerminal,

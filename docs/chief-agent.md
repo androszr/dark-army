@@ -357,7 +357,10 @@ concrete next steps he proposes, his recommendation first: review & merge a
 finished card, start a card, or hand something to Lead Agents or Support
 Agents. The last option is always **Stand by for now** (`chief.STAND_BY`).
 `chief.NEXT_QUESTION` carries the rule in the opening prompt and in every
-`BRIEFING` line (`chief.render`), and the brief states it. The question
+`BRIEFING` line (`chief.render`), and the brief states it. The status is
+written as reply text before the question: words only in his thinking never
+reach the chat (`chief.NEXT_QUESTION`; the chat shows them labelled as a
+fallback, `docs/comm-composer.md`). The question
 lands on the person's Needs you list like any other `AskUserQuestion`. The
 pick is the person's word, and **Stand by for now** means nothing is done.
 
@@ -371,6 +374,31 @@ pick is the person's word, and **Stand by for now** means nothing is done.
   - His sessions count on his tile, not on Lead Agents'.
   - Comm's strip shows only his tab while it is chosen, with no **+**
     (`ProjectRailRules.isChief`, `stripIds`).
+- **Mac team panel (21 Dec 2026).** While Lead Agents › Chief is in the middle
+  (chat or terminal) the Chief column's lower slot shows his **team**
+  (`ChiefTeam.swift`) instead of his chat, so the chat is never in both
+  columns (`ChiefPlacement.slot`); his header, Needs you and the delegates'
+  queue above it are unchanged, and every other view keeps his chat there.
+  One row per Lead (face and the Map's state ring, name, job words, helpers
+  and age; an amber `⧗` line with the start of a hand-off of his still
+  waiting, from `mission.tabs[].message_queue` / `main_message_queue`);
+  a press opens a preview with its last words and **Open**. **Under way** lists
+  the cards his hand-offs started that are still in progress (at most five)
+  with the run's health and figures and one button, **Open**, or **Restart**
+  (armed, a second press within four seconds confirms; it is
+  `BoardState.startCard`, guards and all) when the card's assistant has gone.
+  **Landed** is the last three of the chain that finished in the past hour.
+  **Show his chat here** pins his chat to the right and puts his terminal in
+  the middle until the person leaves his tab or presses **Show the team
+  here**. Counted as `chief_team_shown` and `chief_team_pressed`. The phone
+  has no right column and shows none of this.
+  - The chain is `mission.chief_chain` (`chief_chain.py`, read off the diary
+    on every snapshot): `{cards: [{card_id, by: "chief"|"lead", tab, at}],
+    landed: [{card_id, title, nickname, at}]}`. A card is in it when he
+    started it (`chief_card_started`) or a Lead did on his hand-off
+    (`handoff_action` start / start_new_tab, ok, its diary detail
+    `handoff` not false: a start the person typed to the Lead directly is
+    not his). Never a session id or the person's word.
 - **Phone.** The bottom bar is Dashboard, Fleet, Board, **Chief Agent**,
   Menu (`PhoneTab.chief`). The Chief Agent tab is
   `CommView(chief: true)`: his one conversation with his header, opened

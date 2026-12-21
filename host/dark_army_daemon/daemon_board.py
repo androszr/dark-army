@@ -48,6 +48,7 @@ from . import board_queue
 from . import board_workflow
 from . import card_epics
 from . import chief as chief_mod
+from . import chief_chain
 from . import card_line_notes
 from . import card_run_steps
 from . import card_source
@@ -3005,10 +3006,50 @@ class BoardVerbsMixin:
                     return None, refusal
             card, detail = await self._board_call(
                 "update", card_id, dict(fields or {}))
+            if card is not None and "priority" in (fields or {}):
+                try:
+                    card = await self._replace_rescored_queued(before, card)
+                except Exception:
+                    logger.warning("re-placing a re-scored queued card failed",
+                                   exc_info=True)
         if card is not None:
             await self._publish_board()
             await self._after_board_write(before, card)
         return card, detail
+
+    async def _replace_rescored_queued(self, before: dict, card: dict) -> dict:
+        """A person's new score on a queued card re-places it in its queue.
+
+        Called inside `update_card`'s `_board_write_lock` after a landed
+        write; the placement rule is `board_queue.rescore_before_id` and the
+        one writer of `queue_rank` stays `BoardStore.move_queued`. Keyed on
+        the stored score *changing*, never on the key being present: the
+        card editor sends `priority` with every save. A lost race with the
+        drain is not a failure of the score. Dark Army's own automatic
+        suggestion (`_consider_priority`) writes through `_board_call`
+        directly and never gets here: only a person's or their Lead's score
+        moves a line.
+        """
+        if str(card.get("queue_state") or "") != "queued":
+            return card
+        if str(before.get("priority") or "").strip() == str(
+                card.get("priority") or "").strip():
+            return card
+        rows = await self._board_call("queued_cards", card.get("project")) or []
+        others = [r for r in rows if r.get("id") != card.get("id")]
+        before_id = board_queue.rescore_before_id(
+            others, card, previous=before.get("priority"))
+        if before_id is None:
+            self._log_event("queue_rescored", detail={"outcome": "kept"})
+            return card
+        moved, why = await self._board_call(
+            "move_queued", str(card.get("id")), before_id)
+        if moved is None:
+            logger.info("re-scored queued card could not move: %s", why)
+            self._log_event("queue_rescored", detail={"outcome": "missed"})
+            return card
+        self._log_event("queue_rescored", detail={"outcome": "moved"})
+        return moved
 
     async def _after_board_write(self, before: dict, after: dict) -> None:
         """The one place the card → session direction lives.
@@ -5217,6 +5258,15 @@ class BoardVerbsMixin:
             self._start_asks = asks
         return asks
 
+    def _restart_live_ids(self) -> Optional[set]:
+        """The sessions alive right now, for a Start on an `ended` card, or
+        `None` while the daemon has no snapshot yet (just after a restart):
+        liveness is then unknown, and the id-only refusal stands."""
+        snapshot = self._agents_snapshot_cache
+        if not snapshot:
+            return None
+        return self._board_live_ids(snapshot)
+
     def _live_start_ask(self, card: dict) -> Optional[dict]:
         """The ask on this card if it is fresh and the card could still be
         started, else None. Pure over the card and the clock."""
@@ -5228,7 +5278,11 @@ class BoardVerbsMixin:
             return None
         if card.get("column_name") not in dispatch._STARTABLE_COLUMNS:
             return None
-        if card.get("session_id") or card.get("link_state") == "dispatching":
+        live = self._restart_live_ids()
+        if ((card.get("session_id")
+                and not (live is not None
+                         and dispatch.ended_run_restartable(card, live)))
+                or card.get("link_state") == "dispatching"):
             return None
         if card.get("refine_state") in ("dispatching", "live"):
             return None
@@ -5276,7 +5330,11 @@ class BoardVerbsMixin:
             asks.pop(cid, None)
         if card.get("column_name") not in dispatch._STARTABLE_COLUMNS:
             return None, "only a card in Prep, Backlog or In progress can be started"
-        if card.get("session_id") or card.get("link_state") == "dispatching":
+        live = self._restart_live_ids()
+        if ((card.get("session_id")
+                and not (live is not None
+                         and dispatch.ended_run_restartable(card, live)))
+                or card.get("link_state") == "dispatching"):
             return None, "this card is already being worked on"
         if card.get("refine_state") in ("dispatching", "live"):
             return None, "this card is being refined — wait for the planner"
@@ -5341,15 +5399,19 @@ class BoardVerbsMixin:
         return hits[0], ""
 
     @staticmethod
-    def _tidy_refusal(card: dict) -> str:
-        """Why `tidy_cards` may not touch `card`, or "" if it may. Pure."""
+    def _tidy_refusal(card: dict, *, rescore: bool = False) -> str:
+        """Why `tidy_cards` may not touch `card`, or "" if it may. Pure.
+
+        A queue place refuses a removal but not a re-score: `update_card`
+        re-places a queued card whose score changed, the same write the
+        board's priority box makes."""
         if str(card.get("column_name") or "") not in BoardVerbsMixin.TIDY_COLUMNS:
             return "only a card in Prep or Backlog can be tidied"
         if card.get("session_id") or card.get("link_state") == "dispatching":
             return "this card is being worked on"
         if card.get("refine_state") in ("dispatching", "live"):
             return "this card is being refined"
-        if card.get("queue_state"):
+        if card.get("queue_state") and not rescore:
             return "this card is queued to start"
         return ""
 
@@ -5373,8 +5435,10 @@ class BoardVerbsMixin:
         `refused`, each a list of `(id, title[, note])`.
 
         Only the Lead Agents session may call it, and only on cards in
-        Prep or Backlog with no run, start, planner or queue place
-        (`_tidy_refusal`), judged on the card as it is when the call lands.
+        Prep or Backlog with no run, start or planner (`_tidy_refusal`), judged
+        on the card as it is when the call lands. A removal also refuses a
+        card holding a queue place; a score on a queued card is allowed and
+        re-places it in its project's queue (`update_card`).
         A removal is the person's own `delete_card` — the same locks, the
         same live-run refusal, the same worktree and attachment clean-up. A
         score is the ordinary `update_card` of the `priority` field, the
@@ -5420,7 +5484,7 @@ class BoardVerbsMixin:
             if card is not None and str(card.get("id")) in doomed:
                 why = "removed in this same call"
             elif card is not None:
-                why = self._tidy_refusal(card)
+                why = self._tidy_refusal(card, rescore=True)
             if not why and not 0 <= score <= 100:
                 why = "a score is a whole number from 0 to 100"
             if why:
@@ -5834,11 +5898,19 @@ class BoardVerbsMixin:
         in_flight = self._launch_inflight(all_cards)
         card = await self._with_default_tool(card)
 
+        # A Start on a card whose run `ended` is allowed while that session is
+        # not alive at this instant and the card is no batch member. A batch
+        # head or member keeps the id-only rule.
+        live = self._restart_live_ids() if batch is None else None
+        restart = bool(card and live is not None
+                       and card.get("session_id")
+                       and dispatch.ended_run_restartable(card, live))
         ok, detail = dispatch.guard(
             card, roots=roots, in_flight=in_flight, now=time.time(),
             last_attempt=self._dispatch_attempts.get(str(card_id)),
             local_tags=self._local_tags(),
-            router_models=self._router_choices_if_answering())
+            router_models=self._router_choices_if_answering(),
+            live_session_ids=live)
         if not ok and card is not None and dispatch.is_router_choice(
                 card.get("model")) and detail.startswith(
                 "the model router "):
@@ -6306,6 +6378,11 @@ class BoardVerbsMixin:
         # byte-identical to what Start always wrote.
         if run_account or card.get("run_account"):
             fields["run_account"] = run_account
+        if restart:
+            # The stale link goes in the same write that marks the card as
+            # starting, so nothing reads the dead run's id while it binds
+            # and a late reconcile cannot take the card back.
+            fields.update({"session_id": "", "session_ended_at": None})
         if batch is not None:
             # The batch's mark, on the head alone: the waiting members are
             # marked by the caller once this write has landed. Only here, so
@@ -6335,6 +6412,8 @@ class BoardVerbsMixin:
         logger.info("dispatched card %s (%s) into %s",
                     card["id"][:8], card["tool"], cwd or card["root"])
         extra = {"taste": True} if taste_paths else {}
+        if restart:
+            extra["restart"] = True
         self._log_card_event(card, "card_dispatched",
                              tool=str(card.get("tool") or ""),
                              root=str(card.get("root") or ""), **extra)
@@ -9331,7 +9410,27 @@ class BoardVerbsMixin:
             # Questions waiting on the person, oldest first: the Chief
             # Agent's Actions tab (`docs/chief-agent.md`). No session id.
             "chief_asks": self.chief_asks_snapshot(),
+            # The cards his hand-offs started and the last that finished
+            # (`chief_chain.py`); read off the diary, no session id.
+            "chief_chain": self._chief_chain_snapshot(tabs, session_id),
         }
+
+    def _chief_chain_snapshot(self, tabs: list, main_session: str) -> dict:
+        """`mission.chief_chain` — empty on any failure, never raises."""
+        empty = {"cards": [], "landed": []}
+        log = getattr(self, "_event_log", None)
+        if log is None:
+            return empty
+        try:
+            return chief_chain.compose(
+                log.recent(),
+                [("main", main_session)]
+                + [(t["id"], t["session_id"]) for t in tabs],
+                time.time())
+        except Exception:
+            logger.debug("could not compose the Chief Agent's chain",
+                         exc_info=True)
+            return empty
 
     def _mission_successor(self, term, listed_only: bool = False) -> str:
         """The live session running inside Lead Agents' terminal when
@@ -10019,8 +10118,8 @@ class BoardVerbsMixin:
                     # card's now.
                     continue
                 if state != "live":
-                    self._board.mark_live(cid)
-                    changed = True
+                    moved, _why = self._board.mark_live(cid, sid)
+                    changed = changed or moved is not None
                 shared = sid in sessions_shared
                 win = _card_window(card, shared or bool(card.get("batch_id")))
                 if win == ():
@@ -15567,7 +15666,8 @@ class BoardVerbsMixin:
             changed = len(worktrees.parse_status_z(out)) if ok else 0
             return dispatch.resume_block(
                 branch=str((head or {}).get("worktree_branch") or ""),
-                commits=commits, changed=changed)
+                commits=commits, changed=changed,
+                ended=str((head or {}).get("link_state") or "") == "ended")
         except Exception:  # noqa: BLE001 - a note, never a refusal
             logger.info("card %s: reading the earlier run's work failed",
                         str((head or {}).get("id") or "")[:8], exc_info=True)
@@ -17751,7 +17851,12 @@ class BoardVerbsMixin:
             return (merges.SCOUT_CARD_REFUSAL,) + out
         if not branch:
             return (merges.NO_BRANCH_REFUSAL,) + out
-        if str(card.get("merge_state") or "") == "merged":
+        if str(card.get("merge_state") or "") == "merged" and (
+                cached or not self._branch_ahead_sync(root, branch)):
+            # A merged mark refuses — unless, at a press (never the
+            # snapshot's cached read, which runs no git), the branch holds
+            # commits the trunk lacks: the mark is stale (an empty close
+            # recorded it, then work was committed) and the press lifts it.
             return (merges.ALREADY_MERGED_REFUSAL,) + out
         refusal = self._merge_manual_refusal(card, cached=cached,
                                              open_ok=open_ok)
@@ -17844,6 +17949,31 @@ class BoardVerbsMixin:
             root)
         return bool(contained)
 
+    def _branch_ahead_sync(self, root: str, branch: str) -> bool:
+        """Whether the branch holds commits the trunk lacks. **Executor.**
+        False when anything cannot be read: only a definite answer lifts a
+        merged mark (`_merge_gate_sync`)."""
+        if not root or not branch:
+            return False
+        trunk = self._merge_trunk_sync(root)
+        if not trunk:
+            return False
+        ok, out, _why = self._git_blocking(
+            merges.argv_ahead_behind(root, f"refs/heads/{trunk}",
+                                     f"refs/heads/{branch}"), root)
+        if not ok:
+            return False
+        return merges.parse_ahead_behind(out)[1] > 0
+
+    def _uncommitted_beside_empty_sync(self, root: str, branch: str,
+                                       path: str) -> bool:
+        """Whether the branch has nothing ahead of the trunk while its
+        folder holds uncommitted work (or cannot be read). **Executor.**"""
+        if not path or not os.path.isdir(path):
+            return False
+        return (not self._folder_settled_sync(path)
+                and self._branch_contained_sync(root, branch))
+
     def _nothing_to_merge_sync(self, card, root: str, branch: str,
                                path: str) -> bool:
         """Whether this Done card's branch brings nothing the trunk lacks.
@@ -17853,6 +17983,10 @@ class BoardVerbsMixin:
         nothing, its empty branch tidied away. False on any doubt: the
         fail-safe answer keeps the press a review."""
         if not root or not branch:
+            return False
+        if path and not self._folder_settled_sync(path):
+            # Uncommitted work in the card's folder is not "nothing": an
+            # empty branch beside it was never merged, only never committed.
             return False
         if self._branch_contained_sync(root, branch):
             return True
@@ -18189,6 +18323,12 @@ class BoardVerbsMixin:
                 skipped.append((title, refusal))
                 continue
             branch = str((card or {}).get("worktree_branch") or "")
+            if branch and await loop.run_in_executor(
+                    None, self._uncommitted_beside_empty_sync, root, branch,
+                    str(_p or "")):
+                # Work in the folder that was never committed: not merged.
+                skipped.append((title, merges.UNCOMMITTED_WORK_REFUSAL))
+                continue
             if branch and await loop.run_in_executor(
                     None, self._branch_contained_sync, root, branch):
                 # Nothing ahead of the trunk: refused in words, and the card
@@ -19122,8 +19262,24 @@ class BoardVerbsMixin:
                 if closed is not None:
                     return closed
             return False, refusal
+        if _branch and _root and str(
+                (_card or {}).get("merge_state") or "") == "merged":
+            # The gate let a merged card through: its branch has commits the
+            # trunk lacks, so the mark is stale. Lift it, so every surface
+            # stops saying merged while the review runs.
+            await self._board_call("record_merge", str(card_id), "")
+            _card = {**_card, "merge_state": "", "merge_note": ""}
+            logger.info("card %s: a stale merged mark was lifted; its branch "
+                        "has commits main lacks", str(card_id)[:8])
         if _branch and _root and not str(
                 (_card or {}).get("merge_state") or ""):
+            loop = asyncio.get_running_loop()
+            if await loop.run_in_executor(
+                    None, self._uncommitted_beside_empty_sync, _root,
+                    _branch, _path):
+                # Never recorded merged: the work is in the folder, not yet
+                # on the branch.
+                return False, merges.UNCOMMITTED_WORK_REFUSAL
             # Nothing ahead of the trunk (a run that changed nothing, its
             # work already on main): no reviewer — it could only say STOP on
             # an empty branch. Recorded merged as a batch MERGE records it,
@@ -20738,6 +20894,11 @@ class BoardVerbsMixin:
                         or str(card.get("worktree_branch") or "")
                         != str(item.get("branch") or "")
                         or str(card.get("merge_state") or "") == "merged"):
+                    continue
+                if not await loop.run_in_executor(
+                        None, self._folder_settled_sync,
+                        str(card.get("worktree_path") or "")):
+                    # Uncommitted work in its folder: never merged yet.
                     continue
                 result = await self._board_call(
                     "record_merge", cid, "merged", merges.ALREADY_MERGED_NOTE)
