@@ -67,4 +67,13 @@ final class FleetActivityDecodeTests: XCTestCase {
         XCTAssertEqual(s.errorsByStation, ["shell": 2])
         XCTAssertTrue(try decode(FleetSessionActivity.self, "{}").errorsByStation.isEmpty)
     }
+
+    func testHandoffsAbsentPresentUnknownAndNonObject() throws {
+        XCTAssertTrue(try decode(FleetActivitySection.self, "{}").handoffs.isEmpty)
+        let some = try decode(FleetActivitySection.self,
+            #"{"handoffs":{"s1":"mission","s2":"support","s3":"bogus"}}"#)
+        XCTAssertEqual(some.handoffs, ["s1": "mission", "s2": "support"])
+        XCTAssertTrue(try decode(FleetActivitySection.self,
+                                 #"{"handoffs":"nope"}"#).handoffs.isEmpty)
+    }
 }

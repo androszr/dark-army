@@ -16,7 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from dark_army_daemon import areas, card_source, panel_analytics, phone_analytics
+from dark_army_daemon import (areas, card_source, daemon_repo_economy, identity,
+                              panel_analytics, phone_analytics)
 from tests import swift_build
 from tests.xcode_project import member_problems
 
@@ -70,6 +71,13 @@ def test_the_swift_lists_equal_the_python_ones():
     assert panel_analytics.FILTER_FACETS == phone_analytics.FILTER_FACETS
     assert panel_analytics.FILTER_VALUES == phone_analytics.FILTER_VALUES
     assert set(panel_analytics.CARD_SOURCES) == set(card_source.SOURCES) | {"unknown"}
+    # The author Dark Army files its own cards under today
+    # (`daemon_repo_economy.CARD_AUTHOR`), and `card_source`'s marker when
+    # that module gains one: one value, or the face goes to nobody.
+    marker = daemon_repo_economy.CARD_AUTHOR
+    assert getattr(card_source, "AUTHOR_DARK_ARMY", marker) == marker
+    assert re.search(r'static let darkArmyAuthor = "([^"]+)"', text).group(1) == marker
+    assert re.search(r'static let darkArmyFace = "([^"]+)"', text).group(1) in identity.ART_ONLY
 
 
 # --- the wiring ---------------------------------------------------------------
@@ -163,6 +171,8 @@ let out: [String: Any] = [
     },
     "badges": words.map { BoardFacets.badge($0) },
     "added": words.map { BoardFacets.addedLine($0) },
+    "faces": ["dark-army", "user", "", "bob", "Dark Army",
+              "8f1c2a4e-5b6d-4e7f-9a0b-1c2d3e4f5a6b"].map { BoardFacets.authorFace($0) },
 ]
 FileHandle.standardOutput.write(try! JSONSerialization.data(withJSONObject: out))
 '''
@@ -236,6 +246,7 @@ def test_swift_keeps_agrees_with_the_stated_rule(probe):
         "Added by you", "Added by a Dark Army workflow",
         "Added by the daily analytics review",
         "Added by an agent's papercut report", "", ""]
+    assert out["faces"] == ["overwatch", "", "", "", "", ""]
     # An unknown source never matches a chosen one.
     unknown = [k for c, k in zip(cases, out["kept"])
                if c["source"] == "" and c["sel"]["sources"]]
@@ -254,3 +265,21 @@ def test_both_card_screens_say_when_the_card_was_added():
     models = _read("ios", "BobPhone", "Models.swift")
     assert 'case createdAt = "created_at"' in models
     assert "createdAt = c.value(.createdAt, 0)" in models
+
+
+def test_the_author_face_is_asked_on_both_clients():
+    view = (PANEL / "BoardCardView.swift").read_text()
+    sheet = (PANEL / "BoardCardSheet.swift").read_text()
+    assert "Cast.character(forAuthor: card.author" in view
+    assert "Cast.character(forAuthor: live.author" in sheet
+    assert view.count("Cast.character(forNickname:") == 1   # the closed-by face
+    # The card window's closed-by face keeps the nickname hash.
+    close = sheet.split("private var closeSignature: some View {", 1)[1][:600]
+    assert "Cast.character(forNickname: name)" in close
+    assert "BoardFacets.authorFace(author)" in (PANEL / "Cast.swift").read_text()
+    detail = _read("ios", "BobPhone", "CardDetailView.swift")
+    assert "BoardFacets.authorFace(card.author)" in detail
+    assert "PixelMark(character: BoardFacets.authorFace(card.author)" in detail
+    models = _read("ios", "BobPhone", "Models.swift")
+    region = models.split("struct BoardCard: Decodable", 1)[1].split("\nstruct ", 1)[0]
+    assert 'author = c.value(.author, "")' in region

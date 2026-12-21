@@ -50,7 +50,7 @@ def test_every_animation_tool_has_a_station():
 
 def test_seven_stations_in_order():
     assert [i for i, _ in fleet_map.STATIONS] == [
-        "you", "files", "shell", "web", "helpers", "skills", "tools"]
+        "you", "tools", "files", "shell", "skills", "web", "helpers"]
 
 
 # --- advance: the end-inference rule -----------------------------------------
@@ -183,6 +183,26 @@ def test_compose_carries_no_key_digest_path_or_clock():
     for needle in ("key", "digest", "claim", "channel", "/", "SECRET"):
         assert needle not in blob
     assert not re.search(r'"(at|since|time\w*)"', blob)
+
+
+def test_compose_carries_handoffs_as_target_words_only():
+    section = fleet_map.compose({}, {}, handoffs={
+        "s1": {"target": "mission", "at": 1.0, "before": "x", "label": "y"},
+        "s2": {"target": "bogus"}, "s3": "junk", "s4": {"target": "support"}})
+    assert section["handoffs"] == {"s1": "mission", "s4": "support"}
+    blob = json.dumps(section["handoffs"])
+    for needle in ("at", "before", "label"):
+        assert f'"{needle}"' not in blob
+    assert fleet_map.compose({}, {})["handoffs"] == {}
+
+
+def test_the_daemon_snapshot_reflects_a_delegation_and_drops_it_once_popped():
+    d = BobDaemon()
+    d._chief_state()["delegations"]["s1"] = {
+        "target": "mission", "at": 5.0, "before": "w", "label": "l"}
+    assert d.fleet_activity_snapshot()["handoffs"] == {"s1": "mission"}
+    d._chief_state()["delegations"].pop("s1")
+    assert d.fleet_activity_snapshot()["handoffs"] == {}
 
 
 # --- the daemon --------------------------------------------------------------

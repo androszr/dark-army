@@ -178,6 +178,10 @@ PANEL_EVENTS: dict = {
     "comm_stop_pressed": {"surface": _set(COMM_SURFACES)},
     # The Chief Agent's door pressed open (`plans/2026-12-20-chief-agent.md`).
     "chief_opened": {"surface": _set(("rail", "banner", "chief_tab"))},
+    # A portrait on the Map tab's org chart pressed
+    # (`plans/2026-12-20-map-factory-org-chart.md`).
+    "fleet_map_portrait_pressed": {
+        "tier": _set(("chief", "lead", "support", "agent"))},
     # The Chief Agent's one-press status check-in
     # (`plans/2026-12-20-chief-status-button.md`).
     "chief_status_pressed": {"surface": _set(COMM_SURFACES)},
@@ -192,6 +196,10 @@ PANEL_EVENTS: dict = {
     # of its helper: running, done, or unknown where nobody said.
     "comm_banner_opened": {"surface": _set(COMM_SURFACES),
                            "state": _set(("running", "done", "unknown"))},
+    # A chart, compare or checklist fence drawn by the Mac: its kind, and whether
+    # it drew as a picture or fell back to the ordinary code block.
+    "markdown_block_shown": {"kind": _set(("chart", "compare", "checklist")),
+                             "drawn": _set(("native", "fallback"))},
     "panel_connection_restored": {"duration_seconds": (0, 86400),
                                   "failed": (0, 10000)},
     # Hold to talk to Lead Agents: one per hold, never the words.
