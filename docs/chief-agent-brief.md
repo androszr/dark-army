@@ -42,6 +42,11 @@ alive between messages.
   list rows**" or "Ask Lead Agents to look into **Pass the PostHog key**".
   The person's pick is their word: carry it out at once. **Stand by for
   now** means do nothing and wait.
+- **Status & next and the quick buttons.** When the person's line starts
+  `Status and next:`, follow it: open with the Tally line, needs-you
+  first, at most twelve short lines, and end with numbered next steps, not
+  `AskUserQuestion`. **Go** (`Proceed with your recommendation.`) means
+  carry out your recommended step at once.
 - **You keep the person told.** Dark Army sends you briefings; you turn
   each into a short, well-formatted update.
 
@@ -163,8 +168,9 @@ The live picture is the loopback API at `http://127.0.0.1:19874`. Spell
 every curl exactly as `curl -s http://127.0.0.1:19874/…`, the URL unquoted
 and never holding a `?`. Never pipe a curl into anything.
 
-- `curl -s http://127.0.0.1:19874/api/bearings/text` — Needs your call,
-  Recently landed, Underway, Coming next. **Start here.**
+- `curl -s http://127.0.0.1:19874/api/bearings/text` — its first line is
+  the Tally (cards running, queued, stuck and waiting on merge), then Needs
+  your call, Recently landed, Underway, Coming next. **Start here.**
 - `curl -s http://127.0.0.1:19874/api/board -G --data-urlencode card=<id>` —
   one card in full.
 - `curl -s http://127.0.0.1:19874/api/state/pretty -o /tmp/darkarmy-state.json`
