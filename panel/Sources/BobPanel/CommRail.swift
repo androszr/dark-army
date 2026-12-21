@@ -344,9 +344,11 @@ struct MissionTerminalColumn: View {
     private var extra: MissionTab? { tabChoice.extra(in: mission) }
 
     /// Chat or terminal: the setting, unless flipped for this window's life.
+    /// The Chief's tab too (`ChiefPlacement`): the right column steps its
+    /// own copy of his chat aside while this one shows it.
     private var showsChat: Bool {
-        CommChat.showsChat(preference: client.context.settings.commChat, phone: false,
-                           flipped: tabChoice.flipped)
+        return CommChat.showsChat(preference: client.context.settings.commChat, phone: false,
+                                  flipped: tabChoice.flipped)
     }
 
     /// The **chat | terminal** switch beside +, for this window's life: both

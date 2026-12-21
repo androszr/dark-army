@@ -134,6 +134,19 @@ def _no_live_hook_socket(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_live_reattach(monkeypatch):
+    """A channel re-announces itself before every tool call, and with no
+    address it dials the default hook socket in the real home folder — the
+    live daemon — carrying the session id this terminal's environment holds.
+    On 21 Dec 2026 a suite run that way made a test's port claim the
+    developer's own session. Off in every test; `test_channel_reattach.py`
+    drives the real method against a socket of its own."""
+    import dark_army_daemon.channel_server as channel_server
+    monkeypatch.setattr(channel_server.ChannelServer, "reattach",
+                        lambda self: False)
+
+
+@pytest.fixture(autouse=True)
 def _no_machine_login_path(monkeypatch, tmp_path_factory):
     """`clean_env` appends this Mac's `/etc/paths` entries to PATH. Tests see
     an empty login path unless they set one, so a comparison of a child's
@@ -211,6 +224,15 @@ def _isolate_sessions(tmp_path, monkeypatch):
     # pass records them, and no test may write the machine's own.
     monkeypatch.setattr(paths, "LOOP_READINGS_PATH",
                         tmp_path / "loop-readings.json")
+    # The Chief Agent's waiting hand-offs and delivered questions
+    # (`chief.py`'s `load_lines`): a test must never write the machine's own.
+    # `raising=False`: the main line carried this redirect before `paths`
+    # carried the name, and a missing name must not error every test.
+    monkeypatch.setattr(paths, "CHIEF_LINES_PATH", tmp_path / "chief-lines.json",
+                        raising=False)
+    # The person's question queue (`chief.py`'s `load_queue`): the same rule.
+    monkeypatch.setattr(paths, "CHIEF_QUEUE_PATH", tmp_path / "chief-queue.json",
+                        raising=False)
 
 
 @pytest.fixture(autouse=True)

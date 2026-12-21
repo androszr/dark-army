@@ -46,6 +46,7 @@ final class TalkWindows: TalkWindowsDriving {
     private var remaining: TimeInterval = 0
     private var pausedFor: TimeInterval = 0
     private var shownPhase = TalkRules.Phase.idle
+    private var shownSpeaking = false
 
     func update(_ state: TalkViewState, anchor: CGRect?) {
         model.state = state
@@ -56,7 +57,10 @@ final class TalkWindows: TalkWindowsDriving {
         case .reply, .asking:
             hidePill()
             showBubble(anchor: anchor)
-            if shownPhase != state.phase {
+            if state.speaking {
+                // He is being read aloud: the bubble stays until it ends.
+                stopTimer()
+            } else if shownPhase != state.phase || shownSpeaking {
                 let chars = state.bubble?.text.count ?? 0
                 startTimer(TalkRules.readingSeconds(chars: chars), pausable: true)
             }
@@ -73,6 +77,7 @@ final class TalkWindows: TalkWindowsDriving {
             showPill(anchor: anchor)
         }
         shownPhase = state.phase
+        shownSpeaking = state.speaking
     }
 
     func close() {
@@ -80,6 +85,7 @@ final class TalkWindows: TalkWindowsDriving {
         hidePill()
         hideBubble()
         shownPhase = .idle
+        shownSpeaking = false
         model.state = TalkViewState()
     }
 
@@ -247,6 +253,15 @@ struct TalkBubbleView: View {
                     Text(TalkRules.heading(model.state.target))
                         .font(Theme.Text.meta.mono())
                         .foregroundStyle(Theme.muted)
+                    if model.state.speaking {
+                        Image(systemName: "speaker.wave.2")
+                            .font(Theme.Text.meta.mono())
+                            .foregroundStyle(Theme.muted)
+                            .accessibilityHidden(true)
+                        Text(CommChat.speakingLine)
+                            .font(Theme.Text.meta.mono())
+                            .foregroundStyle(Theme.muted)
+                    }
                     Spacer(minLength: 0)
                     Button { model.onDismiss?() } label: {
                         Text("×")

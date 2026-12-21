@@ -33,7 +33,8 @@ SEEN_BATCHES = 32
 
 #: The phone's screens (`PhoneScreen` raw values, byte for byte).
 PHONE_SCREENS = (
-    "dashboard", "fleet", "board", "comm", "menu", "menu_history",
+    "dashboard", "fleet", "board", "chief", "comm", "menu",
+    "menu_history",
     "menu_scouting", "menu_checks", "menu_plans", "menu_rebuild",
     "menu_design_system", "menu_terminals", "menu_files", "menu_flags",
     "menu_autopilot", "menu_map", "usage", "profile", "needs_you", "composer",
@@ -81,7 +82,8 @@ _REASONS = frozenset({"refused", "conflict", "too_large", "rate", "server",
 # inclusive integer range `(low, high)` the value is clamped into.
 PHONE_EVENTS: dict = {
     "phone_app_opened": {"entry": frozenset(ENTRIES), "cold": bool,
-                         "ui_look": frozenset({"glass", "classic"})},
+                         "ui_look": frozenset({"glass", "classic"}),
+                         "speak_replies": bool},
     "phone_screen_viewed": {"screen": _SCREENS, "previous": _SCREENS,
                             "via": _VIA, "duration_seconds": (0, 3600)},
     "phone_card_opened": {
@@ -114,10 +116,19 @@ PHONE_EVENTS: dict = {
     # pressed; the one finding button the phone has (Open the board).
     "phone_history_range_changed": {"range": frozenset({"7d", "30d", "90d"})},
     "phone_history_finding_pressed": {"kind": frozenset({"unmerged"})},
+    # A folded line of Dark Army's own opened in a phone chat (21 Dec 2026).
+    "phone_comm_fold_expanded": {"kind": frozenset({
+        "briefing", "handoff", "milestone", "review", "wake", "nudge", "account",
+        "opening"})},
     "phone_chief_talk_used": {"entry": frozenset({"chat", "control", "widget"}),
                               "mode": frozenset({"hold", "tap", "armed"}),
                               "outcome": frozenset({"sent", "picked", "other", "kept",
                                                     "empty", "refused"})},
+    # The Chief Agent's reply read aloud on the phone after a spoken line.
+    "phone_reply_spoken": {"ended": frozenset({"finished", "stopped", "barged", "dismissed",
+                                               "replaced", "expired", "cancelled"}),
+                           "cut": bool, "code": bool, "question": bool,
+                           "duration_seconds": (0, 600)},
     "phone_voice_asked": {"kind": frozenset({"needs", "ask"}),
                           "outcome": frozenset(VOICE_OUTCOMES),
                           "duration_seconds": (0, 60)},

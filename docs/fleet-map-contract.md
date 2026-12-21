@@ -1,11 +1,13 @@
 # Fleet activity map contract
 
-The panel rail's **Map** tab draws the factory as an org chart, top to bottom:
+The panel's dashboard draws the factory, as its centre panel, as an org chart,
+top to bottom (it was the rail's **Map** tab until 21 Dec 2026):
 **You**, the **Chief Agent**, **Lead and Support Agents**, the **board strip**
 (Prep, Backlog, In progress, Done, counted), **card agents** grouped under their
 card titles, and the **six stations** along the bottom. Scope: the selected
 project tab's live agents (all with no tab) plus Lead Agents' own sessions.
-The panel's rail and the phone's Menu > Map draw it. Inspired by lot-map (MIT); no code or art copied.
+The panel's dashboard (`DashboardView.mapPanel`, with an **expand** that fills
+the wide pane) and the phone's Dashboard and Menu > Map draw it. Inspired by lot-map (MIT); no code or art copied.
 
 **Tiers.** `FleetMap.role` sorts rows in `ProjectRailRules.split`'s order
 (chief, support, `CommRules.isMissionRow`, else card agent), pinned by a test.
@@ -63,7 +65,9 @@ The same chart at the screen's width (`FleetMap.layout`, its column counts and
 portrait sizes the panel's), one `Canvas` in a `TimelineView` paused when the
 screen is not in front, under Reduce Motion or with nothing in flight. A
 portrait press opens that agent's sheet. Counted as `phone_screen_viewed`
-with `screen: menu_map`.
+with `screen: menu_map`. On the Dashboard it is `embedded`:
+no scroll of its own, its natural height in the page's scroll; the Menu's Map
+page keeps its scroll.
 
 **Faces and spacing.** You is Androll's portrait (`FleetMap.youSlug`); every face is
 centred on its layout point (`portraitDrop`), the Chief's name ends above the
@@ -74,11 +78,51 @@ its `mcp__<server>__` prefix (`shortTool`).
 
 **Layout.** `FleetMap.layout` computes positions from `fleetRailWidth` and the
 counts, wraps groups, and shrinks portraits (48, 40, 32, 26pt at 13+): no
-`GeometryReader`.
+`GeometryReader`. The dashboard's Map has no scroll of its own: the pane draws
+at its natural height inside the dashboard's one scroll, its box measures only
+its width (`DashboardView.mapPanel`), never a fixed height.
 
-**Presses.** `PanelView.tapRow`; Lead Agents' main portrait opens Terminals,
-the Chief, a Support Agent or an extra tab opens its own tab
-(`pressSupport(tab.id)`). Counted as `fleet_map_portrait_pressed` (tier only).
+**Rings.** Every face wears one `FleetRing` (`FleetRing.swift`, byte-equal on
+the phone and registered in its project). `FleetMap.ringState(category:errors:)`
+picks the state: waiting first (the person's turn), then a standing error
+count (`fleet_activity`'s `errors`, cleared on the agent's next prompt), then
+running, else asleep. `ringFill` is context used, a full ring where none is
+reported and always full while asleep. `FleetRing.colour` is the one place a
+Map ring's colour is chosen (accent working, attention waiting, danger
+failing with a ✕ badge, a dashed subtle ring asleep); the stroke is
+`UsageDialRings.innerWidth`'s weight and has no time tick and no figure, so
+it is never mistaken for a usage ring. `FleetRingLegend` above the map names
+the four colours and `ring fill = context used`. The state mark stays beside
+the name (`docs/panel-window-contract.md`, *One state mark*). No motion.
+
+**Card tiles.** A card's group box is a tile: the whole title on up to two
+lines, `FleetMap.cardTag` (the short id), `RunFigures.line` and
+`RunHealthLine.chip` drawn verbatim and only when the card has them, and a
+border `FleetMap.tileTint` turns amber while a member waits and coral while
+one fails. Each card agent's note line is `FleetMap.agentNote` (station, then
+the running tool). Geometry: `tileHeader`, `tileMinWidth`.
+
+**Board flow.** The four lanes are joined by arrows (`laneGap`).
+`FleetMap.inProgressNote` reads `n/limit` and `parallel limit full` (`full`
+in a narrow lane) and `backlogNote` the queued count, both from the client's
+own `Board.running(in:)`, `queued(in:)` and `resolvedLimit` for one project;
+several projects sum the counts and show no limit. Done is unchanged: the
+Mac's frame is `done=review`, so neither client can count what landed today.
+
+**Helpers.** An agent's helpers are up to eight small grey dots on the upper
+arc (`FleetMap.satelliteAngles`), with `FleetMap.helperLabel` (`+n helpers`)
+under the note.
+
+**Presses.** A project agent's face opens its row in the wide pane
+(`PanelView.show`, a way back to the dashboard). Every Lead Agents face (the
+main tab's included), the Chief and a Support Agent open their own tab
+through `FleetMapPress.target` and one non-toggling verb (`openMissionTab`,
+`""` for main); a press never closes the view. Only the rail's Lead Agents
+tile toggles (`pressMission()`). Counted as `fleet_map_portrait_pressed`
+(`tier`, `ring`, `tab`: `main` / `extra` / `none`; on the Mac `where`:
+`dashboard` / `map_full`), and logged once as `map press <tier> → <tab>`.
+The dashboard sets `fleetRailWidth` to its width + 24 (640pt at most, 900
+expanded).
 
 **Motion.** One `TimelineView` on `AnimationTimelineSchedule(paused:)`, `paused`
 naming `visible`, `reduceMotion` and nothing in flight (calls, rings, glides,

@@ -491,6 +491,20 @@ final class DashboardRulesTests: XCTestCase {
                        "Audit the board")
     }
 
+    func testMissionLineTakesTheLeadFaceOff() {
+        XCTAssertEqual(DashboardRules.missionLine(title: "LA Alpha: Fix the map",
+                                                  activity: "busy"),
+                       "Fix the map")
+        XCTAssertEqual(DashboardRules.missionLine(title: "LA Alpha", activity: "idle"),
+                       "waiting for a message")
+        XCTAssertEqual(DashboardRules.missionLine(title: "LA Alpha", activity: "busy"),
+                       "working on a request")
+        // A name of the person's own that merely starts "LA " is kept.
+        XCTAssertEqual(DashboardRules.missionLine(title: "LA traffic report",
+                                                  activity: "idle"),
+                       "LA traffic report")
+    }
+
     func testMissionTabNamesMainAndExtraTabs() {
         let tabs = [MissionTab(id: "a", sessionId: "s2"),
                     MissionTab(id: "b", sessionId: "s3", name: "review")]

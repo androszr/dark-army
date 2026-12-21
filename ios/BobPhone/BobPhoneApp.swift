@@ -518,7 +518,7 @@ struct ContentView: View {
     @ObservedObject private var place = PhonePlaceStore.shared
 
     /// Bound so a resumed draft can bring its own tab to the front.
-    @State private var selectedTab: PhoneTab = .dashboard
+    @State private var selectedTab: PhoneTab = .chief
     /// The section open on the Menu tab, `nil` for the grid itself. Held
     /// here so a deep link can open one after bringing the tab forward.
     @State private var menuOpen: MenuSection?
@@ -605,7 +605,7 @@ struct ContentView: View {
         .onChange(of: selectedTab) { PhoneAnalytics.shared.setTab(selectedTab.rawValue) }
         // A tab change retires the Mac's last refusal of a project show or hide.
         .onChange(of: selectedTab) { projectChoice.clearRefusal() }
-        .onChange(of: selectedTab) { landComm() }
+        .onChange(of: selectedTab) { landComm(); landFleet() }
         .onChange(of: menuOpen) { dropWaitingTrailIfMoved(); stashPlace() }
         .onChange(of: menuOpen) { PhoneAnalytics.shared.setMenu(menuOpen?.rawValue) }
         .onChange(of: sheets.stack) { stashPlace() }
@@ -613,8 +613,21 @@ struct ContentView: View {
 
     private var tabs: some View {
         TabView(selection: $selectedTab) {
-            // First, and badged: the centre of the app and its gateway —
-            // Decide now at its top, the full Needs you list one press in
+            // First, and badged: the Chief Agent, one tap from anywhere (`ChiefAgent.swift`):
+            // The Chief Agent's conversation drawn as a chat. Comm is in the Menu.
+            NavigationStack {
+                PhoneTabRoot(path: "~/chief", tab: .chief, client: client, pairing: pairing,
+                             outbox: outbox, onForget: forget) {
+                    CommView(client: client, selected: selectedTab == .chief, chief: true)
+                }
+            }
+            .tabItem { Label(ChiefAgent.tabLabel, systemImage: "crown") }
+            .badge(client.needsYouCount)
+            .tag(PhoneTab.chief)
+            .environment(\.decryptActive, selectedTab == .chief && sheets.top == nil)
+
+            // The centre of the app and its gateway — the headline, the
+            // tiles and the Map, the full Needs you list one press in
             // (`DashboardView.swift`), every other place a jump away.
             NavigationStack {
                 PhoneTabRoot(path: "~/dashboard", tab: .dashboard, client: client, pairing: pairing,
@@ -623,19 +636,8 @@ struct ContentView: View {
                 }
             }
             .tabItem { Label("Dashboard", systemImage: "square.grid.2x2") }
-            .badge(client.needsYouCount)
             .tag(PhoneTab.dashboard)
             .environment(\.decryptActive, selectedTab == .dashboard && sheets.top == nil)
-
-            NavigationStack {
-                PhoneTabRoot(path: "~/fleet", tab: .fleet, client: client, pairing: pairing,
-                             outbox: outbox, onForget: forget) {
-                    FleetView(client: client)
-                }
-            }
-            .tabItem { Label("Fleet", systemImage: "list.bullet") }
-            .tag(PhoneTab.fleet)
-            .environment(\.decryptActive, selectedTab == .fleet && sheets.top == nil)
 
             NavigationStack {
                 PhoneTabRoot(path: "~/board", tab: .board, client: client, pairing: pairing,
@@ -646,18 +648,6 @@ struct ContentView: View {
             .tabItem { Label("Board", systemImage: "rectangle.split.3x1") }
             .tag(PhoneTab.board)
             .environment(\.decryptActive, selectedTab == .board && sheets.top == nil)
-
-            // The Chief Agent, one tap from anywhere (`ChiefAgent.swift`):
-            // The Chief Agent's conversation drawn as a chat. Comm is in the Menu.
-            NavigationStack {
-                PhoneTabRoot(path: "~/chief", tab: .chief, client: client, pairing: pairing,
-                             outbox: outbox, onForget: forget) {
-                    CommView(client: client, selected: selectedTab == .chief, chief: true)
-                }
-            }
-            .tabItem { Label(ChiefAgent.tabLabel, systemImage: "crown") }
-            .tag(PhoneTab.chief)
-            .environment(\.decryptActive, selectedTab == .chief && sheets.top == nil)
 
             // Usage, Scouting and Manual checks, as a grid; a tile pushes its section onto this
             // tab's own stack and the back button returns to the grid.
@@ -688,7 +678,7 @@ struct ContentView: View {
         }
         guard let saved = place.take() else { return }
         PhoneAnalytics.shared.arrive(.restore)
-        selectedTab = PhoneTab(stored: saved.tab) ?? .dashboard
+        selectedTab = PhoneTab(stored: saved.tab) ?? .chief
         // A place saved on the old Usage screen lands on the grid: Usage
         // is the top bar's sheet now, never a pushed section.
         menuOpen = MenuSection(rawValue: saved.menuSection).flatMap { $0 == .usage ? nil : $0 }
@@ -771,6 +761,16 @@ struct ContentView: View {
         guard selectedTab == .comm else { return }
         selectedTab = .menu
         menuOpen = .comm
+    }
+
+    /// Fleet left the tab bar (21 Dec 2026): the Chief, the Dashboard with
+    /// its Map, the Board and the Menu are the four. Anything that asks for
+    /// the `fleet` tab — a jump, a link, a draft, a saved place — lands on
+    /// the Menu's Fleet.
+    private func landFleet() {
+        guard selectedTab == .fleet else { return }
+        selectedTab = .menu
+        menuOpen = .fleet
     }
 
     private func applyPendingTab() {

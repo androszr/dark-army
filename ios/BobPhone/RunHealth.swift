@@ -37,6 +37,17 @@ enum RunHealthLine {
         return parts.joined(separator: " · ")
     }
 
+    /// The Map tile's short chip: the size word, then only the counters worth
+    /// a second look (`LARGE · asks 3 · attempt 2`). Every fact is the
+    /// daemon's; no word is added here.
+    static func chip(_ h: RunHealth) -> String {
+        var parts: [String] = [sizeWord(h.sizeClass)]
+        if h.asks > 0 { parts.append("asks \(h.asks)") }
+        if h.attempts > 1 { parts.append("attempt \(h.attempts)") }
+        if h.returns > 0 { parts.append("back \(h.returns)") }
+        return parts.joined(separator: " · ")
+    }
+
     /// The same facts as one sentence, for VoiceOver, with the basis the
     /// daemon judged the size against.
     static func spoken(_ h: RunHealth) -> String {

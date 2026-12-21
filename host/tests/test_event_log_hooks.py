@@ -536,6 +536,8 @@ def test_the_diarys_kind_tuple_is_unchanged_by_the_auto_start():
         "branch_merge_all",
         # Lead Agents tidying the board: counts only.
         "board_tidy",
+        # A queued card re-placed by a new score: a fixed outcome word.
+        "queue_rescored",
         # A standing loop (`docs/standing-loops.md`): renewed, lapsed, a
         # day's reading stored and a card refused; counts and fixed words.
         "loop_renewed", "loop_lapsed", "loop_reading", "loop_card_refused",

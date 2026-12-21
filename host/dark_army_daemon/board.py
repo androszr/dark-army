@@ -4870,7 +4870,20 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             return None, "that card moved"
         return self.get(card_id), "handed over"
 
-    def mark_live(self, card_id: str) -> tuple:
+    def mark_live(self, card_id: str, session_id: str = "") -> tuple:
+        """The card's session is alive again. With `session_id`, the write
+        lands only while the card still names that session and is not
+        starting: a reconcile pass that read the card before a Start on its
+        ended run must not write `live` over the new `dispatching`."""
+        if session_id:
+            with self._lock:
+                current = self.get(card_id)
+                if (not current
+                        or str(current.get("session_id") or "") != session_id
+                        or current.get("link_state") == "dispatching"):
+                    return None, "that card moved"
+                return self.update(card_id, {
+                    "link_state": "live", "session_ended_at": None})
         return self.update(card_id, {
             "link_state": "live", "session_ended_at": None})
 

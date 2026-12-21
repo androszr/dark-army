@@ -201,7 +201,8 @@ def test_the_palette_lists_every_kind_with_the_verbs_own_shortcut(probe):
     stop = next(e for e in entries if e.startswith("Selected agent|Stop|"))
     assert stop.split("|")[2] == "S" and stop.endswith(".stop)")
     assert any(e.startswith("Selected agent|Show summary|⌥⌘1|") for e in entries)
-    assert any(e.startswith("Views|Inbox|⌃⇥|") for e in entries)
+    assert any(e.startswith("Views|Dashboard||") for e in entries)
+    assert not any(e.startswith(("Views|Inbox|", "Views|Agents|", "Views|Map|")) for e in entries)
     assert any(e.startswith("Views|Terminals||") for e in entries)
     assert any(e.startswith("Window|Hide or show the fleet rail|⌥⌘0|") for e in entries)
     assert any(e.startswith("Window|Keyboard shortcuts|?|") for e in entries)
@@ -297,7 +298,7 @@ def test_the_rail_is_dragged_between_360_and_640():
     layout = _code(_read(RAIL_LAYOUT))
     assert "static let min: CGFloat = 360" in layout
     assert "static let max: CGFloat = 640" in layout
-    assert "static let standard: CGFloat = PanelMetrics.width" in layout
+    assert "static let standard: CGFloat = 400" in layout
     assert "Swift.min(Swift.max(width.rounded(), min), max)" in layout
     assert "clamped(start - translation)" in layout
     divider = _block(layout, "struct FleetRailDivider: View {")

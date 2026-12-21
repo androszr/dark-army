@@ -63,3 +63,25 @@ def test_both_maps_draw_one_portrait_per_session_and_one_lead_per_tab():
     session listed twice (`FleetMapRulesTests`)."""
     assert "FleetMap.mapRows(" in (PANEL / "PanelView.swift").read_text()
     assert "FleetMap.mapRows(" in (PHONE / "FleetMapScreen.swift").read_text()
+
+
+def test_the_ring_view_is_byte_equal():
+    assert (PHONE / "FleetRing.swift").read_bytes() == (PANEL / "FleetRing.swift").read_bytes()
+
+
+def test_both_maps_draw_rings_legend_tiles_lanes_and_helpers():
+    """Every face wears the shared ring under a legend; a card tile draws
+    the daemon's figures and chip; the lanes and helpers use the shared
+    rules; the old context ring and rule are gone."""
+    present = ("FleetRing(state:", "FleetRingLegend(", "RunFigures.line(",
+               "RunHealthLine.chip(", "FleetMap.inProgressNote(",
+               "FleetMap.backlogNote(", "FleetMap.helperLabel(",
+               "FleetMap.satelliteAngles(", "FleetMap.tileTint(",
+               "StateMarkView(mark: AgentStateMark(bucket:")
+    absent = ("StateRule(", "ProcessRow.ctxColor", "pct >= 85")
+    for path in (PANEL / "FleetMapView.swift", PHONE / "FleetMapScreen.swift"):
+        text = path.read_text()
+        for needle in present:
+            assert needle in text, (path.name, needle)
+        for needle in absent:
+            assert needle not in text, (path.name, needle)

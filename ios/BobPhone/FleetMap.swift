@@ -158,6 +158,16 @@ enum FleetMap {
         return .agent
     }
 
+    /// The name drawn under a portrait: the row's nickname, and for a Lead
+    /// Agents row `LA ` before it (`LA Alpha`, the daemon's own name for the
+    /// tab, `mission.row_name`); six characters of the id while it has no
+    /// nickname yet. Byte-equal on the phone (`test_phone_fleet_map.py`).
+    static func nodeName(nickname: String, sessionId: String,
+                         role: FleetRole) -> String {
+        if nickname.isEmpty { return String(sessionId.prefix(6)) }
+        return role == .lead ? "LA " + nickname : nickname
+    }
+
     /// Whether a live row gets a portrait. A row Lead Agents' terminal
     /// opened (`originBy == "mission"`) does only while it is the main tab's
     /// or a tab's current session: after a `/clear`, a hand-off clearing the
@@ -286,6 +296,91 @@ enum FleetMap {
         target != nil && (category == .running || category == .waiting)
     }
 
+    // MARK: - Rings, tiles, flow and helpers
+
+    /// The one ring every face wears: waiting wins (it is the person's turn),
+    /// then a standing error count (the daemon's `fleet_activity`, cleared on
+    /// the agent's next prompt), then running; everything else is asleep.
+    static func ringState(category: Category, errors: Int) -> FleetRingState {
+        if category == .waiting { return .waiting }
+        if errors > 0 { return .failing }
+        if category == .running { return .working }
+        return .asleep
+    }
+
+    /// How much of the ring is drawn: context used, a full ring where none
+    /// is reported, and always full while asleep.
+    static func ringFill(state: FleetRingState, ctxPercent: Double?) -> Double {
+        if state == .asleep { return 1 }
+        guard let pct = ctxPercent else { return 1 }
+        return min(1, max(0, pct / 100))
+    }
+
+    static func ringWord(_ s: FleetRingState) -> String {
+        switch s {
+        case .working: return "working"
+        case .waiting: return "waiting on you"
+        case .failing: return "failing"
+        case .asleep: return "asleep"
+        }
+    }
+
+    static let legendStates: [FleetRingState] = [.working, .waiting, .failing, .asleep]
+    static let legendFill = "ring fill = context used"
+
+    /// A tile's border tint: waiting if any member waits, else failing.
+    static func tileTint(_ states: [FleetRingState]) -> FleetRingState? {
+        if states.contains(.waiting) { return .waiting }
+        if states.contains(.failing) { return .failing }
+        return nil
+    }
+
+    /// A card's short id as the board writes it: eight characters.
+    static func cardTag(_ id: String) -> String {
+        id.isEmpty ? "" : "⌗" + String(id.prefix(8))
+    }
+
+    /// The line under a card agent's face: its station, then the tool it is
+    /// running; nothing while no call runs.
+    static func agentNote(stationLabel: String, tool: String) -> String {
+        guard !stationLabel.isEmpty else { return "" }
+        return tool.isEmpty ? stationLabel : stationLabel + " · " + shortTool(tool)
+    }
+
+    /// The In progress lane's second line. With no single limit (several
+    /// projects) only the running count; otherwise `n/limit`, and a full
+    /// limit says so.
+    static func inProgressNote(running: Int, limit: Int?, wide: Bool) -> String {
+        guard let limit else { return running > 0 ? "\(running) running" : "" }
+        let cap = max(1, limit)
+        let base = "\(running)/\(cap)"
+        guard running >= cap else { return base }
+        return base + (wide ? " · parallel limit full" : " · full")
+    }
+
+    /// The Backlog lane's second line.
+    static func backlogNote(queued: Int) -> String {
+        queued > 0 ? "\(queued) queued" : ""
+    }
+
+    /// The label under a name for an agent with helpers.
+    static func helperLabel(count: Int, portrait: Double) -> String {
+        guard count > 0 else { return "" }
+        return portrait >= 32 ? "+\(count) helpers" : "+\(count)"
+    }
+
+    /// Where helper dots sit round a face: at most eight, spread over the
+    /// upper arc from 200 to 340 degrees (radians, clockwise on screen with y
+    /// down), so no dot lands on the name below.
+    static func satelliteAngles(count: Int) -> [Double] {
+        let n = min(max(0, count), 8)
+        guard n > 0 else { return [] }
+        let from = 200.0 * Double.pi / 180
+        let to = 340.0 * Double.pi / 180
+        guard n > 1 else { return [(from + to) / 2] }
+        return (0..<n).map { from + (to - from) * Double($0) / Double(n - 1) }
+    }
+
     // MARK: - Layout (computed, never measured)
 
     /// Portrait edge: shrinks as the chart fills, so twenty still fit.
@@ -305,15 +400,16 @@ enum FleetMap {
         let leadPortrait = 36.0
         let youY = youFace / 2 + 8
         let chiefY = youY + youFace / 2 + 22 + chiefFace / 2
-        // The Chief's face, state rule and name end here; the bus to the
-        // Lead and Support Agents runs below it, never through the name.
+        // The Chief's face, name, note and helper line end here; the bus to
+        // the Lead and Support Agents runs below it, never through the name.
         let chiefLabelBottom = chiefY + chiefFace / 2 + 2 + labelBlock
+            + noteBlock + helperBlock
         let leadBus = chiefLabelBottom + 10
         // Leads row: wraps past what the width holds.
         let leadPitch = 72.0
         let perRow = max(1, Int(width / leadPitch))
         let leadRows = max(1, Int((Double(max(leads, 1)) / Double(perRow)).rounded(.up)))
-        let leadRowH = leadPortrait + 4 + labelBlock + noteBlock + 14
+        let leadRowH = leadPortrait + 4 + labelBlock + noteBlock + helperBlock + 14
         let leadsTop = leadBus + 16 + leadPortrait / 2
         var leadPoints: [CGPoint] = []
         for i in 0..<leads {
@@ -324,17 +420,18 @@ enum FleetMap {
             leadPoints.append(CGPoint(x: x, y: leadsTop + Double(row) * leadRowH))
         }
         let leadsBottom = leadsTop + Double(leadRows - 1) * leadRowH + leadPortrait / 2 + 2
-            + labelBlock + noteBlock
-        // Board strip: four equal lanes.
+            + labelBlock + noteBlock + helperBlock
+        // Board strip: four lanes joined by three arrow gaps.
         let laneTop = leadsBottom + 18
-        let laneH = 28.0
-        let laneW = (width - 8) / 4
+        let laneH = laneHeight
+        let laneW = (width - 8 - 3 * laneGap) / 4
         let laneRects = (0..<4).map {
-            CGRect(x: 4 + Double($0) * laneW, y: laneTop, width: laneW - 2, height: laneH)
+            CGRect(x: 4 + Double($0) * (laneW + laneGap), y: laneTop,
+                   width: laneW, height: laneH)
         }
-        // Groups flow left to right and wrap.
+        // Groups (card tiles) flow left to right and wrap.
         let pitch = portrait + 16
-        let rowH = portrait + 4 + labelBlock + 8
+        let rowH = portrait + 4 + labelBlock + noteBlock + helperBlock + 14
         let maxCols = max(1, Int((width - 16) / pitch))
         var frames: [FleetGroupFrame] = []
         var cursorX = 4.0
@@ -343,17 +440,19 @@ enum FleetMap {
         for size in groupSizes {
             let cols = max(1, min(size, maxCols))
             let rows = max(1, Int((Double(size) / Double(cols)).rounded(.up)))
-            let w = Double(cols) * pitch + 8
-            let h = 16 + Double(rows) * rowH
+            let w = min(max(tileMinWidth, Double(cols) * pitch + 8), width - 8)
+            let h = tileHeader + 6 + Double(rows) * rowH
             if cursorX + w > width - 4 && cursorX > 4 {
                 cursorX = 4
                 cursorY += lineH + 6
                 lineH = 0
             }
             let rect = CGRect(x: cursorX, y: cursorY, width: w, height: h)
+            let inset = max(0, (w - Double(cols) * pitch) / 2)
             let centers = (0..<size).map { i in
-                CGPoint(x: rect.minX + 4 + pitch * (Double(i % cols) + 0.5),
-                        y: rect.minY + 16 + Double(i / cols) * rowH + portrait / 2 + 2)
+                CGPoint(x: rect.minX + inset + pitch * (Double(i % cols) + 0.5),
+                        y: rect.minY + tileHeader + 6 + Double(i / cols) * rowH
+                            + portrait / 2 + 2)
             }
             frames.append(FleetGroupFrame(rect: rect, centers: centers))
             cursorX += w + 6
@@ -383,13 +482,24 @@ enum FleetMap {
     static let youSlug = "androll"
     /// Under a face: gap, state rule, gap, the name line.
     static let labelBlock = 2.0 + 2 + 2 + 12
-    /// The current-station note under a Chief, Lead or Support face.
+    /// The current-station note under every face.
     static let noteBlock = 2.0 + 10
+    /// The "+n helpers" line under the note.
+    static let helperBlock = 2.0 + 10
+    /// A card tile's header: the title (two lines), the short id, the
+    /// figures line and the run-health chip.
+    static let tileHeader = 76.0
+    /// The narrowest a card tile is drawn, so its title and figures read.
+    static let tileMinWidth = 160.0
+    /// The gap between two lanes, where the flow arrow sits.
+    static let laneGap = 12.0
+    /// A lane's height: the word and count, then its note.
+    static let laneHeight = 38.0
 
     /// How far below its face centre a portrait's whole block (face, rule,
     /// name, note) is centred, so the face itself sits on the layout point.
     static func portraitDrop(face: Double, note: Bool) -> Double {
-        (labelBlock + (note ? noteBlock : 0)) / 2
+        (labelBlock + (note ? noteBlock + helperBlock : 0)) / 2
     }
 
     /// A tool name as a person reads it: an MCP tool loses its
@@ -405,6 +515,9 @@ enum FleetMap {
 }
 
 enum FleetRole: String, Equatable { case chief, lead, support, agent }
+
+/// What a face's ring says: the one reading of the agent's state.
+enum FleetRingState: String, Equatable, CaseIterable { case working, waiting, failing, asleep }
 
 enum FleetAnchor: Equatable {
     case you

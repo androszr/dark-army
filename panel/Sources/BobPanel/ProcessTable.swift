@@ -485,6 +485,7 @@ extension StdoutPane: Equatable {
             && l.chrome == r.chrome
             && l.barsAbove == r.barsAbove
             && l.composerReplies == r.composerReplies
+            && l.answersOnly == r.answersOnly
             && ObjectIdentifier(l.client) == ObjectIdentifier(r.client)
     }
 }
@@ -524,6 +525,9 @@ struct StdoutPane: View {
     /// the same session, so it is left out. Buttons, permission and wrap-up
     /// still draw.
     var composerReplies: Bool = false
+    /// A standing chat's dock (`CommAskStub.answersOnly`): the answers and
+    /// the refusal only — no close, hide, dismiss or low-priority footer.
+    var answersOnly: Bool = false
 
     private var stopped: Bool { category == .waiting || category == .sleeping }
 
@@ -694,7 +698,7 @@ struct StdoutPane: View {
             if agent.canStop, !messageHidden || actions.armedStop == agent.id {
                 StopBar(agent: agent, actions: actions, client: client)
             }
-            if !barsAbove {
+            if !barsAbove, !answersOnly {
             if category == .abandoned {
                 DeleteBar(agent: agent, actions: actions, client: client)
             }
@@ -735,6 +739,8 @@ struct StdoutPane: View {
                     .font(Theme.mono(11))
                     .accessibilityHint("Clear this finished agent from the list until it runs again")
             }
+            }
+            if !barsAbove {
             // Dark Army's own refusal sentence, verbatim. This slot is
             // written by `answerQuestion`, `reply` and
             // `answerPermission` alike, so surfacing it here also makes

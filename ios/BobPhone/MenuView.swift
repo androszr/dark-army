@@ -24,6 +24,8 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     case comm
     // Appended after `comm`: the fleet activity map on the phone.
     case map
+    // Appended after `map`: Fleet left the tab bar (21 Dec 2026) and lives here.
+    case fleet
 
     var id: String { rawValue }
 
@@ -54,6 +56,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .magpie: return "Magpie"
         case .comm: return "Comm"
         case .map: return "Map"
+        case .fleet: return "Fleet"
         }
     }
 
@@ -75,6 +78,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .magpie: return "bird"
         case .comm: return "text.bubble"
         case .map: return "map"
+        case .fleet: return "list.bullet"
         }
     }
 
@@ -85,7 +89,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     /// light through `lit(scoutReports:manualChecks:plans:historyWeek:)`.
     var built: Bool {
         switch self {
-        case .usage, .designSystem, .terminals, .comm: return true
+        case .usage, .designSystem, .terminals, .comm, .fleet: return true
         case .scouting, .checks, .plans, .history, .rebuild: return false
         case .files: return false
         case .flags: return false
@@ -148,6 +152,7 @@ struct MenuView: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage("look.classic") private var classicLook = false
+    @AppStorage("voice.speakReplies") private var speakReplies = false
 
     /// Two across at every text size: a half-width tile holds "Rebuild &
     /// restart" on one line at the default size and wraps cleanly at an
@@ -195,6 +200,7 @@ struct MenuView: View {
                     }
                 }
                 classicLookRow
+                speakRepliesRow
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
@@ -230,6 +236,32 @@ struct MenuView: View {
         .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius)
             .stroke(Theme.control, lineWidth: 1))
         .accessibilityHint("Switches off Liquid Glass")
+    }
+
+    /// The phone's own switch for hearing the Chief Agent's replies
+    /// (`voice.speakReplies`, off by default, this device only).
+    private var speakRepliesRow: some View {
+        Toggle(isOn: $speakReplies) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(CommChat.speakTitle)
+                    .font(Theme.Text.body.prose(.medium))
+                    .foregroundStyle(Theme.text)
+                Text(CommChat.speakHint)
+                    .font(Theme.Text.meta.prose())
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .tint(Theme.phosphor)
+        .padding(.vertical, 10)
+        .padding(.horizontal, 12)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius))
+        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius)
+            .stroke(Theme.control, lineWidth: 1))
+        .onChange(of: speakReplies) { _, on in
+            if !on { ReplySpeaker.shared.stop(.stopped) }
+        }
     }
 
     private func tile(_ section: MenuSection) -> some View {
@@ -413,6 +445,9 @@ struct MenuSectionScreen: View {
                            sentence: "The map opens here once the Mac's Dark Army publishes its fleet activity.")
                     .navigationTitle("map")
             }
+        case .fleet:
+            FleetView(client: client)
+                .navigationTitle("fleet")
         case .magpie:
             // The screen itself says why an unsupported, missing or
             // switched-off Magpie is not usable.

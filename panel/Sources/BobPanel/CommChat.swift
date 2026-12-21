@@ -78,6 +78,9 @@ enum CommChat {
         /// For `.agent`: the files it handed the person; for `.person`: the
         /// pictures they pasted. In order.
         var files: [String] = []
+        /// For `.person`: set when the words are a line Dark Army typed
+        /// itself (`CommChat.fold`). The role stays `.person`.
+        var fold: Fold? = nil
     }
 
     /// The journal as bubbles, oldest first: empty turns dropped, results
@@ -93,7 +96,8 @@ enum CommChat {
                 // what the person sent.
                 guard !words.isEmpty || !turn.files.isEmpty else { continue }
                 out.append(Bubble(id: turn.seq, role: .person, text: words,
-                                  ts: turn.ts, lastSeq: turn.seq, files: turn.files))
+                                  ts: turn.ts, lastSeq: turn.seq, files: turn.files,
+                                  fold: fold(words)))
             case "agent":
                 guard !words.isEmpty else { continue }
                 out.append(Bubble(id: turn.seq, role: .agent, text: words,
@@ -764,5 +768,324 @@ enum CommChat {
         if s < 3600 { return "\(Int(s / 60))m" }
         if s < 86_400 { return "\(Int(s / 3600))h" }
         return "\(Int(s / 86_400))d"
+    }
+}
+
+// MARK: Dark Army's own lines (21 Dec 2026)
+
+/// The lines Dark Army types into a conversation itself, recognised by a
+/// closed list of exact leading words and drawn folded behind a chevron.
+/// Case-sensitive, at position 0 of the trimmed text, so a person's own
+/// words are never folded. `*` stands for one name: one or more characters
+/// that are not a space, a comma or a line break.
+extension CommChat {
+    enum FoldKind: String, CaseIterable {
+        case briefing, handoff, milestone, review, wake, nudge, account, opening
+    }
+
+    struct Fold: Equatable {
+        var kind: FoldKind
+        /// For a briefing: the change lines it carries; otherwise 0.
+        var changes: Int
+    }
+
+    static let foldLeads: [(lead: String, kind: FoldKind)] = [
+        ("BRIEFING from Dark Army", .briefing),
+        ("From *, the Chief Agent, on the person's behalf, to ", .handoff),
+        ("From Dark Army, for the card you coordinate", .milestone),
+        ("ANALYTICS REVIEW ", .review),
+        ("Goal thread: ", .wake),
+        ("Dark Army noticed the same failure three times in this turn.", .nudge),
+        ("Dark Army is moving this work to another Claude account.", .account),
+        ("Introduce yourselves as Lead Agents in one line", .opening),
+        ("Introduce yourselves as Support Agents in one line", .opening),
+        ("Introduce yourself as *, the Chief Agent, in one line", .opening),
+    ]
+
+    /// Whether `text` begins with `lead`, a `*` taking one name.
+    private static func leads(_ text: String, with lead: String) -> Bool {
+        let parts = lead.components(separatedBy: "*")
+        guard parts.count == 2 else { return text.hasPrefix(lead) }
+        guard text.hasPrefix(parts[0]) else { return false }
+        let rest = text.dropFirst(parts[0].count)
+        let name = rest.prefix { $0 != " " && $0 != "," && !$0.isNewline }
+        guard !name.isEmpty else { return false }
+        return rest.dropFirst(name.count).hasPrefix(parts[1])
+    }
+
+    /// The fold for a person-role line, or nil when the person typed it.
+    static func fold(_ text: String) -> Fold? {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let hit = foldLeads.first(where: { leads(words, with: $0.lead) }) else {
+            return nil
+        }
+        guard hit.kind == .briefing else { return Fold(kind: hit.kind, changes: 0) }
+        var changes = 0
+        let lines = words.components(separatedBy: "\n").dropFirst()
+        for raw in lines {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty { continue }
+            let tail = "\u{2026} and "
+            if line.hasPrefix(tail), line.hasSuffix(" more"),
+               let n = Int(line.dropFirst(tail.count).dropLast(" more".count)) {
+                changes += n
+            } else {
+                changes += 1
+            }
+        }
+        return Fold(kind: .briefing, changes: changes)
+    }
+
+    static func foldLabel(_ kind: FoldKind) -> String {
+        switch kind {
+        case .briefing: return "Briefing"
+        case .handoff: return "Hand-off from the Chief Agent"
+        case .milestone: return "Card milestone"
+        case .review: return "Analytics review"
+        case .wake: return "Goal thread wake"
+        case .nudge: return "Nudge from Dark Army"
+        case .account: return "Account hand-off"
+        case .opening: return "Opening instructions"
+        }
+    }
+
+    /// The collapsed row's words: "Briefing · 2 changes".
+    static func foldLine(_ fold: Fold) -> String {
+        let label = foldLabel(fold.kind)
+        guard fold.kind == .briefing, fold.changes > 0 else { return label }
+        return label + " \u{00B7} \(fold.changes) " + (fold.changes == 1 ? "change" : "changes")
+    }
+}
+
+// MARK: - Spoken replies (21 Dec 2026)
+
+/// The Chief Agent's reply read aloud after a line the person spoke, behind a
+/// per-device switch. Foundation only and shared byte-equal with the phone:
+/// what is made speakable, when it is due, and the words around it. The
+/// speakers (`ReplySpeaker`) are each platform's own.
+extension CommChat {
+    /// One armed "speak the next reply" expires after this long, the Mac
+    /// bubble's own `TalkRules.replyWaitSeconds`.
+    static let speakArmSeconds = 300.0
+    static let speakPoll = 1.0
+    static let speakMaxChars = 400
+    static let speakMaxSentences = 4
+    static let speakQuestionMaxChars = 200
+    static let speakMaxOptions = 4
+
+    /// One spoken line waiting for his reply. `baseline` is the journal's next
+    /// sequence number at the moment the line went out.
+    struct SpeakArm: Equatable {
+        var baseline: Int
+        var armedAt: Double
+        var picked: Bool
+        /// The id of the question a spoken pick just answered, still on his
+        /// row for a moment.
+        var answeredQuestion: String
+    }
+
+    /// His open question, as the dock draws it.
+    struct SpeakQuestion: Equatable {
+        var id: String
+        var text: String
+        var options: [String]
+    }
+
+    /// What is said: the words, and what was left out of them.
+    struct SpeechScript: Equatable {
+        var text: String
+        var cut: Bool
+        var code: Bool
+        var question: Bool
+    }
+
+    enum SpeakDue: Equatable {
+        case wait
+        case speak(SpeechScript)
+        case expire
+    }
+
+    static let speakTitle = "Read the Chief Agent's replies aloud"
+    static let speakHint = "After you talk to him, his next reply is read aloud on this device, "
+        + "in its own voice. Typed lines are never read."
+    static let speakingLine = "reading aloud"
+    static let stopSpeakingLabel = "Stop reading"
+    static let speakCodeLine = "There is code in the chat."
+    static let speakRestLine = "The rest is in the chat."
+
+    private static func speakReplacing(_ text: String, _ pattern: String, with template: String) -> String {
+        guard let re = try? NSRegularExpression(pattern: pattern) else { return text }
+        let range = NSRange(text.startIndex..., in: text)
+        return re.stringByReplacingMatches(in: text, range: range, withTemplate: template)
+    }
+
+    /// Sentences, each keeping its closing mark. A stop inside a word
+    /// ("v1.2") is not an end; one before a space or the end is.
+    private static func speakSentences(_ text: String) -> [String] {
+        var out: [String] = []
+        var current = ""
+        let chars = Array(text)
+        for (i, ch) in chars.enumerated() {
+            current.append(ch)
+            guard ".!?".contains(ch) else { continue }
+            let next = i + 1 < chars.count ? chars[i + 1] : nil
+            if next == nil || next!.isWhitespace {
+                let trimmed = current.trimmingCharacters(in: .whitespaces)
+                if !trimmed.isEmpty { out.append(trimmed) }
+                current = ""
+            }
+        }
+        let tail = current.trimmingCharacters(in: .whitespaces)
+        if !tail.isEmpty { out.append(tail) }
+        return out
+    }
+
+    private static func lettersOnly(_ s: Substring) -> Bool {
+        !s.isEmpty && s.unicodeScalars.allSatisfy { CharacterSet.letters.contains($0) }
+    }
+
+    /// A reply's prose, fit to be heard: hidden notes, code, tables, links,
+    /// paths and file names left out, markdown marks gone. `code` says a
+    /// fenced block was there.
+    static func speakable(_ markdown: String) -> (text: String, code: Bool) {
+        var text = speakReplacing(markdown, "<!--[\\s\\S]*?-->", with: "")
+        var code = false
+        let fence = "```[\\s\\S]*?(```|$)"
+        if text.range(of: fence, options: .regularExpression) != nil {
+            code = true
+            text = speakReplacing(text, fence, with: "\n\(speakCodeLine)\n")
+        }
+        var lines: [String] = []
+        for raw in text.components(separatedBy: "\n") {
+            var line = raw
+            if line.trimmingCharacters(in: .whitespaces).hasPrefix("|") { continue }
+            line = speakReplacing(line, "!?\\[([^\\]]*)\\]\\([^)]*\\)", with: "$1")
+            line = speakReplacing(line, "^\\s{0,3}#{1,6}\\s+", with: "")
+            line = speakReplacing(line, "^\\s*>+\\s?", with: "")
+            line = speakReplacing(line, "^\\s*([-*+]|\\d+[.)])\\s+", with: "")
+            line = speakReplacing(line, "[*`~]|__", with: "")
+            line = speakReplacing(line, "https?://\\S+", with: "a link")
+            let kept = line.split(whereSeparator: { $0.isWhitespace }).filter { token in
+                let bare = token.trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?)\"'("))
+                if bare.contains("/") {
+                    let parts = bare.split(separator: "/", omittingEmptySubsequences: false)
+                    return parts.count == 2 && lettersOnly(parts[0]) && lettersOnly(parts[1])
+                }
+                if bare.range(of: "\\.[A-Za-z]{1,5}$", options: .regularExpression) != nil,
+                   bare.range(of: "^[A-Za-z]{1,3}(\\.[A-Za-z]){1,}$", options: .regularExpression) == nil {
+                    return false
+                }
+                return true
+            }
+            var joined = kept.joined(separator: " ")
+            guard !joined.isEmpty else { continue }
+            if let last = joined.last, !".!?:".contains(last) { joined += "." }
+            lines.append(joined)
+        }
+        var out = lines.joined(separator: " ")
+        out = speakReplacing(out, "(\(NSRegularExpression.escapedPattern(for: speakCodeLine))\\s*){2,}",
+                             with: speakCodeLine + " ")
+        out = out.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        return (out, code)
+    }
+
+    /// The words of his last agent turn after the person's line. A typed or
+    /// spoken send waits for the person's own turn to land; a pick types no
+    /// turn, so every agent turn at or above the baseline counts.
+    static func spokenReply(turns: [Turn], baseline: Int, picked: Bool) -> String {
+        var fresh = turns.filter { $0.seq >= baseline }.sorted { $0.seq < $1.seq }
+        if !picked {
+            guard let user = fresh.firstIndex(where: { $0.kind == "user" }) else { return "" }
+            fresh = Array(fresh[(user + 1)...])
+        }
+        return fresh.last(where: {
+            $0.kind == "agent" && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        })?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
+    private static let optionWords = ["one", "two", "three", "four"]
+
+    /// A word-boundary cut to at most `limit` characters.
+    private static func speakWordCut(_ text: String, limit: Int) -> String {
+        guard text.count > limit else { return text }
+        var kept = String(text.prefix(limit))
+        if let next = text.dropFirst(limit).first, !next.isWhitespace,
+           let space = kept.lastIndex(where: { $0.isWhitespace }) {
+            kept = String(kept[..<space])
+        }
+        return kept.trimmingCharacters(in: CharacterSet(charactersIn: " ,;:-")) + "."
+    }
+
+    /// What is said for a reply and his open question, or nil when both are
+    /// empty. A long reply is cut at a sentence end (a word, when no
+    /// sentence end lies past a third of the cap) and says where the rest is.
+    static func speechScript(reply: String, question: SpeakQuestion?) -> SpeechScript? {
+        let cleaned = speakable(reply)
+        var body = ""
+        var cut = false
+        if !cleaned.text.isEmpty {
+            let all = speakSentences(cleaned.text)
+            var kept: [String] = []
+            var length = 0
+            var stoppedByChars = false
+            for sentence in all.prefix(speakMaxSentences) {
+                let added = length + (kept.isEmpty ? 0 : 1) + sentence.count
+                if added > speakMaxChars { stoppedByChars = true; break }
+                kept.append(sentence)
+                length = added
+            }
+            cut = all.count > speakMaxSentences || stoppedByChars
+            if stoppedByChars && length < speakMaxChars / 3 {
+                body = speakWordCut(all.prefix(speakMaxSentences).joined(separator: " "),
+                                    limit: speakMaxChars - 1)
+            } else {
+                body = kept.joined(separator: " ")
+            }
+            if cut { body += " " + speakRestLine }
+        }
+        var asked = false
+        if let question, !question.text.isEmpty || !question.options.isEmpty {
+            asked = true
+            var line = ""
+            let ask = speakable(question.text).text
+            if !ask.isEmpty {
+                line += "He asks: " + speakWordCut(ask, limit: speakQuestionMaxChars)
+            } else {
+                line += "He asks:"
+            }
+            for (i, option) in question.options.prefix(speakMaxOptions).enumerated() {
+                let label = speakable(option).text
+                guard !label.isEmpty else { continue }
+                line += " Option \(optionWords[i]): \(label)"
+            }
+            if question.options.count > speakMaxOptions {
+                line += " And \(question.options.count - speakMaxOptions) more."
+            }
+            body = body.isEmpty ? line : body + " " + line
+        }
+        let text = body.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty else { return nil }
+        return SpeechScript(text: text, cut: cut, code: cleaned.code, question: asked)
+    }
+
+    /// Whether the armed line's reply is due to be read: wait, speak, or
+    /// expire. `working` is the row's own bucket, never re-derived.
+    /// `micOpen` is any microphone listening on this device: he never speaks
+    /// over it, so a new hold hears no voice and a live dictation is never
+    /// cut by the audio session.
+    static func speakDue(arm: SpeakArm, turns: [Turn], working: Bool,
+                         question: SpeakQuestion?, now: Double,
+                         micOpen: Bool = false) -> SpeakDue {
+        if now - arm.armedAt >= speakArmSeconds { return .expire }
+        if working || micOpen { return .wait }
+        var open = question
+        if let q = question, !arm.answeredQuestion.isEmpty, q.id == arm.answeredQuestion {
+            open = nil
+        }
+        if let q = open, q.text.isEmpty && q.options.isEmpty { open = nil }
+        let reply = spokenReply(turns: turns, baseline: arm.baseline, picked: arm.picked)
+        guard !reply.isEmpty || open != nil else { return .wait }
+        guard let script = speechScript(reply: reply, question: open) else { return .wait }
+        return .speak(script)
     }
 }

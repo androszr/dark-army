@@ -22,6 +22,15 @@ diary beside the act, never sent anywhere.
 
 Still the person's, and on no action here: answering a permission prompt,
 merging by hand and killing the pty broker.
+
+One action reaches past the hand-off (21 Dec 2026, the person's word):
+`start` / `start_new_tab` (`DIRECT_ACTIONS`) also answer a Lead Agents tab
+on Claude the person types into directly, with no hand-off — the person's
+own words in that tab are their word to start the card they asked for. It
+is the same `dispatch_card`, `dispatch.guard` under `_dispatch_lock`, so a
+refusal (the kill switch, the parallel limit, no plan) is the answer and a
+queued card waits in the queue. Such a start makes no coordination: the
+milestones a coordinated card hands down travel the Chief Agent's delegate line.
 """
 
 from __future__ import annotations
@@ -38,7 +47,7 @@ logger = logging.getLogger(__name__)
 #: Every action, by name. The order is the tool's enum order.
 CARD_ACTIONS = ("start", "start_new_tab", "refine", "edit", "priority",
                 "remove", "attach_plan", "attach_report", "review_only",
-                "message", "answer", "close", "request_start")
+                "message", "answer", "pick", "close", "request_start")
 DEPLOY_ACTIONS = ("deploy", "rebuild")
 PROJECT_ACTIONS = ("enroll", "unenroll")
 SETTING_ACTIONS = ("setting",)
@@ -56,7 +65,8 @@ MAX_WORD_CHARS = 300
 MAX_TEXT_CHARS = 2000
 
 HANDOFF_REFUSAL = (
-    "only Lead Agents working on a Chief Agent hand-off may do that")
+    "only Lead Agents working on a Chief Agent hand-off may do that "
+    "(start and start_new_tab also answer a Lead Agents tab on Claude)")
 UNKNOWN_ACTION_REFUSAL = "no such hand-off action"
 WORD_REFUSAL = (
     "this needs the person's word: quote what they said, in persons_word")
@@ -64,6 +74,15 @@ NO_CARD_REFUSAL = "no card has that id"
 REMOVE_COLUMN_REFUSAL = "only Prep and Backlog cards can be removed"
 REPORT_NOT_SCOUT = board.REPORT_NOT_SCOUT_REFUSAL
 NO_SESSION_REFUSAL = "no session is working that card"
+NO_DIALOG_REFUSAL = "that card's session is not stopped on a question"
+PICKS_REFUSAL = ("give picks: one list of 1-based option numbers per "
+                 "question, in the dialog's order")
+#: The actions a Lead Agents tab on Claude may also take when the person
+#: typed the request into it directly, with no Chief Agent hand-off: the
+#: Start press, every guard included.
+DIRECT_ACTIONS = ("start", "start_new_tab")
+#: The card actions that do not make the tab the card's coordinator.
+UNCOORDINATED_ACTIONS = ("remove", "close", "request_start")
 NO_ROOT_REFUSAL = "name the project's folder in root"
 SETTING_KIND_REFUSAL = (
     "that row has no press: it is a heading of other rows")
@@ -90,12 +109,17 @@ class HandoffVerbsMixin:
         action = str(action or "").strip()
         if action not in ACTIONS:
             return False, UNKNOWN_ACTION_REFUSAL, ""
-        if not self._carries_chief_handoff(session_id):
+        on_handoff = self._carries_chief_handoff(session_id)
+        if not on_handoff and not (action in DIRECT_ACTIONS
+                                   and self._may_start_directly(session_id)):
             return False, HANDOFF_REFUSAL, ""
         args = dict(args or {})
         word = str(args.get("persons_word") or "").strip()[:MAX_WORD_CHARS]
         if action in CARD_ACTIONS:
             ok, detail, title = await self._handoff_card(action, args)
+            if ok and on_handoff and action not in UNCOORDINATED_ACTIONS:
+                self._chief_coordinate(session_id,
+                                       str(args.get("card_id") or "").strip())
         elif action in DEPLOY_ACTIONS:
             if not word:
                 return False, WORD_REFUSAL, ""
@@ -109,12 +133,21 @@ class HandoffVerbsMixin:
                             card_id=str(args.get("card_id") or "")[:64],
                             session_id=session_id, nickname="",
                             detail={"action": action, "ok": bool(ok),
+                                    "handoff": bool(on_handoff),
                                     "persons_word": word})
         except Exception:
             logger.debug("could not log a hand-off action", exc_info=True)
         self.track_event("handoff_action_used", {
             "action": action, "outcome": outcome_for(ok)})
         return ok, detail, title
+
+    def _may_start_directly(self, session_id: str) -> bool:
+        """A Lead Agents conversation on Claude — the main tab or an extra
+        one, never the Chief Agent and never a Support Agents tab on the local model —
+        which the person speaks to directly: `DIRECT_ACTIONS` only."""
+        if not session_id or self._is_chief_session(session_id):
+            return False
+        return self._may_review_merge(session_id)
 
     async def _handle_handoff_action_request(self, msg: dict) -> dict:
         port = int(msg.get("port") or 0)
@@ -174,6 +207,8 @@ class HandoffVerbsMixin:
         elif action == "answer":
             ok, detail = await self.answer_card_decision(
                 card_id, text, str(card.get("decision_question") or ""))
+        elif action == "pick":
+            ok, detail = await self._handoff_pick(card, args.get("picks"))
         elif action == "close":
             sid = str(card.get("session_id") or "")
             if not sid:
@@ -184,6 +219,37 @@ class HandoffVerbsMixin:
                 self._mission_session_for_ask(), card_id)
             ok = asked is not None
         return bool(ok), str(detail or ("done" if ok else "refused")), title
+
+    async def _handoff_pick(self, card: dict, picks) -> tuple:
+        """Pick the options of the question dialog the card's session is
+        stopped on: the person's own press on that dialog
+        (`answer_questions`, which re-reads the dialog at the instant of the
+        act and refuses a pick it does not hold). `picks` is one list of
+        1-based option numbers per question, in order; a bare number is a
+        question of one pick."""
+        sid = str(card.get("session_id") or "")
+        if not sid:
+            return False, NO_SESSION_REFUSAL
+        q = (self.__dict__.get("_questions") or {}).get(sid)
+        if not q:
+            return False, NO_DIALOG_REFUSAL
+        if isinstance(picks, (int, str)) and not isinstance(picks, bool):
+            picks = [picks]
+        if not isinstance(picks, (list, tuple)) or not picks or len(picks) > 4:
+            return False, PICKS_REFUSAL
+        groups = []
+        try:
+            for group in picks:
+                if isinstance(group, bool):
+                    return False, PICKS_REFUSAL
+                if isinstance(group, (int, str)):
+                    group = [group]
+                if not isinstance(group, (list, tuple)) or not group:
+                    return False, PICKS_REFUSAL
+                groups.append([int(n) - 1 for n in group])
+        except (TypeError, ValueError):
+            return False, PICKS_REFUSAL
+        return await self.answer_questions(sid, str(q.get("id") or ""), groups)
 
     def _mission_session_for_ask(self) -> str:
         """`ask_start` is Lead Agents' own verb: the main conversation's

@@ -323,8 +323,12 @@ async def test_every_tab_busy_opens_one_more_up_to_four(daemon, monkeypatch):
     tabs["c"] = "l4"
     cats["l4"] = "running"
     ok, detail = await d.chief_delegate("bob", "mission", "do V")
-    assert not ok and "all 4" in detail
+    # Four open and all busy: it joins the shortest line, untied, instead
+    # of the old "all 4 busy" refusal (`test_chief_delegate_balance.py`).
+    assert ok and "shortest line" in detail
     assert opened.await_count == 1
+    for task in list(d._chief_state().get("queue_tasks", {}).values()):
+        task.cancel()
 
 
 @pytest.mark.asyncio
@@ -565,11 +569,14 @@ def test_the_brief_says_he_never_writes_code():
     assert "dark_army_review_merge" in brief
 
 
-def test_every_status_ends_in_a_next_steps_interview():
+def test_every_status_ends_in_a_queued_next():
+    """Filed with `dark_army_queue_ask`, never a pop-up (the wording pin is
+    `test_chief_queue.py`)."""
     for text in (chief.OPENING_PROMPT, chief.render(["\u2713 Done: x"])):
-        assert "AskUserQuestion" in text and chief.STAND_BY in text
+        assert "dark_army_queue_ask" in text and chief.STAND_BY in text
+        assert "never call AskUserQuestion" in text
     brief = (REPO / "docs" / "chief-agent-brief.md").read_text()
-    assert chief.STAND_BY in brief and "AskUserQuestion" in brief
+    assert chief.STAND_BY in brief and "dark_army_queue_ask" in brief
 
 
 def test_the_briefing_says_whether_a_card_has_a_plan():
