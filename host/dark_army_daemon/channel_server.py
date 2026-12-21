@@ -1080,8 +1080,10 @@ START_ASK_TOOL = {
         "Ask the person to start one Dark Army board card. This does not start "
         "it: the card appears on the person's Needs you list, on the Mac and "
         "the phone, as 'start asked', and it starts only when they open it "
-        "and press Start themselves (Dismiss says no). Use it when the person "
-        "asked you to start a card. Only Lead Agents may call it. Give "
+        "and press Start themselves (Dismiss says no). Use it only when the "
+        "person says they want to press Start themselves; to start a card "
+        "they asked you to start, use dark_army_handoff_action with action "
+        "start. Only Lead Agents may call it. Give "
         "the card's id, as /api/board or /api/state shows it."
     ),
     "inputSchema": {
@@ -1286,7 +1288,7 @@ DONE_CARD_TOOL = {
 HANDOFF_TOOL_NAME = tool_name("handoff_action")
 HANDOFF_ACTIONS = ("start", "start_new_tab", "refine", "edit", "priority",
                    "remove", "attach_plan", "attach_report", "review_only",
-                   "message", "answer", "close", "request_start",
+                   "message", "answer", "pick", "close", "request_start",
                    "deploy", "rebuild", "enroll", "unenroll", "setting")
 
 HANDOFF_TOOL = {
@@ -1294,12 +1296,19 @@ HANDOFF_TOOL = {
     "description": (
         "Do one thing the person's own press would do, on a hand-off from "
         "the Chief Agent. Only Lead Agents may call it, and only while "
-        "working on such a hand-off; every guard of the person's press is "
-        "re-checked when it fires. Card actions take card_id: start, "
+        "working on such a hand-off — except start and start_new_tab, which "
+        "a Lead Agents tab may also press when the person typed the request "
+        "into it: press Start yourself on the person's behalf, never tell "
+        "them Start is theirs. Every guard of the person's press is "
+        "re-checked when it fires; a refusal (the parallel limit, the kill "
+        "switch) is the answer and the card waits in the queue. Card actions "
+        "take card_id: start, "
         "start_new_tab, refine, edit (title, summary, notes), priority "
         "(0-100), remove (Prep and Backlog only), attach_plan / "
         "attach_report (path), review_only, message (text, typed to the "
-        "card's session), answer (text, the card's parked question), close "
+        "card's session), answer (text, the card's parked question), pick "
+        "(picks: one list of 1-based option numbers per question, choosing "
+        "in the question dialog the card's session is stopped on), close "
         "(the card's terminal, finishing it), request_start. deploy (root: "
         "push, tag, release and TestFlight through the Deploy press) and "
         "rebuild (rebuild, install and restart Dark Army) need persons_word, "
@@ -1320,6 +1329,12 @@ HANDOFF_TOOL = {
             "priority": {"type": "integer", "minimum": 0, "maximum": 100},
             "path": {"type": "string", "maxLength": 1024},
             "text": {"type": "string", "maxLength": 2000},
+            "picks": {"type": "array", "maxItems": 4,
+                      "items": {"type": "array", "maxItems": 9,
+                                "items": {"type": "integer", "minimum": 1,
+                                          "maximum": 9}},
+                      "description": "For pick: one list of 1-based option "
+                                     "numbers per question, in order."},
             "root": {"type": "string", "maxLength": 1024},
             "row": {"type": "string", "maxLength": 160},
             "on": {"type": "boolean"},
@@ -2827,6 +2842,13 @@ class ChannelServer:
                 "text", "root", "row", "on", "persons_word")
         passed = {k: args[k] for k in keys if k in args
                   and isinstance(args[k], (str, int, bool))}
+        picks = args.get("picks")
+        if isinstance(picks, list) and len(picks) <= 4:
+            passed["picks"] = [
+                [n for n in g if isinstance(n, int) and not isinstance(n, bool)][:9]
+                if isinstance(g, list) else g
+                for g in picks if isinstance(g, (list, int))
+                and not isinstance(g, bool)]
         reply = self.call_daemon({
             "type": "handoff_action_request",
             # Who is asking is resolved by the daemon from the port.
