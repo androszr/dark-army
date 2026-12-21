@@ -7,17 +7,20 @@ import SwiftUI
 enum ChiefTalkDecision: Equatable {
     case send
     case pick(Int)
+    case other
     case keep
     case empty
 
-    /// Never types while a question is open (`TERMINAL_QUESTION_REFUSAL`):
-    /// a matching option is picked, anything else keeps the words.
+    /// Never types a message while a question is open
+    /// (`TERMINAL_QUESTION_REFUSAL`): a matching option is picked, any other
+    /// line answers a pickable question in the person's own words, and an ask
+    /// voice cannot answer keeps the words.
     static func after(words: String, canAsk: Bool, questions: [AgentQuestion]) -> ChiefTalkDecision {
         let line = CommRules.line(from: words)
         if line.isEmpty { return .empty }
         if let open = ChiefTalkPick.openQuestion(questions) {
             if let index = CommChat.spokenPick(words: line, options: open.options) { return .pick(index) }
-            return .keep
+            return open.options.isEmpty ? .keep : .other
         }
         return canAsk ? .send : .keep
     }
@@ -27,6 +30,7 @@ enum ChiefTalkDecision: Equatable {
         switch self {
         case .send: return "sent"
         case .pick: return "picked"
+        case .other: return "other"
         case .keep: return "kept"
         case .empty: return "empty"
         }
@@ -198,7 +202,9 @@ struct ChiefTalkButton: View {
             case .keep:
                 draft = Self.joined(before, CommRules.line(from: heard))
                 note = canAsk ? ChiefTalkDecision.keepLine : ChiefTalkDecision.notReadyLine
-            case .send:
+            case .send, .other:
+                // `.other` answers his open question: the pane's `send` routes
+                // the line to the own-words write while the question is open.
                 draft = Self.joined(before, CommRules.line(from: heard))
                 submit()
             }

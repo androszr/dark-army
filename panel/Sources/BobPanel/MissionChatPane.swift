@@ -699,7 +699,8 @@ struct MissionChatPane: View {
                             chief: chief,
                             hasMessages: !bubbles.isEmpty || !echoes.isEmpty,
                             placeholder: log.linkDown ? CommChat.sendWaitsPlaceholder
-                                : canAsk ? phasePlaceholder : unavailable,
+                                : canAsk ? (ChiefTalkPick.ownWordsQuestion(questions) != nil
+                                            ? CommChat.ownWordsPlaceholder : phasePlaceholder) : unavailable,
                             dictation: facts.facts.dictation,
                             onInputFocus: onInputFocus,
                             press: press, send: send, complete: complete,
@@ -1242,8 +1243,19 @@ struct MissionChatPane: View {
         feed.addEcho(echo, session: session)
         pace.touch()
         let sid = session
+        // His open single pick-one question: the line answers it in the
+        // person's own words instead of being typed (the daemon refuses a
+        // typed line while a question is open). A pasted picture keeps the
+        // typed route, which the daemon refuses in words.
+        let own = expanded == text ? ChiefTalkPick.ownWordsQuestion(questions) : nil
+        let words = CommRules.line(from: expanded)
         Task { @MainActor in
-            let result = await client.terminalInput(session: sid, text: line)
+            let result: ActionResult
+            if let own, !words.isEmpty {
+                result = await client.answerQuestionInOwnWords(sid, questionId: own.id, text: words)
+            } else {
+                result = await client.terminalInput(session: sid, text: line)
+            }
             feed.settleEcho(echo.id, session: sid, refusal: result.ok ? "" : result.detail)
             // Refused: the words go back into the composer, never lost.
             if !result.ok { CommDrafts.restore(sid, line) }

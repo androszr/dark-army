@@ -179,10 +179,13 @@ enum PhoneActions {
     static let dismissFinished = "dismiss_finished"
     static let stopSession = "stop_session"
     static let deleteAgent = "delete_agent"
-    /// Route: `BobDaemon.answer_question` — digit-then-Enter typed into the
-    /// session's own terminal, in front of the dialog rather than
-    /// behind it. Its guards (permission-prompt refusal, the `waiting`
-    /// re-check, the `question_id` match) are the safety of this verb.
+    /// Route: `BobDaemon.answer_question` — the option's digit alone typed
+    /// into the session's own terminal, in front of the dialog rather than
+    /// behind it. With `other_text` and no `option_index` it types the
+    /// person's own words into the dialog's free-text row instead (one line,
+    /// at most 500 characters, no control character). Its guards
+    /// (permission-prompt refusal, the `waiting` re-check, the `question_id`
+    /// match) are the safety of this verb.
     static let answerQuestion = "answer_question"
     /// The batch sibling, for the dialogs that ask more than once: one
     /// ordered burst answering every question (`BobDaemon`'s plural verb).

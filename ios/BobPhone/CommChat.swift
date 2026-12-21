@@ -662,6 +662,18 @@ enum CommChat {
         running || helpers > 0
     }
 
+    // MARK: - Answer in your own words
+
+    /// Whether a line typed or spoken now answers the open question in the
+    /// person's own words: one question, pick-one, with options to show. The
+    /// daemon re-reads the question at the moment it types (21 Dec 2026).
+    static func answersInOwnWords(questionCount: Int, multiSelect: Bool, optionCount: Int) -> Bool {
+        questionCount == 1 && !multiSelect && optionCount > 0
+    }
+
+    static let ownWordsPlaceholder = "Pick an answer above, or type your own"
+    static let ownWordsSentLine = "Answered in your words \u{2014} waiting for the reply"
+
     // MARK: - The question dock
 
     /// How long the dock stays after the last question cleared, so the next

@@ -1437,3 +1437,58 @@ def test_the_mac_chat_draws_sent_files_and_the_phone_tolerates_them():
     assert "CommSentFiles(files: bubble.files)" in pane
     rules = (ROOT / "panel/Sources/BobPanel/CommChat.swift").read_text()
     assert "files: turn.files" in rules
+
+
+# --- an answer in the person's own words is the person's line ----------------
+
+
+def _answer_record(answers, questions=None, multi=False):
+    if questions is None:
+        questions = [{"question": "Which?", "multiSelect": multi,
+                      "options": [{"label": "Alpha"}, {"label": "Beta"}]}]
+    return {
+        "type": "user",
+        "timestamp": "2026-12-21T10:00:00Z",
+        "message": {"content": [{
+            "type": "tool_result", "tool_use_id": "t1",
+            "content": "User has answered your questions."}]},
+        "toolUseResult": {"questions": questions, "answers": answers},
+    }
+
+
+def _kinds(record):
+    acc = conversation._Accum()
+    fold_claude(record, acc)
+    return [(t.kind, t.text) for t in acc.turns]
+
+
+def test_own_words_answer_folds_to_a_user_turn_after_the_result():
+    got = _kinds(_answer_record({"Which?": "do the second one"}))
+    assert [k for k, _ in got] == ["result", "user"]
+    assert got[1][1] == "do the second one"
+
+
+def test_own_words_a_label_answer_draws_no_person_turn():
+    assert [k for k, _ in _kinds(_answer_record({"Which?": "Beta"}))] == ["result"]
+
+
+def test_own_words_multi_select_and_two_questions_draw_none():
+    assert [k for k, _ in _kinds(
+        _answer_record({"Which?": "free"}, multi=True))] == ["result"]
+    two = [{"question": "A?", "options": [{"label": "x"}]},
+           {"question": "B?", "options": [{"label": "y"}]}]
+    assert [k for k, _ in _kinds(
+        _answer_record({"A?": "free", "B?": "y"}, questions=two))] == ["result"]
+
+
+@pytest.mark.parametrize("tur", [None, "text", {}, {"questions": "x", "answers": {}},
+                                 {"questions": [{}], "answers": {"a": 1}},
+                                 {"questions": [{}], "answers": {"a": " "}},
+                                 {"questions": [{}], "answers": {"a": "x", "b": "y"}}])
+def test_own_words_malformed_tool_use_result_draws_none(tur):
+    rec = _answer_record({"Which?": "free"})
+    if tur is None:
+        rec.pop("toolUseResult")
+    else:
+        rec["toolUseResult"] = tur
+    assert [k for k, _ in _kinds(rec)] == ["result"]

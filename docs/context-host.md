@@ -874,7 +874,7 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   is filtered (`live_activity.shown_sessions`), gated on Mac presence,
   held, *The phone leg is filtered, gated and held*),
   and `_type_answer_burst` answers an `AskUserQuestion` dialog with a keystroke
-  burst that **follows the installed CLI's widgets** — a CLI bump re-reads the
+  burst (own words: `docs/transport-contract.md`) that **follows the installed CLI's widgets** — a CLI bump re-reads the
   dialog before any of the tuples are trusted, and `account_handoff.py`
   (with `daemon_handoff.py`) hands a running session to another Claude
   account (*Account handoff*), the stuck-turn nudge (*Stuck turns*) and the
