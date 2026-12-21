@@ -674,6 +674,7 @@ EXPECTED_PREFERENCE_KEYS = {
     "talk_enabled",
     "talk_shortcut",
     "talk_to_chief",
+    "speak_replies",
     "launch_accounts_enabled",
     "launch_accounts",
     "launch_account_choice",

@@ -122,7 +122,7 @@ final class TalkShortcutTests: XCTestCase {
         XCTAssertTrue(ids.contains("custom:openPrivacySettings"))
         let quiet = SettingsMenuModel.talkRows(settings, recordingTalkShortcut: true,
                                                consent: .granted, clash: false)
-        XCTAssertEqual(quiet.map(\.id), ["toggle:set_talk_enabled", "toggle:set_talk_to_chief", "custom:recordTalkShortcut"])
-        XCTAssertEqual(quiet[2].title, "Press the new shortcut…")
+        XCTAssertEqual(quiet.map(\.id), ["toggle:set_talk_enabled", "toggle:set_talk_to_chief", "toggle:set_speak_replies", "custom:recordTalkShortcut"])
+        XCTAssertEqual(quiet[3].title, "Press the new shortcut…")
     }
 }

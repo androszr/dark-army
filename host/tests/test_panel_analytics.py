@@ -33,7 +33,7 @@ USAGE_EVENTS = (
     "history_viewed", "history_range_changed", "history_finding_pressed",
     "machine_processes_expanded", "chief_opened", "chief_status_pressed",
     "chief_ask_answered", "fleet_map_portrait_pressed",
-    "comm_ask_dock_shown", "comm_mic_used",
+    "comm_ask_dock_shown", "comm_mic_used", "reply_spoken",
 )
 EXISTING_EVENTS = (
     "panel_opened", "board_viewed", "composer_opened", "settings_opened",
@@ -90,6 +90,8 @@ VALID = {
     "talk_used": {"outcome": "picked", "opened": True, "target": "chief"},
     "comm_ask_dock_shown": {"surface": "mac", "kind": "question", "chief": True},
     "comm_mic_used": {"outcome": "kept"},
+    "reply_spoken": {"surface": "bubble", "ended": "finished", "cut": True, "code": False,
+                     "question": False, "duration_seconds": 12},
     "card_change_opened": {"is_test": True, "position": 0, "tests": 3},
     "usage_dial_opened": {"provider": "codex", "pinned": True, "worst": "tight"},
     "history_viewed": {"range": "30d", "findings": 4, "headline": "wait"},

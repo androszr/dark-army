@@ -53,11 +53,14 @@ final class ChiefTalkModel: ObservableObject {
     private let globalListening: @MainActor () -> Bool
     private var generation = 0
     private var onWords: ((String) -> Void)?
+    private let speaker: ReplySpeaking?
 
     init(listener: TalkListening? = nil,
-         globalListening: @escaping @MainActor () -> Bool = { TalkController.shared.state.phase == .listening }) {
+         globalListening: @escaping @MainActor () -> Bool = { TalkController.shared.state.phase == .listening },
+         speaker: ReplySpeaking? = nil) {
         self.listener = listener ?? TalkEngine()
         self.globalListening = globalListening
+        self.speaker = speaker ?? ReplySpeaker.shared
     }
 
     /// Start listening. Answers a refusal in words, nil when it began.
@@ -67,6 +70,8 @@ final class ChiefTalkModel: ObservableObject {
         if globalListening() || TalkMic.chatBusy {
             return "The microphone is in use \u{2014} let go of the talk key first."
         }
+        // His voice stops before the microphone starts, so it never hears him.
+        speaker?.stop(.barged)
         TalkMic.chatBusy = true
         listening = true
         generation += 1
@@ -126,6 +131,9 @@ struct ChiefTalkButton: View {
     let canAsk: Bool
     let release: (String) -> ChiefTalkDecision
     let submit: () -> Void
+    /// Called after the decision is acted on (after `submit()` for a send):
+    /// the pane arms a reading for a spoken send or pick.
+    var onSpoken: ((ChiefTalkDecision) -> Void)? = nil
 
     @StateObject private var model = ChiefTalkModel()
     @State private var held = false
@@ -202,6 +210,7 @@ struct ChiefTalkButton: View {
                 draft = Self.joined(before, CommRules.line(from: heard))
                 submit()
             }
+            onSpoken?(decision)
         }
     }
 }
