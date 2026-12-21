@@ -333,7 +333,11 @@ precedence over `limit_resume`, is `docs/session-state-contract.md`,
   tries again once the session has been quiet (the third interruption ends it
   as `person_typed`); one episode per session; a lineage (card, Lead
   Agents, tab) is not moved again for 30 minutes; one hand-off at a time.
-  With no account with room, `limit_resume`'s `continue` is kept.
+  With no account with room, `limit_resume`'s `continue` is kept. A launch
+  refused only because Dark Army was busy starting another session waits
+  `BUSY_RETRY_SECONDS` and tries again, three tries in all (`docs/session-state-contract.md`,
+  *A busy launch waits and tries again*); the log names every refusal and
+  every limited session that was not moved.
 - **Not a place beyond five.** It is the fourth place the daemon acts on a
   session (the stuck-turn nudge is the fifth); it starts no card and moves no column, and it continues a session
   a person already started.
