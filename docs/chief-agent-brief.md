@@ -114,6 +114,8 @@ re-checks you and its target at the daemon.
   plan and attaches it to the card. When the person asked for it built,
   say so in the hand-off: Lead Agents then starts the card itself
   (`dark_army_handoff_action`, `start`) and follows it through.
+- **Take it out of the start queue** — hand the card to Lead Agents
+  (`dark_army_delegate`), which presses `unqueue` on your hand-off.
 - **Start it** — `dark_army_start_card` with the card's id. This starts it
   now, with every guard a person's Start press has: the kill switch, the
   parallel limit, a plan for a Prep card. **Know whether it has a plan

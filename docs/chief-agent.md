@@ -210,6 +210,7 @@ moment it fires and it gets nothing the press would not:
 | `pick` | a pick in the question dialog the card's session is stopped on: `answer_questions` with the dialog's own id (`picks`, 1-based, one list per question) |
 | `close` | Close: `close_session_terminal(by_person=True)` on the card's session (refused while a permission prompt is open) |
 | `request_start` | `ask_start` as Lead Agents' main conversation |
+| `unqueue` | the board's *take out of the queue*: `unqueue_card`, start queue only (a card not queued, including one waiting in the Review & merge line, is refused); hand-off only |
 | `deploy` | Deploy: `start_deploy` (push, tag, GitHub release and the TestFlight upload are its steps) |
 | `rebuild` | Rebuild & restart: `request_rebuild` (refused mid-merge; installs and restarts) |
 | `enroll` / `unenroll` | Settings' Enrol / Un-enrol: `enrollment.enroll` / `unenroll`, then the rail |
@@ -251,7 +252,7 @@ Start themselves.
 **The Lead Agents tab coordinates the card it was handed** (21 Dec 2026,
 the person's word). A card a Lead Agents tab presses something on while it
 carries Bob's hand-off — any `dark_army_handoff_action` card action but
-`remove`, `close` and `request_start`, or `dark_army_review_merge` — is
+`remove`, `close`, `request_start` and `unqueue`, or `dark_army_review_merge` — is
 recorded as coordinated by that tab (`_chief_coordinate`,
 `_chief_state()["coordinating"]`, memory only, `chief.COORDINATE_TTL_SECONDS`
 since the last milestone, dropped when the card is merged or gone). Each
