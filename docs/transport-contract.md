@@ -1249,7 +1249,7 @@ is the Mac panel's own loopback verb (desk token and Origin through
 changes). A pick carries `option_index`; an answer in the person's own words
 carries `other_text` and **no** `option_index`: both together, or a
 non-string `other_text`, is a 400. The daemon (`answer_question`,
-`_answer_in_own_words_now`) refuses in words, before any keystroke: a blank
+`_answer_question_now`, `_own_words_checked`) refuses in words, before any keystroke: a blank
 answer, any C0 control character or DEL (refused, never stripped, like
 `message_card`), more than `OWN_WORDS_MAX_CHARS` (500), a Grok or Codex
 session, a multi-select, preview-layout or option-less question, and the
@@ -1259,7 +1259,9 @@ existing several-questions, stale-id, permission-prompt and waiting guards.
 hosted screen, types the words only when it reads focused and empty, and
 presses Enter only once `claude_own_words_typed` sees them in that row. **Never
 a digit, never Escape.** The words reach no journal intent, decision capture,
-diary line, log line or event; `question_answered_own_words` carries `door`,
-`outcome` and `chars_bucket` only. The fixtures under
+diary line, log line or event (the steering queue's row holds them only while
+the answer waits, `docs/steering-queue.md`); `question_answered_own_words` carries `door`,
+`outcome` and `chars_bucket` only; its `door` is the queued entry's own
+`source`, because `Lanes._run_one` runs each body under that entry's caller. The fixtures under
 `host/tests/fixtures/ask_own_words/` were written by hand from the installed
 client's label and pointer (2.1.352), not recorded.
