@@ -79,6 +79,9 @@ DIARY_EVENTS = {
     "card_merged": "card_merged",
     "card_merge_blocked": "card_merge_blocked",
     "card_review_verdict": "card_review_finished",
+    "card_cleanup_filed": "cleanup_card_filed",
+    "card_cleanup_skipped": "cleanup_card_skipped",
+    "card_cleanup_failed": "cleanup_card_failed",
     "action_interrupted": "action_interrupted",
     "steer_not_delivered": "steer_dropped",
     "steer_replayed": "steer_replayed",
@@ -242,6 +245,15 @@ def event_from_diary(kind: str, fields: dict) -> Optional[tuple]:
         props["reason"] = (props.get("reason")
                            if props.get("reason") in loops.REFUSAL_REASONS
                            else "other")
+    elif kind == "card_cleanup_failed":
+        # Two words (`daemon_board._file_cleanup_card`); never a sentence.
+        props["reason"] = (props.get("reason")
+                           if props.get("reason") in ("refused", "error")
+                           else "error")
+    elif kind == "card_cleanup_skipped":
+        # Two words (`merge_cleanup.already_waiting`); anything else dropped.
+        if props.get("reason") not in ("run_filed", "same_title"):
+            props.pop("reason", None)
     elif kind != "card_dispatch_failed":
         # `reason` is a refusal's or a hand-off's alone; another kind's
         # `reason` may be a sentence, never sent.

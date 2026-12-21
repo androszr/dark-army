@@ -1231,6 +1231,51 @@ the raw card read carries the stored JSON, as it carries `review_tip`.
 `review-merge.json` gains no
 key but the consult's optional `plan_door`.
 
+**A merge that leaves something to delete files one Prep card** (22 Dec
+2026, `merge_cleanup.py`). When a merge lands (the built merge, or a branch
+already on the trunk: both reach `_merge_land`, which Review & merge, the
+person's MERGE, a batch and autopilot's merges all use), and the card's
+stored verdict is SHIP or STOP, current for the branch tip, with a rubric
+stored for that tip that says `Cleanup: needed` and a non-empty *What to
+delete*, `_schedule_cleanup_card` files one Prep card on the same project.
+The inputs are those `merges.merge_body` stamps on the merge commit, so the
+card and the commit cannot disagree. A merge with `Cleanup: none` or `done`,
+no review, a review at an older tip, or one that stopped on a conflict or a
+failed check files nothing; so does a containment discovery, a backfill or a
+sweep (they are not Dark Army's merges). The card: title `Cleanup: <what to
+delete>`; instructions whose first line is `Ready when:` and a command in
+backticks (`git merge-base --is-ancestor <reviewed tip> <trunk>` exits 0),
+which passes `board_workflow.cleanup_ready_refusal`, then *What to delete*,
+the origin card's id and title and the merge commit (or that the branch was
+already on the trunk); column Prep, `bc-planner` as its stage, the origin's
+project, root, area and tool; no objective, priority, goal, start-when-planned
+or queue state, so nothing starts it. `author` is `dark-army`
+(`card_source.AUTHOR_DARK_ARMY`, the one definition tool suggestions also
+use), which reads `workflow`, names "Dark Army" and matches no session's
+author rung. Every reviewer-written value goes through `merges.public_text`.
+**One card per reviewed version**: the `create_token` is
+`cleanup-<card id[:16]>-<reviewed tip[:12]>`, which `BoardStore.create`
+refuses to file twice and keeps in `board.db`, so a second press, a retry or
+a restart adds none; deleting the card deletes the token. **A card that
+already waits is not doubled**: just before filing, under `_board_write_lock`,
+`merge_cleanup.already_waiting` looks for a `Cleanup:` card on the project
+authored by the origin's own run (`session_id` or `manual_session_id`, any
+column) and for a card not in Done with the same title; either logs
+`card_cleanup_skipped` (`reason` `run_filed` or `same_title`) and files
+nothing. **It never touches the merge**: the filing is its own task
+(`_cleanup_card_tasks`) scheduled after `record_merge`, the `done` re-read
+and `card_merged`; the scheduler is wrapped whole, so nothing reaches
+`_merge_card_task`'s blanket `except`, and a refused or failed create leaves
+the merge `merged` with its usual note and only a `card_cleanup_failed` diary
+line (`reason` `refused` or `error`) and a warning. A daemon that stops
+between the merge and the create files nothing; there is no startup
+reconcile (it would re-file cards a person deleted), and the merge commit's
+`What-To-Delete` trailer still records the leftover. The diary kinds
+`card_cleanup_filed` (`mode` `merged` or `already`, `door`),
+`card_cleanup_skipped` and `card_cleanup_failed` are mapped to the events
+`cleanup_card_filed`, `cleanup_card_skipped` and `cleanup_card_failed`
+(`analytics/events.md`); none carries a title or the delete text.
+
 **A finished assistant still open.** A MERGE or Review & merge refused only on
 the card's own `sleeping`/`finished` sessions closes them (not `by_person`) and
 waits in `_card_press_waiting`; `_flush_card_press_waiting` presses again. A
