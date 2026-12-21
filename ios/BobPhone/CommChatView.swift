@@ -43,6 +43,8 @@ struct CommChatView: View {
     /// each, so a send during a burst gets its own full window.
     @State private var burstToken = 0
     @State private var openHelpers: Set<String> = []
+    /// Folded lines of Dark Army's own the person opened. View state only.
+    @State private var unfolded: Set<Int> = []
     @State private var atBottom = true
     @State private var unseen = 0
     @State private var jump = 0
@@ -448,6 +450,16 @@ struct CommChatView: View {
     private func bubbleView(_ bubble: CommChat.Bubble, opens: Bool, edgedId: Int?,
                             run: (bubbles: [CommChat.Bubble], at: Int)? = nil) -> some View {
         switch bubble.role {
+        case .person where bubble.fold != nil:
+            ChatFoldRow(fold: bubble.fold!, text: bubble.text, ts: bubble.ts,
+                        open: unfolded.contains(bubble.id)) {
+                if unfolded.contains(bubble.id) {
+                    unfolded.remove(bubble.id)
+                } else {
+                    unfolded.insert(bubble.id)
+                    PhoneAnalytics.shared.chatFoldExpanded(kind: bubble.fold!.kind.rawValue)
+                }
+            }
         case .person:
             VStack(alignment: .trailing, spacing: 6) {
                 ChatPersonBubble(text: ImageLinks.withoutAttachedTail(bubble.text))
@@ -860,6 +872,45 @@ struct ChatWorkingLine: View {
         .accessibilityLabel(step.line.isEmpty ? "\(name) is working"
                             : "\(name) is working: \(step.line), \(CommChat.stepCount(step.count))")
         .onAppear { appeared = Date() }
+    }
+}
+
+/// A line Dark Army typed itself, folded to one quiet row with its time
+/// inside; a tap shows the words verbatim and a second tap folds it.
+struct ChatFoldRow: View {
+    let fold: CommChat.Fold
+    let text: String
+    let ts: Double
+    let open: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            DecryptButton(action: toggle) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: open ? "chevron.down" : "chevron.right")
+                        .font(Theme.Text.micro.mono())
+                    Text(CommChat.foldLine(fold) + (ts > 0 ? " \u{00B7} " + CommChat.clock(ts) : ""))
+                        .font(Theme.Text.micro.mono())
+                        .multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(Theme.subtle)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(CommChat.foldLabel(fold.kind)), from Dark Army, "
+                                + (open ? "open" : "folded"))
+            if open {
+                Text(text)
+                    .font(Theme.Text.micro.mono())
+                    .foregroundStyle(Theme.dim)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
