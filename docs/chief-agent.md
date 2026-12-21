@@ -185,6 +185,15 @@ keeps its old tool list (no `dark_army_queue_ask`, no pop-up denial); reopen him
   no longer counts after it: Bob hands it again. Diary `chief_card_done`
   (`manual_check`, a bool).
 
+- **`dark_army_speed_up`** (`speed_up_request`) speeds one project up for a
+  while on the person's quoted word (`persons_word`) and ends it on `stop`:
+  the project's limit rises to at most six, its Prep cards without a plan are
+  planned while others build, and every extra place obeys the load ceiling,
+  the budget share and the usage limits. Nothing running is ever stopped, and
+  a restart ends it. The record, the holds and the wind-down are
+  `docs/speed-up.md`; a start queues a `⏩` line and an end a `⏹` line for his
+  next briefing (`_chief_note`).
+
 ## What a hand-off may do
 
 On the person's word (20 Dec 2026), a Lead Agents tab carrying a live
@@ -304,6 +313,10 @@ turn ends. `chief.diff` turns what changed into lines:
 | ↩ | a delegate's answer (urgent) |
 | ❓ | a delegate's question for the person (urgent) |
 | ⇢ | a coordinated card's milestone handed to its Lead Agents tab |
+| ⏏ | a card run holds a run place with no work (`Held run places`) |
+| ⏸ | a Lead Agents tab idles while Prep ideas wait unplanned (`Idle Leads`) |
+| ⏩ | a speed-up started (Dark Army's own line, urgent) |
+| ⏹ | a speed-up ended, and why (Dark Army's own line, urgent) |
 
 Lead Agents' own sessions and his own are left out of the waiting marks.
 
@@ -315,13 +328,41 @@ stays gathered for the next tick: a delegate's `↩` or `❓` on the pass that
 sees it (`AT_ONCE_MARKS`), other urgent lines at most once a minute
 (`URGENT_SECONDS`), the rest every ten minutes (`DIGEST_SECONDS`), at most 24
 lines (`MAX_LINES`) and `BRIEFING_CHARS` (1,900) characters, under the typed
-line's 2,000: needs-you lines first (`❓ ↩ ⏳ ⛔ ⚠`), the rest counted as
+line's 2,000: needs-you lines first (`❓ ↩ ⏳ ⛔ ⚠ ⏏ ⏸`), the rest counted as
 "… and N more" (21 Dec 2026: 111 `−` lines made every briefing too long to
 type, the gathered lines only grew, and a delegate's answer never arrived).
 Nothing is gathered or pushed while he is not alive, and the first look
 after he appears is only a baseline. Diary `chief_briefing_sent`, with
 `state` (`urgent` or `digest`) and `count`. This is the daemon's seventh
 place of acting on a session (`docs/context-host.md`).
+
+**Idle Leads** (`⏸`, 21 Dec 2026). A Lead Agents tab on Claude is idle when
+its turn is over (`_delegate_ready(addressed=True)`, a parked turn included),
+nothing of his is pending, taking, queued or delegated to it, and no card it
+coordinates has a session waiting on the person. After
+`chief.IDLE_LEAD_MINUTES` (10) of that, and only while Prep cards with no plan
+exist (`chief.unplanned_prep`: the top three by priority), the next briefing
+names the tab, those cards and the run queue's length once per idle stretch;
+the stretch re-arms only after the tab has worked again. The line is an offer
+for his `Next` question: planning (`/buildidea` through `dark_army_delegate`),
+never a Start. `chief.due_spells` holds the bookkeeping, in memory only.
+
+**Held run places** (`⏏`, 21 Dec 2026). A card in In progress whose
+`work_active` is true holds one of its project's run places. When its session
+is idle (bucket `sleeping`, not parked) for `chief.HELD_SLOT_MINUTES` (10), or
+mid-turn with no helper, no park and no event for `chief.HELD_STALL_MINUTES`
+(60, `background_watch.PARK_MAX_SECONDS`), the next briefing names the card,
+its agent, the time and the cards waiting behind it, once per card and session
+stretch; it re-arms when the agent works again, the card moves or the run
+changes. Why it happens: a session in a terminal Dark Army hosts is never
+evicted while that terminal runs (`_hosted_and_running`), so a finished card
+run that leaves its terminal open keeps its claim. The line offers the
+person Done, Close its terminal or Send back, never an action of Dark Army's
+own. A session waiting on the person and a card with no session row are left
+out.
+
+Both lines are inside the seventh place, not an eighth: they type nothing into
+any Lead or card session and start, move, close and free nothing.
 
 His brief turns each briefing into a formatted update, needs-you first.
 
@@ -384,6 +425,31 @@ only of `↩` lines for answers from the queue needs no new Next.
   - His sessions count on his tile, not on Lead Agents'.
   - Comm's strip shows only his tab while it is chosen, with no **+**
     (`ProjectRailRules.isChief`, `stripIds`).
+- **Mac team panel (21 Dec 2026).** While Lead Agents › Chief is in the middle
+  (chat or terminal) the Chief column's lower slot shows his **team**
+  (`ChiefTeam.swift`) instead of his chat, so the chat is never in both
+  columns (`ChiefPlacement.slot`); his header, Needs you and the delegates'
+  queue above it are unchanged, and every other view keeps his chat there.
+  One row per Lead (face and the Map's state ring, name, job words, helpers
+  and age; an amber `⧗` line with the start of a hand-off of his still
+  waiting, from `mission.tabs[].message_queue` / `main_message_queue`);
+  a press opens a preview with its last words and **Open**. **Under way** lists
+  the cards his hand-offs started that are still in progress (at most five)
+  with the run's health and figures and one button, **Open**, or **Restart**
+  (armed, a second press within four seconds confirms; it is
+  `BoardState.startCard`, guards and all) when the card's assistant has gone.
+  **Landed** is the last three of the chain that finished in the past hour.
+  **Show his chat here** pins his chat to the right and puts his terminal in
+  the middle until the person leaves his tab or presses **Show the team
+  here**. Counted as `chief_team_shown` and `chief_team_pressed`. The phone
+  has no right column and shows none of this.
+  - The chain is `mission.chief_chain` (`chief_chain.py`, read off the diary
+    on every snapshot): `{cards: [{card_id, by: "chief"|"lead", tab, at}],
+    landed: [{card_id, title, nickname, at}]}`. A card is in it when he
+    started it (`chief_card_started`) or a Lead did on his hand-off
+    (`handoff_action` start / start_new_tab, ok, its diary detail
+    `handoff` not false: a start the person typed to the Lead directly is
+    not his). Never a session id or the person's word.
 - **Phone.** The bottom bar is Dashboard, Fleet, Board, **Chief Agent**,
   Menu (`PhoneTab.chief`). The Chief Agent tab is
   `CommView(chief: true)`: his one conversation with his header, opened
@@ -417,6 +483,8 @@ only of `↩` lines for answers from the queue needs no new Next.
 - `chief_held_line_returned` (`why`, `count`) and `chief_line_balanced`
   (`count`).
 - `chief_briefing_sent` (`state`, `count`).
+- `lead_idle_noted` (`leads`, `cards`, `queue_full`).
+- `run_slot_held_noted` (`reason`, `minutes`, `queued`, `coordinated`).
 - The panel's `chief_opened` (`surface: rail` / `banner` / `column` / `palette` / `talk`).
 - `talk_used` (`target`, `outcome`), `comm_mic_used`, `comm_ask_dock_shown` and
   the phone's `phone_chief_talk_used`.

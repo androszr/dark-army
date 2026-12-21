@@ -56,6 +56,8 @@ struct DashboardView: View {
     /// The Map's **expand**: it fills the wide pane, the page's other boxes
     /// stepping aside until **collapse**.
     @State private var mapExpanded = false
+    /// The Map box's measured width; 0 until the first layout lands.
+    @State private var mapWidth: CGFloat = 0
     @State private var resourcesExpanded = false
     /// The *what is using this Mac* box opens folded: a chevron in its
     /// header unfolds it.
@@ -535,21 +537,27 @@ struct DashboardView: View {
     // MARK: - the Map
 
     /// The org chart, the view the rail's Map tab drew, as the page's centre
-    /// panel. Its size follows the panel's width (`fleetRailWidth` is the
-    /// pane's side + 24), so it is drawn square at the width the page gives it.
+    /// panel. It draws at its natural height inside the page's one scroll: the
+    /// box measures only its width (`DashMapWidth`), never a fixed height, so
+    /// the map has no scroll of its own. `fleetRailWidth` is the pane's side +
+    /// 24 (640 at most, 900 expanded).
     private func mapPanel(_ f: Figures) -> some View {
-        DashPanel(title: "map", symbol: "point.3.connected.trianglepath.dotted",
+        let cap: CGFloat = mapExpanded ? 900 : 640
+        let side = min(mapWidth > 0 ? mapWidth : cap, cap)
+        return DashPanel(title: "map", symbol: "point.3.connected.trianglepath.dotted",
                   ink: Theme.phosphor,
                   tag: f.narrowed ? "selected project" : nil,
                   trailing: mapExpanded ? "collapse" : "expand",
                   onTrailing: { mapExpanded.toggle() }) {
-            GeometryReader { geo in
-                let side = min(geo.size.width, mapExpanded ? 900 : 640)
-                mapPane(mapExpanded)
-                    .environment(\.fleetRailWidth, side + 24)
-                    .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
-            }
-            .frame(height: mapExpanded ? 840 : 600)
+            mapPane(mapExpanded)
+                .environment(\.fleetRailWidth, side + 24)
+                .frame(maxWidth: .infinity, alignment: .top)
+                .background(GeometryReader { geo in
+                    Color.clear.preference(key: DashMapWidth.self, value: geo.size.width)
+                })
+                .onPreferenceChange(DashMapWidth.self) { width in
+                    if abs(mapWidth - width) > 0.5 { mapWidth = width }
+                }
         }
     }
 
@@ -963,6 +971,12 @@ private struct MachineChart: View {
             }
         }
     }
+}
+
+/// The Map box's width, read from a background reader (never its height).
+private struct DashMapWidth: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
 private struct DashPanel<Content: View>: View {

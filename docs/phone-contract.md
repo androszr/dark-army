@@ -389,6 +389,8 @@ through `post`, the Mac's refusal in words under it; the line goes on the next
 refresh (`docs/card-worktrees.md`, *Merges that keep stopping pause a project's
 automatic starts*).
 
+**The dashboard's speed-up strip** (`docs/speed-up.md`): `PhoneSpeedUpStrip` (in `BrandBar.swift`, mounted once on `DashboardView`) draws `board.speed_up[0].line` verbatim and, behind `speed_up_stop_writable`, a **Stop** that posts `board_speed_up_stop` with the entry's `root`. Absent when the list is empty; the phone cannot start one.
+
 ## The Board tab draws one line per card
 
 Every row draws its cards as lines (14 Nov 2026, `PhoneCardLine` in
@@ -2955,8 +2957,8 @@ rides a sealed kind*; `docs/analytics.md`).
   overlays (`composer`, `needs_you`, `profile`, `usage`) push and pop on
   appear / disappear. The screen is the top sheet, else the overlay, else the
   menu section, else the tab (`PhoneAnalyticsRules.derive`; `PhoneScreen`'s raw
-  values equal `PHONE_SCREENS`). The Menu's Comm reports `comm`, the word the
-  Comm tab used, and the Chief Agent tab reports `chief`. `.inactive` / `.background` close the open
+  values equal `PHONE_SCREENS`). The Menu's Comm reports `comm` and its Fleet
+  `fleet`, the words those tabs used, and the Chief Agent tab reports `chief`. `.inactive` / `.background` close the open
   screen and write the queue; the unlock reopens it. A lock's teardown is
   never a sheet close or an overlay pop: notes are made only while the app is
   in front and unlocked.

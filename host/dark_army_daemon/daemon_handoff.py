@@ -311,6 +311,9 @@ class HandoffMixin:
                 elif took.get(sid):
                     entry["handoff_line"] = took[sid]
         policy.forget(live)
+        declined = self._handoff_declined_logged()
+        declined.intersection_update(
+            {key for key in declined if key[0] in live})
         for sid in list(took):
             if sid not in live and len(took) > 64:
                 took.pop(sid, None)
@@ -330,7 +333,8 @@ class HandoffMixin:
         if ep.state == S.ASKED:
             return S.line("asking", to_label=ep.to_label)
         if ep.state == S.PAUSED:
-            return S.line("paused", to_label=ep.to_label)
+            return S.line("busy" if ep.retry_at else "paused",
+                          to_label=ep.to_label)
         phase = ep.phase or ("starting" if ep.own_brief else "composing")
         return S.line(phase, to_label=ep.to_label, local=local, router=router)
 
@@ -373,6 +377,10 @@ class HandoffMixin:
             acct, ready, readings, choice=self.launch_account_choice,
             five=five, seven=seven, trigger=mode, now=now)
         if account is None:
+            if trig == "rate_limit":
+                self._handoff_log_declined(
+                    sid, "no_room", self._handoff_kind_of(sid)[0], acct,
+                    readings, ready)
             return None
         kind, lineage, _card = self._handoff_kind_of(sid)
         handle = self._pty.for_session(sid) or ""
@@ -384,6 +392,8 @@ class HandoffMixin:
             in_flight_handoffs=policy.in_flight(),
             lineage_last=policy.lineage_last(lineage), now=now)
         if not ok:
+            if trig == "rate_limit":
+                self._handoff_log_declined(sid, _reason, kind, acct)
             return None
         self._handoff_manual_set().discard(sid)
         window = 0.0
@@ -401,6 +411,44 @@ class HandoffMixin:
             opened_at=now, handle=handle, pid=int(term.pid or 0),
             episode_id=secrets.token_hex(6), started_at=now)
         return policy.open(ep, int(self._prompt_submits.get(sid, 0)))
+
+    def _handoff_declined_logged(self) -> set:
+        return self.__dict__.setdefault("_handoff_declined", set())
+
+    def _handoff_log_declined(self, sid, reason, kind, acct, readings=None,
+                              ready=()) -> None:
+        """One log line per (session, reason) when a session stopped on its
+        usage limit is not moved, so the log says why without repeating every
+        tick."""
+        key = (sid, reason)
+        seen = self._handoff_declined_logged()
+        if key in seen:
+            return
+        seen.add(key)
+        S = account_handoff
+        text = (f"Hand-off: {sid[:12]} ({kind or 'not movable'}) stopped on "
+                f"its usage limit on {self._account_label(acct) or launch_accounts.MAIN_LABEL}; "
+                f"not moved: {S.reason_words(reason)}")
+        if reason == "no_room" and readings is not None:
+            def pct(reading, key_):
+                value = launch_accounts._num((reading or {}).get(key_))
+                return "?" if value is None else str(int(round(value)))
+            seen_ids: set = set()
+            parts = []
+            candidates = [launch_accounts.main_account()] + list(ready or [])
+            for cand in candidates:
+                cid = str(cand.get("id") or "")
+                if cid in seen_ids or cid == acct:
+                    continue
+                seen_ids.add(cid)
+                reading = readings.get(cid)
+                parts.append(
+                    f"{cand.get('label') or launch_accounts.MAIN_LABEL} "
+                    f"{pct(reading, 'five_hour_pct')}% of five hours, "
+                    f"{pct(reading, 'seven_day_pct')}% of seven days")
+            if parts:
+                text += " (" + "; ".join(parts) + ")"
+        logger.info("%s", text)
 
     # --- perform (loop) ----------------------------------------------------
 
@@ -481,10 +529,11 @@ class HandoffMixin:
             else:
                 self._log_event(
                     "session_handed_off", session_id=ep.sid,
-                    detail={"kind": ep.kind, "mode": ep.mode,
-                            "status": "own_brief" if ep.own_brief else "composed_brief",
-                            "duration_seconds": int(duration),
-                            "tries": ep.tries})
+                    detail=self._handoff_detail(ep, {
+                        "kind": ep.kind, "mode": ep.mode,
+                        "status": "own_brief" if ep.own_brief else "composed_brief",
+                        "duration_seconds": int(duration),
+                        "tries": ep.tries}))
         elif (reason == "person_typed" and ep.state == S.LAUNCHING
               and ep.mode != "local"
               and policy.pause(ep.sid, time.time(),
@@ -493,7 +542,22 @@ class HandoffMixin:
             # already closed, so wait for quiet and try again.
             logger.info("Hand-off of %s paused: try %d of %d",
                         ep.sid[:12], ep.tries, S.MAX_TRIES)
+        elif (reason == "launch_refused" and ep.refusal
+              and ep.mode != "local" and ep.state == S.LAUNCHING
+              and dispatch.is_transient(ep.refusal)):
+            # Dark Army was busy starting something else: wait and try again.
+            tries = ep.tries
+            if policy.retry_later(ep.sid, time.time()):
+                self._handoff_log_refusal(
+                    ep, f"retrying in {int(S.BUSY_RETRY_SECONDS)}s "
+                        f"(try {tries + 1} of {S.MAX_TRIES})")
+            else:
+                self._handoff_log_refusal(
+                    ep, f"giving up after try {tries} of {S.MAX_TRIES}")
+                self._handoff_log_failed(ep, "launch_refused", "spawn")
         else:
+            if reason == "launch_refused" and ep.refusal:
+                self._handoff_log_refusal(ep, "not retried")
             policy.fail(ep.sid, reason)
             self._handoff_log_failed(ep, reason, ep.stage or "spawn")
         try:
@@ -507,6 +571,21 @@ class HandoffMixin:
         return ("router" if str(ep.to_id or "").startswith(
             dispatch.ROUTER_PREFIX) else "ollama")
 
+    @staticmethod
+    def _handoff_detail(ep, detail: dict) -> dict:
+        """The diary detail, plus how many busy launches it waited out (only
+        when there were any)."""
+        if ep.busy_retries > 0:
+            detail["busy_retries"] = ep.busy_retries
+        return detail
+
+    @staticmethod
+    def _handoff_log_refusal(ep, outcome: str) -> None:
+        """One log line for a refused spawn: Dark Army's own sentence and
+        whether the hand-off tries again."""
+        logger.info('Hand-off of %s (%s, %s) refused at spawn: "%s"; %s',
+                    ep.sid[:12], ep.kind, ep.mode, ep.refusal[:120], outcome)
+
     def _handoff_log_failed(self, ep, reason: str, step: str) -> None:
         """The one `session_handoff_failed` line: why, after how many tries
         and at which step (`armed|asked|paused|spawn|report|bind|close`)."""
@@ -518,8 +597,9 @@ class HandoffMixin:
             return
         self._log_event(
             "session_handoff_failed", session_id=ep.sid,
-            detail={"kind": ep.kind, "mode": ep.mode, "reason": reason,
-                    "tries": ep.tries, "step": step})
+            detail=self._handoff_detail(ep, {
+                "kind": ep.kind, "mode": ep.mode, "reason": reason,
+                "tries": ep.tries, "step": step}))
 
     async def _handoff_execute(self, ep) -> tuple:
         """`(ok, reason)`. Rebind first, close second: closed first, the
@@ -528,6 +608,9 @@ class HandoffMixin:
         S = account_handoff
         loop = asyncio.get_running_loop()
         policy = self._handoff_policy()
+        # Only this try's own refusal may read as busy: a try that raises
+        # before its spawn must not inherit the last try's sentence.
+        ep.refusal = ""
         card = None
         if ep.kind == "card":
             cid = ep.lineage.split(":", 1)[1]
@@ -631,6 +714,7 @@ class HandoffMixin:
         now = time.time()
         policy = self._handoff_policy()
         local = ep.mode == "local"
+        ep.refusal = ""
         ok, reason = S.launch_guard(
             dispatch_enabled=bool(self.board_dispatch_enabled),
             hosted=bool(self._pty.get(ep.handle) is not None),
@@ -698,6 +782,9 @@ class HandoffMixin:
             raise
         if isinstance(spawned, str):
             launches.pop(new_sid, None)
+            # The whole sentence is kept for the busy test (`is_transient`
+            # compares it exactly); only the journal is clipped.
+            ep.refusal = spawned
             await self._journal_result(intent, "refused", spawned[:80])
             return False, "launch_refused", None
         await self._journal_result(intent, "spawned")

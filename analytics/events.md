@@ -29,6 +29,7 @@ anonymous `distinct_id`.
 | `daemon_started` | the daemon's `run()` comes up | — | How often is Dark Army (re)started; which versions are live? | live |
 | `daemon_stopped` | `_shutdown` begins | — | Do sessions end in a clean quit or a crash? | live |
 | `panel_opened` | the panel process finishes launching | `ui_look` (`glass` \| `classic`) | How often is the panel opened? | live |
+| `preferences_guard_tripped` | a settings save is refused, or the file is found shrunk against its last-good copy | `guard` (refused_unreadable / refused_damaged / refused_not_an_object / shrank), `keys_dropped` | Are settings files being damaged or wiped in the field? | live |
 
 ### Sessions and permissions (mapped from the diary)
 
@@ -48,7 +49,7 @@ anonymous `distinct_id`.
 
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
-| `card_started` | a card is dispatched to a session | `tool`, `phase`, `taste` | How many cards start each day, and on which assistant? | mapped |
+| `card_started` | a card is dispatched to a session | `tool`, `phase`, `taste`, `restart` | How many cards start each day, and on which assistant? | mapped |
 | `card_start_failed` | a dispatch is refused or fails | `reason` | Why do starts fail: busy, cooldown, no tool, launcher? | mapped |
 | `card_finished` | a card closes to Done | `closed_by`, `status` | Do agents or people close cards? | mapped |
 | `card_friction_filed` | an agent files a card whose title starts `Friction: ` (the improvement loop) | `pack` (bool) | Do runs in other projects leave friction cards, and how many next to Dark Army's own? | live |
@@ -126,7 +127,9 @@ anonymous `distinct_id`.
 | `comm_message_sent` | a message goes out from a Lead Agents or agent chat (the phone's is counted at the sealed door) | `surface`, `target`, `chars_bucket` | How are chats used, where and how long are messages? | live |
 | `comm_stop_pressed` | the chat's Stop (composer square, Esc) sends the Escape key | `surface` | How often are running turns stopped from the chat? | live |
 | `comm_completion_used` | a `/` or `@` completion is inserted into the chat composer | `kind` | Are skills, commands and files reached from the chat's completion? | live |
+| `comm_fold_expanded` | a folded line Dark Army typed itself (briefing, hand-off, milestone, nudge, opening…) is opened in a Mac chat | `surface` (`mac`), `kind` | Does anybody need the full text of Dark Army's own lines, and which kinds? | live |
 | `comm_copy_pressed` | a reply, its markdown or a code block is copied from the chat (the Mac; the phone is not counted) | `surface`, `what` | Is the chat read to be copied from, and what is taken: prose, source or code? | live |
+| `comm_selection_copied` | several whole messages are copied from a Mac chat (drag across messages, shift-click or Select All, then Copy) | `surface`, `messages`, `via` | Do people copy across messages, how many at once, and by which gesture? | live |
 | `comm_banner_opened` | an agent banner's monitor in the chat is opened to show the full banner (the Mac; the phone is not counted) | `surface`, `state` | Are the control-room monitors opened, and while the helper is running or after? | live |
 | `markdown_block_shown` | the Mac draws a chart, compare or checklist fence for the first time in this panel run, per document text (the phone is not counted) | `kind`, `drawn` | Do agents write the native blocks once told, which kinds, and how often does one fall back to code? | live |
 | `comm_link_lost_shown` | a chat's connection strip appears after two failed reads of the conversation | `surface` | How often does the chat lose the Mac? | live |
@@ -158,6 +161,7 @@ anonymous `distinct_id`.
 | `phone_board_filter_changed` | a facet value is toggled in the Board tab's Filter beside its search, or the filters are cleared | `facet`, `value`, `on`, `active` | Is the phone's board filter used, and on which facet? | live |
 | `phone_history_range_changed` | a range chip (7, 30 or 90 days) is pressed on the phone's History | `range` | Which ranges are read on the phone? | live |
 | `phone_history_finding_pressed` | Open the board is pressed under What to do next on the phone's History | `kind` | Does the phone's one to-do button get used? | live |
+| `phone_comm_fold_expanded` | a folded line Dark Army typed itself is opened in a phone chat | `kind` | The phone twin of `comm_fold_expanded`: are the folded lines ever opened on the phone? | live |
 | `phone_chief_talk_used` | a spoken line ends in the phone's Chief Agent chat: sent, picked as his question's option, kept in the field, empty or refused | `entry` (`chat` / `control` / `widget`), `mode` (`hold` / `tap` / `armed`), `outcome` | Do people talk to the Chief Agent from the phone, from where, and does a spoken pick land? | live |
 | `phone_reply_spoken` | the Chief Agent's reply to a spoken line, read aloud on the phone, ends | `ended` (`finished` / `stopped` / `barged` / `dismissed` / `replaced` / `expired` / `cancelled`), `cut`, `code`, `question`, `duration_seconds` | Same question as `reply_spoken`, on the phone. | live |
 | `phone_voice_asked` | a Siri phrase ends on the phone: "What needs me in Dark Army" answered, or "Ask Dark Army" sent, replied to or refused | `kind`, `outcome`, `duration_seconds` | Do people use Dark Army by voice, which phrase, and does an Ask get its reply spoken within the wait or end only as "sent"? | live |
@@ -169,6 +173,7 @@ anonymous `distinct_id`.
 | `analytics_review_ran` | the daily analytics review is sent to Lead Agents, closes or is missed | `status`, `count`, `projects`, `reason` | Does the daily review run, and why does it not? | mapped |
 | `analytics_card_proposed` | Lead Agents calls `dark_army_propose_card` during the review | `status`, `kind` | Are the suggested cards filed or turned down, and of which kind? Do they get taken forward? | mapped |
 | `board_cards_tidied` | Lead Agents calls `dark_army_tidy_cards` at the person's word (diary `board_tidy`) | `removed`, `count`, `refused` | Is the board tidied from Lead Agents, and how much does each tidy remove, re-score or have refused? | mapped |
+| `queued_card_rescored` | a person's or Lead's new score lands on a queued card (diary `queue_rescored`) | `outcome` (`moved` \| `kept` \| `missed`) | When a waiting card's score changes, does it move in its project's line, and how often? | mapped |
 
 ### Agents (mapped from the diary)
 
@@ -258,8 +263,8 @@ An enum, a count and a duration only; never a link, a question or an answer
 | `agent_pack_synced` | the agent pack installs or re-syncs into a project (diary `agent_pack_synced`) | `provider`, `count`, `full` | How many roles run on the lean brief? | planned |
 | `manual_check_tried` | Review & merge reads its own try of an open check (diary `card_manual_try`) | `status` | How often does the review's try settle an open check? | planned |
 | `run_meter_started` | the first meter line is handed to a card run or pilot (diary `run_meter_started`) | `kind` | How many runs see the meter? | planned |
-| `session_handed_off` | a running session's work moves to a fresh session on another Claude account (diary `session_handed_off`) | `kind`, `mode`, `status`, `duration_seconds`, `tries` | How often does a hand-off fire, on which limit, does the old session write its own brief, and how many tries did it take? | mapped |
-| `session_handoff_failed` | an account hand-off gave up (diary `session_handoff_failed`) | `kind`, `mode`, `reason`, `tries`, `step` | Why and where do hand-offs fail, and after how many tries? | mapped |
+| `session_handed_off` | a running session's work moves to a fresh session on another Claude account (diary `session_handed_off`) | `kind`, `mode`, `status`, `duration_seconds`, `tries`, `busy_retries` (a count, only when above 0) | How often does a hand-off fire, on which limit, does the old session write its own brief, how many tries did it take, and how many waited for a busy launch? | mapped |
+| `session_handoff_failed` | an account hand-off gave up (diary `session_handoff_failed`) | `kind`, `mode`, `reason`, `tries`, `step`, `busy_retries` (a count, only when above 0) | Why and where do hand-offs fail, after how many tries, and how many waited for a busy launch? | mapped |
 | `session_switched_local` | a limited session is replaced by one on the local model after the person's press (diary `session_switched_local`) | `kind` (`card` / `adhoc`), `status`, `duration_seconds`, `backend` (`ollama` / `router`) | When an agent stops on its usage limit, do people with a local model or a model router switch to it, and which? | mapped |
 | `session_switch_local_failed` | a pressed switch to the local model gave up (diary `session_switch_local_failed`) | `kind`, `reason`, `step`, `backend` (`ollama` / `router`) | Does the switch work, and where does it fail? | mapped |
 | `account_handoff_switched` | Settings' "Hand off running sessions when their account reaches its limit" is flipped | `on` | How many people turn account hand-off on? | live |
@@ -287,8 +292,15 @@ An enum, a count and a duration only; never a link, a question or an answer
 | `chief_ask_carried` | a Lead or Support Agents tab's closing question goes into the Chief Agent's briefing (daemon) | `via` (`delegation` / `direct` / `after_restart`) | Do Lead tabs' questions reach the Chief Agent, and how many only because Dark Army restarted in between? | live |
 | `chief_held_line_returned` | waiting hand-offs for a tab are handed back to the Chief Agent instead of typed (daemon) | `why` (`cleared` / `gone` / `stayed_busy`), `count` (number) | How often does a waiting message go stale because its tab was cleared, closed or stayed busy? | live |
 | `chief_line_balanced` | a free Lead Agents tab takes an untied waiting hand-off from a busy Lead's line (daemon) | `count` (number) | Do the self-balancing lines move work to idle Leads, and how often? | live |
+| `lead_idle_noted` | a `⏸ Idle Leads` line joins the Chief Agent's briefing (daemon) | `leads` (number), `cards` (number, 1–3), `queue_full` (bool) | Does a Lead idle while ideas wait, and does the work get moving after the Chief Agent says so? | live |
+| `run_slot_held_noted` | a `⏏ Held run places` line names a card (daemon) | `reason` (`idle` / `stalled`), `minutes` (number, to 5), `queued` (number), `coordinated` (bool) | How often does a finished card run hold a run place, and for how long? | live |
 | `fleet_map_portrait_pressed` | a portrait on the Mac dashboard's Map (or its expanded Map) is pressed (panel) | `tier` (`chief` / `lead` / `support` / `agent`), `ring` (`working` / `waiting` / `failing` / `asleep`), `where` (`dashboard` / `map_full`), `tab` (`main` / `extra` / `none`) | Is the org chart used to reach the Chief, Lead/Support or card agents? | live |
+| `chief_team_shown` | the right column turns to the Chief Agent's team while his conversation is in the middle (panel) | `middle` (`chat` / `terminal`), `waiting` (bool: a Lead has a hand-off waiting), `under_way` (0–50 cards) | While the Chief Agent is open in the middle, is the team beside him shown, and with how much going on? | live |
+| `chief_team_pressed` | a button in the team panel is pressed (panel) | `target` (`lead_preview` / `lead_open` / `card_open` / `card_restart` / `chat_here` / `team_here`) | Do people preview or open a Lead, open or restart a card, or bring his chat back to the right? | live |
 | `local_model_chosen` | a person picks the local model on a card, a new terminal, the helpers setting, a goal's steps or Comm's + | `surface` (`card` / `terminal` / `helpers` / `goal_steps` / `mission`), `backend` (`ollama` / `router`) | Where do people reach for the local model or a model router? | live |
 | `setting_proposal_made` | Lead Agents' `dark_army_propose_setting` is answered | `setting` (the six ids or `outside`), `status` (`proposed` / `replaced` / `refused`), `reason` | Does Lead Agents propose Settings changes, for which switches, and how often is the list too narrow? | live |
 | `setting_proposal_closed` | a Settings proposal leaves Needs you | `setting`, `outcome` (`applied` / `dismissed` / `matched` / `expired`), `duration_seconds` | Do people take Lead Agents' proposals instead of hunting through Settings? | live |
 | `settings_row_opened` | Lead Agents' `dark_army_open_setting` is answered | `outcome` (`opened` / `not_showing` / `unknown_row` / `no_list` / `not_mission`), `section` | Does asking where a setting lives end in an opened row? | live |
+| `speed_up_started` | the Chief Agent's `dark_army_speed_up` start is accepted (`docs/speed-up.md`) | `minutes`, `runs` (the lifted limit), `base` (the project's own limit), `budget` (`light` / `half` / `most`), `queued` | When the person asks for a speed-up, how much does it lift the limit and how much work is waiting? | live |
+| `speed_up_ended` | a speed-up's record ends | `why` (`expired` / `stopped` / `empty` / `budget` / `switched_off`), `by` (`chief` / `mac` / `phone` / `person` / `none`), `minutes_used`, `extra_runs`, `planned`, `load_holds` | How does a speed-up usually end, and do the caps bind before it helps? | live |
+| `speed_up_extra_run_started` | a card starts above its project's own limit while sped up | `planned_ahead` (bool), `running` | Does a speed-up put more agents to work, and how many of them were planned ahead? | live |

@@ -1160,6 +1160,12 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         self._daemon = BobDaemon(
             observer=self, headless=False,
             session_timeout=int(self._settings["session_timeout"]))
+        # Count (anonymously) each time a settings-file guard trips; track()
+        # takes its own lock, never blocks and never raises.
+        preferences.set_guard_reporter(
+            lambda guard, dropped: self._daemon.analytics().track(
+                "preferences_guard_tripped",
+                {"guard": guard, "keys_dropped": dropped}))
         # Restore the persisted mute state — the daemon defaults to on.
         self._daemon.notification_sound_enabled = bool(
             self._settings["notification_sound"]

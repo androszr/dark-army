@@ -616,13 +616,13 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     (SQLite creates `history.db` on first connect, 0644, long after the first
     call). `_restrict` never raises — a permission that could not be set is a
     log line, not a daemon that will not start. **Under pytest the whole
-    directory moves**: `_home()` returns a temp folder when `pytest` is in
-    `sys.modules`, so every constant derived from it (`BOARD_PATH`,
-    `PREFS_PATH`, …) is isolated by default and no test can reach the running
+    directory moves**: `_home()` returns a temp folder when `running_under_pytest()`
+    (`pytest` imported or `PYTEST_CURRENT_TEST` set), so every constant derived from it
+    (`BOARD_PATH`, `PREFS_PATH`, …) is isolated by default and no test can reach the running
     fleet's files. The panel carries the same guard as `PanelStateDirectory`
     (`CardDrafts`, `CardAttachments`, `PanelPlacement`, `PanelLock`), so a
     `swift test` run never banks cards into the real Drafts
-    sheet.
+    sheet. Settings copies: `docs/backups.md`.
 
   - **`terminal_title.py`** — the agent's badge on its own VS Code /
     Terminal tab (a tab Dark Army hosts or Terminal.app, or one the person opened), an OSC 0 escape written straight at the session's tty.

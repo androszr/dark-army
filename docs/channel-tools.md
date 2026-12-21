@@ -314,10 +314,13 @@ they did not have:
   `BoardVerbsMixin.tidy_cards` refuses every caller but the Lead Agents
   session (`_board_request_session_fresh` against `mission_snapshot()`)
   and every card outside Prep and Backlog or with a session, a start, a
-  live planner or a queue place on it. A removal is the person's own
+  live planner on it; a removal is also refused a card with a queue place
+  ("queued to start"), a re-score is not. A removal is the person's own
   `delete_card` (its locks, its live-run refusal, its worktree and
   attachment clean-up); a score is the ordinary `update_card` of
-  `priority`. Nothing starts, changes column or reaches Done. The tool is
+  `priority`, and a new score on a queued card re-places it in its
+  project's queue (`board_queue.rescore_before_id`, then `move_queued`; the
+  diary kind `queue_rescored`). Nothing starts, changes column or reaches Done. The tool is
   absent from `mission.allowed_tools`, so every call raises the permission
   prompt: the person's press is the gesture. The diary kind `board_tidy`
   carries counts only. Pinned by `host/tests/test_tidy_cards.py`.
@@ -452,6 +455,16 @@ they did not have:
   `_route_channel` and the reply-on-refusal tuple as
   `board_papercut_request`. Denied to maintenance runs through
   `maintenance.mcp_deny_rules`. Pinned by `host/tests/test_papercut.py`.
+
+- `dark_army_speed_up` — **the Chief Agent speeds a project up**
+  (`speed_up_request`, `docs/speed-up.md`). `action: start` with `project` (or
+  `root`), `persons_word` (the person's quoted words, required), and
+  optionally `minutes` (30..480), `runs` (2..6) and `budget` (`light` /
+  `half` / `most`); `action: stop`. Only the Chief Agent's session is
+  answered (`CHIEF_ONLY_REFUSAL`), and it lists on Claude only, after
+  `dark_army_handoff_action`. It starts the project's planned cards, plans
+  waiting ideas and adds agents while the Mac and the budget allow; nothing
+  running is ever stopped.
 
 ## Two names, one script
 

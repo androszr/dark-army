@@ -139,6 +139,7 @@ from .daemon_maintenance import MaintenanceVerbsMixin
 from .daemon_magpie import MagpieMixin
 from .daemon_insights import InsightsMixin
 from .daemon_chief import ChiefMixin
+from .daemon_speed_up import SpeedUpMixin
 from .daemon_review import ReviewVerbsMixin
 from .daemon_deploy import DeployVerbsMixin
 from .daemon_analytics_review import AnalyticsReviewMixin
@@ -1586,6 +1587,9 @@ CHANNEL_MESSAGE_TYPES = (
     # Every other press Lead Agents may make on a Chief Agent hand-off
     # (`HandoffVerbsMixin.handoff_action`).
     "handoff_action_request",
+    # The Chief Agent speeding a project up, or stopping it
+    # (`SpeedUpMixin`, `docs/speed-up.md`); only he may ask.
+    "speed_up_request",
 )
 # The reply to a `*_request` this build does not route (`_route_control`).
 UNKNOWN_REQUEST_REFUSAL = (
@@ -1979,7 +1983,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 MergeTripMixin, GoalThreadMixin, LoopsMixin,
                 SettingAsksMixin, PilotLessonsMixin, LocalModelMixin, RouterModelMixin,
                 LocalSplitMixin, MagpieMixin, InsightsMixin, ChiefMixin,
-                HandoffVerbsMixin):
+                HandoffVerbsMixin, SpeedUpMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -3629,7 +3633,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                         "chief_start_request", "chief_delegate_request",
                         "chief_review_request", "chief_done_request",
                         "chief_queue_request",
-                        "handoff_action_request",
+                        "handoff_action_request", "speed_up_request",
                         "pilot_lessons_read_request",
                         "pilot_lessons_write_request"):
                 # These ride a `tools/call`. Refused *with a reply*: an
@@ -3727,6 +3731,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             return await self._handle_chief_done_request(msg)
         if msg.get("type") == "chief_queue_request":
             return await self._handle_chief_queue_request(msg)
+        if msg.get("type") == "speed_up_request":
+            return await self._handle_speed_up_request(msg)
         if msg.get("type") == "handoff_action_request":
             return await self._handle_handoff_action_request(msg)
         if msg.get("event") == "statusline":
@@ -13889,6 +13895,12 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             await self._flush_goal_starts()
         except Exception:
             logger.debug("autopilot flush failed", exc_info=True)
+        # Speed up's planning and starts (`daemon_speed_up.py`), straight
+        # after autopilot's and for its reason: they open windows too.
+        try:
+            await self._flush_speed_up()
+        except Exception:
+            logger.debug("speed-up flush failed", exc_info=True)
         # The goal thread's held wakes (`daemon_goal_thread.py`), after the
         # pilot's own wake above so a card's named wake queues behind it.
         try:

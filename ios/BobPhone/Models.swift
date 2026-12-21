@@ -2352,6 +2352,13 @@ struct Board: Decodable {
     /// **false**: an older Mac 404s the verb inside the sealed reply, so
     /// Resume is drawn absent rather than present and inert.
     var mergeTripResumeWritable = false
+    /// The live speed-up (`speed_up`, the Mac's `speed_up.wire`): drawn
+    /// verbatim by the dashboard's strip. Absent decodes empty, so an older
+    /// Mac draws no strip.
+    var speedUp: [SpeedUp] = []
+    /// Whether this Mac accepts `board_speed_up_stop` from a paired phone. A
+    /// version marker, and absent means **false**: Stop is drawn absent.
+    var speedUpStopWritable = false
     /// Whether this Mac accepts the 3 Dec 2026 parity verbs from a paired
     /// phone: `spawn_terminal`, `wrap_up`, `board_reorder`,
     /// `board_accept_outcome`, `board_request_revision` and
@@ -2603,6 +2610,8 @@ struct Board: Decodable {
         case projectShowWritable = "project_show_writable"
         case mergeTrips = "merge_trips"
         case mergeTripResumeWritable = "merge_trip_resume_writable"
+        case speedUp = "speed_up"
+        case speedUpStopWritable = "speed_up_stop_writable"
         case parityVerbsWritable = "parity_verbs_writable"
         case cardMessageWritable = "card_message_writable"
         case startWhenPlannedSupported = "start_when_planned_supported"
@@ -2693,6 +2702,8 @@ struct Board: Decodable {
         projectShowWritable = c.value(.projectShowWritable, false)
         mergeTrips = c.value(.mergeTrips, [])
         mergeTripResumeWritable = c.value(.mergeTripResumeWritable, false)
+        speedUp = c.value(.speedUp, [])
+        speedUpStopWritable = c.value(.speedUpStopWritable, false)
         parityVerbsWritable = c.value(.parityVerbsWritable, false)
         cardMessageWritable = c.value(.cardMessageWritable, false)
         startWhenPlannedSupported = c.value(.startWhenPlannedSupported, false)
@@ -2949,6 +2960,41 @@ struct MergeTrip: Decodable, Identifiable, Hashable {
         bad = c.value(.bad, 0)
         window = c.value(.window, 5)
         cards = c.value(.cards, [])
+        line = c.value(.line, "")
+    }
+
+    init() {}
+}
+
+/// One project's speed-up (`docs/speed-up.md`): more agents at once for a
+/// while, on the person's word to the Chief Agent. The Mac composes every
+/// field, `line` included; the phone draws it verbatim and counts nothing.
+struct SpeedUp: Decodable, Identifiable, Hashable {
+    var project = ""
+    var root = ""
+    var running = 0
+    var limit = 0
+    var planning = 0
+    var endsAt: Double = 0
+    var budget = ""
+    var line = ""
+
+    var id: String { root }
+
+    enum CodingKeys: String, CodingKey {
+        case project, root, running, limit, planning, budget, line
+        case endsAt = "ends_at"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        project = c.value(.project, "")
+        root = c.value(.root, "")
+        running = c.value(.running, 0)
+        limit = c.value(.limit, 0)
+        planning = c.value(.planning, 0)
+        endsAt = c.value(.endsAt, 0)
+        budget = c.value(.budget, "")
         line = c.value(.line, "")
     }
 
