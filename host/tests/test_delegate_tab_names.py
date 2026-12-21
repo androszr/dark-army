@@ -69,7 +69,8 @@ async def test_the_delegate_reply_names_the_lead(daemon, monkeypatch):
     monkeypatch.setattr(d, "reply_to_session", AsyncMock(return_value=(True, "")))
     ok, detail = await d.chief_delegate(CHIEF, "mission", "look at X")
     assert ok, detail
-    assert detail == "handed to Lead Agents (Bravo)"
+    # The Leads' states follow (`_with_states`).
+    assert detail.startswith("handed to Lead Agents (Bravo). Leads now: ")
     assert d._chief_state()["delegations"]["lead-2"]["label"] == "Bravo"
 
 
@@ -80,7 +81,7 @@ async def test_tab_takes_the_name_in_any_case(daemon, monkeypatch):
     reply = AsyncMock(return_value=(True, ""))
     monkeypatch.setattr(d, "reply_to_session", reply)
     ok, detail = await d.chief_delegate(CHIEF, "mission", "carry on", tab="bravo")
-    assert ok and detail == "handed to Lead Agents (Bravo)"
+    assert ok and detail.startswith("handed to Lead Agents (Bravo). ")
     assert reply.await_args.args[0] == "lead-2"
     # The id and `main` still work.
     ok, _ = await d.chief_delegate(CHIEF, "mission", "more", tab="main")
