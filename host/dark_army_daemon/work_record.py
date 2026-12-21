@@ -125,6 +125,10 @@ RECORD_KEYS = (
     # sentence `partner_words` composes.
     "partner_on", "partner_handoffs", "partner_done", "partner_stuck",
     "partner_turns", "partner_cost_usd",
+    # `change_risk` and `procedure` are `card_runs` columns that are
+    # deliberately NOT here: both clients draw only the daemon's one sentence
+    # (`procedure_words`, `procedure_check.words`) and never the structured
+    # reading, so no Swift struct names the stored keys.
 )
 
 #: The ledger the shunt wrappers append to: one JSON object per line under

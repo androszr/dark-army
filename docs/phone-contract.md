@@ -1042,6 +1042,18 @@ needs no `*_supported` marker; it is read-only and `CardActionWeight` never
 names it. Tests: `DecodeToleranceTests`, `BoardSearchTests`,
 `test_change_risk.py`.
 
+## The card screen says whether the run kept the procedure
+
+A finished Claude card's work record carries one more quiet line, the Mac
+daemon's sentence about which of the three CLAUDE.md procedure rules the run
+kept (`procedure_check.words`, contract: `docs/card-worktrees.md`, *Did the run
+keep the procedure*). The phone decodes `WorkRecord.procedureWords` with the
+tolerant `c.value(.procedureWords, "")` and draws it verbatim under the partner
+line in `WorkRecordView`, `Theme.mono(12)` / `Theme.dim`, only when it is not
+empty; it composes no wording, and a Codex or Grok run or an older Mac draws
+nothing. It rides the existing sealed `work_record` kind: no new action.
+Tests: `DecodeToleranceTests`, `test_phone_work_record.py`.
+
 ## The card screen says a card runs with a partner
 
 The card screen draws one read-only line, "Runs with a partner", beside the

@@ -67,7 +67,8 @@ from . import (access_log, agent_report, attachments, bearings, board,
                devices, enrollment, event_log, fleet_figures, grok_billing,
                goals, image_preview, insights,
                lan_hosts, limits, live_activity, manual_check, merges,
-               maintenance, mission, phone_analytics, refusals, relay,
+               maintenance, mission, phone_analytics, procedure_check,
+               refusals, relay,
                scout_index, srp,
                steering,
                terminal_stream,
@@ -8247,6 +8248,10 @@ class ApiServer:
                 # And the partner's, kept apart: `""` where it took no
                 # hand-off, which a client draws nothing for.
                 full["partner_words"] = work_record.partner_words(full)
+                # Which procedure rules the run kept (`procedure_check.words`):
+                # `""` for a run that was not checked, which draws nothing.
+                full["procedure_words"] = procedure_check.words(
+                    full.get("procedure"))
                 card["work_record_full"] = full
         # Opening a goal card asks for a fresh readiness reading: a dict
         # replace, no I/O, measured on the daemon's next pass.
@@ -9546,6 +9551,8 @@ class ApiServer:
                 # delegated, which a client draws nothing for.
                 record["shunt_words"] = work_record.shunt_words(record)
                 record["partner_words"] = work_record.partner_words(record)
+                record["procedure_words"] = procedure_check.words(
+                    record.get("procedure"))
             return 200, "application/json", json.dumps(
                 {"available": True, "generated_at": time.time(),
                  "record": record if isinstance(record, dict) else None,
