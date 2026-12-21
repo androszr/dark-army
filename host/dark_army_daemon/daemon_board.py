@@ -2418,6 +2418,10 @@ class BoardVerbsMixin:
         loop = asyncio.get_running_loop()
         await loop.run_in_executor(None, self._refresh_board_state)
         self._notify_board()
+        # A board change is an event the Chief Agent's briefer looks at.
+        nudge = getattr(self, "_chief_nudge", None)
+        if nudge is not None:
+            nudge()
 
     def _known_project_roots(self) -> set:
         """Every folder a card may be dispatched into. **Blocking** — executor
