@@ -23,6 +23,7 @@ from dark_army_daemon import daemon as daemon_mod
 from dark_army_daemon import daemon_board
 from dark_army_daemon import dispatch
 from dark_army_daemon import enrollment
+from dark_army_daemon import identity
 from dark_army_daemon import mission
 from dark_army_daemon import origin
 from dark_army_daemon import paths
@@ -1363,7 +1364,10 @@ def test_a_mission_row_with_nothing_asked_reads_ready():
     d._session_states["s-x"] = {"state": "idle", "last_event": 1e12, "pid": 2}
     d._session_metrics["s-m"] = {"session_name": "Lead Agents"}
     d._session_metrics["s-x"] = {"session_name": "Phone helper tab strip UI"}
-    assert _row_named(d, "s-m")["name"] == "Lead Agents - Ready"
+    # The idle name leads with who it is: `LA <face>` (21 Dec 2026).
+    row = _row_named(d, "s-m")
+    assert row["nickname"] in identity.LEAD_FACES
+    assert row["name"] == f"LA {row['nickname']}"
     assert _row_named(d, "s-x")["name"] == "Phone helper tab strip UI"
 
 
@@ -1376,6 +1380,11 @@ def _mc_transcript(tmp_path, *prompts):
 
 
 def test_row_name_rules():
+    assert mission.row_name("", "", "Alpha") == "LA Alpha"
+    assert mission.row_name("what is everyone working on right now please", "",
+                            "Bravo") == "LA Bravo: what is everyone working on"
+    assert mission.row_name("anything", "Fleet status overview", "Delta") \
+        == "LA Delta: Fleet status overview"
     assert mission.row_name("") == "Lead Agents - Ready"
     assert mission.row_name("   ") == "Lead Agents - Ready"
     assert mission.row_name("what is everyone working on right now please",
