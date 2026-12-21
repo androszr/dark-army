@@ -58,7 +58,7 @@ def _lead(d, monkeypatch, cards):
     d._board_state = {"cards": cards}
     d._agents_snapshot_cache = {"waiting": []}
     d._chief_state()["delegations"]["lead-main"] = {
-        "target": "mission", "text": "From Bob: plan, start, review and "
+        "target": "mission", "text": "From the Chief Agent: plan, start, review and "
                                      "merge card c1"}
     return events, pushed, queued
 
@@ -125,7 +125,7 @@ async def test_a_press_on_a_card_makes_the_tab_its_coordinator(daemon, monkeypat
     assert set(coord) == {"c1"}
     assert coord["c1"]["tab"] == "main"
     assert "plan, start, review and merge" in coord["c1"]["brief"]
-    # A coordinating tab is not free for Bob's untargeted hand-offs.
+    # A coordinating tab is not free for the Chief Agent's untargeted hand-offs.
     assert d._coordinates("main")
 
 
@@ -157,7 +157,7 @@ async def test_a_coordinated_cards_question_goes_to_its_lead_not_to_bob(
     # Seen once: the same dialog is not handed over again.
     await d._chief_pass(1020.0)
     assert len(queued) == 1
-    # A card nobody coordinates still reaches Bob as NEEDS YOU.
+    # A card nobody coordinates still reaches the Chief Agent as NEEDS YOU.
     d._agents_snapshot_cache = {"waiting": _waiting("s-card")["waiting"]
                                 + _waiting("s-other")["waiting"]}
     await d._chief_pass(1030.0)

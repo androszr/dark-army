@@ -22,8 +22,10 @@ it. The list's checker is `scouting_check.py` beside this file:
 A YouTube link is watched, not fetched: `youtube_read.py` beside this file
 downloads the video, transcribes its voice on this Mac, cuts its key
 frames and reads their words on this Mac into `slides.md`; the run reads the
-transcript and `slides.md` and opens at most 48 frames (the reference's
-*Phase 1V*).
+transcript and `slides.md`, opens every frame the manifest's `look_frames`
+lists (at most 48) and writes `research/watch.md` — frames opened and a
+said / shown / Dark Army section per chapter — before any idea (the
+reference's *Phase 1V*; the checker refuses a run without it).
 
 Read for the big picture first (the reference's *Phase 1B*): the source's
 bet, what using it feels like and where Dark Army stands, written as the
@@ -33,7 +35,8 @@ Dark Army has nothing like it — that is the gap.
 
 Write a shortlist, not an inventory: 3 to 6 ideas (10 for a repository), at
 most two `high`, one idea per card, and every idea's `today` line naming what
-Dark Army does now at a `path:line` you read — the checker refuses the rest.
+Dark Army does now at a `path:line` you read, and no premise left "not
+checked" under the report's Open questions — the checker refuses the rest.
 
 No plan, no implementation. Turning ideas into cards is the person's, from
 the Scouting page's Create plans.

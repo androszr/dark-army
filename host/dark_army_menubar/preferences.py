@@ -382,6 +382,9 @@ DEFAULTS = {
     # from 21 Dec 2026) or to Lead Agents. New key, read as `is not False`;
     # an older build ignores it.
     "talk_to_chief": True,
+    # Whether the Chief Agent's reply to a spoken line is read aloud on the
+    # Mac. Off by default. New key, read as `is True`; an older build ignores it.
+    "speak_replies": False,
     # Which Claude account the sessions Dark Army opens run on
     # (`docs/launch-accounts.md`). **Off** by default — while off nothing
     # changes and every launch is Main. `launch_accounts` is the person's

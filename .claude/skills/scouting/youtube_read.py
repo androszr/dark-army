@@ -677,7 +677,15 @@ OCR_TIMEOUT_PER_FRAME = 2
 OCR_TIMEOUT_MAX = 5400
 XCODE_SELECT = "/usr/bin/xcode-select"
 
-MIN_OCR_CONFIDENCE = 0.3
+# Magpie's line and picture filters (magpie/slide_ocr.py, Dec 2026): Vision's
+# accurate level answers mostly 1.0, 0.5 or 0.3, and 0.3 is noise; a line
+# shorter than 0.8% of the picture is a menu bar or a tab title; a picture
+# with fewer than six letters and digits left after chrome shows no slide.
+MIN_OCR_CONFIDENCE = 0.4
+MIN_LINE_HEIGHT = 0.008
+MIN_LINE_ALNUM = 2
+MIN_SLIDE_ALNUM = 6
+TITLE_MAX_LINES = 3
 CHROME_SHARE = 0.4
 CHROME_MIN_FRAMES = 5
 CHROME_CANDIDATE_SHARE = 0.1  # a line on this share of pictures may absorb OCR variants
@@ -866,9 +874,16 @@ def parse_ocr_output(stdout: str) -> Tuple[Dict[str, Optional[List[Line]]], Opti
     return texts, done
 
 
+def _alnum(text: str) -> int:
+    return len(re.findall(r"[^\W_]", text))
+
+
 def kept_lines(lines: Sequence[Line]) -> List[Line]:
+    """Lines Vision was sure of, tall enough to be on the slide and holding
+    at least two letters or digits (Magpie's `_keep`)."""
     return [l for l in lines
-            if l.conf >= MIN_OCR_CONFIDENCE and re.search(r"[^\W_]", l.text)]
+            if l.conf >= MIN_OCR_CONFIDENCE and l.h >= MIN_LINE_HEIGHT
+            and _alnum(l.text) >= MIN_LINE_ALNUM]
 
 
 class Chrome(dict):
@@ -984,6 +999,8 @@ def _split(lines: Sequence[Line], chrome=None) -> Tuple[str, List[Line]]:
         tallest = max(l.h for l in zone)
         title_lines = sorted((l for l in zone if l.h >= TITLE_TIE * tallest),
                              key=lambda l: (l.top, l.x))
+        if len(title_lines) > TITLE_MAX_LINES:  # a page set in one size: its first line
+            title_lines = title_lines[:1]
     ids = {id(l) for l in title_lines}
     body_lines = [l for l in rest if id(l) not in ids]
     return (" ".join(l.text for l in title_lines),
@@ -1045,7 +1062,9 @@ def analyse(frames: Sequence[Frame], texts: Dict[str, Optional[List[Line]]]):
             continue
         title, ordered = _split(raw, chrome)
         body = " | ".join(l.text for l in ordered)
-        status = "text" if (title or body) else "blank"
+        # Too few letters left after chrome (a stray "View Tabs", a logo's
+        # initials) is no slide: the picture reads as the speaker or camera.
+        status = "text" if _alnum(title + body) >= MIN_SLIDE_ALNUM else "blank"
         shape = (norm(title), [norm(l.text) for l in ordered])
         entries.append((status, title, body, _clean_lines(raw, chrome), shape))
     return collapse(frames, entries), chrome
