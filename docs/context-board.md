@@ -1096,7 +1096,9 @@ real columns and to what the prompt builders send.
   (120s) the card returns to the column its own state names — `backlog`
   with a `plan_path`, `prep` without — with a `dispatch_error` saying
   which, and the terminal is left alone. Recovery from a dead link is
-  `board_reset`: `session_id` and `link_state` are absent from
+  a Start when the link is `ended`, the session is not live at the press and
+  the card is no batch member (`dispatch.ended_run_restartable`; the folder
+  is reused, `docs/card-worktrees.md`), otherwise `board_reset`: `session_id` and `link_state` are absent from
   `ApiServer._BOARD_FIELDS`.
 
   **A Codex or Grok card that times out names the likely cause**
