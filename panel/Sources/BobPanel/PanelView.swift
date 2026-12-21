@@ -1581,8 +1581,7 @@ struct PanelView: View {
                                       client: client,
                                       onInputFocus: { setStripEditing($0) },
                                       onTerminalFocus: { keys.terminalFocused = $0 },
-                                      answers: { missionAnswers($0) },
-                                      chiefInColumn: !railHidden)
+                                      answers: { missionAnswers($0) })
                                   .frame(maxWidth: .infinity, maxHeight: .infinity)
                               }) { sid in
                     if let row = liveRows.first(where: { $0.agent.sessionId == sid }) {
@@ -1689,23 +1688,11 @@ struct PanelView: View {
         if !terminalsOpen { toggleTerminals() }
     }
 
-    /// The Chief tab: his own question to the person first (the row the
-    /// banner alerts on, `ChiefOwnQuestionRules`), then every question his
-    /// delegates queued for him, oldest first.
+    /// The column's queue: every question his delegates put to him, oldest
+    /// first. His own question to the person is not drawn here — it is in
+    /// his chat's dock, once (`ChiefColumnRules.chiefLine` points at it).
     private var chiefAsksPane: some View {
-        let mission = snapshot.mission
-        let chiefIds = Set(mission.tabs.filter(\.chief).map(\.sessionId)
-            .filter { !$0.isEmpty })
-        let own = ChiefOwnQuestionRules.row(waiting: snapshot.agents.waiting,
-                                            chiefIds: chiefIds)
-        return VStack(spacing: 0) {
-            if let own {
-                ChiefOwnQuestionCard(text: ChiefOwnQuestionRules.text(own),
-                                     options: own.question.options,
-                                     onOpen: { openChiefFromBanner(surface: "column") })
-                    .padding(.horizontal, 12)
-                    .padding(.top, 12)
-            }
+        VStack(spacing: 0) {
             chiefQueueList
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -2666,10 +2653,15 @@ struct PanelView: View {
     private func chiefColumn(inbox: [InboxItem]) -> some View {
         ChiefColumn(
             client: client,
-            needsCount: inbox.count,
+            inboxCount: inbox.count,
+            missionShown: terminalsOpen && terminalsMission,
             flash: needsFlash,
             hasOwnQuestion: chiefOwnQuestionShown,
             onOpenChief: { openChiefFromBanner(surface: "column") },
+            onBringChatHere: {
+                MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(
+                    preference: client.context.settings.commChat)
+            },
             counts: {
                 VStack(spacing: 0) {
                     header
@@ -2734,7 +2726,13 @@ struct PanelView: View {
             MissionChatPane(session: tab.sessionId, client: client,
                             status: status,
                             onInputFocus: { setStripEditing($0) },
-                            onShowTerminal: { pressSupport(tab.id) },
+                            onShowTerminal: {
+                                // "Answer in the terminal" means the terminal,
+                                // whatever the chat | terminal setting says.
+                                MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(
+                                    preference: client.context.settings.commChat)
+                                pressSupport(tab.id)
+                            },
                             name: ChiefAgent.title,
                             chief: true,
                             answers: missionAnswers(tab.sessionId))

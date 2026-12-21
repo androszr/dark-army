@@ -1072,6 +1072,23 @@ struct MissionChatPane: View {
                 }
             }
         case .agent:
+            if let stub = CommAskStub.line(bubble.text,
+                                           open: (permissions.isEmpty ? questions : []).map(\.text)) {
+                // The open question's words are in the dock; the transcript
+                // keeps one line (21 Dec 2026: it was drawn in full twice).
+                VStack(alignment: .leading, spacing: 4) {
+                    if opens { speaker }
+                    Label(stub, systemImage: "arrow.down")
+                        .font(Theme.prose(12))
+                        .foregroundStyle(Theme.dim)
+                        .labelStyle(.titleAndIcon)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                .padding(.top, opens ? 8 : 0)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(name): \(stub)")
+            } else {
             VStack(alignment: .leading, spacing: 4) {
                 VStack(alignment: .leading, spacing: 6) {
                     if opens { speaker }
@@ -1104,6 +1121,7 @@ struct MissionChatPane: View {
             .padding(.top, opens ? 8 : 0)
             .onHover { inside in
                 if let run = runEnd { hover.set(run.id, row: bubble.id, inside: inside) }
+            }
             }
         case .steps:
             // Left out of the chat (`CommChat.chatBubbles`).
@@ -1214,7 +1232,8 @@ struct MissionChatPane: View {
                    uncheckedFlagged: a.uncheckedFlagged, onOpenCheck: a.onOpenCheck,
                    checkKey: a.checkKey,
                    messageHidden: true, chrome: false,
-                   composerReplies: true)
+                   composerReplies: true,
+                   answersOnly: CommAskStub.answersOnly(standing: chief || isMission))
             .equatable()
             .environment(\.answerProse, true)
     }
@@ -1370,6 +1389,37 @@ struct MissionChatPane: View {
 }
 
 // MARK: the question dock
+
+/// **One copy of a question** (21 Dec 2026). The dock holds the open
+/// question's words and its buttons; the transcript turn that asked it keeps
+/// one line pointing down at the dock, and a standing conversation's dock
+/// (the Chief Agent's, Lead Agents') carries answers only — no "Close this
+/// terminal tab" footer, which a conversation that never closes cannot use.
+enum CommAskStub {
+    /// A question shorter than this is too generic to match a turn by.
+    static let minMatch = 8
+    static let maxWords = 90
+    static let suffix = " \u{2014} answer below"
+
+    /// The one-line stub for an agent turn that carries an open question,
+    /// or nil when it carries none (the turn draws in full).
+    static func line(_ text: String, open: [String]) -> String? {
+        let body = text.replacingOccurrences(of: "**", with: "")
+        for question in open {
+            let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: "**", with: "")
+            guard q.count >= minMatch, body.contains(q) else { continue }
+            let first = q.split(whereSeparator: \.isNewline).first.map(String.init) ?? q
+            let cut = first.count > maxWords ? String(first.prefix(maxWords)) + "\u{2026}" : first
+            return "Asked: " + cut + suffix
+        }
+        return nil
+    }
+
+    /// Whether the dock's answer bars leave out the session's housekeeping
+    /// (close terminal, hide, dismiss, low priority …): for a standing chat.
+    static func answersOnly(standing: Bool) -> Bool { standing }
+}
 
 /// Ask ids already counted (a reference, so counting redraws nothing).
 final class CommDockSeen { var ids: Set<String> = [] }
