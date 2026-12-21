@@ -33,7 +33,7 @@ USAGE_EVENTS = (
     "history_viewed", "history_range_changed", "history_finding_pressed",
     "machine_processes_expanded", "chief_opened", "chief_status_pressed",
     "chief_ask_answered", "fleet_map_portrait_pressed",
-    "comm_ask_dock_shown", "comm_mic_used", "reply_spoken",
+    "comm_ask_dock_shown", "comm_mic_used", "reply_spoken", "comm_fold_expanded",
     "chief_team_shown", "chief_team_pressed",
 )
 EXISTING_EVENTS = (
@@ -86,6 +86,7 @@ VALID = {
     "comm_link_lost_shown": {"surface": "mac"},
     "comm_completion_used": {"kind": "slash"},
     "comm_copy_pressed": {"surface": "mac", "what": "markdown"},
+    "comm_fold_expanded": {"surface": "mac", "kind": "briefing"},
     "comm_banner_opened": {"surface": "mac", "state": "running"},
     "markdown_block_shown": {"kind": "chart", "drawn": "native"},
     "talk_used": {"outcome": "picked", "opened": True, "target": "chief"},
