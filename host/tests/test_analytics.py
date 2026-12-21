@@ -290,3 +290,11 @@ def test_the_chief_status_press_is_counted_at_the_sealed_door():
                                {"session_id": "bob", "text": "Status and next steps"})
     pressed = [(c[0], c[1]) for c in daemon.calls if c[0] == "chief_status_pressed"]
     assert pressed == [("chief_status_pressed", {"surface": "phone"})]
+
+
+def test_handoff_busy_retries_is_sent():
+    for kind in ("session_handoff_failed", "session_handed_off"):
+        _event, props = analytics.event_from_diary(kind, {
+            "detail": {"reason": "launch_refused", "tries": 3,
+                       "busy_retries": 2, "step": "spawn"}})
+        assert props["busy_retries"] == 2
