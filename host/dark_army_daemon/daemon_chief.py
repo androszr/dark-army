@@ -49,7 +49,7 @@ import secrets
 import threading
 import time
 
-from . import chief, identity, mission, paths
+from . import chief, identity, limit_resume, mission, paths, session_io
 
 logger = logging.getLogger("dark-army.chief")
 
@@ -401,12 +401,21 @@ class ChiefMixin:
         stricter reading."""
         if not sid or sid in self._prompts_by_session():
             return False
+        if self._delegate_limit_stopped(sid):
+            # Stopped on its usage limit: nothing typed there is answered,
+            # and a `/clear` never runs (21 Dec 2026, Bravo).
+            return False
         if (self.__dict__.get("_questions") or {}).get(sid) or \
                 (self.__dict__.get("_pending_questions") or {}).get(sid):
             return False
         if addressed:
             return self._turn_over(sid)
         return self._reconciled_categories().get(sid) in ("waiting", "sleeping")
+
+    def _delegate_limit_stopped(self, sid: str) -> bool:
+        """Whether `sid` holds a usage-limit card (`limit_resume`)."""
+        return limit_resume.is_limit_card(
+            (self.__dict__.get("_active_notifications") or {}).get(sid))
 
     def _delegate_free(self, entry: dict, addressed: bool = False,
                        background_ok: bool = False) -> bool:
@@ -455,7 +464,8 @@ class ChiefMixin:
         return min(free, key=lambda p: (rank(p), pool.index(p)))
 
     async def _delegate_hand_free(self, session_id: str, target: str,
-                                  entry: dict, text: str) -> tuple:
+                                  entry: dict, text: str, *,
+                                  rerouted: bool = False) -> tuple:
         """Hand `text` to the free tab `entry` the untargeted way: typed as it
         is to a fresh tab or one watching in the background, typed after a
         `/clear` to an idle tab holding an earlier conversation.
@@ -467,12 +477,13 @@ class ChiefMixin:
         taking.add(entry["tab"])
         try:
             return await self._delegate_hand_free_now(
-                session_id, target, entry, text)
+                session_id, target, entry, text, rerouted=rerouted)
         finally:
             taking.discard(entry["tab"])
 
     async def _delegate_hand_free_now(self, session_id: str, target: str,
-                                      entry: dict, text: str) -> tuple:
+                                      entry: dict, text: str, *,
+                                      rerouted: bool = False) -> tuple:
         where = chief.who_of(target, entry["label"])
         sid = entry["session_id"]
         if self._delegate_parked(sid):
@@ -492,7 +503,7 @@ class ChiefMixin:
         if not ok:
             return False, f"{where} could not be cleared: {detail}"
         self._delegate_later(session_id, target, entry["tab"], sid, text,
-                             fresh=False)
+                             fresh=False, rerouted=rerouted)
         return True, (f"handed to {where}; its earlier conversation is "
                       "being cleared first")
 
@@ -507,6 +518,8 @@ class ChiefMixin:
             words = "on your hand-off"
         elif sid and sid in self._prompts_by_session():
             words = "waiting on a permission prompt"
+        elif sid and self._delegate_limit_stopped(sid):
+            words = "stopped on its usage limit"
         elif self._delegate_ready(sid):
             words = "free"
         elif self._delegate_parked(sid):
@@ -576,14 +589,21 @@ class ChiefMixin:
 
     async def _delegate_when_ready(self, session_id: str, target: str,
                                    tab: str, old_sid: str, text: str,
-                                   fresh: bool) -> None:
+                                   fresh: bool, rerouted: bool = False
+                                   ) -> None:
         """Deliver a hand-off once its tab is ready: after its `/clear`
         (`old_sid` replaced by a successor) or, on a tab just opened
         (`fresh`), after its opening turn. Gives up after
-        `chief.DELIVERY_WAIT_SECONDS` and tells Bob."""
+        `chief.DELIVERY_WAIT_SECONDS` and tells Bob.
+
+        A `/clear` has to be **seen**: the tab's session id moving off
+        `old_sid` is how a clear shows itself. If it has not within
+        `chief.CLEAR_CONFIRM_SECONDS`, nothing is typed into that tab
+        (`_delegate_clear_failed`): the hand-off goes elsewhere."""
         state = self._chief_state()
         loop = asyncio.get_running_loop()
         deadline = loop.time() + chief.DELIVERY_WAIT_SECONDS
+        clear_by = loop.time() + chief.CLEAR_CONFIRM_SECONDS
         detail = "it did not become ready in time"
         seen_working = False
         label = next((p["label"] for p in self._delegate_pool(target)
@@ -596,6 +616,11 @@ class ChiefMixin:
                 if entry is None:
                     continue
                 sid, label = entry["session_id"], entry["label"]
+                if old_sid and sid == old_sid and loop.time() > clear_by:
+                    await self._delegate_clear_failed(
+                        session_id, target, tab, old_sid, text,
+                        rerouted=rerouted)
+                    return
                 if not sid or sid == old_sid:
                     continue
                 row = self._chief_row(sid)[0] or {}
@@ -630,11 +655,123 @@ class ChiefMixin:
                          f"your hand-off ({detail}); hand it over again.")
 
     def _delegate_later(self, session_id: str, target: str, tab: str,
-                        old_sid: str, text: str, fresh: bool) -> None:
+                        old_sid: str, text: str, fresh: bool,
+                        rerouted: bool = False) -> None:
         state = self._chief_state()
         task = asyncio.ensure_future(self._delegate_when_ready(
-            session_id, target, tab, old_sid, text, fresh))
+            session_id, target, tab, old_sid, text, fresh, rerouted))
         state["pending"][tab] = task
+
+    def _delegate_tab_handle(self, tab: str) -> str:
+        """The pty handle the record holds for Lead tab `tab`, `""` for none."""
+        if tab == "main":
+            return str((getattr(self, "_mission", None) or {}).get("handle")
+                       or "")
+        for entry in self._mission_extras():
+            if str(entry.get("id") or "") == tab:
+                return str(entry.get("handle") or "")
+        return ""
+
+    async def _delegate_clear_failed(self, session_id: str, target: str,
+                                     tab: str, old_sid: str, text: str, *,
+                                     rerouted: bool = False) -> None:
+        """The `/clear` typed before a hand-off did not take within
+        `chief.CLEAR_CONFIRM_SECONDS`. The unsent `/clear` is wiped off the
+        tab's input line (Ctrl-U, once, on the tab's own pty under the lock
+        every typed line takes, and never over a dialog), then the hand-off
+        is re-routed once (`_delegate_reroute`) — never typed into this tab,
+        even if its successor turns up later."""
+        from .daemon import INPUT_LINE_CLEAR
+        wiped = False
+        try:
+            handle = (self._pty_handle_for(old_sid)
+                      or self._delegate_tab_handle(tab))
+            if (handle and not self._pty_exited(handle)
+                    and self._input_line_still_clear(old_sid)):
+                async with session_io._pty_lock(handle):
+                    # Asked again under the lock, right before the byte: a
+                    # dialog may have opened, or the clear may have landed
+                    # late (the tab now wears a successor) while we waited.
+                    current = next((p["session_id"]
+                                    for p in self._delegate_pool(target)
+                                    if p["tab"] == tab), old_sid)
+                    if (current == old_sid
+                            and self._input_line_still_clear(old_sid)):
+                        wiped = bool(self._pty.write(handle,
+                                                     INPUT_LINE_CLEAR))
+                logger.info("clear before a hand-off did not take on %s; "
+                            "%s", tab, "wiped the line" if wiped
+                            else "line left as it was")
+            else:
+                logger.info("clear before a hand-off did not take on %s; "
+                            "line left as it was", tab)
+        except Exception:
+            logger.warning("could not wipe a tab's unsent clear",
+                           exc_info=True)
+        label = next((p["label"] for p in self._delegate_pool(target)
+                      if p["tab"] == tab), tab)
+        outcome = "returned"
+        try:
+            if not rerouted:
+                outcome = await self._delegate_reroute(
+                    session_id, target, text, exclude_tab=tab)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.warning("a hand-off could not be re-routed", exc_info=True)
+        if outcome == "returned":
+            self._chief_note(
+                f"\u26a0 {chief.who_of(target, label)} did not clear, so "
+                "your hand-off was not typed there and no other Lead could "
+                f"take it ({chief.held_excerpt(text)}); hand it over again.")
+        try:
+            self.track_event("chief_clear_unconfirmed", {
+                "outcome": outcome, "wiped": bool(wiped)})
+        except Exception:
+            logger.debug("could not count an unconfirmed clear",
+                         exc_info=True)
+
+    async def _delegate_reroute(self, session_id: str, target: str,
+                                text: str, *, exclude_tab: str) -> str:
+        """Give a hand-off whose tab did not clear to another Lead, once:
+        a free tab (its own clear, if any, is not re-routed again), else one
+        more tab while there is room, else the shortest other line. The
+        outcome: `rerouted`, `opened`, `queued` or `returned` (nothing took
+        it; the caller tells Bob)."""
+        full = self._delegate_pool(target)
+        pool = [p for p in full if p["tab"] != exclude_tab]
+        entry = self._delegate_pick(pool)
+        if entry is not None:
+            ok, detail = await self._delegate_hand_free(
+                session_id, target, entry, text, rerouted=True)
+            if ok:
+                return "rerouted"
+            logger.info("a re-routed hand-off could not go to %s: %s",
+                        entry["label"], detail)
+        from .daemon_board import MAX_SUPPORT_TABS
+        cap = chief.MAX_LEAD_AGENTS if target == "mission" else MAX_SUPPORT_TABS
+        if entry is None and len(full) < cap:
+            if target == "mission" and not any(p["tab"] == "main"
+                                               for p in full):
+                ok, detail = await self.open_mission()
+                new_tab = "main"
+            elif target == "mission":
+                ok, detail = await self.open_mission_tab()
+                new_tab = str(detail or "")
+            else:
+                ok, detail = await self.open_mission_tab(
+                    support=True, another=bool(full))
+                new_tab = str(detail or "")
+            if ok:
+                self._delegate_later(session_id, target, new_tab, "", text,
+                                     fresh=True, rerouted=True)
+                return "opened"
+        if pool:
+            ok, _detail = self._delegate_join_shortest(
+                session_id, target, pool, text)
+            if ok:
+                return "queued"
+        return "returned"
 
     def _delegate_queue(self, session_id: str, target: str, tab: str,
                         text: str, label: str, tied: bool = True) -> tuple:

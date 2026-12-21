@@ -135,24 +135,31 @@ byte-identical to before. `_decorate_card_for_snapshot` composes `account_line` 
 account <label>" — which both clients draw verbatim; absent when nothing was
 recorded.
 
-**Stays on Main by decision:** a fresh Lead Agents main terminal
-(`open_mission`, also after `end_mission`) and the small `claude -p` helpers
+**Stays on Main by decision:** the small `claude -p` helpers
 (card text, priority, session titles) and the `claude agents` poller. They
 are Dark Army's own background work and bill Main. The **agents'** shunt
 helper (`bulk_read.py`, `code_write.py`, `research.py`, `check_loop.py`) is
 not on this list: it is the agent's helper and follows **Helpers use**
 (*Helpers on another account*). An account **hand-off**
 may move a running Lead Agents terminal or tab to another account (*Handing
-a running session over*); the next `open_mission` starts on Main again.
+a running session over*); the next `open_mission` picks its account afresh
+(below).
 
-**A new Lead Agents tab takes the least used account.** The Comm tab's
-**+** (`open_mission_tab` → `_spawn_mission_terminal(least_used=True)`) runs
-on the ready account that has spent the least of its usage —
+**A Lead Agents terminal takes the least used account.** The main terminal
+(`open_mission`), the Comm tab's **+** and the Chief Agent's tab
+(`_spawn_mission_terminal(least_used=True)`) run on the ready account that has spent the least of its usage —
 `launch_accounts.least_used`, pure: an account's share is the larger of its
 five-hour and seven-day percents (a passed reset reads 0), compared in whole
-percents. Main, the tab's account before this rule, on a tie, while Main has
-no reading and with the switch off; an account with no reading is never
-chosen. It ignores "Sessions start on": the tab's rule is its own. The
+percents. **An account at its limit** (`launch_accounts.at_limit`: 100% of
+either window, its reset ahead or unknown) **is never chosen**, Main
+included. Main on a tie and while Main has no reading; an account with no
+reading is chosen only when Main is at its limit and no read account is
+under it. When every account is at its limit nothing opens and Dark Army
+says so (`MISSION_ALL_AT_LIMIT_REFUSAL`); with the switch off only Main is
+weighed, its argv byte-equal under its limit. A Lead Agents terminal is held
+by no per-project or machine-wide launch bound (`adhoc_guard(lead_tab=True)`:
+it is bound by its minted session id, and `_candidate_matches` never takes
+its row for a card's). It ignores "Sessions start on": the tab's rule is its own. The
 account rides the same argv lead through `_wrap_on_account`, the folder
 re-checked on the executor.
 
