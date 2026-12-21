@@ -536,7 +536,8 @@ class Episode:
     failed_at: float = 0.0
     #: When a busy-refused launch may try again; 0 = not waiting on a timer.
     retry_at: float = 0.0
-    #: The last spawn refusal's words (at most 80 characters), in memory only.
+    #: The last spawn refusal's whole sentence (`is_transient` compares it
+    #: exactly), in memory only; logs and the journal clip it.
     refusal: str = ""
     #: How many launches this episode waited out as busy.
     busy_retries: int = 0
