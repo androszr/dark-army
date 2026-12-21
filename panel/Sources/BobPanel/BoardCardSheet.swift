@@ -4153,6 +4153,14 @@ struct BoardCardSheet: View {
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            // Which procedure rules the run kept: the daemon's sentence,
+            // one quiet line, absent for a run that was not checked.
+            if !record.procedureWords.isEmpty {
+                Text(record.procedureWords)
+                    .font(Theme.Text.body.prose())
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if !record.files.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
                     workRecordLabel("Files changed")

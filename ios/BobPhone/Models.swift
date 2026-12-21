@@ -3076,6 +3076,9 @@ struct WorkRecord: Decodable, Equatable {
     var partnerTurns: Int?
     var partnerCostUsd: Double?
     var partnerWords = ""
+    /// The procedure line the Mac's daemon writes (`procedure_words`); empty
+    /// for a run that was not checked and for an older daemon.
+    var procedureWords = ""
 
     enum CodingKeys: String, CodingKey {
         case verdict, report, summary, files
@@ -3100,6 +3103,7 @@ struct WorkRecord: Decodable, Equatable {
         case partnerTurns = "partner_turns"
         case partnerCostUsd = "partner_cost_usd"
         case partnerWords = "partner_words"
+        case procedureWords = "procedure_words"
     }
 
     init(from decoder: Decoder) throws {
@@ -3129,6 +3133,7 @@ struct WorkRecord: Decodable, Equatable {
         partnerTurns = c.maybe(.partnerTurns)
         partnerCostUsd = c.maybe(.partnerCostUsd)
         partnerWords = c.value(.partnerWords, "")
+        procedureWords = c.value(.procedureWords, "")
     }
 }
 

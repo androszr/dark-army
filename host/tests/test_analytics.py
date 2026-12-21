@@ -290,3 +290,15 @@ def test_the_chief_status_press_is_counted_at_the_sealed_door():
                                {"session_id": "bob", "text": "Status and next steps"})
     pressed = [(c[0], c[1]) for c in daemon.calls if c[0] == "chief_status_pressed"]
     assert pressed == [("chief_status_pressed", {"surface": "phone"})]
+
+
+def test_the_procedure_pair_survives_the_diary_mapping_as_enums():
+    event, props = analytics.event_from_diary("card_work_recorded", {
+        "detail": {"files": 3, "procedure": "some_missed",
+                   "procedure_missed": "impact_before_edit"}})
+    assert event == "card_work_recorded"
+    assert props["procedure"] == "some_missed"
+    assert props["procedure_missed"] == "impact_before_edit"
+    _event, props = analytics.event_from_diary("card_work_recorded", {
+        "detail": {"procedure": "a spaced sentence of words"}})
+    assert "procedure" not in props

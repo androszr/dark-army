@@ -187,3 +187,16 @@ def test_both_clients_decode_and_draw_the_partner_sentence_and_compose_none():
         assert "record.partnerWords" in text, path
         assert "record.partnerHandoffs > 0" in text, path
         assert "The partner took" not in text, path
+
+
+def test_both_clients_decode_and_draw_the_procedure_sentence_and_compose_none():
+    """The procedure line is the daemon's (`procedure_check.words`): both
+    Swift twins decode `procedure_words` tolerantly and draw it verbatim."""
+    for path in (MODELS, PANEL_MODELS):
+        record = _block(_block(_read(path), "struct WorkRecord:"), "enum CodingKeys")
+        assert '= "procedure_words"' in record, path
+        assert "c.value(.procedureWords, \"\")" in _read(path), path
+    for path in (VIEW, PANEL_SHEET):
+        text = _read(path)
+        assert "record.procedureWords" in text, path
+        assert "of 3 kept" not in text and "missed:" not in text, path
