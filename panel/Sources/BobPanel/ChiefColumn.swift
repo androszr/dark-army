@@ -11,7 +11,7 @@ import SwiftUI
 /// panel's own. **Each of his questions shows once, in his chat's dock**
 /// (21 Dec 2026, after the first build drew it three times): the Needs you
 /// section counts it and points at the dock in one line, never a copy; the
-/// transcript keeps a one-line stub (`CommChat.askStub`). His chat is mounted
+/// transcript keeps a one-line stub (`CommAskStub.line`). His chat is mounted
 /// once: here, unless his conversation fills the middle column, in which case
 /// the slot shows his team instead (`ChiefTeam.swift`) and a link brings his
 /// chat back (`ChiefPlacement.slot`).
@@ -22,6 +22,10 @@ enum ChiefColumnRules {
     static let asksMaxHeight: CGFloat = 150
     /// How long a jump to Needs you lights it.
     static let flashSeconds: Double = 1.4
+    /// The corner-office scene, at the header's right beside his name: a
+    /// low header (21 Dec 2026), the scene's own 96 × 28 shape.
+    static let officeHeight: CGFloat = 48
+    static let officeWidth: CGFloat = officeHeight * 96 / 28
 
     /// The header's second line: his mood in plain words — except while he
     /// asks, when the dock is the one place that says so (the counts' tally
@@ -233,17 +237,19 @@ struct ChiefColumn<Counts: View, Needs: View, Asks: View, Chat: View, Team: View
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.text)
                         .lineLimit(1)
+                    // May take a second line in a narrow column, never a third.
                     Text(ChiefColumnRules.headline(mood))
                         .font(Theme.mono(10))
                         .foregroundStyle(alert ? Theme.needsYou : Theme.muted)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer(minLength: 6)
-                if mood != .needsYou {
-                    Image(systemName: ChiefBannerRules.symbol(mood))
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.faint)
-                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // His corner office, live, beside his name: what he is
+                // doing, drawn (`ChiefOffice.swift`).
+                ChiefOfficeView(mood: mood)
+                    .frame(width: ChiefColumnRules.officeWidth,
+                           height: ChiefColumnRules.officeHeight)
             }
             .padding(.horizontal, 14)
             .padding(.top, 10)

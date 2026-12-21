@@ -49,6 +49,7 @@ def test_every_kind_has_a_sentence_case_here():
         "card_diff_notes", "card_seeded", "card_taste_canvas",
         "card_partner_switched", "card_partner_handoffs",
         "merge_trip", "merge_trip_resumed", "branch_merge_all", "board_tidy",
+            "queue_rescored",
         "goal_thread_post", "goal_thread_refused", "goal_thread_wake",
         "loop_renewed", "loop_lapsed", "loop_reading", "loop_card_refused",
         "local_run_ended", "local_launch_refused", "local_speed_tested",
