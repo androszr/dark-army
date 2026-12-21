@@ -252,11 +252,11 @@ def test_the_page_change_runs_every_side_effect():
     assert "composerFocused = false" in change
     # Dictation writes from a base frozen at its start: it stops before the
     # swap, or the leaving page's words land in the arriving page's message.
-    assert "DictationEngine.shared.stop()" in change
-    assert change.index("DictationEngine.shared.stop()") < change.index("MissionPages.swap(")
+    assert "DictationEngine.shared.stop(" in change
+    assert change.index("DictationEngine.shared.stop(") < change.index("MissionPages.swap(")
     # Only Comm's own mic: a field elsewhere keeps listening.
     assert 'if DictationEngine.shared.isListening("comm.ask") {' in change
-    assert change.index('isListening("comm.ask")') < change.index("DictationEngine.shared.stop()")
+    assert change.index('isListening("comm.ask")') < change.index("DictationEngine.shared.stop(")
     # A page whose photo is still uploading parks its folder even when empty.
     assert "uploading: uploadingOwners.contains(stagingId)" in change
     assert 'note = ""' in change

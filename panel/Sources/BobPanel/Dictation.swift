@@ -357,7 +357,7 @@ enum DictationFocus {
 
 /// Transparent AppKit hit target on top of the drawn label. A parent
 /// ScrollView cannot cancel this as a drag the way a SwiftUI DragGesture is.
-private struct HoldProbe: NSViewRepresentable {
+struct HoldProbe: NSViewRepresentable {
     var onDown: () -> Void
     var onUp: () -> Void
 

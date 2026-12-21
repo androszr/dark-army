@@ -673,6 +673,7 @@ EXPECTED_PREFERENCE_KEYS = {
     "dictation_shortcut",
     "talk_enabled",
     "talk_shortcut",
+    "talk_to_chief",
     "launch_accounts_enabled",
     "launch_accounts",
     "launch_account_choice",

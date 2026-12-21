@@ -115,7 +115,34 @@ final class PhoneRouter: ObservableObject {
         }
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
         pendingSession = items?.first { $0.name == "session" }?.value ?? ""
+        // `bobphone://chief?talk=1` (the Control Center button, the Lock
+        // Screen control and the widget): his chat opens listening.
+        if url.host == "chief", items?.first(where: { $0.name == "talk" })?.value == "1" {
+            pendingTalk = Date()
+            switch FleetLinks.entry(of: url) {
+            case .control: talkEntry = "control"
+            case .widget: talkEntry = "widget"
+            default: talkEntry = "chat"
+            }
+            talkSignal += 1
+        }
         go(tab)
+    }
+
+    /// Bumped by a talk link; the Chief Agent's chat listens for it.
+    @Published private(set) var talkSignal = 0
+    private var pendingTalk: Date?
+    /// How the person arrived (`chat`, `control`, `widget`), for the event.
+    private(set) var talkEntry = "chat"
+
+    /// Whether the Chief Agent's chat should start listening now; consumed on
+    /// read, and stale after a short while so a link never opens the
+    /// microphone on a later, unrelated visit. Read only by views behind the
+    /// face check (`CommView` exists only once the app is unlocked).
+    func takeTalk() -> Bool {
+        defer { pendingTalk = nil }
+        guard let at = pendingTalk else { return false }
+        return Date().timeIntervalSince(at) < 20
     }
 
     /// The agent a deep link named, `""` for none. Memory only.

@@ -78,7 +78,7 @@ COMM_SURFACES = ("mac", "phone")
 COMM_TARGETS = ("mission", "agent", "unknown")
 COMM_COMPLETIONS = ("slash", "file")
 #: How a hold of the talk shortcut ended (never the words).
-TALK_OUTCOMES = ("sent", "empty", "refused")
+TALK_OUTCOMES = ("sent", "picked", "empty", "refused")
 COMM_COPIES = ("reply", "markdown", "code")
 CHARS_BUCKETS = ("lt_50", "lt_200", "lt_800", "gte_800")
 COLUMNS = ("prep", "backlog", "in_progress", "done", "other")
@@ -177,7 +177,7 @@ PANEL_EVENTS: dict = {
                           "chars_bucket": _set(CHARS_BUCKETS)},
     "comm_stop_pressed": {"surface": _set(COMM_SURFACES)},
     # The Chief Agent's door pressed open (`plans/2026-12-20-chief-agent.md`).
-    "chief_opened": {"surface": _set(("rail", "banner", "chief_tab"))},
+    "chief_opened": {"surface": _set(("rail", "banner", "chief_tab", "talk"))},
     # A portrait on the Map tab's org chart pressed
     # (`plans/2026-12-20-map-factory-org-chart.md`).
     "fleet_map_portrait_pressed": {
@@ -203,7 +203,14 @@ PANEL_EVENTS: dict = {
     "panel_connection_restored": {"duration_seconds": (0, 86400),
                                   "failed": (0, 10000)},
     # Hold to talk to Lead Agents: one per hold, never the words.
-    "talk_used": {"outcome": _set(TALK_OUTCOMES), "opened": bool},
+    "talk_used": {"outcome": _set(TALK_OUTCOMES), "opened": bool,
+                  "target": _set(("lead", "chief"))},
+    # The Chief Agent's question dock: once per question or permission shown
+    # (`plans/2026-12-21-chief-voice-chat-push-to-talk.md`).
+    "comm_ask_dock_shown": {"surface": _set(("mac",)),
+                            "kind": _set(("question", "permission")), "chief": bool},
+    # One hold of the Chief Agent's chat mic on the Mac.
+    "comm_mic_used": {"outcome": _set(("sent", "picked", "kept", "empty", "refused"))},
     # The right column's usage dials: which account's details were opened,
     # by hover or a pinning click, and how full its rings were.
     "usage_dial_opened": {"provider": _set(("claude", "codex", "grok", "other")),

@@ -60,6 +60,14 @@ struct CommChatView: View {
     private static let loadStallSeconds: UInt64 = 20
     /// A thumbnail's picture, full screen over the chat (`PicturePopup`).
     @State private var picture: PicturePick?
+    /// The question dock (`CommChat.askDockShows`): a fixed box under the
+    /// scroll that holds its height from one question to the next, so the
+    /// messages above never jump (21 Dec 2026). View-local state.
+    @State private var dockShown = false
+    @State private var dockMeasured: Double = 0
+    @State private var dockHeld: Double = 0
+    @State private var dockClearedAt: Double?
+    @State private var chatHeight: Double = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let foot = "commchat.foot"
@@ -123,6 +131,7 @@ struct CommChatView: View {
 
     private var page: some View {
         ScrollViewReader { proxy in
+            VStack(spacing: 0) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     if client.refreshing {
@@ -188,7 +197,6 @@ struct CommChatView: View {
                     ForEach(client.snapshot.permissions.filter { $0.sessionId == session }) { prompt in
                         ChatPermissionCard(prompt: prompt, client: client)
                     }
-                    if !ask.isEmpty { askBlock }
                     Color.clear.frame(height: 1).id(Self.foot)
                         .onAppear { atBottom = true; unseen = 0 }
                         .onDisappear { atBottom = false }
@@ -235,10 +243,11 @@ struct CommChatView: View {
             .onChange(of: running) { _, _ in
                 if atBottom { scrollDown(proxy) }
             }
-            // A question or permission waiting on the reader is drawn last;
-            // one scrolled up must still see it arrive, so it always scrolls.
-            .onChange(of: "\(ask)|\(client.snapshot.permissions.filter { $0.sessionId == session }.count)") { old, new in
-                if new != old, new != "|0" { scrollDown(proxy) }
+            // A permission waiting on the reader is drawn last in the scroll;
+            // one scrolled up must still see it arrive, so it scrolls. A
+            // question is not in the scroll: it sits in the dock below.
+            .onChange(of: client.snapshot.permissions.filter { $0.sessionId == session }.count) { old, new in
+                if new > old { scrollDown(proxy) }
             }
             .onChange(of: jump) { _, _ in
                 unseen = 0
@@ -248,6 +257,17 @@ struct CommChatView: View {
                 guard up else { return }
                 scrollDown(proxy)
             }
+            askDock {
+                // The dock's height moved: keep a reader at the foot at the foot.
+                if atBottom { proxy.scrollTo(Self.foot, anchor: .bottom) }
+            }
+            }
+            .background(GeometryReader { geo in
+                Color.clear.onAppear { chatHeight = geo.size.height }
+                    .onChange(of: geo.size.height) { _, h in
+                        if abs(h - chatHeight) > 1 { chatHeight = h }
+                    }
+            })
         }
         .background(Theme.bg)
         .onAppear { take() }
@@ -560,6 +580,84 @@ struct CommChatView: View {
                              ? (echo.taken ? takenMark : CommChat.sendingMark)
                              : echo.refusal,
                          refused: !echo.refusal.isEmpty, pending: true)
+    }
+
+    private var askKey: String {
+        row?.0.questionList.first?.id ?? ask
+    }
+
+    private var dockHeight: Double {
+        CommChat.askDockHeight(measured: dockMeasured, held: dockHeld,
+                               cap: max(120, chatHeight * CommChat.askDockMaxFraction))
+    }
+
+    private var dockContent: some View {
+        ZStack {
+            if !ask.isEmpty {
+                askBlock.id(askKey).transition(.opacity)
+            } else {
+                Text(CommChat.askAnsweredLine)
+                    .font(Theme.Text.micro.mono())
+                    .foregroundStyle(Theme.dim)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .transition(.opacity)
+            }
+        }
+        .animation(Motion.animation(.easeInOut(duration: 0.15), reduced: reduceMotion),
+                   value: ask.isEmpty ? "" : askKey)
+        .background(GeometryReader { geo in
+            Color.clear.preference(key: ChatDockHeightKey.self, value: geo.size.height)
+        })
+    }
+
+    /// The fixed dock under the scroll: always in the layout once a question
+    /// has come, its height the largest the run measured (capped), the
+    /// content cross-fading in place, and a settle line after the last one.
+    private func askDock(heightMoved: @escaping () -> Void) -> some View {
+        Group {
+            if dockShown || !ask.isEmpty {
+                Group {
+                if dockHeight > 0 {
+                    ScrollView { dockContent }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .frame(height: dockHeight)
+                } else {
+                    // Before the first measure: size to the content, never to
+                    // everything a ScrollView is offered.
+                    dockContent.fixedSize(horizontal: false, vertical: true)
+                }
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 6)
+            }
+        }
+        .onPreferenceChange(ChatDockHeightKey.self) { h in
+            guard abs(h - dockMeasured) > 1 else { return }
+            dockMeasured = h
+            dockHeld = max(dockHeld, min(h, max(120, chatHeight * CommChat.askDockMaxFraction)))
+            heightMoved()
+        }
+        .onChange(of: ask.isEmpty, initial: true) { _, none in
+            if !none {
+                dockClearedAt = nil
+                if !dockShown { dockShown = true; heightMoved() }
+            } else if dockShown {
+                let at = Date().timeIntervalSince1970
+                dockClearedAt = at
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: UInt64(CommChat.askSettle * 1_000_000_000) + 50_000_000)
+                    guard dockClearedAt == at, ask.isEmpty,
+                          !CommChat.askDockShows(hasAsk: false, clearedAt: at,
+                                                 now: Date().timeIntervalSince1970) else { return }
+                    dockShown = false
+                    dockMeasured = 0
+                    dockHeld = 0
+                    dockClearedAt = nil
+                    heightMoved()
+                }
+            }
+        }
     }
 
     /// The question or permission ask, and `AnswerBox`'s buttons for it.
@@ -1183,4 +1281,9 @@ struct CommPhoneDayDivider: View {
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
     }
+}
+
+private struct ChatDockHeightKey: PreferenceKey {
+    static let defaultValue: Double = 0
+    static func reduce(value: inout Double, nextValue: () -> Double) { value = max(value, nextValue()) }
 }

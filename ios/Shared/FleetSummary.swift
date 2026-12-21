@@ -336,6 +336,12 @@ struct FleetSummary: Codable, Equatable {
 enum FleetLinks {
     static let scheme = "bobphone"
 
+    /// The Control Center "Talk to Chief Agent" button's kind, and the link
+    /// both it and the widget open: his chat, listening on arrival.
+    static let chiefTalkControlKind = "BobChiefTalkControl"
+    static let chiefTalkURL = tagged(URL(string: "bobphone://chief?talk=1")!, from: .control)
+    static let chiefTalkWidgetURL = tagged(URL(string: "bobphone://chief?talk=1")!, from: .widget)
+
     /// The Control Center "Needs you" button's kind, shared so the app can
     /// reload it when the count moves.
     static let needsYouControlKind = "BobNeedsYouControl"
