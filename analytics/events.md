@@ -248,6 +248,7 @@ An enum, a count and a duration only; never a link, a question or an answer
 
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
+| `settings_restore_pressed` | a person confirms Settings ▸ Advanced ▸ Restore settings from the last-good copy | `outcome` (restored / refused_busy / refused_missing / refused_unreadable / refused_empty / refused_same / refused_changed / failed), `keys_restored`, `consent_returned` | Do people need a one-press settings restore, and does it work when they press it? | live |
 | `card_run_step_recorded` | the daemon accepts a build run's own report of a finished step (`dark_army_report_step`) | `step`, `verdict`, `round`, `cause`, `reason`, `repairs`, `gate_attempts` | Which checks block most often, how often is a door review skipped, how many repair rounds does a build take, and do runs report at all? | live |
 | `merge_check_ran` | a project's merge check finishes before Review & merge lands (diary `card_merge_check`) | `status`, `mode`, `duration_seconds` | Does a merge run a check, and how long and how often does it fail? | planned |
 | `merge_text_scrubbed` | a merge body had an email, address or issue reference replaced (diary `merge_body_scrubbed`) | `count`, `kind` | How often does a merge body need cleaning? | planned |
