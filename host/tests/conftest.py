@@ -218,6 +218,9 @@ def _isolate_sessions(tmp_path, monkeypatch, request):
     monkeypatch.setattr(paths, "RELAY_PATH", tmp_path / "relay.json")
     monkeypatch.setattr(paths, "DEVICES_PATH", tmp_path / "devices.json")
     monkeypatch.setattr(relay, "ALLOW_LOOPBACK", True)
+    # The dashboard's last spend figure (`spend_today.remember`).
+    monkeypatch.setattr(paths, "SPEND_LAST_PATH",
+                        tmp_path / "spend-last.json", raising=False)
     relay.reset()
     devices.invalidate()
     request.addfinalizer(relay.reset)
