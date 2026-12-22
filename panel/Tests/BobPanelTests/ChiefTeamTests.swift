@@ -82,6 +82,16 @@ final class ChiefTeamTests: XCTestCase {
         XCTAssertEqual(ChiefTeamRules.verb(card: try card("a", needsYou: true)), .restart)
     }
 
+    func testAnOpenTabReadsStartingOnlyWhileItOpens() {
+        let opened = 1_000_000.0
+        XCTAssertEqual(ChiefTeamRules.restingWords(openedAt: opened, asOf: opened + 1), "starting")
+        XCTAssertEqual(ChiefTeamRules.restingWords(openedAt: opened, asOf: opened + 239), "starting")
+        XCTAssertEqual(ChiefTeamRules.restingWords(openedAt: opened, asOf: opened + 240), "idle")
+        XCTAssertEqual(ChiefTeamRules.restingWords(openedAt: opened, asOf: opened + 6 * 3600), "idle")
+        XCTAssertEqual(ChiefTeamRules.restingWords(openedAt: 0, asOf: opened), "idle")
+        XCTAssertEqual(ChiefTeamRules.launchWindowSeconds, 240)
+    }
+
     func testHeadingsInterpolateThePersonaAndCount() {
         XCTAssertTrue(ChiefTeamRules.underWayHeading(count: 2)
             .contains("\(ChiefAgent.persona.uppercased())'S HAND-OFFS"))

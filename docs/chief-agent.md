@@ -54,6 +54,13 @@ that happens below him. He never writes code.
   cleared session's tombstone is dropped, so one row carries the tab's name
   (21 Dec 2026: two rows once read Delta). Live tabs choose faces before any
   tombstone; no other session wears one. Captcha is ordinary cast again.
+  No two tabs share a name. An open tab with no row
+  (`_open_lead_tabs`) claims a free face after the visible ones; a fifth
+  visible Lead, the four faces taken, wears an ordinary cast name no row
+  wears, and a fifth hidden one gets no face. In `_delegate_pool` a label
+  another tab already has becomes the person's name for the tab, else
+  `tab <id>` (`main tab` for the main one); a face a row is wearing now
+  claims first, so a tab Dark Army cannot see never renames a visible one.
 - **A Lead Agents row is named `LA <face>`** (`mission.row_name`): `LA Alpha:
   <five words>`, or `LA Alpha` while nothing is asked (`mission.is_ready_name`,
   read by `_delegate_has_history`). The tab strip (`MissionTabRules.topic`),
@@ -459,6 +466,11 @@ prompt keeps its name.
   One row per Lead (face and the Map's state ring, name, job words, helpers
   and age; an amber `⧗` line with the start of a hand-off of his still
   waiting, from `mission.tabs[].message_queue` / `main_message_queue`);
+  a Lead with no row says `starting` only for four minutes after its tab
+  opened (`ChiefTeamRules.restingWords`, the daemon's
+  `chief.DELIVERY_WAIT_SECONDS`, aged against the panel's own clock), then
+  `idle`, and his own state words say
+  `starting` then `idle, not reporting yet`, never `working`;
   a press opens a preview with its last words and **Open**. **Under way** lists
   the cards his hand-offs started that are still in progress (at most five)
   with the run's health and figures and one button, **Open**, or **Restart**
