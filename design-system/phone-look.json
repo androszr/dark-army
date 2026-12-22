@@ -1,0 +1,32 @@
+{
+  "name": "Look",
+  "version": 1,
+  "colors": {
+    "canvas": {"dark": "#0A0F0D", "light": "#EEF3EE", "darkContrast": "#000000", "lightContrast": "#FFFFFF"},
+    "glow": {"dark": "#10201A", "light": "#D3E8D8", "darkContrast": "#000000", "lightContrast": "#FFFFFF"},
+    "card": {"dark": "#16201B", "light": "#FFFFFF", "darkContrast": "#16201B", "lightContrast": "#FFFFFF"},
+    "raised": {"dark": "#1F2B25", "light": "#E8EEE9", "darkContrast": "#1F2B25", "lightContrast": "#E8EEE9"},
+    "bar": {"dark": "#22302A", "light": "#FFFFFF", "darkContrast": "#111A16", "lightContrast": "#FFFFFF"},
+    "text": {"dark": "#F1F6F2", "light": "#0E1B14", "darkContrast": "#F1F6F2", "lightContrast": "#0A140F"},
+    "muted": {"dark": "#A9B8AE", "light": "#4C5E54", "darkContrast": "#D5E2D9", "lightContrast": "#2F3F36"},
+    "subtle": {"dark": "#84958A", "light": "#5A6C61", "darkContrast": "#C2D1C7", "lightContrast": "#3D4D44"},
+    "accent": {"dark": "#9BE8A8", "light": "#156B37", "darkContrast": "#B6F7C1", "lightContrast": "#0E5529"},
+    "accentInk": {"dark": "#07170C", "light": "#FFFFFF", "darkContrast": "#07170C", "lightContrast": "#FFFFFF"},
+    "needsYou": {"dark": "#FF7A6D", "light": "#AE2B1F", "darkContrast": "#FF9A90", "lightContrast": "#931F14"},
+    "needsFill": {"dark": "#B93A2D", "light": "#B93A2D", "darkContrast": "#B3261E", "lightContrast": "#931F14"},
+    "needsFillInk": {"dark": "#FFFFFF", "light": "#FFFFFF", "darkContrast": "#FFFFFF", "lightContrast": "#FFFFFF"},
+    "warning": {"dark": "#F2C078", "light": "#805305", "darkContrast": "#F2C078", "lightContrast": "#653F02"},
+    "danger": {"dark": "#FF9898", "light": "#B3261E", "darkContrast": "#FF9898", "lightContrast": "#8F1812"}
+  },
+  "fills": {
+    "line": {"dark": ["#FFFFFF", 8], "light": ["#0A2816", 10], "darkContrast": ["#FFFFFF", 45], "lightContrast": ["#0E1B14", 55]},
+    "glassFill": {"dark": ["#FFFFFF", 10], "light": ["#0A2816", 7], "darkContrast": ["#FFFFFF", 14], "lightContrast": ["#0A2816", 10]},
+    "glassSmoke": {"dark": ["#10201A", 72], "light": ["#FFFFFF", 60], "darkContrast": ["#111A16", 100], "lightContrast": ["#FFFFFF", 100]},
+    "accentSoft": {"dark": ["#9BE8A8", 14], "light": ["#156B37", 11], "darkContrast": ["#B6F7C1", 14], "lightContrast": ["#0E5529", 11]},
+    "needsSoft": {"dark": ["#FF6B5E", 16], "light": ["#AE2B1F", 11], "darkContrast": ["#FF9A90", 16], "lightContrast": ["#931F14", 11]},
+    "warningSoft": {"dark": ["#F2C078", 15], "light": ["#805305", 13], "darkContrast": ["#F2C078", 15], "lightContrast": ["#653F02", 13]}
+  },
+  "sizes": {"edge": 16, "gap": 12, "main": 50, "target": 44, "round": 46, "row": 60, "tag": 26},
+  "radii": {"card": 24, "option": 17, "bar": 34, "sheet": 40, "icon": 12},
+  "type": {"headline": 33, "lead": 20, "strong": 17, "body": 16, "detail": 14, "fine": 13}
+}
