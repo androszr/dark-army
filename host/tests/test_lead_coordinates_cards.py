@@ -240,3 +240,7 @@ def test_the_contract_names_every_kind():
         assert f"| `{kind}` |" in doc
     events = (REPO / "analytics" / "events.md").read_text()
     assert "`lead_coordination_routed`" in events
+    row, = [line for line in events.splitlines()
+            if line.startswith("| `lead_coordination_routed`")]
+    for kind in chief.COORDINATION_KINDS:
+        assert f"`{kind}`" in row

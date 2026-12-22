@@ -473,6 +473,14 @@ they did not have:
   waiting ideas and adds agents while the Mac and the budget allow; nothing
   running is ever stopped.
 
+- `dark_army_cancel_card` — **the Chief Agent cancels a card**
+  (`chief_cancel_request`, `docs/chief-agent.md`, *Cancelling a card*).
+  `card_id` and `persons_word` (the person's quoted words), both required.
+  Only the Chief Agent's session is answered, proved by the channel's secret;
+  it lists on Claude only, after `dark_army_speed_up`, and the channel waits
+  `CANCEL_CALL_TIMEOUT` (45 s) for the answer. Out of the queue or its agent
+  stopped, back in Prep, nothing merged.
+
 ## Two names, one script
 
 The dual-name window (23 Sep 2026). The server was registered as `bob` on

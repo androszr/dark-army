@@ -142,6 +142,7 @@ from .daemon_maintenance import MaintenanceVerbsMixin
 from .daemon_magpie import MagpieMixin
 from .daemon_insights import InsightsMixin
 from .daemon_chief import ChiefMixin
+from .daemon_chief_cancel import ChiefCancelMixin
 from .daemon_speed_up import SpeedUpMixin
 from .daemon_review import ReviewVerbsMixin
 from .daemon_deploy import DeployVerbsMixin
@@ -233,8 +234,15 @@ def _still_our_process(pid: int, provider: Optional[str] = None) -> bool:
         )
     except psutil.NoSuchProcess:
         return False
-    except (psutil.AccessDenied, OSError):
+    except (psutil.AccessDenied, OSError, SystemError):
+        # `SystemError`: macOS's cmdline() on a process that is exiting.
         return True
+
+
+#: `stop_session` when the process could not be read at all: nothing was
+#: signalled, and a caller may look again.
+PROCESS_UNREADABLE_REFUSAL = (
+    "Dark Army could not read that process just now; try again")
 
 
 def _pid_is_session_now(pid: int, provider: Optional[str] = None) -> bool:
@@ -248,7 +256,7 @@ def _pid_is_session_now(pid: int, provider: Optional[str] = None) -> bool:
         return pid_resolver.looks_like_session(
             proc.name(), " ".join(proc.cmdline() or []), provider,
         )
-    except (psutil.Error, OSError):
+    except (psutil.Error, OSError, SystemError):
         return False
 
 
@@ -1623,6 +1631,9 @@ CHANNEL_MESSAGE_TYPES = (
     # Lead Agents' Done press on a card, only while it carries a hand-off of
     # the Chief Agent's (`ChiefMixin.chief_done_card`).
     "chief_done_request",
+    # The Chief Agent cancels a card at the person's word
+    # (`ChiefCancelMixin`, `docs/chief-agent.md`).
+    "chief_cancel_request",
     # Every other press Lead Agents may make on a Chief Agent hand-off
     # (`HandoffVerbsMixin.handoff_action`).
     "handoff_action_request",
@@ -2033,6 +2044,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 MergeTripMixin, GoalThreadMixin, LoopsMixin,
                 SettingAsksMixin, PilotLessonsMixin, LocalModelMixin, RouterModelMixin,
                 LocalSplitMixin, MagpieMixin, InsightsMixin, ChiefMixin,
+                ChiefCancelMixin,
                 HandoffVerbsMixin, SpeedUpMixin):
     def __init__(
         self,
@@ -3697,7 +3709,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                         "setting_propose_request", "setting_open_request",
                         "chief_start_request", "chief_delegate_request",
                         "chief_review_request", "chief_done_request",
-                        "chief_queue_request",
+                        "chief_queue_request", "chief_cancel_request",
                         "handoff_action_request", "speed_up_request",
                         "pilot_lessons_read_request",
                         "pilot_lessons_write_request"):
@@ -3794,6 +3806,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             return await self._handle_chief_review_request(msg)
         if msg.get("type") == "chief_done_request":
             return await self._handle_chief_done_request(msg)
+        if msg.get("type") == "chief_cancel_request":
+            return await self._handle_chief_cancel_request(msg)
         if msg.get("type") == "chief_queue_request":
             return await self._handle_chief_queue_request(msg)
         if msg.get("type") == "speed_up_request":
@@ -9768,6 +9782,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             return True, "already stopped"
         except (psutil.AccessDenied, OSError) as exc:
             return False, f"could not stop PID {pid}: {exc}"
+        except SystemError:
+            # macOS's cmdline() on an exiting process: nothing is signalled.
+            return False, PROCESS_UNREADABLE_REFUSAL
 
         logger.info("stopping session %s (SIGTERM to PID %d)", session_id[:12], pid)
         # Confirm out of band: SIGTERM is a request, and the process needs a moment
@@ -10341,7 +10358,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         except psutil.NoSuchProcess:
             self._forget_stopped(session_id)
             return
-        except (psutil.AccessDenied, OSError) as exc:
+        except (psutil.AccessDenied, OSError, SystemError) as exc:
             logger.warning("could not SIGKILL PID %d: %s", pid, exc)
             self._agents_poller.poll_soon()
             return
@@ -10762,7 +10779,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             sid = stub.get("session_id")
             d = details.get(sid)
             if sid in waiting:
-                d = chief.line_detail(waiting[sid], d)
+                d = chief.line_detail(waiting[sid], d,
+                                      why=self._held_why_of(waiting[sid]))
             if d:
                 stub["message_queue"] = d
             stub.update(self._session_capabilities(stub))
