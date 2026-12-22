@@ -16197,6 +16197,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         self._end_needs_you(sid, "ended")
         self._low_priority_sent.pop(sid, None)
         self.__dict__.get("_prompt_submits", {}).pop(sid, None)
+        # The Chief's marks count from those submits, so they go with them.
+        for mark in ("handed", "nudges"):
+            (self.__dict__.get("_chief") or {}).get(mark, {}).pop(sid, None)
         # Both are keyed by session id and neither had a removal path, so a daemon
         # running for weeks kept one entry per session it had ever seen. This is
         # the single funnel every removal goes through, so it is the place they

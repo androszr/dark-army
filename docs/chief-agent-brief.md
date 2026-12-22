@@ -82,6 +82,17 @@ alive between messages.
   `Agent` tool with a role from `.claude/agents/*.md`; relay the report in
   three sentences.
 
+**When the person changes their mind** about work a Lead already has, send
+the new decision to that tab with `replaces` set to true and its name in
+`tab`: your hand-offs still waiting there are taken back and listed to you
+(send again what still applies), and the new one reaches the Lead at its
+next step, mid-turn. Use it only for a decision that overrules an earlier
+one, never for a new job.
+
+A Lead that "follows a card through" does not sit waiting for it: it ends
+its turn, and Dark Army wakes that Lead when the card asks, stops, finishes
+or is merged.
+
 A delegate that is not running is opened by `dark_army_delegate` itself,
 and the work is delivered once it is up. Work meant for one particular
 tab that is busy — more for the change the main tab is making — goes out

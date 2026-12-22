@@ -160,6 +160,30 @@ keeps its old tool list (no `dark_army_queue_ask`, no pop-up denial); reopen him
   (`chief.delegation_text`) and tells the delegate to ask nothing of the
   person. The delegation is remembered, and the delegate's answer travels
   back in a briefing naming the tab. Diary `chief_delegated`, `kind`.
+  **`replaces: true`** (needs a `tab`, else refused: "name the Lead whose
+  hand-offs this replaces") is a changed decision. His hand-offs still
+  waiting for that tab (`kind: handoff`, tied) are taken back and quoted in
+  the answer (`_chief_withdraw`); the person's queued answers, card
+  milestones and untied work stay. `chief.REPLACES_LINE` follows the
+  standing head, and a message too long with it is refused whole before
+  anything is withdrawn (`message_room(target, replaces=True)`). A free
+  Lead gets it at once. Otherwise it goes to the **front** of the line with
+  `now`, and is typed **mid-turn** (`_delegate_mid_turn`): Claude Code
+  reads a typed line at the next tool boundary. Never over a permission
+  prompt or a question (it waits, first in line), never into a tab stopped
+  on its usage limit; a typed-but-not-sent line is never typed twice; a
+  `/clear` hands it back. Its report counts only once the turn has stayed
+  over for `ANSWER_SETTLE_SECONDS`, so the old turn's last words are not
+  taken for the new answer. Cards that tab coordinates quote the change
+  first (`chief.replaced_brief`), and so do their milestones still waiting
+  in the line (`chief.rebrief_milestone`). A hand-off of his still waiting on
+  that tab's `/clear` or opening is taken back too and the new one takes its
+  delivery, so a failed clear re-routes only the new words; one being typed
+  at that moment is named in the answer instead. Measured as `chief_handoff_replaced`
+  (`withdrawn`, `how`, `seconds`).
+  Each waiting line is `{text, at, conv, target, label, tied, kind, card,
+  now, withdrawn}`; an older file's lines read as hand-offs or milestones by
+  their first words.
 - **`dark_army_review_merge`** (`chief_review_request`) is
   `review_merge_card(card_id)`: the person's Review & merge press, with its
   gate, its line and its helper. One Claude helper reviews the card's
@@ -271,8 +295,15 @@ the person's word). A card a Lead Agents tab presses something on while it
 carries Bob's hand-off — any `dark_army_handoff_action` card action but
 `remove`, `close`, `request_start` and `unqueue`, or `dark_army_review_merge` — is
 recorded as coordinated by that tab (`_chief_coordinate`,
-`_chief_state()["coordinating"]`, memory only, `chief.COORDINATE_TTL_SECONDS`
-since the last milestone, dropped when the card is merged or gone). Each
+`_chief_state()["coordinating"]`, kept in `chief-lines.json` so a restart
+keeps it, `chief.COORDINATE_TTL_SECONDS` since the last milestone, dropped
+when the card is gone or its merge has been told). A queued `start` is
+followed too, and so is a start pressed in a turn Dark Army itself woke
+(nothing the person typed since its last line into the tab), which gives no
+right to any other action. Each such press answers `chief.WAKE_NOTE`, only
+while Bob is alive, and a Review & merge with nothing to merge neither
+coordinates nor promises a wake. `_forget_session` drops that session's
+`handed` and `nudges` marks. Each
 briefing pass (`_coordination_pass`) then hands the card's milestones to
 that tab through its delegate line (`_delegate_queue`, the text
 `chief.coordination_text`), not to Bob:
@@ -284,6 +315,31 @@ that tab through its delegate line (`_delegate_queue`, the text
 | `waiting` | the card's session waits on a person with neither; the tab answers with `message` |
 | `planned` | a coordinated Prep or Backlog card's plan arrived; the tab presses `start` if its hand-off asked for the build |
 | `finished` | the card moved to Done, not yet merged; the tab presses Review & merge if its hand-off asked for it |
+| `stopped` | In progress with the run `ended`, or a new `dispatch_error`, unchanged for `STOP_SETTLE_SECONDS` (15) |
+| `merged` | the card's branch merged; told once, then the record is dropped (no `⇢` line: Bob gets `⤴`) |
+| `merge_stopped` | `merge_state` conflict, checks_failed or blocked, or a STOP verdict (no `⇢` line: Bob gets `⛔`) |
+
+A record's marks are written only once the tab's line took the milestone,
+so a full line loses nothing; it is handed over on a later pass. A STOP
+leaves the card reading the same as the one before it, so recording a STOP
+clears the record's merge mark (`_chief_review_stopped`) and the tab is told
+again.
+
+## A Lead never waits inside its turn
+
+A turn that loops on `sleep` for a card holds back every message to that
+tab (22 Dec 2026: a changed decision read thirty minutes late). The briefs
+say to end the turn, every press that leaves a tab coordinating a card
+answers `chief.WAKE_NOTE`, and Dark Army wakes the tab at the card's next
+step. Where one waits anyway: a Lead Agents tab holding a line of Bob's,
+while Bob is alive, whose open `Bash` call (`background_watch.open_command`)
+has run over `LEAD_WAIT_SECONDS` (60) and is a wait (`chief.is_wait_loop`:
+`sleep` inside a loop, 60 s of sleeps, or `gh run watch`; a build or a test
+run is not, and a command past `MAX_WAIT_COMMAND_CHARS` is not read) is typed one fixed line (`chief.lead_wait_nudge`) telling it to
+end the turn: once per tool call, at most `MAX_LEAD_NUDGES` (3) per
+hand-off, never over a prompt or a question. The transcript tail is read on
+the executor at most every ten seconds per tab. Measured as
+`lead_wait_nudged` (`held`, `minutes`, `nth`).
 
 The text quotes the hand-off the tab took the card on, and tells it to
 answer to its best knowledge and send up only a critical question (money,
