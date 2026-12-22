@@ -135,6 +135,21 @@ def test_papercut_is_an_allowed_filter_value(tmp_path):
     assert "value" not in rows[1]
 
 
+def test_a_board_project_choice_is_counted_without_the_name(tmp_path):
+    daemon = _Daemon(tmp_path)
+    events = [
+        {"event": "phone_board_project_chosen",
+         "props": {"scope": "one", "scrolled": True}},
+        {"event": "phone_board_project_chosen",
+         "props": {"scope": "dark-army", "scrolled": False}},
+    ]
+    status, reply, _ = _send(daemon, events)
+    assert status == 200 and reply["accepted"] == 2
+    rows = [r["properties"] for r in daemon.rows()]
+    assert rows[0]["scope"] == "one" and rows[0]["scrolled"] is True
+    assert "scope" not in rows[1] and rows[1]["scrolled"] is False
+
+
 @pytest.mark.parametrize("how", ["no_key", "switched_off", "environment"])
 def test_collecting_off_answers_ok_and_tracks_nothing(tmp_path, monkeypatch, how):
     daemon = _Daemon(tmp_path, key=None if how == "no_key" else "phc_test",

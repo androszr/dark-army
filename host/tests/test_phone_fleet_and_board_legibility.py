@@ -269,7 +269,10 @@ def test_fleet_chip_order_and_size_are_unchanged():
     names = names[:names.index("\n    static func ")]
     assert ".sorted()" in names
     assert text.count("minHeight: 44") == 1
-    assert text.count("padding(.vertical, 6)") == 2
+    # The chip's padding, plus the strip's own, which the Board drops when it
+    # pins the strip above its list.
+    assert text.count("padding(.vertical, 6)") == 1
+    assert text.count("padding(.vertical, pinned ? 0 : 6)") == 1
     # The marks are the shared state mark, as on the Mac rail (6 Dec 2026).
     assert "StateMarkView(mark: .waiting)" in text
     assert "StateMarkView(mark: .working)" in text

@@ -169,6 +169,7 @@ anonymous `distinct_id`.
 | `phone_request_failed` | the Mac turned a phone request down or it came back empty (throttled); `reason: conflict` still means the Mac answered 409, `refusal` is the split | `kind`, `door`, `reason`, `refusal` | Which phone requests fail, and why? | live |
 | `phone_save_merged` | a guarded Save met a concurrent change and the phone tried to merge it | `outcome` | Do automatic merges of a stale Save work? | live |
 | `phone_board_filter_changed` | a facet value is toggled in the Board tab's Filter beside its search, or the filters are cleared | `facet`, `value`, `on`, `active` | Is the phone's board filter used, and on which facet? | live |
+| `phone_board_project_chosen` | a chip tap on the phone's Board changes the project (not the second tap that opens it, not a change on another tab) | `scope` (`one` \| `all`), `scrolled` | Do people change project from the Board, and do they do it while scrolled down, which is what the pinned row is for? | live |
 | `phone_history_range_changed` | a range chip (7, 30 or 90 days) is pressed on the phone's History | `range` | Which ranges are read on the phone? | live |
 | `phone_history_finding_pressed` | Open the board is pressed under What to do next on the phone's History | `kind` | Does the phone's one to-do button get used? | live |
 | `phone_comm_fold_expanded` | a folded line Dark Army typed itself is opened in a phone chat | `kind` | The phone twin of `comm_fold_expanded`: are the folded lines ever opened on the phone? | live |
