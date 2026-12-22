@@ -40,7 +40,8 @@ def test_the_run_rails_ride_inside_the_pinned_rule():
                    '["START", "REVIEW", "VERDICT", "MERGE", "MERGED"]',
                    '["REVIEW", "FIX", "SECURITY", "COMMIT", "PUSH"]',
                    "static func runRails(", "static func deployRail(runId:",
-                   "card.reviewMergePhase"):
+                   "card.reviewMergePhase",
+                   "pushed && !DeployRules.running(run) ? DeployRun() : run"):
         assert needle in block, needle
 
 

@@ -163,6 +163,24 @@ final class RunRailTests: XCTestCase {
         XCTAssertNil(CardJourney.deployRail(runId: "other", deploy: group))
     }
 
+    func testAFinishedPushedRunWasNotANewCardsDeploy() {
+        var c = card("done")
+        c.mergeState = "merged"
+        var listed = DeployCard()
+        listed.id = "c1"
+        var project = DeployProject()
+        project.cards = [listed]
+        project.run = run("done", findings: 1, [("push", "done"), ("ci", "failed")])
+        let group = DeployGroup(available: true, projects: [project])
+        let rail = CardJourney.runRails(card: c, planner: false, report: nil,
+                                        deploy: group).last
+        XCTAssertEqual(rail?.caption, "Merged to main, not yet on the remote")
+        XCTAssertEqual(marks(rail), [.ahead, .ahead, .ahead, .ahead, .ahead])
+        // The deploy session's own rail still follows its run.
+        XCTAssertNotEqual(CardJourney.deployRail(runId: "r1", deploy: group)?.caption,
+                          "Merged to main, not yet on the remote")
+    }
+
     func testARunRailIsOneSentence() {
         var c = card("done")
         c.reviewMergePhase = "reviewing"
