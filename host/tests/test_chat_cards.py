@@ -580,6 +580,8 @@ def test_account_pages_are_equal_from_any_config_folder(monkeypatch, tmp_path, f
 
     lead, bob = asyncio.run(read())
     assert lead["turns"][0]["shape"]["kind"] == "question"
+    # The name the queue gives this tab: the card answers this Lead alone.
+    assert lead["turns"][0]["shape"]["who"] == "Lead Agents (Alpha)"
     assert lead["turns"][0]["shape"]["options"][0]["label"].startswith("Finish off")
     assert bob["turns"][0]["shape"]["rows"][0]["who"] == "Lead Agents (Alpha)"
     assert bob["turns"][1]["shape"]["kind"] == "handoff"
@@ -587,7 +589,8 @@ def test_account_pages_are_equal_from_any_config_folder(monkeypatch, tmp_path, f
            lead["turns"] + bob["turns"]]
     expected = [("agent", conversation.ConversationReader().page(
         "claude", daemon._claude_transcript(sid), 0, "")["turns"][0]["text"],
-        chat_cards.shape_of("agent", ASK, False, None))]
+        chat_cards.shape_of("agent", ASK, False,
+                            chat_cards.Context(who="Lead Agents (Alpha)")))]
     assert got[:1] == expected
 
 

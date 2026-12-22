@@ -13014,16 +13014,17 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         shape = None
         if not sidechain:
             shape = functools.partial(chat_cards.shape_of,
-                                      context=self._chat_card_context())
+                                      context=self._chat_card_context(sid))
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(
             None,
             functools.partial(self._conversations.page, provider, path,
                               since, key, sidechain=sidechain, shape=shape))
 
-    def _chat_card_context(self) -> chat_cards.Context:
-        """What a briefing card needs beyond the words (`chat_cards`): the
-        board's cards and, per Lead's name, a lookup of its journal. Dict
+    def _chat_card_context(self, sid: str = "") -> chat_cards.Context:
+        """What a card needs beyond the words (`chat_cards`): the board's
+        cards, per Lead's name a lookup of its journal, and the name the
+        question queue gives `sid`, the chat's own session. Dict
         reads on the loop; the lookups and the journal search run on the
         executor. Best-effort: without it a card draws plainer."""
         context = chat_cards.Context(reply=self._conversations.reply_containing)
@@ -13033,9 +13034,12 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                  "project": c.get("project")} for c in self._board_cards()]
             for target in chief.DELEGATES:
                 for entry in self._delegate_pool(target):
+                    who = chief.who_of(target, entry["label"])
+                    if sid and entry["session_id"] == sid:
+                        context.who = who
                     lookup = self._lead_journal(entry["session_id"])
                     if lookup is not None:
-                        context.leads[chief.who_of(target, entry["label"])] = lookup
+                        context.leads[who] = lookup
         except Exception:
             logger.debug("could not build the chat cards' context", exc_info=True)
         return context

@@ -61,7 +61,7 @@ final class ChatCardTests: XCTestCase {
              "options": [{"label": "Push", "detail": "push main"}]}
             """.utf8))
         let entries = ChatCardEnv.entries([ask])
-        let found = CommChat.queueMatch(question: "What next?", who: "", prefix: false,
+        let found = CommChat.queueMatch(question: "What next?", who: "Lead Agents (Alpha)", prefix: false,
                                         among: entries)
         XCTAssertEqual(found?.options,
                        [CommChat.ShapeOption(label: "Push", detail: "push main")])

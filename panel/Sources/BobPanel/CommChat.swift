@@ -1205,6 +1205,9 @@ extension CommChat {
         var ask = ""
         var above = ""
         var about = ""
+        /// A question card's asker, as the queue names it; "" is nobody the
+        /// queue would hold, and the card then has no buttons.
+        var who = ""
         var question = ""
         var options: [ShapeOption] = []
         var commits: [ShapeCommit] = []
@@ -1213,7 +1216,7 @@ extension CommChat {
 
         enum CodingKeys: String, CodingKey {
             case kind, rows, more, title, tasks, body, rules, step, ask, above, about
-            case question, options, commits, verdicts, checks
+            case who, question, options, commits, verdicts, checks
             case cardId = "card_id"
         }
 
@@ -1239,6 +1242,7 @@ extension CommChat {
             ask = try s(.ask)
             above = try s(.above)
             about = try s(.about)
+            who = try s(.who)
             question = try s(.question)
             options = try list(.options)
             commits = try list(.commits)
@@ -1277,16 +1281,33 @@ extension CommChat {
         return words.trimmingCharacters(in: edges)
     }
 
-    /// Every queue item that asks this: its words, and `who` for a briefing
-    /// row (whose `ask` may run on past the question, so `prefix`).
+    /// The items a card at `id` may be: an asker has one question waiting at
+    /// a time, so once a later bubble holds another of its questions, this
+    /// card's is over and the item is the later card's.
+    static func openEntries(_ entries: [QueueEntry], after id: Int,
+                            in bubbles: [Bubble]) -> [QueueEntry] {
+        guard !entries.isEmpty else { return [] }
+        var later: Set<String> = []
+        for bubble in bubbles.reversed() {
+            if bubble.id <= id { break }
+            guard let shape = bubble.shape else { continue }
+            if shape.kind == .question { later.insert(shape.who) }
+            for row in shape.rows where row.mark == "\u{2753}" { later.insert(row.who) }
+        }
+        return entries.filter { !later.contains($0.who) }
+    }
+
+    /// Every queue item that asks this: its words and its asker, for two
+    /// Leads often ask in the same words. A briefing row's `ask` may run on
+    /// past the question, so `prefix`.
     private static func queueHits(question: String, who: String, prefix: Bool,
                                   among entries: [QueueEntry]) -> [QueueEntry] {
         let asked = queueWords(question)
-        guard !asked.isEmpty else { return [] }
+        guard !asked.isEmpty, !who.isEmpty else { return [] }
         return entries.filter { entry in
             let words = queueWords(entry.question)
             guard !words.isEmpty else { return false }
-            if !who.isEmpty, entry.who != who { return false }
+            if entry.who != who { return false }
             return prefix ? asked.hasPrefix(words) : asked == words
         }
     }

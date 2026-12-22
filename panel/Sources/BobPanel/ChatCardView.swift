@@ -83,7 +83,7 @@ private func trackCard(_ kind: String, _ action: String) {
 
 // MARK: the one button
 
-/// Every press on a card, and the card's one `.clickable()`.
+/// Every press on a card, and the card's one pointing hand.
 struct ChatCardButton<Label: View>: View {
     let action: () -> Void
     @ViewBuilder let label: () -> Label
@@ -605,9 +605,9 @@ struct ChatCardView: View {
                     ChatQuestionBox(
                         key: "\(env.session)|\(bubble.id)", question: shape.question,
                         written: shape.options,
-                        entry: CommChat.queueMatch(question: shape.question, who: "",
+                        entry: CommChat.queueMatch(question: shape.question, who: shape.who,
                                                    prefix: false, among: env.entries),
-                        note: CommChat.unmatchedLine(question: shape.question, who: "",
+                        note: CommChat.unmatchedLine(question: shape.question, who: shape.who,
                                                      prefix: false, among: env.entries),
                         kind: "question", env: env)
                 }

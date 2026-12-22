@@ -1230,7 +1230,8 @@ struct MissionChatPane: View {
             env: ChatCardEnv(
                 session: session,
                 speaker: row.flatMap { $0.0.nickname.isEmpty ? nil : $0.0.nickname } ?? name,
-                entries: ChatCardEnv.entries(facts.facts.asks),
+                entries: CommChat.openEntries(ChatCardEnv.entries(facts.facts.asks),
+                                              after: bubble.id, in: bubbles),
                 selection: selection,
                 openCard: { [client] id in
                     guard let card = client.snapshot.board.cards.first(where: { $0.id == id })

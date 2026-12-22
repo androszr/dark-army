@@ -83,11 +83,13 @@ _TITLE_RE = re.compile(
 class Context:
     """What a briefing row needs beyond its own words: the board's cards, and
     for each Lead's name a way to find its journal and the reader that
-    searches it. Built on the daemon's loop; the lookups run on the
+    searches it. ``who`` is the queue's name for the chat's own tab, ``""``
+    when it is no Lead's. Built on the daemon's loop; the lookups run on the
     executor."""
     cards: list = field(default_factory=list)
     leads: dict = field(default_factory=dict)
     reply: Optional[Callable] = None
+    who: str = ""
 
 
 def shape_of(kind: str, text: str, truncated: bool = False,
@@ -107,7 +109,7 @@ def shape_of(kind: str, text: str, truncated: bool = False,
             return None
         if kind == "agent" and not truncated:
             if chief.ask_block(words) is not None:
-                return _question(words)
+                return _question(words, context.who if context else "")
             return _report(words)
         return None
     except Exception:
@@ -307,14 +309,14 @@ def _milestone(words: str) -> Optional[dict]:
 # --- the question and the report --------------------------------------------
 
 
-def _question(words: str) -> Optional[dict]:
+def _question(words: str, who: str) -> Optional[dict]:
     block = chief.ask_block(words)
     parsed = chief.parse_ask(words)
     if block is None or not parsed["question"]:
         return None
     return {"kind": "question", "above": words[:block.report_end].rstrip(),
-            "about": chief.gist(words), "question": parsed["question"],
-            "options": parsed["options"]}
+            "who": who, "about": chief.gist(words),
+            "question": parsed["question"], "options": parsed["options"]}
 
 
 def _state_of(clause: str, several: bool = False) -> str:

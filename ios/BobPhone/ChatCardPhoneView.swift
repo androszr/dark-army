@@ -140,6 +140,8 @@ struct ChatCardPhoneView: View {
     let speaker: String
     let bubble: CommChat.Bubble
     let shape: CommChat.Shape
+    /// The whole chat, for the questions asked after this one.
+    var chat: [CommChat.Bubble] = []
     /// A hand-off's or milestone's row, held by the chat with the fold rows.
     var open = false
     var toggleOpen: () -> Void = {}
@@ -260,12 +262,12 @@ struct ChatCardPhoneView: View {
     // MARK: the question box
 
     private var entries: [CommChat.QueueEntry] {
-        client.snapshot.mission.chiefAsks.map { ask in
+        CommChat.openEntries(client.snapshot.mission.chiefAsks.map { ask in
             CommChat.QueueEntry(
                 id: ask.id, who: ask.who, question: ask.question,
                 options: ask.options.map { CommChat.ShapeOption(label: $0.label, detail: $0.detail) },
                 parts: ask.questions.count)
-        }
+        }, after: bubble.id, in: chat)
     }
 
     @ViewBuilder
@@ -554,9 +556,9 @@ struct ChatCardPhoneView: View {
                     questionBox(
                         key: "\(session)|\(bubble.id)", question: shape.question,
                         written: shape.options,
-                        entry: CommChat.queueMatch(question: shape.question, who: "",
+                        entry: CommChat.queueMatch(question: shape.question, who: shape.who,
                                                    prefix: false, among: entries),
-                        note: CommChat.unmatchedLine(question: shape.question, who: "",
+                        note: CommChat.unmatchedLine(question: shape.question, who: shape.who,
                                                      prefix: false, among: entries))
                 }
             }
