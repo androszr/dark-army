@@ -30,6 +30,7 @@ anonymous `distinct_id`.
 | `daemon_stopped` | `_shutdown` begins | — | Do sessions end in a clean quit or a crash? | live |
 | `panel_opened` | the panel process finishes launching | `ui_look` (`glass` \| `classic`) | How often is the panel opened? | live |
 | `preferences_guard_tripped` | a settings save is refused, or the file is found shrunk against its last-good copy | `guard` (refused_unreadable / refused_damaged / refused_not_an_object / shrank), `keys_dropped` | Are settings files being damaged or wiped in the field? | live |
+| `preferences_shrink_warned` | a launch finds the settings file more than three settings short of its last-good copy, or unreadable, for the first time | `reason` (shrank / unreadable), `keys_dropped` (under_4 / 4_9 / 10_19 / 20_plus), `posted` | Do settings wipes still happen in the field, and how large are they? | live |
 
 ### Sessions and permissions (mapped from the diary)
 
