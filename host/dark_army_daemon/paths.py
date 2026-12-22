@@ -67,6 +67,9 @@ PREFS_PATH = STATE_DIR / "preferences.json"
 # The file as it stood before the last save (docs/backups.md, *The settings
 # file's own copies*). Older builds ignore it.
 PREFS_PREV_PATH = STATE_DIR / "preferences.json.prev"
+# The launch shrink notice's memory: a digest of the settings' last-good copy
+# it already warned about (docs/backups.md). An older build ignores it.
+PREFS_SHRINK_WARNED_PATH = STATE_DIR / "preferences-shrink-warned.json"
 PID_PATH = STATE_DIR / "daemon.pid"
 LOCK_PATH = STATE_DIR / "daemon.lock"
 # The PTY broker that outlives a Dark Army restart. The socket is how the
@@ -467,6 +470,9 @@ _PRIVATE_FILES = (MAINTENANCE_PATH.name,
                   "card-drafts.json",
                   "preferences.json",
                   PREFS_PREV_PATH.name,  # last-good copy, 0600 like its original
+                  # the launch shrink notice's memory: a digest of the
+                  # settings' last-good copy
+                  PREFS_SHRINK_WARNED_PATH.name,
                   "enrollment.json",
                   AGENT_PACK_PATH.name,
                   # The second accounts' readings and channel marker
