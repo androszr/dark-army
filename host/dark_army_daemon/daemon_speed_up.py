@@ -175,7 +175,8 @@ class SpeedUpMixin:
         self._speed_up = {root: record}
         ok, detail = await self.start_project(root)
         cards = await self._board_call("cards") or []
-        if not ok and not speed_up.plan_candidates(cards, root):
+        if not ok and not speed_up.plan_candidates(
+                cards, root, self._cancelled_card_ids()):
             self._speed_up = {}
             return None, str(detail or "there is nothing in that project to "
                                        "start or plan")
@@ -347,7 +348,8 @@ class SpeedUpMixin:
                       if str(c.get("queue_state") or "") == "queued"
                       and not board_queue.is_scout(c)]
             candidates = speed_up.plan_candidates(
-                mine, root, refining | skipped)
+                mine, root,
+                refining | skipped | self._cancelled_card_ids())
             work_left = bool(queued or refining or to_start or candidates)
             empty_since = float(record.get("empty_since") or 0.0)
             if work_left:

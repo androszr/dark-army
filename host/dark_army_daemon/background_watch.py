@@ -105,10 +105,14 @@ NOTIFIED = re.compile(rb"<task-id>([A-Za-z0-9_-]+)</task-id>")
 # The harness's own closing line on a finished task's output.
 EXIT_MARKER = b"[exited with code"
 
-# How much of the transcript to read: the launch sits a handful of records
-# before the Stop it parks, and one assistant record with a thinking
-# signature is a few kilobytes. Once per Stop.
+# How much of the transcript the first read takes, and how far it may grow.
+# The launch is not always close to the Stop it parks: a model call writes an
+# `api-request-shape` record of about 66 KB and the prompt after a compaction
+# an `attachment` of about 98 KB, so a launch a few calls back sits past
+# 512 KiB (22 Dec 2026). `_read_window` doubles until it reaches records older
+# than `PARK_MAX_SECONDS`, or this cap.
 TAIL_BYTES = 512 * 1024
+TAIL_MAX_BYTES = 8 * 1024 * 1024
 # How much of an output file to read for its marker.
 OUTPUT_TAIL_BYTES = 4 * 1024
 
@@ -145,6 +149,40 @@ def _read_tail(path, limit: int) -> Optional[bytes]:
                 os.close(fd)
             except OSError:
                 pass
+
+
+def _read_window(path, now: Optional[float] = None) -> Optional[bytes]:
+    """The transcript's tail, wide enough to hold every record of the last
+    `PARK_MAX_SECONDS`, or None.
+
+    Reads `TAIL_BYTES`, then doubles while the file is longer than the window,
+    the window is under `TAIL_MAX_BYTES` and the first complete record is
+    newer than that ceiling (or carries no timestamp). The partial first line
+    of a read that did not start at the file's beginning is dropped.
+    `_read_tail`'s open and file-type rules.
+    """
+    cutoff = (now or time.time()) - PARK_MAX_SECONDS
+    limit = TAIL_BYTES
+    while True:
+        data = _read_tail(path, limit + 1)
+        if data is None:
+            return None
+        # One byte more than the window: a longer read says the file goes on,
+        # and keeps a first line that starts exactly at the boundary.
+        if len(data) <= limit:
+            return data
+        data = data.partition(b"\n")[2]
+        if limit >= TAIL_MAX_BYTES:
+            return data
+        at = None
+        try:
+            record = json.loads(data.partition(b"\n")[0])
+            at = _stamp(record) if isinstance(record, dict) else None
+        except ValueError:
+            pass
+        if at is not None and at <= cutoff:
+            return data
+        limit = min(limit * 2, TAIL_MAX_BYTES)
 
 
 def output_path(task_id: str, claimed: str) -> Optional[str]:
@@ -231,7 +269,7 @@ def launched(transcript_path: str) -> "dict[str, tuple[str, Optional[float]]]":
     """
     if not transcript_path or "\x00" in transcript_path:
         return {}
-    tail = _read_tail(transcript_path, TAIL_BYTES)
+    tail = _read_window(transcript_path)
     if not tail:
         return {}
     out: "dict[str, tuple[str, Optional[float]]]" = {}
@@ -282,7 +320,7 @@ def _open_calls(transcript_path: str) -> "dict[str, tuple]":
     tail still waiting on its result (`open_tool_call`'s rules)."""
     if not transcript_path or "\x00" in transcript_path:
         return {}
-    tail = _read_tail(transcript_path, TAIL_BYTES)
+    tail = _read_window(transcript_path)
     if not tail:
         return {}
     open_calls: "dict[str, tuple]" = {}

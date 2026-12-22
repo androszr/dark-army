@@ -111,9 +111,10 @@ and START worded by `BoardEpics.startWord` (`START 2 PLANNED`, then
 `CONFIRM START 2`). The Mac keeps its stacked rows and adaptive tile grid
 inside the tray. The phone draws the same trays, folds in
 `@AppStorage("board.epicFolds")`, and START behind `start_epic_supported`; it
-does not rename, move or regroup. The phone's Board tab also pins a column
-strip above its scroll — the four rows as pills with their counts; a press
-scrolls that row's heading to the top and never folds or opens it.
+does not rename, move or regroup. The phone's Board tab pins its project
+strip above the scroll and has no column strip: each row's own heading carries
+its count and its fold (`docs/phone-contract.md`, *The Board tab is searched
+from a line at its top*).
 
 `board_start_epic` is on both phone tuples and in `_LAN_BOARD`; the other
 four verbs (`board_epic_create`, `_rename`, `_delete`, `_move`) are loopback

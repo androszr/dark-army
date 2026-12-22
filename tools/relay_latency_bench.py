@@ -48,11 +48,9 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import os
 import shutil
 import statistics
 import sys
-import tempfile
 import threading
 import time
 from http.server import ThreadingHTTPServer
@@ -61,14 +59,15 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 HOST = REPO / "host"
 
-# Isolation first, imports second: every path constant in
-# `dark_army_daemon.paths` is derived from `_home()` at import time, and
-# the pytest guard is the one switch that moves it off the real home.
-os.environ.setdefault("PYTEST_CURRENT_TEST", "tools/relay_latency_bench.py")
-_TMP = Path(tempfile.mkdtemp(prefix="relay-latency-bench-"))
-
 sys.path.insert(0, str(HOST))
 sys.path.insert(0, str(HOST / "tests"))
+
+# Isolation first, imports second: every path constant in
+# `dark_army_daemon.paths` is derived from `_home()` at import time, and
+# `isolate` moves it off the real home and fences the real folder.
+import state_fence  # noqa: E402
+
+_TMP = state_fence.isolate("relay-latency-bench")
 
 from dark_army_daemon import paths  # noqa: E402
 
@@ -77,6 +76,8 @@ paths.DEVICES_PATH = _TMP / "devices.json"
 paths.STATE_DIR = _TMP / "state"
 
 from dark_army_daemon import relay, relay_client, relay_ws  # noqa: E402
+
+relay.ALLOW_LOOPBACK = True  # the fake mailbox and relay are on this computer
 from dark_army_daemon.daemon import BobDaemon  # noqa: E402
 from test_relay_client import (  # noqa: E402
     _Mailbox, _build_connector, _phone_receive, _phone_send,

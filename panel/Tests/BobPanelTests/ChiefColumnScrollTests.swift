@@ -131,14 +131,14 @@ final class ChiefColumnScrollTests: XCTestCase {
     private typealias Column = ChiefColumn<AnyView, ChiefQueueList, Probe, AnyView>
 
     private func column(_ client: DaemonClient, missionShown: Bool,
-                        missionOpen: Bool? = nil, team: CGFloat = 700) -> Column {
+                        missionOpen: Bool? = nil, team: AnyView? = nil) -> Column {
         ChiefColumn(client: client, missionShown: missionShown,
                     missionOpen: missionOpen ?? missionShown,
                     hasOwnQuestion: false, onOpenChief: {},
                     counts: { AnyView(Color.clear.frame(height: 24)) },
                     asks: { [unowned client] in self.list(client.snapshot.mission.chiefAsks) },
                     chat: { Probe(name: "chat") },
-                    team: { AnyView(Color.clear.frame(height: team)) })
+                    team: { team ?? AnyView(Color.clear.frame(height: 700)) })
     }
 
     // MARK: - The queue
@@ -177,6 +177,88 @@ final class ChiefColumnScrollTests: XCTestCase {
                                "at \(width)x\(tall)")
             }
         }
+    }
+
+    /// The real tiles in the slot: as tall as they need, under the queue, in
+    /// the column's one scroll.
+    func testTheFleetTilesMoveWithTheQueueInTheOneScroll() throws {
+        MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(preference: true)
+        let asks = (1...5).map { ask($0) }
+        let c = client(asks)
+        var snap = c.snapshot
+        snap.generatedAt += 1
+        snap.agents.running = (0..<12).map { i in
+            var agent = Agent.stub(sessionId: "s-tile-\(i)")
+            agent.nickname = "Agent \(i)"
+            agent.startedAt = Double(i + 1)
+            return agent
+        }
+        c.apply(snap, normalized: "scroll-tiles", via: "test")
+        let tiles = ChiefTeamPanel(client: c, needsYou: [], sessionCards: [:],
+                                   onPress: { _ in }, onShowCard: { _ in }, onJump: { _ in },
+                                   onRestartCard: { _ in }, onBringChatHere: {})
+        for width: CGFloat in [360, 400] {
+            let fleet = height(tiles, width: width)
+            XCTAssertGreaterThan(fleet, 12 * 40, "at \(width)")
+            let queue = height(list(asks), width: width)
+            for tall: CGFloat in [400, 900] {
+                let host = mount(column(c, missionShown: true, team: AnyView(tiles)),
+                                 width: width, height: tall)
+                let scrolls = all(NSScrollView.self, in: host)
+                XCTAssertEqual(scrolls.count, 1, "at \(width)x\(tall)")
+                let document = try XCTUnwrap(scrolls.first?.documentView)
+                XCTAssertEqual(document.frame.height, queue + 1 + fleet, accuracy: 4,
+                               "at \(width)x\(tall)")
+            }
+        }
+    }
+
+    /// The footer link is in the one scroll's document, and the wheel over a
+    /// tile's words moves the column.
+    func testTheWheelOverATilesWordsMovesTheColumnDownToTheFooterLink() throws {
+        MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(preference: true)
+        let c = client((1...5).map { ask($0) })
+        var snap = c.snapshot
+        snap.generatedAt += 1
+        snap.agents.running = (0..<12).map { i in
+            var agent = Agent.stub(sessionId: "s-tile-\(i)")
+            agent.nickname = "Agent \(i)"
+            agent.startedAt = Double(i + 1)
+            return agent
+        }
+        c.apply(snap, normalized: "scroll-wheel", via: "test")
+        var chatHere = 0
+        let tiles = ChiefTeamPanel(client: c, needsYou: [], sessionCards: [:],
+                                   onPress: { _ in }, onShowCard: { _ in }, onJump: { _ in },
+                                   onRestartCard: { _ in }, onBringChatHere: { chatHere += 1 })
+        let host = mount(column(c, missionShown: true, team: AnyView(tiles)),
+                         width: 360, height: 400)
+        let scroll = try XCTUnwrap(all(NSScrollView.self, in: host).first)
+        let words = try XCTUnwrap(all(ChatProseTextView.self, in: host)
+            .first { $0.string == "Agent 0" })
+        XCTAssertTrue(words.isDescendant(of: try XCTUnwrap(scroll.documentView)))
+        XCTAssertTrue(words.isSelectable)
+        let top = scroll.contentView.bounds.minY
+        let wheel = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
+                                          wheelCount: 1, wheel1: -200, wheel2: 0, wheel3: 0))
+        words.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: wheel)))
+        settle(host)
+        XCTAssertNotEqual(scroll.contentView.bounds.minY, top, "the column did not move")
+        // To the end, and press the link that brings the chat back.
+        let document = try XCTUnwrap(scroll.documentView)
+        document.scroll(NSPoint(x: 0, y: document.frame.height))
+        settle(host)
+        let window = try XCTUnwrap(host.window)
+        let end = scroll.convert(scroll.bounds, to: nil)
+        for type: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
+            window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
+                with: type, location: NSPoint(x: end.minX + 40, y: end.minY + 21),
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                clickCount: 1, pressure: 1)))
+        }
+        settle(host)
+        XCTAssertEqual(chatHere, 1)
     }
 
     func testTheChatKeepsAUsableHeightUnderALongQueue() throws {

@@ -262,6 +262,13 @@ final class RelayDevicesMenuTests: XCTestCase {
         XCTAssertEqual(refused, "away link refused: this Mac's push password does not match the relay's")
     }
 
+    func testABadAddressNeverReadsAwayLinkOK() throws {
+        let line = SettingsMenuModel.awayHealthLine(
+            device(lastFrameAt: 1),
+            health: try health(#"{"state": "bad-address", "status": 0}"#))
+        XCTAssertEqual(line, "away link off: the saved relay address cannot work — fix it under Relay address…")
+    }
+
     func testTheSocketLineNamesAMissingOrMismatchedPassword() throws {
         let phone = device()
         XCTAssertEqual(SettingsMenuModel.socketLine(

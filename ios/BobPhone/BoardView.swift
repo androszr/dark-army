@@ -1,6 +1,12 @@
 import SwiftUI
 import UIKit
 
+/// Whether the Board's list is scrolled off its top. A plain class held in
+/// `@State`: it is written on every crossing and read only at a chip press.
+private final class BoardScrollSpot {
+    var down = false
+}
+
 /// Board, four stacked rows in one scroll. New-card pushes the composer; the
 /// card screen is where Start, Refine, move and delete live.
 ///
@@ -94,6 +100,12 @@ struct BoardView: View {
     /// When the hold ticked it: a release that never arrives must not eat a
     /// later tap, so the swallow lasts `PhoneCardHold.releaseWindow` only.
     @State private var heldAt: Date?
+    /// Whether the list is scrolled off its top, for the project choice's
+    /// count. A plain class, so a scroll redraws nothing.
+    @State private var spot = BoardScrollSpot()
+
+    /// The scroll anchor of the list's first content.
+    private static let listTop = "board:top"
 
     private var board: Board { client.snapshot.board }
     private var rowFlips: Set<String> { BoardRowFold.decode(joined: rowFlipsJoined) }
@@ -186,24 +198,23 @@ struct BoardView: View {
         // Filtered once for all four rows; everything below reads this.
         let visible = visibleCards
         return VStack(spacing: 0) {
-            // One vertical scroll, every row in it. `ScrollView` +
-            // `LazyVStack` as before; a folded row is its heading alone, and
-            // the heading is the press that opens it. PIPELINE, the project
-            // strip and the search scroll with the list (UI audit Q10), so
-            // the cards get the screen once a person scrolls.
+            // The project strip is pinned above the one vertical scroll, so
+            // another project is always one tap away. Every row is in that
+            // scroll: `ScrollView` + `LazyVStack`, a folded row its heading
+            // alone, and the heading is the press that opens it. PIPELINE
+            // and the search scroll with the list (UI audit Q10).
             ScrollViewReader { proxy in
-            columnStrip(proxy)
+            // Fleet's rule, and for Fleet's reason: `ALL` stays pressable
+            // while a choice is up, even one with no names listed.
+            if !projects.isEmpty || !activeProject.isEmpty {
+                projectStrip.background(Theme.bg)
+            }
             ScrollView {
                 VStack(spacing: 0) {
                     if board.outcomesSupported {
                         PhoneOutcomeProjects(client: client)
                     }
                     pipelineLink
-                    // Fleet's rule, and for Fleet's reason: `ALL` stays pressable
-                    // while a choice is up, even one with no names listed.
-                    if !projects.isEmpty || !activeProject.isEmpty {
-                        projectStrip
-                    }
                     searchField
                     filterChips
                     if searching && !visible.anyVisible {
@@ -216,6 +227,10 @@ struct BoardView: View {
                         CommentLine(text: BoardFacets.noMatchLine(facets))
                     }
                 }
+                .id(Self.listTop)
+                .onGeometryChange(for: Bool.self,
+                                  of: { $0.frame(in: .scrollView).minY < -44 },
+                                  action: { spot.down = $0 })
                 LazyVStack(spacing: 8) {
                     if client.refreshing {
                         AgentChatterView(.line, wait: .refreshing, seed: "refresh",
@@ -224,7 +239,6 @@ struct BoardView: View {
                     }
                     ForEach(Self.columns, id: \.id) { item in
                         rowHeading(for: item, visible: visible)
-                            .id(Self.rowAnchor(item.id))
                         if !BoardRowFold.drawnFolded(item.id, flipped: rowFlips,
                                                      searching: searching) {
                             rowBody(for: item.id, visible: visible)
@@ -249,6 +263,10 @@ struct BoardView: View {
             // While a row selects, its count, verb and assistant row sit in
             // a bar above the tab bar; the inset keeps the last card clear.
             .safeAreaInset(edge: .bottom, spacing: 0) { selectionBar }
+            // Another project is another list: show it from its top. Watched
+            // on what is drawn, so a second tap on the chosen chip (which
+            // opens the project) moves nothing.
+            .onChange(of: activeProject) { _, _ in landAtTop(proxy) }
             // Dragging the rows puts the keyboard away too, the way the
             // composer's scroll does.
             .scrollDismissesKeyboard(.interactively)
@@ -334,7 +352,11 @@ struct BoardView: View {
                                                           choice: choice,
                                                           surface: PhoneTab.board.rawValue),
                           surface: PhoneTab.board.rawValue,
-                          press: { choice.handle($0, on: .board) })
+                          pinned: true,
+                          press: { press in
+                              noteProjectPress(press)
+                              choice.handle(press, on: .board)
+                          })
     }
 
     /// Every card the Mac listed, all four rows, before any filter.
@@ -463,7 +485,7 @@ struct BoardView: View {
         }
     }
 
-    /// Pinned above the rows. The tab root hides the navigation bar, so a
+    /// Scrolls with the rows. The tab root hides the navigation bar, so a
     /// system search field drawn into that bar would be invisible.
     private var searchField: some View {
         HStack(spacing: 8) {
@@ -591,61 +613,25 @@ struct BoardView: View {
         }
     }
 
-    /// The scroll anchor of a row's heading, for the column strip.
-    private static func rowAnchor(_ id: String) -> String { "row:" + id }
-
-    /// The column strip (12 Dec 2026): the four rows as pills with their
-    /// counts, pinned above the one scroll. A press brings the row's heading
-    /// to the top, so a person jumps to a column instead of scrolling past
-    /// every row above it.
-    private func columnStrip(_ proxy: ScrollViewProxy) -> some View {
-        HStack(spacing: 6) {
-            ForEach(Self.columns, id: \.id) { item in
-                let n = count(for: item.id)
-                DecryptButton(action: { jump(to: item.id, proxy) }) {
-                    HStack(spacing: 4) {
-                        Text(item.title)
-                            .font(Theme.Text.micro.prose(.semibold))
-                            .foregroundStyle(Theme.dim)
-                        Text(String(n))
-                            .font(Theme.Text.micro.mono(.semibold))
-                            .foregroundStyle(stripTint(item.id))
-                    }
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Theme.raised))
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(item.title), \(n) cards")
-                .accessibilityHint("Scrolls to the row")
-            }
-        }
-        .background(Theme.bg)
-    }
-
-    /// In progress counts in the accent, Done in amber while a finished card
-    /// waits on a manual check; the rest quiet.
-    private func stripTint(_ id: String) -> Color {
-        switch id {
-        case "in_progress": return Theme.phosphor
-        case "done": return manualChecksDue > 0 ? Theme.amber : Theme.faint
-        default: return Theme.faint
-        }
-    }
-
     /// Finished cards waiting on a person's manual check.
     private var manualChecksDue: Int {
         board.shownCards(in: "done").filter(\.manualCheckDue).count
     }
 
-    /// The strip's press: scroll the row's heading to the top. A folded row
-    /// stays folded — its heading is the press that opens it, the fold's one
-    /// write (`test_phone_board_search.py`).
-    private func jump(to id: String, _ proxy: ScrollViewProxy) {
+    /// A chip tap that changes the project is counted: whether it is one
+    /// project or ALL, and whether the list was scrolled down. Never a name.
+    private func noteProjectPress(_ press: ProjectChipFacts.Press) {
+        guard case .choose(let name) = press, name != activeProject else { return }
+        PhoneAnalytics.shared.boardProjectChosen(
+            scope: name.isEmpty ? "all" : "one", scrolled: spot.down)
+    }
+
+    /// The top of the list, after the new project's rows are laid out: a
+    /// short list must not be left scrolled past its end. Not animated, and
+    /// no fold is touched.
+    private func landAtTop(_ proxy: ScrollViewProxy) {
         DispatchQueue.main.async {
-            proxy.scrollTo(Self.rowAnchor(id), anchor: .top)
+            proxy.scrollTo(Self.listTop, anchor: .top)
         }
     }
 
