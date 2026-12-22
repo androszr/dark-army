@@ -9786,6 +9786,12 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         if registered:
             state["pid"] = registered
             return registered
+        # Last: the terminal Dark Army hosts knows its own child, whatever
+        # folder the registry file sits in.
+        child = self._hosted_child_pid(session_id, state)
+        if child:
+            state["pid"] = child
+            return child
         return pid
 
     def _registry_pid(self, session_id: str, state: dict) -> Optional[int]:
@@ -9805,12 +9811,40 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         pid = getattr(reg, "pid", None)
         if not isinstance(pid, int) or pid <= 1:
             return None
+        return pid if self._adoptable_claude_pid(session_id, state, pid) else None
+
+    def _hosted_child_pid(self, session_id: str, state: dict) -> Optional[int]:
+        """The pid of the child in the hosted terminal this session runs in,
+        or None. A Claude session only, and only while the broker link is up.
+        The terminal is found by its name, else by the Lead Agents record;
+        the pid passes the same checks a registry pid does."""
+        if (state.get("provider") or "claude") != "claude":
+            return None
+        pty = getattr(self, "_pty", None)
+        if pty is None or not pty.connected or not session_id:
+            return None
+        handle = (pty.for_session(session_id)
+                  or self._mission_handle_if_named(session_id))
+        term = pty.get(handle) if handle else None
+        if term is None or term.exited:
+            return None
+        pid = term.pid
+        if not isinstance(pid, int) or pid <= 1:
+            return None
+        return pid if self._adoptable_claude_pid(session_id, state, pid) else None
+
+    def _adoptable_claude_pid(self, session_id: str, state: Optional[dict],
+                              pid: int) -> bool:
+        """Whether `pid` may be recorded as `session_id`'s: no other session
+        holds it and it is a Claude process (a stale file or a recycled number
+        is neither). A refused pair is remembered, so the process table is
+        asked once, not every push."""
         if any(other is not state and other.get("pid") == pid
                for other in self._session_states.values()):
-            return None
-        refused = self.__dict__.setdefault("_registry_pid_refused", {})
-        if refused.get(session_id) == pid:
-            return None
+            return False
+        refused = self.__dict__.setdefault("_registry_pid_refused", set())
+        if (session_id, pid) in refused:
+            return False
         try:
             proc = psutil.Process(pid)
             ok = pid_resolver.looks_like_session(
@@ -9818,9 +9852,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         except (psutil.Error, OSError):
             ok = False
         if not ok:
-            refused[session_id] = pid
-            return None
-        return pid
+            refused.add((session_id, pid))
+        return ok
 
     def _resolve_session_pid(self, session_id: str) -> Optional[int]:
         """The live Claude PID for a session, or None. Same two-source lookup and
@@ -10900,7 +10933,13 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         now = time.monotonic()
         if memo is not None and now - memo[0] < self.FULL_PUSH_INTERVAL_SECONDS:
             return memo[1]
-        registry = session_registry.read_registry()
+        extra = []
+        for acc in getattr(self, "launch_accounts", None) or []:
+            folder = str(acc.get("config_dir") or "") if isinstance(acc, dict) else ""
+            if folder:
+                extra.append(Path(folder) / "sessions")
+        registry = session_registry.read_registry(
+            session_registry.SESSIONS_DIR, extra_dirs=extra)
         self._registry_memo = (now, registry)
         return registry
 
@@ -13708,6 +13747,27 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         live_leads = [s for s in leads if s not in ended]
         keeping = [s for s in live_leads if held.get(s) in identity.LEAD_FACES]
         for sid in keeping + [s for s in live_leads if s not in keeping]:
+            if len(lead_faces) >= len(identity.LEAD_FACES):
+                # No face is left, and no two tabs share a name: an ordinary
+                # cast name, kept if the tab already wears one.
+                if held.get(sid) not in (None, *identity.LEAD_FACES,
+                                         identity.CHIEF_FACE):
+                    claims.setdefault(held[sid], []).append(sid)
+                else:
+                    pending.append(sid)
+                continue
+            face = self._identities.name_for(sid, taken=lead_faces, mission=True)
+            assigned[sid] = face
+            lead_faces.add(face)
+            self._identities.touch(sid)
+        # An open lead tab with no row still has a name: it takes a free face,
+        # after every visible one, so it never shares one with them.
+        drawn = {stub["session_id"] for stub, _t, _s in parsed}
+        for _tab, entry, _term, sid in self._open_lead_tabs():
+            if (not sid or sid in drawn or sid in assigned
+                    or entry.get("chief") or entry.get("support")
+                    or len(lead_faces) >= len(identity.LEAD_FACES)):
+                continue
             face = self._identities.name_for(sid, taken=lead_faces, mission=True)
             assigned[sid] = face
             lead_faces.add(face)
@@ -15726,6 +15786,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 if sid in hostless:
                     terminal_gone.append(sid)
                     continue
+                # And the same witness keeps it: while the terminal runs the
+                # session is there, however quiet, pid or no pid.
+                if self._hosted_and_running(sid):
+                    continue
                 idle = clock - state.get("last_event_monotonic", clock)
                 if self._waiting_on_human(sid, state):
                     if idle > self._session_staleness_timeout:
@@ -15746,7 +15810,13 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             # stop_session refuses it too, leaving a row nothing on screen can
             # clear. Same identity rule as the signal path, for the same reason.
             if not _still_our_process(pid, state.get("provider")):
-                dead.append(sid)
+                # A stale number over a terminal that still runs is replaced
+                # by the terminal's own child, not taken as the end.
+                child = self._hosted_child_pid(sid, state)
+                if child and child != pid:
+                    state["pid"] = child
+                else:
+                    dead.append(sid)
         for sid in dead:
             pid = self._session_states[sid].get("pid")
             logger.info(
@@ -15761,7 +15831,65 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             self._forget_session(sid, TERMINAL_CLOSED_REASON)
         if dead or terminal_gone:
             self._persist_sessions()
+        self._restore_lost_tab_rows()
         return dead + terminal_gone
+
+    def _restore_lost_tab_rows(self) -> list[str]:
+        """Give an open lead tab that lost its row the row back. Answers the
+        ids restored.
+
+        The proof is Claude's own registry: the one entry whose pid is the
+        terminal's child says `idle`. Two ids for that pid (a leftover file in
+        another account's folder) prove nothing. A live terminal alone is not
+        enough, as it may sit at a dialog. A chat that was cleared or closed never
+        returns: only one tombstoned as evicted or gone, or not tombstoned at
+        all. Reads the registry memo only, never a file."""
+        pty = getattr(self, "_pty", None)
+        if pty is None or not pty.connected:
+            return []
+        memo = getattr(self, "_registry_memo", None)
+        tabs = self._open_lead_tabs() if memo else []
+        if not tabs:
+            return []
+        restored: list[str] = []
+        categories = self._reconciled_categories()
+        for _tab, entry, term, _sid in tabs:
+            pid = term.pid
+            if (not isinstance(pid, int) or pid <= 1
+                    or any(st.get("pid") == pid
+                           for st in self._session_states.values())):
+                continue
+            regs = [r for r in (memo[1] or {}).values() if r.pid == pid]
+            if len(regs) != 1 or regs[0].status != "idle":
+                continue
+            sid = regs[0].session_id
+            if sid in self._session_states or sid in categories:
+                continue
+            tomb = self._finished.get(sid)
+            if tomb and tomb.get("end_reason") not in ("evicted", "no process"):
+                continue
+            root = str(entry.get("root") or term.root or "")
+            if not root or not enrollment.root_enrolled(root):
+                continue
+            if not self._adoptable_claude_pid(sid, None, pid):
+                continue
+            self._session_states[sid] = {
+                "state": "idle", "provider": "claude", "cwd": root,
+                "pid": pid, "origin": origin.stamp("mission"), "ask_note": "",
+                "last_event": time.time(),
+                "last_event_monotonic": time.monotonic()}
+            self._finished.pop(sid, None)
+            restored.append(sid)
+            kind = ("main" if _tab == "main"
+                    else "chief" if entry.get("chief")
+                    else "support" if entry.get("support") else "extra")
+            logger.info("Session %s: its %s lead tab still runs; row restored",
+                        sid[:12], kind)
+            self.track_event("lead_tab_row_restored", {"tab": kind})
+        if restored:
+            self._persist_sessions()
+            self._schedule_display_push()
+        return restored
 
     def _note_closed(
         self,
