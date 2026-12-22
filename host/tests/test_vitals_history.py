@@ -91,7 +91,8 @@ def test_history_sample_takes_the_battery_when_there_is_one():
              "source": "ac", "charge": "charging"}
     row = mv.history_sample(reading, power, 1234.9)
     assert row == {"ts": 1234, "cpu_pct": 40, "gpu_pct": None, "ram_pct": 50, "ping_ms": 10,
-                   "online": True, "percent": 81, "source": "ac"}
+                   "online": True, "percent": 81, "source": "ac",
+                   "chip_c": None, "fan_rpm": []}
     desktop = {"available": True, "present": False, "source": "ac"}
     assert mv.history_sample(reading, desktop, 1)["percent"] is None
     assert mv.history_sample(reading, desktop, 1)["source"] == ""
@@ -102,6 +103,34 @@ def test_offline_is_kept_as_a_null_round_trip():
     row = mv.history_sample(mv.compose(40, 50, None), {}, 1)
     assert row["ping_ms"] is None
     assert row["online"] is False
+
+
+def test_history_sample_takes_the_sensors():
+    reading = mv.compose(40, 50, 12)
+    row = mv.history_sample(reading, None, 1,
+                            sensors={"chip_c": 98, "fan_rpm": [4950, None]})
+    assert row["chip_c"] == 98
+    assert row["fan_rpm"] == [4950, None]
+
+
+def test_the_vitals_section_never_carries_the_sensors():
+    section = mv.compose(40, 50, 12)
+    assert "chip_c" not in section and "fan_rpm" not in section
+    assert "chip_c" not in mv.reading_of(
+        mv.history_sample(section, None, 1, sensors={"chip_c": 9, "fan_rpm": [0]}))
+
+
+def test_restore_keeps_good_sensor_figures_and_drops_bad_ones():
+    ring = mv.VitalsHistory()
+    ring.restore([
+        {"ts": 100, "chip_c": 71, "fan_rpm": [0, None, 4950]},
+        {"ts": 115, "chip_c": "71", "fan_rpm": [1.5]},
+        {"ts": 130, "chip_c": True, "fan_rpm": [1] * 9},
+        {"ts": 145, "fan_rpm": "4950"},
+    ], now=200)
+    rows = ring.samples()
+    assert [r["chip_c"] for r in rows] == [71, None, None, None]
+    assert [r["fan_rpm"] for r in rows] == [[0, None, 4950], [], [], []]
 
 
 # --- the daemon -------------------------------------------------------------------
@@ -146,6 +175,75 @@ def test_a_raising_read_appends_nothing(monkeypatch):
     d = _bare()
     d._vitals_refresh()
     assert d.vitals_history_snapshot()["samples"] == []
+
+
+class _Reader:
+    def __init__(self, result=None):
+        self.result = result or {"chip_c": 71, "fan_rpm": [4950, 5350]}
+
+    def read(self):
+        return dict(self.result)
+
+
+def _again(d):
+    d._vitals_at -= mv.VITALS_INTERVAL + 1
+    d._vitals_wall -= mv.VITALS_INTERVAL + 1
+    d._vitals_refresh()
+
+
+def _tracked(d):
+    sent = []
+    d.analytics = lambda: types.SimpleNamespace(
+        track=lambda name, props=None: sent.append((name, props)))
+    return sent
+
+
+def test_each_sample_carries_the_sensors(monkeypatch):
+    monkeypatch.setattr(mv, "read", lambda **k: mv.compose(40, 50, 20))
+    d = _bare()
+    d._sensor_reader = _Reader()
+    d._vitals_refresh()
+    row = d.vitals_history_snapshot()["samples"][0]
+    assert row["chip_c"] == 71
+    assert row["fan_rpm"] == [4950, 5350]
+    assert "chip_c" not in d._vitals and "fan_rpm" not in d._vitals
+
+
+def test_a_raising_sensor_reader_keeps_the_other_readings(monkeypatch):
+    monkeypatch.setattr(mv, "read", lambda **k: mv.compose(40, 50, 20))
+
+    class Boom:
+        def read(self):
+            raise RuntimeError("no")
+
+    d = _bare()
+    d._sensor_reader = Boom()
+    d._vitals_refresh()
+    row = d.vitals_history_snapshot()["samples"][0]
+    assert row["cpu_pct"] == 40
+    assert row["chip_c"] is None and row["fan_rpm"] == []
+
+
+def test_the_sensor_event_is_sent_once_after_the_second_reading(monkeypatch):
+    monkeypatch.setattr(mv, "read", lambda **k: mv.compose(40, 50, 20))
+    d = _bare()
+    d._sensor_reader = _Reader()
+    sent = _tracked(d)
+    d._vitals_refresh()
+    assert sent == []
+    for _ in range(3):
+        _again(d)
+    assert sent == [("machine_sensors_read", {"chip": True, "fans": 2})]
+
+
+def test_the_sensor_event_says_when_nothing_was_read(monkeypatch):
+    monkeypatch.setattr(mv, "read", lambda **k: mv.compose(40, 50, 20))
+    d = _bare()
+    d._sensor_reader = _Reader({"chip_c": None, "fan_rpm": []})
+    sent = _tracked(d)
+    d._vitals_refresh()
+    _again(d)
+    assert sent == [("machine_sensors_read", {"chip": False, "fans": 0})]
 
 
 # --- the endpoint -----------------------------------------------------------------

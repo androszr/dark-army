@@ -11,19 +11,36 @@ enum DashboardDense {
     static let stripHeight: CGFloat = 56
     static let mapMinWidth: CGFloat = 420
     static let stackWidth: CGFloat = 408
-    /// The least the machine and using-this-Mac boxes are drawn at side by
-    /// side with the limits.
+    /// The least the machine and using-this-Mac boxes are drawn at.
     static let boxMinWidth: CGFloat = 240
     /// The least a strip cell is drawn at before the strip takes two lines.
     static let cellMinWidth: CGFloat = 150
-    static let limitsWidth: CGFloat = 324
     static let rowGap: CGFloat = 12
     static let pagePad: CGFloat = 16
     static let headlineHeight: CGFloat = 28
     /// A budget the tests check, never a frame on the Map or the stack.
-    static let mainRowHeight: CGFloat = 552
-    static let bottomRowHeight: CGFloat = 176
+    static let mainRowHeight: CGFloat = 576
+    static let bottomRowHeight: CGFloat = 156
     static let foldBudget: CGFloat = 868
+
+    // MARK: - the bottom row
+
+    /// The least width of the machine box in two thirds: two columns of
+    /// readings.
+    static let machineMinWidth: CGFloat = 480
+
+    /// The least the bottom row is set out side by side at: both the machine
+    /// box's two thirds and the one third left hold their own least width.
+    static var thirdsMinWidth: CGFloat {
+        max((3 * machineMinWidth + rowGap) / 2, 3 * boxMinWidth + 2 * rowGap)
+    }
+
+    /// The bottom row in three equal parts: the machine box takes two of
+    /// them and the gap between them, using this Mac the third.
+    static func thirds(_ width: CGFloat) -> (machine: CGFloat, third: CGFloat) {
+        let third = (width - 2 * rowGap) / 3
+        return (2 * third + rowGap, third)
+    }
 
     // MARK: - the strip
 
@@ -53,8 +70,10 @@ enum DashboardDense {
         let needs = waiting > 0 ? "› Answer"
             : elsewhere > 0 ? "+\(elsewhere) elsewhere" : "nothing waiting"
         // The figure is one day's (or the live sessions'), never the
-        // sparkline's total.
-        let spendLine = spend.empty ? "not measured yet" : spend.live ? "live only"
+        // sparkline's total. While today's records are unread, or nothing is
+        // composed yet, the tile says so instead.
+        let spendLine = spend.line == "still counting" ? spend.line
+            : spend.empty ? "not measured yet" : spend.live ? "live only"
             : spend.bars.count > 1 ? "today · \(spend.bars.count)d" : "today"
         let working = "\(sessions) session\(sessions == 1 ? "" : "s") · "
             + "\(helpers) helper\(helpers == 1 ? "" : "s")"

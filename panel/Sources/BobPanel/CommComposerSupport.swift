@@ -295,6 +295,234 @@ enum CommDrop {
     }
 }
 
+// MARK: holding the place
+
+/// Keeps the words a scrolled-up reader is reading where they are on screen,
+/// whatever changes above them or around the pane (22 Dec 2026). Each drawn
+/// message carries a `CommPlaceMark`; while the reader is up, the topmost
+/// visible one is held at its height in the window (inside an outer scroll,
+/// at its place in that scroll's content, so the person's scroll of the
+/// column is never fought). Any layout change is undone on the inner scroll
+/// just before the frame is committed: no animation, no second frame. A move
+/// with nothing resized is the reader's own, and becomes the new place.
+@MainActor
+final class CommPlaceKeeper {
+    /// Whether the reader is scrolled up: only then is the place held.
+    var reading: () -> Bool = { false }
+
+    private final class Held {
+        weak var mark: CommPlaceMarkView?
+        var y: CGFloat
+        init(_ mark: CommPlaceMarkView, _ y: CGFloat) {
+            self.mark = mark
+            self.y = y
+        }
+    }
+
+    /// What tells a layout change from a scroll.
+    private struct Shape: Equatable {
+        var content: CGFloat = 0
+        var frame: CGFloat = 0
+        var top: CGFloat = 0
+        var anchor: CGFloat = 0
+    }
+
+    private let marks = NSHashTable<CommPlaceMarkView>.weakObjects()
+    private weak var scroll: NSScrollView?
+    private var held: [Held] = []
+    private var shape = Shape()
+    private var correcting = false
+    /// A reader the geometry says has reached the end, to be asked again
+    /// once the place is put back (`whenSettled`).
+    private var arrival: (() -> Void)?
+    /// What the last capture saw: at the bottom an idle turn with nothing
+    /// moved does no work.
+    private var seen: [CGFloat] = []
+    private var boundsWatch: NSObjectProtocol?
+    private var commitWatch: CFRunLoopObserver?
+
+    func add(_ mark: CommPlaceMarkView) { marks.add(mark) }
+
+    func attach(_ scroll: NSScrollView) {
+        guard self.scroll !== scroll else { return }
+        detach()
+        self.scroll = scroll
+        scroll.contentView.postsBoundsChangedNotifications = true
+        boundsWatch = NotificationCenter.default.addObserver(
+            forName: NSView.boundsDidChangeNotification, object: scroll.contentView,
+            queue: nil) { [weak self] _ in
+                MainActor.assumeIsolated { self?.scrolled() }
+            }
+        // Just before Core Animation commits (its observer is 2000000): the
+        // layout is settled here, and nothing of it is on screen yet.
+        let watch = CFRunLoopObserverCreateWithHandler(
+            nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 1_999_000) { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.settle() }
+            }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), watch, .commonModes)
+        commitWatch = watch
+    }
+
+    func detach() {
+        if let boundsWatch { NotificationCenter.default.removeObserver(boundsWatch) }
+        if let commitWatch { CFRunLoopRemoveObserver(CFRunLoopGetMain(), commitWatch, .commonModes) }
+        boundsWatch = nil
+        commitWatch = nil
+        scroll = nil
+        held = []
+    }
+
+    /// Forget the place: the pane is about to scroll on purpose.
+    func release() {
+        held = []
+        arrival = nil
+    }
+
+    /// The geometry says a reader who was not following has reached the
+    /// end. It is read before the place is put back, so content folding
+    /// above them reads the same: `arrived` runs after the next settle, and
+    /// only if the end is still within reach.
+    func whenSettled(_ arrived: @escaping () -> Void) {
+        arrival = arrived
+        // A turn of the run loop, in case this one has already settled.
+        DispatchQueue.main.async {}
+    }
+
+    private func scrolled() {
+        guard !correcting, measure() == shape else { return }
+        capture()
+    }
+
+    private func confirmArrival() {
+        guard let arrived = arrival, let scroll, let document = scroll.documentView else { return }
+        arrival = nil
+        let clip = scroll.contentView.bounds
+        guard document.frame.height - clip.maxY <= CommChat.bottomSlack else { return }
+        DispatchQueue.main.async { arrived() }
+    }
+
+    private func settle() {
+        guard let scroll, let window = scroll.window else { return }
+        defer { confirmArrival() }
+        guard reading(), !held.isEmpty else {
+            let now = [scroll.documentView?.frame.height ?? 0, scroll.contentView.bounds.height,
+                       scroll.contentView.bounds.origin.y, top(of: scroll)]
+            if held.isEmpty || now != seen {
+                capture()
+                seen = now
+            }
+            return
+        }
+        window.contentView?.layoutSubtreeIfNeeded()
+        guard let kept = held.first(where: { $0.mark?.window != nil }), let mark = kept.mark else {
+            capture()
+            return
+        }
+        let moved = top(of: mark) - kept.y
+        if abs(moved) > 0.25 {
+            let clip = scroll.contentView
+            let end = max(0, (scroll.documentView?.frame.height ?? 0) - clip.bounds.height)
+            let flipped = scroll.documentView?.isFlipped ?? true
+            let wanted = clip.bounds.origin.y + (flipped ? moved : -moved)
+            let to = min(end, max(0, wanted))
+            correcting = true
+            clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: to))
+            scroll.reflectScrolledClipView(clip)
+            window.contentView?.layoutSubtreeIfNeeded()
+            correcting = false
+            // No room to correct near an end: hold what was possible.
+            if abs(to - wanted) > 0.25 {
+                capture()
+                return
+            }
+        }
+        shape = measure()
+    }
+
+    /// Hold what is on screen now: the messages from the top of the view
+    /// down, then the one the top cuts through.
+    private func capture() {
+        guard let scroll else { return }
+        let ceiling = top(of: scroll)
+        let floor = ceiling + scroll.frame.height
+        let visible = marks.allObjects.filter { $0.window != nil && $0.isDescendant(of: scroll) }
+            .map { (mark: $0, y: top(of: $0), height: $0.bounds.height) }
+            .filter { $0.y < floor && $0.y + $0.height > ceiling }
+            .sorted { $0.y < $1.y }
+        let ordered = visible.filter { $0.y >= ceiling - 0.5 } + visible.filter { $0.y < ceiling - 0.5 }
+        held = ordered.map { Held($0.mark, $0.y) }
+        shape = measure()
+    }
+
+    private func measure() -> Shape {
+        guard let scroll, let document = scroll.documentView else { return Shape() }
+        var out = Shape(content: document.frame.height, frame: scroll.contentView.bounds.height,
+                        top: top(of: scroll))
+        if let mark = held.first(where: { $0.mark?.window != nil })?.mark {
+            out.anchor = mark.convert(mark.bounds, to: document).minY
+        }
+        return out
+    }
+
+    /// A view's top, measured downwards in the frame of reference.
+    private func top(of view: NSView) -> CGFloat {
+        guard let reference = scroll?.enclosingScrollView?.documentView
+                ?? scroll?.window?.contentView else { return 0 }
+        let rect = view.convert(view.bounds, to: reference)
+        return reference.isFlipped ? rect.minY : reference.bounds.height - rect.maxY
+    }
+}
+
+/// Behind one message: where it is, for `CommPlaceKeeper`. Takes no press.
+final class CommPlaceMarkView: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+struct CommPlaceMark: NSViewRepresentable {
+    let keeper: CommPlaceKeeper
+
+    func makeNSView(context: Context) -> CommPlaceMarkView {
+        let view = CommPlaceMarkView()
+        keeper.add(view)
+        return view
+    }
+
+    func updateNSView(_ view: CommPlaceMarkView, context: Context) { keeper.add(view) }
+}
+
+/// Inside the conversation's scroll content: hands the keeper its scroll view.
+struct CommPlaceProbe: NSViewRepresentable {
+    let keeper: CommPlaceKeeper
+
+    final class View: NSView {
+        var keeper: CommPlaceKeeper?
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil {
+                keeper?.detach()
+            } else {
+                join()
+            }
+        }
+        override func layout() {
+            super.layout()
+            join()
+        }
+        private func join() {
+            if window != nil, let scroll = enclosingScrollView { keeper?.attach(scroll) }
+        }
+    }
+
+    func makeNSView(context: Context) -> View {
+        let view = View()
+        view.keeper = keeper
+        return view
+    }
+
+    func updateNSView(_ view: View, context: Context) { view.needsLayout = true }
+}
+
 // MARK: following the bottom
 
 /// Where the reader is in the conversation, from the scroll view's own
@@ -305,26 +533,31 @@ enum CommDrop {
 struct CommFollowsBottom: ViewModifier {
     @Binding var atBottom: Bool
     @Binding var unseen: Int
+    let keeper: CommPlaceKeeper
     let follow: () -> Void
 
-    /// Within this many points of the end counts as at the bottom.
-    static let slack: CGFloat = 40
-
-    struct Spot: Equatable {
-        var height: CGFloat
-        var gap: CGFloat
-    }
+    /// The rule and its geometry are the chat's shared one, on both apps.
+    typealias Spot = CommChat.BottomSpot
+    typealias Step = CommChat.BottomStep
 
     func body(content: Content) -> some View {
         if #available(macOS 15, *) {
             content.onScrollGeometryChange(for: Spot.self) { g in
-                Spot(height: g.contentSize.height,
-                     gap: g.contentSize.height - (g.contentOffset.y + g.containerSize.height))
+                Spot(height: Double(g.contentSize.height),
+                     gap: Double(g.contentSize.height - (g.contentOffset.y + g.containerSize.height)),
+                     frame: Double(g.containerSize.height))
             } action: { old, new in
                 switch Self.step(old: old, new: new, following: atBottom) {
                 case .follow:
                     follow()
                 case .reader(let bottom):
+                    if bottom, !atBottom {
+                        keeper.whenSettled {
+                            atBottom = true
+                            if unseen != 0 { unseen = 0 }
+                        }
+                        return
+                    }
                     if bottom != atBottom { atBottom = bottom }
                     if bottom, unseen != 0 { unseen = 0 }
                 case .stay:
@@ -336,24 +569,8 @@ struct CommFollowsBottom: ViewModifier {
         }
     }
 
-    enum Step: Equatable {
-        case follow
-        case reader(atBottom: Bool)
-        case stay
-    }
-
-    /// The rule, pure for tests: content that grew under a reader who was
-    /// following is followed; a move with the content unchanged is the
-    /// reader's own and says where they now are — except a move *towards*
-    /// the end that has not reached it, which is the follow's own animation
-    /// under way and must not read as the reader leaving.
     static func step(old: Spot, new: Spot, following: Bool) -> Step {
-        if new.height != old.height {
-            return following ? .follow : .stay
-        }
-        if new.gap <= slack { return .reader(atBottom: true) }
-        if new.gap > old.gap { return .reader(atBottom: false) }
-        return .stay
+        CommChat.bottomStep(old: old, new: new, following: following)
     }
 }
 

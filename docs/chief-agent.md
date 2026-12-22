@@ -203,19 +203,19 @@ keeps its old tool list (no `dark_army_queue_ask`, no pop-up denial); reopen him
   press on a named card, lent to Lead Agents for the Chief Agent's
   hand-offs (20 Dec 2026: a delegate asked to close a card had only
   `dark_army_close_card`, which reaches the caller's own card alone, so the
-  hand-off had no hands). The gate (`_carries_chief_handoff`) lets through
-  only a Lead Agents tab on Claude whose session holds a live delegation of
-  Bob's (`target: mission`, in `_chief_state()["delegations"]`); Bob
-  himself, Support Agents, a Lead Agents tab the person spoke to directly
-  and every other session are refused, and keep the old limit. The move is
+  hand-off had no hands). The gate is the card's own permission
+  (`_lead_may`, *What a hand-off may do*): a Lead Agents tab on Claude that
+  holds the card, or is in a turn that may press it. Bob himself, Support
+  Agents, a Lead Agents tab with no right to that card and every other
+  session are refused, and keep the old limit. The move is
   `update_card(card_id, {"column_name": "done"})` — the merge-move refusal,
   the diary's `card_done`, the wrap-up that closes a live session and the
   worktree release, exactly as a person's press — and, like that press,
   stamps no `closed_by`. The `note` (required, ≤ 400 characters) and an
   optional `manual_check` (≤ 1,000) land on the card's thread as Dark
-  Army's notes (author `bob`). A card already in Done is refused. The
-  delegation lives in memory, so a hand-off made before a Dark Army restart
-  no longer counts after it: Bob hands it again. Diary `chief_card_done`
+  Army's notes (author `bob`). A card already in Done is refused. What a tab
+  holds survives a Dark Army restart; the waiting-for-a-report record does
+  not. Diary `chief_card_done`
   (`manual_check`, a bool).
 
 - **`dark_army_speed_up`** (`speed_up_request`) speeds one project up for a
@@ -287,13 +287,74 @@ over `chief.MAX_QUEUED_PER_TAB`.
 
 ## What a hand-off may do
 
-On the person's word (20 Dec 2026), a Lead Agents tab carrying a live
-hand-off of Bob's may make every press the person makes, through one tool,
+On the person's word (20 Dec 2026), a Lead Agents tab working for Bob may
+make every press the person makes, through one tool,
 **`dark_army_handoff_action`** (`handoff_action_request`,
-`daemon_handoff_verbs.HandoffVerbsMixin`). The gate is
-`_carries_chief_handoff`, the Done press's; each action calls the very
+`daemon_handoff_verbs.HandoffVerbsMixin`). Each action calls the very
 method behind the person's own press, so its guards are re-checked at the
-moment it fires and it gets nothing the press would not:
+moment it fires and it gets nothing the press would not.
+
+### The permission belongs to the cards
+
+A card action is allowed **per card** (`lead_permission.py`, the pure rules;
+`daemon_lead_permission.LeadPermissionMixin`). The record that says Bob waits
+for a report (`delegations`) is a different thing: it ends at the first
+report, and the permission does not. `dark_army_delegate` takes `cards`
+(required: full ids or unique prefixes of at least 8 characters, at most 12,
+`[]` for none; an unknown, ambiguous or finished card refuses the whole call;
+none for `support`). The permission is given in `_delegate_send`, only after
+the line was typed, to the tab that got it, on that tab's own terminal; a
+card handed to another Lead moves, with its coordination. The result says who
+holds what, and names any open card the message mentions but does not list.
+A card the Lead files (`dark_army_add_card`, the channel proved) while it
+works on a hand-off, answer or milestone is held too, for six hours and until
+the person types into the tab. At most 24 held cards a tab and 96 in all: a
+finished card goes first, then the oldest, with one line to Bob. The records
+are `grants` and `work` in `chief-lines.json`, so a restart, a `/clear`, a
+returned helper or a long queue wait ends nothing; Dark Army replacing its
+own Lead terminal (an account hand-off, a main tab on an older brief) moves
+them, and a tab closed and opened again inherits nothing. A tab holding a
+card is never `/clear`ed for an unnamed hand-off.
+
+`lead_permission.decide`, the first row that fits:
+
+| Case | Answer |
+|---|---|
+| not a Lead tab on Claude | no |
+| the start switch is off | no, `switched_off` |
+| the card was taken back from this tab | no, `taken_back` |
+| the tab holds the card on this terminal, not finished | yes, `handed` |
+| the turn is a milestone for this card | yes, `milestone` |
+| the turn is a hand-off with no `cards` field (a tool list older than the field), or a queue answer nothing took back | yes, `turn` |
+| the card is finished (Done with nothing left to merge) | no, `finished` |
+| anything else, a hand-off listing other cards included | no, `not_handed` |
+
+`_lead_may` is synchronous and asked after the last read before the press. A
+followed press in a `turn` on a hand-off with no `cards` makes the card held.
+A milestone typed into a turn still unanswered keeps that turn's rights and
+adds none. `start` still answers a card that was not handed, as the person's
+own word in the tab (below), except a card taken back from it until they type.
+
+It ends at once when: the card is finished and merged, or removed (the sweep,
+`_permission_sweep`, in the briefing pass; the store decides removal); Bob
+takes it back (`takes_back`: ids, or `["all"]` with `tab`, which also covers
+what is still on its way there and ends that tab's live hand-off; it acts at the
+call, whatever becomes of the message, stops no run and tells another holder
+with a `taken_back` milestone) or cancels it; he hands it to another Lead; the
+person switches off Dark Army's right to start work (`board_dispatch_changed`,
+which also revokes every live hand-off; switching on brings nothing back); or
+the tab has been gone for `DELIVERY_WAIT_SECONDS` after the terminals are
+connected (one `⚠` line naming the cards still open).
+
+**Verbs that name no card** (`deploy`, `rebuild`, `enroll`, `unenroll`,
+`setting`, `delete_done`, `hide_live`) never read the records: they need a
+hand-off being worked on now (`_carries_chief_handoff`), and deploys, clears
+and the guarded settings the person's quoted word as well.
+
+A refusal says what is missing and what to do. For a card never handed, Dark
+Army asks **Bob**, not the person: one `⚠ … tried … without holding it` line,
+once per tab and card until a hand-off reaches the tab, only for a tab that
+has been handed work. The ask grants nothing.
 
 | Action | The person's press it is |
 |---|---|
@@ -326,7 +387,8 @@ keeps it in the file and out of every entry a reader gets. His diary kinds
 not, and every one was refused. Still the person's, on no
 action: answering a permission prompt, merging by hand and killing the pty
 broker. Measured as `handoff_action_used` (`action`, `outcome`
-`done` / `refused`).
+`done` / `refused` / `not_held`, `via` `handed` / `turn` / `milestone` /
+`direct` / `live` / `none`).
 
 **A build Bob hands down goes through a card** (21 Dec 2026, the person's
 word, corrected the same day). When Bob hands a change down to be built —
@@ -359,7 +421,8 @@ keeps it, `chief.COORDINATE_TTL_SECONDS` since the last milestone, dropped
 when the card is gone or its merge has been told). A queued `start` is
 followed too, and so is a start pressed in a turn Dark Army itself woke
 (nothing the person typed since its last line into the tab), which gives no
-right to any other action. Each such press answers `chief.WAKE_NOTE`, only
+right to any press beyond the person's own Start (a milestone for that card
+later gives rights on that card only). Each such press answers `chief.WAKE_NOTE`, only
 while Bob is alive, and a Review & merge with nothing to merge neither
 coordinates nor promises a wake. `_forget_session` drops that session's
 `handed` and `nudges` marks. Each
@@ -378,6 +441,7 @@ that tab through its delegate line (`_delegate_queue`, the text
 | `merged` | the card's branch merged; told once, then the record is dropped (no `⇢` line: Bob gets `⤴`) |
 | `merge_stopped` | `merge_state` conflict, checks_failed or blocked, or a STOP verdict (no `⇢` line: Bob gets `⛔`) |
 | `cancelled` | the Chief Agent cancelled the card; told once, first in the line (no `⇢` line) |
+| `taken_back` | the Chief Agent took the card back from a tab other than the one he addressed; told once, first in the line (no `⇢` line). It gives that tab no right to the card, whoever holds it by then; a new hand-off of the card to that tab drops it, and a hand-off to another tab drops the milestones still waiting for the old one |
 
 A record's marks are written only once the tab's line took the milestone,
 so a full line loses nothing; it is handed over on a later pass. A STOP
@@ -478,6 +542,12 @@ stays gathered for the next tick.
 | `soon` | `↩` (a Lead's answer) | at once when quiet, else `SOON_SECONDS` (120) after the last briefing, so answers that come close together are one |
 | `digest` | `⤴ ✓ 📄` | `DIGEST_SECONDS` (600) after the last briefing |
 | `ride` | `＋ ▸ ⇄ − ⋯ 🔍 ✔ ⇢ ⏸` (of `−`, a removed card), and `↩ The person answered` | with the next briefing; alone only after `RIDE_SECONDS` (an hour) |
+
+One report takes a class its mark does not say: a Lead's answer to a merged
+card's `merged` milestone (`chief.Riding`, noted `landed` on the hand-off
+record) is `ride`, since the merge was told already. One that holds a closing
+question is untouched, so is the report of a Lead that still owed an answer to
+something else when the notice came, and every other milestone comes at once.
 
 A line with no stamp is due at once. Old progress is folded as the briefing is
 composed (`fold_progress`): of one card's `⋯ 🔍 ✔ ⤴` only the last stays, and
@@ -581,6 +651,18 @@ briefing holding a `❓` line tells him to add that sentence of context, never
 only a tab id, a commit or a branch. The question is already in the person's
 queue (below); he never asks it again, and the person's answer goes straight
 to the asking Lead (`_queue_route`).
+
+**A question that is his to settle never reaches the person.**
+`chief.question_owner` reads the closing block: a block naming spending,
+deleting or publishing is the person's whatever it is headed; one headed
+`chief.SETTLE_MARKER` (**For the Chief Agent to settle:**) is Bob's; so is
+one about a hand-off, a permission, a renewal or a lapse from a tab Dark Army
+itself refused since its last hand-off; everything else is the person's, as
+before. Bob's enters no queue: it is one `⚠ … asks you to settle, not the
+person` line, marked told and carried again after a restart like any
+question. The limit is deliberate: the order of approved cards reaches him
+only when the Lead says so, because words cannot prove an approval. He can
+still file it for the person.
 
 **A tab is named by its name, never its id** (21 Dec 2026, the person's
 word: "give me his name, not tab id"). Every line that names a delegate tab
@@ -712,8 +794,15 @@ prompt keeps its name.
 - `chief_held_line_returned` (`why`, `count`) and `chief_line_balanced`
   (`count`).
 - `chief_briefing_sent` (`state`, `count`).
+- `agent_wakes_counted` (`role`, `cause`, `count`, `calls`, `read_m`,
+  `shortened`): once a day, what woke the Chief Agent and the Leads and what
+  they read. `python3 tools/agent_wakes.py --day YYYY-MM-DD [--against …]`
+  prints the same with the estimated cost.
 - `chief_repeat_dropped` (`kind`: `question` / `answer` / `tick`): a repeat
   held out of a briefing.
+- `handoff_action_used` (`action`, `outcome`, `via`),
+  `lead_permission_ended` (`reason`, `how`, `hours`) and
+  `lead_question_settled` (`why`: `marked` / `permission`).
 - `lead_idle_noted` (`leads`, `cards`, `queue_full`).
 - `run_slot_held_noted` (`reason`, `minutes`, `queued`, `coordinated`).
 - The panel's `chief_opened` (`surface: rail` / `banner` / `column` / `palette` / `talk`).
@@ -773,6 +862,34 @@ a Lead's written report cannot be sent back, so it is cut at a word and says
 so (`OPTION_CUT`). The answer typed back, the several-part reply and the note
 to him carry `name — explanation` whole. Four parts at the bound come to 1,898
 of the 2,000-character reply line.
+
+**Card names, never codes** (22 Dec 2026,
+`plans/2026-12-22-queue-names-cards.md`). `chief_asks_snapshot` and
+`chief_queue_awake` hand out copies in which a card's code (`chat_names`:
+exactly 8 or 32 characters of a known card's id) is its title in quotes, in
+the question, every option and every part; where the title already stands
+beside the code, only the code goes. Left alone: an unknown code, one two
+cards share, one after "commit" or "merged as", and one inside a web address, a
+path or a longer word; eight characters need a digit and a letter unless the
+word "card" stands before. `about` becomes `<title>: <first sentence of its
+summary>` (the title alone without a summary) for the item's `card_id`, else
+the first card named in the question, the options, then the old line. A chat's
+question shape and briefing row `ask` get the same swap (`chat_cards`), so
+both apps' `queueMatch` still finds the buttons. Names come from memory on the
+loop (the published board, then `_card_names_read`); a code not yet read is
+read once with `board.cards_by_codes` on the executor, when the item is filed
+and on his pass, and the board is published again. The stored item, digests,
+withdrawals, the answer sent and the lines to him keep the agent's own words;
+`match_question` tries those first, then the words shown.
+**Both surfaces say one name**: an app reads a chat turn once and keeps its
+words, so the chat's read resolves its own unread codes from the store on the
+executor before it answers (then publishes the board), and the first title
+shown for a card is its name for the daemon's run (`_card_titles_shown`); a
+rename reaches these two surfaces at the next start. A code since found to be
+shared goes back to the plain code. Both briefs tell the
+Lead and him to name a card by its title, and never to put a full start queue
+or a card order to the person as a question: the Lead sends him one plain
+line, and he says it in one line of his update.
 
 **Lanes** (`chief.lane_for`, the daemon decides). A card is `blocking`; a
 delegate's question is `risky` when it asks to spend, delete or publish

@@ -278,12 +278,49 @@ final class DashboardRulesTests: XCTestCase {
         XCTAssertEqual(DashboardRules.workingLine(helpers: 3, idle: 1), "incl. 3 helpers · 1 idle")
     }
 
-    func testSpendIsADashWhenUnmeasured() {
-        let spend = DashboardRules.spend(FleetFigures())
+    func testSpendIsADashWhileUnavailable() {
+        var figures = FleetFigures()
+        figures.costUsd = 253
+        figures.costUsdHour = 60
+        let spend = DashboardRules.spend(figures)
         XCTAssertEqual(spend.value, "—")
-        XCTAssertEqual(spend.line, "not measured yet")
+        XCTAssertEqual(spend.line, "still counting")
         XCTAssertTrue(spend.empty)
         XCTAssertEqual(spend.bars, [])
+    }
+
+    func testSpendWhileCountingKeepsTheFigure() {
+        var section = SpendSection(available: true, todayUsd: 31.8, todayTurns: 820, days: [])
+        section.counting = true
+        let spend = DashboardRules.spend(FleetFigures(), section: section)
+        XCTAssertEqual(spend.value, "$31.80")
+        XCTAssertEqual(spend.line, "still counting")
+    }
+
+    func testTheSpendTileSaysItIsStillCounting() {
+        func cell(_ section: SpendSection) -> DashboardDense.Cell {
+            DashboardDense.cells(waiting: 0, elsewhere: 0, anyWaiting: false, sessions: 0,
+                                 helpers: 0, review: 0,
+                                 spend: DashboardRules.spend(FleetFigures(), section: section),
+                                 gauges: [], narrowed: false)[3]
+        }
+        XCTAssertEqual(cell(SpendSection()).value, "—")
+        XCTAssertEqual(cell(SpendSection()).subtitle, "still counting")
+        var section = SpendSection(available: true, todayUsd: 3, todayTurns: 9, days: [])
+        section.counting = true
+        XCTAssertEqual(cell(section).value, "$3.00")
+        XCTAssertEqual(cell(section).subtitle, "still counting")
+        section.counting = false
+        XCTAssertEqual(cell(section).subtitle, "today")
+    }
+
+    func testSpendNobodyCouldPriceIsADashNotTheLiveTotal() {
+        var figures = FleetFigures()
+        figures.costUsd = 0.78
+        let section = SpendSection(available: true, todayUsd: nil, todayTurns: 4, days: [])
+        let spend = DashboardRules.spend(figures, section: section)
+        XCTAssertEqual(spend.value, "—")
+        XCTAssertEqual(spend.line, "not priced · 4 turns")
     }
 
     func testSpendTodayAtApiPrices() {
@@ -310,26 +347,14 @@ final class DashboardRulesTests: XCTestCase {
         XCTAssertEqual(DashboardRules.money(1234.6), "$1235")
     }
 
-    func testFallbackNeverSaysNotMeasuredUnderARealFigure() {
-        var figures = FleetFigures()
-        figures.costUsd = 0.78
-        // An older daemon, or a today nobody could price: the live figures.
-        for section in [SpendSection(),
-                        SpendSection(available: true, todayUsd: nil, todayTurns: 4, days: [])] {
-            let spend = DashboardRules.spend(figures, section: section)
-            XCTAssertEqual(spend.value, "$0.78")
-            XCTAssertNotEqual(spend.line, "not measured yet")
-            XCTAssertFalse(spend.empty)
-        }
-        figures.costUsdHour = 60
-        figures.tokensK = 1500
-        XCTAssertEqual(DashboardRules.spend(figures).line, "$60/h now · 1.5M tokens")
-    }
-
     func testSpendSectionDecodesTolerantly() throws {
         let empty = try JSONDecoder().decode(SpendSection.self, from: Data("{}".utf8))
         XCTAssertFalse(empty.available)
         XCTAssertNil(empty.todayUsd)
+        XCTAssertFalse(empty.counting)
+        let counting = try JSONDecoder().decode(
+            SpendSection.self, from: Data(#"{"available": true, "counting": true}"#.utf8))
+        XCTAssertTrue(counting.counting)
         let full = try JSONDecoder().decode(SpendSection.self, from: Data("""
         {"available": true, "today_usd": 469.23, "today_turns": 7302,
          "days": [{"day": "2026-12-06", "cost_usd": 469.23}, {"day": "x"}], "priced": "api"}
@@ -369,8 +394,9 @@ final class DashboardRulesTests: XCTestCase {
             sample(60, cpu: 70, ram: 68, ping: 5, bat: 95, source: "ac"),
         ]
         let series = MachineChartRules.series(VitalsHistory(samples: samples))
-        XCTAssertEqual(series.map(\.label), ["cpu", "gpu", "ram", "net round trip", "battery"])
-        XCTAssertEqual(series.map(\.now), ["70%", "—", "68%", "5 ms", "95%"])
+        XCTAssertEqual(series.map(\.label), ["cpu", "gpu", "ram", "net round trip", "battery",
+                                                "chip (hottest)"])
+        XCTAssertEqual(series.map(\.now), ["70%", "—", "68%", "5 ms", "95%", "—"])
         XCTAssertEqual(series[0].note, "peak 92%")
         XCTAssertEqual(series[1].note, "—")
         XCTAssertEqual(series[2].note, "peak 68%")
@@ -402,6 +428,65 @@ final class DashboardRulesTests: XCTestCase {
         XCTAssertEqual(series[1].now, "60%")
         XCTAssertEqual(series[1].note, "peak 60%")
         XCTAssertEqual(series[1].runs.flatMap { $0 }.map(\.y), [30, 60])
+    }
+
+    private func sensors(_ ts: Double, chip: Int?, fans: [Int?]) -> VitalsHistory.Sample {
+        VitalsHistory.Sample(ts: ts, chipC: chip, fanRpm: fans)
+    }
+
+    func testTheChipAndFanRowsSayTheirWords() {
+        let series = MachineChartRules.series(VitalsHistory(samples: [
+            sensors(0, chip: 68, fans: [1200, 900]), sensors(15, chip: 98, fans: [0, nil])]))
+        XCTAssertEqual(series.map(\.label).suffix(3), ["chip (hottest)", "fan 1", "fan 2"])
+        XCTAssertEqual(series.map(\.now).suffix(3), ["98 °C", "off", "—"])
+        XCTAssertEqual(series[5].spoken, "hottest chip sensor")
+        XCTAssertEqual(series[5].top, 110)
+        XCTAssertNil(series[5].threshold)
+        XCTAssertNil(series[6].threshold)
+        XCTAssertEqual(series[6].spoken, "fan 1")
+        XCTAssertEqual(series[6].top, 1320, accuracy: 0.001)
+        XCTAssertEqual(series[7].top, 1000)
+        XCTAssertEqual(series[5].note, "peak 98 °C")
+        let running = MachineChartRules.series(VitalsHistory(samples: [
+            sensors(0, chip: 1, fans: [4950]), sensors(15, chip: 1, fans: [4950])]))
+        XCTAssertEqual(running.last?.now, "4950 rpm")
+    }
+
+    func testNoFanRowsWithoutFans() {
+        let series = MachineChartRules.series(VitalsHistory(samples: [
+            sensors(0, chip: 50, fans: []), sensors(15, chip: 50, fans: [])]))
+        XCTAssertFalse(series.contains { $0.label.hasPrefix("fan") })
+    }
+
+    func testAMissedNewestFanReadingIsADash() {
+        let series = MachineChartRules.series(VitalsHistory(samples: [
+            sensors(0, chip: 50, fans: [3000, 3100]), sensors(15, chip: nil, fans: [])]))
+        XCTAssertEqual(series.map(\.now).suffix(3), ["—", "—", "—"])
+        XCTAssertEqual(series.last?.label, "fan 2")
+    }
+
+    func testTheTwoColumnsAreFixed() {
+        let series = MachineChartRules.series(VitalsHistory(samples: [
+            sensors(0, chip: 50, fans: [1, 2]), sensors(15, chip: 50, fans: [1, 2])]))
+        let split = MachineChartRules.columns(series)
+        XCTAssertEqual(split.left.map(\.label), ["cpu", "gpu", "ram", "chip (hottest)"])
+        XCTAssertEqual(split.right.map(\.label), ["net round trip", "battery", "fan 1", "fan 2"])
+    }
+
+    func testTheSensorKeysDecodeTolerantly() throws {
+        func decode(_ json: String) throws -> VitalsHistory.Sample {
+            try JSONDecoder().decode(VitalsHistory.Sample.self, from: Data(json.utf8))
+        }
+        let full = try decode(#"{"ts": 1, "chip_c": 71, "fan_rpm": [4950, null]}"#)
+        XCTAssertEqual(full.chipC, 71)
+        XCTAssertEqual(full.fanRpm, [4950, nil])
+        for json in [#"{"ts": 1}"#, #"{"ts": 1, "chip_c": null, "fan_rpm": null}"#,
+                     #"{"ts": 1, "chip_c": "hot", "fan_rpm": "fast"}"#] {
+            let sample = try decode(json)
+            XCTAssertNil(sample.chipC, json)
+            XCTAssertEqual(sample.fanRpm, [], json)
+            XCTAssertEqual(sample.ts, 1, json)
+        }
     }
 
     func testRunsBreakOnNilAndOnALongSilence() {
