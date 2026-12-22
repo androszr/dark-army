@@ -1150,7 +1150,8 @@ def mission_argv(executable: str, agents_json: str, allowed_tools,
 
 def adhoc_guard(*, root: str, project: str, roots: Iterable[str],
                 in_flight: Iterable[dict], tool: str, now: float,
-                last_attempt: Optional[float] = None) -> tuple:
+                last_attempt: Optional[float] = None,
+                lead_tab: bool = False) -> tuple:
     """Whether an assistant may be started in `root` right now. `(ok, detail)`.
 
     `guard`'s sibling for a launch with no card behind it: pure, judged at the
@@ -1164,6 +1165,13 @@ def adhoc_guard(*, root: str, project: str, roots: Iterable[str],
     bound. The order is deliberate: the cheap shape checks, then the three
     time-and-place bounds, then the folder — so somebody pressing twice hears
     the cooldown rather than a complaint about a folder that is fine.
+
+    `lead_tab` (set only inside `_spawn_mission_terminal`, never by a payload)
+    skips the machine-wide and per-project bounds: a Lead Agents terminal is
+    spawned with its own minted `--session-id` on a pty handle Dark Army
+    records, so it is never bound by elimination and has nothing to race
+    (`_candidate_matches` refuses to take its row for a card's). The tool
+    checks, the cooldown and the folder tests run unchanged.
     """
     tool = str(tool or "")
     if not tool:
@@ -1175,7 +1183,7 @@ def adhoc_guard(*, root: str, project: str, roots: Iterable[str],
 
     if last_attempt is not None and now - last_attempt < DISPATCH_COOLDOWN:
         return False, COOLDOWN_REFUSAL
-    pending = list(in_flight or ())
+    pending = [] if lead_tab else list(in_flight or ())
     if len(pending) >= MAX_CONCURRENT_DISPATCH:
         return False, MACHINE_BUSY_REFUSAL
     if project and any((c.get("project") or "") == project for c in pending):
@@ -1230,6 +1238,29 @@ def partner_applies(card: dict) -> bool:
             and str(card.get("kind") or "") not in ("scout", goals.KIND_GOAL))
 
 
+#: The line a card started in a sped-up project carries (`docs/speed-up.md`).
+#: It is permission, never a demand: the orchestrating session splits only a
+#: plan whose steps partition into parts touching different files.
+SPEED_UP_LINE = (
+    "Speed-up: on. This project is sped up: where the plan's steps split "
+    "into parts that touch different files, you may build those parts in "
+    "parallel (see implement.md, *Splitting a sped-up card*)."
+)
+
+
+def speed_up_applies(card: dict) -> bool:
+    """Whether a Start on `card` carries `SPEED_UP_LINE`: the transient
+    `speed_up` flag the dispatch hands in for a sped-up project, a Claude
+    card with a plan, and not a scout, a goal or a goal's child. Mirrors
+    `partner_applies`; absent flag is today's prompt, byte for byte."""
+    card = card or {}
+    return (bool(card.get("speed_up"))
+            and str(card.get("tool") or "") == "claude"
+            and bool(str(card.get("plan_path") or "").strip())
+            and not str(card.get("goal_id") or "")
+            and str(card.get("kind") or "") not in ("scout", goals.KIND_GOAL))
+
+
 def start_prompt(card: dict) -> str:
     """The prompt a Start session opens with.
 
@@ -1269,6 +1300,8 @@ def start_prompt(card: dict) -> str:
     # The partner line rides the plan branch only, and only on a Claude card
     # whose switch is on; an off card's prompt is byte-for-byte today's.
     partner = "\n\n" + PARTNER_LINE if partner_applies(card) else ""
+    if speed_up_applies(card):
+        partner += "\n\n" + SPEED_UP_LINE
     return preamble + (
         f"Plan: {path}\n\n"
         f"Read that plan first, then run: /buildidea implement {path}\n"

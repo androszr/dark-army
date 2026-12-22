@@ -504,10 +504,14 @@ def test_the_chief_status_line_is_the_hosts_word_for_word():
              "propose, your recommendation first and marked recommended, and "
              "Stand by for now last. Do not use AskUserQuestion for this; I will "
              "answer with a number or press Go.")
-    queue = (" End by filing up to three concrete next steps with "
-             "dark_army_queue_ask, your recommendation first, and say in one "
-             "line that they are in my queue. Never use AskUserQuestion.")
+    queue = (" End by filing what next in my question queue with "
+             "dark_army_queue_ask, lane next: up to three concrete next steps "
+             "you propose, your recommendation first, and Stand by for now as "
+             "the last option, then say in one line that they are in my queue. "
+             "Never use AskUserQuestion.")
     assert chief.STATUS_LINE.endswith(plain) != chief.STATUS_LINE.endswith(queue)
+    # The queue has landed, so the queue ending is the one in use.
+    assert chief.STATUS_LINE.endswith(queue)
     assert chief.STATUS_LINE.startswith("Status and next: answer in at most twelve short lines.")
 
 

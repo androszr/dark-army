@@ -86,4 +86,26 @@ final class CommChatTests: XCTestCase {
         feed.settleEcho("b", session: "s", refusal: "")
         XCTAssertEqual(feed.pending("s").first?.taken, true)
     }
+
+    func testABriefingFoldsWithItsChangeCount() {
+        let text = "BRIEFING from Dark Army \u{2014} tell the person what changed.\n\u{FF0B} a\n\u{21A9} b"
+        let fold = CommChat.fold(text)
+        XCTAssertEqual(fold?.kind, .briefing)
+        XCTAssertEqual(fold.map(CommChat.foldLine), "Briefing \u{00B7} 2 changes")
+        let tail = "BRIEFING from Dark Army \u{2014} x\n\u{FF0B} a\n\u{2026} and 5 more"
+        XCTAssertEqual(CommChat.fold(tail)?.changes, 6)
+    }
+
+    func testAPersonsOwnMentionOfABriefingIsNeverFolded() {
+        XCTAssertNil(CommChat.fold("please read the BRIEFING from Dark Army above"))
+        XCTAssertNil(CommChat.fold("BRIEFING: my notes"))
+        XCTAssertNil(CommChat.fold("continue"))
+    }
+
+    func testFoldLineWordsForZeroOneAndTwoChanges() {
+        XCTAssertEqual(CommChat.foldLine(CommChat.Fold(kind: .briefing, changes: 0)), "Briefing")
+        XCTAssertEqual(CommChat.foldLine(CommChat.Fold(kind: .briefing, changes: 1)), "Briefing \u{00B7} 1 change")
+        XCTAssertEqual(CommChat.foldLine(CommChat.Fold(kind: .briefing, changes: 2)), "Briefing \u{00B7} 2 changes")
+        XCTAssertEqual(CommChat.foldLine(CommChat.Fold(kind: .milestone, changes: 0)), "Card milestone")
+    }
 }

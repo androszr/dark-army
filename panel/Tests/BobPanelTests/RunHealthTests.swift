@@ -29,6 +29,52 @@ final class RunHealthTests: XCTestCase {
 
     // MARK: - text
 
+    func testFailedCallsReadAfterFixesWithTheirMostCommonKind() {
+        var h = fixture
+        h.failedCalls = 30
+        h.failedKind = "shell_exit"
+        XCTAssertEqual(RunHealthLine.text(h),
+                       "LARGE · 84t · 2.1M · ctx 65% · asks 3 · refusals 1 · attempt 2 · back 1 · fixes 2 · failed 30, mostly failing commands")
+        XCTAssertTrue(RunHealthLine.spoken(h).contains("30 failed tool calls, mostly failing commands"))
+        h.failedKind = "something a newer daemon invented"
+        XCTAssertTrue(RunHealthLine.text(h).hasSuffix(" · failed 30"))
+        XCTAssertTrue(RunHealthLine.spoken(h).contains("30 failed tool calls,") == false)
+    }
+
+    func testNilAndZeroFailedCallsDrawNothing() {
+        var h = fixture
+        for n in [nil, 0] as [Int?] {
+            h.failedCalls = n
+            XCTAssertFalse(RunHealthLine.text(h).contains("failed"))
+            XCTAssertFalse(RunHealthLine.spoken(h).contains("failed tool"))
+        }
+    }
+
+    func testEveryFailureKindHasItsWordAndAnUnknownHasNone() {
+        let words = ["blocked": "blocked", "bad_input": "bad tool input",
+                     "module_missing": "missing module",
+                     "not_found": "command not found",
+                     "shell_exit": "failing commands",
+                     "tool_server": "tool-server errors", "other": "other errors"]
+        for (kind, word) in words {
+            XCTAssertEqual(RunHealthLine.failureWord(kind), word)
+        }
+        XCTAssertNil(RunHealthLine.failureWord("connection refused"))
+        XCTAssertNil(RunHealthLine.failureWord(""))
+    }
+
+    func testFailedCallsDecodePresentAbsentAndWrongTyped() throws {
+        let present = try card(#"{"id":"c","run_health":{"class":"large","failed_calls":30,"failed_kind":"shell_exit"}}"#)
+        XCTAssertEqual(present.runHealth?.failedCalls, 30)
+        XCTAssertEqual(present.runHealth?.failedKind, "shell_exit")
+        let absent = try card(#"{"id":"c","run_health":{"class":"large"}}"#)
+        XCTAssertNil(absent.runHealth?.failedCalls)
+        XCTAssertEqual(absent.runHealth?.failedKind, "")
+        let wrong = try card(#"{"id":"c","run_health":{"class":"large","failed_calls":"x","failed_kind":7}}"#)
+        XCTAssertNotNil(wrong.runHealth)
+        XCTAssertNil(wrong.runHealth?.failedCalls)
+    }
+
     func testTheLineReadsTheSizeWordFirstThenEveryCount() {
         XCTAssertEqual(RunHealthLine.text(fixture),
                        "LARGE · 84t · 2.1M · ctx 65% · asks 3 · refusals 1 · attempt 2 · back 1 · fixes 2")
