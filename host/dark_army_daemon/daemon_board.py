@@ -20408,6 +20408,8 @@ class BoardVerbsMixin:
         door = "" if missing else str(settled.get("door") or "")
         await self._board_call("record_review_verdict", card_id, verdict, tip,
                                stored)
+        if verdict == "stop":
+            self._chief_review_stopped(card_id)
         # A SHIP stopped for a missing field says so, never "ship it" alone.
         gaps = {"missing": ", ".join(missing)} if missing else {}
         risk = await self._stored_change_risk(card_id)
