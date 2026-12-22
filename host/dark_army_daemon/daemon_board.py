@@ -6445,6 +6445,14 @@ class BoardVerbsMixin:
                 str(card.get("area") or ""), list(shown.values()))
             name = dispatch.stacked_title(agent, len(batch))
             argv = dispatch.with_session_name(card["tool"], argv, name)
+        # What the Claude app calls the session: the tab's own name. Not on
+        # a local or router model, which the app cannot follow.
+        given_name = ""
+        if (batch is None and card["tool"] == "claude"
+                and not dispatch.local_tag(launch_model)
+                and not dispatch.router_name(launch_model)):
+            given_name = name
+            argv = dispatch.with_session_name(card["tool"], argv, name)
         # Which Claude account the session runs on, chosen now — a card that
         # waited in the queue chooses with this instant's readings
         # (`docs/launch-accounts.md`). Claude only; `""` while the switch is
@@ -6527,6 +6535,7 @@ class BoardVerbsMixin:
             origin.stamp("card-start", card["id"], next_stage), slot="main",
             model=launch_model, effort=launch_effort,
             fallback=launch_fallback, picked=launch_picked,
+            launch_name=given_name,
             provider=card["tool"])
         try:
             spawned, spawn_detail, shell_pid = await spawner(
@@ -7570,11 +7579,13 @@ class BoardVerbsMixin:
         argv = dispatch.with_fallback(dispatch.argv_for(
             tool, executable, prompt, model=r_model, effort=r_effort),
             r_fallback)
+        name = ("refine: " + (card.get("title") or "card"))[:40]
         self._note_launch_plan(
             origin.stamp("card-refine", card["id"], "bc-planner"),
             slot="refine", model=r_model, effort=r_effort,
-            fallback=r_fallback, picked=r_picked, provider=tool)
-        name = ("refine: " + (card.get("title") or "card"))[:40]
+            fallback=r_fallback, picked=r_picked, provider=tool,
+            launch_name=name)
+        argv = dispatch.with_session_name(tool, argv, name)
         # The account the planning session runs on (`docs/launch-accounts.md`).
         argv, run_account = await self._account_wrap(tool, argv)
         # Before the spawn await, for `_dispatch_card_locked`'s stated reason:
@@ -8358,10 +8369,12 @@ class BoardVerbsMixin:
         argv = dispatch.with_fallback(dispatch.argv_for(
             "claude", executable, brief, model=c_model, effort=c_effort),
             c_fallback)
+        name = ("ask: " + (card.get("title") or "card"))[:40]
         self._note_launch_plan(
             origin.stamp("card-consult", cid), slot="main", model=c_model,
-            effort=c_effort, fallback=c_fallback, picked=c_picked)
-        name = ("ask: " + (card.get("title") or "card"))[:40]
+            effort=c_effort, fallback=c_fallback, picked=c_picked,
+            launch_name=name)
+        argv = dispatch.with_session_name("claude", argv, name)
         # Which Claude account the consult runs on (`docs/launch-accounts.md`).
         argv, _account = await self._account_wrap("claude", argv)
         # Before the spawn await, for `_dispatch_card_locked`'s stated reason:
@@ -9354,9 +9367,11 @@ class BoardVerbsMixin:
                 argv, _account = await self._wrap_on_account(
                     argv, account, reason)
             else:
-                argv = self._split_wrap(argv)
+                argv = self._split_wrap(self._remote_wrap(
+                    argv, launch_accounts.main_account()))
         else:
-            argv = self._split_wrap(argv)
+            argv = self._split_wrap(self._remote_wrap(
+                argv, launch_accounts.main_account()))
         if role_model:
             # Keyed on the session id the argv names (`--session-id`), so a
             # Chief and a Lead opened back to back each claim their own plan.
@@ -19649,11 +19664,12 @@ class BoardVerbsMixin:
             argv = dispatch.with_fallback(dispatch.argv_for(
                 tool, executable, prompt, model=f_model, effort=f_effort),
                 f_fallback)
+            name = ("fix: " + (card.get("title") or "card"))[:40]
             self._note_launch_plan(
                 origin.stamp("card-merge-fix", cid), slot="main",
                 model=f_model, effort=f_effort, fallback=f_fallback,
-                picked=f_picked, provider=tool)
-            name = ("fix: " + (card.get("title") or "card"))[:40]
+                picked=f_picked, provider=tool, launch_name=name)
+            argv = dispatch.with_session_name(tool, argv, name)
             argv, _account = await self._account_wrap(tool, argv)
             spawner = dispatch.spawner(self._launcher_for(cid, None))
             where = {"cwd": path} if path and path != root else {}
@@ -19729,11 +19745,12 @@ class BoardVerbsMixin:
             argv = dispatch.with_fallback(dispatch.argv_for(
                 "claude", executable, prompt, model=v_model, effort=v_effort),
                 v_fallback)
+            name = ("review: " + (card.get("title") or "card"))[:40]
             self._note_launch_plan(
                 origin.stamp("card-review", cid), slot="review",
                 model=v_model, effort=v_effort, fallback=v_fallback,
-                picked=v_picked)
-            name = ("review: " + (card.get("title") or "card"))[:40]
+                picked=v_picked, launch_name=name)
+            argv = dispatch.with_session_name("claude", argv, name)
             argv, _account = await self._account_wrap("claude", argv)
             baseline = self._live_session_ids()
             spawner = dispatch.spawner(self._launcher_for(cid, None))
@@ -20329,11 +20346,12 @@ class BoardVerbsMixin:
             argv = dispatch.with_fallback(dispatch.argv_for(
                 "claude", executable, prompt, model=m_model, effort=m_effort),
                 m_fallback)
+            name = ("review+merge: " + (card.get("title") or "card"))[:40]
             self._note_launch_plan(
                 origin.stamp("card-review-merge", cid), slot="review",
                 model=m_model, effort=m_effort, fallback=m_fallback,
-                picked=m_picked)
-            name = ("review+merge: " + (card.get("title") or "card"))[:40]
+                picked=m_picked, launch_name=name)
+            argv = dispatch.with_session_name("claude", argv, name)
             argv, _account = await self._account_wrap("claude", argv)
             baseline = self._live_session_ids()
             spawner = dispatch.spawner(self._launcher_for(cid, None))
@@ -22908,19 +22926,29 @@ class BoardVerbsMixin:
         if str(tool or "") != "claude":
             return argv, ""
         if not self.launch_accounts_enabled:
-            return self._split_wrap(argv), ""
+            return self._split_wrap(self._remote_wrap(
+                argv, launch_accounts.main_account())), ""
         account, reason = self._launch_account_for(
             "claude", ceiling=ceiling, unknown_holds=unknown_holds)
         return await self._wrap_on_account(argv, account, reason)
+
+    @staticmethod
+    def _remote_wrap(argv: list, account: dict) -> list:
+        """`argv` with `dispatch.REMOTE_CONTROL_FLAG` when this account's
+        sessions start with Remote Control on. Applied to the plain argv,
+        before `_split_wrap` and the account lead: the flag goes straight
+        after the executable."""
+        if launch_accounts.remote_control_for(account):
+            return dispatch.remote_control_argv(argv)
+        return list(argv)
 
     async def _wrap_on_account(self, argv: list, account: dict,
                                reason: str) -> tuple:
         """`(argv, label)` for a Claude launch on an account already chosen.
         The folder is re-checked on the executor (gone: Main, reason `folder
-        missing`); a session on an account whose sessions start with Remote
-        Control on (`launch_accounts.remote_control_for`, the second account
-        by default) gets `dispatch.REMOTE_CONTROL_FLAG`; then the argv lead.
-        Main's argv is untouched, byte for byte."""
+        missing`); then `_remote_wrap` (every account, Main included, unless
+        it stored Remote Control off); then the argv lead, which Main has
+        none of."""
         argv = list(argv)
         folder = str(account.get("config_dir") or "")
         if folder:
@@ -22938,10 +22966,8 @@ class BoardVerbsMixin:
             await asyncio.get_running_loop().run_in_executor(
                 None, self._copy_trust_to_account, folder)
         label = str(account.get("label") or launch_accounts.MAIN_LABEL)
-        remote = bool(folder) and launch_accounts.remote_control_for(
-            account, self.launch_accounts)
-        if remote:
-            argv = dispatch.remote_control_argv(argv)
+        remote = launch_accounts.remote_control_for(account)
+        argv = self._remote_wrap(argv, account)
         logger.info("launch account: %s (%s)%s", label, reason,
                     ", Remote Control on" if remote else "")
         # Split traffic: led after the account's own lead, and only on a
@@ -23254,13 +23280,16 @@ class BoardVerbsMixin:
 
     def _note_launch_plan(self, stamp: str, *, slot: str, model: str,
                           effort: str, fallback: str, picked: str,
-                          provider: str = "claude") -> None:
+                          provider: str = "claude",
+                          launch_name: str = "") -> None:
         """Remember what this launch meant to run on, under its origin stamp,
         for the session that carries the stamp to claim
         (`_after_state_step`). In memory, on the loop, bounded to 64 entries;
         an entry older than the bind window is dropped. `ROLE_TABLE` is
         Claude's, so only a Claude launch remembers its pin as `preferred`:
-        a Codex or Grok run is judged against its own model alone."""
+        a Codex or Grok run is judged against its own model alone.
+        `launch_name` is the `--name` this launch passed for the Claude app,
+        kept so `_session_name` does not read it back as a name."""
         if not stamp:
             return
         plans = self.__dict__.setdefault("_launch_plans", {})
@@ -23274,6 +23303,8 @@ class BoardVerbsMixin:
                if str(provider or "") == "claude" else "")
         if picked == "table" and pin and model != pin:
             entry["preferred"] = pin
+        if launch_name and str(provider or "") == "claude":
+            entry["launch_name"] = str(launch_name)
         plans[stamp] = entry
         while len(plans) > 64:
             plans.pop(next(iter(plans)))

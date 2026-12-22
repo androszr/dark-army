@@ -3905,7 +3905,7 @@ def test_add_runs_the_setup_on_the_worker_then_saves_and_signs_in(
     folder.mkdir()
     ran = []
     monkeypatch.setattr(account_setup, "set_up",
-                        lambda d: ran.append(("set_up", d)) or (True, ""))
+                        lambda d, _a=None: ran.append(("set_up", d)) or (True, ""))
     monkeypatch.setattr(account_setup, "status", lambda d: "current")
     daemon = _AccountDaemon()
     instance = _action_app(_daemon=daemon)
@@ -4001,14 +4001,14 @@ def test_a_set_up_that_worked_with_a_note_is_not_a_refusal(monkeypatch, tmp_path
     folder = tmp_path / "acct"
     folder.mkdir()
     monkeypatch.setattr(account_setup, "set_up",
-                        lambda d: (True, "it keeps a status line of its own"))
+                        lambda d, _a=None: (True, "it keeps a status line of its own"))
     monkeypatch.setattr(account_setup, "status", lambda d: "foreign_statusline")
     instance = _action_app(_daemon=_AccountDaemon())
     instance._open_account_login = lambda _id: None
     _dispatch(instance, "add_launch_account", {"label": "Work", "folder": str(folder)})
     assert instance._account_error == ""
     assert instance._account_note == "it keeps a status line of its own"
-    monkeypatch.setattr(account_setup, "set_up", lambda d: (False, "unreadable"))
+    monkeypatch.setattr(account_setup, "set_up", lambda d, _a=None: (False, "unreadable"))
     acc_id = instance._settings["launch_accounts"][0]["id"]
     _dispatch(instance, "repair_launch_account", acc_id)
     assert instance._account_error == "unreadable"

@@ -8401,7 +8401,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             self._history_write(
                 "upsert_session", session_id,
                 cost_usd=data.get("cost_usd"), cost_source=history.COST_MEASURED,
-                title=data.get("session_name") or None,
+                title=(None if str(data.get("session_name") or "").strip()
+                       == self._given_launch_name(session_id)
+                       else data.get("session_name") or None),
                 primary_model=data.get("model_id") or None,
                 cwd=data.get("cwd") or None,
                 last_seen=time.time(),
@@ -14105,6 +14107,15 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         self._nicknames_shown = assigned
         return assigned
 
+    def _given_launch_name(self, sid: str, stub=None) -> str:
+        """The `--name` Dark Army started this session with, or `""`: off the
+        live state's `launch_plan`, else the finished row's copy."""
+        plan = ((self._session_states.get(sid) or {}).get("launch_plan")
+                or (stub or {}).get("launch_plan"))
+        if not isinstance(plan, dict):
+            return ""
+        return str(plan.get("launch_name") or "").strip()
+
     def _session_name(self, sid: str, stub: dict, transcript,
                       reg=None) -> str:
         """Best available human name for a session, in order of authority.
@@ -14130,7 +14141,11 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         4. UNNAMED_SESSION. A session that genuinely has no name should say so,
            rather than wear a session id or a slug as a disguise.
         """
-        if reg is not None and reg.named_by_user:
+        # The `--name` Dark Army passed for the Claude app comes back through
+        # all three of Claude Code's channels; a row does not wear it.
+        given = self._given_launch_name(sid, stub)
+        if (reg is not None and reg.named_by_user
+                and reg.name.strip() != given):
             return reg.name.strip()
 
         if stub.get("provider") == "grok":
@@ -14151,7 +14166,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
 
         metrics = self._session_metrics.get(sid) or {}
         statusline_name = (metrics.get("session_name") or "").strip()
-        if statusline_name:
+        if statusline_name and statusline_name != given:
             return statusline_name
 
         if transcript:
@@ -14174,7 +14189,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         derived_default = (reg is not None and reg.kind == "interactive"
                            and reg.name_source == "derived"
                            and reg.name.strip() == cli_name)
-        if cli_name and not derived_default \
+        if cli_name and cli_name != given and not derived_default \
                 and not _is_default_slug(cli_name, stub.get("project", "")):
             return cli_name
         return UNNAMED_SESSION
