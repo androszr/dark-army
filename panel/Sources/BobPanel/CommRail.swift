@@ -256,6 +256,11 @@ struct MissionTerminalColumn: View {
     /// from, handed in by the panel that owns `RowActions`; nil draws the
     /// chat's own card.
     var answers: (String) -> CommAnswers? = { _ in nil }
+    /// The dashboard is drawn over this column. His chat is then the right
+    /// column's (`ChiefPlacement.missionOnScreen`), so it is not mounted here
+    /// too: two panes would hold two drafts and two heartbeats. Leads' chats
+    /// and every terminal stay mounted.
+    var covered = false
 
     /// Open is the column's only verb, so in flight it *is* opening and
     /// the header may say "starting".
@@ -794,7 +799,10 @@ struct MissionTerminalColumn: View {
                     }
                 }
                 if activeAlive, !activeSession.isEmpty {
-                    if showsChat {
+                    if showsChat, covered, extra?.chief == true {
+                        Color.clear
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else if showsChat {
                         MissionChatPane(session: activeSession, client: client,
                                         status: status,
                                         onInputFocus: onInputFocus,

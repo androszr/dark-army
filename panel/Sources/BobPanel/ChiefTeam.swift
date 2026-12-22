@@ -230,47 +230,42 @@ struct ChiefTeamPanel: View {
         let leads = ChiefTeamRules.leads(mission: snapshot.mission)
         let chain = snapshot.mission.chiefChain
         let under = ChiefTeamRules.underWay(chain: chain, cards: snapshot.board.cards)
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                heading(ChiefTeamRules.teamHeading(count: leads.count))
-                ForEach(leads, id: \.tabId) { lead in leadRow(lead) }
-                if !under.cards.isEmpty {
-                    heading(ChiefTeamRules.underWayHeading(count: under.cards.count + under.more))
-                    ForEach(under.cards) { card in cardRow(card) }
-                    if under.more > 0 {
-                        Text("+\(under.more) more")
-                            .font(Theme.mono(10))
-                            .foregroundStyle(Theme.faint)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 4)
-                    }
+        return VStack(alignment: .leading, spacing: 0) {
+            heading(ChiefTeamRules.teamHeading(count: leads.count))
+            ForEach(leads, id: \.tabId) { lead in leadRow(lead) }
+            if !under.cards.isEmpty {
+                heading(ChiefTeamRules.underWayHeading(count: under.cards.count + under.more))
+                ForEach(under.cards) { card in cardRow(card) }
+                if under.more > 0 {
+                    Text("+\(under.more) more")
+                        .font(Theme.mono(10))
+                        .foregroundStyle(Theme.faint)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 4)
                 }
-                if !chain.landed.isEmpty {
-                    heading(ChiefTeamRules.landedHeading)
-                    ForEach(chain.landed, id: \.cardId) { landed in
-                        Text(ChiefTeamRules.landedLine(landed))
-                            .font(Theme.mono(11))
-                            .foregroundStyle(Theme.dim)
-                            .lineLimit(2)
-                            .truncationMode(.tail)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 3)
-                    }
-                }
-                Button {
-                    PanelAnalytics.track("chief_team_pressed", ["target": "chat_here"])
-                    onBringChatHere()
-                } label: {
-                    Text(ChiefTeamRules.footerLink)
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.accent)
-                }
-                .buttonStyle(.plain)
-                .clickable()
-                .padding(14)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            if !chain.landed.isEmpty {
+                heading(ChiefTeamRules.landedHeading)
+                ForEach(chain.landed, id: \.cardId) { landed in
+                    ColumnText(text: ChiefTeamRules.landedLine(landed), size: 11,
+                               color: Theme.dim, lineLimit: 2)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 3)
+                }
+            }
+            Button {
+                PanelAnalytics.track("chief_team_pressed", ["target": "chat_here"])
+                onBringChatHere()
+            } label: {
+                Text(ChiefTeamRules.footerLink)
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.accent)
+            }
+            .buttonStyle(.plain)
+            .clickable()
+            .padding(14)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func heading(_ text: String) -> some View {
@@ -296,66 +291,67 @@ struct ChiefTeamPanel: View {
         let waiting = ChiefTeamRules.waitingLine(
             ChiefTeamRules.queue(tabId: lead.tabId, mission: mission, agent: agent))
         let open = expanded == lead.tabId
+        let subject = "lead:\(lead.tabId)"
+        let toggle = {
+            if !open { PanelAnalytics.track("chief_team_pressed", ["target": "lead_preview"]) }
+            expanded = open ? nil : lead.tabId
+        }
         let openedAt = lead.tabId == "main"
             ? mission.openedAt
             : mission.tabs.first(where: { $0.id == lead.tabId })?.openedAt ?? 0
         return VStack(alignment: .leading, spacing: 3) {
-            Button {
-                if !open { PanelAnalytics.track("chief_team_pressed", ["target": "lead_preview"]) }
-                expanded = open ? nil : lead.tabId
-            } label: {
-                HStack(alignment: .top, spacing: 8) {
-                    face(agent: agent, bucket: bucket, name: name)
-                    VStack(alignment: .leading, spacing: 1) {
-                        HStack(spacing: 6) {
-                            Text(name)
-                                .font(Theme.mono(11, weight: .semibold))
-                                .foregroundStyle(Theme.text)
-                                .lineLimit(1)
-                            if let agent {
-                                let meta = meta(agent: agent, bucket: bucket)
-                                if !meta.isEmpty {
-                                    Text(meta)
-                                        .font(Theme.mono(10))
-                                        .foregroundStyle(Theme.faint)
-                                        .lineLimit(1)
-                                }
+            HStack(alignment: .top, spacing: 8) {
+                face(agent: agent, bucket: bucket, name: name)
+                    .allowsHitTesting(false)
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 6) {
+                        ColumnText(text: name, size: 11, weight: .semibold, color: Theme.text,
+                                   lineLimit: 1, onPress: toggle, pressIsLocal: true, pressSubject: subject)
+                        if let agent {
+                            let meta = meta(agent: agent, bucket: bucket)
+                            if !meta.isEmpty {
+                                Text(meta)
+                                    .font(Theme.mono(10))
+                                    .foregroundStyle(Theme.faint)
+                                    .lineLimit(1)
+                                    .allowsHitTesting(false)
                             }
-                        }
-                        Group {
-                            if let agent {
-                                Text(ChiefTeamRules.jobWords(agent: agent))
-                            } else {
-                                resting(openedAt: openedAt)
-                            }
-                        }
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.dim)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        if let waiting {
-                            Text("\u{29D7} \(waiting.headline) \u{00B7} \(waiting.excerpt)")
-                                .font(Theme.mono(10))
-                                .foregroundStyle(Theme.attention)
-                                .lineLimit(2)
-                                .truncationMode(.tail)
                         }
                     }
-                    Spacer(minLength: 0)
+                    if let agent {
+                        jobText(ChiefTeamRules.jobWords(agent: agent), toggle: toggle, subject: subject)
+                    } else {
+                        resting(openedAt: openedAt, toggle: toggle, subject: subject)
+                    }
+                    if let waiting {
+                        ColumnText(text: "\u{29D7} \(waiting.headline) \u{00B7} \(waiting.excerpt)",
+                                   size: 10, color: Theme.attention, lineLimit: 2,
+                                   onPress: toggle, pressIsLocal: true, pressSubject: subject)
+                    }
                 }
-                .contentShape(Rectangle())
+                Spacer(minLength: 0)
             }
-            .buttonStyle(.plain)
+            // The words sit above the button: the row's face and empty space
+            // press it, and so does a plain click on a word.
+            .background {
+                Button {
+                    ColumnPress.settle([subject])
+                    toggle()
+                } label: { Color.clear.contentShape(Rectangle()) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel([name,
+                                         agent.map { ChiefTeamRules.jobWords(agent: $0) }
+                                             ?? ChiefTeamRules.restingWords(
+                                                 openedAt: openedAt, asOf: Date().timeIntervalSince1970),
+                                         waiting.map { "\($0.headline) \u{00B7} \($0.excerpt)" } ?? ""]
+                        .filter { !$0.isEmpty }.joined(separator: ", "))
+            }
             .clickable()
             if open, let agent {
                 let said = agent.lastSummary.isEmpty ? agent.lastText : agent.lastSummary
                 VStack(alignment: .leading, spacing: 6) {
                     if !said.isEmpty {
-                        Text(said)
-                            .font(Theme.mono(10))
-                            .foregroundStyle(Theme.dim)
-                            .lineLimit(2)
-                            .truncationMode(.tail)
+                        ColumnText(text: said, size: 10, color: Theme.dim, lineLimit: 2)
                     }
                     Button("Open") {
                         PanelAnalytics.track("chief_team_pressed", ["target": "lead_open"])
@@ -372,18 +368,28 @@ struct ChiefTeamPanel: View {
         .padding(.vertical, 5)
     }
 
+    /// The row's second line: selectable, and a plain press on it toggles.
+    private func jobText(_ words: String, toggle: @escaping () -> Void,
+                         subject: String) -> some View {
+        ColumnText(text: words, size: 11, color: Theme.dim, lineLimit: 1,
+                   onPress: toggle, pressIsLocal: true, pressSubject: subject)
+    }
+
     /// A Lead with no row, aged against the panel's own clock: the
     /// snapshot's stands still while nothing changes.
     @ViewBuilder
-    private func resting(openedAt: Double) -> some View {
+    private func resting(openedAt: Double, toggle: @escaping () -> Void,
+                         subject: String) -> some View {
         if client.visible {
             TimelineView(.periodic(from: .now, by: 5)) { context in
-                Text(ChiefTeamRules.restingWords(
-                    openedAt: openedAt, asOf: context.date.timeIntervalSince1970))
+                jobText(ChiefTeamRules.restingWords(
+                    openedAt: openedAt, asOf: context.date.timeIntervalSince1970),
+                        toggle: toggle, subject: subject)
             }
         } else {
-            Text(ChiefTeamRules.restingWords(
-                openedAt: openedAt, asOf: Date().timeIntervalSince1970))
+            jobText(ChiefTeamRules.restingWords(
+                openedAt: openedAt, asOf: Date().timeIntervalSince1970),
+                    toggle: toggle, subject: subject)
         }
     }
 
@@ -434,11 +440,8 @@ struct ChiefTeamPanel: View {
         let health = card.runHealth
         let figures = RunFigures.line(card.runFigures)
         return VStack(alignment: .leading, spacing: 2) {
-            Text(card.title)
-                .font(Theme.mono(11, weight: .semibold))
-                .foregroundStyle(Theme.text)
-                .lineLimit(1)
-                .truncationMode(.tail)
+            ColumnText(text: card.title, size: 11, weight: .semibold, color: Theme.text,
+                       lineLimit: 1)
             if let health {
                 Text(RunHealthLine.text(health))
                     .font(Theme.mono(10))
