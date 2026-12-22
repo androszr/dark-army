@@ -138,6 +138,16 @@ final class ColumnTextTests: XCTestCase {
 
     private func wait() { PumpWait.turn(0.2) }
 
+    /// A wait no slow runner can outlast: a test about a press that is still
+    /// waiting ends the wait itself, never by the clock.
+    private func holdPresses() { ChatProseTextView.clickWait = { 600 } }
+
+    /// What the timer does when the wait is over.
+    private func endTheWait() {
+        ColumnPress.settle([])
+        PumpWait.turn(0.05)
+    }
+
     private func texts(in view: NSView) -> [ChatProseTextView] {
         var out: [ChatProseTextView] = []
         if let hit = view as? ChatProseTextView { out.append(hit) }
@@ -226,10 +236,13 @@ final class ColumnTextTests: XCTestCase {
 
     func testDoubleTripleShiftAndRightClicksNeverAnswer() throws {
         let (_, view) = try optionView()
+        holdPresses()
         press(view)
+        XCTAssertTrue(ColumnPress.view === view)
         press(view, clicks: 2)
-        wait()
+        endTheWait()
         XCTAssertEqual(answers, [], "a double click")
+        ChatProseTextView.clickWait = { 0.05 }
         press(view, clicks: 3)
         wait()
         view.setSelectedRange(NSRange(location: 0, length: 0))
@@ -345,7 +358,7 @@ final class ColumnTextTests: XCTestCase {
     }
 
     func testSendTakesAPickStillWaiting() throws {
-        ChatProseTextView.clickWait = { 0.4 }
+        holdPresses()
         let json = """
             {"header": "One", "question": "Which part?",
              "options": [{"label": "First"}, {"label": "Second"}]}
@@ -369,30 +382,30 @@ final class ColumnTextTests: XCTestCase {
         let field = try XCTUnwrap(fields(host).last)
         let box = field.convert(field.bounds, to: nil)
         click(host, at: NSPoint(x: box.minX + 20, y: box.minY - 16))
-        PumpWait.turn(0.6)
+        endTheWait()
         XCTAssertEqual(sent, [[2]])
     }
 
     func testAClickOnAnotherRowDropsTheWaitingAnswer() throws {
-        ChatProseTextView.clickWait = { 0.4 }
+        holdPresses()
         let (host, _) = try optionView()
         try clickWords(label, in: host)
         try clickGround("No", in: host)
-        PumpWait.turn(0.6)
+        endTheWait()
         XCTAssertEqual(answers, [2])
     }
 
     func testTheSecondAnswerClickedIsTheOneSent() throws {
-        ChatProseTextView.clickWait = { 0.4 }
+        holdPresses()
         let (host, _) = try optionView()
         try clickWords(label, in: host)
         try clickWords("No", in: host)
-        PumpWait.turn(0.6)
+        endTheWait()
         XCTAssertEqual(answers, [2])
     }
 
     func testAnotherQuestionsActionSendsTheWaitingAnswer() throws {
-        ChatProseTextView.clickWait = { 0.4 }
+        holdPresses()
         var sent: [String] = []
         let asks = [
             ChiefAsk(id: "a1", who: "One", question: "First?",
@@ -408,13 +421,13 @@ final class ColumnTextTests: XCTestCase {
         // The other question's row.
         try clickWords("Alpha", in: host)
         try clickGround("Delta", in: host)
-        PumpWait.turn(0.6)
+        endTheWait()
         XCTAssertEqual(sent.sorted(), ["a1:1", "a2:2"])
         // A drag across the other question's answer selects, and sends the first.
         sent = []
         try clickWords("Beta", in: host)
         press(try text("Gamma", in: host), dragTo: NSPoint(x: 30, y: 6))
-        PumpWait.turn(0.6)
+        endTheWait()
         XCTAssertEqual(sent, ["a1:2"])
     }
 
