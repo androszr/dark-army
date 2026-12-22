@@ -5855,18 +5855,20 @@ class BoardVerbsMixin:
             return {"ok": False, "detail": detail}
         return {"ok": True, "detail": detail, "root": root}
 
-    #: How many Backlog cards one `start_project` press will walk. Above
-    #: `board.MAX_QUEUED_PER_PROJECT` (8) plus the parallel clamp's ceiling
-    #: (4), so the bound can never truncate a batch that would otherwise have
-    #: fitted — by the twelfth card either the queue is full (the walk stops
-    #: on the store's own refusal) or every place is taken. It is also the
+    #: How many Backlog cards one `start_project` press will walk:
+    #: `board.MAX_QUEUED_PER_PROJECT` plus the parallel clamp's ceiling
+    #: (`daemon.BOARD_PARALLEL_MAX`, 4 — spelled here because that module is
+    #: still importing when this class is built), so the bound can never
+    #: truncate a batch that would otherwise have fitted — by the last card
+    #: either the queue is full (the walk stops on the store's own refusal)
+    #: or every place is taken. It is also the
     #: bound on how long `_dispatch_lock` is held: each card pays a
     #: `_known_project_roots()` and a `_claiming_session_ids()` hop, and no
     #: other Start may land meanwhile. If a batch is ever measured over a
     #: couple of seconds the fix is a smaller number here, never hoisting
     #: those reads out of the per-card judgment — that would be a second copy
     #: of it.
-    START_PROJECT_MAX_CARDS = 12
+    START_PROJECT_MAX_CARDS = board.MAX_QUEUED_PER_PROJECT + 4
 
     async def start_project(self, root: str) -> tuple:
         """Press Start on this project's whole Backlog, in board order. `(ok, detail)`
