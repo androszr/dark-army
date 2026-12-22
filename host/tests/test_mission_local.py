@@ -160,7 +160,9 @@ async def test_a_claude_tab_is_what_it_was(daemon, checkout, monkeypatch):
         ok, tab = await d.open_mission_tab()
         assert ok, tab
         argv = opened[-1]["argv"]
-        assert argv[0] == "/usr/local/bin/claude" and "--model" not in argv
+        # A Claude tab rides Lead Agents' own model row, never a local tag.
+        assert argv[0] == "/usr/local/bin/claude"
+        assert argv.count("--model") == 1 and TAG not in argv
         entry = next(e for e in d._mission["extras"] if e["id"] == tab)
         # The pre-change path, called directly under the same stubs: the
         # whole argv is equal byte for byte once each run's own session id

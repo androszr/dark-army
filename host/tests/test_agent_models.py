@@ -22,13 +22,19 @@ def test_every_shipped_cell_is_allowed():
 def test_shipped_covers_every_provider_with_provider_specific_main_defaults():
     assert set(m.SHIPPED) == set(m.PROVIDERS)
     assert {provider: m.SHIPPED[provider]["main"] for provider in m.PROVIDERS} == {
-        "claude": "", "codex": "gpt-6-sol", "grok": "",
+        "claude": m.SHIPPED["claude"]["main"], "codex": "gpt-6-sol", "grok": "",
     }
+    # The Claude builder session is the approved table's `main` row.
+    assert m.SHIPPED["claude"]["main"] in ("sonnet", "claude-sonnet-5-6")
 
 
 def test_shipped_codex_role_policy_is_exact():
     assert m.SHIPPED["codex"] == {
         "main": "gpt-6-sol",
+        "chief": "gpt-6-sol",
+        "lead": "gpt-6-sol",
+        "refine": "gpt-6-sol",
+        "review": "gpt-6-sol",
         "planner": "gpt-6-astra",
         "implementer": "gpt-6-sol",
         "verifier": "gpt-6-luna",
@@ -42,8 +48,11 @@ def test_shipped_codex_role_policy_is_exact():
 
 def test_shipped_preparer_is_the_existing_helper_model():
     """An untouched install prepares cards exactly as today."""
-    for provider in m.PROVIDERS:
+    for provider in ("codex", "grok"):
         assert m.SHIPPED[provider]["card-preparer"] == card_prepare.HELPER_MODELS[provider]
+    # Claude's is the approved table's row (plans/2026-12-22-model-per-role.md).
+    assert m.SHIPPED["claude"]["card-preparer"] in (
+        "sonnet", m.ROLE_TABLE["card-preparer"][0])
 
 
 # --- the allowlist -----------------------------------------------------------
@@ -157,7 +166,8 @@ def test_an_empty_string_is_an_explicit_default_not_absent():
     stored = {"agent_models": {"claude": {"planner": ""}}}
     assert m.resolve_global(stored)["claude"]["planner"] == ""
     absent = {"agent_models": {"claude": {}}}
-    assert m.resolve_global(absent)["claude"]["planner"] == "opus"
+    assert m.resolve_global(absent)["claude"]["planner"] == (
+        m.SHIPPED["claude"]["planner"])
 
 
 def test_resolve_prefers_override_over_global_over_shipped():
@@ -168,7 +178,8 @@ def test_resolve_prefers_override_over_global_over_shipped():
     table = m.resolve(settings, "/tmp/proj")
     assert table["claude"]["planner"] == "opus"        # override
     assert table["claude"]["verifier"] == "haiku"      # global
-    assert table["claude"]["bug-auditor"] == "sonnet"  # shipped
+    assert table["claude"]["bug-auditor"] == (
+        m.SHIPPED["claude"]["bug-auditor"])  # shipped
     other = m.resolve(settings, "/tmp/other")
     assert other["claude"]["planner"] == "sonnet"
 
@@ -225,9 +236,10 @@ def test_clean_overrides_keys_on_the_canonical_root():
 # --- slots -------------------------------------------------------------------
 
 def test_slots_for_keeps_slot_order_and_always_has_main():
-    assert m.slots_for(()) == ["main"]
+    launch = list(m.LAUNCH_SLOTS)
+    assert m.slots_for(()) == ["main", *launch]
     assert m.slots_for({"verifier", "planner", "app-reviewer"}) == [
-        "main", "planner", "verifier"]
+        "main", *launch, "planner", "verifier"]
 
 
 # --- the worker slot -----------------------------------------------------------
@@ -255,7 +267,8 @@ def test_slots_for_draws_the_worker_only_when_the_pack_carries_the_skill():
     assert "worker" not in m.slots_for(roles | {"worker"})
     with_worker = m.slots_for(roles, worker=True)
     assert with_worker[-1] == "worker" and with_worker[0] == "main"
-    assert m.slots_for((), worker=True) == ["main", "worker"]
+    assert m.slots_for((), worker=True) == [
+        "main", *m.LAUNCH_SLOTS, "worker"]
 
 
 def test_a_stored_worker_choice_resolves_like_any_other_slot():
@@ -288,24 +301,29 @@ def test_every_shipped_effort_cell_is_allowed_for_the_shipped_model():
 
 
 def test_the_codex_roles_ship_high_and_everything_else_ships_default():
-    quiet = ("main", "card-preparer", "worker")
+    quiet = ("main", *m.LAUNCH_SLOTS, "card-preparer", "worker")
     for slot in m.EFFORT_SLOTS:
         assert m.SHIPPED_EFFORTS["codex"][slot] == (
             "" if slot in quiet else "high"), slot
     assert m.SHIPPED_EFFORTS["codex"]["planner"] == "high"
-    for provider in ("claude", "grok"):
-        assert set(m.SHIPPED_EFFORTS[provider].values()) == {""}
+    assert set(m.SHIPPED_EFFORTS["grok"].values()) == {""}
+    # Claude's levels are the approved table's, worker Default.
+    for slot, (_model, effort) in m.ROLE_TABLE.items():
+        assert m.SHIPPED_EFFORTS["claude"][slot] == effort, slot
+    assert m.SHIPPED_EFFORTS["claude"]["worker"] == ""
 
 
 def test_effort_slots_include_the_preparer_and_the_worker_only_where_drawable():
     assert m.EFFORT_SLOTS[-2:] == ("card-preparer", "worker")
+    launch = list(m.LAUNCH_SLOTS)
     assert m.effort_slots_for(["planner", "card-preparer"]) == [
-        "main", "planner", "card-preparer"]
+        "main", *launch, "planner", "card-preparer"]
     assert m.effort_slots_for(["planner", "worker", "card-preparer"]) == [
-        "main", "planner", "card-preparer"]
+        "main", *launch, "planner", "card-preparer"]
     assert m.effort_slots_for(["planner"], worker=True) == [
-        "main", "planner", "worker"]
-    assert m.effort_slots_for((), worker=True) == ["main", "worker"]
+        "main", *launch, "planner", "worker"]
+    assert m.effort_slots_for((), worker=True) == [
+        "main", *launch, "worker"]
     assert m.effort_slots_for([])[0] == "main"
 
 
@@ -356,7 +374,7 @@ def test_effort_precedence_override_global_shipped_and_empty_is_explicit():
                 "agent_efforts_by_root": {"/tmp/p": {"claude": {"planner": "low"}}}}
     glob = m.resolve_efforts_global(settings)
     assert glob["claude"]["planner"] == "medium"
-    assert glob["claude"]["verifier"] == ""
+    assert glob["claude"]["verifier"] == m.ROLE_TABLE["verifier"][1]
     assert glob["codex"]["planner"] == ""           # explicit Default
     assert glob["codex"]["verifier"] == "high"       # shipped
     assert m.resolve_efforts(settings, "/tmp/p")["claude"]["planner"] == "low"

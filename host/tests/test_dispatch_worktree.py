@@ -164,6 +164,8 @@ async def test_isolation_off_starts_in_the_root_byte_for_byte(
     opened: list = []
     _stub(d, monkeypatch, repo, opened)
     d.set_board_isolation_override(repo, False)
+    d.set_agent_models({"claude": {"main": ""}})
+    d.set_agent_efforts({"claude": {"main": ""}})
     card = _make(store, repo)
     ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
     assert ok, detail

@@ -18,6 +18,7 @@ from types import SimpleNamespace
 import pytest
 
 from dark_army_daemon import daemon as daemon_mod
+from dark_army_daemon import agent_models
 from dark_army_daemon import board
 from dark_army_daemon import dispatch
 from dark_army_daemon import session_io
@@ -431,7 +432,7 @@ async def test_start_names_each_attachment_exactly_once(
     monkeypatch.setattr(dispatch, "spawn_local", accept)
     ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
     assert ok, detail
-    prompt = seen["argv"][1]
+    prompt = seen["argv"][-1]
     assert prompt.count(abs_path) == 1
     assert prompt.count("Attached files (open with your file tools):") == 1
     assert prompt.startswith("Fix the wrap.")
@@ -442,6 +443,7 @@ async def test_start_names_each_attachment_exactly_once(
 @pytest.mark.asyncio
 async def test_an_accepted_spawn_marks_the_card_dispatching(daemon, monkeypatch):
     d, store = daemon
+    _claude_default(d)
     card = _make(store)
     seen = {}
     monkeypatch.setattr(d, "_known_project_roots", lambda: {"/private/tmp", "/tmp"})
@@ -2272,9 +2274,17 @@ async def test_start_ends_the_prompt_with_the_objective_after_the_attachments(
     assert block.endswith("Success criterion: No page in a week.")
 
 
+def _claude_default(d):
+    """Pin the Claude builder session to Default (no model, no effort flag),
+    the argv every pre-`ROLE_TABLE` test below describes."""
+    d.set_agent_models({"claude": {"main": ""}})
+    d.set_agent_efforts({"claude": {"main": ""}})
+
+
 @pytest.mark.asyncio
 async def test_a_card_with_only_a_criterion_draws_one_line(daemon, monkeypatch):
     d, store = daemon
+    _claude_default(d)
     card = _make(store, success_criterion="No page in a week.")
     seen = _capture(d, monkeypatch)
     ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
@@ -2291,6 +2301,7 @@ async def test_a_card_with_no_objective_dispatches_byte_identical_argv(
     """The baseline capture: today's argv for a plain card, compared byte for
     byte against a card whose three fields are blank."""
     d, store = daemon
+    _claude_default(d)
     baseline = ["/bin/claude", "go"]
     card = _make(store, beneficiary="  ", intended_benefit="",
                  success_criterion="")
@@ -2393,6 +2404,7 @@ async def test_a_card_naming_its_own_model_still_wins(daemon, monkeypatch):
 async def test_everything_at_default_is_todays_argv_byte_for_byte(
         daemon, monkeypatch):
     d, store = daemon
+    _claude_default(d)
     card = _make(store)
     seen = _capture(d, monkeypatch)
     ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
@@ -2419,7 +2431,7 @@ async def test_a_project_override_default_beats_a_global_choice(
 @pytest.mark.asyncio
 async def test_refine_launches_on_the_main_slot(daemon, monkeypatch):
     d, store = daemon
-    d.set_agent_models({"codex": {"main": "gpt-5.5"}})
+    d.set_agent_models({"codex": {"refine": "gpt-5.5"}})
     card = _make(store, column_name="prep", tool="codex", model="gpt-6-astra")
     seen = _capture(d, monkeypatch, executable="/bin/codex")
     ok, detail = await d.refine_card(card["id"])
@@ -2571,7 +2583,9 @@ def test_the_seam_refuses_an_off_list_name_from_a_hand_edited_file(daemon):
     puts an unknown name on an argv."""
     d, _store = daemon
     d.set_agent_models({"claude": {"main": "made-up", "planner": "opus"}})
-    assert d._agent_model_for("/tmp", "claude", "main") == ""
+    # The setter drops the bad entry, so the shipped value shows through.
+    assert d._agent_model_for("/tmp", "claude", "main") == (
+        agent_models.SHIPPED["claude"]["main"])
     assert d._agent_model_for("/tmp", "claude", "planner") == "opus"
     d.agent_models = {"claude": {"main": "made-up"}}     # bypass the setter
     assert d._agent_model_for("/tmp", "claude", "main") == ""
@@ -2938,6 +2952,7 @@ async def test_a_project_override_default_effort_beats_a_global_choice(
 async def test_everything_at_default_is_todays_argv_with_no_effort_flag(
         daemon, monkeypatch, tool):
     d, store = daemon
+    _claude_default(d)
     card = _make(store, tool=tool)
     seen = _capture(d, monkeypatch, executable=f"/bin/{tool}")
     ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
@@ -2968,7 +2983,7 @@ def test_agent_effort_for_revalidates_against_the_model_on_the_way_out():
 @pytest.mark.asyncio
 async def test_refine_launches_at_the_main_slot_effort(daemon, monkeypatch):
     d, store = daemon
-    d.set_agent_efforts({"codex": {"main": "low"}})
+    d.set_agent_efforts({"codex": {"refine": "low"}})
     card = _make(store, column_name="prep", tool="codex", effort="high")
     seen = _capture(d, monkeypatch, executable="/bin/codex")
     ok, detail = await d.refine_card(card["id"])

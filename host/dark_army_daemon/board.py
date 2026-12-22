@@ -1671,6 +1671,16 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         # to the current shape. Each carries a DEFAULT for the reason the
         # `cards` entries do: a v23 build's `close_run` UPDATE names none of
         # them and must still land.
+        # The model each bound run was meant to use and really used
+        # (plans/2026-12-22-model-per-role.md): role slot, planned model and
+        # level from the launch plan, the observed model written once by the
+        # observation pass. DEFAULTed, so an older build's INSERT still lands.
+        "outcome_runs": (
+            ("role", "TEXT NOT NULL DEFAULT ''"),
+            ("planned_model", "TEXT NOT NULL DEFAULT ''"),
+            ("planned_effort", "TEXT NOT NULL DEFAULT ''"),
+            ("observed_model", "TEXT NOT NULL DEFAULT ''"),
+        ),
         "card_runs": (
             ("shunt_delegations", "INTEGER NOT NULL DEFAULT 0"),
             ("shunt_lines_kept_out", "INTEGER NOT NULL DEFAULT 0"),

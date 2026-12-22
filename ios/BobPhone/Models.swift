@@ -1764,6 +1764,15 @@ struct Agent: Decodable, Identifiable {
     var originBy = ""
     var originCard = ""
     var originLine = ""
+    /// What this session was meant to run on and whether it does: its role,
+    /// model and thinking level from the approved table
+    /// (`agent_models.ROLE_TABLE`), or where it really ran when that differs.
+    /// **Composed by the daemon and drawn verbatim** (`originLine`'s rule);
+    /// all three keys are absent on a session with no role and from an older
+    /// daemon, and absent draws nothing.
+    var modelLine = ""
+    var modelOffPlan = false
+    var modelRole = ""
     /// The one sentence about an account hand-off — "Handing off to Work:
     /// asking for a brief", "Took over from Main at 90% of five hours" —
     /// composed by the daemon and drawn verbatim under `originLine`. Absent
@@ -1890,6 +1899,9 @@ struct Agent: Decodable, Identifiable {
         case originBy = "origin_by"
         case originCard = "origin_card"
         case originLine = "origin_line"
+        case modelLine = "model_line"
+        case modelOffPlan = "model_off_plan"
+        case modelRole = "model_role"
         case handoffLine = "handoff_line"
         case area
         case areaLine = "area_line"
@@ -1936,6 +1948,9 @@ struct Agent: Decodable, Identifiable {
         originBy = c.value(.originBy, "")
         originCard = c.value(.originCard, "")
         originLine = c.value(.originLine, "")
+        modelLine = c.value(.modelLine, "")
+        modelOffPlan = c.value(.modelOffPlan, false)
+        modelRole = c.value(.modelRole, "")
         handoffLine = c.value(.handoffLine, "")
         area = c.value(.area, "")
         areaLine = c.value(.areaLine, "")
