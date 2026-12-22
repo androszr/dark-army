@@ -100,7 +100,7 @@ OPENING_PROMPT = (
     "never write code yourself."
 )
 
-#: The line his chat's **Status & next** button types, Mac and phone
+#: The line his chat's **Status & next** phrase sends, Mac and phone
 #: (`CommRules.chiefStatus`, pinned word for word by `test_comm_rules.py`).
 #: The sealed door counts a phone press by matching it exactly
 #: (`api_server._track_phone_comm`); the words themselves are never sent.
@@ -121,7 +121,7 @@ STATUS_PLAIN_ENDING = (
     "number or press Go.")
 STATUS_LINE = STATUS_OPENING + STATUS_PLAIN_ENDING
 
-#: His other four buttons, `(key, label, line)`, in their row's order after
+#: His other four phrases, `(key, label, line)`, in their list's order after
 #: Status & next. `key` is the `chief_chip_pressed` analytics value; the
 #: lines are the person's own most repeated words, restated byte for byte in
 #: `CommRules.chiefChips` (`test_comm_rules.py`).

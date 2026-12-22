@@ -41,14 +41,14 @@ enum CommRules {
         }
     }
 
-    /// The Chief Agent's one-press check-in: always drawn in his chat, Mac
-    /// and phone, never folded into the "…" menu. The line is the host's
+    /// The Chief Agent's one-press check-in: first in the list "/" opens in
+    /// his chat, Mac and phone, never in the "…" menu. The line is the host's
     /// `chief.STATUS_LINE`, word for word (`test_comm_rules.py`).
     static let chiefStatus: (label: String, question: String) = (
         label: "Status & next",
         question: "Status and next: answer in at most twelve short lines. Open with the Tally line of the Bearings digest as it stands now, then each thing that needs me, most urgent first, one line each naming the card or the agent, then one line on what landed and one on what is underway. End with Next: a numbered list of up to three concrete steps you propose, your recommendation first and marked recommended, and Stand by for now last. Do not use AskUserQuestion for this; I will answer with a number or press Go.")
 
-    /// The Chief Agent's buttons, in their row's order: Status & next
+    /// The Chief Agent's phrases, in their list's order: Status & next
     /// first. `key` is the analytics value (`chief_chip_pressed`), the
     /// host's `chief.CHIEF_CHIPS` word for word (`test_comm_rules.py`).
     static let chiefChips: [(key: String, label: String, question: String)] = [
@@ -66,6 +66,26 @@ enum CommRules {
         let said = line(from: text)
         guard !said.isEmpty else { return nil }
         return chiefChips.first { $0.question == said }?.label
+    }
+
+    /// What was typed after "/" when the whole draft is that one word; nil
+    /// for anything else, so picking a phrase never throws other words away.
+    static func phraseQuery(in draft: String) -> String? {
+        guard draft.hasPrefix("/") else { return nil }
+        let rest = String(draft.dropFirst())
+        guard !rest.contains(where: { $0.isWhitespace || $0.isNewline }) else { return nil }
+        return rest
+    }
+
+    /// The phrases "/" lists: all of them in order for `""`, otherwise
+    /// those with a word of the label that starts with `query`.
+    static func chiefPhrases(matching query: String)
+        -> [(key: String, label: String, question: String)] {
+        guard !query.isEmpty else { return chiefChips }
+        let wanted = query.lowercased()
+        return chiefChips.filter { chip in
+            chip.label.lowercased().split(separator: " ").contains { $0.hasPrefix(wanted) }
+        }
     }
 
     /// The line the menu's *Clear chat…* types once confirmed.

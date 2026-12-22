@@ -1095,8 +1095,8 @@ Its grid also lights Accounts (*The Menu tab's Accounts page*).
 
 The Menu has no Review and no Worktrees tile. A `review_picks` Needs you entry opens the run's agent sheet (or nothing, when its terminal is not in the fleet) and posts nothing (`docs/review-runs.md`). The words `review` and `worktrees` still arrive in links and buzzes; `PhoneTab.retired` lands them on the Dashboard and the Board tab, never on a Menu page (`test_phone_menu.py`); `needs` — an old draft, a saved place, `bobphone://needs` — lands on the Dashboard too.
 
-**The Dashboard is the first tab** (6 Dec 2026, `DashboardView.swift`), in
-Needs you's place and wearing its badge: the panel's dashboard on a phone's
+**The Dashboard is the first tab** (`DashboardView.swift`; a fresh launch
+opens it, `PhoneTab.launch`), in Needs you's place since 6 Dec 2026: the panel's dashboard on a phone's
 width and the app's gateway — the live headline and last-change clock, the
 Mac's vitals, four tiles (needs you, working, to review, spend), **Decide
 now** (the first six `decisionItems`, each opened through `PhoneInboxRoute`),
@@ -1121,10 +1121,12 @@ composer's figures and the widget stay Main's
 (`ComposerUsageRule.isMainAccount`; `docs/transport-contract.md`, *Usage
 bars name their account, never its email*).
 
-Four tabs (21 Dec 2026): **Chief** (first, badged `needsYouCount`), **Dashboard**
-(tiles, then the **Map** — `FleetMapScreen`, a face press opens its sheet —
-limits, jumps; no Decide now, live fleet, Lead Agents or pipeline), Board and
-**Menu** (`MenuView.swift`). First launch lands on Chief. **Fleet** is a Menu
+Four tabs (22 Dec 2026): **Dashboard** (first;
+tiles, then the **Map** — `FleetMapScreen`, a face press opens its sheet —
+limits, jumps; no Decide now, live fleet, Lead Agents or pipeline), **Chief
+Agent** (badged `needsYouCount`, a briefcase), Board and
+**Menu** (`MenuView.swift`). A fresh launch, or a saved place naming an
+unknown tab, lands on Dashboard. **Fleet** is a Menu
 tile (`MenuSection.fleet`); `PhoneTab.fleet` stays decodable and a link, draft or
 saved place naming it lands there (`landFleet`), as `comm` does. The Menu is a grid **two across at every size** of
 `MenuSection` tiles — History, Scouting, Manual checks, Plans, Rebuild &
@@ -3104,7 +3106,9 @@ The same day the chips fold into a **"…" menu** once the page has any bubble
 or pending send (`CommRules.showsChips`, byte-pinned with the Mac): a 44pt
 hairline "…" at the dock's left, Needs me and Continue, a divider and *Clear
 chat…* (danger), which asks through a confirmation dialog before `/clear` is
-sent. An empty chat keeps the chip row. The phone has no `/` and `@`
+sent. An empty Lead Agents chat keeps the chip row; the Chief Agent's chat
+has no row, and "/" in his empty box lists his phrases
+(`docs/comm-composer.md`). The phone has no command or `@` file
 completion: the route is loopback-only and off both sealed doors.
 
 ## The Board tab filters beside its search

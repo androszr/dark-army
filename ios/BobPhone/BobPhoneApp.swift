@@ -468,10 +468,10 @@ struct LockedView: View {
     }
 }
 
-/// The five tabs, named so a banked draft can say which one it was written
+/// The tabs, named so a banked draft can say which one it was written
 /// on. Raw values are persisted in `draft.json`; a value an older build does
-/// not know reads back as its first tab. Five is the tab bar's ceiling: a
-/// sixth would fold into More. The Dashboard took Needs you's place on
+/// not know reads back as its first tab. The bar holds four (Fleet and Comm open
+/// from the Menu); a sixth would fold into More. The Dashboard took Needs you's place on
 /// 6 Dec 2026; the Needs you list is one press inside it, and `needs` —
 /// a stored draft's tab, the widget's link, a buzz — lands on it.
 enum PhoneTab: String, CaseIterable, Hashable {
@@ -481,6 +481,10 @@ enum PhoneTab: String, CaseIterable, Hashable {
     /// jump naming `comm` still lands — on the Menu's Comm
     /// (`ContentView.landComm`). Never a tab item.
     case comm
+
+    /// The tab a fresh launch opens, and where a saved place naming no tab
+    /// this build knows lands: the first one on the bar.
+    static let launch: PhoneTab = .dashboard
 
     /// A tab as a draft or a deep link spells it. `PhoneTab(rawValue:)` is
     /// tried first, so `comm` is matched before the Menu's sections and lands on the Menu's Comm. Usage
@@ -520,7 +524,7 @@ struct ContentView: View {
     @ObservedObject private var place = PhonePlaceStore.shared
 
     /// Bound so a resumed draft can bring its own tab to the front.
-    @State private var selectedTab: PhoneTab = .chief
+    @State private var selectedTab: PhoneTab = .launch
     /// The section open on the Menu tab, `nil` for the grid itself. Held
     /// here so a deep link can open one after bringing the tab forward.
     @State private var menuOpen: MenuSection?
@@ -615,22 +619,9 @@ struct ContentView: View {
 
     private var tabs: some View {
         TabView(selection: $selectedTab) {
-            // First, and badged: the Chief Agent, one tap from anywhere (`ChiefAgent.swift`):
-            // The Chief Agent's conversation drawn as a chat. Comm is in the Menu.
-            NavigationStack {
-                PhoneTabRoot(path: "~/chief", tab: .chief, client: client, pairing: pairing,
-                             outbox: outbox, onForget: forget) {
-                    CommView(client: client, selected: selectedTab == .chief, chief: true)
-                }
-            }
-            .tabItem { Label(ChiefAgent.tabLabel, systemImage: "crown") }
-            .badge(client.needsYouCount)
-            .tag(PhoneTab.chief)
-            .environment(\.decryptActive, selectedTab == .chief && sheets.top == nil)
-
-            // The centre of the app and its gateway — the headline, the
-            // tiles and the Map, the full Needs you list one press in
-            // (`DashboardView.swift`), every other place a jump away.
+            // First, and where a fresh launch opens: the centre of the app —
+            // the headline, the tiles and the Map, the full Needs you list one
+            // press in (`DashboardView.swift`), every other place a jump away.
             NavigationStack {
                 PhoneTabRoot(path: "~/dashboard", tab: .dashboard, client: client, pairing: pairing,
                              outbox: outbox, onForget: forget, scrollsBar: true) {
@@ -640,6 +631,19 @@ struct ContentView: View {
             .tabItem { Label("Dashboard", systemImage: "square.grid.2x2") }
             .tag(PhoneTab.dashboard)
             .environment(\.decryptActive, selectedTab == .dashboard && sheets.top == nil)
+
+            // Second, and badged: the Chief Agent, one tap from anywhere (`ChiefAgent.swift`):
+            // The Chief Agent's conversation drawn as a chat. Comm is in the Menu.
+            NavigationStack {
+                PhoneTabRoot(path: "~/chief", tab: .chief, client: client, pairing: pairing,
+                             outbox: outbox, onForget: forget) {
+                    CommView(client: client, selected: selectedTab == .chief, chief: true)
+                }
+            }
+            .tabItem { Label(ChiefAgent.tabLabel, systemImage: ChiefAgent.tabSymbol) }
+            .badge(client.needsYouCount)
+            .tag(PhoneTab.chief)
+            .environment(\.decryptActive, selectedTab == .chief && sheets.top == nil)
 
             NavigationStack {
                 PhoneTabRoot(path: "~/board", tab: .board, client: client, pairing: pairing,
@@ -680,7 +684,7 @@ struct ContentView: View {
         }
         guard let saved = place.take() else { return }
         PhoneAnalytics.shared.arrive(.restore)
-        selectedTab = PhoneTab(stored: saved.tab) ?? .chief
+        selectedTab = PhoneTab(stored: saved.tab) ?? .launch
         // A place saved on the old Usage screen lands on the grid: Usage
         // is the top bar's sheet now, never a pushed section.
         menuOpen = MenuSection(rawValue: saved.menuSection).flatMap { $0 == .usage ? nil : $0 }
