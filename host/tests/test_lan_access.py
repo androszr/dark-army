@@ -1570,6 +1570,34 @@ async def test_lan_answer_question_reaches_the_daemon(server, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_lan_answer_question_in_own_words_reaches_the_daemon(server, monkeypatch):
+    srv, daemon, (_loop_port, lan_port) = server
+    daemon.lan_access_enabled = True
+    await srv.start_lan()
+    paired = await _pair_plain(lan_port)
+    seen = []
+
+    async def fake(self, session_id, question_id, option_index, other_text=""):
+        seen.append((session_id, question_id, option_index, other_text))
+        return True, ""
+
+    monkeypatch.setattr(BobDaemon, "answer_question", fake)
+    status, out = await _home_post(lan_port, paired["key"], "action", {
+        "action": "answer_question", "session_id": "s1",
+        "question_id": "toolu_1", "other_text": "do the second one",
+    }, 1)
+    assert status == 200, out
+    assert seen == [("s1", "toolu_1", -1, "do the second one")]
+    # Both fields together, or a non-string, never reach the daemon.
+    for ctr, extra in enumerate(({"option_index": "1", "other_text": "x"},
+                                 {"other_text": 7}), start=2):
+        status, _ = await _home_post(lan_port, paired["key"], "action", {
+            "action": "answer_question", "session_id": "s1", **extra}, ctr)
+        assert status == 400
+    assert len(seen) == 1
+
+
+@pytest.mark.asyncio
 async def test_lan_answer_question_with_a_bad_index_is_400(server, monkeypatch):
     srv, daemon, (_loop_port, lan_port) = server
     daemon.lan_access_enabled = True

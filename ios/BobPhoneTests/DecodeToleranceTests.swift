@@ -346,6 +346,12 @@ final class DecodeToleranceTests: XCTestCase {
         XCTAssertEqual(record.filesTotal, 0)
     }
 
+    func testTheProcedureLineAbsentDecodesToNothingAndPresentIsVerbatim() throws {
+        XCTAssertEqual(try decode(WorkRecord.self, "{}").procedureWords, "")
+        let r = try decode(WorkRecord.self, #"{"procedure_words":"Procedure: 3 of 3 kept"}"#)
+        XCTAssertEqual(r.procedureWords, "Procedure: 3 of 3 kept")
+    }
+
     // MARK: - run health
 
     /// A card carrying `run_health` decodes it; a card without decodes
@@ -373,6 +379,20 @@ final class DecodeToleranceTests: XCTestCase {
         XCTAssertTrue(health.live)
         XCTAssertEqual(RunHealthLine.text(health),
                        "LARGE · 84t · 2.1M · ctx 65% · asks 3 · refusals 1 · attempt 2 · back 1 · fixes 2")
+
+        XCTAssertNil(health.failedCalls)
+        XCTAssertEqual(health.failedKind, "")
+
+        let failed = try decode(BoardCard.self, """
+            {"id":"c","run_health":{"class":"large","turns":84,
+             "failed_calls":30,"failed_kind":"shell_exit"}}
+            """)
+        let struggled = try XCTUnwrap(failed.runHealth)
+        XCTAssertEqual(struggled.failedCalls, 30)
+        XCTAssertTrue(RunHealthLine.text(struggled).hasSuffix("failed 30, mostly failing commands"))
+        let wrongTyped = try decode(BoardCard.self,
+            #"{"id":"c","run_health":{"class":"large","failed_calls":"x"}}"#)
+        XCTAssertNil(try XCTUnwrap(wrongTyped.runHealth).failedCalls)
 
         let without = try decode(BoardCard.self, #"{"id":"c"}"#)
         XCTAssertNil(without.runHealth)
@@ -781,5 +801,52 @@ extension DecodeToleranceTests {
 
     func testANicknameWearsTheFaceOfItsStem() {
         XCTAssertEqual(Cast.character(forNickname: "Cipher-ab12"), "cipher")
+    }
+
+    // MARK: - the person's question queue
+
+    func testAnAbsentChiefQueueIsEmpty() throws {
+        let section = try decode(MissionSection.self, #"{"available": true}"#)
+        XCTAssertEqual(section.chiefAsks, [])
+    }
+
+    func testTheChiefQueueDecodesAndAMalformedEntryIsSkipped() throws {
+        let section = try decode(MissionSection.self, #"""
+            {"available": true, "chief_asks": [
+              {"id": "a1", "who": "Chief Agent", "question": "What next?",
+               "options": [{"label": "Merge it", "detail": "reviewed"}, {"detail": "no label"}, 7],
+               "lane": "next", "source": "chief", "group": "chief",
+               "group_label": "Chief Agent", "expires_at": 99.5},
+              {"id": "", "question": "no id"},
+              "garbage",
+              {"id": "b2", "who": "Lead Agents", "question": "Which?"}]}
+            """#)
+        XCTAssertEqual(section.chiefAsks.map(\.id), ["a1", "b2"])
+        XCTAssertEqual(section.chiefAsks[0].options,
+                       [ChiefQueueItem.Option(label: "Merge it", detail: "reviewed")])
+        XCTAssertEqual(section.chiefAsks[0].lane, "next")
+        XCTAssertEqual(section.chiefAsks[0].expiresAt, 99.5)
+        XCTAssertEqual(section.chiefAsks[1].lane, "blocking")
+        XCTAssertEqual(section.chiefAsks[1].source, "delegate")
+        XCTAssertFalse(section.chiefAsks[1].groupBulk)
+    }
+
+    func testTheQueuePaneOpensOnQueueOnlyWhenSomethingWaits() {
+        XCTAssertEqual(ChiefQueuePane.initial(count: 0), .chat)
+        XCTAssertEqual(ChiefQueuePane.initial(count: 2), .queue)
+        XCTAssertEqual(ChiefQueuePane.queueLabel(count: 3), "Queue \u{00B7} 3")
+    }
+
+    func testTheQueueSectionsFollowTheMacsOrder() {
+        let items = [
+            ChiefQueueItem(id: "b1", question: "q", group: "A", groupBulk: true),
+            ChiefQueueItem(id: "b2", question: "q", group: "A", groupBulk: true),
+            ChiefQueueItem(id: "n1", question: "q", lane: "next", source: "chief"),
+        ]
+        let sections = ChiefQueuePane.sections(items)
+        XCTAssertEqual(sections.map(\.lane), ["blocking", "next"])
+        XCTAssertTrue(sections[0].groups[0].bulk)
+        XCTAssertEqual(sections[0].groups[0].items.map(\.id), ["b1", "b2"])
+        XCTAssertFalse(sections[1].groups[0].bulk)
     }
 }

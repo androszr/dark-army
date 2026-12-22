@@ -321,7 +321,11 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # `docs/speed-up.md`): 344 to 345.
     # 2026-12-21 the fold row of Dark Army's own lines (`foldRow`,
     # `docs/comm-composer.md`): 345 to 346.
-    assert 80 <= count <= 346, (
+    # 2026-12-22 the Chief Agent's question queue replaces his pop-ups: each
+    # queued ask's Answer in chat, Dismiss and Send, the group's answer-all
+    # and the option buttons (`ChiefQueue.swift`, `docs/chief-agent.md`),
+    # less the two pop-up buttons it removes: 346 to 349.
+    assert 80 <= count <= 349, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

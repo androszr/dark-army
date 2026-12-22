@@ -75,6 +75,10 @@ REASONS = ("refused", "conflict", "too_large", "rate", "server", "no_answer",
 #: The kind of refusal (`refusals.CODES`), plus `none` for a non-409.
 REFUSAL_CODES = _REFUSAL_CODES + ("none",)
 COMM_SURFACES = ("mac", "phone")
+#: The Chief Agent's four quick buttons after Status & next
+#: (`chief.CHIEF_CHIPS`, pinned by `test_comm_rules.py`).
+CHIEF_CHIP_KEYS = ("go", "fix", "leads", "lineup")
+
 #: The kinds of line Dark Army types itself that a chat folds
 #: (`CommChat.FoldKind`, pinned by `test_comm_fold.py`).
 COMM_FOLD_KINDS = ("briefing", "handoff", "milestone", "review", "wake", "nudge",
@@ -82,7 +86,7 @@ COMM_FOLD_KINDS = ("briefing", "handoff", "milestone", "review", "wake", "nudge"
 COMM_TARGETS = ("mission", "agent", "unknown")
 COMM_COMPLETIONS = ("slash", "file")
 #: How a hold of the talk shortcut ended (never the words).
-TALK_OUTCOMES = ("sent", "picked", "empty", "refused")
+TALK_OUTCOMES = ("sent", "picked", "other", "empty", "refused")
 COMM_COPIES = ("reply", "markdown", "code")
 CHARS_BUCKETS = ("lt_50", "lt_200", "lt_800", "gte_800")
 COLUMNS = ("prep", "backlog", "in_progress", "done", "other")
@@ -202,6 +206,8 @@ PANEL_EVENTS: dict = {
     # The Chief Agent's one-press status check-in
     # (`plans/2026-12-20-chief-status-button.md`).
     "chief_status_pressed": {"surface": _set(COMM_SURFACES)},
+    "chief_chip_pressed": {"surface": _set(COMM_SURFACES),
+                           "chip": _set(CHIEF_CHIP_KEYS)},
     # A question waiting on the person, answered from the Chief Agent's
     # Actions tab (`plans/2026-12-20-chief-asks-queue.md`).
     "chief_ask_answered": {"via": _set(("option", "chat", "dismiss"))},
@@ -236,7 +242,7 @@ PANEL_EVENTS: dict = {
                             "kind": _set(("question", "permission")), "chief": bool,
                             "lead": _set(("text", "thinking", "none"))},
     # One hold of the Chief Agent's chat mic on the Mac.
-    "comm_mic_used": {"outcome": _set(("sent", "picked", "kept", "empty", "refused"))},
+    "comm_mic_used": {"outcome": _set(("sent", "picked", "other", "kept", "empty", "refused"))},
     # The Chief Agent's reply read aloud after a spoken line, one per armed
     # line when it ends (`plans/2026-12-21-chief-replies-read-aloud.md`).
     "reply_spoken": {"surface": _set(("bubble", "chat")),
