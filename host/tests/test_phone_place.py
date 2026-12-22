@@ -44,6 +44,7 @@ struct Input: Decodable {
     var screens: [String]
     var pages: [PageOp]
     var landings: [Landing]
+    var links: [String]?
 }
 
 let input = try! JSONDecoder().decode(Input.self,
@@ -68,6 +69,13 @@ out["pages"] = input.pages.map { op -> [String: Any] in
 }
 out["landings"] = input.landings.map {
     PhonePlaceRules.rememberedLanding($0.raw, asking: $0.asking)
+}
+out["links"] = (input.links ?? []).map { text -> [String] in
+    guard let place = try? JSONDecoder().decode(PhonePlace.self, from: Data(text.utf8)),
+          let back = try? JSONDecoder().decode(PhonePlace.self,
+                                               from: JSONEncoder().encode(place))
+    else { return ["unreadable"] }
+    return [place.magpieLink, back.magpieLink]
 }
 out["restorable"] = PhonePlaceRules.restorableKinds.sorted()
 out["depth"] = PhonePlaceRules.maxDepth
@@ -107,9 +115,10 @@ def place_bin(tmp_path_factory):
                              missing="fail", into=folder)
 
 
-def _run(binary: pathlib.Path, *, cut=(), wins=(), screens=(), pages=(), landings=()) -> dict:
+def _run(binary: pathlib.Path, *, cut=(), wins=(), screens=(), pages=(), landings=(),
+         links=()) -> dict:
     payload = {"cut": list(cut), "wins": list(wins), "screens": list(screens),
-               "pages": list(pages), "landings": list(landings)}
+               "pages": list(pages), "landings": list(landings), "links": list(links)}
     proc = subprocess.run([str(binary)], input=json.dumps(payload),
                           capture_output=True, text=True, timeout=30, check=False)
     assert proc.returncode == 0, proc.stderr or proc.stdout
@@ -290,6 +299,9 @@ def test_the_place_is_flushed_before_each_lock():
         assert branch.count("place.flushNow()") == 1
         assert branch.index("outbox.flushDraftNow()") < branch.index("place.flushNow()")
         assert branch.index("place.flushNow()") < branch.index("lock.lock()")
+        # Magpie's saved Recent is flushed on the same terms.
+        assert branch.count("client.flushMagpieRecent()") == 1
+        assert branch.index("client.flushMagpieRecent()") < branch.index("lock.lock()")
 
 
 def test_the_gate_loads_adopts_then_arms():
@@ -469,3 +481,28 @@ def test_a_waiting_trail_is_dropped_when_the_person_moves_first():
     assert "pendingTrail = nil" in drop
     apply = _block(content, "private func applyPlace()")
     assert apply.index("placeLanding = PlaceLanding(") < apply.index("applyPlaceTrailIfReady()")
+
+
+# --- the typed Magpie link ----------------------------------------------------------
+
+
+def test_the_typed_link_round_trips_and_an_older_file_reads_empty(place_bin):
+    out = _run(place_bin, links=[
+        '{"version":1,"magpieLink":"https://x.example/a"}', '{"version":1,"tab":"menu"}'])
+    assert out["links"] == [["https://x.example/a", "https://x.example/a"], ["", ""]]
+
+
+def test_the_typed_link_is_carried_and_cleared():
+    place = _code(_read(PLACE))
+    assert "var magpieLink" in place
+    forget = _block(place, "    func forget() {")
+    assert 'magpieLink = ""' in forget
+    adopt = _block(place, "    func adopt(identity: String)")
+    assert 'magpieLink = ""' in adopt
+    assert "magpieLink" not in _block(place, "    func setAside()")
+    app = _read(APP)
+    assert "magpieLink: place.magpieLink" in app
+    for chunk in app.split("lock.lock()")[:-1]:
+        assert "place.flushNow()" in chunk
+    screen = _read(PHONE / "MagpieScreen.swift")
+    assert "place.magpieLink" in screen

@@ -497,8 +497,13 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     cancelled at shutdown, both argument lists, never a shell. Magpie is found
     from `Magpie.app`'s plist in `/Applications` or `~/Applications`
     (`MagpiePipelinePath`: absolute, named `magpie`, executable). The `magpie`
-    state section carries no path; its sends and asks live in memory only (the
-    last 20 each). A send's state is read from Magpie's inbox folder and
+    state section carries no path; `takes_send_id` in it tells the phone this
+    Mac knows send ids. The last 20 sends are kept in `magpie-sends.json`
+    (`paths.MAGPIE_SENDS_PATH`, 0600, read once at start-up, written on a
+    one-worker executor); the last 20 asks live in memory only. A `magpie_add`
+    carrying a `send_id` puts its row in the list before Magpie is awaited, and
+    a second copy of that id is answered from the row and runs nothing. A
+    send's state is read from Magpie's inbox folder and
     `app-history.json` (at most 1 MB, never written). The switch is
     `magpie_enabled` (default on, `_set_magpie_enabled`).
   - **Board backups** (`backups.py`, `_backup_keeper`) — one checked,
