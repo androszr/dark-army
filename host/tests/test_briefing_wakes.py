@@ -500,3 +500,25 @@ def test_a_taken_back_question_is_now_and_a_removed_card_rides():
     assert chief.wake_class("\u2212 Removed: a card (p)") == "ride"
     assert chief.wake_class(
         "\u2212 Removed: who took back its question (p)") == "ride"
+
+
+@pytest.mark.parametrize("closed", [False, True])
+@pytest.mark.asyncio
+async def test_a_held_answer_outlives_his_cleared_or_closed_tab(
+        daemon, monkeypatch, closed):
+    d, _ = daemon
+    bob, pushed, _ = _wire(d, monkeypatch)
+    state = await _baseline(d)                  # sent_at is 1000
+    d._chief_gather(state, [LINES["soon"], LINES["ride"]], 1010.0)
+    await d._chief_pass(1010.0)
+    assert pushed == []                         # held for the group
+    if closed:
+        bob["sid"] = ""
+        await d._chief_pass(1020.0)
+        await d._chief_pass(1025.0)
+    bob["sid"] = "bob2"
+    await d._chief_pass(1030.0)
+    await d._chief_pass(1030.0 + chief.SOON_SECONDS)
+    assert len(pushed) == 1
+    assert pushed[0].count(LINES["soon"]) == 1
+    assert LINES["ride"] not in pushed[0]

@@ -732,6 +732,15 @@ class ChiefMixin:
             state["urgent"] = state["urgent"] or cls in ("now", "soon")
         state["lines"].extend(lines)
 
+    @staticmethod
+    def _undelivered_answers(state: dict) -> list:
+        """The Leads' answers gathered but not yet delivered. An answer may
+        be held `chief.SOON_SECONDS`, its hand-off is closed and it counts as
+        `reported`, so nothing makes it again: it outlives his `/clear` or a
+        closed tab. (A question is carried again by the baseline.)"""
+        return [line for line in state["lines"]
+                if chief.wake_class(line) == "soon"]
+
     def _chief_due(self, state: dict, now: float) -> tuple:
         """`(due, kind)`: when what is gathered goes out, and the class that
         makes it due. A `now` line, or one with no stamp, is due at once
@@ -3537,6 +3546,9 @@ class ChiefMixin:
             # sweep above).
             # What was gathered and not delivered is not told: the next
             # baseline, with him back, carries it again.
+            state["held_notes"] = (
+                (state.get("held_notes") or [])
+                + self._undelivered_answers(state))[-MAX_HELD_NOTES:]
             state.setdefault("carrying", {}).clear()
             state.update(sid="", cards=cards, wait=wait, lines=[], urgent=False,
                          first_at=0.0, line_at={}, idle_leads={},
@@ -3546,12 +3558,13 @@ class ChiefMixin:
         # that he is alive, and not before.
         self._chief_resume_lines(bob)
         if state["sid"] != bob or state["cards"] is None:
+            answers = self._undelivered_answers(state)
             state.update(sid=bob, cards=cards, wait=wait, lines=[], urgent=False,
                          first_at=0.0, line_at={}, sent_at=now, idle_leads={},
                          held_slots={}, held_told={})
             state.setdefault("carrying", {}).clear()
             carried = self._chief_asks(state, baseline=True, now=now)
-            carried += state.pop("held_notes", [])
+            carried += state.pop("held_notes", []) + answers
             state["held_notes"] = []
             self._chief_gather(state, carried, now)
             if state.get("seed_pending", True):
