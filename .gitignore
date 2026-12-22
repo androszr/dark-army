@@ -71,6 +71,8 @@ host/dark_army_menubar/_version_info.py
 !.claude/settings.json
 # The review profile is authored, read by /review, and travels with the code.
 !.claude/review.md
+# Crew check's four scorecards (docs/maintenance-runs.md): authored, tracked.
+!.claude/rubrics/
 .claude/agents/*
 !.claude/agents/
 !.claude/leads/bc-bug-auditor.md

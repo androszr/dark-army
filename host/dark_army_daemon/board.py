@@ -2660,6 +2660,40 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 (float(since), int(limit))).fetchall()
         return [self._row(r) for r in rows]
 
+    def finished_runs_between(self, since: float, until: float, project: str,
+                              limit: int = 200) -> list:
+        """Card runs recorded in `[since, until)` for one enrolled project,
+        oldest first: `{card_id, session_id, verdict, recorded_at, title,
+        project, procedure}` (`procedure` is `procedure_check`'s decoded
+        reading, `None` where the run kept none). Crew check's sampling read
+        (`crew_check.py`).
+
+        The join filters on `cards.project`, the enrolled label, never on
+        `card_runs.root`: a card run's root is often its worktree, and a
+        filter on it would silently miss those runs. An open run
+        (`recorded_at` NULL) and a run with no session are never returned.
+        Read only: it keeps the three-ring rule by having no writer and
+        nothing in `_WRITABLE`."""
+        try:
+            first, last, cap = float(since), float(until), max(int(limit), 1)
+        except (TypeError, ValueError):
+            return []
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT r.card_id, r.session_id, r.verdict, r.recorded_at,"
+                " r.procedure, c.title, c.project FROM card_runs r"
+                " JOIN cards c ON c.id = r.card_id"
+                " WHERE r.recorded_at >= ? AND r.recorded_at < ?"
+                " AND r.session_id != '' AND c.project = ?"
+                " ORDER BY r.recorded_at LIMIT ?",
+                (first, last, str(project or ""), cap)).fetchall()
+        out = []
+        for row in rows:
+            item = {k: row[k] for k in row.keys()}
+            item["procedure"] = _procedure_rules.decode(item.get("procedure"))
+            out.append(item)
+        return out
+
     def merged_done_since(self, since: float, limit: int = 200) -> list:
         """Done cards whose MERGE landed (`merge_state == 'merged'`),
         finished since `since`, newest first. Read only: the Live group's

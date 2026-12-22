@@ -1319,7 +1319,7 @@ final class BoardLauncherRowsTests: XCTestCase {
             return nil
         }
         XCTAssertEqual(toggles, ["set_maintenance", "set_maintenance_docs",
-                                 "set_maintenance_sweep"])
+                                 "set_maintenance_sweep", "set_maintenance_crew"])
         for action in toggles {
             XCTAssertTrue(SettingsMenuModel.toggleActions.contains(action), action)
         }
@@ -1328,6 +1328,9 @@ final class BoardLauncherRowsTests: XCTestCase {
                        "Has not run yet. Ready")
         XCTAssertEqual(children.first { $0.id == "info:maintenance-sweep" }?.title,
                        "No report from this Mac yet")
+        XCTAssertEqual(children.first { $0.id == "info:maintenance-crew" }?.title,
+                       "No report from this Mac yet")
+        XCTAssertFalse(settings.maintenanceCrew, "Crew check is off by default")
         guard let hour = children.first(where: { $0.id == "submenu:maintenance-hour" }),
               case .submenu(_, let picks) = hour.kind else {
             return XCTFail("the start hour is a pick")

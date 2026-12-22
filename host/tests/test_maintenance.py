@@ -280,7 +280,8 @@ def test_the_snapshot_carries_no_path_handle_or_run_id():
     holds = {c.id: "" for c in maintenance.CHORES}
     section = maintenance.snapshot(_prefs(), ledger, holds)
     assert section["available"] is True and section["enabled"] is True
-    assert [c["id"] for c in section["chores"]] == ["docs", "sweep"]
+    assert [c["id"] for c in section["chores"]] == [
+        "docs", "sweep", "crew"]
     blob = json.dumps(section)
     assert "/" not in blob
     assert "pty-77" not in blob and "deadbeef" not in blob
@@ -336,12 +337,21 @@ def test_the_card_filing_verb_is_allowed_under_both_channel_names():
 
 
 def test_the_chore_registry_is_ordered_and_keyed():
-    assert maintenance.chore_ids() == ("docs", "sweep")
+    assert maintenance.chore_ids() == ("docs", "sweep", "crew")
     assert maintenance.chore_by_id("nope") is None
     assert maintenance.chore_by_id(None) is None
     assert [c.pref_key for c in maintenance.CHORES] == [
-        "maintenance_docs", "maintenance_sweep"]
+        "maintenance_docs", "maintenance_sweep", "maintenance_crew"]
     assert maintenance.pty_name("ab12cd34").startswith("maintenance ab12cd34")
+
+
+def test_only_crew_defaults_off():
+    assert maintenance.prefs(True, 3, {})["chores"] == {
+        "docs": True, "sweep": True, "crew": False}
+    assert maintenance.prefs(True, 3, {"crew": True})["chores"]["crew"] is True
+    assert [c.default_on for c in maintenance.CHORES] == [True, True, False]
+    assert [c.prepares_input for c in maintenance.CHORES] == [
+        False, False, True]
 
 
 # ── the report is listed by the scout index with no new reader ─────────

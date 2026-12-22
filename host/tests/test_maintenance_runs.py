@@ -85,7 +85,8 @@ def test_constructing_a_daemon_starts_no_scheduler_and_is_off(env):
     d = BobDaemon(sessions_path=env["tmp"] / "sessions.json")
     assert d._maintenance_task is None
     assert d.maintenance_enabled is False
-    assert d.maintenance_chores == {"docs": True, "sweep": True}
+    assert d.maintenance_chores == {"docs": True, "sweep": True,
+                                    "crew": False}
 
 
 @pytest.mark.asyncio
@@ -465,6 +466,7 @@ def test_the_defaults_are_off_and_not_in_the_first_run_set():
     assert preferences.DEFAULTS["maintenance_hour"] == 3
     assert preferences.DEFAULTS["maintenance_docs"] is True
     assert preferences.DEFAULTS["maintenance_sweep"] is True
+    assert preferences.DEFAULTS["maintenance_crew"] is False
     assert not any("maintenance" in key
                    for key in first_run.FIRST_RUN_PREFERENCES)
 
@@ -484,7 +486,8 @@ def test_a_chore_setter_replaces_the_dict_whole_and_ignores_a_stranger(
     before = app._daemon.maintenance_chores
     app._set_maintenance_chore("sweep", False)
     assert saved == [{"maintenance_sweep": False}]
-    assert app._daemon.maintenance_chores == {"docs": True, "sweep": False}
+    assert app._daemon.maintenance_chores == {"docs": True, "sweep": False,
+                                              "crew": False}
     assert app._daemon.maintenance_chores is not before
     assert before == {"docs": True, "sweep": True}      # never mutated
     app._set_maintenance_chore("../../etc", True)
