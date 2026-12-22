@@ -139,6 +139,15 @@ def test_a_question_row_is_read():
     assert row["ask"] == "What next?"
 
 
+def test_a_briefing_row_that_stops_short_says_its_options_were_cut():
+    long = (f"{chief.ASK_MARKER} Which one?\n1. Keep: " + "word " * 100
+            + "\n2. Split: " + "word " * 100)
+    row = shape("user", briefing(chief.ask_line("mission", long, "Alpha")))["rows"][0]
+    assert row["options"] and row["options_cut"] is True
+    short = shape("user", briefing(chief.ask_line("mission", ASK, "Alpha")))["rows"][0]
+    assert "options_cut" not in short
+
+
 def test_an_answer_row_finds_the_full_message():
     line = chief.answer_line("mission", LONG_ANSWER, "Charlie")
     context = chat_cards.Context(

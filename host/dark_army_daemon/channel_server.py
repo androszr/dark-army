@@ -1287,6 +1287,21 @@ DELEGATE_TOOL = {
     },
 }
 
+#: `chief.OPTION_CHARS`, restated: this file is copied out alone and imports
+#: nothing of Dark Army's (`test_queue_option_text.py` pins the two).
+QUEUE_OPTION_CHARS = 400
+
+
+def _bounded_option(value) -> str:
+    """One past the bound, so the daemon refuses rather than cutting without
+    a word. White space is joined first, as the daemon measures it; a cut
+    ending on a space takes one more, or the daemon would strip it back to
+    the bound."""
+    text = " ".join(str(value or "").split())
+    cut = text[:QUEUE_OPTION_CHARS + 1]
+    return text[:QUEUE_OPTION_CHARS + 2] if cut.endswith(" ") else cut
+
+
 #: **This files one question in the person's queue**, and only the Chief
 #: Agent may call it: a real decision goes here, never in a pop-up, and
 #: never a "what next". It writes one item to Dark Army's own list and
@@ -1307,7 +1322,8 @@ QUEUE_ASK_TOOL = {
         "denied to you. Related questions the person should answer in one "
         "go (up to four) go in ONE call: give 'questions' instead of "
         "'question', each with a short header and 2 to 4 options. Give "
-        "exactly one of 'question' or 'questions'. A line starting "
+        "exactly one of 'question' or 'questions'. Keep each option, its "
+        "explanation included, to 400 characters. A line starting "
         "\U0001f4a4 means the person put a question off: do not ask it "
         "again."
     ),
@@ -1332,9 +1348,9 @@ QUEUE_ASK_TOOL = {
                                 "type": "object",
                                 "properties": {
                                     "label": {"type": "string",
-                                              "maxLength": 80},
+                                              "maxLength": QUEUE_OPTION_CHARS},
                                     "detail": {"type": "string",
-                                               "maxLength": 160},
+                                               "maxLength": QUEUE_OPTION_CHARS},
                                 },
                                 "required": ["label"],
                             },
@@ -1349,8 +1365,8 @@ QUEUE_ASK_TOOL = {
                 "items": {
                     "type": "object",
                     "properties": {
-                        "label": {"type": "string", "maxLength": 80},
-                        "detail": {"type": "string", "maxLength": 160},
+                        "label": {"type": "string", "maxLength": QUEUE_OPTION_CHARS},
+                        "detail": {"type": "string", "maxLength": QUEUE_OPTION_CHARS},
                     },
                     "required": ["label"],
                 },
@@ -3236,8 +3252,8 @@ class ChannelServer:
         raw = args.get("options")
         for o in (raw if isinstance(raw, list) else [])[:4]:
             if isinstance(o, dict):
-                options.append({"label": str(o.get("label") or "")[:80],
-                                "detail": str(o.get("detail") or "")[:160]})
+                options.append({k: _bounded_option(o.get(k))
+                                for k in ("label", "detail")})
         lane = str(args.get("lane") or "blocking").strip().lower()
         if lane not in ("blocking", "risky", "next"):
             lane = "blocking"           # "next" goes on: the daemon refuses it
