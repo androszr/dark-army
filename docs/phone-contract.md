@@ -1521,6 +1521,17 @@ no receipts, no widget: a held picture is not evidence. The tab roots draw
 `FleetAge`'s clock — whenever the Mac is not answering and something has
 been decoded, beside `StaleBanner` and `ReconnectBar`, never in their place.
 Pinned by `test_phone_held_picture.py` and `HeldPictureTests.swift`.
+**And never goes back to an older one** (22 Dec 2026, `PictureOrder.swift`).
+Pictures overtake each other (a push passes a check-in still being read), so
+`applyState` compares the Mac's `generated_at`, the short `unchanged` answer's
+included, with the newest it applied. An older push is late. An older check-in
+is late only if something newer landed after it was asked for (`asked:`, which
+both check-in legs capture beside `quotedBoard`); if nothing did, the Mac's
+clock stepped back and the picture is current. A late picture applies nothing
+and keeps every digest, `heldWire` and the resync floor. No time (an older
+Mac), another pairing or an equal time is never late. The held time is kept
+over `stop()` and `start()` and cleared with the pairing. Pinned by
+`test_phone_picture_order.py` and `PictureOrderTests.swift`.
 A board that came as a per-card delta (`docs/transport-contract.md`, *The
 board rides as a per-card delta*) is merged by `BoardCardDelta.merge`
 against `heldWire.board.cards` before `heldWire = decoded` and `snapshot`,
@@ -2133,7 +2144,13 @@ record's `createdAt`, which is when its **token** was minted. Left at the
 first tap, a RETRY of a STUCK rebuild older than fifteen minutes closed on
 `tooOldLine` again without sending, while that sentence told the person to
 RETRY. A retried record is its scope's newest, so it goes to the back of the
-QUEUE list and behind any newer press on its scope. The note a screen draws
+QUEUE list and behind any newer press on its scope. **Failed only on later
+evidence** (22 Dec 2026): an accepted press whose effect is absent past
+`effectDeadline` turns `.stuck` only on a picture **asked for after the Mac
+accepted it** (`settled(against:askedAt:)`, both times the phone's). A slow
+relay's picture from before the acceptance proves nothing, and a push, which
+nobody asked for, may confirm a press and never fails one. A queue press
+fails on `queueStillListedLine`, every other on `stuckLine`. The note a screen draws
 (`queueNote(for:)`) is bounded the
 same way: a refusal older than `refusedShown` is not the note, and a
 `.stuck` record wearing a `phoneAuthored` sentence never is — the QUEUE
@@ -2663,9 +2680,28 @@ all ones it named at the tap (the wire carries the group alone; a question
 joining while the request is in flight is not covered). A group the Mac
 answered in part closes failed with the Mac's reason, on the questions still
 listed. A Chat card's press is refused while an answer to that question is in
-play. Both verbs stop at `replayWindow` on `tooOldLine`; a "no longer
-waiting" refusal of an item no longer listed closes done; a new press on a
-question removes its failed record, so RETRY cannot send the old pick. The initial pane is `ChiefQueuePane.initial(count:)` at the visit's
+play, and it draws its options dimmed with the record's word and no refusal
+(`ChiefQueueSend`, the queue's own reading). Both verbs stop at `replayWindow`
+on `tooOldLine`; a new press on a question removes its failed record, so RETRY
+cannot send the old pick.
+**An answered question stays answered** (22 Dec 2026). The accepted press reads
+"sent — waiting for the Mac to confirm". A queue press refused as "no longer
+waiting" (`queueGoneRefusals`) is what a resend meets when the first reply was
+lost, so it becomes `.accepted`, not a failure: the next picture without the
+item closes it, and one asked for afterwards that still lists it frees it after
+`effectDeadline`. The picture that closed an answer is remembered on the record
+(`Receipt.landedStamp`, the Mac's time; absent reads 0, no hold), and an older
+picture that lists the item reads "answered" with no buttons. A newer picture
+that lists it is the Mac asking again, and it is live. A snooze never holds,
+RETRY clears the stamp, and a Mac clock that steps back while the app is
+running clears every stamp (the held time is memory-only, so a step taken
+while it is closed clears none). The Chat card prints what its own press
+answered only while the question is listed and its record is neither in play
+nor done (`ChiefQueueSend.showsHeldRefusal`), and a ticked card whose record
+fails while the question is still listed offers its options again, with the
+reason. "Nothing in that group can be
+answered together" reads as accepted only on a resend; on a first send nothing
+went out, so it fails at once. The initial pane is `ChiefQueuePane.initial(count:)` at the visit's
 start: Queue when anything waits, else Chat. Dismiss stays on the Mac.
 Since 21 Dec 2026 a Blocking or Risky item has a **Snooze** menu made from the
 daemon's choices (`MissionSection.chiefQueueSnoozeChoices`, `[]` from an older

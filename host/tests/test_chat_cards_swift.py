@@ -228,6 +228,10 @@ _ = hold.release("r", now: 9, live: ["a"])
 hold.settle("r", refusal: "no")
 note("\(hold.states["r"] == .refused("no"))")
 note("\(hold.press("r", itemId: "a", option: 1, label: "l", now: 40))")
+hold.reopen("r")
+note("\(hold.states["r"] != nil)")
+hold.reopen("k")
+note("\(hold.press("k", itemId: "a", option: 2, label: "l", now: 50))")
 out["hold"] = steps
 out["preview"] = [CommChat.preview("a\nb") == nil,
                   (CommChat.preview(Array(repeating: "x", count: 9).joined(separator: "\n")) ?? "")
@@ -309,7 +313,7 @@ def test_the_updates_line(ran):
 
 def test_the_answer_hold(ran):
     assert ran["hold"] == ["true", "false", "true", "2", "true", "false", "true",
-                           "true", "true", "true"]
+                           "true", "true", "true", "true", "true"]
     assert ran["preview"] == [True, True]
 
 
