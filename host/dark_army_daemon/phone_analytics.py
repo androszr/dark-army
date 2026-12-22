@@ -119,6 +119,12 @@ PHONE_EVENTS: dict = {
     "phone_comm_fold_expanded": {"kind": frozenset({
         "briefing", "handoff", "milestone", "review", "wake", "nudge", "account",
         "opening"})},
+    # A press on a chat card in a phone chat.
+    "phone_comm_card_action": {
+        "kind": frozenset({"briefing", "question", "answer", "handoff",
+                           "milestone", "report"}),
+        "action": frozenset({"option", "undo", "open_card", "copy_hash",
+                             "show_all", "raw"})},
     "phone_chief_talk_used": {"entry": frozenset({"chat", "control", "widget"}),
                               "mode": frozenset({"hold", "tap", "armed"}),
                               "outcome": frozenset({"sent", "picked", "other", "kept",
