@@ -25,7 +25,10 @@ FIXTURE = Path(__file__).parent / "fixtures" / "agent_wakes.jsonl"
 
 
 def _lines():
-    return FIXTURE.read_text().splitlines(keepends=True)
+    """The fixture, with a hand-off's opening as `chief` writes it now."""
+    head = chief.delegation_text("mission", "|").partition("|")[0]
+    return FIXTURE.read_text().replace(
+        "{HANDOFF_HEAD}", head).splitlines(keepends=True)
 
 
 def _wakes():
@@ -83,7 +86,7 @@ def test_the_persons_answers_on_his_own_chat_are_queue_answers():
 def test_no_stored_row_holds_words_from_a_message(store, tmp_path):
     folder = tmp_path / "projects" / "-repo"
     folder.mkdir(parents=True)
-    (folder / "lead1.jsonl").write_text(FIXTURE.read_text())
+    (folder / "lead1.jsonl").write_text("".join(_lines()))
     scan(store, tmp_path / "projects")
     rows = store._query("SELECT * FROM agent_wakes")
     assert len(rows) == 13
@@ -94,7 +97,7 @@ def test_no_stored_row_holds_words_from_a_message(store, tmp_path):
 def test_a_subagent_file_wakes_nobody(store, tmp_path):
     folder = tmp_path / "projects" / "-repo" / "lead1" / "subagents"
     folder.mkdir(parents=True)
-    (folder / "agent-a.jsonl").write_text(FIXTURE.read_text())
+    (folder / "agent-a.jsonl").write_text("".join(_lines()))
     scan(store, tmp_path / "projects")
     assert store._query("SELECT * FROM agent_wakes") == []
 
