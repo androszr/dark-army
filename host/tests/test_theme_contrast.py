@@ -116,9 +116,10 @@ def test_the_macs_irreversible_buttons_are_red():
     board = (panel / "BoardView.swift").read_text()
     # UI audit B6: the first press is the heading's `⋯` ▸ Clear done…, a
     # menu item, which carries no style; both confirms stay red.
-    assert 'Button("Clear done…")' in board
-    for words in ('Button("Confirm clear all")',
-                  'Button("Clear all \\(scope.count) now")'):
+    assert 'Button("Clear done in every project…")' in board
+    assert 'Menu("Clear done in one project")' in board
+    for words in ('Button(scope.confirmWord)',
+                  'Button(scope.finalWord)'):
         after = board.split(words)[1]
         style = after[after.index(".buttonStyle("):].split("\n")[0]
         assert "AlarmOutline(color: Theme.danger)" in style, words

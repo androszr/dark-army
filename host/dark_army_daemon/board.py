@@ -344,6 +344,11 @@ def no_work_planning_only(card) -> bool:
             and str(card.get("link_state") or "") not in LIVE_RUN_STATES)
 
 
+#: Both Clear Done verbs' answer when the confirmed set is not the set.
+DONE_CHANGED_REFUSAL = (
+    "Done changed while you were confirming; nothing was cleared")
+
+
 def live_run_clear_refusal(n: int) -> str:
     """Clear Done's refusal when `n` Done cards still have a live run."""
     n = int(n)
@@ -2868,6 +2873,21 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         ids = [row["id"] for row in rows]
         return len(ids), self._done_scope_token(ids)
 
+    def done_members(self) -> list:
+        """``[(id, root)]`` for every Done card, ordered by id, in one read."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id, root FROM cards WHERE column_name = 'done' "
+                "ORDER BY id").fetchall()
+        return [(row["id"], row["root"] or "") for row in rows]
+
+    @staticmethod
+    def _done_project_token(root, ids) -> str:
+        """One project's membership token: the store-wide digest with
+        `project:<root>` first, so it never equals a store-wide token, even
+        over the same ids (an older daemon given it refuses)."""
+        return BoardStore._done_scope_token([f"project:{root}", *ids])
+
     def done_scope(self) -> tuple:
         """Store-wide Done ``(count, exact-membership token)`` in one read."""
         with self._lock:
@@ -4754,7 +4774,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         Count and exact membership are checked under the same lock and
         transaction as the category-scoped DELETE, so even an equal-count swap
         cannot make a confirmation clear a different Done set. This is one
-        statement rather than calls to :meth:`delete`: partial completion and
+        transaction rather than calls to :meth:`delete`: partial completion and
         one snapshot per card are both unacceptable for a bulk action.
         """
         expected = int(expected_count)
@@ -4764,46 +4784,80 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 actual, actual_token = self._done_scope_locked()
                 if actual != expected or actual_token != str(expected_token):
                     self._conn.rollback()
-                    return False, 0, (
-                        "Done changed while you were confirming; "
-                        "nothing was cleared")
+                    return False, 0, DONE_CHANGED_REFUSAL
                 gone = [self._row(row) for row in self._conn.execute(
                     "SELECT * FROM cards WHERE column_name = 'done'")]
-                live = sum(1 for row in gone if has_live_run(row))
-                if live:
-                    # Never halfway, and never a different set than the one
-                    # confirmed: one live card refuses the whole clear.
+                deleted, refusal = self._clear_done_locked(
+                    gone, whole_column=True)
+                if refusal:
                     self._conn.rollback()
-                    return False, 0, live_run_clear_refusal(live)
-                ids = [row["id"] for row in gone]
-                if ids:
-                    self._lifecycle_on_delete(gone)
-                    self._conn.executemany(
-                        "DELETE FROM card_messages WHERE card_id = ?",
-                        [(i,) for i in ids])
-                    self._conn.executemany(
-                        "DELETE FROM card_runs WHERE card_id = ?",
-                        [(i,) for i in ids])
-                    self._conn.executemany(
-                        "DELETE FROM card_issues WHERE card_id = ?",
-                        [(i,) for i in ids])
-                    self._conn.executemany(
-                        "DELETE FROM card_line_notes WHERE card_id = ?",
-                        [(i,) for i in ids])
-                    self._conn.executemany(
-                        "DELETE FROM card_run_steps WHERE card_id = ?",
-                        [(i,) for i in ids])
-                    self._conn.executemany(
-                        "DELETE FROM card_decisions WHERE card_id = ?",
-                        [(i,) for i in ids])
-                cur = self._conn.execute(
-                    "DELETE FROM cards WHERE column_name = 'done'")
+                    return False, 0, refusal
                 self._conn.commit()
             except Exception:
                 self._conn.rollback()
                 raise
-        deleted = int(cur.rowcount or 0)
         return True, deleted, "deleted"
+
+    def clear_done_project(self, root, raw_roots, expected_count: int,
+                           expected_token: str) -> tuple:
+        """Destroy one project's Done cards. ``(ok, deleted_ids, detail)``.
+
+        `raw_roots` are the stored `root` spellings the caller resolved to
+        `root`; the set, its count and its project token are re-read inside
+        the deleting transaction, and only these rows' live runs refuse.
+        """
+        root = str(root or "")
+        raw = sorted({str(r) for r in raw_roots or () if str(r or "")})
+        if not root or not raw:
+            return False, [], DONE_CHANGED_REFUSAL
+        expected = int(expected_count)
+        marks = ",".join("?" for _ in raw)
+        with self._lock:
+            try:
+                self._conn.execute("BEGIN IMMEDIATE")
+                gone = [self._row(row) for row in self._conn.execute(
+                    "SELECT * FROM cards WHERE column_name = 'done' "
+                    f"AND root IN ({marks}) ORDER BY id", raw)]
+                ids = [row["id"] for row in gone]
+                if (len(ids) != expected or str(expected_token)
+                        != self._done_project_token(root, ids)):
+                    self._conn.rollback()
+                    return False, [], DONE_CHANGED_REFUSAL
+                _deleted, refusal = self._clear_done_locked(gone)
+                if refusal:
+                    self._conn.rollback()
+                    return False, [], refusal
+                self._conn.commit()
+            except Exception:
+                self._conn.rollback()
+                raise
+        return True, ids, "deleted"
+
+    def _clear_done_locked(self, gone, whole_column: bool = False) -> tuple:
+        """Delete the confirmed Done rows `gone`, inside the caller's lock and
+        open transaction. ``(deleted_count, refusal)``; on a refusal nothing
+        was written and the caller rolls back. `whole_column`: `gone` is every
+        Done row, deleted in one statement; else the rows go by id."""
+        live = sum(1 for row in gone if has_live_run(row))
+        if live:
+            # Never halfway, and never a different set than the one
+            # confirmed: one live card refuses the whole clear.
+            return 0, live_run_clear_refusal(live)
+        ids = [row["id"] for row in gone]
+        if not ids:
+            return 0, ""
+        self._lifecycle_on_delete(gone)
+        for table in ("card_messages", "card_runs", "card_issues",
+                      "card_line_notes", "card_run_steps", "card_decisions"):
+            self._conn.executemany(
+                f"DELETE FROM {table} WHERE card_id = ?", [(i,) for i in ids])
+        if whole_column:
+            cur = self._conn.execute(
+                "DELETE FROM cards WHERE column_name = 'done'")
+        else:
+            cur = self._conn.executemany(
+                "DELETE FROM cards WHERE id = ?", [(i,) for i in ids])
+        return int(cur.rowcount or 0), ""
 
     def relabel_root(self, root, new_label) -> int:
         """Every card of `root` starts answering to `new_label`. Returns how

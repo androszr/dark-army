@@ -1479,34 +1479,40 @@ struct CommView: View {
 
     /// Wait for his reply to the armed line, then read it once.
     private func speakLoop() async {
-        while !Task.isCancelled, let arm = speakArm {
-            // The switch went off while armed: nothing is said.
-            guard speakReplies else {
-                speakArm = nil
-                ReplySpeaker.shared.noteUnspoken(.cancelled)
-                return
-            }
-            let turns = client.conversationCache.turns(activeSessionId).map {
-                CommChat.Turn(seq: $0.seq, kind: $0.kind, ts: $0.ts, text: $0.text)
-            }
-            let open = row?.0.questionList.first.map {
-                CommChat.SpeakQuestion(id: $0.id, text: $0.text, options: $0.options)
-            }
-            switch CommChat.speakDue(arm: arm, turns: turns, working: status == "thinking",
-                                     question: open, now: Date().timeIntervalSince1970,
-                                     micOpen: DictationEngine.shared.activeField != nil) {
-            case .speak(let script):
-                speakArm = nil
-                ReplySpeaker.shared.speak(script)
-                return
-            case .expire:
-                speakArm = nil
-                ReplySpeaker.shared.noteUnspoken(.expired)
-                return
-            case .wait:
-                break
-            }
+        while !Task.isCancelled, speakStep() {
             try? await Task.sleep(for: .seconds(CommChat.speakPoll))
+        }
+    }
+
+    /// One look at the armed line; true while it still waits. Kept out of the
+    /// async loop: Swift 6.4.2's optimiser crashes on the arm held in there.
+    private func speakStep() -> Bool {
+        guard let arm = speakArm else { return false }
+        // The switch went off while armed: nothing is said.
+        guard speakReplies else {
+            speakArm = nil
+            ReplySpeaker.shared.noteUnspoken(.cancelled)
+            return false
+        }
+        let turns = client.conversationCache.turns(activeSessionId).map {
+            CommChat.Turn(seq: $0.seq, kind: $0.kind, ts: $0.ts, text: $0.text)
+        }
+        let open = row?.0.questionList.first.map {
+            CommChat.SpeakQuestion(id: $0.id, text: $0.text, options: $0.options)
+        }
+        switch CommChat.speakDue(arm: arm, turns: turns, working: status == "thinking",
+                                 question: open, now: Date().timeIntervalSince1970,
+                                 micOpen: DictationEngine.shared.activeField != nil) {
+        case .speak(let script):
+            speakArm = nil
+            ReplySpeaker.shared.speak(script)
+            return false
+        case .expire:
+            speakArm = nil
+            ReplySpeaker.shared.noteUnspoken(.expired)
+            return false
+        case .wait:
+            return true
         }
     }
 
