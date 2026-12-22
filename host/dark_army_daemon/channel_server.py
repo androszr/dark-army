@@ -1247,6 +1247,10 @@ DELEGATE_TOOL = {
         "shortest line and whichever Lead is free first takes it, and you "
         "get one \u21c4 line naming both. The result ends with each Lead's "
         "state (free, working, waiting lines), so pick the next one on it. "
+        "`cards` names every card you hand over (ids from the board; [] for "
+        "none): the Lead may press those, and cards it files for the work, "
+        "until each is merged, removed or taken back, and no other. "
+        "`takes_back` takes cards back (ids, or [\"all\"] with `tab`). "
         "Set `replaces` (with `tab`) when the person changed their mind: your "
         "hand-offs still waiting for that tab are taken back and listed to "
         "you, and this one reaches it at its next step, mid-turn, never over "
@@ -1278,14 +1282,37 @@ DELEGATE_TOOL = {
                 "description": "Only when this message carries the person's "
                                "answer: the queued question's first words. "
                                "That one question leaves the queue."},
+            "cards": {"type": "array", "maxItems": 12,
+                      "items": {"type": "string", "maxLength": 64},
+                      "description": "The cards handed over: full ids, or "
+                                     "at least 8 characters. [] for none."},
+            "takes_back": {"type": "array", "maxItems": 12,
+                           "items": {"type": "string", "maxLength": 64},
+                           "description": "Cards taken back: ids, or "
+                                          "[\"all\"] with tab."},
             "replaces": {"type": "boolean",
                          "description": "Optional: this replaces your earlier "
                                         "hand-offs to that tab. Needs "
                                         "`tab`."},
         },
-        "required": ["target", "message"],
+        "required": ["target", "message", "cards"],
     },
 }
+
+#: `chief.OPTION_CHARS`, restated: this file is copied out alone and imports
+#: nothing of Dark Army's (`test_queue_option_text.py` pins the two).
+QUEUE_OPTION_CHARS = 400
+
+
+def _bounded_option(value) -> str:
+    """One past the bound, so the daemon refuses rather than cutting without
+    a word. White space is joined first, as the daemon measures it; a cut
+    ending on a space takes one more, or the daemon would strip it back to
+    the bound."""
+    text = " ".join(str(value or "").split())
+    cut = text[:QUEUE_OPTION_CHARS + 1]
+    return text[:QUEUE_OPTION_CHARS + 2] if cut.endswith(" ") else cut
+
 
 #: **This files one question in the person's queue**, and only the Chief
 #: Agent may call it: a real decision goes here, never in a pop-up, and
@@ -1307,7 +1334,8 @@ QUEUE_ASK_TOOL = {
         "denied to you. Related questions the person should answer in one "
         "go (up to four) go in ONE call: give 'questions' instead of "
         "'question', each with a short header and 2 to 4 options. Give "
-        "exactly one of 'question' or 'questions'. A line starting "
+        "exactly one of 'question' or 'questions'. Keep each option, its "
+        "explanation included, to 400 characters. A line starting "
         "\U0001f4a4 means the person put a question off: do not ask it "
         "again."
     ),
@@ -1332,9 +1360,9 @@ QUEUE_ASK_TOOL = {
                                 "type": "object",
                                 "properties": {
                                     "label": {"type": "string",
-                                              "maxLength": 80},
+                                              "maxLength": QUEUE_OPTION_CHARS},
                                     "detail": {"type": "string",
-                                               "maxLength": 160},
+                                               "maxLength": QUEUE_OPTION_CHARS},
                                 },
                                 "required": ["label"],
                             },
@@ -1349,8 +1377,8 @@ QUEUE_ASK_TOOL = {
                 "items": {
                     "type": "object",
                     "properties": {
-                        "label": {"type": "string", "maxLength": 80},
-                        "detail": {"type": "string", "maxLength": 160},
+                        "label": {"type": "string", "maxLength": QUEUE_OPTION_CHARS},
+                        "detail": {"type": "string", "maxLength": QUEUE_OPTION_CHARS},
                     },
                     "required": ["label"],
                 },
@@ -1408,7 +1436,8 @@ DONE_CARD_TOOL = {
         "Move one named Dark Army board card to Done, as the person's own "
         "Done press would, and leave a note on it. Only Lead Agents may call "
         "it, and only while working on a hand-off from the Chief Agent that "
-        "asked for it; every guard of the person's press still applies. Give "
+        "asked for it, or for a card you were handed; every guard of the "
+        "person's press still applies. Give "
         "the card's id, a one-sentence note, and manual_check when something "
         "is still left for the person to check by hand."
     ),
@@ -1443,8 +1472,10 @@ HANDOFF_TOOL = {
     "name": HANDOFF_TOOL_NAME,
     "description": (
         "Do one thing the person's own press would do, on a hand-off from "
-        "the Chief Agent. Only Lead Agents may call it, and only while "
-        "working on such a hand-off — except start and start_new_tab, which "
+        "the Chief Agent. Only Lead Agents may call it: a card action on a "
+        "card you were handed (until it is merged, removed or taken back), "
+        "any other action only while working on a hand-off — except start "
+        "and start_new_tab, which "
         "a Lead Agents tab may also press when the person typed the request "
         "into it: press Start yourself on the person's behalf, never tell "
         "them Start is theirs. Every guard of the person's press is "
@@ -3195,7 +3226,20 @@ class ChannelServer:
         if not message:
             return self._tool_result("say what the delegate should do",
                                      is_error=True)
+        lists = {}
+        for key in ("cards", "takes_back"):
+            if args.get(key) is None:
+                if key == "cards" and target == "mission":
+                    return self._tool_result(
+                        "cards is required: the ids of the cards you hand "
+                        "over, or [] for none", is_error=True)
+                continue          # missing stays missing: not an empty list
+            if not isinstance(args[key], list):
+                return self._tool_result(f"{key} is a list of card ids",
+                                         is_error=True)
+            lists[key] = [str(c)[:64] for c in args[key][:50]]
         reply = self.call_daemon({
+            **lists,
             "type": "chief_delegate_request",
             "port": self.port,
             "secret": self.secret,
@@ -3236,8 +3280,8 @@ class ChannelServer:
         raw = args.get("options")
         for o in (raw if isinstance(raw, list) else [])[:4]:
             if isinstance(o, dict):
-                options.append({"label": str(o.get("label") or "")[:80],
-                                "detail": str(o.get("detail") or "")[:160]})
+                options.append({k: _bounded_option(o.get(k))
+                                for k in ("label", "detail")})
         lane = str(args.get("lane") or "blocking").strip().lower()
         if lane not in ("blocking", "risky", "next"):
             lane = "blocking"           # "next" goes on: the daemon refuses it

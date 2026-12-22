@@ -108,6 +108,15 @@ def _no_real_fleet_load(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_sensors(monkeypatch):
+    """A test's daemon never opens this Mac's `AppleSMC`; the reader's own
+    tests hand it a fake transport (`test_machine_sensors.py`)."""
+    from dark_army_daemon import machine_sensors
+    monkeypatch.setattr(machine_sensors._IOKitTransport, "call",
+                        lambda self, request: None)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_magpie(monkeypatch, tmp_path_factory):
     """The daemon looks for Magpie and reads its history; a test never sees
     this Mac's Magpie or its `~/Library` folder (`test_magpie_phone.py` puts
@@ -221,6 +230,9 @@ def _isolate_sessions(tmp_path, monkeypatch, request):
     monkeypatch.setattr(paths, "RELAY_PATH", tmp_path / "relay.json")
     monkeypatch.setattr(paths, "DEVICES_PATH", tmp_path / "devices.json")
     monkeypatch.setattr(relay, "ALLOW_LOOPBACK", True)
+    # The dashboard's last spend figure (`spend_today.remember`).
+    monkeypatch.setattr(paths, "SPEND_LAST_PATH",
+                        tmp_path / "spend-last.json", raising=False)
     relay.reset()
     devices.invalidate()
     request.addfinalizer(relay.reset)

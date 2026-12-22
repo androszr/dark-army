@@ -198,7 +198,7 @@ def test_the_question_is_trimmed_before_it_crosses_the_wire():
     """
     msg = convert(_ask_hook({"questions": [{
         "question": "q" * (session_stats.MAX_QUESTION_CHARS + 200),
-        "options": [{"label": "o" * 300, "description": "d" * 900,
+        "options": [{"label": "o" * 600, "description": "d" * 900,
                      "preview": "p" * 900}] * 6,
     }]}))
     assert len(msg["question"]["text"]) == session_stats.MAX_QUESTION_CHARS

@@ -9,6 +9,7 @@ local day at API prices (`pricing.py`), Codex excluded as it is there.
 Composed on the snapshot executor (`BobDaemon._spend_refresh`), never on the
 loop — the report is a `history.db` scan — and memoised for
 `SPEND_MEMO_SECONDS`. Before the store is open the section is
+the last figure it composed for today (`spend-last.json`) or
 `{"available": False}`. Loopback-only (`api_server._LOOPBACK_ONLY_SECTIONS`):
 the phone's Live Activity and its `fleet_figures` are untouched.
 """
@@ -16,6 +17,12 @@ the phone's Live Activity and its `fleet_figures` are untouched.
 from __future__ import annotations
 
 import datetime as _dt
+import json
+import logging
+
+from .paths import atomic_write_json
+
+logger = logging.getLogger("dark-army")
 
 #: How long one composed section is reused before the store is asked again.
 SPEND_MEMO_SECONDS = 60.0
@@ -38,10 +45,11 @@ def last_days(today: _dt.date, count: int = SPEND_DAYS) -> list[str]:
 
 
 def compose(daily: list[dict], today: _dt.date,
-            count: int = SPEND_DAYS) -> dict:
+            count: int = SPEND_DAYS, counting: bool = False) -> dict:
     """The section from `daily_report` rows. A day with no row is `0.0`
     (nothing was spent); today's `today_usd` is `None` only when today has
-    turns but none of them could be priced."""
+    turns but none of them could be priced. `counting` says today's records
+    are still being read."""
     by_day = {str(r.get("day") or ""): r for r in daily if isinstance(r, dict)}
     days = []
     for day in last_days(today, count):
@@ -58,4 +66,48 @@ def compose(daily: list[dict], today: _dt.date,
         "today_turns": turns,
         "days": days,
         "priced": "api",
+        "counting": bool(counting),
     }
+
+
+# --- the last figure, kept across a restart -----------------------------------
+
+_KEPT = ("today_usd", "today_turns", "days", "priced")
+
+
+def remember(path, section: dict, last: dict | None = None) -> dict | None:
+    """Write the composed section's figures to `path` (0600), only when they
+    differ from `last`. Returns what is now written. A cache: a write that
+    fails is logged and the next composition tries again."""
+    days = section.get("days") if section.get("available") else None
+    if not days:
+        return last
+    data = {"day": days[-1].get("day"), **{k: section.get(k) for k in _KEPT}}
+    if data == last:
+        return last
+    try:
+        atomic_write_json(path, data)
+    except OSError:
+        logger.debug("could not remember today's spend", exc_info=True)
+        return last
+    return data
+
+
+def remembered(path) -> dict | None:
+    """What `remember` wrote, or None for a missing or broken file."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("days"), list):
+        return None
+    return data
+
+
+def for_today(kept: dict | None, today: _dt.date) -> dict:
+    """The section a remembered figure makes while nothing is composed yet;
+    one from another day is no figure at all."""
+    if not kept or kept.get("day") != today.isoformat():
+        return unavailable()
+    return {"available": True, "counting": True,
+            **{k: kept.get(k) for k in _KEPT}}

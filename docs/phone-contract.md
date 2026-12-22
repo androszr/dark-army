@@ -1095,8 +1095,8 @@ Its grid also lights Accounts (*The Menu tab's Accounts page*).
 
 The Menu has no Review and no Worktrees tile. A `review_picks` Needs you entry opens the run's agent sheet (or nothing, when its terminal is not in the fleet) and posts nothing (`docs/review-runs.md`). The words `review` and `worktrees` still arrive in links and buzzes; `PhoneTab.retired` lands them on the Dashboard and the Board tab, never on a Menu page (`test_phone_menu.py`); `needs` — an old draft, a saved place, `bobphone://needs` — lands on the Dashboard too.
 
-**The Dashboard is the first tab** (6 Dec 2026, `DashboardView.swift`), in
-Needs you's place and wearing its badge: the panel's dashboard on a phone's
+**The Dashboard is the first tab** (`DashboardView.swift`; a fresh launch
+opens it, `PhoneTab.launch`), in Needs you's place since 6 Dec 2026: the panel's dashboard on a phone's
 width and the app's gateway — the live headline and last-change clock, the
 Mac's vitals, four tiles (needs you, working, to review, spend), **Decide
 now** (the first six `decisionItems`, each opened through `PhoneInboxRoute`),
@@ -1121,10 +1121,12 @@ composer's figures and the widget stay Main's
 (`ComposerUsageRule.isMainAccount`; `docs/transport-contract.md`, *Usage
 bars name their account, never its email*).
 
-Four tabs (21 Dec 2026): **Chief** (first, badged `needsYouCount`), **Dashboard**
-(tiles, then the **Map** — `FleetMapScreen`, a face press opens its sheet —
-limits, jumps; no Decide now, live fleet, Lead Agents or pipeline), Board and
-**Menu** (`MenuView.swift`). First launch lands on Chief. **Fleet** is a Menu
+Four tabs (22 Dec 2026): **Dashboard** (first;
+tiles, then the **Map** — `FleetMapScreen`, a face press opens its sheet —
+limits, jumps; no Decide now, live fleet, Lead Agents or pipeline), **Chief
+Agent** (badged `needsYouCount`, a briefcase), Board and
+**Menu** (`MenuView.swift`). A fresh launch, or a saved place naming an
+unknown tab, lands on Dashboard. **Fleet** is a Menu
 tile (`MenuSection.fleet`); `PhoneTab.fleet` stays decodable and a link, draft or
 saved place naming it lands there (`landFleet`), as `comm` does. The Menu is a grid **two across at every size** of
 `MenuSection` tiles — History, Scouting, Manual checks, Plans, Rebuild &
@@ -1330,6 +1332,12 @@ long press on a reply raises Copy / Copy markdown / Share; a code block carries
 a 22 pt header with a copy button (44 pt target); a tapped bubble shows its time
 for 3 s; day dividers (`CommChat.startsDay`) and earlier messages loading at
 the top. A phone copy is counted nowhere.
+**Holding still (22 Dec 2026):** scrolled up, the message being read stays where
+it is on screen (`ChatPlaceKeeper`, the held window, the refresh line in room
+of its own above the chat); a permission or the keyboard no longer scrolls, and the button
+over the chat says `↓ Newest`, `↓ n new` or `↓ Needs your OK`
+(`ChatHoldsStillTests`). On iOS 18 and later the scroll geometry says where the
+reader is (`CommChat.bottomStep`); iOS 17 keeps the foot row's signal.
 
 The **composer** is the foot: the cyber composer (`test_cyber_field.py`;
 also `AnswerBox`'s `.composer`), `MicButton(id: "comm.ask")`, a send arrow;
@@ -2368,7 +2376,11 @@ kind) and how long ago it was asked. A queue with no blocking item draws the
 count alone; a count of 0 or an unknown one draws nothing. The line is one
 `lineLimit(1)` at a lower layout priority than the freshness text, so the card
 stays inside the 160pt ceiling. VoiceOver reads "N questions queued" and the
-kind. The words of the question, the asker's name, the options and every id
+kind. The line is its own link (`FleetLinks.chiefQueueURL`,
+`bobphone://chief?pane=queue`): pressing it opens the Chief Agent's tab on its
+Queue side, also when the tab was left on Chat (`PhoneRouter.takeQueue`); the
+rest of the card still opens the waiting agent. The words of the question, the
+asker's name, the options and every id
 never ride: the wire is closed (`live_activity.queue_fields` reads `lane`,
 `source`, `at` and `snoozed_until` alone). The phone composes the fields for its own start and
 update only where the board says `live_activity_queue` (absent means false), from
@@ -3099,7 +3111,9 @@ The same day the chips fold into a **"…" menu** once the page has any bubble
 or pending send (`CommRules.showsChips`, byte-pinned with the Mac): a 44pt
 hairline "…" at the dock's left, Needs me and Continue, a divider and *Clear
 chat…* (danger), which asks through a confirmation dialog before `/clear` is
-sent. An empty chat keeps the chip row. The phone has no `/` and `@`
+sent. An empty Lead Agents chat keeps the chip row; the Chief Agent's chat
+has no row, and "/" in his empty box lists his phrases
+(`docs/comm-composer.md`). The phone has no command or `@` file
 completion: the route is loopback-only and off both sealed doors.
 
 ## The Board tab filters beside its search
@@ -3197,3 +3211,64 @@ agents; no action tuple grew.
   open, no words.
 - **Doors.** The same `card` read on both sealed doors; a bot with a Read grant
   reads it as it reads `conversation`.
+
+## The new look's shared parts
+
+Step 1 of the iPhone redesign (22 Dec 2026). The parts every later step is
+built from, and one page that shows them working: Profile → ABOUT → **new
+look**. No other screen uses them yet. Colours, sizes and type come from
+`design-system/phone-look.json` through `enum Look`
+(`docs/design-system.md`, *The phone's new look*); a part names no hex value
+and no `Theme` colour (`host/tests/test_phone_look.py`). The page takes no
+client and no pairing, its data are made up, its switches (Light, Solid bars,
+More contrast) are not saved, and its presses keep their own `LookPresses`.
+It is counted as the screen `new_look`; a Mac older than this value counts
+nothing for it.
+
+| Part | File | States and rules |
+|---|---|---|
+| `LookColor`, `LookOptions`, `LookType`, `lookFont` | `Look.swift` | dark, light and two contrast sets; six type roles through `Theme.prose(_:weight:as:)`, no ceiling |
+| `lookGlass`, `LookGlassGroup`, `lookSheet` | `Look.swift` | glass or solid by `LookRules.solid` |
+| `.look(.main / .plain / .destructive)`, `LookVerb`, `LookSegments`, `LookTag`, `LookFace` | `LookControls.swift` | 50 or 44 points tall; segments stack at accessibility sizes; a face speaks its name and state |
+| `LookTopBar`, `LookPill` | `LookBars.swift` | lead: menu, back or close; pill: needs you, all clear, not sent, away, not answering; zero waiting reads *All clear* and is not coral |
+| `LookActionBar`, `LookBarShell`, `lookBars` | `LookBars.swift` | verbs (main, second, a menu of more), holding (Undo), waiting, refused, answers; the shell keeps its place |
+| `LookCard`, `LookRow`, `LookOption`, `LookQuestionCard`, `LookEmptyPage` | `LookCards.swift` | solid content; the first recommended option is filled; a chosen one wears a check and the others step back; *Something else* is hidden without `writeOwn` |
+| `LookPresses`, `LookUndoBar`, `lookAsk` | `LookPress.swift` | below |
+
+**Glass.** Only bars, sheets and menus are glass, with at most two bars and one
+sheet on a screen, grouped in `LookGlassGroup`; content is solid and glass is
+never drawn on glass. Real glass needs iOS 26. On iOS 17 and 18, under Reduce
+Transparency, under Classic look and with *Solid bars* the same shape is filled
+`bar` (or `needsFill`) with a 1pt `line` edge; under Increase Contrast it is
+solid with a 1.5pt edge, and cards, options and every button but the filled one
+take that edge too. Inside another glass part a flat `glassFill` is drawn.
+Coral is for Needs you alone, and coral glass lies on `needsFill` rather than
+`glassSmoke` (light's white smoke washed it pale under white words). A
+destructive button sits on opaque `raised`. A
+sheet is glass at half height and solid `canvas` at full height, with a
+grabber. The new parts move nothing: a change of state is a fade, and none
+under Reduce Motion.
+
+**One filled button per screen.** `.main` is the one filled green button, and a
+recommended option counts as it. Which verb that is stays `CardActionWeight`'s
+decision. The page's gallery of buttons and bar states is the one place that
+draws several.
+
+**Taking a press back.** A press that can be taken back waits
+`PhoneUndo.seconds` (five) with Undo, on `VerdictHold` in an instance of its
+own (`.shared`'s screens drop every held id they do not know). A press that
+expires within ten seconds is sent at once; a different press sends the first
+at once, while the same one pressed again replaces it unsent; leaving the
+foreground sends what is held (`LookPresses.shared.flush()` in `BobPhoneApp`). A press that cannot be taken back asks once in a
+half-height sheet (`lookAsk`) with the destructive button and a filled button
+that keeps things; swiping the sheet away keeps. Nothing real uses
+`LookPresses.shared` before step 3. Allow, Deny and the existing dialogs are
+unchanged.
+
+**Still to come:** the tab bar and search (step 2), the message field in a
+`LookBarShell` (step 7), the widgets and Lock Screen (step 11) and light across
+the whole app (step 12).
+
+**Pictures.** `tools/phone_look_pictures.py` draws the page on a shut-down
+simulator in glass, solid, stronger contrast and the largest text, dark and
+light, and writes each beside its drawing.

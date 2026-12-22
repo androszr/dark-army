@@ -75,7 +75,7 @@ REASONS = ("refused", "conflict", "too_large", "rate", "server", "no_answer",
 #: The kind of refusal (`refusals.CODES`), plus `none` for a non-409.
 REFUSAL_CODES = _REFUSAL_CODES + ("none",)
 COMM_SURFACES = ("mac", "phone")
-#: The Chief Agent's four quick buttons after Status & next
+#: The Chief Agent's four phrases after Status & next, listed on "/"
 #: (`chief.CHIEF_CHIPS`, pinned by `test_comm_rules.py`).
 CHIEF_CHIP_KEYS = ("go", "fix", "leads", "lineup")
 
@@ -195,6 +195,9 @@ PANEL_EVENTS: dict = {
                           "target": _set(COMM_TARGETS),
                           "chars_bucket": _set(CHARS_BUCKETS)},
     "comm_stop_pressed": {"surface": _set(COMM_SURFACES)},
+    # The button over a chat scrolled up (`plans/2026-12-22-chat-holds-still.md`).
+    "comm_newest_pressed": {"surface": _set(("mac",)),
+                            "kind": _set(("plain", "new", "needs_ok"))},
     # The Chief Agent's door pressed open (`plans/2026-12-20-chief-agent.md`).
     "chief_opened": {"surface": _set(("rail", "banner", "column", "palette", "talk"))},
     # A portrait on the org chart pressed

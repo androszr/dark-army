@@ -194,9 +194,11 @@ struct SpendSection: Decodable, Equatable {
     var todayTurns = 0
     var days: [Day] = []
     var priced = ""
+    /// Today's records are still being read: the figure can still rise.
+    var counting = false
 
     enum CodingKeys: String, CodingKey {
-        case available, days, priced
+        case available, days, priced, counting
         case todayUsd = "today_usd"
         case todayTurns = "today_turns"
     }
@@ -217,6 +219,7 @@ struct SpendSection: Decodable, Equatable {
         todayUsd = c.maybe(.todayUsd)
         todayTurns = c.value(.todayTurns, 0)
         days = c.value(.days, [])
+        counting = c.value(.counting, false)
         priced = c.value(.priced, "")
     }
 }
@@ -236,6 +239,10 @@ struct VitalsHistory: Decodable, Equatable {
         var percent: Int? = nil
         /// `ac` or `battery`; `""` on a desktop.
         var source = ""
+        /// The hottest chip sensor in °C, when it could be read.
+        var chipC: Int? = nil
+        /// Each fan in rpm, 0 for a stopped one; empty without fans.
+        var fanRpm: [Int?] = []
 
         enum CodingKeys: String, CodingKey {
             case ts, online, percent, source
@@ -243,11 +250,13 @@ struct VitalsHistory: Decodable, Equatable {
             case gpuPct = "gpu_pct"
             case ramPct = "ram_pct"
             case pingMs = "ping_ms"
+            case chipC = "chip_c"
+            case fanRpm = "fan_rpm"
         }
 
         init(ts: Double, cpuPct: Int? = nil, gpuPct: Int? = nil, ramPct: Int? = nil,
              pingMs: Int? = nil, online: Bool = true, percent: Int? = nil,
-             source: String = "") {
+             source: String = "", chipC: Int? = nil, fanRpm: [Int?] = []) {
             self.ts = ts
             self.cpuPct = cpuPct
             self.gpuPct = gpuPct
@@ -256,6 +265,8 @@ struct VitalsHistory: Decodable, Equatable {
             self.online = online
             self.percent = percent
             self.source = source
+            self.chipC = chipC
+            self.fanRpm = fanRpm
         }
 
         init(from decoder: Decoder) throws {
@@ -268,6 +279,8 @@ struct VitalsHistory: Decodable, Equatable {
             online = c.value(.online, false)
             percent = c.maybe(.percent)
             source = c.value(.source, "")
+            chipC = c.maybe(.chipC)
+            fanRpm = c.value(.fanRpm, [])
         }
     }
 
@@ -611,7 +624,7 @@ enum DashboardRules {
         let line: String
         /// The last five local days, oldest first; empty draws no sparkline.
         let bars: [Double]
-        /// The live sessions' own figure, not today's spend.
+        /// Not today's figure: nothing has been composed for today.
         var live = false
         /// Nothing measured: the tile is drawn as empty.
         var empty: Bool { value == "—" }
@@ -627,26 +640,22 @@ enum DashboardRules {
         n >= 1000 ? String(format: "%.1fk turns", Double(n) / 1000) : "\(n) turns"
     }
 
-    /// Today's spend at API prices when the daemon has it (`spend`), with
-    /// the five-day sparkline; otherwise the live fleet's figures
-    /// (`fleet_figures`), whose line never says "not measured yet" under a
-    /// real figure.
-    static func spend(_ figures: FleetFigures, section: SpendSection = SpendSection()) -> Spend {
-        if section.available, let today = section.todayUsd {
-            return Spend(value: money(today),
-                         line: "API-priced · " + turns(section.todayTurns),
-                         bars: section.days.map(\.costUsd))
+    /// Today's spend at API prices (`spend`), with the five-day sparkline.
+    /// Never the live fleet's running total (`fleet_figures`): that is a
+    /// different figure, and larger, so without today's the tile is a dash.
+    static func spend(_: FleetFigures, section: SpendSection = SpendSection()) -> Spend {
+        guard section.available else {
+            return Spend(value: "—", line: "still counting", bars: [], live: true)
         }
-        let value = figures.costUsd.map { String(format: "$%.2f", $0) } ?? "—"
-        var line = figures.costUsd == nil ? "not measured yet" : "live sessions only"
-        if let rate = figures.costUsdHour {
-            line = String(format: "$%.0f/h now", rate)
-            if let k = figures.tokensK {
-                line += k >= 1000 ? String(format: " · %.1fM tokens", Double(k) / 1000)
-                                  : " · \(k)k tokens"
-            }
+        let bars = section.days.map(\.costUsd)
+        guard let today = section.todayUsd else {
+            let line = section.counting ? "still counting"
+                : "not priced · " + turns(section.todayTurns)
+            return Spend(value: "—", line: line, bars: bars)
         }
-        return Spend(value: value, line: line, bars: [], live: true)
+        let line = section.counting ? "still counting"
+            : "API-priced · " + turns(section.todayTurns)
+        return Spend(value: money(today), line: line, bars: bars)
     }
 
     /// The live pulse's state: green and beating while the daemon answers
@@ -660,7 +669,7 @@ enum DashboardRules {
     }
 }
 
-/// The machine panel's rules ("machine · last hour"): four series out of
+/// The machine panel's rules ("machine · last hour"): the series out of
 /// `VitalsHistory`, their notes, the threshold split and the offline gaps.
 /// Foundation-only, tabled in `DashboardRulesTests`; `MachineChart` draws
 /// them and decides none.
@@ -691,6 +700,19 @@ enum MachineChartRules {
         let threshold: Double?
         /// The offline stretches as x ranges, drawn as gaps.
         let gaps: [ClosedRange<Double>]
+        /// What VoiceOver calls it, where the label alone is not enough.
+        var spokenName: String? = nil
+        var spoken: String { spokenName ?? label }
+    }
+
+    static let chipLabel = "chip (hottest)"
+
+    /// The two columns: the chip's side and the rest. Fixed, so a row never
+    /// changes sides.
+    static func columns(_ series: [Series]) -> (left: [Series], right: [Series]) {
+        let chipSide: Set<String> = ["cpu", "gpu", "ram", chipLabel]
+        return (series.filter { chipSide.contains($0.label) },
+                series.filter { !chipSide.contains($0.label) })
     }
 
     /// Fewer than two samples: the panel says it is collecting instead.
@@ -698,8 +720,8 @@ enum MachineChartRules {
         history.samples.count < 2
     }
 
-    /// CPU, GPU, memory, the internet round trip and the battery, in that
-    /// order.
+    /// CPU, GPU, memory, the internet round trip, the battery, the hottest
+    /// chip sensor and then one per fan, in that order.
     static func series(_ history: VitalsHistory) -> [Series] {
         let samples = history.samples
         guard let last = samples.last?.ts else { return [] }
@@ -721,7 +743,7 @@ enum MachineChartRules {
             netNote += " · offline \(max(1, offlineMinutes))m"
         }
         let newest = samples[samples.count - 1]
-        return [
+        var out = [
             Series(label: "cpu", now: percent(newest.cpuPct), note: peakNote(cpu, unit: "%"),
                    runs: runs(cpu, ts: ts, x: x, breakAfter: breakAfter), top: 100,
                    threshold: threshold, gaps: []),
@@ -742,6 +764,26 @@ enum MachineChartRules {
                    runs: runs(bat, ts: ts, x: x, breakAfter: breakAfter), top: 100,
                    threshold: nil, gaps: []),
         ]
+        let chip = samples.map { $0.chipC.map(Double.init) }
+        out.append(Series(
+            label: chipLabel, now: newest.chipC.map { "\($0) °C" } ?? "—",
+            note: peakNote(chip, unit: " °C"),
+            runs: runs(chip, ts: ts, x: x, breakAfter: breakAfter), top: 110,
+            threshold: nil, gaps: [], spokenName: "hottest chip sensor"))
+        // As many rows as the most fans any sample reported, so a missed
+        // reading is a dash and a Mac without fans has no row.
+        for fan in 0..<(samples.map(\.fanRpm.count).max() ?? 0) {
+            let speeds = samples.map { sample in
+                fan < sample.fanRpm.count ? sample.fanRpm[fan].map(Double.init) : nil
+            }
+            let peak = speeds.compactMap { $0 }.max() ?? 0
+            let now = speeds[speeds.count - 1].map { $0 == 0 ? "off" : "\(Int($0)) rpm" } ?? "—"
+            out.append(Series(
+                label: "fan \(fan + 1)", now: now, note: peakNote(speeds, unit: " rpm"),
+                runs: runs(speeds, ts: ts, x: x, breakAfter: breakAfter),
+                top: max(1000, peak * 1.1), threshold: nil, gaps: []))
+        }
+        return out
     }
 
     private static func percent(_ value: Int?) -> String {

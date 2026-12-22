@@ -710,6 +710,7 @@ against the tree on that date; the digests are the bound, the counts a reading.
 | `a55e92a6b4c9` | A turn nobody is waiting on is parked | `docs/context-host.md` (one helper reader and the daemon's own re-ask, detail pointed at `docs/session-state-contract.md`, 22 Dec 2026) | 333 → 312 |
 | `04a6c347a220` | A Default card runs on the model chosen for its assistant | `docs/context-board.md` (every launch site asks `_role_launch`, the model-per-role table, 22 Dec 2026) | 105 → 111 |
 | `118846449ed7` | `?sections=changed` is the opt-in that keeps an unchanged section off | `docs/context-host.md` (no idle frame to a slim client, the third opt-in `?cards=delta`, 23 Sep 2026) | 128 → 93 |
+| `c789627ddbf0` | **One press gets a whole project moving. | `docs/context-board.md` (the queue holds 20, so one press walks at most 24, 22 Dec 2026) | 169 → 175 |
 | `5ae52505c5ca` | The ledger survives delete, Clear Done and archival | `docs/context-board.md` (only moved samples written, 23 Sep 2026) | 89 → 89 |
 | `29a9177fe2b9` | Clearing Done is a bulk destruction | `docs/context-panel.md` (one project's clear pointed at `docs/card-worktrees.md`, 22 Dec 2026) | 124 → 122 |
 | `cc83b1808503` | `?done=review` is the second opt-in | `docs/context-host.md` (the real news slot's name, 22 Sep 2026) | 168 → 168 |

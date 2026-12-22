@@ -158,6 +158,13 @@ final class CommChatFeed: ObservableObject {
         store(log, session)
     }
 
+    /// Tests: the link to the Mac, as two failed reads or a good one set it.
+    func adoptLink(down: Bool, session: String) {
+        var log = self.log(session)
+        log.linkDown = down
+        store(log, session)
+    }
+
     /// Tests: forget a session's journal, its echoes and its adoption.
     func forget(_ session: String) {
         adopted.remove(session)
@@ -556,8 +563,8 @@ struct MissionChatPane: View {
     var canSend: Bool? = nil
     /// Lead Agents' suggested questions, in a row above the composer.
     var chips: Bool = true
-    /// The Chief Agent's own chat: his **Status & next** button is drawn
-    /// above the composer, always (`CommRules.chiefStatus`).
+    /// The Chief Agent's own chat: typing "/" in his box lists his phrases,
+    /// **Status & next** first (`CommRules.chiefChips`).
     var chief: Bool = false
     /// What the answer bars the agent's detail already draws (permission,
     /// questions, reply, wrap-up) are built from: drawn above the composer in
@@ -588,6 +595,8 @@ struct MissionChatPane: View {
     /// observed — a scroll that leaves or reaches the bottom redraws the
     /// pill (`CommNewPill`), never the conversation.
     @State private var reader = CommReader()
+    /// Holds what a scrolled-up reader sees where it is (`CommPlaceKeeper`).
+    @State private var keeper = CommPlaceKeeper()
     /// How many of the newest bubbles are drawn (`CommChat.shownAtFirst`);
     /// *Show earlier* adds `CommChat.shownPerPress`.
     @State private var shown = CommChat.shownAtFirst
@@ -704,6 +713,9 @@ struct MissionChatPane: View {
                 Task { @MainActor in await feed.pull(sid, client: client) }
             }
             messages(bubbles, echoes)
+                // Over the chat's lower edge, taking no height, and above the
+                // dock, never on it.
+                .overlay(alignment: .bottom) { CommNewPill(reader: reader) }
                 .background {
                     // The empty chat: a quiet matrix rain behind the welcome.
                     if log.loaded, bubbles.isEmpty, echoes.isEmpty {
@@ -712,7 +724,6 @@ struct MissionChatPane: View {
                 }
                 // No veil (13 Dec 2026): a conversation already held shows at
                 // once at its newest message; a cold read is one quiet row.
-            CommNewPill(reader: reader)
             if let answers, permissions.isEmpty, questions.isEmpty {
                 answerBars(answers)
             }
@@ -900,7 +911,9 @@ struct MissionChatPane: View {
                     // Only the newest bubbles are drawn, and none until the
                     // first read has landed: the chat opens on its newest
                     // message instead of scrolling down through each page.
-                    let start = CommChat.firstShown(count: bubbles.count, shown: shown)
+                    let start = CommChat.firstShown(bubbles: bubbles, shown: shown,
+                                                    heldFrom: reader.heldFrom)
+                    let _ = reader.drew(from: bubbles.indices.contains(start) ? bubbles[start].id : nil)
                     let edgedId = CommChat.edged(bubbles, baseline: log.baseline)
                     if log.loaded, start > 0 {
                         earlierButton(hidden: start) { showEarlier(bubbles, proxy) }
@@ -942,6 +955,7 @@ struct MissionChatPane: View {
                             .background(bubble.role == .person || bubble.role == .agent
                                 ? AnyView(CommRangeMark(id: bubble.id, selection: selection))
                                 : AnyView(EmptyView()))
+                            .background(CommPlaceMark(keeper: keeper))
                             .id(bubble.id)
                             if bubble.role == .agent, let receipt = receipts[bubble.id],
                                !(open && bubble.id > lastAskId) {
@@ -982,12 +996,14 @@ struct MissionChatPane: View {
                 .padding(.vertical, 14)
                 .frame(maxWidth: 860)
                 .frame(maxWidth: .infinity)
+                .background(CommPlaceProbe(keeper: keeper))
             }
             .defaultScrollAnchor(.bottom)
             // Scrolling up to the top loads the earlier messages (macOS 15
             // and later); *Show earlier* stays the way before that.
             .modifier(CommLoadsAtTop(hidden: log.loaded
-                                         && CommChat.firstShown(count: bubbles.count, shown: shown) > 0) {
+                                         && CommChat.firstShown(bubbles: bubbles, shown: shown,
+                                                                heldFrom: reader.heldFrom) > 0) {
                 showEarlier(bubbles, proxy)
             })
             // Content growing under a reader at the bottom — an answer
@@ -995,13 +1011,14 @@ struct MissionChatPane: View {
             // an eased scroll restarted every 83 ms never finished and fought
             // the reveal. A new message still glides (`bubbles.last` below).
             .modifier(CommFollowsBottom(atBottom: reader.atBottomBinding,
-                                        unseen: reader.unseenBinding) {
+                                        unseen: reader.unseenBinding, keeper: keeper) {
                 withTransaction(Transaction(animation: nil)) {
                     proxy.scrollTo(Self.foot, anchor: .bottom)
                 }
             })
             .onAppear {
                 bindSelection()
+                keeper.reading = { [reader] in !reader.atBottom }
                 proxy.scrollTo(Self.foot, anchor: .bottom)
                 reader.snapToFoot = {
                     withTransaction(Transaction(animation: nil)) {
@@ -1010,6 +1027,8 @@ struct MissionChatPane: View {
                 }
                 // The pill's press: to the newest message, gliding.
                 reader.jump = {
+                    keeper.release()
+                    reader.reached()
                     Motion.animate(.easeOut(duration: 0.2), reduced: reduceMotion) {
                         proxy.scrollTo(Self.foot, anchor: .bottom)
                     }
@@ -1026,6 +1045,8 @@ struct MissionChatPane: View {
                 selection.reset()
                 bindSelection()
                 shown = CommChat.shownAtFirst
+                keeper.release()
+                reader.reached()
                 proxy.scrollTo(Self.foot, anchor: .bottom)
             }
             .onChange(of: bubbles.last?.lastSeq) { old, new in
@@ -1037,11 +1058,14 @@ struct MissionChatPane: View {
                         proxy.scrollTo(Self.foot, anchor: .bottom)
                     }
                 } else {
-                    reader.unseen += 1
+                    reader.unseen += CommChat.arrivals(bubbles, after: old ?? 0)
                 }
             }
             .onChange(of: echoes.count) { old, new in
                 guard new > old else { return }
+                // Their own message: go to it, wherever they were.
+                keeper.release()
+                reader.reached()
                 Motion.animate(.easeOut(duration: 0.2), reduced: reduceMotion) {
                     proxy.scrollTo(Self.foot, anchor: .bottom)
                 }
@@ -1337,11 +1361,18 @@ struct MissionChatPane: View {
     /// reader's place: the bubble that was on top stays on top, the earlier
     /// ones above it. The button's press and the scroll to the top share it.
     private func showEarlier(_ bubbles: [CommChat.Bubble], _ proxy: ScrollViewProxy) {
-        let start = CommChat.firstShown(count: bubbles.count, shown: shown)
+        let start = CommChat.firstShown(bubbles: bubbles, shown: shown,
+                                        heldFrom: reader.heldFrom)
         guard start > 0 else { return }
         let keep = bubbles[start].id
         shown = bubbles.count - start + CommChat.shownPerPress
-        DispatchQueue.main.async { proxy.scrollTo(keep, anchor: .top) }
+        // The hold moves back with it.
+        reader.showEarlier(from: bubbles[max(0, start - CommChat.shownPerPress)].id)
+        // macOS 15 draws every row, so the keeper holds the place exactly;
+        // the lazy column before it has to be scrolled there.
+        if #unavailable(macOS 15) {
+            DispatchQueue.main.async { proxy.scrollTo(keep, anchor: .top) }
+        }
     }
 
     /// The id of the last bubble of the agent run `index` belongs to, and
@@ -1728,8 +1759,24 @@ private struct CommAskDock<Content: View>: View {
 /// `CommNewPill` watches it.
 @MainActor
 final class CommReader: ObservableObject {
-    @Published var atBottom = true
+    @Published var atBottom = true {
+        didSet {
+            // Leaving the bottom holds the first drawn bubble; reaching it
+            // lets go, and the next redraw trims above a reader at the foot.
+            if atBottom != oldValue { heldFrom = atBottom ? nil : drawnFirst }
+        }
+    }
     @Published var unseen = 0
+    /// The bubble the drawn window is held at, and the first one last drawn:
+    /// plain fields, so setting them redraws nothing.
+    private(set) var heldFrom: Int?
+    private var drawnFirst: Int?
+
+    func drew(from id: Int?) { drawnFirst = id }
+
+    func showEarlier(from id: Int) {
+        if !atBottom { heldFrom = id }
+    }
     /// Scroll to the newest message (set by the pane's scroll reader).
     var jump: (() -> Void)?
     /// Scroll to the newest message without animation (the dock's height moved).
@@ -1753,18 +1800,23 @@ final class CommReader: ObservableObject {
     }
 }
 
-/// "↓ n new" under a reader scrolled up while messages arrived; nothing
-/// otherwise. Its own view so the reader's place redraws it alone.
+/// The button over the lower edge of a chat scrolled up: "↓ Newest", or
+/// "↓ n new" once messages arrived; nothing at the bottom. Its own view so the
+/// reader's place redraws it alone.
 private struct CommNewPill: View {
     @ObservedObject var reader: CommReader
 
     var body: some View {
-        if !reader.atBottom, reader.unseen > 0 {
+        if !reader.atBottom {
             Button {
+                PanelAnalytics.track("comm_newest_pressed", [
+                    "surface": "mac",
+                    "kind": CommChat.newestKind(unseen: reader.unseen, needsOK: false),
+                ])
                 reader.unseen = 0
                 reader.jump?()
             } label: {
-                Text("↓ \(reader.unseen) new")
+                Text(CommChat.newestLabel(unseen: reader.unseen, needsOK: false))
                     .font(Theme.mono(10, weight: .semibold))
                     .foregroundStyle(Theme.accentInk)
                     .padding(.horizontal, 10)
@@ -1773,8 +1825,8 @@ private struct CommNewPill: View {
             }
             .buttonStyle(.plain)
             .clickable()
-            .padding(.vertical, 4)
-            .accessibilityLabel("Go to the newest messages")
+            .padding(.vertical, 6)
+            .accessibilityLabel(CommChat.newestSpoken(unseen: reader.unseen, needsOK: false))
         }
     }
 }
@@ -1885,7 +1937,8 @@ private struct CommComposerMac: View, Equatable {
     let folder: String
     let busy: Bool
     let chips: Bool
-    /// The Chief Agent's chat: the status button is always drawn.
+    /// The Chief Agent's chat: "/" lists his phrases, and no row stands
+    /// above the box.
     let chief: Bool
     /// Any bubble or echo is drawn: the chips fold into the "…" menu.
     let hasMessages: Bool
@@ -1969,7 +2022,6 @@ private struct CommComposerMac: View, Equatable {
 
     var body: some View {
         VStack(spacing: 8) {
-            if chief { chiefRow }
             if !voiceNote.isEmpty {
                 Text(voiceNote)
                     .font(Theme.mono(10))
@@ -1977,7 +2029,7 @@ private struct CommComposerMac: View, Equatable {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if CommRules.showsChips(messageCount: hasMessages ? 1 : 0), chips {
+            if CommRules.showsChips(messageCount: hasMessages ? 1 : 0), chips, !chief {
                 chipRow
             }
             if !imageNumbers.isEmpty {
@@ -2117,6 +2169,8 @@ private struct CommComposerMac: View, Equatable {
             }
         }
         .onChange(of: canAsk) { _, now in
+            // A "/" typed before he could be asked gains his phrases now.
+            if now, focused { refreshCompletion() }
             guard now, awaitingAsk else { return }
             awaitingAsk = false
             if !focused, CommFocusGesture.mayAutoFocus(window: CommFocusRules.retryWindow) {
@@ -2178,18 +2232,50 @@ private struct CommComposerMac: View, Equatable {
         // may be mid-update, and the model publishes.
         let text = draft, at = caret.at ?? (draft as NSString).length
         let read = complete
+        let phrases = chiefPhraseRows
         DispatchQueue.main.async { [completion] in
-            completion.update(text: text, caret: at, fetch: read)
+            completion.update(text: text, caret: at, phrases: phrases, fetch: read)
+        }
+    }
+
+    /// The Chief Agent's phrases for the "/" word under the caret, only
+    /// while that word is everything in the box.
+    private var chiefPhraseRows: [CommCompletionItem] {
+        guard chief, canAsk, let query = CommRules.phraseQuery(in: draft),
+              CommComplete.trigger(in: draft,
+                                   caret: caret.at ?? (draft as NSString).length)?.query == query
+        else { return [] }
+        return CommRules.chiefPhrases(matching: query).map {
+            CommCompletionItem(name: $0.label, detail: $0.question, phrase: $0.key)
         }
     }
 
     private func insertCompletion() {
         guard let item = completion.chosen, let trigger = completion.trigger else { return }
+        guard item.phrase.isEmpty else { sendPhrase(item.phrase); return }
         let done = CommComplete.applying(item, trigger: trigger, to: draft)
         PanelAnalytics.track("comm_completion_used", ["kind": trigger.kind.rawValue])
         completion.close()
         draft = done.text
         caret.at = done.caret
+        focused = true
+    }
+
+    /// A picked phrase goes at once. The list can outlive the words it was
+    /// drawn for, so the box is read again as it fires.
+    private func sendPhrase(_ key: String) {
+        completion.close()
+        guard canAsk, CommRules.phraseQuery(in: draft) != nil,
+              let chip = CommRules.chiefChips.first(where: { $0.key == key }) else { return }
+        if chip.key == "status" {
+            PanelAnalytics.track("chief_status_pressed", ["surface": "mac"])
+        } else {
+            PanelAnalytics.track("chief_chip_pressed", ["surface": "mac", "chip": chip.key])
+        }
+        draft = ""
+        CommDrafts.set(session, "")
+        CommDrafts.flush()
+        press(chip.question)
         focused = true
     }
 
@@ -2199,7 +2285,10 @@ private struct CommComposerMac: View, Equatable {
             switch key {
             case .up: completion.move(-1); return true
             case .down: completion.move(1); return true
-            case .tab, .enter: insertCompletion(); return true
+            case .tab, .enter:
+                // Tab on a phrase does nothing: it would send, not insert.
+                if CommComplete.accepts(key, completion.chosen) { insertCompletion() }
+                return true
             case .escape: completion.dismiss(); return true
             }
         }
@@ -2256,26 +2345,6 @@ private struct CommComposerMac: View, Equatable {
         .clickable(canAsk)
         .accessibilityLabel("More for \(name)")
         .padding(.bottom, 2)
-    }
-
-    /// The Chief Agent's buttons, one line: Status & next first, then Go,
-    /// Fix it, Leads? and Lineup (`CommRules.chiefChips`). Wider than the
-    /// column, it scrolls sideways.
-    private var chiefRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(CommRules.chiefChips, id: \.key) { chip in
-                    CommChipButton(chip: (chip.label, chip.question), canAsk: canAsk) {
-                        if chip.key == "status" {
-                            PanelAnalytics.track("chief_status_pressed", ["surface": "mac"])
-                        } else {
-                            PanelAnalytics.track("chief_chip_pressed", ["surface": "mac", "chip": chip.key])
-                        }
-                        press(chip.question)
-                    }
-                }
-            }
-        }
     }
 
     private var chipRow: some View {

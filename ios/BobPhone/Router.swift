@@ -126,6 +126,12 @@ final class PhoneRouter: ObservableObject {
             }
             talkSignal += 1
         }
+        // `bobphone://chief?pane=queue` (the Lock Screen card's line about
+        // queued questions): his tab shows the Queue side.
+        if url.host == "chief", items?.first(where: { $0.name == "pane" })?.value == "queue" {
+            pendingQueue = Date()
+            queueSignal += 1
+        }
         go(tab)
     }
 
@@ -143,6 +149,18 @@ final class PhoneRouter: ObservableObject {
         defer { pendingTalk = nil }
         guard let at = pendingTalk else { return false }
         return Date().timeIntervalSince(at) < 20
+    }
+
+    /// Bumped by a queue link; the Chief Agent's tab listens for it.
+    @Published private(set) var queueSignal = 0
+    private var pendingQueue: Date?
+
+    /// Whether the Chief Agent's tab should show its Queue side now; consumed
+    /// on read, and stale after a minute so it never moves a later visit.
+    func takeQueue() -> Bool {
+        defer { pendingQueue = nil }
+        guard let at = pendingQueue else { return false }
+        return Date().timeIntervalSince(at) < 60
     }
 
     /// The agent a deep link named, `""` for none. Memory only.

@@ -140,3 +140,64 @@ def test_workshop_layout_fits_a_phone_width():
     assert ".panel { min-width: 0;" in css
     assert ".specimen { min-width: 0;" in css
     assert "minmax(min(100%, 150px), 1fr)" in css
+
+
+# --- the phone's new look (design-system/phone-look.json) -----------------------
+
+PHONE_LOOK = ROOT / "design-system/phone-look.json"
+SETS = ("dark", "light", "darkContrast", "lightContrast")
+
+
+def _look():
+    return json.loads(PHONE_LOOK.read_text())
+
+
+def test_the_phone_look_validates():
+    source = _look()
+    assert load_generator().validate_phone_look(source) == source
+
+
+@pytest.mark.parametrize(
+    "edit",
+    (
+        lambda s: s["colors"].pop("muted"),
+        lambda s: s["colors"].update(extra=dict(s["colors"]["text"])),
+        lambda s: s["colors"]["canvas"].update(dark="not-a-color"),
+        lambda s: s["colors"]["muted"].update(dark=s["colors"]["card"]["dark"]),
+        lambda s: s["colors"]["muted"].update(light=s["colors"]["card"]["light"]),
+        lambda s: s["colors"]["muted"].update(
+            darkContrast=s["colors"]["card"]["darkContrast"]),
+        lambda s: s["colors"]["muted"].update(
+            lightContrast=s["colors"]["card"]["lightContrast"]),
+        lambda s: s["colors"]["needsFillInk"].update(dark="#B93A2D"),
+        lambda s: s["fills"]["glassSmoke"].update(dark=["#FFFFFF", 100]),
+        lambda s: s["fills"]["needsSoft"].update(light=["#AE2B1F", 90]),
+        lambda s: s["fills"]["line"].update(darkContrast=["#FFFFFF", 10]),
+        lambda s: s["fills"]["line"].update(lightContrast=["#0E1B14", 10]),
+        lambda s: s["fills"]["line"].update(dark=["#FFFFFF", 0]),
+        lambda s: s["sizes"].update(target=42),
+        lambda s: s["sizes"].update(main=42),
+        lambda s: s["type"].update(fine=12),
+        lambda s: s["colors"]["accent"].update(dark="#9CE9A9"),
+        lambda s: s.update(unexpected=True),
+    ),
+    ids=("missing-colour", "unknown-colour", "bad-hex", "faint-dark",
+         "faint-light", "faint-dark-contrast", "faint-light-contrast",
+         "faint-ink", "faint-smoke", "faint-soft", "faint-line-dark",
+         "faint-line-light", "percent", "target-42", "main-42", "type-12",
+         "accent-drift", "unknown-section"),
+)
+def test_a_malformed_phone_look_is_refused(edit):
+    source = _look()
+    edit(source)
+    with pytest.raises(ValueError):
+        load_generator().validate_phone_look(source)
+
+
+def test_the_phone_look_is_generated_for_the_phone_alone():
+    generator = load_generator()
+    outputs = generator.phone_look_generated()
+    assert list(outputs) == [ROOT / "ios/BobPhone/PhoneLook.generated.swift"]
+    for path, expected in outputs.items():
+        assert path.read_text() == expected
+    assert not list((ROOT / "panel").rglob("PhoneLook*"))

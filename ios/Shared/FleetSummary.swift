@@ -342,6 +342,10 @@ enum FleetLinks {
     static let chiefTalkURL = tagged(URL(string: "bobphone://chief?talk=1")!, from: .control)
     static let chiefTalkWidgetURL = tagged(URL(string: "bobphone://chief?talk=1")!, from: .widget)
 
+    /// The Lock Screen card's line about queued questions: his chat tab, on
+    /// its Queue side.
+    static let chiefQueueURL = tagged(URL(string: "bobphone://chief?pane=queue")!, from: .liveActivity)
+
     /// The Control Center "Needs you" button's kind, shared so the app can
     /// reload it when the count moves.
     static let needsYouControlKind = "BobNeedsYouControl"
