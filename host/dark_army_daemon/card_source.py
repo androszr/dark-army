@@ -19,6 +19,15 @@ SOURCES = ("owner", "workflow", "analytics", "papercut")
 
 FILED_BY_ANALYTICS = "analytics"
 
+#: The fixed `author` of a card Dark Army filed itself: a tool suggestion
+#: (`daemon_repo_economy.py`) and a landed merge's cleanup card
+#: (`merge_cleanup.py`). Never a session id, so no session's author rung can
+#: claim it; it reads `workflow` by the rule below, and the snapshot names it
+#: `AUTHOR_DARK_ARMY_NAME`.
+AUTHOR_DARK_ARMY = "dark-army"
+
+AUTHOR_DARK_ARMY_NAME = "Dark Army"
+
 FILED_BY_PAPERCUT = "papercut"
 
 FINDING_KINDS = ("improve", "rebuild", "add", "track")

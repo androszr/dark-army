@@ -444,7 +444,10 @@ three releases: **`ended` holds nothing**; **a card in `done` holds nothing**;
 dispatched session that finishes and goes quiet is evicted from the hook
 stream after the staleness window and comes *back* as a roster stub in
 `running` while its terminal stays open, so `link_state` never reached
-`ended` (`CLAIMING_LINK_STATES`' own argument one rung on).
+`ended` (`CLAIMING_LINK_STATES`' own argument one rung on). That holds for runs
+outside a terminal Dark Army hosts: one inside is not evicted while the
+terminal runs (`_hosted_and_running`), so it keeps its place until its card
+moves on or the terminal closes (`docs/chief-agent.md`, *Held run places*).
 `_claiming_session_ids()` is **pipeline main agents only** — the hook stream
 minus any stray Grok child a parent already claims, plus the Grok roster
 whole and Codex roots only; background agents are *out entirely*, and
@@ -544,7 +547,7 @@ never from the prior conversation.
 | `beneficiary` | required, not a stub; `dark_army_add_card` cannot write it | Prepare's `BENEFICIARY:`, a person, a plan header | yes (`dispatch.objective_block`) | yes (`dispatch.objective_block`) |
 | `intended_benefit` | required, not a stub; `dark_army_add_card` cannot write it | Prepare's `BENEFIT:`, a person, a plan header | yes (`dispatch.objective_block`) | yes (`dispatch.objective_block`) |
 | `success_criterion` | required, not a stub; `dark_army_add_card` cannot write it | Prepare's `CRITERION:`, a person, a plan header | yes (`dispatch.objective_block`) | yes (`dispatch.objective_block`) |
-| `create_token` | create-only: required of a client's create call, not a completeness test of a stored card (`dark_army_add_card` and every card from before the token never carry one) | the composers alone (`BoardClient.swift`, the phone's `ComposerView.swift`), at `create` | no | no |
+| `create_token` | create-only: required of a client's create call, not a completeness test of a stored card (`dark_army_add_card` and every card from before the token never carry one) | the composers (`BoardClient.swift`, the phone's `ComposerView.swift`) and a merge's cleanup card (`merge_cleanup.py`), at `create` | no | no |
 
 **Stub text is one definition.** A field whose words are empty after
 trimming, one of `board_workflow._OBJECTIVE_NONE`'s words (`none`, `n/a`,
@@ -819,6 +822,9 @@ real columns and to what the prompt builders send.
   **How much a finished card's change can hurt** (`change_risk`, Done only,
   absent with no map): `docs/card-worktrees.md`.
 
+  **Did the run keep the procedure** (`card_runs.procedure`, read back from the
+  run's own tool trail, information only): `docs/card-worktrees.md`.
+
   **Cost and time on the card.** Every card that has had a run carries
   `run_figures` on the snapshot — `cost_usd`, `cost_coverage`
   (`complete` / `partial` / `unknown`), `active_seconds`, `active_ticking`,
@@ -883,7 +889,8 @@ real columns and to what the prompt builders send.
   (`typical` / `large` / `worrying`, or `""` where the run cannot be
   sized), `basis` (`project` / `default`), `turns`, `tokens_k`, `ctx_pct`,
   `asks`, `refusals`, `attempts`, `returns`, `fix_rounds`, `attention`,
-  `live` — composed at decorate time by `run_health.compose` off the
+  `live`, `effort`, `stuck`, and `failed_calls` with `failed_kind` (*Failed
+  tool calls*, `docs/session-state-contract.md`) — composed at decorate time by `run_health.compose` off the
   cached agents snapshot row for the card's session (`_snapshot_row_in`;
   the rows the rail draws are the one source of `stats`, `metrics` and the
   counters) plus one `BoardStore.run_health_counts` read and one memoised
@@ -1026,8 +1033,8 @@ real columns and to what the prompt builders send.
   **Which Claude account a launch uses** is chosen at the launch, on the
   loop, by `_account_wrap` at every Claude seam: an argv lead
   `/usr/bin/env CLAUDE_CONFIG_DIR=<folder>` (`dispatch.account_argv`), off
-  by default and byte-equal when off; Lead Agents and the `claude -p`
-  helpers stay on Main. The card records `run_account`
+  by default and byte-equal when off; the `claude -p` helpers stay on
+  Main; Lead Agents takes the least-used account not at its limit. The card records `run_account`
   (`docs/launch-accounts.md`).
 
   Above the guard sits the **plan gate** (`daemon._plan_gate_refusal`,
@@ -1126,7 +1133,7 @@ real columns and to what the prompt builders send.
   **A Done card can be reviewed and merged** (v31, `merges.py`): MERGE
   builds the merge commit in the card's folder, runs the checks, then
   fast-forwards local main — never a push: `docs/card-worktrees.md`,
-  *Review and merge*, whose review rubric (v37) the merge commit carries; several at once from the phone, one after another
+  *Review and merge*, whose review rubric (v37) the merge commit carries, and a landed `Cleanup: needed` files one Prep card unless one waits (*Review and merge*); several at once from the phone, one after another
   through the same engine, in *Several finished cards merge one after another*.
   Notes left on a finished card's changed lines go to its agent or wait for its next Start: `docs/card-worktrees.md`, *Notes on changed lines*.
 

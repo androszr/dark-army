@@ -16,7 +16,13 @@ Every figure is a number with its `n`, or `{"unavailable": "<reason>"}`,
 never a zero standing for "could not read". Cost is the daemon's own
 per-run `amount`, summed by `phase` and carried with its `cost_coverage`
 counts; this tool never prices tokens, reads transcripts or opens
-`board.db` (`run_figures.py` forbids a second count). The event log keeps one
+`board.db` (`run_figures.py` forbids a second count). The failed-call figure
+comes from the daemon's frozen run-health readings (`run-health.json`): the
+quantised count (exact to 20, then floored to 5) of the session's own failed
+tool calls, one per finished run. The procedure figure (which of CLAUDE.md's
+three rules each run kept) comes from the daemon's own work-record read,
+`GET /api/work-record?card=<id>`, never from a transcript or `board.db`.
+The event log keeps one
 day (`event_log.RETENTION_SECONDS`), so the API-error figure is labelled
 "last day, machine-wide", never weekly.
 
@@ -72,12 +78,16 @@ def _title_key(title):
                                if len(w) >= 3 or any(c.isdigit() for c in w))))
 
 
-def figures(rows, outcomes, card_runs, events, window):
+def figures(rows, outcomes, card_runs, events, window, readings=None,
+            procedures=None):
     """Every figure for one window.
 
     `rows`: ship-runs rows, or an unavailable marker; `outcomes`: the project
     report's `summary` dict, or a marker; `card_runs`: the per-run dicts from
-    the cards' reports, or a marker; `events`: event-log lines, or a marker.
+    the cards' reports, or a marker; `events`: event-log lines, or a marker;
+    `readings`: the frozen run-health entries for the project (`None` = not
+    read), or a marker; `procedures`: the stored procedure readings of the
+    window's cards, a marker, or `None` (not read).
     """
     out = {}
     if is_unavailable(rows):
@@ -161,6 +171,25 @@ def figures(rows, outcomes, card_runs, events, window):
         else:
             out["rework_rate"] = unavailable("no submitted cards in the window")
 
+    if readings is None:
+        out["failed_calls"] = unavailable("not read")
+    elif is_unavailable(readings):
+        out["failed_calls"] = unavailable(readings["unavailable"])
+    else:
+        counts = []
+        for entry in readings:
+            if not isinstance(entry, dict) or not _in_window(entry, window):
+                continue
+            reading = entry.get("reading")
+            n = reading.get("failed_calls") if isinstance(reading, dict) else None
+            if isinstance(n, int) and not isinstance(n, bool):
+                counts.append(n)
+        out["failed_calls"] = {"median": statistics.median(counts),
+                               "max": max(counts), "n": len(counts)} \
+            if counts else unavailable("no counted runs in the window")
+
+    out["procedure"] = _procedure_figure(procedures)
+
     if is_unavailable(events):
         out["api_error_loops"] = unavailable(events["unavailable"])
     else:
@@ -175,6 +204,35 @@ def figures(rows, outcomes, card_runs, events, window):
     return out
 
 
+def _procedure_figure(procedures):
+    """The share of checked runs that kept every rule that applied to them,
+    with how often each rule was missed. A reading with no applicable rule is
+    left out; no reading at all is unavailable, never a zero."""
+    if procedures is None:
+        return unavailable("not read")
+    if is_unavailable(procedures):
+        return procedures
+    n = all_kept = 0
+    missed = {}
+    for reading in procedures:
+        if not isinstance(reading, dict) or not isinstance(
+                reading.get("rules"), dict):
+            continue
+        states = [(k, v) for k, v in reading["rules"].items()
+                  if v in ("kept", "missed")]
+        if not states:
+            continue
+        n += 1
+        bad = [k for k, v in states if v == "missed"]
+        if not bad:
+            all_kept += 1
+        for rule_id in bad:
+            missed[str(rule_id)] = missed.get(str(rule_id), 0) + 1
+    if not n:
+        return unavailable("no checked runs in the window")
+    return {"value": all_kept / float(n), "n": n, "missed": missed}
+
+
 def _scalars(fig):
     """name -> (value, n) for the figures that compare week on week. Every one
     is higher-is-worse (the rules figure is the missing share)."""
@@ -185,12 +243,18 @@ def _scalars(fig):
     r = fig.get("repair_rounds")
     if isinstance(r, dict) and "median" in r:
         s["repair_rounds_median"] = (r["median"], r["n"])
+    f = fig.get("failed_calls")
+    if isinstance(f, dict) and "median" in f:
+        s["failed_calls_median"] = (f["median"], f["n"])
     w = fig.get("rework_rate")
     if isinstance(w, dict) and "value" in w:
         s["rework_rate"] = (w["value"], w["n"])
     u = fig.get("rules")
     if isinstance(u, dict) and "value" in u:
         s["rules_missing_share"] = (1.0 - u["value"], u["n"])
+    p = fig.get("procedure")
+    if isinstance(p, dict) and "value" in p and "missed" in p:
+        s["procedure_missing_share"] = (1.0 - p["value"], p["n"])
     c = fig.get("cost_per_phase")
     if isinstance(c, dict) and isinstance(c.get("phases"), dict):
         for phase, curs in c["phases"].items():
@@ -237,6 +301,11 @@ def trends(now, previous):
 def _cell(value):
     if is_unavailable(value):
         return "unavailable (%s)" % value["unavailable"]
+    if "missed" in value and "value" in value:
+        counts = ", ".join("%s x%d" % (k, v)
+                           for k, v in sorted(value["missed"].items()))
+        return "%.3g (n=%s); missed: %s" % (
+            value["value"], value.get("n"), counts or "none")
     if "value" in value:
         return "%.3g (n=%s)" % (value["value"], value.get("n"))
     if "median" in value:
@@ -261,7 +330,8 @@ def _cell(value):
 
 def markdown(now, previous, ranked):
     names = ("manual_check_rate", "verdict_mix", "repair_rounds", "cost_per_phase",
-             "rework_rate", "api_error_loops", "friction", "rules")
+             "rework_rate", "failed_calls", "api_error_loops", "friction",
+             "rules", "procedure")
     lines = ["| Figure | This week | Previous |", "|---|---|---|"]
     for name in names:
         label = name
@@ -377,10 +447,78 @@ def fetch_outcomes(root, window, env, get=None):
     return summary, runs
 
 
+def fetch_procedures(root, window, env, get=None):
+    """The stored procedure reading of each card whose run was recorded in
+    the window, off the daemon's `GET /api/work-record?card=<id>`; raises on
+    any failure."""
+    get = get or (lambda path, q: _get(api_port(env), path, q))
+    ids, offset = [], 0
+    while len(ids) < MAX_CARDS:
+        page = get("/api/outcomes", {"root": root, "from": window["from"],
+                                     "to": window["to"], "limit": PAGE,
+                                     "offset": offset})
+        if not page.get("available", True) or "summary" not in page:
+            raise ValueError(page.get("reason") or "outcomes report unavailable")
+        ids.extend(str(c.get("card_id")) for c in page.get("cards", [])
+                   if isinstance(c, dict) and c.get("card_id"))
+        offset = page.get("next_offset")
+        if offset is None:
+            break
+    readings = []
+    for card_id in ids[:MAX_CARDS]:
+        body = get("/api/work-record", {"card": card_id})
+        record = body.get("record") if isinstance(body, dict) else None
+        if not isinstance(record, dict):
+            continue
+        at = record.get("recorded_at")
+        if not (_num(at) and window["from"] <= at < window["to"]):
+            continue
+        if isinstance(record.get("procedure"), dict):
+            readings.append(record["procedure"])
+    return readings
+
+
 def read_events(env, window):
     path = os.path.join(_state_home(env), "event-log.jsonl")
     return [r for r in read_jsonl(path)
             if not _num(r.get("ts")) or window["from"] <= r["ts"] <= window["to"]]
+
+
+def read_run_health(env):
+    """The frozen run-health entries (`run-health.json`'s `entries`); raises
+    OSError when the file is absent. A corrupt file or a wrong shape reads as
+    no entries."""
+    path = os.path.join(_state_home(env), "run-health.json")
+    with open(path, "r", encoding="utf-8") as fh:
+        text = fh.read()
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        return []
+    entries = doc.get("entries") if isinstance(doc, dict) else None
+    return [e for e in entries if isinstance(e, dict)] \
+        if isinstance(entries, list) else []
+
+
+def readings_for(entries, root):
+    """The frozen entries whose `root` is the project at `root`, by
+    `rows_for`'s rule (cut at `/.worktrees/`, then realpath). An entry with
+    no root is kept; an unavailable marker passes through unchanged."""
+    if is_unavailable(entries) or not isinstance(entries, list):
+        return entries
+    want = os.path.realpath(root) if root else ""
+    kept = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        owner = str(entry.get("root") or "").split("/.worktrees/", 1)[0]
+        try:
+            same = bool(owner) and bool(want) and os.path.realpath(owner) == want
+        except (OSError, ValueError):
+            same = owner == want
+        if not owner or not want or same:
+            kept.append(entry)
+    return kept
 
 
 def rows_for(rows, root):
@@ -412,7 +550,7 @@ def rows_for(rows, root):
 
 
 def collect(root, window, env, fetch=fetch_outcomes, events=read_events,
-            ledger=None):
+            ledger=None, run_health=read_run_health):
     """Run the fetchers, turning each failure into an unavailable marker."""
     try:
         path = ledger or os.path.join(_state_home(env), "ship-runs.jsonl")
@@ -428,7 +566,12 @@ def collect(root, window, env, fetch=fetch_outcomes, events=read_events,
         ev = events(env, window)
     except OSError as exc:
         ev = unavailable("event log unreadable: %s" % (exc.strerror or exc))
-    return rows, summary, runs, ev
+    try:
+        readings = readings_for(run_health(env), root)
+    except OSError as exc:
+        readings = unavailable("run-health ledger absent: %s"
+                               % (exc.strerror or exc))
+    return rows, summary, runs, ev, readings
 
 
 def run(argv=None, env=None, now=None, **seams):
@@ -450,8 +593,14 @@ def run(argv=None, env=None, now=None, **seams):
     if frm is None:
         frm = prev_to if prev_to is not None and prev_to < to else to - WEEK
     window = {"from": frm, "to": to}
-    rows, summary, runs, ev = collect(root, window, env, **seams)
-    now_fig = figures(rows, summary, runs, ev, window)
+    fetch_proc = seams.pop("procedures", fetch_procedures)
+    rows, summary, runs, ev, readings = collect(root, window, env, **seams)
+    try:
+        procs = fetch_proc(root, window, env)
+    except Exception as exc:  # a failed read is a missing figure, never a zero
+        procs = unavailable("procedures unavailable: %s"
+                            % (str(exc) or type(exc).__name__))
+    now_fig = figures(rows, summary, runs, ev, window, readings, procs)
     ranked = trends(now_fig, prev_fig)
     doc = {"window": window, "root": root, "figures": now_fig, "trends": ranked}
     with open(args.out, "w", encoding="utf-8") as fh:

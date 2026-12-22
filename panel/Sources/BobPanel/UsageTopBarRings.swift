@@ -47,16 +47,19 @@ struct UsageTopBarRings: View {
         }
     }
 
-    /// One candidate: each account's rings together (3pt apart), accounts 8pt
-    /// apart, then "+n" for what is left out.
+    static let windowSpacing: CGFloat = 6
+    static let accountSpacing: CGFloat = 12
+
+    /// One candidate: each account's rings together (`windowSpacing` apart),
+    /// accounts `accountSpacing` apart, then "+n" for what is left out.
     @ViewBuilder
     static func row(shown: [UsageDialRules.WindowRing], more: Int,
                     emails: [String: String],
                     hidden: [UsageDialRules.WindowRing] = []) -> some View {
         let groups = groups(shown)
-        HStack(spacing: 8) {
+        HStack(spacing: accountSpacing) {
             ForEach(groups, id: \.id) { group in
-                HStack(spacing: 3) {
+                HStack(spacing: windowSpacing) {
                     ForEach(group.rings) { ring in
                         UsageBarRing(ring: ring, email: emails[ring.dial.id] ?? "")
                     }
@@ -72,7 +75,7 @@ struct UsageTopBarRings: View {
                         + hidden.map(hiddenWords).joined(separator: ", "))
             }
         }
-        .frame(height: UsageBarRing.side)
+        .frame(height: UsageBarRing.height)
     }
 
     private static func hiddenWords(_ ring: UsageDialRules.WindowRing) -> String {
@@ -94,23 +97,37 @@ struct UsageTopBarRings: View {
     }
 }
 
-/// One window as a 22pt ring with its figure inside, wrapped in the shared
-/// hover-and-pin button.
+/// One window as a 14pt ring with its figure beside it, wrapped in the shared
+/// hover-and-pin button. The elapsed time is a small dot on the ring's edge.
 struct UsageBarRing: View {
     let ring: UsageDialRules.WindowRing
     var email = ""
 
-    static let side: CGFloat = 22
-    static let stroke: CGFloat = 3
+    static let side: CGFloat = 14
+    static let stroke: CGFloat = 2
+    static let height: CGFloat = 14
+    static let dot: CGFloat = 3
+    static let figureGap: CGFloat = 2
+    static let figureFont = Theme.mono(10, weight: .medium).monospacedDigit()
 
     var body: some View {
+        let live = UsageDialRules.live(ring.bar)
         UsageDialButton(dial: ring.dial, email: email, place: .topBar,
                         focus: ring.bar.id, spokenLabel: spoken) { lit, pinned in
-            glyph
-                .frame(width: Self.side, height: Self.side)
-                .background(Circle().fill(lit ? SignalTokens.raised : Color.clear))
-                .overlay(Circle().stroke(pinned ? Theme.hair : Color.clear, lineWidth: 1))
-                .contentShape(Circle())
+            HStack(spacing: Self.figureGap) {
+                glyph
+                    .frame(width: Self.side, height: Self.side)
+                Text(live.map { "\(Int($0))" } ?? "–")
+                    .font(Self.figureFont)
+                    .foregroundStyle(UsageDialRings.tint(live))
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            // The shapes carry the padding, never the label, so the fitted
+            // size stays ring + gap + figure.
+            .background(Capsule().fill(lit ? SignalTokens.raised : Color.clear).padding(-2))
+            .overlay(Capsule().stroke(pinned ? Theme.hair : Color.clear, lineWidth: 1).padding(-2))
+            .contentShape(Capsule())
         }
     }
 
@@ -121,9 +138,9 @@ struct UsageBarRing: View {
         return ZStack {
             Circle()
                 .inset(by: inset)
-                .stroke(Theme.hair.opacity(0.45),
+                .stroke(live == nil ? Theme.hair.opacity(0.45) : UsageDialRings.tint(live).opacity(0.25),
                         style: StrokeStyle(lineWidth: Self.stroke,
-                                           dash: live == nil ? [2, 3] : []))
+                                           dash: live == nil ? [1.5, 2] : []))
             if let live, live > 0 {
                 Circle()
                     .inset(by: inset)
@@ -133,18 +150,12 @@ struct UsageBarRing: View {
                     .rotationEffect(.degrees(270))  // start at 12 o'clock
             }
             if let elapsed = UsageDialRules.elapsed(bar) {
-                Rectangle()
+                Circle()
                     .fill(Theme.phosphorBright)
-                    .frame(width: 1.5, height: Self.stroke + 3)
+                    .frame(width: Self.dot, height: Self.dot)
                     .offset(y: -(Self.side / 2 - inset))
                     .rotationEffect(.degrees(elapsed * 360))
             }
-            Text(live.map { "\(Int($0))" } ?? "–")
-                .font(Theme.mono(8, weight: .semibold).monospacedDigit())
-                .foregroundStyle(UsageDialRings.tint(live))
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .frame(width: Self.side - 2 * (Self.stroke + 1))
         }
     }
 

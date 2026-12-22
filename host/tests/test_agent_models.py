@@ -80,6 +80,13 @@ def test_haiku_5_5_is_offered_on_every_claude_settings_slot():
         assert "haiku" in m.allowed("claude", slot)
 
 
+def test_the_5_6_pins_are_offered_on_every_claude_settings_slot():
+    for slot in m.SLOTS:
+        for pin in ("claude-opus-5-6", "claude-sonnet-5-6"):
+            assert pin in m.allowed("claude", slot)
+            assert m.validate("claude", slot, pin)
+
+
 def test_the_shipped_helper_models_need_no_widening():
     # Every shipped helper model is already on the dispatch list: no duplicate.
     for provider in ("codex", "grok"):

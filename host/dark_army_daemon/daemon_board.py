@@ -74,12 +74,15 @@ from . import limits
 from . import loops
 from . import maintenance
 from . import manual_check
+from . import merge_cleanup
 from . import merges
 from . import mission
 from . import new_project
 from . import origin
 from . import paths
 from . import plan_index
+from . import procedure_check
+from . import tool_trail
 from . import readiness
 from . import run_estimate
 from . import run_figures as run_figures_mod
@@ -123,6 +126,12 @@ MISSION_NO_CHECKOUT_REFUSAL = "Lead Agents needs Dark Army's own checkout"
 #: `open_mission` when that checkout is not enrolled — the ad-hoc rule.
 MISSION_NOT_ENROLLED_REFUSAL = (
     "Dark Army's own checkout is not enrolled — enrol it under Projects")
+#: A Lead Agents terminal when every Claude account Dark Army can use is at
+#: its usage limit (`launch_accounts.least_used`): a tab on one answers
+#: nothing, so none is opened. Lifts at the first reset.
+MISSION_ALL_AT_LIMIT_REFUSAL = (
+    "every Claude account Dark Army can use is at its usage limit; Lead "
+    "Agents opens once one resets")
 #: `end_mission` with nothing to end.
 MISSION_NOT_RUNNING_REFUSAL = "Lead Agents is not running"
 #: `end_mission` when the terminal at the recorded handle no longer wears
@@ -489,6 +498,9 @@ START_ASK_TTL_SECONDS = 3600.0
 # branch a queued card waits on is already part of the trunk
 # (`_consider_pending_merges`).
 MERGE_PENDING_RECHECK_SECONDS = 60.0
+#: `claude_accounts_read` is counted at most once in this many seconds
+#: while its `first` stays the same (`claude_accounts_read`).
+CLAUDE_ACCOUNTS_TRACK_SECONDS = 60.0
 #: At most this many asks at once; a ninth is refused, not queued.
 MAX_START_ASKS = 8
 START_ASK_BY = "Lead Agents"
@@ -1650,6 +1662,8 @@ class BoardVerbsMixin:
         author = str(out.get("author") or "")
         if author in ("", "user"):
             out["author_name"] = ""
+        elif author == card_source.AUTHOR_DARK_ARMY:
+            out["author_name"] = card_source.AUTHOR_DARK_ARMY_NAME
         else:
             out["author_name"] = self._identities.peek(author)
         closed_by = str(out.get("closed_by") or "")
@@ -2062,7 +2076,17 @@ class BoardVerbsMixin:
                                              self._card_shares_session(card)))
             if reading is None:
                 return
-            ledger.freeze(cid, root, reading, run_at)
+            if ledger.freeze(cid, root, reading, run_at):
+                counted = isinstance(reading.get("failed_calls"), int)
+                props = {
+                    "size": str(reading.get("class") or "") or "unsized",
+                    "attention": bool(reading.get("attention")),
+                    "failed_kind": str(reading.get("failed_kind") or "none"),
+                    "counted": counted,
+                }
+                if counted:
+                    props["failed_calls"] = reading["failed_calls"]
+                self.analytics().track("run_health_frozen", props)
         except Exception:
             logger.warning("could not freeze run health for %s", cid,
                            exc_info=True)
@@ -2418,6 +2442,10 @@ class BoardVerbsMixin:
         loop = asyncio.get_running_loop()
         await loop.run_in_executor(None, self._refresh_board_state)
         self._notify_board()
+        # A board change is an event the Chief Agent's briefer looks at.
+        nudge = getattr(self, "_chief_nudge", None)
+        if nudge is not None:
+            nudge()
 
     def _known_project_roots(self) -> set:
         """Every folder a card may be dispatched into. **Blocking** — executor
@@ -5930,6 +5958,8 @@ class BoardVerbsMixin:
             local_tags=self._local_tags(),
             router_models=self._router_choices_if_answering(),
             live_session_ids=live)
+        if not ok and card is not None:
+            self._log_busy(detail, in_flight, str((card or {}).get("project") or ""))
         if not ok and card is not None and dispatch.is_router_choice(
                 card.get("model")) and detail.startswith(
                 "the model router "):
@@ -7320,6 +7350,7 @@ class BoardVerbsMixin:
         ok, detail = dispatch.refine_guard(
             card, roots=roots, in_flight=in_flight, now=time.time(),
             last_attempt=self._dispatch_attempts.get(str(card_id)))
+        self._log_busy(detail, in_flight, str((card or {}).get("project") or ""))
         if not ok:
             return False, detail
         # A card that waits on another is not planned before it lands
@@ -8134,6 +8165,7 @@ class BoardVerbsMixin:
             card, roots=roots, in_flight=in_flight, now=time.time(),
             last_attempt=self._consult_attempts.get(cid),
             question=text)
+        self._log_busy(detail, in_flight, str((card or {}).get("project") or ""))
         if not ok:
             return False, detail
         executable = await loop.run_in_executor(
@@ -8469,6 +8501,13 @@ class BoardVerbsMixin:
         for cid, entry in self._consults.items():
             if entry.get("session_id"):
                 continue
+            if "started" in entry and now - float(
+                    entry.get("started") or 0.0) > dispatch.DISPATCH_BIND_WINDOW:
+                # The card leg's bound, one rung over: past the window nobody
+                # is waiting for this helper's session, and only
+                # `_bind_consults` (inside `_reconcile_board`) would drop the
+                # entry, so one that never answered held its project for good.
+                continue
             in_flight.append({
                 "id": f"consult:{cid}",
                 "project": entry.get("project") or "",
@@ -8620,6 +8659,7 @@ class BoardVerbsMixin:
                 in_flight=in_flight, tool=str(tool or ""), now=time.time(),
                 last_attempt=self._adhoc_attempt or None)
             if not ok:
+                self._log_busy(detail, in_flight, label)
                 return False, detail
 
             executable = await loop.run_in_executor(
@@ -8770,6 +8810,40 @@ class BoardVerbsMixin:
         the module at call time so a test can point it elsewhere."""
         mission.save_record(paths.MISSION_PATH, dict(self._mission or {}))
 
+    def _lead_tab_session_ids(self) -> set:
+        """The session ids Dark Army minted for its Lead Agents terminals
+        (the main tab's and every extra's). Loop-safe: the in-memory record."""
+        ids = {str((self._mission or {}).get("session_id") or "")}
+        ids.update(str(e.get("session_id") or "")
+                   for e in self._mission_extras())
+        ids.discard("")
+        return ids
+
+    def _busy_holders(self, in_flight: list, project: str) -> str:
+        """The kinds holding `project`'s launch slot, as `kind=count` pairs
+        sorted by kind (`card`, `batch`, `consult`, `merge-fix`, `adhoc`,
+        `worktree`, `review`): never a title, a path or a session id."""
+        preparing = getattr(self, "_worktree_preparing", None) or {}
+        counts: dict = {}
+        for c in in_flight or ():
+            if (c.get("project") or "") != (project or ""):
+                continue
+            ident = str(c.get("id") or "")
+            kind = ident.split(":", 1)[0] if ":" in ident else ""
+            if kind not in ("consult", "merge-fix", "adhoc", "review"):
+                kind = ("worktree" if ident in preparing
+                        else "batch" if c.get("batch_id") else "card")
+            counts[kind] = counts.get(kind, 0) + 1
+        return ", ".join(f"{k}={counts[k]}" for k in sorted(counts)) or "none"
+
+    def _log_busy(self, detail: str, in_flight: list, project: str) -> None:
+        """One log line naming what held the project when a start verb was
+        refused `PROJECT_BUSY_REFUSAL`, so the next false refusal can be
+        named. No-op for any other refusal."""
+        if detail == dispatch.PROJECT_BUSY_REFUSAL:
+            logger.info("launch in %s held by %s", project or "?",
+                        self._busy_holders(in_flight, project))
+
     def _session_origin_by(self, session_id: str) -> str:
         """The `by` of the origin stamp a session carries — off its live
         state, else its tombstone (`_record_finished` copies `origin` onto
@@ -8842,9 +8916,11 @@ class BoardVerbsMixin:
         reaches the argv, and the worst a stranger with the phone could do
         is start the one session the person would have started anyway.
 
-        Under `_dispatch_lock` for its whole body, so the one-per-project
-        launch bound is real across Start, Refine, + TERMINAL and this. The
-        launch is recorded in `_adhoc_launches` exactly as an ad-hoc one is,
+        Under `_dispatch_lock` for its whole body. It is not itself held by
+        the per-project or machine-wide launch bound (`adhoc_guard`
+        `lead_tab`: it is bound by its minted session id), but its launch
+        still holds the project against a card Start, Refine or + TERMINAL
+        for the bind window. The launch is recorded in `_adhoc_launches` exactly as an ad-hoc one is,
         which is what holds the bind race for `DISPATCH_BIND_WINDOW`; it
         holds **no board claim** (there is no card) and never counts against
         `board_parallel`. Blocking work goes through the executor.
@@ -8919,7 +8995,7 @@ class BoardVerbsMixin:
                             adopted.handle)
                 return True, MISSION_ALREADY_RUNNING
 
-            ok, detail, spawned_at = await self._spawn_mission_terminal()
+            ok, detail, spawned_at = await self._spawn_mission_terminal(least_used=True)
             if not ok:
                 return False, detail
             handle, canonical, label, digest, pinned = spawned_at
@@ -8957,7 +9033,8 @@ class BoardVerbsMixin:
                                       prompt: Optional[str] = None,
                                       local: str = "",
                                       chief: bool = False,
-                                      router: str = "") -> tuple:
+                                      router: str = "",
+                                      extra_tab: bool = False) -> tuple:
         """Spawn one Lead Agents terminal: `(ok, detail, spawned)` where
         `spawned` is `(handle, root, label, brief_digest)` on success. The
         checks `open_mission` always made — own checkout, enrolled, brief,
@@ -8967,7 +9044,9 @@ class BoardVerbsMixin:
 
         `least_used` (an extra tab, the Comm tab's **+**) runs the terminal
         on the Claude account that has spent less of its usage
-        (`_mission_tab_account`); the main terminal stays on Main.
+        (`_mission_tab_account`), the main terminal included: an account at its
+        limit is never chosen, and every account at its limit refuses in
+        words (`MISSION_ALL_AT_LIMIT_REFUSAL`).
 
         `account`, `reason` and `prompt` are the account hand-off's alone
         (`account_handoff.py`): an explicit account is wrapped through
@@ -9006,13 +9085,18 @@ class BoardVerbsMixin:
         if refusal:
             return False, refusal, None
 
-        all_cards = await self._board_call("cards") or []
-        in_flight = self._launch_inflight(all_cards)
+        # A Lead tab: a Lead Agents terminal is bound by its minted
+        # session id and recorded pty handle, never by elimination, so the
+        # per-project and machine-wide launch bounds do not apply to it (and
+        # `_candidate_matches` never takes its row for a card's).
         ok, detail = dispatch.adhoc_guard(
             root=canonical, project=label, roots=roots,
-            in_flight=in_flight, tool="claude", now=time.time(),
-            last_attempt=self._mission_attempt or None)
+            in_flight=[], tool="claude", now=time.time(),
+            last_attempt=self._mission_attempt or None, lead_tab=True)
         if not ok:
+            self._track_lead_tab_refused(
+                "cooldown" if detail == dispatch.COOLDOWN_REFUSAL
+                else "other", chief=chief, main=not (chief or extra_tab))
             return False, detail, None
 
         executable = await loop.run_in_executor(
@@ -9028,7 +9112,8 @@ class BoardVerbsMixin:
                 chief_mod.allowed_tools(canonical, sorted(roots)),
                 chief_mod.AGENT_NAME,
                 prompt if prompt is not None else chief_mod.OPENING_PROMPT,
-                display_name=chief_mod.DISPLAY_NAME, session_id=session_id)
+                display_name=chief_mod.DISPLAY_NAME, session_id=session_id,
+                disallowed_tools=chief_mod.DISALLOWED_TOOLS)
         else:
             argv = dispatch.mission_argv(
                 executable,
@@ -9055,9 +9140,23 @@ class BoardVerbsMixin:
         elif account is not None:
             argv, _account = await self._wrap_on_account(
                 argv, account, reason or "hand-off")
-        elif least_used and self.launch_accounts_enabled:
+        elif least_used:
             account, reason = self._mission_tab_account()
-            argv, _account = await self._wrap_on_account(argv, account, reason)
+            if account is None:
+                logger.info("Lead Agents not opened: %s", reason)
+                self._track_lead_tab_refused(
+                    "all_at_limit", chief=chief, main=not (chief or extra_tab))
+                return False, MISSION_ALL_AT_LIMIT_REFUSAL, None
+            main_at_limit = self._main_at_limit()
+            self._track_lead_tab_account(
+                chief=chief, main=not (chief or extra_tab),
+                moved=account.get("id") != launch_accounts.MAIN_ID,
+                main_at_limit=main_at_limit)
+            if self.launch_accounts_enabled:
+                argv, _account = await self._wrap_on_account(
+                    argv, account, reason)
+            else:
+                argv = self._split_wrap(argv)
         else:
             argv = self._split_wrap(argv)
         spawned, spawn_detail, pid = await dispatch.spawn_local(
@@ -9188,17 +9287,17 @@ class BoardVerbsMixin:
                     least_used=True, chief=True)
             elif router:
                 ok, detail, spawned = await self._spawn_mission_terminal(
-                    least_used=True, router=router,
+                    least_used=True, extra_tab=True, router=router,
                     prompt=mission.SUPPORT_OPENING_PROMPT if support else None)
                 if ok:
                     self._router_launch_started("terminal", router)
             elif tag:
                 ok, detail, spawned = await self._spawn_mission_terminal(
-                    least_used=True, local=tag,
+                    least_used=True, extra_tab=True, local=tag,
                     prompt=mission.SUPPORT_OPENING_PROMPT if support else None)
             else:
                 ok, detail, spawned = await self._spawn_mission_terminal(
-                    least_used=True)
+                    least_used=True, extra_tab=True)
             if not ok:
                 return False, detail
             handle, canonical, label, _digest, pinned = spawned
@@ -10941,6 +11040,15 @@ class BoardVerbsMixin:
             return "no"
         sid = row.get("session_id") or ""
         if not sid or sid in (baseline or set()):
+            return "no"
+        if (row.get("origin_by") == "mission"
+                or sid in self._lead_tab_session_ids()):
+            # A Lead Agents terminal (main, extra or the Chief Agent's): it
+            # is spawned with its own minted id and recorded pty handle and
+            # is never a card's or a helper's session. `adhoc_guard`'s
+            # lead-tab bypass lets one start while a launch is binding, so
+            # this is what keeps it from being taken for that launch. The
+            # stamp only ever excludes; it grants nothing.
             return "no"
         if sid in (self.__dict__.get("_handoff_launches") or {}):
             # An account hand-off's successor (`account_handoff.py`): it
@@ -15497,6 +15605,62 @@ class BoardVerbsMixin:
         return change_risk.classify([r.get("path") for r in files], rules,
                                     complete=complete)
 
+    def _procedure_reading(self, card: dict, session_id: str,
+                           run_at: float) -> Optional[dict]:
+        """Which of the three CLAUDE.md procedure rules the run kept
+        (`procedure_check.check`), read off the run's own journals: the
+        session transcript and its helpers' (`<stem>/subagents/`), inside the
+        card's window. On the executor (it touches the filesystem). `None`
+        - never "missed" - for a Codex or Grok run, a missing transcript, a
+        shared card with no start yet, or any journal that could not be read
+        in full. Never raises."""
+        try:
+            sid = str(session_id or "")
+            if self._session_provider(sid) in ("codex", "grok"):
+                return None
+            main_root = dispatch.normalise_root(str(card.get("root") or ""))
+            if not main_root:
+                return None
+            code_index = os.path.isdir(os.path.join(main_root, ".gitnexus"))
+            pack = os.path.isfile(os.path.join(
+                main_root, ".claude", "skills", "buildidea", "close-out.sh"))
+            shared = bool(self._card_shares_session(card))
+            window = _card_window(card, shared)
+            if window == ():
+                return None
+            if not code_index and not pack:
+                # No rule can apply, whatever the run did: no trail is read,
+                # and no transcript search runs (it can walk every account's
+                # projects folder, and a worktree release waits on this).
+                return procedure_check.check(
+                    [], code_index=False, pack=False, shared=shared)
+            path = self._claude_transcript(sid)
+            if not path:
+                return None
+            since, until = window if window else (float(run_at), None)
+            since = float(since if since is not None else run_at)
+            helpers = tool_trail.helper_journals(path)
+            if helpers is None:
+                return None
+            calls: list = []
+            budget = tool_trail.MAX_TRAIL_BYTES
+            for journal in [path] + helpers:
+                try:
+                    size = os.stat(journal).st_size
+                except OSError:
+                    return None
+                got, complete = tool_trail.read_calls_between(
+                    journal, since, until, budget)
+                if not complete:
+                    return None
+                budget -= size
+                calls.extend(got)
+            return procedure_check.check(
+                calls, code_index=code_index, pack=pack, shared=shared)
+        except Exception:
+            logger.debug("procedure reading failed", exc_info=True)
+            return None
+
     async def _collect_work_record(self, card_id: str, session_id: str,
                                    root: str, run_at: float, verdict: str,
                                    report: str, summary: str) -> None:
@@ -15597,13 +15761,23 @@ class BoardVerbsMixin:
                 logger.warning("change risk for card %s failed", card_id[:8],
                                exc_info=True)
                 label = ""
+        # Did the run keep the procedure (`procedure_check.py`): read off the
+        # run's own journals on the executor, information only. A failure is
+        # no reading, never a skipped record.
+        try:
+            procedure = await loop.run_in_executor(
+                None, self._procedure_reading, card or {}, session_id, run_at)
+        except Exception:
+            logger.debug("procedure reading for card %s failed",
+                         card_id[:8], exc_info=True)
+            procedure = None
         # Judged by the predicate Start's prompt used: an unplanned card, or
         # one whose Start carried no `Partner: on`, is not recorded as opted in.
         opted_in = dispatch.partner_applies(card or {})
         record, detail = await self._board_call(
             "close_run", card_id, float(run_at), session_id, verdict,
             report, summary, files, available, reason, total,
-            change_risk=label,
+            change_risk=label, procedure=procedure,
             shunt_delegations=delegations, shunt_lines_kept_out=kept_out,
             shunt_worker_cost_usd=worker_cost,
             partner={"on": opted_in,
@@ -15628,7 +15802,8 @@ class BoardVerbsMixin:
             added=int(record.get("lines_added") or 0),
             removed=int(record.get("lines_removed") or 0),
             delegations=int(record.get("shunt_delegations") or 0),
-            research=int(research), risk=label or "none")
+            research=int(research), risk=label or "none",
+            **procedure_check.analytics_props(procedure))
         if partner_read["handoffs"] or opted_in:
             # Counts, a turn total and a cost *bucket* - never an amount, a
             # path or a word anybody typed (`docs/analytics.md`).
@@ -18787,7 +18962,8 @@ class BoardVerbsMixin:
         await self._merge_land(card, root, path, branch, trunk,
                                merges.MERGED_NOTE.format(trunk, merge_tip[:8])
                                + "".join(carried),
-                               unchecked=unchecked, branch_tip=branch_tip)
+                               unchecked=unchecked, branch_tip=branch_tip,
+                               merge_tip=merge_tip)
 
     def _merge_recheck_sync(self, card, branch_tip: str) -> str:
         """The refusal words, or `""`: the gate's card-side rungs read afresh
@@ -18949,7 +19125,8 @@ class BoardVerbsMixin:
     async def _merge_land(self, card: dict, root: str, path: str,
                           branch: str, trunk: str, note: str, *,
                           unchecked: bool = False,
-                          branch_tip: str = "") -> None:
+                          branch_tip: str = "",
+                          merge_tip: str = "") -> None:
         """After the trunk holds the branch: remove the folder through the
         release's own gates (no `--force`), delete the branch (guarded by
         the tip merged), clear the card's memory of both, and say so. A
@@ -18990,8 +19167,80 @@ class BoardVerbsMixin:
                                  **merged_extra)
             await self._note_merge_outcome(done, "merged")
         logger.info("card %s: merged %s into %s", cid[:8], branch, trunk)
+        if isinstance(done, dict) \
+                and str(done.get("merge_state") or "") == "merged":
+            self._schedule_cleanup_card(done, branch_tip=branch_tip,
+                                        merge_tip=merge_tip, trunk=trunk)
         # The merge may be what a queued card waits on: start it now.
         await self._drain_queue_now()
+
+    def _schedule_cleanup_card(self, origin: dict, *, branch_tip: str,
+                               merge_tip: str = "", trunk: str = "") -> None:
+        """File the Prep cleanup card a landed merge's review asked for
+        (`merge_cleanup.py`). Scheduled as its own task and wrapped whole:
+        nothing here may raise into `_merge_land`, whose caller would record
+        a false `blocked` stop over a merge that really landed. Loop."""
+        try:
+            fields = merge_cleanup.cleanup_fields(
+                origin, branch_tip, merge_tip=merge_tip, trunk=trunk)
+            if not fields:
+                return
+            mode = "merged" if merge_tip else "already"
+            door = merge_cleanup.door_of(origin)
+            task = asyncio.ensure_future(
+                self._file_cleanup_card(dict(origin), fields, mode, door))
+        except RuntimeError:
+            return
+        except Exception:
+            logger.warning("could not schedule the cleanup card",
+                           exc_info=True)
+            return
+        self._cleanup_card_tasks.add(task)
+        task.add_done_callback(self._cleanup_card_tasks.discard)
+
+    async def _file_cleanup_card(self, origin: dict, fields: dict,
+                                 mode: str, door: str) -> None:
+        """The scheduled filing: under the board write lock (the repo
+        economy's scan-then-create shape), skip when the building run or a
+        waiting card already names it, else create it once by its token.
+        Never raises; a failure is a diary line and a warning."""
+        cid = str(origin.get("id") or "")
+        try:
+            async with self._board_write_lock:
+                cards = await self._board_call("cards") or []
+                why = merge_cleanup.already_waiting(
+                    origin, cards, fields["title"])
+                if why:
+                    self._log_card_event(origin, "card_cleanup_skipped",
+                                         reason=why)
+                    logger.info("card %s: no cleanup card (%s)",
+                                cid[:8], why)
+                    return
+                card, detail = await self.create_card(fields)
+            if card is None:
+                self._log_card_event(origin, "card_cleanup_failed",
+                                     reason="refused")
+                logger.warning("card %s: cleanup card refused: %s",
+                               cid[:8], detail)
+                return
+            if detail == board.ALREADY_CREATED:
+                logger.info("card %s: cleanup card already filed", cid[:8])
+                return
+            self._log_card_event(origin, "card_cleanup_filed",
+                                 mode=mode, door=door)
+            logger.info("card %s: filed cleanup card %s", cid[:8],
+                        str(card.get("id") or "")[:8])
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.warning("card %s: could not file the cleanup card",
+                           cid[:8], exc_info=True)
+            try:
+                self._log_card_event(origin, "card_cleanup_failed",
+                                     reason="error")
+            except Exception:
+                logger.warning("could not log the cleanup failure",
+                               exc_info=True)
 
     # -- Fix and Run review: an assistant in the card's folder --
 
@@ -19152,6 +19401,7 @@ class BoardVerbsMixin:
                 card, roots=roots, in_flight=in_flight, now=time.time(),
                 last_attempt=self._merge_attempts.get(cid), key="merge-fix",
                 tool=tool, prompt=prompt)
+            self._log_busy(detail, in_flight, str((card or {}).get("project") or ""))
             if not ok:
                 return False, detail
             executable = await loop.run_in_executor(
@@ -19225,6 +19475,7 @@ class BoardVerbsMixin:
                 card, roots=roots, in_flight=in_flight, now=time.time(),
                 last_attempt=self._review_attempts.get(cid), key="consult",
                 tool="claude", prompt=prompt)
+            self._log_busy(detail, in_flight, str((card or {}).get("project") or ""))
             if not ok:
                 return False, detail
             executable = await loop.run_in_executor(
@@ -19367,6 +19618,9 @@ class BoardVerbsMixin:
             # `helper_guard`.
             if await self._review_merge_turn_taken(str(card_id), card_root):
                 ok, detail = False, dispatch.PROJECT_BUSY_REFUSAL
+                _proj = str((_card or {}).get("project") or "")
+                self._log_busy(detail, [{"id": "review:merge-turn",
+                                         "project": _proj}], _proj)
             else:
                 ok, detail = await self._spawn_review_merge_locked(
                     str(card_id))
@@ -19816,6 +20070,7 @@ class BoardVerbsMixin:
                 card, roots=roots, in_flight=in_flight, now=time.time(),
                 last_attempt=self._review_attempts.get(cid), key="consult",
                 tool="claude", prompt=prompt)
+            self._log_busy(detail, in_flight, str((card or {}).get("project") or ""))
             if not ok:
                 return False, detail
             executable = await loop.run_in_executor(
@@ -22314,6 +22569,54 @@ class BoardVerbsMixin:
             sessions_by_account=sessions, handing_off_by_account=handing,
             helpers_by_account=dict(self._helper_tally))
 
+    def claude_accounts_read(self, now=None) -> dict:
+        """`GET /api/claude-accounts`'s body: the ordered account folders
+        another app on this Mac may run `claude` on, by the launch rule
+        (`launch_accounts.caller_accounts`). In-memory state only, so it is
+        safe on the loop; folders and a room bool, never a reading, label or
+        credential. Any failure answers the switch-off shape, so the caller
+        keeps its own default (`docs/launch-accounts.md`, *Other apps on this
+        Mac ask which account*)."""
+        off = {"schema": launch_accounts.CALLER_SCHEMA, "enabled": False,
+               "accounts": []}
+        rows: list = []
+        try:
+            if self.launch_accounts_enabled:
+                readings = self.launch_account_readings(now)
+                rows = launch_accounts.caller_accounts(
+                    self._launch_accounts_ready(readings), readings,
+                    enabled=True, choice=self.launch_account_choice,
+                    ceiling=float(self.launch_account_five_hour_percent),
+                    seven_day_ceiling=float(
+                        self.launch_account_seven_day_percent),
+                    main_dir=os.path.realpath(os.path.expanduser("~/.claude")),
+                    now=now)
+        except Exception:
+            logger.warning("claude accounts read failed", exc_info=True)
+            rows = []
+        body = off if not rows else {
+            "schema": launch_accounts.CALLER_SCHEMA, "enabled": True,
+            "accounts": rows}
+        try:
+            first = ("off" if not rows else
+                     "main" if rows[0]["id"] == launch_accounts.MAIN_ID
+                     else "other")
+            # Counted at most once a minute, and at once when `first`
+            # changes: a caller polling this read must not flood the
+            # sender's bounded queue and push other features' events out.
+            tick = time.monotonic()
+            last = getattr(self, "_claude_accounts_tracked", None)
+            if (last is None or last[0] != first
+                    or tick - last[1] >= CLAUDE_ACCOUNTS_TRACK_SECONDS):
+                self._claude_accounts_tracked = (first, tick)
+                self.analytics().track("claude_accounts_read", {
+                    "first": first,
+                    "listed": len(rows),
+                    "room": sum(1 for r in rows if r["room"])})
+        except Exception:
+            logger.debug("claude accounts analytics failed", exc_info=True)
+        return body
+
     async def _account_wrap(self, tool: str, argv: list, *, ceiling=None,
                             unknown_holds: bool = False,
                             local: str = "", router: str = "") -> tuple:
@@ -22409,13 +22712,48 @@ class BoardVerbsMixin:
     def _mission_tab_account(self) -> tuple:
         """`(account, reason)` for a new Lead Agents tab: the account
         that has spent less of its usage (`launch_accounts.least_used`),
-        Main on a tie, with no reading, or with the switch off. Loop-safe:
-        in-memory state only."""
-        if not self.launch_accounts_enabled:
-            return launch_accounts.main_account(), "off"
+        Main on a tie or with no reading, **never one at its limit**.
+        `(None, reason)` when every account is at its limit (with the switch
+        off: when Main is). Loop-safe: in-memory state only."""
         readings = self.launch_account_readings()
         return launch_accounts.least_used(
-            self._launch_accounts_ready(readings), readings, enabled=True)
+            self._launch_accounts_ready(readings), readings,
+            enabled=self.launch_accounts_enabled)
+
+    def _main_at_limit(self) -> bool:
+        """Whether Main's reading is at its limit now. Loop-safe."""
+        try:
+            return launch_accounts.at_limit(
+                self.launch_account_readings().get(launch_accounts.MAIN_ID),
+                time.time()) is True
+        except Exception:
+            return False
+
+    @staticmethod
+    def _lead_tab_kind(chief: bool, main: bool) -> str:
+        return "chief" if chief else "main" if main else "extra"
+
+    def _track_lead_tab_account(self, *, chief: bool, main: bool,
+                                moved: bool, main_at_limit: bool) -> None:
+        """`lead_tab_account_chosen` (`analytics/events.md`). Never raises."""
+        try:
+            self.track_event("lead_tab_account_chosen", {
+                "tab": self._lead_tab_kind(chief, main),
+                "moved_off_main": bool(moved),
+                "main_at_limit": bool(main_at_limit)})
+        except Exception:
+            logger.debug("could not track a Lead tab account", exc_info=True)
+
+    def _track_lead_tab_refused(self, reason: str, *, chief: bool,
+                                main: bool) -> None:
+        """`lead_tab_open_refused` (`analytics/events.md`). Never raises."""
+        try:
+            self.track_event("lead_tab_open_refused", {
+                "tab": self._lead_tab_kind(chief, main),
+                "reason": reason if reason in (
+                    "all_at_limit", "cooldown") else "other"})
+        except Exception:
+            logger.debug("could not track a Lead tab refusal", exc_info=True)
 
     #: How soon a second Sign in press on one account is refused.
     ACCOUNT_LOGIN_COOLDOWN = 10.0
