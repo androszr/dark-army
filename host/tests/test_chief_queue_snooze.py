@@ -83,8 +83,8 @@ def test_an_unknown_snooze_choice_raises():
         chief.snooze_until("tuesday", 1000.0)
 
 
-def test_the_snooze_mark_is_not_an_at_once_mark():
-    assert "\U0001f4a4" not in chief.AT_ONCE_MARKS
+def test_the_snooze_line_is_marked_and_goes_at_once():
+    assert chief.wake_class("\U0001f4a4 x") == "now"
     line = chief.snooze_line("Chief Agent", "Deploy it?",
                              _epoch(2026, 12, 22, 9), WARSAW)
     assert line.startswith("\U0001f4a4") and "09:00" in line

@@ -178,6 +178,8 @@ async def test_names_lead_and_cards_after_ten_idle_minutes(daemon, monkeypatch):
     await _run(d, 1000.0, 1030.0, 1330.0)
     assert pushed == []
     await _run(d, 1700.0)
+    assert pushed == []                 # an offer rides along
+    await _run(d, 1700.0 + chief.RIDE_SECONDS)
     assert len(pushed) == 1
     assert "\u23f8 Idle Leads: Charlie" in pushed[0]
     assert "Delta" in pushed[0] and "Idea p1" in pushed[0]
@@ -190,14 +192,14 @@ async def test_names_lead_and_cards_after_ten_idle_minutes(daemon, monkeypatch):
 async def test_once_per_spell_and_again_after_working(daemon, monkeypatch):
     d, _ = daemon
     ready, _, events, pushed, _ = _wire(d, monkeypatch, [_prep("p1")])
-    await _run(d, 1000.0, 1030.0, 1700.0, 2400.0, 3100.0)
+    await _run(d, 1000.0, 1030.0, 1700.0, 2400.0, 3100.0, 5300.0)
     assert sum("Idle Leads" in t for t in pushed) == 1
     ready.clear()                       # both work for a pass
-    await _run(d, 3130.0)
+    await _run(d, 5430.0)
     ready.update({"lead-c", "lead-d"})
-    await _run(d, 3160.0, 3500.0)
+    await _run(d, 5460.0, 5800.0)
     assert sum("Idle Leads" in t for t in pushed) == 1
-    await _run(d, 3800.0)
+    await _run(d, 6100.0, 6100.0 + chief.RIDE_SECONDS)
     assert sum("Idle Leads" in t for t in pushed) == 2
     assert [e for e, _ in events] == ["lead_idle_noted"] * 2
 
@@ -212,9 +214,9 @@ async def test_no_line_without_unplanned_prep_and_one_when_it_appears(
     assert pushed == [] and events == []
     d._board_state = {"cards": [_prep("p1", plan_path="plans/x.md"),
                                 _prep("p9", title="Fresh idea")]}
-    await _run(d, 2430.0, 3100.0)
+    await _run(d, 2430.0, 3100.0, 2430.0 + chief.RIDE_SECONDS)
     assert sum("Idle Leads" in t for t in pushed) == 1
-    await _run(d, 3800.0)
+    await _run(d, 6700.0)
     assert sum("Idle Leads" in t for t in pushed) == 1
 
 
@@ -235,7 +237,7 @@ async def test_a_lead_looking_after_a_stuck_card_is_not_named_but_a_queued_one_i
     d._agents_snapshot_cache = {"waiting": [{
         "session_id": "card-s", "name": "card agent", "project": "p",
         "question": {"text": "Which colour?"}}]}
-    await _run(d, 1000.0, 1030.0, 1700.0)
+    await _run(d, 1000.0, 1030.0, 1700.0, 1700.0 + chief.RIDE_SECONDS)
     text = "\n".join(pushed)
     idle = [ln for ln in text.splitlines() if ln.startswith("\u23f8")]
     assert idle and "Delta" in idle[0] and "Charlie" not in idle[0]
@@ -254,7 +256,7 @@ async def test_a_pending_clear_a_queued_line_or_a_delegation_keeps_a_tab_out(
     state["pending"].clear()
     state["queued"].clear()
     state["delegations"]["lead-c"] = {"target": "mission", "text": "z"}
-    await _run(d, 1730.0, 2400.0)
+    await _run(d, 1730.0, 2400.0, 2400.0 + chief.RIDE_SECONDS)
     idle = [ln for t in pushed for ln in t.splitlines()
             if ln.startswith("\u23f8")]
     assert idle and "Delta" in idle[0] and "Charlie" not in idle[0]
@@ -266,7 +268,7 @@ async def test_a_queue_shows_in_the_line_and_the_event(daemon, monkeypatch):
     queued = {"id": "k1", "title": "Waits", "column_name": "backlog",
               "project": "p", "queue_state": "queued"}
     _, _, events, pushed, _ = _wire(d, monkeypatch, [_prep("p1"), queued])
-    await _run(d, 1000.0, 1030.0, 1700.0)
+    await _run(d, 1000.0, 1030.0, 1700.0, 1700.0 + chief.RIDE_SECONDS)
     assert "1 cards wait in the run queue" in "\n".join(pushed) or \
         "1 card waits in the run queue" in "\n".join(pushed)
     assert events[0][1]["queue_full"] is True
@@ -291,7 +293,8 @@ async def test_idle_types_nothing(daemon, monkeypatch):
     cards = [_prep("p1"), queued]
     _, _, _, pushed, forbidden = _wire(d, monkeypatch, cards)
     before = [dict(c) for c in cards]
-    await _run(d, 1000.0, 1030.0, 1700.0, 2400.0)
+    await _run(d, 1000.0, 1030.0, 1700.0, 2400.0,
+               1700.0 + chief.RIDE_SECONDS)
     assert pushed
     for name, mock in forbidden.items():
         assert not mock.called, name

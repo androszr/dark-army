@@ -143,6 +143,7 @@ from .daemon_maintenance import MaintenanceVerbsMixin
 from .daemon_magpie import MagpieMixin
 from .daemon_insights import InsightsMixin
 from .daemon_chief import ChiefMixin
+from .daemon_lead_permission import LeadPermissionMixin
 from .daemon_chief_cancel import ChiefCancelMixin
 from .daemon_speed_up import SpeedUpMixin
 from .daemon_review import ReviewVerbsMixin
@@ -2045,7 +2046,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 MergeTripMixin, GoalThreadMixin, LoopsMixin,
                 SettingAsksMixin, PilotLessonsMixin, LocalModelMixin, RouterModelMixin,
                 LocalSplitMixin, MagpieMixin, InsightsMixin, ChiefMixin,
-                ChiefCancelMixin,
+                ChiefCancelMixin, LeadPermissionMixin,
                 HandoffVerbsMixin, SpeedUpMixin):
     def __init__(
         self,
@@ -4119,6 +4120,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 and msg.get("machine_prompt") is not True):
             self._prompt_submits[session_id] = (
                 self._prompt_submits.get(session_id, 0) + 1)
+            try:
+                self._permission_typed(session_id)
+            except Exception:
+                logger.debug("could not note a typed prompt", exc_info=True)
         if session_id and session_id in self._typed_unconfirmed:
             self._typed_line_fate(event, hook, session_id, msg)
         if ((event == "dismiss" and hook == "UserPromptSubmit")
@@ -4560,9 +4565,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
 
         Reads files on the loop, like its sibling and for the same reason:
         an `await` between the reading and the card decision would let a
-        second message for the session interleave. One 512 KiB tail and a
-        4 KiB tail per pending task, once per Stop, and only when the first
-        three rungs found nothing to park on.
+        second message for the session interleave. One transcript tail (512 KiB,
+        grown to at most 8 MiB, `background_watch._read_window`) and a 4 KiB
+        tail per pending task, once per Stop, and only when the first three
+        rungs found nothing to park on.
         """
         state = self._session_states.get(session_id)
         if not state:

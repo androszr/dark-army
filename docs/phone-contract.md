@@ -2617,10 +2617,31 @@ queue (`docs/chief-agent.md`, *The question queue*): `MissionSection.chiefAsks`
 `ChiefQueueView` in the Mac's order, in the same three lanes (BLOCKING, RISKY,
 NEXT), with each question's options as buttons (the recommended one first,
 filled and marked), **Other…** (one typed line) and, for a group of related
-questions, **Answer all with the recommended choice**. A press is
-`PhoneActions.chiefQueueAnswer` through `client.post`, the receipt token and
-the sealed door, at home and away; a refusal in the Mac's words shows under the
-item. The initial pane is `ChiefQueuePane.initial(count:)` at the visit's
+questions, **Answer all with the recommended choice**.
+**One question never holds another** (22 Dec 2026): every answer, snooze,
+bring back and answer-all is **queued, not awaited** (`client.enqueue`, *A
+press is queued, not awaited*), at home and away. A question is its own scope
+(`ReceiptLedger.queueScope`, `queue:<id>`; a group `queue-group:<key>`), which
+`scopeKey` gives the two queue verbs and a Chat question card passes too.
+Each card reads its own state off the records (`ChiefQueueSend`): while its
+press is in play only its options, Other, Send and Snooze are dimmed, the
+pressed pick stays marked and one line says the ledger's word; a refused or
+stuck one is live again with the reason under it (the phone's own sentences
+too) and the pick and typed words read back from the record. Answer all is
+disabled while any member is in play, and its members while it is. A second,
+different answer to one question is a duplicate, `.accepted` included. The
+effect (`.queueItem`) is judged against `mission.chief_asks`: answered when
+the item is gone, snoozed when gone or put off, awake when gone or back, a
+group when no member is listed; a picture without the mission section proves
+nothing. A queue press is never dropped unsent on that evidence. A group is
+sent only on a picture read at that moment and only if its bulk questions are
+all ones it named at the tap (the wire carries the group alone; a question
+joining while the request is in flight is not covered). A group the Mac
+answered in part closes failed with the Mac's reason, on the questions still
+listed. A Chat card's press is refused while an answer to that question is in
+play. Both verbs stop at `replayWindow` on `tooOldLine`; a "no longer
+waiting" refusal of an item no longer listed closes done; a new press on a
+question removes its failed record, so RETRY cannot send the old pick. The initial pane is `ChiefQueuePane.initial(count:)` at the visit's
 start: Queue when anything waits, else Chat. Dismiss stays on the Mac.
 Since 21 Dec 2026 a Blocking or Risky item has a **Snooze** menu made from the
 daemon's choices (`MissionSection.chiefQueueSnoozeChoices`, `[]` from an older

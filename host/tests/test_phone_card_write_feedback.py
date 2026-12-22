@@ -136,7 +136,9 @@ def test_the_refresh_a_write_is_dimmed_behind_is_a_read_after_the_write():
     assert client.count("await refreshNow()") == 0, (
         "post still joins whatever poll is running; a poll issued before "
         "the write still lists what the write removed")
-    assert client.count("await refreshAfterWrite()") == 3
+    # `post`'s three, plus the queue's two: before a partly answered group is
+    # recorded, and before a group is sent.
+    assert client.count("await refreshAfterWrite()") == 5
     body = _body(client, "    func refreshAfterWrite() async")
     assert "extra < 2" in body, "the loop lost its bound"
     assert "await poll(" in body
