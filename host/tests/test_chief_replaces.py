@@ -78,7 +78,7 @@ async def test_a_replacing_hand_off_reaches_a_working_lead_past_five_older(
     sid, text = reply.await_args.args
     assert sid == "l1" and "stop, revert instead" in text
     assert chief.REPLACES_LINE in text
-    assert text.startswith("From Bob, the Chief Agent")
+    assert chief._DELEGATION_HEAD_RE.match(text)
     await _spin()
     assert reply.await_count == 1
     assert d._chief_state()["delegations"]["l1"]["midturn"] is True
@@ -442,3 +442,25 @@ async def test_a_rerouted_replacing_hand_off_claims_to_replace_nothing(
     assert sid == "l2"
     assert text == chief.delegation_text("mission", "revert it")
     await _stop(d)
+
+
+@pytest.mark.asyncio
+async def test_a_move_that_fails_goes_back_behind_the_change(
+        daemon, monkeypatch):
+    """An untied item on its way to another Lead when the changed decision
+    arrives must not return to the head of the line in front of it."""
+    d, _ = daemon
+    line = [{"text": "old", "tied": False}]
+    monkeypatch.setattr(d, "_delegate_pool", lambda target: [
+        {"tab": "main", "session_id": "l1", "label": "Alpha"},
+        {"tab": "t2", "session_id": "l2", "label": "Bravo"}])
+    monkeypatch.setattr(d, "_delegate_pick", lambda pool: pool[0])
+    monkeypatch.setattr(d, "_chief_save_lines", lambda: None)
+
+    async def refused(*args, **kw):
+        line.insert(0, {"text": "new", "now": True})
+        return False, "busy"
+
+    monkeypatch.setattr(d, "_delegate_hand_free", refused)
+    assert not await d._delegate_rebalance("bob", "mission", "main", line, "")
+    assert [e["text"] for e in line] == ["new", "old"]

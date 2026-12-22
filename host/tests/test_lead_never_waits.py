@@ -364,6 +364,10 @@ async def test_a_restart_keeps_the_record(daemon, monkeypatch, tmp_path):
     d._board_state = {}
     d._coordination_pass(d._chief_state(), {}, time.time(), "bob")
     assert "c1" in d._chief_state()["coordinating"]
+    # Nor while the board cannot be read: its payload has no cards then.
+    d._board_state = {"available": False, "cards": []}
+    d._coordination_pass(d._chief_state(), {}, time.time(), "bob")
+    assert "c1" in d._chief_state()["coordinating"]
 
 
 def test_a_damaged_record_reads_as_nothing(tmp_path):
