@@ -53,6 +53,10 @@ STATUS_RECHECK_SECONDS = 60.0
 #: How long a finished deploy keeps its project in the group with nothing
 #: left to push, so the person sees how it ended.
 SHOW_FINISHED_SECONDS = 15 * 60.0
+#: How long a failed check after a landed push stays on the row once the
+#: run is over, unless a newer deploy replaces it (`KEEP_FINISHED_SECONDS`,
+#: the record's own life).
+SHOW_FAILED_CHECK_SECONDS = 7 * 24 * 3600.0
 
 VISIBILITIES = ("public", "private", "unset")
 
@@ -77,8 +81,12 @@ TERMINAL_OPEN_REFUSAL = ("the last deploy or review of this project still "
                          "has its terminal open — End that run to start again")
 # What the group says beside End that run (`held_note`), by what holds it.
 HELD_NOTES = {
-    "stale": ("The last review/deploy finished but its terminal is still "
-              "open \u2014 End it to deploy again."),
+    # An idle holder: `stale` on a row that offers Deploy (the press closes
+    # it), `stale_closed` on a row that offers none.
+    "stale": ("The last review/deploy finished and its terminal is still "
+              "open. Deploy closes it first, then starts a new one."),
+    "stale_closed": ("The last review/deploy finished and its terminal is "
+                     "still open. End that run closes it."),
     "running": ("The last review/deploy finished but its session is still "
                 "working \u2014 End it to deploy again."),
     "waiting": ("The last review/deploy finished but its session is still "
@@ -567,7 +575,7 @@ def prompt(run: dict) -> str:
 def run_line(run: Optional[dict]) -> dict:
     """The few facts of a project's newest deploy run the group draws:
     `{id, state, verdict, error, finished_at, steps: [{id, label, status,
-    words}]}`; `{}` with no run."""
+    words, url}]}`; `{}` with no run."""
     if not isinstance(run, dict) or not run.get("id"):
         return {}
     ledger = {ln.get("id"): ln for ln in run.get("ledger") or []
@@ -583,6 +591,7 @@ def run_line(run: Optional[dict]) -> dict:
         "steps": [
             {"id": str(s.get("id") or ""), "label": str(s.get("label") or ""),
              "status": str((ledger.get(s.get("id")) or {}).get("status") or ""),
-             "words": str((ledger.get(s.get("id")) or {}).get("words") or "")}
+             "words": str((ledger.get(s.get("id")) or {}).get("words") or ""),
+             "url": str((ledger.get(s.get("id")) or {}).get("url") or "")}
             for s in run.get("steps") or [] if isinstance(s, dict)],
     }
