@@ -233,6 +233,13 @@ struct BrandBar: View {
                     PromptLine(path: shown.path, size: 12, closes: false, host: false)
                 }
                 statusTally
+                if let sped = SpeedUpPillRules.shown(snapshotBoard.speedUp) {
+                    // A speed-up is on (`docs/speed-up.md`): the daemon's
+                    // line, verbatim, and a Stop.
+                    SpeedUpPill(client: client, speedUp: sped,
+                                stopWritable: snapshotBoard.speedUpStopWritable)
+                        .layoutPriority(-1)
+                }
                 Spacer(minLength: 8)
                 if snapshotBoard.available, !snapshotBoard.dispatchEnabled {
                     // A short red pill, the full sentence kept for

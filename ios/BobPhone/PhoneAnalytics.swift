@@ -569,6 +569,12 @@ final class PhoneAnalytics {
         ])
     }
 
+    /// A folded line of Dark Army's own was opened in a chat. `kind` is
+    /// `CommChat.FoldKind`'s raw value. Never the line's words.
+    func chatFoldExpanded(kind: String) {
+        track("phone_comm_fold_expanded", ["kind": .word(kind)])
+    }
+
     /// A spoken line ended in the Chief Agent's chat. `entry` is `chat`,
     /// `control` or `widget`, `mode` `hold`, `tap` or `armed`, `outcome` `sent`,
     /// `picked`, `kept`, `empty` or `refused`. Never the words.
