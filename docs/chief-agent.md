@@ -575,8 +575,8 @@ recommended one first and filled), **Other…** a one-line field, **Answer in
 chat** and **Dismiss** stay, and a group gets **Answer all with the
 recommended choice**. The crown tile's badge adds the queue to the sessions
 waiting (`tileBadge`), the top bar shows a separate `queued` tally beside
-`need you` (never added into it), and the column's Needs you list drops a
-`.decision` row whose card is queued (`needsRows`). Only chat and dismiss are
+`need you` (never added into it); the column draws no Needs you list, so a
+queued card decision shows once, in the queue. Only chat and dismiss are
 `chief_ask_answered`; every other answer is `queue_item_answered`.
 
 **The phone.** The Chief Agent tab's **Queue · N | Chat** switch draws the
