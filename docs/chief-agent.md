@@ -644,11 +644,11 @@ desk token), on `LAN_ACTIONS` and `REMOTE_ACTIONS` (answer-only) and on
 loopback only.
 
 **The Mac.** The Chief column's questions area (`ChiefQueueList`,
-`ChiefQueueRules`) draws the lanes and groups: options are buttons (the
-recommended one first and filled), **Other…** a one-line field, **Answer in
-chat** and **Dismiss** stay, and a group gets **Answer all with the
-recommended choice**. The crown tile's badge adds the queue to the sessions
-waiting (`tileBadge`), the top bar shows a separate `queued` tally beside
+`ChiefQueueRules`) draws the lanes and groups: options are buttons (recommended
+first, filled), **Other…** a field, **Answer in
+chat** and **Dismiss** stay, groups get **Answer all with the
+recommended choice**. One scroll; words select, links open, neither answers. The crown tile's badge adds the queue to the sessions
+waiting (`tileBadge`), the top bar shows a `queued` tally beside
 `need you` (never added into it); the column draws no Needs you list, so a
 queued card decision shows once, in the queue. Only chat and dismiss are
 `chief_ask_answered`; every other answer is `queue_item_answered`.

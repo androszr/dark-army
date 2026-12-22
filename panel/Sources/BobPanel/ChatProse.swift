@@ -106,11 +106,12 @@ enum ChatProse {
         guard !source.isEmpty else { return [] }
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byWordWrapping
-        let text = NSAttributedString(string: source, attributes: [
+        let text = NSMutableAttributedString(string: source, attributes: [
             .font: NSFont.systemFont(ofSize: base),
             .foregroundColor: textColor,
             .paragraphStyle: style,
         ])
+        linkAddresses(text)
         return [.text(text, codes: [])]
     }
 
@@ -290,6 +291,7 @@ enum ChatProse {
     static func inline(_ text: String, face: Face, color: NSColor) -> NSMutableAttributedString {
         let parsed = Markdown.inline(text)
         let out = NSMutableAttributedString()
+        var code: [NSRange] = []
         for run in parsed.runs {
             let words = String(parsed[run.range].characters)
             var look = face
@@ -310,9 +312,30 @@ enum ChatProse {
                 attrs[.foregroundColor] = NSColor(Theme.accent)
             }
             attrs[.font] = look.font
+            if run.inlinePresentationIntent?.contains(.code) == true {
+                code.append(NSRange(location: out.length, length: (words as NSString).length))
+            }
             out.append(NSAttributedString(string: words, attributes: attrs))
         }
+        linkAddresses(out, skipping: code)
         return out
+    }
+
+    /// Link the addresses `WebAddresses` finds, attributes only; a code span
+    /// keeps its text, and words already linked keep their link.
+    private static func linkAddresses(_ text: NSMutableAttributedString,
+                                      skipping code: [NSRange] = []) {
+        for link in WebAddresses.find(in: text.string) {
+            guard !code.contains(where: { NSIntersectionRange($0, link.range).length > 0 })
+            else { continue }
+            var linked = false
+            text.enumerateAttribute(.link, in: link.range) { value, _, stop in
+                if value != nil { linked = true; stop.pointee = true }
+            }
+            guard !linked else { continue }
+            text.addAttributes([.link: link.url,
+                                .foregroundColor: NSColor(Theme.accent)], range: link.range)
+        }
     }
 
     // MARK: - Tables and code
@@ -454,8 +477,18 @@ struct ChatProseRun: NSViewRepresentable {
     let text: NSAttributedString
     let codes: [ChatProse.Code]
     let messageId: Int
-    let selection: CommTranscriptSelection
+    /// The chat's cross-message selection; nil for a run that stands alone.
+    let selection: CommTranscriptSelection?
     var onCopyCode: (() -> Void)?
+    /// Nil wraps in full.
+    var lineLimit: Int? = nil
+    /// Be as wide as the words, not as wide as proposed (`ColumnText`).
+    var hugs = false
+    var linkColor: NSColor? = nil
+    var onPlainPress: (() -> Void)? = nil
+    var onPressing: ((Bool) -> Void)? = nil
+    var pressIsLocal = false
+    var pressSubject = ""
 
     /// Widest the chat's column gets; an unproposed width is laid out at it.
     static let widest: CGFloat = 860
@@ -472,7 +505,7 @@ struct ChatProseRun: NSViewRepresentable {
         func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
             let url = (link as? URL) ?? (link as? String).flatMap { URL(string: $0) }
             // Only a web address opens, whatever the attribute says.
-            if let url, Markdown.isWebLink(url) { NSWorkspace.shared.open(url) }
+            if let url, Markdown.isWebLink(url) { ChatProseTextView.open(url) }
             return true
         }
 
@@ -514,7 +547,7 @@ struct ChatProseRun: NSViewRepresentable {
         view.textContainer?.heightTracksTextView = false
         view.isAutomaticLinkDetectionEnabled = false
         view.linkTextAttributes = [
-            .foregroundColor: NSColor(Theme.accent),
+            .foregroundColor: linkColor ?? NSColor(Theme.accent),
             .underlineStyle: NSUnderlineStyle.single.rawValue,
             .cursor: NSCursor.pointingHand,
         ]
@@ -527,8 +560,19 @@ struct ChatProseRun: NSViewRepresentable {
         view.messageId = messageId
         view.selection = selection
         view.onCopyCode = onCopyCode
-        selection.register(messageId, view)
-        if context.coordinator.key != key { apply(to: view, context: context) }
+        view.onPlainPress = onPlainPress
+        view.onPressing = onPressing
+        view.pressIsLocal = pressIsLocal
+        view.pressSubject = pressSubject
+        selection?.register(messageId, view)
+        if context.coordinator.key != key {
+            // Other words: a press still waiting was not on these. After
+            // this pass, since cancelling writes the row's pressed look.
+            RunLoop.main.perform(inModes: [.common]) { [weak view] in
+                MainActor.assumeIsolated { view?.cancelPress() }
+            }
+            apply(to: view, context: context)
+        }
     }
 
     @MainActor
@@ -538,7 +582,13 @@ struct ChatProseRun: NSViewRepresentable {
         view.messageId = messageId
         view.selection = selection
         view.onCopyCode = onCopyCode
-        selection.register(messageId, view)
+        view.onPlainPress = onPlainPress
+        view.onPressing = onPressing
+        view.pressIsLocal = pressIsLocal
+        view.pressSubject = pressSubject
+        selection?.register(messageId, view)
+        view.textContainer?.maximumNumberOfLines = lineLimit ?? 0
+        view.textContainer?.lineBreakMode = lineLimit == nil ? .byWordWrapping : .byTruncatingTail
         view.textStorage?.setAttributedString(text)
         view.codes = codes
         view.needsLayout = true
@@ -546,6 +596,7 @@ struct ChatProseRun: NSViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: ChatProseTextView,
                       context: Context) -> CGSize? {
+        if hugs { return huggedSize(proposal.width) }
         if let width = proposal.width, width.isFinite, width > 1 {
             return context.coordinator.size(of: nsView, width: width)
         }
@@ -556,6 +607,83 @@ struct ChatProseRun: NSViewRepresentable {
         let used = layout.usedRect(for: container)
         return CGSize(width: min(ceil(used.width), Self.widest), height: natural.height)
     }
+
+    /// The words' own size within `proposed`, measured off the view: the
+    /// view's frame is SwiftUI's to set, never a probe's.
+    private func huggedSize(_ proposed: CGFloat?) -> CGSize {
+        let limit = proposed.map { $0.isFinite ? min($0, Self.widest) : Self.widest }
+            ?? Self.widest
+        let storage = NSTextStorage(attributedString: text)
+        let layout = NSLayoutManager()
+        let container = NSTextContainer(size: NSSize(width: max(limit, 1),
+                                                     height: .greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        container.maximumNumberOfLines = lineLimit ?? 0
+        container.lineBreakMode = lineLimit == nil ? .byWordWrapping : .byTruncatingTail
+        layout.addTextContainer(container)
+        storage.addLayoutManager(layout)
+        // A minimum-width probe: claim no width, so a row never grows to fit.
+        if limit < 1 {
+            container.size.width = Self.widest
+            layout.ensureLayout(for: container)
+            return CGSize(width: 0, height: ceil(layout.usedRect(for: container).height))
+        }
+        layout.ensureLayout(for: container)
+        let used = layout.usedRect(for: container)
+        return CGSize(width: min(limit, ceil(used.maxX)), height: ceil(used.height))
+    }
+}
+
+/// **The one press waiting in the column.** A press on words waits for a
+/// second click; a newer press, or a verb that reads what is picked, settles it
+/// first, so an older press can never land after a newer one. A waiting answer
+/// is dropped only for something newer about its own question (its
+/// **subject**); anything else sends it first.
+@MainActor
+enum ColumnPress {
+    private(set) static weak var view: NSView?
+    private static var timer: Timer?
+    /// A press that only changes what the column shows (a part's pick, a Lead
+    /// row), against one that sends an answer.
+    private static var local = false
+    private static var subject = ""
+    private static var done: ((Bool) -> Void)?
+
+    /// Hold a press for `delay`; `then` hears whether to act.
+    static func wait(on view: NSView, subject: String, local: Bool, delay: TimeInterval,
+                     then: @escaping (Bool) -> Void) {
+        settle([subject])
+        self.view = view
+        self.subject = subject
+        self.local = local
+        done = then
+        let held = Timer(timeInterval: delay, repeats: false) { _ in
+            MainActor.assumeIsolated { finish(true) }
+        }
+        timer = held
+        RunLoop.main.add(held, forMode: .common)
+    }
+
+    /// Forget the waiting press.
+    static func drop() { finish(false) }
+
+    /// Something newer happened about `subjects`: a local press acts now,
+    /// before it, and so does an answer to another question; an answer to one
+    /// of these is not sent.
+    static func settle(_ subjects: Set<String>) {
+        finish(local || !subjects.contains(subject))
+    }
+
+    private static func finish(_ act: Bool) {
+        guard let then = done else { return }
+        timer?.invalidate()
+        timer = nil
+        done = nil
+        // Words no longer on screen fire nothing.
+        let shown = view?.window != nil
+        view = nil
+        then(act && shown)
+    }
 }
 
 /// The message's text view. It lays itself out only for the width it is
@@ -564,6 +692,25 @@ final class ChatProseTextView: NSTextView {
     var messageId = 0
     var selection: CommTranscriptSelection?
     var onCopyCode: (() -> Void)?
+    /// Set on words that sit on a control: a plain press on them, and only
+    /// that, presses it.
+    var onPlainPress: (() -> Void)?
+    var onPressing: ((Bool) -> Void)?
+    var pressIsLocal = false
+    /// The question (or row) these words press.
+    var pressSubject = ""
+    /// Who held the keyboard before a click on these words took it.
+    private weak var heldBefore: NSResponder?
+    /// Its caret, when it was a field: taking the keyboard back selects all.
+    private var heldRange: NSRange?
+
+    /// The one opener of a clicked link (a test seam).
+    nonisolated(unsafe) static var open: (URL) -> Void = { _ = NSWorkspace.shared.open($0) }
+    /// How long a press waits for a second click (a test seam).
+    nonisolated(unsafe) static var clickWait: () -> TimeInterval = { NSEvent.doubleClickInterval }
+    /// Tests turn the context menu off: it runs its own event loop.
+    nonisolated(unsafe) static var showsContextMenu = true
+
     var codes: [ChatProse.Code] = [] {
         didSet { rebuildButtons() }
     }
@@ -652,6 +799,101 @@ final class ChatProseTextView: NSTextView {
     override func resetCursorRects() {
         super.resetCursorRects()
         for glyph in buttons { addCursorRect(glyph.frame, cursor: .pointingHand) }
+        if onPlainPress != nil { addCursorRect(bounds, cursor: .pointingHand) }
+    }
+
+    // The text view sets an I-beam of its own; words on a control keep the hand.
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        if onPlainPress != nil { NSCursor.pointingHand.set() }
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        super.cursorUpdate(with: event)
+        if onPlainPress != nil { NSCursor.pointingHand.set() }
+    }
+
+    // MARK: pressing
+
+    /// A press on words is a press only when nothing says it was anything
+    /// else. A second click inside the wait cancels it (`mouseDown`).
+    static func isPlainPress(clickCount: Int, modifiers: NSEvent.ModifierFlags, dragged: Bool,
+                             hadSelection: Bool, hasSelection: Bool, onLink: Bool) -> Bool {
+        clickCount == 1
+            && modifiers.intersection([.shift, .control, .option, .command]).isEmpty
+            && !dragged && !hadSelection && !hasSelection && !onLink
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        onPlainPress != nil || super.acceptsFirstMouse(for: event)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        Self.showsContextMenu ? super.menu(for: event) : nil
+    }
+
+    func cancelPress() {
+        if ColumnPress.view === self { ColumnPress.drop() }
+    }
+
+    // The window moves the keyboard here before `mouseDown`; the hit test
+    // just ahead of it still sees who had it.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        if hit === self, onPlainPress != nil, let held = window?.firstResponder, held !== self {
+            // A field's editor is not a responder to hand back to; its field is.
+            let editor = held as? NSTextView
+            let field = editor?.isFieldEditor == true
+            heldBefore = field ? editor?.delegate as? NSResponder : held
+            heldRange = field ? editor?.selectedRange() : nil
+        }
+        return hit
+    }
+
+    /// A press is not typing: the composer keeps its caret.
+    private func giveBackTheKeyboard() {
+        guard let window, window.firstResponder === self, let held = heldBefore else { return }
+        window.makeFirstResponder(held)
+        if let range = heldRange { (held as? NSControl)?.currentEditor()?.selectedRange = range }
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil { cancelPress() }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    private func isOnLink(_ event: NSEvent) -> Bool {
+        guard let layout = layoutManager, let container = textContainer, let storage = textStorage,
+              storage.length > 0 else { return false }
+        let point = convert(event.locationInWindow, from: nil)
+        let glyph = layout.glyphIndex(for: point, in: container)
+        guard layout.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1),
+                                  in: container).contains(point) else { return false }
+        let index = layout.characterIndexForGlyph(at: glyph)
+        return index < storage.length
+            && storage.attribute(.link, at: index, effectiveRange: nil) != nil
+    }
+
+    /// `super.mouseDown` tracks the pointer until the button is let go, so
+    /// what the press turned out to be is read after it returns.
+    private func pressed(_ down: NSEvent, hadSelection: Bool) {
+        guard let press = onPlainPress, let window else { return }
+        let up = NSApp.currentEvent.flatMap { $0.type == .leftMouseUp ? $0.locationInWindow : nil }
+            ?? Self.pointer(window)
+        let from = down.locationInWindow
+        guard Self.isPlainPress(clickCount: down.clickCount, modifiers: down.modifierFlags,
+                                dragged: hypot(up.x - from.x, up.y - from.y) > Self.slack,
+                                hadSelection: hadSelection, hasSelection: selectedRange().length > 0,
+                                onLink: isOnLink(down)) else { return }
+        giveBackTheKeyboard()
+        // The action and the look of the words as they were pressed.
+        let pressing = onPressing
+        pressing?(true)
+        ColumnPress.wait(on: self, subject: pressSubject, local: pressIsLocal,
+                         delay: Self.clickWait()) { act in
+            pressing?(false)
+            if act { press() }
+        }
     }
 
     // MARK: selecting
@@ -662,6 +904,15 @@ final class ChatProseTextView: NSTextView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        // A second click on these words cancels; a press on another option
+        // settles the one waiting.
+        if ColumnPress.view === self {
+            ColumnPress.drop()
+        } else if onPlainPress != nil {
+            ColumnPress.settle([pressSubject])
+        }
+        let hadSelection = selectedRange().length > 0
+        defer { pressed(event, hadSelection: hadSelection) }
         if let selection {
             if event.modifierFlags.contains(.shift),
                let anchor = selection.anchor, anchor != messageId {

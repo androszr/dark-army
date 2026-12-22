@@ -762,7 +762,7 @@ struct PanelView: View {
                 ProjectRail(client: client, board: board,
                             // Under the dashboard nothing of Lead Agents
                             // shows, so no tile is lit and every press opens.
-                            missionShown: terminalsOpen && terminalsMission && !dashboardOpen,
+                            missionShown: missionOnScreen,
                             onMission: { pressMission() },
                             onSupport: { pressSupport($0) })
                 GlassReader { glass in
@@ -1566,7 +1566,8 @@ struct PanelView: View {
                                       client: client,
                                       onInputFocus: { setStripEditing($0) },
                                       onTerminalFocus: { keys.terminalFocused = $0 },
-                                      answers: { missionAnswers($0) })
+                                      answers: { missionAnswers($0) },
+                                      covered: dashboardOpen)
                                   .frame(maxWidth: .infinity, maxHeight: .infinity)
                               }) { sid in
                     if let row = liveRows.first(where: { $0.agent.sessionId == sid }) {
@@ -1690,7 +1691,7 @@ struct PanelView: View {
         VStack(spacing: 0) {
             chiefQueueList
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity)
     }
 
     /// The person's question queue (`mission.chief_asks`). A press goes to the
@@ -1729,7 +1730,6 @@ struct PanelView: View {
                 PanelAnalytics.track("chief_ask_answered", ["via": "dismiss"])
                 Task { @MainActor in _ = await client.chiefAskDismiss(ask.id) }
             })
-            .frame(maxHeight: .infinity)
     }
 
     /// The rail tile's press, from the Chief tab, with the composer prefilled
@@ -1944,6 +1944,12 @@ struct PanelView: View {
     /// the way a selected agent's detail does.
     private var workspacePane: RailLayout.LeftPane {
         RailLayout.leftPane(tab: shownTab, selected: selected, terminals: terminalsOpen)
+    }
+
+    /// Lead Agents' terminals are on screen, under no cover.
+    private var missionOnScreen: Bool {
+        ChiefPlacement.missionOnScreen(pane: workspacePane, missionShown: terminalsMission,
+                                       dashboardOpen: dashboardOpen)
     }
 
     /// A tucked page: its controls in a column at the wide pane's left
@@ -2654,7 +2660,9 @@ struct PanelView: View {
     private func chiefColumn() -> some View {
         ChiefColumn(
             client: client,
-            missionShown: terminalsOpen && terminalsMission,
+            missionShown: missionOnScreen,
+            // Closing the view clears `terminalsMission` (`toggleTerminals`).
+            missionOpen: terminalsMission,
             hasOwnQuestion: chiefOwnQuestionShown,
             onOpenChief: { openChiefFromBanner(surface: "column") },
             counts: {

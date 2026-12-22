@@ -239,54 +239,53 @@ struct ChiefQueueList: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    if asks.isEmpty {
-                        Text(ChiefQueueRules.emptyLine)
-                            .font(Theme.mono(11))
-                            .foregroundStyle(Theme.dim)
-                    }
-                    let counts = ChiefQueueRules.countWords(
-                        awake: ChiefQueueRules.awakeCount(asks),
-                        snoozed: ChiefQueueRules.snoozedCount(asks))
-                    if !counts.isEmpty && ChiefQueueRules.snoozedCount(asks) > 0 {
-                        Text(counts)
+            VStack(alignment: .leading, spacing: 10) {
+                if asks.isEmpty {
+                    Text(ChiefQueueRules.emptyLine)
+                        .font(Theme.mono(11))
+                        .foregroundStyle(Theme.dim)
+                }
+                let counts = ChiefQueueRules.countWords(
+                    awake: ChiefQueueRules.awakeCount(asks),
+                    snoozed: ChiefQueueRules.snoozedCount(asks))
+                if !counts.isEmpty && ChiefQueueRules.snoozedCount(asks) > 0 {
+                    Text(counts)
+                        .font(Theme.mono(10))
+                        .foregroundStyle(Theme.dim)
+                }
+                ForEach(ChiefQueueRules.sections(asks)) { section in
+                    Text(section.title)
+                        .font(Theme.mono(10).weight(.semibold))
+                        .foregroundStyle(
+                            section.lane == "next" || section.lane == ChiefQueueRules.snoozedLane
+                                ? Theme.dim : Theme.needsYou)
+                    ForEach(section.groups) { group in
+                        if group.bulk {
+                            Button(ChiefQueueRules.answerAllLabel) {
+                                ColumnPress.settle(Set(group.asks.map(\.id)))
+                                Task { @MainActor in
+                                    refusals[group.key] = await onGroup(group.key)
+                                }
+                            }
+                            .buttonStyle(.bordered)
                             .font(Theme.mono(10))
-                            .foregroundStyle(Theme.dim)
-                    }
-                    ForEach(ChiefQueueRules.sections(asks)) { section in
-                        Text(section.title)
-                            .font(Theme.mono(10).weight(.semibold))
-                            .foregroundStyle(
-                                section.lane == "next" || section.lane == ChiefQueueRules.snoozedLane
-                                    ? Theme.dim : Theme.needsYou)
-                        ForEach(section.groups) { group in
-                            if group.bulk {
-                                Button(ChiefQueueRules.answerAllLabel) {
-                                    Task { @MainActor in
-                                        refusals[group.key] = await onGroup(group.key)
-                                    }
-                                }
-                                .buttonStyle(.bordered)
-                                .font(Theme.mono(10))
-                                .clickable()
-                                if let words = refusals[group.key], !words.isEmpty {
-                                    refusal(words)
-                                }
+                            .clickable()
+                            if let words = refusals[group.key], !words.isEmpty {
+                                refusal(words)
                             }
-                            ForEach(group.asks) { ask in
-                                card(ask, now: context.date)
-                            }
+                        }
+                        ForEach(group.asks) { ask in
+                            card(ask, now: context.date)
                         }
                     }
                 }
-                .padding(12)
-                // Fill the pane: without this the scroll view shrinks to its
-                // text and the pane centres a narrow dark strip.
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .padding(12)
+            // As wide as the column and as tall as the questions: the column
+            // owns the one scroll (`ChiefColumn.scrolled`).
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity)
         .background(Theme.bg)
         .onChange(of: asks.map(\.id)) { _, ids in
             picks = picks.filter { ids.contains($0.key) }
@@ -294,10 +293,7 @@ struct ChiefQueueList: View {
     }
 
     private func refusal(_ words: String) -> some View {
-        Text(words)
-            .font(Theme.mono(10))
-            .foregroundStyle(Theme.attention)
-            .fixedSize(horizontal: false, vertical: true)
+        ColumnText(text: words, size: 10, color: Theme.attention)
     }
 
     private func card(_ ask: ChiefAsk, now: Date) -> some View {
@@ -319,12 +315,13 @@ struct ChiefQueueList: View {
             HStack(spacing: 12) {
                 if ask.questions.isEmpty {
                     Button(ChiefQueueRules.otherLabel) {
+                        ColumnPress.settle([ask.id])
                         otherText = ""
                         otherFor = otherFor == ask.id ? nil : ask.id
                     }
                 }
-                Button("Answer in chat") { onChat(ask) }
-                Button("Dismiss") { onDismiss(ask) }
+                Button("Answer in chat") { ColumnPress.settle([ask.id]); onChat(ask) }
+                Button("Dismiss") { ColumnPress.settle([ask.id]); onDismiss(ask) }
                 snoozeControl(ask)
             }
             .buttonStyle(.plain)
@@ -343,12 +340,14 @@ struct ChiefQueueList: View {
     private func snoozeControl(_ ask: ChiefAsk) -> some View {
         if ask.snoozedUntil > 0 {
             Button(ChiefQueueRules.bringBackLabel) {
+                ColumnPress.settle([ask.id])
                 Task { @MainActor in refusals[ask.id] = await onSnooze(ask, "wake") }
             }
         } else if ChiefQueueRules.canSnooze(ask), !snoozeChoices.isEmpty {
             Menu(ChiefQueueRules.snoozeLabel) {
                 ForEach(snoozeChoices, id: \.key) { choice in
                     Button(choice.label) {
+                        ColumnPress.settle([ask.id])
                         Task { @MainActor in
                             refusals[ask.id] = await onSnooze(ask, choice.key)
                         }
@@ -365,10 +364,7 @@ struct ChiefQueueList: View {
     @ViewBuilder
     private func partsBody(_ ask: ChiefAsk) -> some View {
         if !ask.about.isEmpty {
-            Text(ask.about)
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.muted)
-                .fixedSize(horizontal: false, vertical: true)
+            ColumnText(text: ask.about, size: 11, color: Theme.muted)
         }
         let current = picks[ask.id]
             ?? Array(repeating: ChiefQueueRules.PartPick(), count: ask.questions.count)
@@ -382,10 +378,7 @@ struct ChiefQueueList: View {
                         .clipShape(RoundedRectangle(cornerRadius: 3))
                         .foregroundStyle(Theme.muted)
                 }
-                Text(part.question)
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.text)
-                    .fixedSize(horizontal: false, vertical: true)
+                ColumnText(text: part.question, size: 12, color: Theme.text)
                 ForEach(Array(part.options.enumerated()), id: \.offset) { optIndex, option in
                     partOption(ask, part: index, index: optIndex, option: option,
                                selected: current[index].option == optIndex + 1)
@@ -393,7 +386,9 @@ struct ChiefQueueList: View {
                 TextField("Other\u{2026}", text: Binding(
                     get: { current[index].text },
                     set: { words in
-                        var next = current
+                        // A pick still waiting lands first, then the words.
+                        ColumnPress.settle([ask.id])
+                        var next = picks[ask.id] ?? current
                         next[index] = ChiefQueueRules.PartPick(option: 0, text: words)
                         picks[ask.id] = next
                     }))
@@ -402,7 +397,10 @@ struct ChiefQueueList: View {
             }
         }
         Button(ChiefQueueRules.sendAnswersLabel) {
-            let sent = current
+            // A pick made on an option's words and still waiting counts.
+            ColumnPress.settle([ask.id])
+            let sent = picks[ask.id] ?? current
+            guard ChiefQueueRules.canSend(parts: ask.questions, picks: sent) else { return }
             Task { @MainActor in
                 let refused = await onParts(ask, sent)
                 refusals[ask.id] = refused
@@ -416,53 +414,22 @@ struct ChiefQueueList: View {
 
     private func partOption(_ ask: ChiefAsk, part: Int, index: Int,
                             option: ChiefAsk.Option, selected: Bool) -> some View {
-        let recommended = index == ChiefQueueRules.recommendedIndex
-        return Button {
+        ChiefOptionRow(option: option, recommended: index == ChiefQueueRules.recommendedIndex,
+                       prominent: false, selected: selected, subject: ask.id) {
             var next = picks[ask.id]
                 ?? Array(repeating: ChiefQueueRules.PartPick(), count: ask.questions.count)
             next[part] = ChiefQueueRules.PartPick(option: index + 1, text: "")
             picks[ask.id] = next
-        } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Image(systemName: selected ? "largecircle.fill.circle" : "circle")
-                        .font(Theme.mono(10))
-                    Text(option.label).font(Theme.mono(11))
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if recommended {
-                        Text(ChiefQueueRules.recommendedMark)
-                            .font(Theme.mono(9))
-                            .opacity(0.75)
-                    }
-                }
-                if !option.detail.isEmpty {
-                    Text(option.detail)
-                        .font(Theme.mono(10))
-                        .foregroundStyle(Theme.dim)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .buttonStyle(.bordered)
-        .clickable()
     }
 
     @ViewBuilder
     private func singleBody(_ ask: ChiefAsk) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             if !ask.about.isEmpty {
-                Text(ask.about)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
+                ColumnText(text: ask.about, size: 11, color: Theme.muted)
             }
-            Text(ask.question)
-                .font(Theme.mono(12))
-                .foregroundStyle(Theme.text)
-                .fixedSize(horizontal: false, vertical: true)
+            ColumnText(text: ask.question, size: 12, color: Theme.text)
             ForEach(Array(ask.options.enumerated()), id: \.offset) { index, option in
                 optionButton(ask, index: index, option: option)
             }
@@ -480,45 +447,18 @@ struct ChiefQueueList: View {
         }
     }
 
-    @ViewBuilder
     private func optionButton(_ ask: ChiefAsk, index: Int, option: ChiefAsk.Option) -> some View {
         let recommended = index == ChiefQueueRules.recommendedIndex
-        let button = Button {
+        return ChiefOptionRow(option: option, recommended: recommended,
+                              prominent: recommended, selected: nil, subject: ask.id) {
             Task { @MainActor in
                 refusals[ask.id] = await onOption(ask, index + 1)
             }
-        } label: {
-            // Wrapped, never truncated: an option is read whole before it is
-            // pressed.
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(option.label).font(Theme.mono(11))
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if recommended {
-                        Text(ChiefQueueRules.recommendedMark)
-                            .font(Theme.mono(9))
-                            .opacity(0.75)
-                    }
-                }
-                if !option.detail.isEmpty {
-                    Text(option.detail)
-                        .font(Theme.mono(10))
-                        .foregroundStyle(recommended ? Theme.text.opacity(0.8) : Theme.dim)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        if recommended {
-            button.buttonStyle(.borderedProminent).clickable()
-        } else {
-            button.buttonStyle(.bordered).clickable()
         }
     }
 
     private func sendOther(_ ask: ChiefAsk) {
+        ColumnPress.settle([ask.id])
         let words = otherText.trimmingCharacters(in: .whitespaces)
         guard !words.isEmpty else { return }
         Task { @MainActor in
@@ -528,6 +468,106 @@ struct ChiefQueueList: View {
                 otherFor = nil
                 otherText = ""
             }
+        }
+    }
+}
+
+/// One answer: the words, selectable, on a button of its own size. The
+/// system's bordered styles hold a macOS button to one line, and words inside
+/// a `Button` cannot be selected — so the button is the row's ground (the
+/// keyboard and VoiceOver press it, and so does a click on the row's empty
+/// space or circle), and a click on the words presses only when it was plainly
+/// a press.
+struct ChiefOptionRow: View {
+    let option: ChiefAsk.Option
+    let recommended: Bool
+    /// The accent fill of a one-question item's recommended answer.
+    let prominent: Bool
+    /// A part option's radio; nil for an answer that is sent at once.
+    let selected: Bool?
+    /// The item it answers.
+    var subject = ""
+    let pick: () -> Void
+
+    @State private var pressing = false
+    @Environment(\.isEnabled) private var enabled
+
+    private var ink: Color { prominent ? Theme.accentInk : Theme.text }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                if let selected {
+                    Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                        .font(Theme.mono(10))
+                        .foregroundStyle(ink)
+                        .allowsHitTesting(false)
+                }
+                words(option.label, size: 11, color: ink)
+                if recommended {
+                    Text(ChiefQueueRules.recommendedMark)
+                        .font(Theme.mono(9))
+                        .foregroundStyle(ink)
+                        .opacity(0.75)
+                        .fixedSize()
+                        .allowsHitTesting(false)
+                }
+            }
+            if !option.detail.isEmpty {
+                words(option.detail, size: 10,
+                      color: prominent ? Theme.accentInk.opacity(0.8) : Theme.dim)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background {
+            // A newer press: whatever waits on another option is settled.
+            Button {
+                ColumnPress.settle([subject])
+                pick()
+            } label: { Color.clear }
+                .buttonStyle(ChiefOptionStyle(prominent: prominent))
+                .accessibilityLabel([option.label,
+                                     recommended ? ChiefQueueRules.recommendedMark : "",
+                                     option.detail]
+                    .filter { !$0.isEmpty }.joined(separator: ". "))
+                .accessibilityAddTraits(selected == true ? .isSelected : [])
+        }
+        .opacity(pressing ? 0.7 : 1)
+        .clickable()
+    }
+
+    private func words(_ text: String, size: CGFloat, color: Color) -> some View {
+        ColumnText(text: text, size: size, color: color,
+                   linkColor: prominent ? Theme.accentInk : nil,
+                   onPress: { if enabled { pick() } },
+                   onPressing: { pressing = $0 },
+                   pressIsLocal: selected != nil, pressSubject: subject)
+    }
+}
+
+/// The answer's ground: the accent fill for the recommended one, the hairline
+/// for the rest, with its pressed and disabled looks.
+private struct ChiefOptionStyle: ButtonStyle {
+    let prominent: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        Face(configuration: configuration, prominent: prominent)
+    }
+
+    private struct Face: View {
+        let configuration: Configuration
+        let prominent: Bool
+        @Environment(\.isEnabled) private var enabled
+
+        var body: some View {
+            configuration.label
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(prominent ? Theme.accent : Theme.hair,
+                            in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(RoundedRectangle(cornerRadius: 6))
+                .opacity(!enabled ? 0.45 : (configuration.isPressed ? 0.7 : 1))
         }
     }
 }
