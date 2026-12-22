@@ -30,8 +30,12 @@ The shunt wrappers also read a folder, by id, from `preferences.json` on the
 same Mac (*Helpers on another account*); it never leaves that file, the
 panel's stdin and the wrappers' own process.
 
-**No folder ever rides a snapshot or a door.** The list reaches the panel on
-its stdin context push only; `api_server.py` names no folder, and none of the
+**No folder ever rides a snapshot, the phone or the relay.** The list reaches
+the panel on its stdin context push only; `api_server.py` names a folder on one
+loopback-only read alone, `GET /api/claude-accounts` (*Other apps on this Mac ask which account*): any
+process on this Mac can already read the same folders in `preferences.json`, a
+browser page cannot read the answer, and it is on no snapshot, sealed door or
+relay route. None of the
 six folder verbs (switch, add, remove, repair, sign in, and the choice's own
 panel route) is on `LAN_ACTIONS` or `REMOTE_ACTIONS`. Three **dial** verbs
 joined both tuples on 13 Dec 2026 (*The phone's Accounts page*), and the
@@ -428,6 +432,33 @@ says how many fell back to it) and the phone's sessions line gains
 A `-p` helper sends no statusline payload, so the account's five-hour reading
 catches up only when a live session there reports; the count is the immediate
 evidence.
+
+## Other apps on this Mac ask which account
+
+`GET /api/claude-accounts` tells another app on this Mac (Magpie first) which
+account folder to run `claude` on, by a new session's rule. Ungated, past
+`_loopback_host`, on no sealed door, action list, relay route or snapshot
+(`docs/transport-contract.md`); no `Access-Control-Allow-Origin`, so a browser
+page cannot read it. A query string is ignored; any other method is a 404.
+
+The body is `{"schema": 1, "enabled": bool, "accounts": [{"id", "config_dir",
+"room"}]}`, no label, email, reading or key. `enabled` false (switch off, or a
+failure composing it) means `accounts` is `[]`: the caller keeps its default.
+Otherwise the first entry is `launch_accounts.choose`'s account as a launch
+calls it, then the other ready accounts in Automatic's walk order (Main, then
+registered order), those with room ahead of full ones
+(`launch_accounts.caller_accounts`, pure). `room` is false at or over the
+person's five-hour or seven-day limit; no reading, or a passed reset, is room.
+A pinned account near its limit is still first, with `room` false.
+
+`config_dir` is absolute; Main's is its real `~/.claude`. Dark Army never sets
+`CLAUDE_CONFIG_DIR` for Main, so a caller reading `id == "main"` leaves it
+unset (set explicitly, even to `~/.claude`, it may reach a different sign-in).
+A `claude -p` caller sends no statusline payload, so readings lag: it moves to
+the next entry when an account refuses it. A daemon without the route answers
+404; the caller keeps its default. An answer counts `claude_accounts_read` at
+most once a minute while its first entry's kind (Main, other, off) holds, and
+at once when it changes, so a polling caller cannot flood the analytics queue.
 
 ## Scoped out
 
