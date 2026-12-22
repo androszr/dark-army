@@ -320,9 +320,26 @@ extension DaemonClient {
         await postReporting(["action": "chief_open"])
     }
 
-    /// Take one question off the Chief Agent's Actions tab (loopback only).
+    /// Take one question off the Chief column's queue (loopback only).
     func chiefAskDismiss(_ id: String) async -> ActionResult {
         await post(["action": "chief_ask_dismiss", "id": id])
+    }
+
+    /// Answer one queued question: option `option` (1-based) or the typed
+    /// `text`, never both. The daemon delivers it to whoever asked (a Lead,
+    /// a card's answer box, or the Chief Agent's chat) and refuses in its
+    /// own words. Sent with `post`, which carries the desk token.
+    func chiefQueueAnswer(id: String, option: Int = 0, text: String = "") async -> ActionResult {
+        var body = ["action": "chief_queue_answer", "id": id]
+        if option > 0 { body["option"] = String(option) }
+        if !text.isEmpty { body["text"] = text }
+        return await post(body)
+    }
+
+    /// Answer every item of a group that may be answered together with its
+    /// recommended (first) option.
+    func chiefQueueAnswerGroup(_ group: String) async -> ActionResult {
+        await post(["action": "chief_queue_answer", "group": group])
     }
 
     /// Close one extra Lead Agents terminal by its tab id.
@@ -515,6 +532,13 @@ extension DaemonClient {
     /// only; the daemon refuses in words when the project is not paused.
     func boardMergeTripResume(root: String) async -> ActionResult {
         await post(["action": "board_merge_trip_resume", "root": root])
+    }
+
+    /// Stop a project's speed-up (`board_speed_up_stop`, keyed on `root`).
+    /// It only returns the limit: every agent that was working keeps
+    /// working. The daemon refuses in words when none is on.
+    func stopSpeedUp(root: String) async -> ActionResult {
+        await post(["action": "board_speed_up_stop", "root": root])
     }
 
     /// The project strip's + (`show`) and confirmed × (not `show`): which

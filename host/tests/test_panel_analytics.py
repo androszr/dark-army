@@ -25,7 +25,8 @@ USAGE_EVENTS = (
     "setting_changed", "panel_request_failed", "panel_connection_restored",
     "panel_retry_pressed", "card_save_merged",
     "comm_message_sent", "comm_stop_pressed", "comm_link_lost_shown",
-    "comm_completion_used", "comm_copy_pressed", "comm_banner_opened",
+    "comm_completion_used", "comm_copy_pressed", "comm_selection_copied",
+    "comm_banner_opened",
     "markdown_block_shown",
     "board_filter_changed",
     "talk_used", "card_change_opened", "project_selected",
@@ -33,7 +34,8 @@ USAGE_EVENTS = (
     "history_viewed", "history_range_changed", "history_finding_pressed",
     "machine_processes_expanded", "chief_opened", "chief_status_pressed",
     "chief_ask_answered", "fleet_map_portrait_pressed",
-    "comm_ask_dock_shown", "comm_mic_used", "reply_spoken",
+    "comm_ask_dock_shown", "comm_mic_used", "reply_spoken", "comm_fold_expanded",
+    "chief_team_shown", "chief_team_pressed",
 )
 EXISTING_EVENTS = (
     "panel_opened", "board_viewed", "composer_opened", "settings_opened",
@@ -85,6 +87,8 @@ VALID = {
     "comm_link_lost_shown": {"surface": "mac"},
     "comm_completion_used": {"kind": "slash"},
     "comm_copy_pressed": {"surface": "mac", "what": "markdown"},
+    "comm_fold_expanded": {"surface": "mac", "kind": "briefing"},
+    "comm_selection_copied": {"surface": "mac", "messages": 3, "via": "drag"},
     "comm_banner_opened": {"surface": "mac", "state": "running"},
     "markdown_block_shown": {"kind": "chart", "drawn": "native"},
     "talk_used": {"outcome": "picked", "opened": True, "target": "chief"},
@@ -93,13 +97,17 @@ VALID = {
     "reply_spoken": {"surface": "bubble", "ended": "finished", "cut": True, "code": False,
                      "question": False, "duration_seconds": 12},
     "card_change_opened": {"is_test": True, "position": 0, "tests": 3},
-    "usage_dial_opened": {"provider": "codex", "pinned": True, "worst": "tight"},
+    "usage_dial_opened": {"provider": "codex", "pinned": True, "worst": "tight",
+                          "where": "top_bar"},
     "history_viewed": {"range": "30d", "findings": 4, "headline": "wait"},
     "history_range_changed": {"range": "7d"},
     "history_finding_pressed": {"kind": "unmerged", "verb": "review_merge_all"},
     "chief_opened": {"surface": "rail"},
     "chief_ask_answered": {"via": "option"},
-    "fleet_map_portrait_pressed": {"tier": "chief"},
+    "fleet_map_portrait_pressed": {"tier": "chief", "ring": "working",
+                                   "tab": "main"},
+    "chief_team_shown": {"middle": "chat", "waiting": True, "under_way": 3},
+    "chief_team_pressed": {"target": "card_restart"},
 }
 
 FORGED = {"project": "dark-army", "title": "fix login", "root": "/Users/x/repo"}
@@ -359,3 +367,13 @@ def test_refusal_is_admitted_for_every_code_and_dropped_for_a_forged_one():
         "kind": "board_dispatch", "refusal": "busy"}
     assert panel_analytics.admit("card_save_merged", {"outcome": "collided"}) == {"outcome": "collided"}
     assert panel_analytics.admit("card_save_merged", {"outcome": "typed words"}) == {}
+
+
+def test_the_chief_team_events_take_closed_values_only():
+    admit = panel_analytics.admit
+    assert admit("chief_team_pressed", {"target": "lead_open"}) == {"target": "lead_open"}
+    assert admit("chief_team_pressed", {"target": "Delta's design"}) == {}
+    assert admit("chief_team_shown", {"middle": "terminal", "waiting": False,
+                                      "under_way": 999}) == {
+        "middle": "terminal", "waiting": False, "under_way": 50}
+    assert admit("chief_team_shown", {"middle": "elsewhere"}) == {}

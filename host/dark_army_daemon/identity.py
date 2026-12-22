@@ -425,6 +425,22 @@ class IdentityStore:
         if self._sessions.pop(session_id, None) is not None:
             self._dirty = True
 
+    def hand_over(self, old_sid: str, new_sid: str) -> bool:
+        """A `/clear`ed Lead Agents tab's successor takes over the face the
+        old session wore (`LEAD_FACES` only), so "LA Alpha" stays Alpha
+        across a clear. The old assignment is forgotten. False — changing
+        nothing — when the old session wore no Lead face, or the new one
+        already wears one."""
+        if not old_sid or not new_sid or old_sid == new_sid:
+            return False
+        face = self._sessions.get(old_sid)
+        if face not in LEAD_FACES or self._sessions.get(new_sid) in LEAD_FACES:
+            return False
+        self._sessions.pop(old_sid, None)
+        self._sessions[new_sid] = face
+        self._dirty = True
+        return True
+
     def assigned(self) -> dict[str, str]:
         return dict(self._sessions)
 

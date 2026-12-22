@@ -63,7 +63,7 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
 
 - **Action journal** — `docs/action-journal.md`.
 
-- **Steering queue** — everything typed into a session waits in that session's steering lane, journalled before it is typed and replayed after a restart only while fresh — `steering.py`, `board_steering_store.py`, `daemon_steering.py`; what waits and what was not delivered rides each row as `message_queue`, composed on the loop in `_collect_agent_stubs`; in full `docs/steering-queue.md`.
+- **Steering queue** — everything typed into a session waits in that session's steering lane, journalled before it is typed and replayed after a restart only while fresh — `steering.py`, `board_steering_store.py`, `daemon_steering.py`; what waits and what was not delivered rides each row as `message_queue`, composed on the loop in `_collect_agent_stubs`; `docs/steering-queue.md`.
 
 - **dark_army_daemon/** — Async Python daemon (asyncio): session state
   tracking with staleness eviction and subagent lifecycle tracking. The board
@@ -199,12 +199,11 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
   a label only.
 
   **Collaboration** lists task/agent evidence on Mac and phone.
-  `collaboration.py` projects final provider state: explicit parents, observed
+  `collaboration.py` projects provider state: explicit parents, observed
   calls (never delivery), distinct present/ended/ambiguous/unknown identities,
   exact card links and partial coverage. Navigation rechecks identities;
   no Send or timer. Card-to-card messages are the goal thread's
-  (`docs/session-state-contract.md`); Collaboration stays observation only. Published addresses alone survive in existing
-  30-minute tombstones; silence stays unknown. The additive section carries its
+  (`docs/session-state-contract.md`); Collaboration stays observation only. Published addresses alone survive in 30-minute tombstones; silence stays unknown. The additive section carries its
   own clock; `_build_mesh` is its legacy adapter. Rules: `docs/card-crew.md`.
 
   - **`api_server.py`** — the loopback HTTP + SSE the panel reads. **A
@@ -214,12 +213,14 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     the routing table, allowing an *absent* Host (HTTP/1.0 omits it, a
     browser never does). `_authorised` compares with
     `hmac.compare_digest` and refuses a `""` token outright.
-    `load_or_create_token` uses `os.open(..., O_CREAT|O_EXCL, 0o600)`, never
-    write-then-chmod.
+    `load_or_create_token` uses `os.open(..., O_CREAT|O_EXCL, 0o600)`, never write-then-chmod.
 
     `GET /api/hard-rules?root=` (desk token, loopback only, cache only, on no
     sealed door) serves a project's hard rules and what keeps each:
     `docs/goal-readiness.md`, *Hard rules: enforced or only asked for*.
+
+    `GET /api/claude-accounts` (loopback only): `docs/launch-accounts.md`,
+    *Other apps on this Mac ask which account*.
 
     The map section: `docs/fleet-map-contract.md`.
 
@@ -229,12 +230,10 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     reads (`_session_authorised`, `SESSION_ACTIONS`, `SESSION_READS`;
     `docs/transport-contract.md`, *The loopback door has two tokens*).
 
-    **The Bearings digest** (`bearings.py`, pure; loopback `GET
-    /api/bearings`; sealed `bearings` on both doors) is
-    `docs/sealed-reads-contract.md`'s, *`bearings` is a sealed read*.
+    **The Bearings digest** (`bearings.py`, pure; loopback `GET /api/bearings`; sealed `bearings` on both doors): `docs/sealed-reads-contract.md`.
 
     **A frame that says nothing is not sent.** `_broadcast` is a
-    **trailing-edge limiter**: `BROADCAST_MIN_INTERVAL` (1s, measured by the CPU ledger) floors any
+    **trailing-edge limiter**: `BROADCAST_MIN_INTERVAL` (1s) floors any
     two frames; one whose `_news()` (`_CLOCK_FIELDS` stripped) matches the
     last waits `BROADCAST_QUIET_INTERVAL` (1s), then goes to full clients
     only; one moving a `_POLL_ECHO_FIELDS` stamp alone waits
@@ -242,8 +241,7 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     forward. `AGENTS_PUSH_MIN_INTERVAL_SECONDS` floors pushes; only a full
     one (key moved, `FULL_PUSH_INTERVAL_SECONDS`) reconciles. `_flush`
     builds one `_Frame` (one `state()`, each key serialised once), derives
-    the review board and renders variants lazily; the socket push builds
-    once per push. Queues are bounded (`SSE_CLIENT_QUEUE_MAX`, 8): overflow
+    the review board and renders variants lazily; the socket push builds once. Queues are bounded (`SSE_CLIENT_QUEUE_MAX`, 8): overflow
     drops the oldest and puts a **whole** frame.
 
     **`?sections=changed` is the opt-in that keeps an unchanged *section* off
@@ -430,9 +428,8 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     `docs/mission-control-brief.md` (`dispatch.mission_argv`; origin
     `mission`). It **acts like any session**: a write
     raises the ordinary `permission` event; only plain replies are
-    withheld (`daemon._mission_reply`). **It is always called Lead
-    Agents**: spawned with `--name "Lead Agents"`, and any row
-    stamped `mission` wears `mission.NAME`, never a generated title.
+    withheld (`daemon._mission_reply`). **Its row is
+    `mission.row_name`**: `LA <face>: <work>` (`docs/chief-agent.md`).
     After an eviction and a `/clear`, `_mission_successor` resolves (never
     binds) the stamped session the terminal's pid owns. An extra tab opened
     with Comm's + may run on the local model (`docs/local-model.md`, *Lead
@@ -451,7 +448,8 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     `/api/state` is one line `Read` refuses whole. `/api/board?card=`
     carries no plan; `plan_path` is read in place. **The identity is the
     terminal**: `mission.json` (`paths.MISSION_PATH`, private,
-    forward-compatible) records the broker handle; the pty is named
+    forward-compatible) records the broker handle (`chief-lines.json`, private:
+    the Chief's waiting lines); the pty is named
     `mission.PTY_NAME` (44 chars, past a card's `title[:40]`), and `_is_mission_terminal` — that name plus, for a
     bound session, no **known foreign** origin stamp off state or
     tombstone (an absent stamp is accepted) — is what the adopt rung and
@@ -545,7 +543,7 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     key — in `~/.dark-army/enrollment.json` (`paths._PRIVATE_FILES`).
     **Enrolling starts git** (`_start_git`, `_first_commit`): a root in no
     work tree gets `git init -b main` (never nested) and, with no commit yet,
-    `Initial commit` (unsigned, no hooks, secrets left out); no git identity or a failure is a note, never a refusal. It is an *enrolment and scoping* boundary, not authentication against a hostile local process: it stops an untrusted repository's agent using Dark Army's board as a lateral channel into other projects, not a local process that reads the key file.
+    `Initial commit` (unsigned, no hooks, secrets left out); no git identity or a failure is a note, never a refusal. It is an *enrolment and scoping* boundary, not authentication against a hostile local process; it stops an untrusted repository's agent using Dark Army's board as a lateral channel into other projects, not a local process that reads the key file.
     Readers try `.dark-army/key`, then `.bob-companion/key`; `migrate_key_folders()`
     copies an old-only key on launch, never over a differing key.
 
@@ -595,7 +593,7 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
 
     **Dark Army's own checkout enrols itself on upgrade, and nothing else does**
     (`enroll_self()` from `app.main()`, over `dev_build.find_repo_root()`);
-    an older build never reads `enrollment.json`, so a downgrade simply
+    an older build never reads `enrollment.json`, so a downgrade
     stops gating. The panel draws the empty state as an
     enrolment prompt on Agents, a one-line banner when something was turned away, and a
     **Projects** group in the settings window (⌘,) (enrolled roots with an armed Un-enrol, plus
@@ -616,13 +614,13 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     (SQLite creates `history.db` on first connect, 0644, long after the first
     call). `_restrict` never raises — a permission that could not be set is a
     log line, not a daemon that will not start. **Under pytest the whole
-    directory moves**: `_home()` returns a temp folder when `pytest` is in
-    `sys.modules`, so every constant derived from it (`BOARD_PATH`,
-    `PREFS_PATH`, …) is isolated by default and no test can reach the running
+    directory moves**: `_home()` returns a temp folder when `running_under_pytest()`
+    (`pytest` imported or `PYTEST_CURRENT_TEST` set), so every constant derived from it
+    (`BOARD_PATH`, `PREFS_PATH`, …) is isolated by default and no test can reach the running
     fleet's files. The panel carries the same guard as `PanelStateDirectory`
     (`CardDrafts`, `CardAttachments`, `PanelPlacement`, `PanelLock`), so a
     `swift test` run never banks cards into the real Drafts
-    sheet.
+    sheet. Settings copies: `docs/backups.md`.
 
   - **`terminal_title.py`** — the agent's badge on its own VS Code /
     Terminal tab (a tab Dark Army hosts or Terminal.app, or one the person opened), an OSC 0 escape written straight at the session's tty.

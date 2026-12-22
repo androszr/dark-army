@@ -2361,6 +2361,16 @@ class ApiServer:
                 return 404, "text/plain; charset=utf-8", \
                     (setting_asks.NO_LIST_REFUSAL + "\n").encode("utf-8")
             return 200, "text/plain; charset=utf-8", text.encode("utf-8")
+        if request.path == "/api/claude-accounts" and request.method == "GET":
+            # An ungated loopback read like `/api/settings-list`: past
+            # `_loopback_host`, on no sealed door and no action list.
+            # Folders and a room bool only; never a reading, label, email
+            # or key (`docs/launch-accounts.md`, *Other apps on this Mac ask
+            # which account*). No Access-Control-Allow-Origin, ever.
+            read = getattr(self._daemon, "claude_accounts_read", None)
+            if not callable(read):
+                return 404, "application/json", b'{"error":"not found"}'
+            return 200, "application/json", json.dumps(read()).encode()
         if request.path == "/api/state/pretty" and request.method == "GET":
             # The same picture, indented — for a reader that works in lines.
             # `/api/state` is one line of ~100 KB, which Lead Agents'
@@ -3114,7 +3124,36 @@ class ApiServer:
     MISSION_ACTIONS = ("mission_open", "mission_end",
                        "mission_tab_open", "mission_tab_close",
                        "mission_tab_rename", "support_open", "chief_open",
-                       "chief_ask_dismiss")
+                       "chief_ask_dismiss", "chief_queue_answer")
+
+    async def _chief_queue_answer_run(self, payload: dict, surface: str):
+        """`chief_queue_answer` on either door. Reads `id` (str, at most 64),
+        `option` (a digit 1 to 4), `text` (str, at most 1000) and `group`
+        (str, at most 64); a bad shape is a 400, a refusal in the daemon's own
+        words a 409. The answer is a person's decision: it is never one of the
+        bot's verbs (`BOT_NEVER_ACTIONS`). No session id is read or sent."""
+        def bad(detail: str):
+            return 400, "application/json", json.dumps(
+                {"ok": False, "detail": detail}).encode()
+        ask_id = payload.get("id", "")
+        text = payload.get("text", "")
+        group = payload.get("group", "")
+        option = payload.get("option", "")
+        if (not isinstance(ask_id, str) or len(ask_id) > 64
+                or not isinstance(text, str) or len(text) > 1000
+                or not isinstance(group, str) or len(group) > 64):
+            return bad("say which question")
+        if isinstance(option, bool):
+            return bad("pick one of the options")
+        if isinstance(option, int):
+            option = str(option)
+        if not isinstance(option, str) or option not in ("", "1", "2", "3", "4"):
+            return bad("pick one of the options")
+        ok, detail = await self._daemon.chief_queue_answer(
+            ask_id=ask_id, option=int(option or 0), text=text, group=group,
+            surface=surface)
+        return (200 if ok else 409), "application/json", json.dumps(
+            {"ok": ok, "detail": detail or ""}).encode()
 
     def _mission_request(self, request: _Request):
         """The action name if this is an authorised `mission_open` /
@@ -3181,6 +3220,13 @@ class ApiServer:
                 return 400, "application/json", json.dumps(
                     {"ok": False, "detail": "say which question"}).encode()
             ok, detail = self._daemon.chief_ask_dismiss(ask_id)
+        elif action == "chief_queue_answer":
+            # The Chief column's queue: a press on an option, an "Other..."
+            # line or a group's answer-all. Desk token; the phone's own door
+            # runs the same helper with surface "phone" (`_lan_run`).
+            payload = request.json() if request is not None else {}
+            return await self._chief_queue_answer_run(
+                payload if isinstance(payload, dict) else {}, "mac")
         elif action == "mission_tab_close":
             payload = request.json() if request is not None else {}
             tab = payload.get("tab") if isinstance(payload, dict) else None
@@ -4571,6 +4617,11 @@ class ApiServer:
                      # (`docs/card-worktrees.md`). On both phone tuples,
                      # `_LAN_BOARD` and `BOT_NEVER_ACTIONS`.
                      "board_merge_trip_resume",
+                     # A person's Stop on a speed-up (`docs/speed-up.md`);
+                     # keyed on `root`, handled above the `no card_id`
+                     # line. On both phone tuples, `_LAN_BOARD` and
+                     # `BOT_NEVER_ACTIONS`.
+                     "board_speed_up_stop",
                      "board_accept_outcome", "board_request_revision",
                      # Person-only knowledge review. Loopback only: not on
                      # LAN_ACTIONS / REMOTE_ACTIONS / _LAN_BOARD. Handled
@@ -4690,6 +4741,10 @@ class ApiServer:
         # nothing itself and a person could have started every card it
         # releases. Keyed on `root`, handled above the `card_id` check.
         "board_merge_trip_resume",
+        # Stopping a speed-up from the phone: it only narrows, starts and
+        # stops nothing, and is clear-never-set. Keyed on `root`, handled
+        # above the `card_id` check.
+        "board_speed_up_stop",
         # Showing a project on the board's list from the phone. Keyed on
         # `root`, handled above the card_id check, and the enrolment is
         # re-read at the write. It starts and moves nothing.
@@ -4809,6 +4864,13 @@ class ApiServer:
         # read, at most one alive, found alive or opened. The phone's Chief Agent tab
         # opens him. No parenthesis in this block.
         "chief_open",
+        # Answering a queued question from the paired phone: an option, a
+        # typed line or a whole group answered with its recommended choice.
+        # A person's decision, on the lease like every write and absent from
+        # the helper bot's reach. It names the question by its id and never
+        # a session, and Dismiss stays loopback only. Its own line, chosen on
+        # purpose. No parenthesis in this block.
+        "chief_queue_answer",
         # Starting a review run from the phone's Menu. It opens a session
         # that can act on the project, so its reach is bounded by
         # terminal_input and no lower: one provider in one enrolled folder
@@ -5002,6 +5064,9 @@ class ApiServer:
         # starts nothing itself, and away it rides the 24-hour lease like
         # every other write.
         "board_merge_trip_resume",
+        # Away as well as at home: Stop on a speed-up only narrows, and away
+        # it rides the 24-hour lease like every other write.
+        "board_speed_up_stop",
         # Away as well as at home, on `board_start_project`'s argument: a
         # list of names on a screen changes nothing a person could not
         # undo with the opposite press.
@@ -5122,6 +5187,12 @@ class ApiServer:
         # to from the train. mission_tab_open's reach, no field read, at most
         # one alive. No parenthesis in this block.
         "chief_open",
+        # Away as well as at home, and its own decision: the answer to a
+        # queued question is the one an agent waits on, and the person who
+        # answers it on the train expects it to land. One answer by id, the
+        # lease guards it like every write, the wire carries no session id.
+        # No parenthesis in this block.
+        "chief_queue_answer",
         # Away as well as at home, and its own decision: a review of what
         # is not yet on the remote is a thing to start from the train, and
         # the press can start nothing but that one provider in that one
@@ -5258,6 +5329,8 @@ class ApiServer:
         "autopilot_fix",
         # Opening the Chief Agent, who starts cards, is the person's call.
         "chief_open",
+        # An answer to a queued question is a person's decision.
+        "chief_queue_answer",
         # What to scout and which ideas to plan or drop is the person's call.
         "scouting_add", "scouting_plan", "scouting_delete",
         # Sending a link to Magpie and spending the person's Claude usage on
@@ -5273,7 +5346,10 @@ class ApiServer:
         # The andon cord is reset by a person, never by an agent with a
         # Write grant (`docs/card-worktrees.md`, *Merges that keep stopping
         # pause a project's automatic starts*).
-        "board_merge_trip_resume"})
+        "board_merge_trip_resume",
+        # Stopping a speed-up is a person's call, never an agent's with a
+        # Write grant (`docs/speed-up.md`).
+        "board_speed_up_stop"})
 
     #: The board names inside `LAN_ACTIONS`. Membership, not a prefix.
     _LAN_BOARD = frozenset({
@@ -5282,7 +5358,7 @@ class ApiServer:
         "board_approve_plan",
         "board_unqueue", "board_queue_move", "board_start_project",
         # Keyed on `root`, handled above the `card_id` check.
-        "board_merge_trip_resume",
+        "board_merge_trip_resume", "board_speed_up_stop",
         # The two project-list verbs reach `_board_action` with `root` intact.
         "board_project_show", "board_project_hide",
         # `_lan_run` hands these straight to `_board_action` with the payload
@@ -5352,7 +5428,7 @@ class ApiServer:
             # Claude, judged by the verified sender and never a payload name.
             payload = {k: v for k, v in payload.items() if k != "model"}
         if action in self._LAN_BOARD:
-            return await self._board_action(action, payload)
+            return await self._board_action(action, payload, by="phone")
         if action == "hide_session":
             session_id = payload.get("session_id")
             if not isinstance(session_id, str) or not session_id.strip():
@@ -5561,16 +5637,13 @@ class ApiServer:
             # deliberately not re-implemented here.
             session_id = payload.get("session_id", "")
             question_id = str(payload.get("question_id") or "")
-            try:
-                option_index = int(str(payload.get("option_index")))
-            except (TypeError, ValueError):
-                option_index = -1
-            if not session_id or option_index < 0:
+            parsed = self._answer_choice(payload)
+            if not session_id or parsed is None:
                 return 400, "application/json", json.dumps(
                     {"error": "unknown action", "action": action}
                 ).encode()
             return await self._answer_question(
-                session_id, question_id, option_index)
+                session_id, question_id, parsed[0], parsed[1])
         if action == "answer_questions":
             # The batch sibling: one ordered burst for a multi-question
             # dialog. Same shape as the singular branch — the guards that
@@ -5644,6 +5717,8 @@ class ApiServer:
             ok, detail = await self._daemon.end_mission()
             return (200 if ok else 409), "application/json", json.dumps(
                 {"ok": ok, "detail": detail or ""}).encode()
+        if action == "chief_queue_answer":
+            return await self._chief_queue_answer_run(payload, "phone")
         if action in ("mission_tab_open", "mission_tab_close",
                       "mission_tab_rename", "chief_open"):
             # The panel route's own handler: `tab` is the field read, and
@@ -7688,8 +7763,11 @@ class ApiServer:
         """
         return {k: str(payload.get(k) or "") for k in keys if k in payload}
 
-    async def _board_action(self, action: str, payload: dict):
-        """Run one board write and answer with its outcome.
+    async def _board_action(self, action: str, payload: dict,
+                            by: str = "mac"):
+        """Run one board write and answer with its outcome. `by` is which
+        door the press came through (`mac` on loopback, `phone` from the
+        sealed doors), read by the one verb that counts who pressed it.
 
         409 on a refusal, in the shape `delete_agent` uses: the request was
         well-formed and the daemon declined it (a card that has moved, a project
@@ -7776,6 +7854,17 @@ class ApiServer:
             if not root:
                 return 400, "application/json", b'{"error":"no root"}'
             ok, detail = await self._daemon.resume_merge_trip(root)
+            body = json.dumps({"ok": ok, "detail": detail}).encode()
+            return (200 if ok else 409), "application/json", body
+        if action == "board_speed_up_stop":
+            # Project-scoped, so above the `no card_id` line for
+            # `board_start_project`'s reason. Always `{ok, detail}`: 409 with
+            # the refusal in words when no speed-up is on for that project.
+            # Stops nothing that runs: it only returns the limit.
+            root = str(payload.get("root") or "").strip()
+            if not root:
+                return 400, "application/json", b'{"error":"no root"}'
+            ok, detail = await self._daemon.speed_up_stop(root, by=by)
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action in ("knowledge_confirm", "knowledge_stale", "knowledge_edit"):
@@ -9045,18 +9134,47 @@ class ApiServer:
             return None
         session_id = payload.get("session_id", "")
         question_id = str(payload.get("question_id") or "")
+        parsed = self._answer_choice(payload)
+        if parsed is None or not session_id:
+            return None
+        option_index, other_text = parsed
+        if other_text:
+            return session_id, question_id, option_index, other_text
+        return session_id, question_id, option_index
+
+    @staticmethod
+    def _answer_choice(payload: dict):
+        """`(option_index, other_text)` of an `answer_question` body, or None.
+
+        A pick carries `option_index`; an answer in the person's own words
+        carries `other_text` and **no** `option_index` (`-1` here). Both
+        together, a non-string `other_text` or a bad index is None (a 400).
+        The words themselves are judged by `BobDaemon.answer_question`.
+        """
+        raw_text = payload.get("other_text")
+        if raw_text is not None and not isinstance(raw_text, str):
+            return None
+        other_text = (raw_text or "").strip()
+        if other_text:
+            if payload.get("option_index") is not None:
+                return None
+            return -1, other_text
         try:
             option_index = int(str(payload.get("option_index")))
         except (TypeError, ValueError):
             return None
-        if not session_id or option_index < 0:
+        if option_index < 0:
             return None
-        return session_id, question_id, option_index
+        return option_index, ""
 
     async def _answer_question(self, session_id: str, question_id: str,
-                               option_index: int):
-        ok, detail = await self._daemon.answer_question(
-            session_id, question_id, option_index)
+                               option_index: int, other_text: str = ""):
+        if other_text:
+            ok, detail = await self._daemon.answer_question(
+                session_id, question_id, option_index, other_text=other_text)
+        else:
+            ok, detail = await self._daemon.answer_question(
+                session_id, question_id, option_index)
         body = json.dumps({"ok": ok, "detail": detail}).encode()
         return (200 if ok else 409), "application/json", body
 

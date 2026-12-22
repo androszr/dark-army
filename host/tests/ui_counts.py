@@ -60,7 +60,7 @@ HELP_SITES = {
     "BoardProjectControls.swift": 2,
     "ChiefBanner.swift": 1,
     "CommRail.swift": 1,
-    "DashboardView.swift": 2,
+    "DashboardView.swift": 1,
     "DependencyEditor.swift": 1,
     "DraftsSheet.swift": 2,
     "InboxView.swift": 2,
@@ -120,7 +120,7 @@ PHONE_LINE_LIMIT_CEILING = {
     "CommView.swift": 1,
     "AgentDetailView.swift": 1,
     "Markdown.swift": 3,
-    "FleetMapScreen.swift": 8,
+    "FleetMapScreen.swift": 13,
 }
 
 #: The floor of `.fixedSize(horizontal: false, vertical: true)` under each
@@ -142,7 +142,7 @@ PHONE_NAVIGATION_TITLES = {
     '"scouting"', '"manual checks"', '"scout reports"', '"report"',
     '"Design system"', '"plans"', '"plan"', '"history"', '"rebuild"',
     '"terminals"', '"files"', '"flags"', '"maintenance"', '"magpie"', '"quick decisions"',
-    '"needs you"', '"autopilot"', '"goal"', '"accounts"', '"comm"', '"map"'}
+    '"needs you"', '"autopilot"', '"goal"', '"accounts"', '"comm"', '"map"', '"fleet"'}
 
 #: Exactly-n counts over one Swift file: `(folder, file, block_start, needle,
 #: n, strip_comments)`. `block_start` scopes the count to the braces-balanced

@@ -154,8 +154,10 @@ def test_the_booleans_are_per_tab_not_shared():
 
 def test_every_tab_gets_the_same_chrome():
     content_view = _content_view_segment()
-    for path in ("~/dashboard", "~/fleet", "~/board", "~/chief", "~/menu"):
+    for path in ("~/dashboard", "~/board", "~/chief", "~/menu"):
         assert f'PhoneTabRoot(path: "{path}"' in content_view, path
+    # Fleet left the bar on 21 Dec 2026; it is a Menu section.
+    assert 'PhoneTabRoot(path: "~/fleet"' not in content_view
     app = _read(APP)
     match = re.search(r"enum PhoneTab.*?\n\}", app, re.S)
     assert match, "no enum PhoneTab"
