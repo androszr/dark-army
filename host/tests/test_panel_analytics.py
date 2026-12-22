@@ -111,7 +111,8 @@ VALID = {
     "chief_ask_answered": {"via": "option"},
     "fleet_map_portrait_pressed": {"tier": "chief", "ring": "working",
                                    "tab": "main"},
-    "chief_team_shown": {"middle": "chat", "waiting": True, "under_way": 3},
+    "chief_team_shown": {"middle": "chat", "waiting": True, "needs_you": 1,
+                         "on_cards": 3, "others": 1, "idle": 2},
     "chief_team_pressed": {"target": "card_restart"},
     "dashboard_item_pressed": {"place": "review_cell", "verb": "review_merge"},
     "page_link_shown": {"place": "plan", "has_copy": True},
@@ -380,11 +381,18 @@ def test_refusal_is_admitted_for_every_code_and_dropped_for_a_forged_one():
 
 def test_the_chief_team_events_take_closed_values_only():
     admit = panel_analytics.admit
-    assert admit("chief_team_pressed", {"target": "lead_open"}) == {"target": "lead_open"}
-    assert admit("chief_team_pressed", {"target": "Delta's design"}) == {}
-    assert admit("chief_team_shown", {"middle": "terminal", "waiting": False,
-                                      "under_way": 999}) == {
-        "middle": "terminal", "waiting": False, "under_way": 50}
+    for target in ("lead_open", "support_open", "agent_open", "finished_open",
+                   "card_window", "card_restart", "terminal_jump", "band_idle",
+                   "band_finished", "chat_here", "team_here"):
+        assert admit("chief_team_pressed", {"target": target}) == {"target": target}
+    for target in ("lead_preview", "card_open", "Delta's design"):
+        assert admit("chief_team_pressed", {"target": target}) == {}
+    assert admit("chief_team_shown", {
+        "middle": "terminal", "waiting": False, "needs_you": 999,
+        "on_cards": 999, "others": 999, "idle": 999}) == {
+        "middle": "terminal", "waiting": False, "needs_you": 50,
+        "on_cards": 50, "others": 50, "idle": 50}
+    assert admit("chief_team_shown", {"under_way": 3}) == {}
     assert admit("chief_team_shown", {"middle": "elsewhere"}) == {}
 
 
