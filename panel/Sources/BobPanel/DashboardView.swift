@@ -311,9 +311,8 @@ struct DashboardView: View {
                     ForEach(shown) { owner in
                         resourceRow(owner, peak: peak)
                     }
-                    showAll(total: owners.count,
-                            more: resourcesExpanded ? 0 : max(0, owners.count - 6),
-                            expanded: $resourcesExpanded, canFold: owners.count > 6)
+                    DashShowAll(total: owners.count, cap: 6, expanded: $resourcesExpanded,
+                                size: 10, padding: 12)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.vertical, 4)
@@ -695,23 +694,6 @@ struct DashboardView: View {
         if !agent.cardTitle.isEmpty { return agent.cardTitle }
         if !agent.name.isEmpty { return agent.name }
         return agent.agentActivity
-    }
-
-    /// The foot of a capped list: "show all N" while rows are left over,
-    /// "show fewer" once opened past the cap.
-    @ViewBuilder
-    private func showAll(total: Int, more: Int, expanded: Binding<Bool>,
-                         canFold: Bool) -> some View {
-        if more > 0 || (expanded.wrappedValue && canFold) {
-            Button(more > 0 ? "show all \(total)" : "show fewer") {
-                expanded.wrappedValue.toggle()
-            }
-            .buttonStyle(.plain)
-            .font(Theme.mono(10))
-            .foregroundStyle(Theme.phosphor)
-            .clickable()
-            .padding(12)
-        }
     }
 
     // MARK: - the Map
@@ -1182,6 +1164,7 @@ struct DashPanel<Content: View>: View {
                 guard let folded else { return }
                 Motion.animate(.easeInOut(duration: 0.15), reduced: reduceMotion) { folded.wrappedValue.toggle() }
             }
+            .clickable(folded != nil)
             .help(folded == nil ? "" : (isFolded ? "Expand" : "Collapse"))
             if !isFolded {
                 Divider()
@@ -1190,17 +1173,5 @@ struct DashPanel<Content: View>: View {
         }
         .background(RoundedRectangle(cornerRadius: Theme.corner).fill(Theme.card))
         .overlay(RoundedRectangle(cornerRadius: Theme.corner).stroke(Theme.rule, lineWidth: 1))
-    }
-}
-
-private struct JumpButton: View {
-    let title: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(title, action: action)
-            .buttonStyle(GlassOutlineButtonStyle(
-                outline: AlarmOutline(color: Theme.phosphor, size: 10), size: 10))
-            .clickable()
     }
 }
