@@ -1655,35 +1655,27 @@ class ChiefMixin:
         return True
 
     def _queue_expire(self, ask: dict, reason: str) -> None:
-        """A Next lapses: it counts as "stand by", nothing is done."""
+        """A legacy Next is retired: nothing is done."""
         if self._chief_ask_settle(ask_id=ask.get("id", "")):
             try:
                 self.track_event("queue_item_expired", {"reason": reason})
             except Exception:
-                logger.debug("could not count a lapsed Next", exc_info=True)
+                logger.debug("could not count a retired Next", exc_info=True)
 
     def _chief_asks_sweep(self, state: dict, now: float, bob: str = "") -> None:
-        """Settle what the world has answered. A `chief` Next lapses past its
-        `expires_at` or while he is absent. A `delegate` item settles when its
-        asker runs again or its row is gone; "gone" counts only once the
-        agents snapshot has been published (`_agents_snapshot_cache`), so a
-        restart never wipes the persisted items before the roster is read.
-        Age settles nothing: a Blocking or Risky question never answers
-        itself."""
+        """Settle what the world has answered. A `chief` item in the old
+        `next` lane (filed before 22 Dec 2026) is retired at once. A
+        `delegate` item settles when its asker runs again or its row is
+        gone; "gone" counts only once the agents snapshot has been published
+        (`_agents_snapshot_cache`), so a restart never wipes the persisted
+        items before the roster is read. Age settles nothing: a Blocking or
+        Risky question never answers itself."""
         published = getattr(self, "_agents_snapshot_cache", None) is not None
         for ask in list(state.get("open_asks") or []):
             source = ask.get("source", "delegate")
             if source == "chief":
-                if ask.get("lane") != "next":
-                    continue
-                if not bob:
-                    # Not before the roster has been read: after a restart
-                    # his session is not resolved yet.
-                    if published:
-                        self._queue_expire(ask, "chief_gone")
-                elif (float(ask.get("expires_at") or 0) and
-                      now > float(ask["expires_at"])):
-                    self._queue_expire(ask, "timeout")
+                if ask.get("lane") == "next":
+                    self._queue_expire(ask, "retired")
                 continue
             if source != "delegate" or not published:
                 continue
@@ -1795,22 +1787,23 @@ class ChiefMixin:
             return False, "that question is no longer waiting"
         return True, "dismissed"
 
-    # --- filing a Next: dark_army_queue_ask ---------------------------------
+    # --- filing a decision: dark_army_queue_ask ---------------------------------
 
     def chief_queue_file(self, session_id: str, question: str, options=None,
-                         lane: str = "next", about: str = "") -> tuple:
+                         lane: str = "", about: str = "") -> tuple:
         """The Chief Agent files one question in the person's queue.
-        `(ok, id_or_refusal)`. Only he may. A `next` filing replaces his open
-        Next (`queue_item_expired`, `replaced`), gets `STAND_BY` as its last
-        option when it has none and lapses after `chief.NEXT_EXPIRY_SECONDS`.
+        `(ok, id_or_refusal)`. Only he may. A `next` filing is refused
+        (`chief.NEXT_REFUSAL`); a decision takes `blocking` or `risky`.
         Nothing opens over the person's work."""
         if not self._is_chief_session(session_id):
             return False, CHIEF_ONLY_REFUSAL
         question = chief._clip(question, chief.QUOTE_CHARS)
         if not question:
             return False, "say the question"
+        if str(lane or "").strip().lower() == "next":
+            return False, chief.NEXT_REFUSAL
         lane = chief.lane_for("chief", question,
-                              str(lane or "next").strip().lower())
+                              str(lane or "").strip().lower())
         clean: list = []
         for o in (options if isinstance(options, (list, tuple)) else []):
             if isinstance(o, str):
@@ -1823,24 +1816,14 @@ class ChiefMixin:
             clean.append({"label": label,
                           "detail": chief._clip(o.get("detail"), 160)})
         now = time.time()
-        expires = 0.0
-        if lane == "next":
-            clean = clean[:chief.MAX_ASK_OPTIONS - 1]
-            clean.append({"label": chief.STAND_BY, "detail": ""})
-            expires = now + chief.NEXT_EXPIRY_SECONDS
-            state = self._chief_state()
-            for old in [a for a in state.get("open_asks") or []
-                        if a.get("source") == "chief" and a.get("lane") == "next"]:
-                self._queue_expire(old, "replaced")
-        else:
-            clean = clean[:chief.MAX_ASK_OPTIONS]
+        clean = clean[:chief.MAX_ASK_OPTIONS]
         state = self._chief_state()
         item = {"id": secrets.token_hex(4), "session_id": session_id,
                 "target": "", "who": chief.NAME, "question": question,
                 "about": chief._clip(about, chief.GIST_CHARS),
                 "options": clean, "at": now, "lane": lane, "source": "chief",
                 "group": "chief", "group_label": chief.NAME,
-                "expires_at": expires, "card_id": "", "reminded": False}
+                "expires_at": 0.0, "card_id": "", "reminded": False}
         self._queue_add(state, item)
         return True, item["id"]
 
@@ -1853,7 +1836,7 @@ class ChiefMixin:
         ok, detail = self.chief_queue_file(
             session_id, str(msg.get("question") or ""),
             raw if isinstance(raw, list) else [],
-            lane=str(msg.get("lane") or "next")[:16],
+            lane=str(msg.get("lane") or "")[:16],
             about=str(msg.get("about") or ""))
         return {"ok": ok, "detail": detail}
 
@@ -1963,7 +1946,7 @@ class ChiefMixin:
     async def _queue_route(self, item: dict, answer: str,
                            stand_by: bool = False) -> tuple:
         """**The one routing point.** Where an answer goes, by who asked:
-        a card's decision through its own answer box, the Chief Agent's Next
+        a card's decision through its own answer box, the Chief Agent's decision
         typed into his chat, a Lead's question straight to that Lead
         (`chief.DELEGATE_ANSWER_ROUTE == "direct"`) or through him (`"chief"`).
         Every branch reuses a verb that runs on a person's press
@@ -2185,7 +2168,7 @@ class ChiefMixin:
             getattr(self, "_agents_snapshot_cache", None) or {}, skip=skip)
         if not bob:
             # Nobody to tell: keep the baseline current, gather nothing. The
-            # questions waiting on the person stay (a Next lapses in the
+            # questions waiting on the person stay (a legacy Next is retired in the
             # sweep above).
             # What was gathered and not delivered is not told: the next
             # baseline, with him back, carries it again.

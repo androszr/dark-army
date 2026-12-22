@@ -47,8 +47,9 @@ AGENT_DESCRIPTION = (
 )
 BRIEF_RELPATH = "docs/chief-agent-brief.md"
 
-#: The last option of every status interview (`NEXT_QUESTION`): the
-#: person's way of saying "nothing now" without typing.
+#: The label a legacy Next carried as its last option, and the last step of
+#: Status & next's numbered list (`STATUS_PLAIN_ENDING`): the person's way of
+#: saying "nothing now" without typing. A filed question never gets it.
 STAND_BY = "Stand by for now"
 
 #: The one tool Bob is denied at launch (`--disallowed-tools`): the pop-up
@@ -57,22 +58,19 @@ STAND_BY = "Stand by for now"
 #: `chief` branch, the account hand-off included).
 DISALLOWED_TOOLS = ("AskUserQuestion",)
 
-#: What Bob does after every status he gives — the opening briefing, a
-#: relayed BRIEFING and any answer to "what is going on": file one Next in
-#: the person's question queue with `dark_army_queue_ask`, his recommendation
-#: first and `STAND_BY` last. Nothing opens over the person's work.
-NEXT_QUESTION = (
+#: What Bob does after every update he gives — the opening briefing, a
+#: relayed BRIEFING and any answer to "what is going on": say what changed
+#: and stop. He files a question with `dark_army_queue_ask` only when the
+#: person must decide; Status & next asks for next steps in his reply.
+ASK_RULE = (
     "Write the update as your reply's own text; words only in your "
-    "thinking never reach the person. "
-    "Then file what next in the person's question queue with "
-    "dark_army_queue_ask (lane \"next\"): one question and up to three "
-    "concrete next steps you propose \u2014 review & merge a finished "
-    "card, start a card, hand something to Lead Agents or Support Agents "
-    "\u2014 your recommendation first, and \"" + STAND_BY + "\" as the "
-    "last option. The person answers it when it suits them and the pick "
-    "is typed to you; never call AskUserQuestion, nothing may open over "
-    "their work. A briefing made only of \u21a9 answers from their queue "
-    "needs no new Next.")
+    "thinking never reach the person. Then stop, filing nothing, and ask "
+    "with dark_army_queue_ask (lane blocking or risky, recommendation "
+    "first) only when the person must decide: a STOP, a conflict or failed "
+    "check, a question a card or delegate cannot settle, or spending, "
+    "deleting or publishing. Never file next steps or a stand-by offer, "
+    "never ask again about what was answered or handed off, never use "
+    "AskUserQuestion.")
 
 #: Said in a briefing that carries a delegate's question: it is already in
 #: the person's queue, so he adds context and never asks it again.
@@ -82,10 +80,14 @@ ABOUT_RULE = (
     "\"about:\"), never only a tab id, a commit hash or a branch, and "
     "never ask it again.")
 
+#: The fixed first sentence of every opening prompt he has ever been sent;
+#: his row's name skips any turn that starts with it (`_chief_row_name`).
+OPENING_INTRO = "Introduce yourself as Bob, the Chief Agent, in one line"
+
 OPENING_PROMPT = (
-    "Introduce yourself as Bob, the Chief Agent, in one line, then give "
+    OPENING_INTRO + ", then give "
     "the person a short briefing of what is happening right now from the "
-    "Bearings digest. " + NEXT_QUESTION + " Delegate every piece of work; "
+    "Bearings digest. " + ASK_RULE + " Delegate every piece of work; "
     "never write code yourself."
 )
 
@@ -95,11 +97,9 @@ OPENING_PROMPT = (
 #: (`api_server._track_phone_comm`); the words themselves are never sent.
 #: The chat draws it as its short label (`CommRules.chipLabel`).
 #:
-#: Two endings, one opening. The *plain ending* was used until the Chief
-#: question queue (`dark_army_queue_ask`, `channel_server.QUEUE_ASK_TOOL_NAME`)
-#: existed; the queue has landed, so the line is the opening (tally and
-#: length) plus the *queue ending*. The plain ending is kept only so the
-#: pinning test can prove exactly one of the two is in use.
+#: One opening, one ending: the line is the opening (tally and length) plus
+#: the plain ending. Next steps answer in his reply as a numbered list the Go
+#: chip accepts; nothing is filed in the person's question queue.
 STATUS_OPENING = (
     "Status and next: answer in at most twelve short lines. Open with the "
     "Tally line of the Bearings digest as it stands now, then each thing "
@@ -110,12 +110,7 @@ STATUS_PLAIN_ENDING = (
     "propose, your recommendation first and marked recommended, and Stand by "
     "for now last. Do not use AskUserQuestion for this; I will answer with a "
     "number or press Go.")
-STATUS_QUEUE_ENDING = (
-    " End by filing what next in my question queue with dark_army_queue_ask, "
-    "lane next: up to three concrete next steps you propose, your "
-    "recommendation first, and " + STAND_BY + " as the last option, then say "
-    "in one line that they are in my queue. Never use AskUserQuestion.")
-STATUS_LINE = STATUS_OPENING + STATUS_QUEUE_ENDING
+STATUS_LINE = STATUS_OPENING + STATUS_PLAIN_ENDING
 
 #: His other four buttons, `(key, label, line)`, in their row's order after
 #: Status & next. `key` is the `chief_chip_pressed` analytics value; the
@@ -887,14 +882,15 @@ def parse_ask(words) -> dict:
 
 # --- the person's question queue (21 Dec 2026) -----------------------------
 #
-# One list of everything waiting on the person: the Chief Agent's Next, each
+# One list of everything waiting on the person: the Chief Agent's decisions, each
 # Lead's closing question and each card waiting on a decision. The person
 # answers it on the Mac or the phone when it suits them; nothing opens over
 # their work. `daemon_chief.ChiefMixin` keeps it; this section is the pure half.
 
 #: The lanes, in the order they are drawn: something has stopped until the
 #: person answers (`blocking`), spending, deleting or publishing (`risky`),
-#: and the Chief Agent's suggestions (`next`).
+#: and `next`, kept only to read and draw an item filed before 22 Dec 2026
+#: (nothing new enters it; the sweep retires it).
 QUEUE_LANES = ("blocking", "risky", "next")
 #: Who filed an item.
 QUEUE_SOURCES = ("chief", "delegate", "card")
@@ -906,9 +902,11 @@ RISKY_WORDS = (
     "spend", "spending", "pay", "paying", "purchase", "buy", "force",
     "drop", "wipe", "erase", "destroy", "overwrite")
 _RISKY_RE = re.compile(r"\b(?:" + "|".join(RISKY_WORDS) + r")\b", re.I)
-#: A Next lapses after this long, or when a newer one replaces it; that
-#: counts as "stand by". A Blocking or Risky item never answers itself.
-NEXT_EXPIRY_SECONDS = 4 * 3600
+#: Why a `next` filing is turned away (`chief_queue_file`).
+NEXT_REFUSAL = (
+    "The queue holds only what the person must decide. Put next steps in "
+    "your reply; file a decision with lane blocking, or risky for spending, "
+    "deleting or publishing.")
 #: After this long a Blocking or Risky item is mentioned to the Chief Agent,
 #: once (`queue_remind_line`).
 QUEUE_REMIND_SECONDS = 24 * 3600
@@ -929,11 +927,13 @@ def lane_for(source: str, question: str = "", lane: str = "") -> str:
     """The lane an item takes. A card's decision blocks; a delegate's
     question is `risky` when it names spending, deleting or publishing, else
     `blocking`; the Chief Agent's own filing takes the lane he gives
-    (default `next`)."""
+    (`blocking` unless he says `risky` or the words do; never `next`)."""
     if source == "card":
         return "blocking"
     if source == "chief":
-        return lane if lane in QUEUE_LANES else "next"
+        if lane == "risky" or _RISKY_RE.search(str(question or "")):
+            return "risky"
+        return "blocking"
     return "risky" if _RISKY_RE.search(str(question or "")) else "blocking"
 
 
@@ -1129,7 +1129,7 @@ def render(lines: list, limit: int = BRIEFING_CHARS) -> str:
         line.startswith("\u2753") for line in ordered) else ""
     head = (f"{BRIEFING_HEAD} from Dark Army \u2014 tell the person what "
             "changed, formatted for reading, needs-you first. "
-            + NEXT_QUESTION + about)
+            + ASK_RULE + about)
     # Room for the lines: the header, and a counted tail should one be needed.
     room = limit - len(head) - len(f"\n\u2026 and {len(ordered)} more")
     shown: list = []

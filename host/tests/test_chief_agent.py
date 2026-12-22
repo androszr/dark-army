@@ -569,16 +569,6 @@ def test_the_brief_says_he_never_writes_code():
     assert "dark_army_review_merge" in brief
 
 
-def test_every_status_ends_in_a_queued_next():
-    """Filed with `dark_army_queue_ask`, never a pop-up (the wording pin is
-    `test_chief_queue.py`)."""
-    for text in (chief.OPENING_PROMPT, chief.render(["\u2713 Done: x"])):
-        assert "dark_army_queue_ask" in text and chief.STAND_BY in text
-        assert "never call AskUserQuestion" in text
-    brief = (REPO / "docs" / "chief-agent-brief.md").read_text()
-    assert chief.STAND_BY in brief and "dark_army_queue_ask" in brief
-
-
 def test_the_briefing_says_whether_a_card_has_a_plan():
     """20 Dec 2026: the Chief Agent pressed Start on an unplanned Prep card and asked
     the person what to do; the briefing now tells him first."""
