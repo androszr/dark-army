@@ -118,8 +118,8 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   directly, because a suite whose tests call `gate.sh run pytest-full` must not
   wait on itself. A dead pid is ignored.
 - **What is locked.** Whole-suite runs and the panel's build-and-test, and
-  `gate.sh run` wraps its `pytest-full` and `swift` gates itself unless the argv
-  already names `suite_lock.py`. Not locked: a single test file, `gate.sh`'s
+  `gate.sh run` wraps its `pytest-full`, `swift` and `phone` gates itself unless the argv
+  already names `suite_lock.py`; the phone's simulator tests are locked too, whoever runs them. Not locked: a single test file, `gate.sh`'s
   baseline replay and `classify` (by id), and CI. A lock that cannot be opened
   at all (a sandbox that refuses `~/.dark-army`) runs the command unlocked with
   a line saying so; the lock is never the reason a run cannot happen.
@@ -404,8 +404,7 @@ take `after.json` after a minute, and `compare`.
 builds the whole phone app, the heaviest job an agent starts on this Mac: six
 runs in about three hours on 7 Dec 2026. It runs locally only when the change
 touches `ios/`, decided by `bash .claude/skills/buildidea/gate.sh phone`
-(`PHONE: run`, exit 0, or `PHONE: skip`, exit 1), and once per role per
-dispatch. Any other change leaves it to CI's `Phone (xcodebuild test)` job,
+(`PHONE: run`, exit 0, or `PHONE: skip`, exit 1). Any other change leaves it to CI's `Phone (xcodebuild test)` job,
 which `tests.yml`'s `changes` job runs for every push touching `ios/` and is
 unchanged.
 
@@ -418,6 +417,21 @@ generated inputs are written under `ios/` by their tools.
 `.github/workflows/(tests|phone-tests).yml`; those files are proved by running
 them in CI, which a local simulator run cannot do, so the local rule leaves
 them out. CI's rule is a superset and fails toward running.
+
+**Once per code, in the queue** (22 Dec 2026). `gate.sh run phone` takes the
+suite lock (exit 75 is no attempt) and stamps its log with the fingerprint of
+the other suites plus `xcodebuild -version`, `xcode-select -p` and the
+simulator runtimes. The checker asks `gate.sh reuse phone`: the same commit and
+bytes anywhere in the tree, the same tools, the canonical command from the
+checkout's root (only the iPhone's name is free, so `-only-testing` is refused)
+and a green summary in every bundle (`gate.sh run phone` refuses any other
+destination, an `id=` one included, before building); anything else, or a tool that cannot be
+read, is `RERUN`. While `ios/` is unchanged since a green run, `gate.sh phone`
+answers `PHONE: later` (exit 1): permission to wait, never proof. The finished
+code is settled by the final run (`gate.sh phone --final`, which never answers
+`later`; `references/implement.md`, *Phase 6.10*). Outside `gate.sh`, run it as
+`python3 tools/suite_lock.py --label phone -- ...`. `bootstatus` stays outside
+the lock.
 
 **What stays on.** The `swiftc`-based phone checks are not gated further:
 `host/tests/swift_build.py` keys every build on every input byte and caches
