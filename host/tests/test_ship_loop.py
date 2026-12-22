@@ -156,6 +156,32 @@ def test_the_row_is_folded_from_the_scratch_ledger(tmp_path):
     assert row["rules"] == []
 
 
+def test_the_row_folds_each_gates_processor_and_wall_seconds(tmp_path):
+    scratch = _scratch(tmp_path)
+    rows = [
+        {"gate": "pytest-touched", "attempt": 0, "cpu_s": 10.5, "wall_s": 20},
+        {"gate": "pytest-touched", "attempt": 1, "cpu_s": 4.25, "wall_s": 6},
+        {"gate": "pytest-full", "attempt": 0, "cpu_s": 500, "wall_s": 180},
+        {"gate": "swift", "attempt": 0, "cpu_s": "nonsense"},
+    ]
+    with open(scratch / "ship-attempts.json", "a", encoding="utf-8") as fh:
+        for row in rows:
+            fh.write(json.dumps(row) + "\n")
+    _, home = _close(tmp_path, scratch, "--friction", "none")
+    row = json.loads((home / ".dark-army" / "ship-runs.jsonl").read_text())
+    assert row["gate_seconds"] == {
+        "pytest-touched": {"cpu": 14.8, "wall": 26, "runs": 2},
+        "pytest-full": {"cpu": 500, "wall": 180, "runs": 1},
+    }
+
+
+def test_a_ledger_without_seconds_folds_to_none_of_them(tmp_path):
+    scratch = _scratch(tmp_path)
+    _, home = _close(tmp_path, scratch, "--friction", "none")
+    row = json.loads((home / ".dark-army" / "ship-runs.jsonl").read_text())
+    assert row["gate_seconds"] == {}
+
+
 def test_close_prints_the_tally_the_card_reports_from(tmp_path):
     scratch = _scratch(tmp_path)
     out, home = _close(tmp_path, scratch)

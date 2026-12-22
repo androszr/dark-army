@@ -26,6 +26,15 @@ os.environ["DARK_ARMY_CPU_WATCH"] = "0"
 
 import pytest  # noqa: E402 — after the bytecode redirect above, on purpose
 
+# Before the first `dark_army_*` import: stop a run whose daemon was imported
+# early (its state folder is the real one), fence this process and its
+# children against writing that folder.
+from tests import state_fence  # noqa: E402
+
+state_fence.check_start()
+os.environ[state_fence.FENCE_ENV] = "1"
+state_fence.install()
+
 import dark_army_daemon.session_store as session_store
 import dark_army_daemon.subprocess_env as subprocess_env  # noqa: E402
 
@@ -47,7 +56,46 @@ import dark_army_daemon.terminal_app as terminal_app  # noqa: E402
 REAL_END_TTY_PROCESSES = terminal_app.end_tty_processes
 REAL_PROJECT_TTYS = terminal_app.project_ttys
 import dark_army_daemon.daemon as _daemon_mod  # noqa: E402
+import dark_army_daemon.devices as devices  # noqa: E402
+import dark_army_daemon.relay as relay  # noqa: E402
 REAL_PID_IS_SESSION_NOW = _daemon_mod._pid_is_session_now
+
+
+@pytest.fixture(autouse=True)
+def _real_state_untouched():
+    """A refused write is red even when the code swallowed it or it happened
+    on a background thread. Counted from the last one reported, so one between
+    two tests fails the next."""
+    yield
+    fresh = state_fence.REFUSED[state_fence.accounted:]
+    state_fence.accounted = len(state_fence.REFUSED)
+    if fresh:
+        pytest.fail(f"wrote at the real state folder (refused): {fresh}",
+                    pytrace=False)
+
+
+def pytest_sessionfinish(session, exitstatus):
+    """A refusal after the last test still fails the run."""
+    fresh = state_fence.REFUSED[state_fence.accounted:]
+    if not fresh:
+        return
+    output = getattr(session.config, "workeroutput", None)
+    if output is not None:  # an xdist worker: the controller fails the run
+        output["state_fence"] = [list(row) for row in fresh]
+    print(f"\nwrote at the real state folder (refused): {fresh}")
+    session.exitstatus = 1
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_testnodedown(node, error):
+    rows = (getattr(node, "workeroutput", None) or {}).get("state_fence")
+    state_fence.REFUSED.extend(tuple(row) for row in rows or [])
+
+
+@pytest.fixture
+def enforce_relay_address(monkeypatch):
+    """The shipped address rule: the loopback test seam off."""
+    monkeypatch.setattr(relay, "ALLOW_LOOPBACK", False)
 
 
 @pytest.fixture(autouse=True)
@@ -159,11 +207,21 @@ def _no_machine_login_path(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
-def _isolate_sessions(tmp_path, monkeypatch):
+def _isolate_sessions(tmp_path, monkeypatch, request):
     """Each test persists sessions into its own temp folder, never the
     machine's state folder, and the live rosters below read empty paths."""
     own_file = tmp_path.joinpath("sessions.json")
     monkeypatch.setattr(session_store, "SESSIONS_PATH", own_file)
+    # The away path's two stores, read at call time: a test that forgets its
+    # own redirect (the three that imported the relay fixtures without their
+    # `store`) writes here.
+    monkeypatch.setattr(paths, "RELAY_PATH", tmp_path / "relay.json")
+    monkeypatch.setattr(paths, "DEVICES_PATH", tmp_path / "devices.json")
+    monkeypatch.setattr(relay, "ALLOW_LOOPBACK", True)
+    relay.reset()
+    devices.invalidate()
+    request.addfinalizer(relay.reset)
+    request.addfinalizer(devices.invalidate)
     # Review & merge in flight is saved on every agents push and at shutdown.
     monkeypatch.setattr(paths, "REVIEW_MERGE_STATE_PATH",
                         tmp_path / "review-merge.json")
@@ -360,15 +418,18 @@ def pytest_configure(config):
     `-n auto`. Marking the in-memory Info.plist `LSBackgroundOnly` first
     makes the check-in background from the start.
 
-    Also registers `tests/slow_tier.py`, the `slow` marker's registry and
+    Also registers `tests/guard_tier.py`, the `guard` marker's registry,
+    and `tests/slow_tier.py`, the `slow` marker's registry and
     its spawn guard — a plugin module of its own, so its
     `pytest_collection_modifyitems` never shares a name with one here.
     (`test_conftest_dock.py` calls this with no config: the Dock half only.)
     """
-    from tests import slow_tier
+    from tests import guard_tier, slow_tier
     plugins = getattr(config, "pluginmanager", None)
     if plugins is not None and not plugins.is_registered(slow_tier):
         plugins.register(slow_tier, "dark-army-slow-tier")
+    if plugins is not None and not plugins.is_registered(guard_tier):
+        plugins.register(guard_tier, "dark-army-guard-tier")
     try:
         from AppKit import NSApplication
         from Foundation import NSBundle

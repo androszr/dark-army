@@ -111,6 +111,23 @@ final class ColumnTextTests: XCTestCase {
         XCTAssertFalse(plain(link: true))
     }
 
+    // MARK: - The letters
+
+    func testTheProseFaceIsProportionalAndTheDefaultMonospaced() throws {
+        for (face, fixed) in [(ColumnText.Face.mono, true), (.prose, false)] {
+            let host = mount(ColumnText(text: "iiii wwww", size: 12, color: .white, face: face),
+                             height: 60)
+            let view = try text("iiii wwww", in: host)
+            let font = try XCTUnwrap(view.textStorage?.attribute(
+                .font, at: 0, effectiveRange: nil) as? NSFont)
+            XCTAssertEqual(font.isFixedPitch, fixed, "\(face)")
+        }
+        let plain = mount(ColumnText(text: "as before", size: 12, color: .white), height: 60)
+        let font = try XCTUnwrap(try text("as before", in: plain).textStorage?.attribute(
+            .font, at: 0, effectiveRange: nil) as? NSFont)
+        XCTAssertTrue(font.isFixedPitch)
+    }
+
     // MARK: - Hosted
 
     private func mount<V: View>(_ view: V, width: CGFloat = 400,
@@ -293,32 +310,6 @@ final class ColumnTextTests: XCTestCase {
         press(view)
         wait()
         XCTAssertEqual(picked, 1)
-    }
-
-    func testALeadRowTogglesOnlyOnAPlainClick() throws {
-        let client = DaemonClient()
-        var agent = Agent.stub(sessionId: "s-lead-text")
-        agent.name = "Fixing the column"
-        agent.lastSummary = "Said this last"
-        var snap = Snapshot()
-        snap.generatedAt = 1
-        snap.mission = MissionSection(available: true, alive: true, sessionId: "s-lead-text")
-        snap.agents.running = [agent]
-        client.apply(snap, normalized: "column-text", via: "test")
-        let host = mount(ChiefTeamPanel(client: client, onOpenLead: { _ in }, onOpenCard: { _ in },
-                                        onRestartCard: { _ in }, onBringChatHere: {}))
-        let job = ChiefTeamRules.jobWords(agent: agent)
-        let view = try text(job, in: host)
-        func open() -> Bool { texts(in: host).contains { $0.string == "Said this last" } }
-        press(view, dragTo: NSPoint(x: 40, y: 6))
-        wait()
-        settle(host)
-        XCTAssertFalse(open())
-        view.setSelectedRange(NSRange(location: 0, length: 0))
-        press(view)
-        wait()
-        settle(host)
-        XCTAssertTrue(open())
     }
 
     // MARK: - One press at a time

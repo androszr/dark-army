@@ -5,7 +5,7 @@ Loaded after `references/common.md` by every adapter in implement mode
 `Plan: <path>`), and by a plan-mode session the person has explicitly told
 to build it now. It runs Phase 6 through the handoff: implement → blind
 verify → bug scan → conditional integration review → conditional security
-review → handoff. The plan file is the whole brief, and the session that wrote
+review → one full run → handoff. The plan file is the whole brief, and the session that wrote
 it is gone.
 
 The steps and branches below, and in the Phase 0 and failure rows of `references/common.md`, are also declared in `.claude/skills/buildidea/step-map.json`; `python3 .claude/skills/buildidea/step_map.py next` answers what is next, advisory only. Where the map and this file disagree this file wins, and `host/tests/test_ship_step_map.py` fails.
@@ -168,32 +168,12 @@ Independent `bc-verifier` is required even when every criterion is an executable
 command. The implementer's test execution is not independent verification.
 
 **One execution table per verifier pass, and no report crosses a role.** The
-verifier builds its table before it checks the first criterion: owner, exact
-argv and cwd, the toolchain and environment identity, the digest of the
-tracked, staged and untracked inputs the command reads, exit status and the
-full local log path. Where an acceptance criterion and a standing convention
-name the **same** command in the same cwd and environment, one verifier-owned
-execution satisfies both rows and both cite the same evidence — the full host
-suite runs **once** per unchanged verifier pass, never twice to say the same
-thing. If the standing Tests gate is that full suite, a criterion whose
-pytest argv is a subset of `tests/` (the plan's related-files list included)
-cites the full-suite row; do not run the subset first. The implementer still
-runs every gate its brief names. The verifier never cites the implementer's
-report or claimed results; for the full host suite and the panel tests only,
-it first runs `SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh reuse
-pytest-full` (or `swift`), and on `REUSE` the verifier re-proves it itself:
-the helper recomputes the tree fingerprint, reads the builder's `gate.sh run`
-log and checks the canonical command, an exit 0 and a passing summary, and the
-verifier quotes those lines and the summary it read from the log. On any
-`RERUN` it runs the suite itself, and it asks once more at the end of its
-pass. Any
-change to code, tests, dependencies, configuration or the environment
-invalidates every applicable row; a fingerprint that cannot be proved forces
-a rerun; there is no cross-session pass cache; a nonzero exit or an incomplete
-log is never a reusable pass. The orchestrator consumes the latest valid
-evidence a reviewer produced rather than launching a third copy to restate it.
-Failure output is preserved in full on disk before anything is trimmed for a
-prompt.
+rule is its brief's: one execution per identical command, and nothing the
+implementer reports or claims. A gate log counts only after `gate.sh reuse`,
+where the verifier re-proves it itself; any change to what a command reads
+invalidates its row, and there is no cross-session pass cache. The first pass
+runs the touched tests, not the suite: a row reading `AT THE FULL RUN` is
+neither `PASS` nor `FAIL`, and Phase 6.10 settles it.
 
 ### Phase 6.6: the lane
 
@@ -203,7 +183,7 @@ prints `LANE: fast` when the delta is at or under 150 added-plus-deleted
 lines, touches no integration path and matches neither security floor (the
 patterns live in `gate.sh`, the one copy); otherwise `LANE: full`.
 
-- **fast** → skip Phase 6.7, 6.8 and 6.9 and go to Phase 7; the handoff says
+- **fast** → skip Phase 6.7, 6.8 and 6.9 and go to Phase 6.10; the handoff says
   `Lane: fast (<n> lines; no door, no packaging)`. A fast lane is not a blind
   one: when the delta does a thing the *floor* paragraphs of 6.8 and 6.9 below
   name — a new file read off disk, a new thread or subprocess, a new action in
@@ -245,7 +225,7 @@ Show the **bc-bug-auditor** banner (`banners/bugauditor.txt`), then spawn
   iterations** (at most three audit/repair rounds). From iteration 2 the
   auditor runs in delta mode.
 - `SHIP` → consume the door reviewers' results from the same panel (already
-  spawned), or Phase 7 when neither door review ran.
+  spawned), or Phase 6.10 when neither door review ran.
 
 **Out-of-scope rows never drive an iteration.** Before any re-dispatch, and on
 `SHIP` alike, file each row the auditor marked `In scope: no` as a **Prep**
@@ -348,14 +328,34 @@ access inside a read-only role is never restricted — a reviewer refused a
 read anyway runs `exempt.py on` itself (`references/common.md`, *The handoff
 packet*).
 
+### Phase 6.10: the one full run
+
+When the lane said `fast`, or every reviewer of the panel is clean, the whole
+host suite runs once, on the finished code:
+
+1. `SCRATCH="$SCRATCH" bash .claude/skills/buildidea/gate.sh reuse pytest-full`.
+2. On `RERUN`, this session runs `SCRATCH="$SCRATCH" bash
+   .claude/skills/buildidea/gate.sh run pytest-full <last dispatch> --closing
+   -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` and waits. `--closing`
+   has its own budget, which only a red run spends.
+3. Continue the same `bc-verifier` where the harness can, else spawn one, with
+   the 6f packet and `pass: closing`; window open (`exempt.py on`). It runs
+   `gate.sh reuse pytest-full` itself, settles every `AT THE FULL RUN` row and
+   gives the final verdict.
+
+**Red there:** `gate.sh classify`. Only `PRE-EXISTING` or `IN-FLIGHT` ids
+follow the verifier's own rule. A `YOURS` id is a verify `FAIL` (report
+`verify` · `block`; dispatch reason `verify`, counted in the two verify
+cycles): repair, then the affected verification, the bug auditor in delta mode
+over the repair (unless the lane is still `fast`), every door reviewer whose
+floor matches, and this phase again.
+
 ## Gates
 
 Run gates reached by the final delta:
 
-- Always: `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` —
-  across workers, eight (never one per core); single-process under fleet load is where the two-hour runs went
-- Fix loop only, after a red full run: `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider -m "not slow" --dist load`
-  (`pytest-fast`; the wrapper and worker argument follow the full suite's)
+- While fixing: `pytest-targeted` on the failing ids, then `gate.sh run pytest-touched <dispatch>` (no command: the touched and guard tests; a `full` pick becomes `pytest-full`)
+- Once, at Phase 6.10: `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` — eight workers, never one per core
 - Python: `cd host && .venv/bin/python -m compileall -q -x agent_pack dark_army_daemon dark_army_menubar`
 - Swift: `cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'`
 - Packaging/hooks: `cd host && ./build.sh --allow-untagged`
@@ -371,10 +371,12 @@ panel and extension freshness stay strict. Never use `--dev` or `--install`
 for this gate. Release builds keep their strict tagged, clean version gate.
 
 Whole-suite gates queue on the machine-wide suite lock (`tools/suite_lock.py`),
-which `gate.sh run` applies to `pytest-full`, `pytest-fast` and `swift`; a lock timeout
+which `gate.sh run` applies to `pytest-full` and `swift`; a lock timeout
 (exit 75) is not an attempt.
 
-The implementer runs them through `gate.sh run`, in its brief's order (`bc-implementer.md`, `## Gates`): the targeted tests first, the other gates the delta reaches, the full suite once at the end — after a fix the failing ids and the targeted files again, the full suite at most once more and only after a red final run was fixed, never a third time. Three counted attempts per gate per dispatch (not counted when red only on `PRE-EXISTING` ids; two per gate); a red id outside the delta goes through `gate.sh classify` once and comes back `PRE-EXISTING`, `IN-FLIGHT` or `YOURS`. The full suite runs once per clean run when the verifier's own `gate.sh reuse` re-proves the implementer's green log for an unchanged tree, and twice when it answers `RERUN`. After a red full run the fix loop adds the fast tier (`pytest-fast`) before the one allowed rerun. A Swift build is waited on.
+Every run goes through `gate.sh run`; the implementer's order, budgets and
+`gate.sh classify` rule are its brief's (`bc-implementer.md`, `## Gates`). A
+Swift build is waited on.
 
 Before any explicitly authorized commit, run GitNexus
 `detect_changes({scope: "all"})`, or the CLI fallback
@@ -514,6 +516,10 @@ Reviewed, and nobody has to drag it across on trust.
   lane with no judgment floor requiring that review
 - no integration or security reviewer returned `BLOCK`
 - no required capability or review remains incomplete
+- `gate.sh reuse pytest-full` still answers `REUSE` as the last command before
+  the close. Where it cannot (`RERUN the gate helper itself changed`, or a red
+  run whose ids are all `PRE-EXISTING` / `IN-FLIGHT`), `gate.sh fingerprint
+  pytest-full` equals the closing run's. Otherwise Phase 6.10 again
 
 A finding marked `In scope: no` — filed or listed — never blocks the close; an
 `ESCALATE` row awaiting the person's answer does, because the run ended on that

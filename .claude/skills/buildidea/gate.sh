@@ -16,12 +16,15 @@
 #   gate.sh snapshot                       Phase 0 baseline (text only); links a card folder's host/.venv
 #   gate.sh dispatch <n> <reason>          the orchestrator's row at every spawn
 #   gate.sh run <gate> <dispatch> -- <cmd…> run a gate, log it, count it, stop it
+#   gate.sh touched                        the tests this change touches, and why (tools/touched_tests.py); runs nothing
+#   gate.sh run pytest-touched|pytest-guard <dispatch>   no command: the pick (or the guard set) is computed; `full` becomes pytest-full
+#   gate.sh run pytest-full <dispatch> --closing -- <cmd…>   the coordinator's one full run: its own budget, spent by red runs only
 #   gate.sh baseline <id…> | --remove      replay failing ids at the pre-ship tree
 #   gate.sh classify <id…>                 YOURS / PRE-EXISTING / IN-FLIGHT per id
 #   gate.sh lane                           fast or full, from the delta alone
 #   gate.sh digest                         the delta digest the ledger rows carry
 #   gate.sh fingerprint <gate>             the tree + toolchain fingerprint (pytest-full | swift); writes nothing
-#   gate.sh reuse <gate>                   REUSE <log> or RERUN <reason>: may this run's last green full run stand?
+#   gate.sh reuse <gate>                   REUSE <log> or RERUN <reason>: may the last green pytest-full | pytest-touched | swift run stand?
 #   gate.sh phone                          run or skip the phone's simulator tests, from the delta
 #   gate.sh venv                           the venv the gates use; a card worktree with none borrows the main checkout's (exit 2: none)
 #   gate.sh gitnexus <cmd> [args…]         the GitNexus CLI, needs no SCRATCH; in a card worktree, main's runner and index (reads only)
@@ -30,6 +33,8 @@
 # read-only: `run` rewrites argv words that begin `.venv/bin/` to the borrowed
 # folder (never inside an `sh -c` string), logs the command as given plus a
 # `venv:` line, and nothing is copied, linked or installed.
+#
+# Each gate row carries `cpu_s` and `wall_s` (the lock wait left out).
 #
 # Exit codes of `run`: the gate's own, or 3 when the attempt budget is spent
 # and the gate did not run, or 4 when the same ids failed twice running —
@@ -206,7 +211,7 @@ for raw in sorted(set(p for p in listing.split(b"\0") if p)):
         put("path", raw, "X" if os.access(path, os.X_OK) else "-", digest)
     else:
         put("path", raw, "D")
-if gate == "pytest-full":
+if gate in ("pytest-full", "pytest-touched"):
     put("python", out([os.path.join(venv, "bin/python"), "-VV"]))
     dists = sorted(os.path.basename(d) for d in glob.glob(os.path.join(venv, "lib/python*/site-packages/*.dist-info")))
     put("dists", "\n".join(dists), "addopts", os.environ.get("PYTEST_ADDOPTS", ""))
@@ -216,16 +221,18 @@ print(h.hexdigest()[:16])
 PY
 }
 
-# ledger_field <gate> <dispatch> <what>: `attempts` (rows so far, names the
+# ledger_field <gate> <dispatch> <what> [closing]: `attempts` (rows so far, names the
 # log), `spent` (rows that count against the budget: a pytest row red only on
 # ids on pre-existing.txt as read now is free, the first FREE_RUNS per gate)
 # or `last` (the last row's failing ids minus every id classed since, one per
 # line). The ledger is JSON Lines; a reader that expects one document is
-# wrong, so this one reads a line at a time.
+# wrong, so this one reads a line at a time. `spent` and `last` read one class
+# of run, the closing ones (`closing` non-empty) or the others, never both;
+# `spent` counts a closing run only when it was red.
 ledger_field() {
-    python3 - "$LEDGER" "$1" "$2" "$3" "$PRE_EXISTING" "$IN_FLIGHT" "$FREE_RUNS" <<'PY'
+    python3 - "$LEDGER" "$1" "$2" "$3" "$PRE_EXISTING" "$IN_FLIGHT" "$FREE_RUNS" "${4:-}" <<'PY'
 import json, sys
-path, gate, dispatch, what, pre_path, fly_path, free_cap = sys.argv[1:]
+path, gate, dispatch, what, pre_path, fly_path, free_cap, closing = sys.argv[1:]
 def read_ids(p):
     try:
         with open(p, encoding="utf-8") as fh:
@@ -249,7 +256,11 @@ except FileNotFoundError:
     pass
 if what == "attempts":
     print(len(rows))
-elif what == "spent":
+    sys.exit(0)
+rows = [r for r in rows if bool(r.get("closing")) == bool(closing)]
+if what == "spent":
+    if closing:
+        rows = [r for r in rows if r.get("exit") != 0]
     pre = read_ids(pre_path)
     free = 0
     for row in rows:
@@ -282,6 +293,11 @@ if os.environ.get("ROW_FINGERPRINT"):
     row["fingerprint"] = os.environ["ROW_FINGERPRINT"]
 if os.environ.get("ROW_ALL_IDS"):
     row["all_failing_ids"] = [i for i in os.environ["ROW_ALL_IDS"].split("\n") if i]
+for key, name in (("cpu_s", "ROW_CPU_S"), ("wall_s", "ROW_WALL_S")):
+    if os.environ.get(name):
+        row[key] = float(os.environ[name])
+if os.environ.get("ROW_CLOSING"):
+    row["closing"] = True
 with open(path, "a", encoding="utf-8") as fh:
     fh.write(json.dumps(row) + "\n")
 PY
@@ -520,18 +536,77 @@ cmd_dispatch() {
     fi
 }
 
+# The pick (tools/touched_tests.py, beside the suite-lock tool). A picker that
+# is missing, fails or says nothing usable is the whole suite.
+pick_tests() {
+    local picker out
+    picker="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." 2>/dev/null && pwd)/tools/touched_tests.py"
+    if [ -f "$picker" ] \
+        && out="$(python3 "$picker" --root "$REPO" --scratch "$SCRATCH" "$@" 2>&1)" \
+        && printf '%s\n' "$out" | grep -q '^argv: ' \
+        && printf '%s\n' "$out" | head -n 1 | grep -qE '^(TOUCHED|GUARD): '; then
+        printf '%s\n' "$out"
+        return 0
+    fi
+    echo "TOUCHED: full — the picker is missing or failed ($picker)"
+    [ -z "${out:-}" ] || printf '%s\n' "$out" | tail -n 3 | sed 's/^/why: /'
+    echo "argv: $CANON_PYTEST_FULL"
+}
+
+# cpu_seconds <times-file>: the children's user + system seconds off the
+# shell's own `times` (its second line).
+cpu_seconds() {
+    awk 'NR == 2 { gsub(",", "."); n = 0
+                   for (i = 1; i <= NF; i++) { split($i, p, /[ms]/); n += p[1] * 60 + p[2] }
+                   printf "%.3f", n }' "$1"
+}
+
+# lock_wait <log>: seconds the suite-lock wrapper says it waited.
+lock_wait() {
+    sed -n 's/^suite lock: acquired .* after \([0-9][0-9]*\)m \([0-9][0-9]*\)s$/\1 \2/p' "$1" |
+        awk '{ n += $1 * 60 + $2 } END { printf "%d", n }'
+}
+
 cmd_run() {
     local gate="${1:?gate}" dispatch="${2:?dispatch}" budget=""
     shift 2
     if [ "${1:-}" = "--budget" ]; then budget="$2"; shift 2; fi
+    local closing=""
+    if [ "${1:-}" = "--closing" ]; then
+        [ "$gate" = pytest-full ] || { echo "gate.sh run: --closing is for pytest-full only" >&2; exit 2; }
+        closing=1
+        shift
+    fi
     [ "${1:-}" = "--" ] && shift
+    case "$gate" in
+        pytest-touched|pytest-guard)
+            if [ $# -gt 0 ]; then
+                echo "gate.sh run: $gate computes its own command; give none" >&2
+                exit 2
+            fi
+            local answer
+            if [ "$gate" = pytest-guard ]; then answer="$(pick_tests --guard)"; else answer="$(pick_tests)"; fi
+            printf '%s\n' "$answer" | grep -v '^argv: '
+            # The ledger never calls a full run a small one: its own name,
+            # command, lock and budget.
+            case "$answer" in
+                "TOUCHED: full"*) gate=pytest-full; budget="" ;;
+            esac
+            local line
+            line="$(printf '%s\n' "$answer" | sed -n 's/^argv: //p' | tail -n 1)"
+            [ "$gate" != pytest-full ] || line="$CANON_PYTEST_FULL"
+            local -a picked=()
+            read -r -a picked <<< "$line"
+            set -- "${picked[@]}"
+            ;;
+    esac
     [ $# -gt 0 ] || { echo "gate.sh run: no command after --" >&2; exit 2; }
     if [ -z "$budget" ]; then
         case "$gate" in pytest-full) budget=2 ;; *) budget=3 ;; esac
     fi
     local attempt spent
     attempt="$(ledger_field "$gate" "$dispatch" attempts)"
-    spent="$(ledger_field "$gate" "$dispatch" spent)"
+    spent="$(ledger_field "$gate" "$dispatch" spent "$closing")"
     if [ "$spent" -ge "$budget" ]; then
         echo "BUDGET SPENT: $gate has used its $budget counted attempt(s) in dispatch $dispatch — stop and report STATUS: partial"
         exit 3
@@ -581,13 +656,27 @@ cmd_run() {
     # The reusable gates carry a fingerprint taken before and after the run,
     # and an exit line, so `reuse` can re-prove the log later (see `reuse`).
     local fp0="" fp1=""
-    case "$gate" in pytest-full|swift) fp0="$(fingerprint "$gate")" ;; esac
+    case "$gate" in pytest-full|pytest-touched|swift) fp0="$(fingerprint "$gate")" ;; esac
     echo "argv: $logged_argv" > "$log"
     echo "cwd: $(pwd)" >> "$log"
     [ -n "$venv_line" ] && echo "$venv_line" >> "$log"
     [ -n "$fp0" ] && echo "fingerprint-start: $fp0" >> "$log"
+    # `times` in this shell, never in a substitution: a subshell has no
+    # children of its own yet.
+    local started cpu0 cpu1
+    times > "$SCRATCH/.times"
+    cpu0="$(cpu_seconds "$SCRATCH/.times")"
+    started="$(date +%s)"
     "$LOW_PRIORITY" "$@" 2>&1 | tee -a "$log"
     local code="${PIPESTATUS[0]}"
+    local wall=$(( $(date +%s) - started ))
+    times > "$SCRATCH/.times"
+    cpu1="$(cpu_seconds "$SCRATCH/.times")"
+    rm -f "$SCRATCH/.times"
+    wall=$(( wall - $(lock_wait "$log") ))
+    [ "$wall" -ge 0 ] || wall=0
+    local cpu
+    cpu="$(awk -v a="$cpu0" -v b="$cpu1" 'BEGIN { d = b - a; printf "%.1f", (d > 0 ? d : 0) }')"
     echo "priority: ${SHIP_PRIORITY:-low}" >> "$log"
     if [ -n "$fp0" ]; then
         fp1="$(fingerprint "$gate")"
@@ -626,8 +715,8 @@ cmd_run() {
         exit 75
     fi
     local previous
-    previous="$(ledger_field "$gate" "$dispatch" last)"
-    ROW_FINGERPRINT="$fp1" ROW_ALL_IDS="$raw" append_row "$gate" "$attempt" "$(delta_digest)" "$code" "$dispatch" "$ids"
+    previous="$(ledger_field "$gate" "$dispatch" last "$closing")"
+    ROW_FINGERPRINT="$fp1" ROW_ALL_IDS="$raw" ROW_CPU_S="$cpu" ROW_WALL_S="$wall" ROW_CLOSING="$closing" append_row "$gate" "$attempt" "$(delta_digest)" "$code" "$dispatch" "$ids"
     echo "gate $gate · attempt $attempt · exit $code · $count failing id(s) counted · ledger $LEDGER"
     if [[ "$gate" == pytest* ]] && [ "$code" = "1" ] && [ -n "$raw" ] && [ -f "$PRE_EXISTING" ]; then
         local all_pre=1
@@ -636,7 +725,7 @@ cmd_run() {
             grep -qxF -- "$id" "$PRE_EXISTING" || all_pre=""
         done <<< "$raw"
         if [ -n "$all_pre" ]; then
-            if [ "$(ledger_field "$gate" "$dispatch" spent)" -le "$spent" ]; then
+            if [ "$(ledger_field "$gate" "$dispatch" spent "$closing")" -le "$spent" ]; then
                 echo "PRE-EXISTING ONLY: every red id was red at the baseline too — this run is not counted (free run, at most $FREE_RUNS per gate per dispatch); list them under PRE-EXISTING: and carry on"
             else
                 echo "PRE-EXISTING ONLY: every red id was red at the baseline too, but the $FREE_RUNS free runs are used — this run is counted"
@@ -659,7 +748,7 @@ cmd_run() {
 cmd_reuse() {
     local gate="${1:-}" helper=".claude/skills/buildidea/gate.sh"
     case "$gate" in
-        pytest-full|swift) ;;
+        pytest-full|pytest-touched|swift) ;;
         *) echo "RERUN not a reusable gate"; return 1 ;;
     esac
     # The judge must be the reviewed copy: a helper that is untracked or
@@ -672,9 +761,19 @@ cmd_reuse() {
             return 1
         fi
     fi
+    # The touched run's canonical command is the one the picker computes now.
+    local canon="$CANON_PYTEST_FULL"
+    if [ "$gate" = pytest-touched ]; then
+        local answer
+        answer="$(pick_tests)"
+        case "$answer" in
+            "TOUCHED: full"*) echo "RERUN the pick is now the whole suite: ask reuse pytest-full"; return 1 ;;
+        esac
+        canon="$(printf '%s\n' "$answer" | sed -n 's/^argv: //p' | tail -n 1)"
+    fi
     local now
     now="$(fingerprint "$gate")"
-    python3 - "$LEDGER" "$SCRATCH" "$REPO" "$gate" "$now" "$CANON_PYTEST_FULL" "$CANON_SWIFT" <<'PY'
+    python3 - "$LEDGER" "$SCRATCH" "$REPO" "$gate" "$now" "$canon" "$CANON_SWIFT" <<'PY'
 import json, os, re, sys
 ledger, scratch, repo, gate, now, canon_pytest, canon_swift = sys.argv[1:8]
 
@@ -733,8 +832,9 @@ while True:
     if stripped == inner:
         break
     inner = stripped
-want_cwd = os.path.join(repo, "host" if gate == "pytest-full" else "panel")
-if inner != (canon_pytest if gate == "pytest-full" else canon_swift) \
+pytest_gate = gate.startswith("pytest")
+want_cwd = os.path.join(repo, "host" if pytest_gate else "panel")
+if inner != (canon_pytest if pytest_gate else canon_swift) \
         or os.path.realpath(cwd) != os.path.realpath(want_cwd):
     rerun("not the canonical command")
 if start != end:
@@ -742,7 +842,7 @@ if start != end:
 if now != end:
     rerun("files changed since the run")
 passed = 0
-if gate == "pytest-full":
+if pytest_gate:
     summary = None
     for line in lines:
         m = re.match(r"^=*\s*(.*?) in [0-9.]+s", line)
@@ -1139,6 +1239,7 @@ case "${1:-}" in
     snapshot) cmd_snapshot ;;
     dispatch) shift; cmd_dispatch "$@" ;;
     run) shift; cmd_run "$@" ;;
+    touched) pick_tests ;;
     baseline) shift; cmd_baseline "$@" ;;
     classify) shift; cmd_classify "$@" ;;
     lane) cmd_lane ;;
@@ -1147,5 +1248,5 @@ case "${1:-}" in
     reuse) shift; cmd_reuse "$@" ;;
     phone) cmd_phone ;;
     venv) cmd_venv ;;
-    *) sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,44p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

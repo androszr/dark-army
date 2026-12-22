@@ -49,8 +49,14 @@ REPO = Path(__file__).resolve().parents[1]
 HOST = REPO / "host"
 
 # Importing the daemon package must never reach the real home folder.
-os.environ.setdefault("PYTEST_CURRENT_TEST", "tools/phone_board_measure.py")
 sys.path.insert(0, str(HOST))
+sys.path.insert(0, str(HOST / "tests"))
+
+import state_fence  # noqa: E402
+
+# A test loads this tool into its own process, which conftest has fenced.
+if "dark_army_daemon" not in sys.modules:
+    state_fence.isolate("phone-board-measure")
 
 from dark_army_daemon import api_server  # noqa: E402
 

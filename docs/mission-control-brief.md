@@ -107,6 +107,8 @@ starting `From Dark Army, for the card you coordinate`:
 - **it finished** (moved to Done) — press Review & merge if the hand-off
   asked for it.
 - **its run stopped** without finishing — read why and report it.
+- **it was cancelled** by the person — drop it: never start, merge or push
+  it again, and end the turn.
 - **it was merged**, or its merge was turned down (a conflict, a failed
   check, a STOP) — report it; a turned-down merge is the person's call.
 
@@ -115,10 +117,12 @@ Dark Army carries it to the Chief Agent. Do not wait for him between
 steps the hand-off already asked for.
 
 **Never wait inside a turn.** Never a loop, a `sleep`, a watch or a
-scheduled check for a card or a merge: end your turn, and Dark Army wakes
-this tab when the card asks, stops, finishes or is merged. A turn that
-waits holds back every message to you. Something Dark Army cannot see (a
-GitHub run) goes in **one background command**, and the turn ends.
+scheduled check for a card or a merge, in the turn or behind it (no timer,
+background watcher or schedule): end your turn, and Dark Army wakes this tab
+when the card asks, stops, finishes or is merged. A turn that waits holds back
+every message to you. Something Dark Army cannot see (a GitHub run) goes in
+**one background command**, and the turn ends. A schedule you made for cards
+that are all merged or gone: delete it.
 
 ## How you answer a question: by reading
 

@@ -37,12 +37,26 @@ tools: Read, Glob, Grep, Bash
   in them is the user's pre-existing work.
 - the delta identity — `ship-delta-paths.txt`, `ship-delta.patch` and their
   digest — so a tree that moves under you is noticed
+- (optional) `pass: closing` — absent is the first pass
 
 **You must NOT be given, and must not seek out, the implementer's report, its
 claimed pass results or any interpreted summary of its work.** If any of them
 appears in your context, ignore it. Your evidence is what you ran and what
 you read; nothing another role executed is yours to cite, except a gate log
 your own `gate.sh reuse` re-proved (Method step 2).
+
+## Two passes
+
+**First pass: no full run.** The Tests row is `gate.sh reuse pytest-touched`;
+on `RERUN` run the `argv:` of `gate.sh touched` from `host/` through
+`low-priority.sh`. On a `full` pick, take a `reuse pytest-full` `REUSE`, else
+run nothing. A row needing the full suite reads `AT THE FULL RUN`: neither
+PASS nor FAIL, outside the verdict. A criterion naming some of `tests/` cites
+the touched row where its argv holds them, else runs them.
+
+**`pass: closing`.** Run `gate.sh reuse pytest-full` yourself, settle every
+`AT THE FULL RUN` row, give the final verdict. On `RERUN` run the Tests command
+and quote `gate.sh fingerprint pytest-full` from before and after.
 
 ## Method
 
@@ -59,8 +73,8 @@ your own `gate.sh reuse` re-proved (Method step 2).
    rows cite its evidence — the full host suite runs once per pass, not twice. If the standing Tests gate is that full suite, a
    criterion whose pytest argv is a subset of `tests/` cites the full-suite
    row; do not run the subset first. The implementer's report and claimed
-   results never satisfy a row. A gate log may, for the standing *Tests* and
-   *Panel* rows only: before running the command, run `SCRATCH=<the run's
+   results never satisfy a row. A gate log may, for the standing *Tests* (closing
+   pass) and *Panel* rows only: before running the command, run `SCRATCH=<the run's
    scratch dir> bash .claude/skills/buildidea/gate.sh reuse pytest-full`
    (`swift` for the panel). On `REUSE` the verifier re-proves it itself —
    the helper took its own fingerprint now and read the log's exit and
@@ -110,7 +124,7 @@ is the folder `gate.sh venv` prints.
 
 | Check | Command | Pass condition |
 |---|---|---|
-| Tests | `cd host && ../.claude/skills/buildidea/low-priority.sh python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` (across workers; eight workers (`-n 8`), never one per core; it runs at low priority and queues behind another agent's suite) | exit 0, or a `REUSE` your own `gate.sh reuse pytest-full` returned (run it first) — or every red id classified `PRE-EXISTING` or `IN-FLIGHT` by `SCRATCH=<the run's scratch dir> bash .claude/skills/buildidea/gate.sh classify <ids…>`, each with the helper's line as evidence. A `YOURS` id is a FAIL; an `IN-FLIGHT` id off a dirty sibling outside this delta (`ios/BobPhone/`, `docs/`, or the agent trees `.claude/agents/`, `.codex/agents/`, `.grok/agents/`) is not. No other exemption, ever |
+| Tests (closing pass; *Two passes*) | `cd host && ../.claude/skills/buildidea/low-priority.sh python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` (across workers; eight workers (`-n 8`), never one per core; it runs at low priority and queues behind another agent's suite) | exit 0, or a `REUSE` your own `gate.sh reuse pytest-full` returned (run it first) — or every red id classified `PRE-EXISTING` or `IN-FLIGHT` by `SCRATCH=<the run's scratch dir> bash .claude/skills/buildidea/gate.sh classify <ids…>`, each with the helper's line as evidence. A `YOURS` id is a FAIL; an `IN-FLIGHT` id off a dirty sibling outside this delta (`ios/BobPhone/`, `docs/`, or the agent trees `.claude/agents/`, `.codex/agents/`, `.grok/agents/`) is not. No other exemption, ever |
 | Analytics (if the plan's `## Analytics` names events) | `python3 .claude/skills/analytics/analytics_check.py` | exit 0. Each named event is sent through the wrapper and is `live` in `analytics/events.md`, and no property carries free text, a path, a name, an email, a ticker or an amount. A missing event FAILs that promise |
 | Tests first (a report, never a gate) | `python3 .claude/skills/buildidea/tests_first.py check --scratch "$SCRATCH" --plan <plan_path>`, then on `red-before` or `not-first` run the printed `RERUN:` command itself through the table above (cite the full-suite row when it is that command's superset in the same cwd and environment) | the rerun exits 0 now; a still-red rerun is already the tests row's FAIL. The status line is reported under the table and is no input to `VERIFY VERDICT` |
 | Byte-compile | `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar` | exit 0 |

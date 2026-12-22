@@ -48,8 +48,8 @@ def test_the_bench_has_no_platform_branch_and_runs_in_the_venv():
     src = BENCH.read_text()
     assert "sys.platform" not in src
     assert "platform.system" not in src
-    assert "PYTEST_CURRENT_TEST" in src  # the isolation switch, before the import
-    assert src.index("PYTEST_CURRENT_TEST") < src.index("from dark_army_daemon import paths")
+    # The isolation switch, before the import (`tests/state_fence.py`).
+    assert src.index("state_fence.isolate(") < src.index("from dark_army_daemon import paths")
 
 
 def test_the_socket_bench_runs_and_prints_the_push_trip(tmp_path):

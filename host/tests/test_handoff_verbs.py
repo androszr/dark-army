@@ -314,7 +314,7 @@ async def test_the_diary_line_says_whether_a_start_was_a_hand_off(daemon, monkey
 
 #: Every delegated verb that presses one of the person's buttons, by its door.
 PROVED = ("chief_start", "chief_delegate", "chief_review", "chief_done",
-          "handoff_action", "speed_up")
+          "handoff_action", "speed_up", "chief_cancel")
 
 
 @pytest.mark.asyncio
@@ -330,7 +330,7 @@ async def test_a_port_without_its_channels_secret_presses_nothing(
     pair = AsyncMock(return_value=(None, "reached"))
     monkeypatch.setattr(d, "handoff_action", reached)
     for name in ("chief_start_card", "chief_delegate", "chief_review_merge",
-                 "chief_done_card", "speed_up_start"):
+                 "chief_done_card", "speed_up_start", "chief_cancel_card"):
         monkeypatch.setattr(d, name, pair)
     handle = getattr(d, f"_handle_{verb}_request")
     msg = {"port": 7, "action": "start"}
