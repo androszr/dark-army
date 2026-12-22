@@ -334,7 +334,9 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # `docs/comm-composer.md`): 353 to 354.
     # 2026-12-22 a page link's Open copy and Copy my accounts' emails
     # (`PageCopyRow`, `docs/launch-accounts.md`): 354 to 356.
-    assert 80 <= count <= 356, (
+    # 2026-12-22 a queued item's one Open button, its link or its card
+    # (`ChiefQueue.swift`, `docs/chief-agent.md`): 356 to 358.
+    assert 80 <= count <= 358, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

@@ -179,7 +179,8 @@ keeps its old tool list (no `dark_army_queue_ask`, no pop-up denial); reopen him
   in the line (`chief.rebrief_milestone`). A hand-off of his still waiting on
   that tab's `/clear` or opening is taken back too and the new one takes its
   delivery, so a failed clear re-routes only the new words; one being typed
-  at that moment is named in the answer instead. Measured as `chief_handoff_replaced`
+  at that moment is named in the answer instead. Like any hand-off it settles
+  no queued question unless it carries `answers_question`. Measured as `chief_handoff_replaced`
   (`withdrawn`, `how`, `seconds`).
   Each waiting line is `{text, at, conv, target, label, tied, kind, card,
   now, withdrawn}`; an older file's lines read as hand-offs or milestones by
@@ -495,7 +496,9 @@ the opening prompt and in every `BRIEFING` head (`chief.render`); the brief
 states it. He files a question with `dark_army_queue_ask` (lane `blocking`,
 or `risky` for spending, deleting or publishing, his recommendation first)
 only when the person must decide: a STOP, a conflict or failed check, or a
-question a card or delegate cannot settle. He never files next steps or a
+question a card or delegate cannot settle. He also files, with `ready`,
+something the person asked for that is finished and waits on their pick
+(*The question queue*, *Ready items*). He never files next steps or a
 stand-by offer, never asks again about what was answered or handed off, and
 never uses the pop-up (denied to him). A `next` filing is refused with
 `chief.NEXT_REFUSAL`, which backstops a tab opened before the rule changed.
@@ -592,7 +595,9 @@ prompt keeps its name.
   answered his question in own words, and the daemon's
   `question_answered_own_words` (`door`, `outcome`, `chars_bucket`) counts every
   own-words answer, never the words.
-- `queue_item_filed` (`source`, `lane`, `parts`), `queue_item_answered`
+- `queue_item_filed` (`source`, `lane`, `parts`, `ready`),
+  `queue_item_withdrawn` (`reason`), `queue_item_reminded` (`count`),
+  `queue_item_answered`
   (`surface`, `lane`, `source`, `recommended`, `other`, `bulk`, `age_minutes`,
   `parts`, `was_snoozed`), `queue_item_expired` (`reason`),
   `queue_item_snoozed` (`lane`, `source`, `choice`) and `queue_item_woke`
@@ -615,11 +620,15 @@ re-derives a lane. The phone's Lock Screen card carries a closed summary of it
 wait*.
 
 **Sources.** `chief`: a decision he files with `dark_army_queue_ask`
-(`chief_queue_file`). `delegate`: a
+(`chief_queue_file`), or something **ready** for the person's pick
+(below). `delegate`: a
 Lead's or Support's closing `Question for the Chief Agent:` block
 (`chief.ask_block`, `chief.parse_ask`: the question and at most four numbered
 options), queued wherever `chief.ask_line` is emitted, never in the baseline
-pass; one entry per asking session, at most `chief.MAX_OPEN_ASKS` (12).
+pass; one entry per asking session and question (only the same question from
+the same session replaces its entry, keeping its id and age), at most
+`chief.MAX_OPEN_ASKS` (40): past it the oldest leaves with one line to him and
+a `queue_item_withdrawn` (`overflow`), never silently.
 `card`: a card waiting on a decision (`decision_question`, no answer, not
 Done) that no Lead Agents tab coordinates (that tab is answering it,
 `_coordination_pass`); derived from the board by `_queue_cards_sweep` every
@@ -637,13 +646,56 @@ answers through the same `chief_queue_answer` (`docs/comm-composer.md`,
 every item of a group of two or more where each has an option and the lane is
 not `risky`.
 
+**A question stays** (22 Dec 2026,
+`plans/2026-12-22-questions-stay-until-answered.md`). It leaves only by the
+person's answer or Dismiss, the asker's own withdrawal, his
+`answers_question`, or (for a ready item) the board. Handing that Lead more
+work, its running again, its tab closing and age settle nothing
+(an asker's conversation also ends when Dark Army `/clear`s its tab);
+`_delegate_pick` only prefers to clear a tab with no open question. An asker
+whose row is missing on two passes, once the first agents snapshot is out,
+marks its item `gone` and he hears one line. The answer is then typed to him
+(`chief.relay_answer_text`), never into a new conversation in that tab; with
+him closed the answer is refused and the item stays.
+
+**Taking it back.** The asker writes, on its own line in its report,
+`Question withdrawn: <why>`, or `Question withdrawn ("<first words>"): <why>`
+when several are open (`chief.withdrawal`: fenced, quoted, indented and inline
+code lines are mentions). `_queue_withdrawals` reads each finished turn once,
+whatever happens to its report, before that turn's new question is added; a
+turn never withdraws a question it raised. Success removes the item, forgets
+its digest (it may be asked again) and tells him; no reason or no single match
+withdraws nothing and tells him in one line. `dark_army_delegate`'s
+`answers_question` (the question's first words) settles that one item once the
+message is accepted; no match among the call's `target` questions sends
+nothing. It goes to the tab that asked; when that conversation has ended the
+call is refused unless he names a `tab`. Without it the result names that
+Lead's questions still open.
+
+**Ready items.** `dark_army_queue_ask` takes `ready` (`design`, `plan`,
+`merge`), `link` and `card_id`. A design needs a link; a plan a card in Prep
+or Backlog with a plan, not queued or running; a merge a Done card with its
+own branch, not merged and with no Review & merge under way. `chief.clean_link`
+allows https with a host (no `%`), no user part, no control character or space,
+at most 500 characters. A filing that carries `ready`, `link` or `card_id`
+needs the channel's secret (`_channel_proved`); a plain question does not. A
+Done card an open item names rides the board frame, so Open has a card. Each is accepted once: the key (kind, then card or link, and a
+merge's reviewed tip) is kept in `chief-queue.json` as `ready_asked` (newest
+200), so an open, answered or dismissed one reads "already asked".
+`_queue_ready_sweep` removes a plan item once its card is queued, started or
+gone, and a merge item once a merge is under way or done or the card leaves
+Done. Dark Army never derives a ready item from the board on its own.
+
 **Lapse and reminders.** A legacy Next is retired on the first pass
-(`queue_item_expired`, `retired`); nothing is done. A Blocking or Risky
-item never answers itself: after `chief.QUEUE_REMIND_SECONDS` (a day) he is
-told once (`chief.queue_remind_line`, `⏳`). A delegate item settles when its
-asker runs again or its row is gone; "gone" counts only after the first
-agents snapshot has been published, so a restart never wipes the file before
-the roster is read. There is no age cut-off for a delegate item.
+(`queue_item_expired`, `retired`); nothing is done. A Blocking or Risky item
+never answers itself: after `chief.QUEUE_REMIND_SECONDS` (an hour), counted
+from when it was filed or its snooze ended, he gets **one** line naming every
+overdue item (`chief.queue_remind_line`, `⏳`), once each, and passes it on in
+one line. A card item is rebuilt from the board, so the ids already named are
+kept in `chief-queue.json` as `reminded_cards`. The briefer's clock wakes for it with no event. The Bearings digest's
+*Needs your call* lists every awake item as "<who> asks: <question>" (card
+items and a listed merge's *not merged* entry are not repeated), so every
+Status and opening briefing carries them.
 
 **Persistence.** `~/.dark-army/chief-queue.json` (`paths.CHIEF_QUEUE_PATH`, in
 `_PRIVATE_FILES`; `{"version": 1, "items": [...]}`, every key defaulted on
@@ -661,8 +713,8 @@ goes straight to that Lead (`chief.DELEGATE_ANSWER_ROUTE == "direct"`: its own
 conversation through `_delegate_send`, or its line when it is busy, with its
 reply coming back to him as `↩`) and he gets one `↩` line saying it is
 delivered. Setting the constant to `"chief"` types
-`chief.relay_answer_text` to him instead, as before. A closed Lead tab is
-refused and its item settles. Every route reuses a verb that runs on a
+`chief.relay_answer_text` to him instead, as before. A Lead whose tab has
+closed is answered through him (*A question stays*). Every route reuses a verb that runs on a
 person's press, so the queue adds no eighth place where the daemon acts on a
 session (`steering.TYPING_SITES` is unchanged). The answer's words never reach
 analytics, the diary or a log line.
@@ -685,7 +737,8 @@ are pruned only once the agents snapshot is published and the cards
 baselined. A snoozed item is last on the wire (`snoozed_until > 0`, soonest
 first), stays answerable, is left out of `group_bulk`, of the awake count
 (crown badge, `queued` tally, the phone's Queue segment) and of the Lock
-Screen's first Blocking item, and its 24 h reminder is held. The Chief Agent
+Screen's first Blocking item, and its reminder is held: the hour starts again
+when the snooze ends. The Chief Agent
 hears one `💤` line (`chief.snooze_line`, through `_chief_note`; not in
 `AT_ONCE_MARKS`) and does not ask again. `_queue_item_awake(item, reason)`
 (`time` or `pressed`) is a no-op hook kept for the notification a question
@@ -707,7 +760,10 @@ option 1 on every part. Delegates' closing block stays one question.
 
 **The doors.** `mission.chief_asks`, `[{id, who, question, about, options,
 at, lane, source, group, group_label, group_bulk, expires_at, card_id,
-snoozed_until, questions}]`, never a session id. `chief_queue_answer` is on `MISSION_ACTIONS` (the Mac's
+snoozed_until, questions, link, ready}]`, never a session id. `link` and
+`ready` are `""` by default; both clients draw one button under the question:
+**Open · host** for a link (checked again in the client, `ChiefLink`), else
+**Open the card** for a card on the board. `chief_queue_answer` is on `MISSION_ACTIONS` (the Mac's
 desk token), on `LAN_ACTIONS` and `REMOTE_ACTIONS` (answer-only) and on
 `BOT_NEVER_ACTIONS`, and so is `chief_queue_snooze`; `chief_ask_dismiss` stays
 loopback only.

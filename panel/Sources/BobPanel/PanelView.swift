@@ -1728,6 +1728,12 @@ struct PanelView: View {
             onDismiss: { ask in
                 PanelAnalytics.track("chief_ask_answered", ["via": "dismiss"])
                 Task { @MainActor in _ = await client.chiefAskDismiss(ask.id) }
+            },
+            cardIds: Set(snapshot.board.cards.map(\.id)),
+            onOpenCard: { id in
+                if let card = snapshot.board.cards.first(where: { $0.id == id }) {
+                    board.openEditor(card, client: client)
+                }
             })
             .frame(maxHeight: .infinity)
     }
