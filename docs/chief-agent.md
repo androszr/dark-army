@@ -391,7 +391,11 @@ A turn that loops on `sleep` for a card holds back every message to that
 tab (22 Dec 2026: a changed decision read thirty minutes late). The briefs
 say to end the turn, every press that leaves a tab coordinating a card
 answers `chief.WAKE_NOTE`, and Dark Army wakes the tab at the card's next
-step. Where one waits anyway: a Lead Agents tab holding a line of Bob's,
+step. The same rule covers timers (22 Dec 2026: 134 Lead wake-ups from their
+own timers and schedules): no background watcher, sleep command or scheduled
+tick for a card or a merge, and a schedule whose cards are all merged or gone
+is deleted by the Lead that made it. Only something Dark Army cannot see (a
+GitHub run) gets one background command. Where one waits anyway: a Lead Agents tab holding a line of Bob's,
 while Bob is alive, whose open `Bash` call (`background_watch.open_command`)
 has run over `LEAD_WAIT_SECONDS` (60) and is a wait (`chief.is_wait_loop`:
 `sleep` inside a loop, 60 s of sleeps, or `gh run watch`; a build or a test
@@ -428,8 +432,8 @@ board publish (`_publish_board`) wakes it (`_chief_nudge`, settling
 `WAKE_SETTLE_SECONDS`), so a delegate's answer reaches him seconds after its
 turn ends and a quiet machine sends him nothing, however long it waits. The
 briefer keeps no idle clock of its own. One runs only while lines are gathered
-(a refused typing is retried every `chief.TICK_SECONDS`; the `URGENT_SECONDS` /
-`DIGEST_SECONDS` holds run out) or a hand-off is settling
+(a refused typing is retried every `chief.TICK_SECONDS`; the holds of
+`chief.due_at` run out) or a hand-off is settling
 (`ANSWER_SETTLE_SECONDS`). The agents snapshot is still re-pushed on the
 daemon's slow refresh (`SNAPSHOT_REFRESH_SECONDS`, `_snapshot_refresher`), and
 each push is a look: that is what brings the time-based lines due (an idle
@@ -440,22 +444,22 @@ never wakes itself.
 
 | Mark | Meaning |
 |---|---|
-| ⏳ | a session newly waiting on the person (urgent) |
+| ⏳ | a session newly waiting on the person |
 | ＋ | a new card; a Prep card Start would refuse for want of a plan (`chief.needs_plan`: no `plan_path`, not a scout) says `no plan yet` |
 | 📄 | a card that needed a plan now has one: ready to start |
 | ▸ | a card started |
 | ✓ | a card done |
 | ⇄ | a card moved |
-| ⚠ | a run turned worrying (urgent) |
+| ⚠ | a run turned worrying |
 | − | a card removed |
-| ↩ | a delegate's answer (urgent) |
-| ❓ | a delegate's question for the person (urgent) |
+| ↩ | a delegate's answer, or the person's own answer already delivered |
+| ❓ | a delegate's question for the person |
 | ⇢ | a coordinated card's milestone handed to its Lead Agents tab |
 | ⏏ | a card run holds a run place with no work (`Held run places`) |
-| ⧗ | a message for a Lead has waited more than five minutes, and why (`Held lines say why`, urgent) |
+| ⧗ | a message for a Lead has waited more than five minutes, and why (`Held lines say why`) |
 | ⏸ | a Lead Agents tab idles while Prep ideas wait unplanned (`Idle Leads`) |
-| ⏩ | a speed-up started (Dark Army's own line, urgent) |
-| ⏹ | a speed-up ended, and why (Dark Army's own line, urgent) |
+| ⏩ | a speed-up started (Dark Army's own line) |
+| ⏹ | a speed-up ended, and why (Dark Army's own line) |
 
 Lead Agents' own sessions and his own are left out of the waiting marks.
 
@@ -463,17 +467,44 @@ The lines are gathered and pushed as one `kind="fleet"` channel event into
 his session — or, since his tab is not started with the channel flag, typed
 into the terminal Dark Army hosts for him, the line Comm types into
 (`_chief_deliver`); a refused line (a permission prompt or a question open)
-stays gathered for the next tick: a delegate's `↩` or `❓` on the pass that
-sees it (`AT_ONCE_MARKS`), other urgent lines at most once a minute
-(`URGENT_SECONDS`), the rest every ten minutes (`DIGEST_SECONDS`), at most 24
-lines (`MAX_LINES`) and `BRIEFING_CHARS` (1,900) characters, under the typed
-line's 2,000: needs-you lines first (`❓ ↩ ⏳ ⛔ ⧗ ⚠ ⏏ ⏸`), the rest counted as
-"… and N more" (21 Dec 2026: 111 `−` lines made every briefing too long to
-type, the gathered lines only grew, and a delegate's answer never arrived).
+stays gathered for the next tick.
+
+**Four classes say how long a line may wait** (`chief.wake_class`, `chief.due_at`,
+22 Dec 2026). Everything gathered goes together when the earliest class is due.
+
+| Class | Marks | When it goes |
+|---|---|---|
+| `now` | `❓ ⏳ ⛔ ⧗ ⚠ ⏏ ⏩ ⏹ 💤`, a question taken back (`− … took back its question`), and any mark it does not know | the pass that sees it |
+| `soon` | `↩` (a Lead's answer) | at once when quiet, else `SOON_SECONDS` (120) after the last briefing, so answers that come close together are one |
+| `digest` | `⤴ ✓ 📄` | `DIGEST_SECONDS` (600) after the last briefing |
+| `ride` | `＋ ▸ ⇄ − ⋯ 🔍 ✔ ⇢ ⏸` (of `−`, a removed card), and `↩ The person answered` | with the next briefing; alone only after `RIDE_SECONDS` (an hour) |
+
+A line with no stamp is due at once. Old progress is folded as the briefing is
+composed (`fold_progress`): of one card's `⋯ 🔍 ✔ ⤴` only the last stays, and
+of the `⏸` lines only the newest.
+
+**The room** is `BRIEFING_CHARS` (1,900) characters, under the typed line's
+2,000, and at most `MAX_LINES` (24) lines (21 Dec 2026: 111 `−` lines made
+every briefing too long to type). The `now` lines take their room first; the
+`soon` answers share what they leave; then come the `digest` lines and last the
+`ride` ones. Lines of one kind share equally, a shorter one giving its rest
+back, each clipped to its share and never below `MIN_CLIPPED_LINE`. A `now`,
+`soon` or `digest` line with no room is not lost: it stays gathered for the
+next briefing. A Lead's answer is quoted up to `ANSWER_CHARS` (1,500). Only
+`ride` lines with no room are counted as "… and N more".
+
+**The head** carries the full rules (`ASK_RULE`, and `ABOUT_RULE` with a `❓`)
+on the first briefing to a session since Dark Army started and once every
+`RULE_REPEAT_SECONDS` (three hours), recorded only after a delivery; in between
+it is one short sentence, his brief saying the rest.
+
 Nothing is gathered or pushed while he is not alive, and the first look
-after he appears is only a baseline. Diary `chief_briefing_sent`, with
-`state` (`urgent` or `digest`) and `count`. This is the daemon's seventh
-place of acting on a session (`docs/context-host.md`).
+after he appears is only a baseline. A Lead's answer still held when his
+tab is cleared or closed is kept for his next conversation
+(`_undelivered_answers`); the other gathered lines are dropped. Diary `chief_briefing_sent`, with
+`state` (`urgent` or `digest`), `count` (lines) and `kind`, the class that made
+it due: `decision`, `answer`, `landed` or `progress`. This is the daemon's
+seventh place of acting on a session (`docs/context-host.md`).
 
 **Held lines say why** (`⧗`, 22 Dec 2026). The delivery task notes why it
 cannot type a tab's line (`state["holds"][tab] = {why, since}`, memory only;
@@ -482,7 +513,7 @@ are one unended turn, and a delivery clears it).
 `chief.held_why` picks the first that fits: `clearing`, `gone`, `prompt`,
 `question`, `limit`, `answer` (the last answer not yet taken), `loop` (the
 turn runs a wait loop, `chief.is_wait_loop`) or `turn`. When the oldest message
-has waited `chief.HELD_LINE_SECONDS` (300) he gets one urgent line, and one
+has waited `chief.HELD_LINE_SECONDS` (300) he gets one line of class `now`, and one
 more `HELD_LINE_AGAIN_SECONDS` (1800) later; a delivery starts a new spell. It
 says how long, how many messages, why, the oldest's first words and, for `loop`
 and `turn`, that a hand-off with `replaces` reaches the tab now. The same
@@ -835,8 +866,8 @@ first), stays answerable, is left out of `group_bulk`, of the awake count
 (crown badge, `queued` tally, the phone's Queue segment) and of the Lock
 Screen's first Blocking item, and its reminder is held: the hour starts again
 when the snooze ends. The Chief Agent
-hears one `💤` line (`chief.snooze_line`, through `_chief_note`; not in
-`AT_ONCE_MARKS`) and does not ask again. `_queue_item_awake(item, reason)`
+hears one `💤` line (`chief.snooze_line`, through `_chief_note`; class `now`,
+so it goes on the pass that sees it) and does not ask again. `_queue_item_awake(item, reason)`
 (`time` or `pressed`) is a no-op hook kept for the notification a question
 joining the queue may send; a snoozed item sends nothing while snoozed.
 
