@@ -45,7 +45,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from . import pricing, skill_costs
+from . import agent_wakes, pricing, skill_costs
 from .history import HistoryStore, local_day
 from .paths import TITLES_PATH
 from .session_stats import CLAUDE_PROJECTS_DIR
@@ -96,6 +96,10 @@ _USAGE_MARKER = '"usage"'
 # The one record that says a context window was compacted. Its own marker,
 # because compaction records carry no usage and the prefilter above drops them.
 _COMPACT_MARKER = '"compact_boundary"'
+
+#: How many not-yet-read files of the other accounts one pass takes, today's
+#: aside: the main account's pass is never held up by the first read.
+EXTRA_FILES_PER_PASS = 400
 
 # mtime is compared exactly, not within a tolerance. SQLite stores it as a
 # double and returns it bit-identical (verified), so there is no float noise to
@@ -376,6 +380,10 @@ def _scan_file(store: HistoryStore, path: Path,
                                "origin": run["origin"],
                                "new_version": bool(new_version)})
 
+    if path.parent.name != "subagents":
+        for wake in agent_wakes.parse_wakes(tail):
+            store.add_agent_wake(**wake)
+
     store.set_scan_position(key, stat.st_mtime, total_lines)
     return added, compacted, True, cwd, sessions, runs_added, events
 
@@ -491,7 +499,50 @@ def _apply_missing_titles(store: HistoryStore, paths: list[Path]) -> int:
     return filled
 
 
-def scan(store: HistoryStore, projects_dir: Path = CLAUDE_PROJECTS_DIR) -> dict:
+def _extra_paths(projects_dir: Path, extra_dirs) -> list[Path]:
+    """The other accounts' transcripts. A folder that resolves to one already
+    read is read once; one that cannot be listed is logged and skipped."""
+    seen = {os.path.realpath(projects_dir)}
+    out: list[Path] = []
+    for folder in extra_dirs:
+        real = os.path.realpath(folder)
+        if real in seen:
+            continue
+        seen.add(real)
+        try:
+            os.listdir(folder)
+            out.extend(_transcript_paths(Path(folder)))
+        except OSError as exc:
+            logger.info("Skipping %s: %s", folder, exc)
+    return out
+
+
+def _extra_queue(paths: list[Path], positions: Optional[dict],
+                 store: HistoryStore, midnight: float) -> tuple[list, int, int]:
+    """`(files to read, how many of them are today's, files left)`, newest
+    first. Every unread file of today is taken; older ones fill what
+    `EXTRA_FILES_PER_PASS` leaves."""
+    stamped = []
+    for path in paths:
+        try:
+            stamped.append((path.stat().st_mtime, path))
+        except OSError:
+            continue
+    stamped.sort(key=lambda item: item[0], reverse=True)
+    pending = []
+    for mtime, path in stamped:
+        seen = (positions.get(str(path), (0.0, 0)) if positions is not None
+                else store.scan_position(str(path)))
+        if seen[0] != mtime:
+            pending.append((mtime, path))
+    today = [path for mtime, path in pending if mtime >= midnight]
+    older = [path for mtime, path in pending if mtime < midnight]
+    taken = older[:max(0, EXTRA_FILES_PER_PASS - len(today))]
+    return today + taken, len(today), len(older) - len(taken)
+
+
+def scan(store: HistoryStore, projects_dir: Path = CLAUDE_PROJECTS_DIR,
+         extra_dirs=()) -> dict:
     """Scan every transcript once. Blocking — call it from an executor.
 
     Safe to run repeatedly: unchanged files cost one stat, and turns already
@@ -499,12 +550,14 @@ def scan(store: HistoryStore, projects_dir: Path = CLAUDE_PROJECTS_DIR) -> dict:
     summary = {"files_seen": 0, "files_read": 0, "turns_added": 0,
                "compactions_added": 0, "sessions_priced": 0,
                "titles_filled": 0, "skill_invocations_added": 0,
-               "skill_events": []}
+               "skill_events": [], "extra_pending": 0}
     try:
         paths = _transcript_paths(projects_dir)
     except OSError:
         logger.warning("Could not list %s", projects_dir, exc_info=True)
-        return summary
+        paths = []
+    extra_dirs = list(extra_dirs)
+    extra = _extra_paths(projects_dir, extra_dirs)
 
     # One read of scan_state for the whole sweep. Nearly every file is unchanged,
     # and the per-file lookup this replaces was a separate query each time.
@@ -514,8 +567,15 @@ def scan(store: HistoryStore, projects_dir: Path = CLAUDE_PROJECTS_DIR) -> dict:
         logger.debug("Could not bulk-read scan positions", exc_info=True)
         positions = None
 
+    midnight = agent_wakes.local_midnight(datetime.now().date())
+    queue, today_count, left = _extra_queue(extra, positions, store, midnight)
+    summary["extra_pending"] = left
+    today_at = len(paths) + today_count
+
     touched: dict[str, tuple[str, str]] = {}
-    for path in paths:
+    for index, path in enumerate(paths + queue):
+        if index == today_at:
+            store.set_scan_mark(agent_wakes.MARK_TODAY, midnight)
         summary["files_seen"] += 1
         (added, compacted, was_read, cwd, sessions, runs_added,
          events) = _scan_file(store, path, positions)
@@ -536,6 +596,17 @@ def scan(store: HistoryStore, projects_dir: Path = CLAUDE_PROJECTS_DIR) -> dict:
                 seen_dir, seen_cwd = touched.get(session_id, ("", ""))
                 touched[session_id] = (seen_dir or _project_dir(path),
                                        seen_cwd or cwd)
+
+    if today_at >= len(paths) + len(queue):
+        store.set_scan_mark(agent_wakes.MARK_TODAY, midnight)
+    # Files left as they were are seen without being queued again.
+    summary["files_seen"] += len(extra) - len(queue)
+    if left:
+        store.clear_scan_mark(agent_wakes.MARK_CAUGHT_UP)
+    elif not store.scan_mark(agent_wakes.MARK_CAUGHT_UP):
+        store.set_scan_mark(agent_wakes.MARK_CAUGHT_UP, time.time())
+        if extra_dirs:
+            logger.info("The other accounts' transcripts are all read")
 
     for session_id, (project_dir, cwd) in touched.items():
         # Sessions the live writer never saw have no row yet — creating them is
@@ -558,7 +629,7 @@ def scan(store: HistoryStore, projects_dir: Path = CLAUDE_PROJECTS_DIR) -> dict:
     # whatever is still blank, including sessions ingested before a title
     # existed. Cheap after the first fill: the remaining untitled rows have
     # no transcript and no generated name, and we do not invent one.
-    summary["titles_filled"] = _apply_missing_titles(store, paths)
+    summary["titles_filled"] = _apply_missing_titles(store, paths + extra)
 
     if summary["turns_added"] or summary["compactions_added"] or summary["titles_filled"]:
         logger.info("Transcript scan: %s", summary)

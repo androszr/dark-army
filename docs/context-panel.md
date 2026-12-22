@@ -29,10 +29,10 @@ nothing selects itself on open, arrows walk agents only while one is open,
 ⌃Tab walks the board and the tucked pages (`Tab` stays, always `.agents`).
 
 **The dashboard covers the wide pane only** (`DashboardView.swift`,
-`DashboardModels.swift`; the column stays usable): the top bar's first
+`DashboardModels.swift`; the column stays usable): the bar's first
 segment draws `LivePulse`, the five-cell strip, the **Map** (`FleetMapPane`,
 **expand**; `fleet_map_portrait_pressed` `where` = `dashboard` /
-`map_full`) beside Needs you / Under way / Recently landed, then limits, machine
+`map_full`) beside Needs you / Under way / Recently landed / limits, then machine
 (`GET /api/vitals-history` every 15 s while shown) and using this Mac, and below
 the fold *what is using this Mac* (`GET /api/processes` every 5 s) and the local model. **It follows the project
 rail**: its headline picker (All, or one project) writes the rail's choice, which
