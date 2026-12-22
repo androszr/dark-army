@@ -1355,7 +1355,7 @@ HANDOFF_TOOL_NAME = tool_name("handoff_action")
 HANDOFF_ACTIONS = ("start", "start_new_tab", "refine", "edit", "priority",
                    "remove", "attach_plan", "attach_report", "review_only",
                    "message", "answer", "pick", "close", "request_start",
-                   "deploy", "rebuild", "enroll", "unenroll", "setting")
+                   "unqueue", "deploy", "rebuild", "enroll", "unenroll", "setting")
 
 HANDOFF_TOOL = {
     "name": HANDOFF_TOOL_NAME,
@@ -1375,7 +1375,8 @@ HANDOFF_TOOL = {
         "card's session), answer (text, the card's parked question), pick "
         "(picks: one list of 1-based option numbers per question, choosing "
         "in the question dialog the card's session is stopped on), close "
-        "(the card's terminal, finishing it), request_start. deploy (root: "
+        "(the card's terminal, finishing it), request_start, unqueue (take a "
+        "card out of the start queue; it waits in Backlog). deploy (root: "
         "push, tag, release and TestFlight through the Deploy press) and "
         "rebuild (rebuild, install and restart Dark Army) need persons_word, "
         "the person's words quoted. enroll / unenroll take root. setting "

@@ -130,6 +130,8 @@ re-checks you and its target at the daemon.
   plan and attaches it to the card. When the person asked for it built,
   say so in the hand-off: Lead Agents then starts the card itself
   (`dark_army_handoff_action`, `start`) and follows it through.
+- **Take it out of the start queue** — hand the card to Lead Agents
+  (`dark_army_delegate`), which presses `unqueue` on your hand-off.
 - **Idle and held lines** — a `⏸ Idle Leads` line offers to hand planning
   (`/buildidea` on a named card) to that Lead; a `⏏ Held run places` line offers
   the person Done, Close its terminal or Send back for that card. Each goes into
