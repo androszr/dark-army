@@ -127,9 +127,6 @@ struct LoadingLine: View {
 
 /// Every empty state's words, one table (Q9).
 enum BlankslateCopy {
-    static let inboxHeading = "All clear — nobody is waiting"
-    static let inboxLine = "Questions, permission asks and finished work land here."
-    static let inboxAction = "Open board"
 
     static let agentsHeading = "Nothing running"
     static let agentsLine = "Start a card, or a session in an enrolled folder, and it appears here."

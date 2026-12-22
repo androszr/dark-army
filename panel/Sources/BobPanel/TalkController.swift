@@ -38,8 +38,19 @@ protocol TalkTransport: AnyObject {
     func fetchChief() async -> TalkMissionReading?
     func chiefOpen() async -> ActionResult
     func answerQuestion(_ session: String, questionId: String, index: Int) async -> ActionResult
+    /// Answer his open pick-one question in the person's own words: the daemon
+    /// types them into the dialog's free-text row (`other_text`).
+    func answerQuestionInOwnWords(_ session: String, questionId: String, text: String) async -> ActionResult
     func terminalInput(session: String, text: String) async -> ActionResult
     func conversationPage(session: String, since: Int, key: String) async -> CommChatPage?
+}
+
+extension TalkTransport {
+    /// A transport that cannot answer in own words refuses in words, so an
+    /// older fake still compiles and nothing is typed.
+    func answerQuestionInOwnWords(_ session: String, questionId: String, text: String) async -> ActionResult {
+        ActionResult(ok: false, detail: "This transport cannot answer in your own words.")
+    }
 }
 
 /// The pill and the bubble, as the controller sees them.
@@ -304,13 +315,37 @@ final class TalkController: ObservableObject {
     private func send(_ line: String, reading: TalkMissionReading, mine: Int,
                       transport: TalkTransport) async {
         let session = reading.sessionId
-        // A spoken line while his question is open picks an option, or is
-        // refused in words; it is never typed (`TERMINAL_QUESTION_REFUSAL`).
+        // A spoken line while his question is open picks an option, or answers
+        // it in the person's own words; it is never typed as a message
+        // (`TERMINAL_QUESTION_REFUSAL`). An ask voice cannot answer is refused.
         if target == .chief, let open = ChiefTalkPick.openQuestion(reading.questions) {
             guard let index = CommChat.spokenPick(words: line, options: open.options),
                   index >= 0, index < open.options.count else {
-                state.phase = .refused
-                finishRefused(TalkRules.askingLine(.chief), tracking: true)
+                guard ChiefTalkPick.ownWordsQuestion(reading.questions) != nil else {
+                    state.phase = .refused
+                    finishRefused(TalkRules.askingLine(.chief), tracking: true)
+                    return
+                }
+                guard let page = await transport.conversationPage(session: session, since: 0, key: ""),
+                      alive(mine) else {
+                    if alive(mine) { finishRefused("Dark Army did not answer.", tracking: true) }
+                    return
+                }
+                let result = await transport.answerQuestionInOwnWords(session, questionId: open.id, text: line)
+                guard alive(mine) else { return }
+                if !result.ok {
+                    state.phase = TalkRules.next(state.phase, .sendRefused)
+                    finishRefused(result.detail.isEmpty ? "The Chief Agent did not take it." : result.detail,
+                                  tracking: true)
+                    return
+                }
+                picked = true
+                pickedQuestionId = open.id
+                state.phase = TalkRules.next(state.phase, .sent)
+                state.message = CommChat.ownWordsSentLine
+                publish()
+                trackOnce(outcome: "other")
+                await awaitAnswer(session: session, baseline: page.nextSeq, mine: mine, transport: transport)
                 return
             }
             guard let page = await transport.conversationPage(session: session, since: 0, key: ""),
@@ -580,6 +615,18 @@ enum ChiefTalkPick {
             return AgentQuestion.unpickable
         }
         return open[0]
+    }
+}
+
+extension ChiefTalkPick {
+    /// The open question a line that matches none of its options answers in
+    /// the person's own words (`CommChat.answersInOwnWords`), or nil.
+    static func ownWordsQuestion(_ questions: [AgentQuestion]) -> AgentQuestion? {
+        let open = questions.filter { !$0.text.isEmpty || !$0.options.isEmpty }
+        guard let first = open.first,
+              CommChat.answersInOwnWords(questionCount: open.count, multiSelect: first.multiSelect,
+                                         optionCount: first.options.count) else { return nil }
+        return first
     }
 }
 

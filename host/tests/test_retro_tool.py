@@ -46,7 +46,7 @@ def test_figures_from_synthetic_inputs():
 def test_a_failed_outcomes_fetch_is_unavailable_never_zero():
     def boom(root, window, env):
         raise OSError("daemon down")
-    rows, summary, runs, ev = retro.collect("/r", WINDOW, {"HOME": "/nonexistent"},
+    rows, summary, runs, ev, _ = retro.collect("/r", WINDOW, {"HOME": "/nonexistent"},
                                             fetch=boom, events=lambda e, w: [])
     assert retro.is_unavailable(summary) and "daemon down" in summary["unavailable"]
     fig = retro.figures([], summary, runs, ev, WINDOW)
@@ -184,3 +184,126 @@ def test_rows_for_keeps_this_project_and_legacy_rows():
     assert kept == [mine, tree, legacy, named_tree]
     marker = retro.unavailable("ledger absent")
     assert retro.rows_for(marker, root) is marker
+
+
+# --- the procedure figure ---------------------------------------------------
+
+def _reading(**rules):
+    return {"v": 1, "rules": rules}
+
+
+def _procedure_fig(procedures):
+    return retro.figures([], {}, [], [], WINDOW, procedures=procedures)["procedure"]
+
+
+def test_procedure_figure_is_the_share_that_kept_all_with_missed_counts():
+    fig = _procedure_fig([
+        _reading(impact_before_edit="kept", close_out="kept"),
+        _reading(impact_before_edit="missed", close_out="kept"),
+        _reading(impact_before_edit="missed", close_out="missed"),
+        _reading(close_out="not_applicable")])  # none applied: left out
+    assert fig["n"] == 3
+    assert abs(fig["value"] - 1 / 3) < 1e-9
+    assert fig["missed"] == {"impact_before_edit": 2, "close_out": 1}
+
+
+def test_procedure_figure_is_unavailable_never_zero():
+    assert retro.is_unavailable(_procedure_fig([]))
+    assert retro.is_unavailable(_procedure_fig(None))
+    assert retro.is_unavailable(_procedure_fig(
+        [_reading(close_out="not_applicable")]))
+
+
+def test_a_failing_procedure_seam_is_unavailable_never_zero(tmp_path):
+    def boom(root, window, env):
+        raise OSError("daemon down")
+    doc = retro.run(["--root", str(tmp_path), "--from", "1000", "--to", "2000",
+                     "--previous", "", "--out", str(tmp_path / "f.json"),
+                     "--markdown", str(tmp_path / "f.md")],
+                    env={"HOME": str(tmp_path)}, procedures=boom,
+                    fetch=lambda r, w, e: ({}, []), events=lambda e, w: [])
+    fig = doc["figures"]["procedure"]
+    assert retro.is_unavailable(fig) and "daemon down" in fig["unavailable"]
+
+
+def test_procedure_missing_share_ranks_when_it_rises_with_enough_runs():
+    def with_share(value, n):
+        return {"procedure": {"value": value, "n": n, "missed": {}}}
+    ranked = retro.trends(with_share(0.4, 5), with_share(0.8, 5))
+    assert ranked[0]["metric"] == "procedure_missing_share"
+    assert retro.trends(with_share(0.4, 2), with_share(0.8, 5)) == []
+
+
+def test_the_markdown_has_a_procedure_row_with_missed_counts():
+    fig = _procedure_fig([_reading(close_out="missed"),
+                          _reading(close_out="kept")])
+    md = retro.markdown({"procedure": fig}, None, [])
+    (row,) = [ln for ln in md.splitlines() if ln.startswith("| procedure ")]
+    assert "0.5 (n=2); missed: close_out x1" in row
+
+
+def test_fetch_procedures_keeps_in_window_readings_only():
+    reading = _reading(close_out="kept")
+
+    def get(path, q):
+        if path == "/api/outcomes":
+            return {"summary": {}, "cards": [{"card_id": "a"}, {"card_id": "b"},
+                                             {"card_id": "c"}]}
+        records = {"a": {"recorded_at": 1500, "procedure": reading},
+                   "b": {"recorded_at": 5, "procedure": reading},
+                   "c": {"recorded_at": 1500, "procedure": None}}
+        return {"record": records[q["card"]]}
+    got = retro.fetch_procedures("/r", WINDOW, {}, get=get)
+    assert got == [reading]
+
+
+# --- failed tool calls per run (the frozen run-health readings) ---
+
+def _entry(failed, at=1500, root="/r"):
+    reading = {} if failed is None else {"failed_calls": failed}
+    return {"card_id": "c", "root": root, "at": at, "reading": reading}
+
+
+def _fig_with(readings):
+    return retro.figures([_row()], {}, [], [], WINDOW, readings)
+
+
+def test_failed_calls_median_max_and_n_over_the_window():
+    fig = _fig_with([_entry(0), _entry(5), _entry(30), _entry(None),
+                     _entry(99, at=5)])["failed_calls"]
+    assert fig == {"median": 5, "max": 30, "n": 3}
+
+
+def test_failed_calls_unavailable_never_zero(tmp_path):
+    assert retro.is_unavailable(_fig_with([_entry(None)])["failed_calls"])
+    assert retro.is_unavailable(_fig_with([])["failed_calls"])
+    assert retro.is_unavailable(
+        retro.figures([], {}, [], [], WINDOW)["failed_calls"])
+    *_, readings = retro.collect(
+        "/r", WINDOW, {"HOME": str(tmp_path)},
+        fetch=lambda r, w, e: ({}, []), events=lambda e, w: [])
+    assert retro.is_unavailable(readings)
+    assert "run-health" in readings["unavailable"]
+    assert retro.is_unavailable(_fig_with(readings)["failed_calls"])
+
+
+def test_failed_calls_reads_the_ledger_file_and_filters_by_root(tmp_path):
+    home = tmp_path / ".dark-army"
+    home.mkdir()
+    (home / "run-health.json").write_text(json.dumps({"entries": [
+        _entry(30, root="/elsewhere"), _entry(12, root="/r/.worktrees/card-x"),
+        _entry(7, root="/r")]}))
+    *_, readings = retro.collect(
+        "/r", WINDOW, {"HOME": str(tmp_path)},
+        fetch=lambda r, w, e: ({}, []), events=lambda e, w: [])
+    assert sorted(e["reading"]["failed_calls"] for e in readings) == [7, 12]
+    (home / "run-health.json").write_text("{not json")
+    assert retro.read_run_health({"HOME": str(tmp_path)}) == []
+
+
+def test_failed_calls_a_risen_median_ranks_and_has_a_markdown_row():
+    before = _fig_with([_entry(5), _entry(5), _entry(5)])
+    now = _fig_with([_entry(12), _entry(12), _entry(12)])
+    ranked = retro.trends(now, before)
+    assert [t["metric"] for t in ranked] == ["failed_calls_median"]
+    assert "failed_calls" in retro.markdown(now, before, ranked)

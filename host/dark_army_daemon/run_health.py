@@ -7,6 +7,15 @@ full its context is, and two counts off the store's ledgers — attempts (one
 per dispatch of the card) and returns (rework episodes) — plus the fix rounds
 the implementer needed, read off the transcript's per-spawn list.
 
+**Failed tool calls** are counted by `session_stats._fold_line` over the
+session's whole transcript (`stats.failed_calls`, `stats.failure_kinds`) and
+published here as `failed_calls` (quantised like turns) and `failed_kind` (the
+most common of `tool_trail.RUN_FAILURE_KINDS`, ties in that order). Both are
+**absent**, never zero, where nothing was counted: a Codex or Grok row, a row
+whose stats carry no count, and `failed_kind` at 0. The session's own calls
+only, as `turns` is. A run of `FAILED_CALLS_WORRY` failures that are a third
+of its turns turns the line amber and never moves `class`.
+
 Everything is composed from data the daemon already has. **Nothing here reads
 the daemon's two deduped-by-type helper lists** (the session's seen set and
 the card's recorded trail): neither can count a second `bc-implementer`
@@ -41,7 +50,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from . import paths
+from . import paths, tool_trail
 
 logger = logging.getLogger("dark-army.run-health")
 
@@ -64,6 +73,10 @@ FIX_ROUNDS_WORRY = 3
 #: So does this many repeats of one failing call inside one turn (a stuck
 #: turn, `stuck_turn.py`). It raises `attention` only, never `class`.
 STUCK_REPEATS_WORRY = 3
+#: So do this many failed tool calls in a run, when they are also at least
+#: one in `FAILED_SHARE_WORRY` of its turns. Raw counts, as `classify` reads.
+FAILED_CALLS_WORRY = 20
+FAILED_SHARE_WORRY = 3
 #: The stage whose repeated spawns are fix rounds.
 IMPLEMENTER_STAGE = "bc-implementer"
 #: Providers whose row carries no transcript-backed spawn list: Codex keeps
@@ -71,6 +84,10 @@ IMPLEMENTER_STAGE = "bc-implementer"
 #: publish `spawn_counts: {}` whatever ran. An empty count is not a count
 #: of nothing, so `fix_rounds` is withheld for them rather than read as 0.
 NO_SPAWN_LIST_PROVIDERS = frozenset({"codex", "grok"})
+#: Providers whose rows carry no counted tool-call trail: their `stats`
+#: publish `failed_calls: 0` without having read one, so the figure is
+#: withheld for them rather than read as "no failures".
+NO_CALL_TRAIL_PROVIDERS = frozenset({"codex", "grok"})
 #: The ledger keeps the newest this many readings, no older than this.
 MAX_LEDGER = 500
 LEDGER_DAYS = 90
@@ -86,6 +103,10 @@ PUBLISHED_KEYS = frozenset({
     # The repeat count of the turn's most repeated failure, **omitted below
     # `STUCK_REPEATS_WORRY`**.
     "stuck",
+    # Failed tool calls (quantised like turns) and the most common kind of
+    # them. Both are **omitted where not counted**; `failed_kind` is also
+    # omitted at 0.
+    "failed_calls", "failed_kind",
 })
 #: The three loop-side counters a session state carries, copied onto the
 #: stub by `_collect_agent_stubs` and published on the row beside `stats`.
@@ -244,17 +265,38 @@ def fix_rounds_between(spawns, since: Optional[float],
     return max(0, count - 1)
 
 
+def top_failure_kind(kinds) -> str:
+    """The most common of `tool_trail.RUN_FAILURE_KINDS` in `kinds`, ties
+    broken by that tuple's order; `""` where there is none."""
+    if not isinstance(kinds, dict):
+        return ""
+    best, best_n = "", 0
+    for kind in tool_trail.RUN_FAILURE_KINDS:
+        n = _int_or_none(kinds.get(kind)) or 0
+        if n > best_n:
+            best, best_n = kind, n
+    return best
+
+
 def attention(size_class: str, ctx_pct: Optional[int],
-              rounds: Optional[int], stuck: int = 0) -> bool:
+              rounds: Optional[int], stuck: int = 0,
+              failed: Optional[int] = None,
+              turns: Optional[int] = None) -> bool:
     """Whether the line turns amber: a worrying run, a context at or past
     `CTX_WORRY_PCT`, `FIX_ROUNDS_WORRY` fix rounds, or a stuck turn (the
-    same failing call `STUCK_REPEATS_WORRY` times). The word is always
+    same failing call `STUCK_REPEATS_WORRY` times), or `FAILED_CALLS_WORRY`
+    failed tool calls that are at least a third of the run's turns (raw
+    counts; both must be known). The word is always
     drawn first; this is never the only signal."""
     if size_class == "worrying":
         return True
     if stuck >= STUCK_REPEATS_WORRY:
         return True
     if ctx_pct is not None and ctx_pct >= CTX_WORRY_PCT:
+        return True
+    if (failed is not None and turns is not None
+            and failed >= FAILED_CALLS_WORRY
+            and failed * FAILED_SHARE_WORRY >= turns):
         return True
     return rounds is not None and rounds >= FIX_ROUNDS_WORRY
 
@@ -321,6 +363,11 @@ def compose(row: Optional[dict], counts: Optional[dict],
                     stats.get("spawn_counts") if stats else None)
         ctx = quantise_ctx(metrics.get("ctx_used_pct")) if metrics else None
         stuck = max(0, _int_or_none(row.get("stuck_repeats")) or 0)
+        raw_failed = None
+        if provider not in NO_CALL_TRAIL_PROVIDERS and stats:
+            raw_failed = _int_or_none(stats.get("failed_calls"))
+            if raw_failed is not None:
+                raw_failed = max(0, raw_failed)
         out = {
             "class": size_class,
             "basis": str(basis or "default"),
@@ -328,7 +375,8 @@ def compose(row: Optional[dict], counts: Optional[dict],
             "refusals": max(0, refusals),
             "attempts": attempts,
             "returns": returns,
-            "attention": attention(size_class, ctx, rounds, stuck),
+            "attention": attention(size_class, ctx, rounds, stuck,
+                                   raw_failed, raw_turns),
             "live": True,
             "effort": str(stats.get("effort") or "") if stats else "",
         }
@@ -343,6 +391,12 @@ def compose(row: Optional[dict], counts: Optional[dict],
             out["fix_rounds"] = rounds
         if stuck >= STUCK_REPEATS_WORRY:
             out["stuck"] = stuck
+        if raw_failed is not None:
+            out["failed_calls"] = quantise_turns(raw_failed)
+            if raw_failed > 0:
+                kind = top_failure_kind(stats.get("failure_kinds"))
+                if kind:
+                    out["failed_kind"] = kind
         return out
     if isinstance(ledger_entry, dict) and isinstance(
             ledger_entry.get("reading"), dict):
@@ -375,6 +429,7 @@ _READING_TYPES = {
     "class": str, "basis": str, "turns": int, "tokens_k": int,
     "ctx_pct": int, "asks": int, "refusals": int, "fix_rounds": int,
     "attention": bool, "effort": str, "stuck": int,
+    "failed_calls": int, "failed_kind": str,
 }
 
 
@@ -398,6 +453,8 @@ def _typed_reading(reading: dict) -> dict:
                 out[key] = str(value)
         except (TypeError, ValueError):
             continue
+    if out.get("failed_kind") not in (None, *tool_trail.RUN_FAILURE_KINDS):
+        del out["failed_kind"]
     return out
 
 
@@ -441,7 +498,7 @@ def _reading_newer(new: dict, old) -> bool:
         return True
     if new == old:
         return False
-    for key in ("turns", "tokens_k"):
+    for key in ("turns", "tokens_k", "failed_calls"):
         if (_int_or_none(new.get(key)) or 0) < (_int_or_none(old.get(key)) or 0):
             return False
     return True
@@ -566,7 +623,8 @@ __all__ = [
     "MIN_BASELINE_RUNS", "DEFAULT_TYPICAL", "DEFAULT_LARGE", "TYPICAL_RATIO",
     "LARGE_RATIO", "CTX_WORRY_PCT", "FIX_ROUNDS_WORRY", "IMPLEMENTER_STAGE",
     "MAX_LEDGER", "LEDGER_DAYS", "PUBLISHED_KEYS", "COUNTER_KEYS",
-    "NO_SPAWN_LIST_PROVIDERS",
+    "NO_SPAWN_LIST_PROVIDERS", "FAILED_CALLS_WORRY", "FAILED_SHARE_WORRY",
+    "NO_CALL_TRAIL_PROVIDERS", "top_failure_kind",
     "tokens_of", "quantise_turns", "quantise_tokens_k", "quantise_ctx",
     "baseline", "classify", "fix_rounds", "attention", "compose", "Ledger",
 ]

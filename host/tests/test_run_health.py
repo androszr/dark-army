@@ -155,6 +155,15 @@ def _row(**over):
     return row
 
 
+def _failing(n, turns=84, kinds=None, **over):
+    row = _row(**over)
+    row["stats"]["assistant_messages"] = turns
+    row["stats"]["failed_calls"] = n
+    row["stats"]["failure_kinds"] = kinds if kinds is not None else (
+        {"shell_exit": n - 1, "other": 1} if n > 1 else {"shell_exit": n})
+    return row
+
+
 def test_compose_a_full_row_is_the_exact_dict():
     out = rh.compose(_row(), {"attempts": 2, "returns": 1}, None, DEFAULT_CUTS)
     assert out == {
@@ -167,10 +176,13 @@ def test_compose_a_full_row_is_the_exact_dict():
 def test_compose_key_set_is_pinned_exactly():
     out = rh.compose(_row(), {"attempts": 1, "returns": 0}, None, DEFAULT_CUTS)
     # `stuck` is omitted below three repeats, so a quiet row never carries it.
-    assert set(out) == rh.PUBLISHED_KEYS - {"stuck"}
+    assert set(out) == rh.PUBLISHED_KEYS - {"stuck", "failed_calls", "failed_kind"}
     stuck = rh.compose(_row(stuck_repeats=3), {"attempts": 1, "returns": 0},
                        None, DEFAULT_CUTS)
-    assert set(stuck) == rh.PUBLISHED_KEYS
+    assert set(stuck) == rh.PUBLISHED_KEYS - {"failed_calls", "failed_kind"}
+    failed = rh.compose(_failing(31), {"attempts": 1, "returns": 0}, None,
+                        DEFAULT_CUTS)
+    assert set(failed) == rh.PUBLISHED_KEYS - {"stuck"}
     for word in ("cost", "duration", "usd", "seconds"):
         assert not any(word in k for k in out)
 
@@ -1155,3 +1167,114 @@ def test_a_left_batch_card_whose_batch_id_was_cleared_stays_windowed(
     out = daemon._run_health_for(store.get(last["id"]), None,
                                  rh.Ledger.load(ledger_path))
     assert out["fix_rounds"] == 0
+
+
+# ── failed tool calls ────────────────────────────────────────────────────────
+
+def _cmp(row):
+    return rh.compose(row, {"attempts": 1, "returns": 0}, None, DEFAULT_CUTS)
+
+
+def test_failed_calls_a_31_failure_row_composes_30_and_the_top_kind():
+    out = _cmp(_failing(31))
+    assert out["failed_calls"] == 30 and out["failed_kind"] == "shell_exit"
+
+
+def test_failed_calls_ties_follow_the_kind_order():
+    assert rh.top_failure_kind({"other": 3, "blocked": 3}) == "blocked"
+    assert rh.top_failure_kind({"shell_exit": 3, "tool_server": 3}) == "shell_exit"
+    assert rh.top_failure_kind({"made_up": 9}) == ""
+    assert rh.top_failure_kind({}) == "" and rh.top_failure_kind(None) == ""
+
+
+def test_failed_calls_zero_has_a_count_and_no_kind():
+    out = _cmp(_failing(0, kinds={}))
+    assert out["failed_calls"] == 0 and "failed_kind" not in out
+
+
+@pytest.mark.parametrize("provider", ["codex", "grok"])
+def test_failed_calls_are_withheld_for_providers_that_keep_no_trail(provider):
+    out = _cmp(_failing(5, provider=provider))
+    assert "failed_calls" not in out and "failed_kind" not in out
+
+
+def test_failed_calls_absent_from_stats_are_absent_not_zero():
+    out = _cmp(_row())
+    assert "failed_calls" not in out and "failed_kind" not in out
+
+
+def test_failed_calls_attention_needs_twenty_and_a_third_of_the_turns():
+    assert _cmp(_failing(25, turns=60))["attention"] is True
+    # 200 turns is a worrying run on its own; 100 is merely large.
+    assert _cmp(_failing(25, turns=100))["attention"] is False
+    assert rh.attention("typical", None, None, 0, 25, 200) is False
+    assert _cmp(_failing(15, turns=20))["attention"] is False
+    assert rh.attention("typical", None, None, 0, 20, None) is False
+    assert rh.attention("typical", None, None, 0, 20, 60) is True
+    assert _cmp(_failing(25, turns=60))["class"] == "large"
+
+
+def test_failed_calls_two_rows_a_failure_apart_compose_equal_above_twenty():
+    assert _cmp(_failing(23)) == _cmp(_failing(24))
+
+
+def test_failed_calls_a_frozen_run_keeps_its_figure_after_the_session_is_gone(
+        ledger_path):
+    reading = _cmp(_failing(31))
+    assert reading["attention"] is True
+    ledger = rh.Ledger.load(ledger_path)
+    assert ledger.freeze("c1", "/p", reading, 100.0, now=1_000.0)
+    again = rh.Ledger.load(ledger_path)
+    out = rh.compose(None, {"attempts": 1, "returns": 0},
+                     again.entry_for("c1"), DEFAULT_CUTS)
+    assert out["failed_calls"] == 30 and out["failed_kind"] == "shell_exit"
+    assert out["attention"] is True and out["live"] is False
+
+
+def test_failed_calls_an_older_entry_composes_with_neither_key(ledger_path):
+    ledger = rh.Ledger.load(ledger_path)
+    ledger.freeze("c1", "/p", _reading(), 100.0, now=1_000.0)
+    out = rh.compose(None, {}, rh.Ledger.load(ledger_path).entry_for("c1"),
+                     DEFAULT_CUTS)
+    assert "failed_calls" not in out and "failed_kind" not in out
+
+
+def test_failed_calls_a_hand_edited_kind_outside_the_set_is_dropped(ledger_path):
+    ledger = rh.Ledger.load(ledger_path)
+    ledger.freeze("c1", "/p", _reading(failed_calls=30, failed_kind="shell_exit"),
+                  100.0)
+    data = json.loads(ledger_path.read_text())
+    data["entries"][0]["reading"]["failed_kind"] = "connection refused"
+    ledger_path.write_text(json.dumps(data))
+    entry = rh.Ledger.load(ledger_path).entry_for("c1")
+    assert entry["reading"]["failed_calls"] == 30
+    assert "failed_kind" not in entry["reading"]
+
+
+def test_failed_calls_a_resume_with_fewer_does_not_replace_the_frozen_reading(
+        ledger_path):
+    ledger = rh.Ledger.load(ledger_path)
+    ledger.freeze("c1", "/p", _reading(failed_calls=30), 100.0, now=1_000.0)
+    assert not ledger.freeze("c1", "/p", _reading(failed_calls=10, turns=13),
+                             100.0, now=1_100.0)
+    assert rh.Ledger.load(ledger_path).entry_for("c1")["reading"]["failed_calls"] == 30
+
+
+def test_failed_calls_the_freeze_tracks_run_health_frozen_once(
+        daemon, store, ledger_path, monkeypatch):
+    monkeypatch.setattr(rh.paths, "RUN_HEALTH_PATH", ledger_path)
+    tracked = []
+
+    class _Spy:
+        def track(self, event, props=None):
+            tracked.append((event, props))
+
+    monkeypatch.setattr(daemon, "analytics", lambda: _Spy())
+    c = _card(store)
+    _dispatch(store, c["id"], "s1", 1_000.0)
+    snapshot = _snapshot(_failing(31, session_id="s1"))
+    daemon._freeze_run_health(store.get(c["id"]), snapshot)
+    daemon._freeze_run_health(store.get(c["id"]), snapshot)
+    assert tracked == [("run_health_frozen", {
+        "size": "large", "attention": True, "failed_calls": 30,
+        "failed_kind": "shell_exit", "counted": True})]

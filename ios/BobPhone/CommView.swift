@@ -692,7 +692,7 @@ struct CommView: View {
                     .padding(.top, 6)
             }
             if chief {
-                statusRow
+                chiefRow
                     .padding(.top, 6)
             }
             if CommRules.showsChips(messageCount: pageHasMessages ? 1 : 0) {
@@ -904,28 +904,33 @@ struct CommView: View {
         .padding(.vertical, 6)
     }
 
-    /// The Chief Agent's one press for his status and proposed next steps:
-    /// always drawn in his chat (`CommRules.chiefStatus`). The sealed door
-    /// counts the press by its line (`chief_status_pressed`).
-    private var statusRow: some View {
-        HStack(spacing: 8) {
-            DecryptButton(action: { press(CommRules.chiefStatus.question) }) {
-                Text(CommRules.chiefStatus.label)
-                    .font(Theme.Text.meta.mono(.medium))
-                    .foregroundStyle(Theme.accent)
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 44)
-                    .background(Capsule().fill(Theme.accent.opacity(0.08)))
-                    .overlay(Capsule().stroke(Theme.accent.opacity(0.35), lineWidth: 1))
-                    .contentShape(Capsule())
+    /// The Chief Agent's buttons, one scrolling line: Status & next first,
+    /// then Go, Fix it, Leads? and Lineup (`CommRules.chiefChips`). The
+    /// sealed door counts each press by its line (`chief_status_pressed`,
+    /// `chief_chip_pressed`).
+    private var chiefRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(CommRules.chiefChips, id: \.key) { chip in
+                    DecryptButton(action: { press(chip.question) }) {
+                        Text(chip.label)
+                            .font(Theme.Text.meta.mono(.medium))
+                            .foregroundStyle(Theme.accent)
+                            .padding(.horizontal, 10)
+                            .frame(minHeight: 44)
+                            .background(Capsule().fill(Theme.accent.opacity(0.08)))
+                            .overlay(Capsule().stroke(Theme.accent.opacity(0.35), lineWidth: 1))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!CommRules.canAsk(status: status))
+                    .opacity(CommRules.canAsk(status: status) ? 1 : 0.45)
+                    .accessibilityLabel(chip.label)
+                    .accessibilityHint(chip.question)
+                }
             }
-            .buttonStyle(.plain)
-            .disabled(!CommRules.canAsk(status: status))
-            .opacity(CommRules.canAsk(status: status) ? 1 : 0.45)
-            .accessibilityLabel("Ask for status and next steps")
-            Spacer(minLength: 0)
+            .padding(.horizontal, 12)
         }
-        .padding(.horizontal, 12)
     }
 
     /// The suggested questions, one scrolling row above the composer.
@@ -1001,12 +1006,23 @@ struct CommView: View {
         .accessibilityLabel("More for \(who)")
     }
 
+    /// His open single pick-one question, while a typed or spoken line may
+    /// answer it in the person's own words (`CommChat.answersInOwnWords`).
+    private var ownWordsQuestion: AgentQuestion? {
+        let open = (row?.0.questionList ?? []).filter { !$0.text.isEmpty || !$0.options.isEmpty }
+        guard let first = open.first,
+              CommChat.answersInOwnWords(questionCount: open.count, multiSelect: first.multiSelect,
+                                         optionCount: first.options.count) else { return nil }
+        return first
+    }
+
     private var composerRow: some View {
         HStack(alignment: .bottom, spacing: 8) {
             if pageHasMessages { moreMenu }
             CyberTextField(text: $draft,
                            placeholder: CommRules.canAsk(status: status)
-                               ? composerHint : "\(who) is \(status)",
+                               ? (ownWordsQuestion != nil ? CommChat.ownWordsPlaceholder : composerHint)
+                               : "\(who) is \(status)",
                            focused: $composerFocused,
                            busy: status == "thinking",
                            sentAt: sentAt,
@@ -1332,9 +1348,23 @@ struct CommView: View {
         var fields = ["session_id": sid, "text": line]
         if !photos.isEmpty { fields["attachments"] = photos.joined(separator: "\n") }
         let previous = sendChain
+        // His open single pick-one question: the line answers it in the
+        // person's own words instead of being typed (the Mac refuses a typed
+        // line while a question is open). Photos keep the typed route.
+        let own = photos.isEmpty ? ownWordsQuestion : nil
         sendChain = Task { @MainActor in
             // In order, one at a time: wait for the line before this one.
             await previous?.value
+            if let own {
+                let refusal = await AnswerBox.answerInOwnWords(
+                    text: CommRules.line(from: line), question: own,
+                    session: sid, client: client)
+                guard var held = echoes[sid],
+                      let at = held.firstIndex(where: { $0.id == echo.id }) else { return }
+                if refusal.isEmpty { held[at].taken = true } else { held[at].refusal = refusal }
+                echoes[sid] = held
+                return
+            }
             // No state re-read after the write: the bubble is already on
             // screen and the conversation follow says when it landed. The
             // re-read is what held the send lock for a minute from away.
@@ -1409,6 +1439,14 @@ struct CommView: View {
             word = "sent"
             if send(draft) {
                 armReading(baseline: heldBaseline, picked: false, answered: "")
+            }
+        case .other:
+            // Answers his open question in the person's own words: `send`
+            // routes the line to the own-words write while it is open. His
+            // next reply is read like a pick's, past the question it answered.
+            word = "other"
+            if send(draft), let asked = single {
+                armReading(baseline: heldBaseline, picked: true, answered: asked.id)
             }
         case .pick(let index):
             word = "picked"

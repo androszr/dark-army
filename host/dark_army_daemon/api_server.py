@@ -67,7 +67,8 @@ from . import (access_log, agent_report, attachments, bearings, board,
                devices, enrollment, event_log, fleet_figures, grok_billing,
                goals, image_preview, insights,
                lan_hosts, limits, live_activity, manual_check, merges,
-               maintenance, mission, phone_analytics, refusals, relay,
+               maintenance, mission, phone_analytics, procedure_check,
+               refusals, relay,
                scout_index, srp,
                steering,
                terminal_stream,
@@ -2361,6 +2362,16 @@ class ApiServer:
                 return 404, "text/plain; charset=utf-8", \
                     (setting_asks.NO_LIST_REFUSAL + "\n").encode("utf-8")
             return 200, "text/plain; charset=utf-8", text.encode("utf-8")
+        if request.path == "/api/claude-accounts" and request.method == "GET":
+            # An ungated loopback read like `/api/settings-list`: past
+            # `_loopback_host`, on no sealed door and no action list.
+            # Folders and a room bool only; never a reading, label, email
+            # or key (`docs/launch-accounts.md`, *Other apps on this Mac ask
+            # which account*). No Access-Control-Allow-Origin, ever.
+            read = getattr(self._daemon, "claude_accounts_read", None)
+            if not callable(read):
+                return 404, "application/json", b'{"error":"not found"}'
+            return 200, "application/json", json.dumps(read()).encode()
         if request.path == "/api/state/pretty" and request.method == "GET":
             # The same picture, indented — for a reader that works in lines.
             # `/api/state` is one line of ~100 KB, which Lead Agents'
@@ -2418,6 +2429,11 @@ class ApiServer:
         from . import chief as chief_mod
         if text == chief_mod.STATUS_LINE:
             tracker("chief_status_pressed", {"surface": "phone"}, source=source)
+            return
+        chip = chief_mod.chip_for(text)
+        if chip:
+            tracker("chief_chip_pressed", {"surface": "phone", "chip": chip},
+                    source=source)
 
     @staticmethod
     def _with_refusal_code(status: int, ctype: str, body: bytes) -> bytes:
@@ -5686,16 +5702,13 @@ class ApiServer:
             # deliberately not re-implemented here.
             session_id = payload.get("session_id", "")
             question_id = str(payload.get("question_id") or "")
-            try:
-                option_index = int(str(payload.get("option_index")))
-            except (TypeError, ValueError):
-                option_index = -1
-            if not session_id or option_index < 0:
+            parsed = self._answer_choice(payload)
+            if not session_id or parsed is None:
                 return 400, "application/json", json.dumps(
                     {"error": "unknown action", "action": action}
                 ).encode()
             return await self._answer_question(
-                session_id, question_id, option_index)
+                session_id, question_id, parsed[0], parsed[1])
         if action == "answer_questions":
             # The batch sibling: one ordered burst for a multi-question
             # dialog. Same shape as the singular branch — the guards that
@@ -8390,6 +8403,10 @@ class ApiServer:
                 # And the partner's, kept apart: `""` where it took no
                 # hand-off, which a client draws nothing for.
                 full["partner_words"] = work_record.partner_words(full)
+                # Which procedure rules the run kept (`procedure_check.words`):
+                # `""` for a run that was not checked, which draws nothing.
+                full["procedure_words"] = procedure_check.words(
+                    full.get("procedure"))
                 card["work_record_full"] = full
         # Opening a goal card asks for a fresh readiness reading: a dict
         # replace, no I/O, measured on the daemon's next pass.
@@ -9188,18 +9205,47 @@ class ApiServer:
             return None
         session_id = payload.get("session_id", "")
         question_id = str(payload.get("question_id") or "")
+        parsed = self._answer_choice(payload)
+        if parsed is None or not session_id:
+            return None
+        option_index, other_text = parsed
+        if other_text:
+            return session_id, question_id, option_index, other_text
+        return session_id, question_id, option_index
+
+    @staticmethod
+    def _answer_choice(payload: dict):
+        """`(option_index, other_text)` of an `answer_question` body, or None.
+
+        A pick carries `option_index`; an answer in the person's own words
+        carries `other_text` and **no** `option_index` (`-1` here). Both
+        together, a non-string `other_text` or a bad index is None (a 400).
+        The words themselves are judged by `BobDaemon.answer_question`.
+        """
+        raw_text = payload.get("other_text")
+        if raw_text is not None and not isinstance(raw_text, str):
+            return None
+        other_text = (raw_text or "").strip()
+        if other_text:
+            if payload.get("option_index") is not None:
+                return None
+            return -1, other_text
         try:
             option_index = int(str(payload.get("option_index")))
         except (TypeError, ValueError):
             return None
-        if not session_id or option_index < 0:
+        if option_index < 0:
             return None
-        return session_id, question_id, option_index
+        return option_index, ""
 
     async def _answer_question(self, session_id: str, question_id: str,
-                               option_index: int):
-        ok, detail = await self._daemon.answer_question(
-            session_id, question_id, option_index)
+                               option_index: int, other_text: str = ""):
+        if other_text:
+            ok, detail = await self._daemon.answer_question(
+                session_id, question_id, option_index, other_text=other_text)
+        else:
+            ok, detail = await self._daemon.answer_question(
+                session_id, question_id, option_index)
         body = json.dumps({"ok": ok, "detail": detail}).encode()
         return (200 if ok else 409), "application/json", body
 
@@ -9689,6 +9735,8 @@ class ApiServer:
                 # delegated, which a client draws nothing for.
                 record["shunt_words"] = work_record.shunt_words(record)
                 record["partner_words"] = work_record.partner_words(record)
+                record["procedure_words"] = procedure_check.words(
+                    record.get("procedure"))
             return 200, "application/json", json.dumps(
                 {"available": True, "generated_at": time.time(),
                  "record": record if isinstance(record, dict) else None,

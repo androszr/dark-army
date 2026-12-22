@@ -224,3 +224,11 @@ async def test_a_raising_analytics_sender_still_leaves_the_card_filed(
         assert store.get(reply["card_id"])["title"] == "Friction: x"
     finally:
         store.close()
+
+
+def test_the_dark_army_author_reads_workflow_and_is_one_definition():
+    from dark_army_daemon import daemon_repo_economy
+    assert card_source.source_of({"author": "dark-army"}) == "workflow"
+    assert card_source.AUTHOR_DARK_ARMY == "dark-army"
+    assert card_source.AUTHOR_DARK_ARMY_NAME == "Dark Army"
+    assert daemon_repo_economy.CARD_AUTHOR == card_source.AUTHOR_DARK_ARMY

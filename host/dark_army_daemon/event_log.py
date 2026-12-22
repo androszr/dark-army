@@ -98,6 +98,11 @@ KINDS = (
     "card_merged",
     "card_merge_blocked",
     "card_review_verdict",
+    # A landed merge's cleanup card (`merge_cleanup.py`): filed, left out
+    # because one already waits, or not writable. Words only.
+    "card_cleanup_filed",
+    "card_cleanup_skipped",
+    "card_cleanup_failed",
     # A step Dark Army was in the middle of when it was restarted and will
     # not repeat (`docs/action-journal.md`). Words only.
     "action_interrupted",
@@ -492,6 +497,16 @@ def sentence(kind: str, **fields) -> str:
                 "checks_failed": "stopped on failed checks"}.get(
                     state, "was turned away")
         return f"The merge of {title or 'a card'} {word}"
+    if kind == "card_cleanup_filed":
+        return (f"Dark Army filed a cleanup card after "
+                f"{title or 'a card'} was merged{_in(project)}")
+    if kind == "card_cleanup_skipped":
+        return (f"Dark Army filed no cleanup card after "
+                f"{title or 'a card'} was merged: one already waits"
+                f"{_in(project)}")
+    if kind == "card_cleanup_failed":
+        return (f"Dark Army could not file the cleanup card after "
+                f"{title or 'a card'} was merged{_in(project)}")
     if kind == "card_review_verdict":
         verdict = str(merged.get("verdict") or "").upper()
         word = {"SHIP": "ship it", "STOP": "stop"}.get(verdict, "no verdict")

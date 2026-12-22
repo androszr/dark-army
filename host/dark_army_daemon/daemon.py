@@ -45,6 +45,7 @@ from . import image_preview
 from . import comm_complete
 from . import alerts as alerting
 from . import backups
+from . import agent_models
 from . import analytics as analytics_mod
 from . import cpu_watch
 from . import account_handoff
@@ -68,6 +69,7 @@ from . import event_log
 from . import fleet_map
 from . import grok_events
 from . import prompt_dialogs
+from . import steering
 from . import grok_leader
 from . import grok_roster
 from . import history
@@ -1347,6 +1349,39 @@ def _dialog_has_summary(questions: list) -> bool:
 # and both surfaces offered the same tick boxes again.
 MULTI_SELECT_SUBMIT_KEYS = ("\x1b[A", "\x1b[6~", "\x1b[6~", "\x1b[B", "\r")
 
+# An answer in the person's own words (21 Dec 2026): the one-question
+# pick-one dialog's free-text row ("Type something else" on 2.1.352). Its key
+# handler is a compiled binary that was not read, so the burst models no key
+# sequence for it: it steps Down and reads the hosted screen after every step
+# (`prompt_dialogs.claude_own_words_row`). Three rules, each learnt the hard
+# way elsewhere in this file. **No digit is ever used to reach the row**: on
+# the pick-one widget a digit selects *and submits*, and what an `N+1` digit
+# does on the free-text row was not read. **Escape is never sent**: it
+# cancels his turn. **The words are typed only once the screen shows the row
+# focused and empty**, and the Enter follows only once the screen shows them
+# in that row.
+OWN_WORDS_STEP_KEY = "\x1b[B"
+OWN_WORDS_SUBMIT_KEYS = ("\r",)
+OWN_WORDS_MAX_CHARS = 500
+OWN_WORDS_SCREEN_WAIT_SECONDS = 1.0
+OWN_WORDS_SCREEN_POLL_SECONDS = 0.05
+OWN_WORDS_EMPTY_REFUSAL = "Type your answer first — nothing was typed."
+OWN_WORDS_ONE_LINE_REFUSAL = ("Your answer has to be one line of plain text "
+                              "\u2014 nothing was typed.")
+OWN_WORDS_TOO_LONG_REFUSAL = (f"That answer is longer than {OWN_WORDS_MAX_CHARS} "
+                              "characters \u2014 shorten it; nothing was typed.")
+OWN_WORDS_SHAPE_REFUSAL = ("Only a single pick-one question can be answered in "
+                           "your own words from here \u2014 answer it in the "
+                           "terminal.")
+OWN_WORDS_PROVIDER_REFUSAL = ("Only a Claude Code question can be answered in "
+                              "your own words from here \u2014 answer it in the "
+                              "terminal.")
+OWN_WORDS_ROW_NOT_SHOWN_REFUSAL = ("The terminal is not showing the question's "
+                                   "own-words row Dark Army expected \u2014 "
+                                   "nothing was typed; answer it there.")
+OWN_WORDS_NOT_SENT_REFUSAL = ("Your words are in the question's box but were "
+                              "not sent \u2014 finish it in the terminal.")
+
 # The removal reasons that mean the session is *gone*, as opposed to merely
 # dropped from our bookkeeping. Only these stamp `_grok_ended` — see
 # `_forget_session`. "evicted" is the one that must not: it is wall-clock
@@ -1652,6 +1687,17 @@ TRANSCRIPT_SCAN_INTERVAL = 900.0
 # chart of how little is left would be a poor trade, so a run above this
 # utilisation is skipped and retried on the next tick.
 THEME_LIMIT_SKIP_PCT = 90.0
+
+def _model_family(model) -> str:
+    """`opus` / `sonnet` / `haiku` / `other` / `none`, the analytics enum."""
+    text = str(model or "").lower()
+    if not text:
+        return "none"
+    for family in ("opus", "sonnet", "haiku"):
+        if family in text:
+            return family
+    return "other"
+
 
 def _origin_raw(raw, stub: dict, own_root: str) -> str:
     """The row's origin stamp: the recorded one, else `mission` for an
@@ -2556,6 +2602,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # `_work_open_tasks`' shape exactly: a set with a discarding
         # done-callback, so a task neither leaks nor is collected mid-flight.
         self._auto_start_tasks: set = set()
+        # The cleanup cards a landed merge files (`merge_cleanup.py`):
+        # `_auto_start_tasks`' shape, so a task neither leaks nor is collected.
+        self._cleanup_card_tasks: set = set()
         self._work_recorded: dict = {}
         # Writing a new card's instructions from its description
         # (card_prepare.py). Always offered; `prepare_card_text` is the
@@ -2722,7 +2771,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # Which model each agent and helper runs on: the machine-wide table
         # (`agent_models`, `{provider: {slot: model}}`) and the per-project
         # override map (`agent_models_by_root`, keyed on the canonical root),
-        # resolved by `_agent_model_for` at the four launch sites. Both are
+        # resolved by `_agent_model_for` (through `_role_launch`) at every launch site. Both are
         # fed by the menu-bar app from `preferences.json` and, like the
         # parallel overrides above, **replaced, never mutated**: written from
         # the AppKit thread, read on the loop.
@@ -2732,6 +2781,12 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # same way and read by `_agent_effort_for` beside the model.
         self.agent_efforts: dict = {}
         self.agent_effort_overrides: dict = {}
+        # What each launch meant to run on, `{origin stamp: {slot, model,
+        # effort, fallback, picked, at}}` (`_note_launch_plan`, bounded). The
+        # session that carries the stamp takes its entry as `launch_plan`
+        # (`_after_state_step`); sessions already announced to analytics.
+        self._launch_plans: dict = {}
+        self._model_checked: set = set()
         # Which Claude account a launch runs on (`launch_accounts.py`,
         # `docs/launch-accounts.md`): the switch, the person's registered
         # accounts (`[{id, label, config_dir, managed, status}]`) and the
@@ -6063,7 +6118,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         return True, ""
 
     async def answer_question(self, session_id: str, question_id: str,
-                              option_index: int) -> tuple[bool, str]:
+                              option_index: int,
+                              other_text: str = "") -> tuple[bool, str]:
         """Choose an option of the `AskUserQuestion` this session is stopped on.
 
         The channel cannot carry this — a pushed event queues *behind* the very
@@ -6081,12 +6137,39 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         moment the transcript carries its `tool_result` — which is the only
         proof the choice actually landed.
         """
-        return await self._steer(
-            "answer", session_id,
-            {"question_id": question_id, "option_index": option_index})
+        payload = {"question_id": question_id, "option_index": option_index}
+        if other_text:
+            # The person's own words, typed into the dialog's free-text row
+            # (`OWN_WORDS_*`). Only present when given, so every existing
+            # steering row and replay keeps its shape.
+            payload["other_text"] = other_text
+        return await self._steer("answer", session_id, payload)
+
+    def _own_words_refused(self, other_text: str, detail: str) -> tuple[bool, str]:
+        """A refusal of an own-words answer, counted once (no words)."""
+        if other_text:
+            self._track_own_words("refused", other_text)
+        return False, detail
+
+    def _track_own_words(self, outcome: str, text: str) -> None:
+        """`question_answered_own_words`: the outcome and a length bucket,
+        never the words, a question id or a session id. The property is
+        `door`, not `source`: `Analytics.track` stamps its own `source`."""
+        size = len(text or "")
+        try:
+            self.analytics().track("question_answered_own_words", {
+                "door": steering.CALLER.get().source,
+                "outcome": outcome,
+                "chars_bucket": ("lt_50" if size < 50
+                                 else "lt_200" if size < 200 else "gte_200"),
+            })
+        except Exception:  # pragma: no cover - a count never breaks a press
+            logger.debug("question_answered_own_words not counted",
+                         exc_info=True)
 
     async def _answer_question_now(self, session_id: str, question_id: str,
-                                   option_index: int) -> tuple[bool, str]:
+                                   option_index: int,
+                                   other_text: str = "") -> tuple[bool, str]:
         """The body of `answer_question`, run in the session's steering lane at its turn."""
         # One burst per session at a time — the batch verb's own rule, and it
         # has to hold across both verbs or it holds for neither: a singular
@@ -6094,15 +6177,17 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # in flight would interleave a digit and an Enter into the middle of
         # somebody else's answer on the same input line.
         if session_id in self._answering:
-            return False, ("Already typing an answer into that session — "
-                           "wait for it to finish.")
+            return self._own_words_refused(other_text, (
+                "Already typing an answer into that session — "
+                "wait for it to finish."))
         if session_id in self._prompts_by_session():
             # Same trap `wrap_up_session` and `_flush_auto_compacts` document,
             # and worse here: a relayed tool-approval dialog owns the input
             # line, and our Enter would confirm the *permission* dialog's
             # highlighted choice instead of ours.
-            return False, ("That session is waiting on a permission prompt — "
-                           "answer it first.")
+            return self._own_words_refused(other_text, (
+                "That session is waiting on a permission prompt — "
+                "answer it first."))
 
         # And the state at the instant of the act, which is the house rule for
         # every verb here that reaches into a session: `stop_session` re-checks
@@ -6134,11 +6219,13 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # `permission` branch never creates one — a late verb must not act
         # on a session that has ended.
         if not self._session_waiting_on_question(session_id):
-            return False, "That session is no longer waiting on a question."
+            return self._own_words_refused(
+                other_text, "That session is no longer waiting on a question.")
 
         q = self._questions.get(session_id)
         if not q:
-            return False, "That session is not waiting on a question."
+            return self._own_words_refused(
+                other_text, "That session is not waiting on a question.")
         # A dialog of several questions advances on each answer, so answering
         # just one leaves the rest standing on the terminal with nothing
         # saying so — the half-answer is refused in words instead. Only an
@@ -6146,9 +6233,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # batch verb.
         held_count = len(q.get("questions") or [])
         if held_count > 1:
-            return False, (f"This dialog asks {held_count} questions — answer "
-                           "them together (update Dark Army's panel or phone if you "
-                           "see no way to).")
+            return self._own_words_refused(other_text, (
+                f"This dialog asks {held_count} questions — answer "
+                "them together (update Dark Army's panel or phone if you "
+                "see no way to)."))
         # Matched on the tool_use id, so a verdict aimed at a question the
         # terminal already dealt with misses rather than landing on its
         # successor — the argument `answer_permission` makes for `request_id`.
@@ -6156,7 +6244,24 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # transcript that carried no id, must not be locked out.
         held_id = str(q.get("id") or "")
         if question_id and held_id and question_id != held_id:
-            return False, "That question has already been answered."
+            return self._own_words_refused(
+                other_text, "That question has already been answered.")
+        if other_text:
+            checked = self._own_words_checked(session_id, q, other_text)
+            if isinstance(checked, str):
+                return self._own_words_refused(other_text, checked)
+            q_first, text = checked
+            pid = None
+            st = self._session_states.get(session_id)
+            if st:
+                pid = self._ensure_session_pid(session_id, st)
+            if pid is None:
+                pid = self._roster_pid(session_id)
+            if not pid:
+                return self._own_words_refused(
+                    other_text, "No PID on record for this session.")
+            return await self._type_answer_burst(
+                session_id, pid, [q_first], [[]], other_text=text)
         options = q.get("options") or []
         # `< 9` because the digit keys are the whole route: only options 1–9
         # are reachable. A guard rather than a limit — MAX_OPTIONS is 4.
@@ -6183,6 +6288,30 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         q_first = listed[0] if listed else q
         return await self._type_answer_burst(
             session_id, pid, [q_first], [[option_index]])
+
+    def _own_words_checked(self, session_id: str, q: dict, other_text: str):
+        """`_answer_question_now`'s own-words guards, after its shared ones:
+        a refusal sentence, or `(the held question, the stripped words)`.
+        Pure judgement; the typing is `_type_answer_burst`'s."""
+        text = other_text.strip()
+        if not text:
+            return OWN_WORDS_EMPTY_REFUSAL
+        # Refused, never stripped: a silent strip changes what the person
+        # said (`message_card`'s and `TERMINAL_CONTROL_REFUSAL`'s house rule).
+        if any(ord(c) < 32 or ord(c) == 127 for c in text):
+            return OWN_WORDS_ONE_LINE_REFUSAL
+        if len(text) > OWN_WORDS_MAX_CHARS:
+            return OWN_WORDS_TOO_LONG_REFUSAL
+        if self._session_provider(session_id) in ("grok", "codex"):
+            return OWN_WORDS_PROVIDER_REFUSAL
+        listed = [item for item in (q.get("questions") or [])
+                  if isinstance(item, dict)]
+        q_first = listed[0] if listed else q
+        if (q_first.get("multi_select") is True
+                or q_first.get("has_preview") is True
+                or not (q_first.get("options") or [])):
+            return OWN_WORDS_SHAPE_REFUSAL
+        return q_first, text
 
     async def answer_questions(self, session_id: str, question_id: str,
                                option_indexes: list) -> tuple[bool, str]:
@@ -6313,7 +6442,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         return await self._type_answer_burst(session_id, pid, questions, groups)
 
     async def _type_answer_burst(self, session_id: str, pid: int,
-                                 questions: list, groups: list
+                                 questions: list, groups: list,
+                                 *, other_text: str = ""
                                  ) -> tuple[bool, str]:
         """Type one validated answer burst into the session's terminal.
 
@@ -6338,9 +6468,89 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         burst_intent = await self._journal_intent(
             await self._journal_begin("answer_burst", session_id),
             "answer_burst", session_id, "type",
-            {"session_id": session_id, "questions": len(questions)})
+            {"session_id": session_id, "questions": len(questions),
+             **({"own_words": True} if other_text else {})})
         burst_outcome, burst_reached = "failed", 0
+        own_outcome = "failed"
         try:
+            if other_text:
+                # The person's own words, typed into the free-text row. See
+                # `OWN_WORDS_*`: Down steps confirmed on the hosted screen,
+                # never a digit, never Escape; the words only once the row
+                # reads focused and empty; the Enter only once they show.
+                # The words never reach the journal, a capture or a count.
+                options = questions[0].get("options") or []
+                handle = self._pty_handle_for(session_id)
+                screen = self._pty.screen(handle) if handle else None
+                reading = (prompt_dialogs.claude_own_words_row(screen.text())
+                           if screen is not None else None)
+                if reading is None:
+                    own_outcome = "row_not_shown"
+                    return False, OWN_WORDS_ROW_NOT_SHOWN_REFUSAL
+                steps = 0
+                while reading is False and steps < len(options) + 2:
+                    if steps:
+                        await asyncio.sleep(QUESTION_KEY_GAP_SECONDS)
+                    result = await session_io.send_text(
+                        pid, "", OWN_WORDS_STEP_KEY, newline=False)
+                    if not (result and result.get("sent")):
+                        return False, (_typed_nothing_refusal(result)
+                                       or NO_TYPING_WINDOW_REFUSAL)
+                    steps += 1
+                    waited = 0.0
+                    while waited < OWN_WORDS_SCREEN_WAIT_SECONDS:
+                        await asyncio.sleep(OWN_WORDS_SCREEN_POLL_SECONDS)
+                        waited += OWN_WORDS_SCREEN_POLL_SECONDS
+                        now = prompt_dialogs.claude_own_words_row(screen.text())
+                        if now is not False:
+                            reading = now
+                            break
+                if reading is not True:
+                    own_outcome = "row_not_shown"
+                    return False, OWN_WORDS_ROW_NOT_SHOWN_REFUSAL
+                for start in range(0, len(other_text), TERMINAL_WRITE_CHUNK):
+                    if start:
+                        await asyncio.sleep(TERMINAL_WRITE_CHUNK_GAP_SECONDS)
+                    result = await session_io.send_text(
+                        pid, "", other_text[start:start + TERMINAL_WRITE_CHUNK],
+                        newline=False)
+                    if not (result and result.get("sent")):
+                        return False, (_typed_nothing_refusal(result)
+                                       or NO_TYPING_WINDOW_REFUSAL)
+                shown = False
+                waited = 0.0
+                while True:
+                    if prompt_dialogs.claude_own_words_typed(
+                            screen.text(), other_text):
+                        shown = True
+                        break
+                    if waited >= OWN_WORDS_SCREEN_WAIT_SECONDS:
+                        break
+                    await asyncio.sleep(OWN_WORDS_SCREEN_POLL_SECONDS)
+                    waited += OWN_WORDS_SCREEN_POLL_SECONDS
+                if not shown:
+                    own_outcome = "not_sent"
+                    return False, OWN_WORDS_NOT_SENT_REFUSAL
+                for keystroke in OWN_WORDS_SUBMIT_KEYS:
+                    await asyncio.sleep(QUESTION_KEY_GAP_SECONDS)
+                    result = await session_io.send_text(
+                        pid, "", keystroke, newline=False)
+                    if not (result and result.get("sent")):
+                        own_outcome = "not_sent"
+                        return False, OWN_WORDS_NOT_SENT_REFUSAL
+                own_outcome = "typed"
+                burst_outcome, burst_reached = "typed", 1
+                if capture is not None:
+                    capture.submit("finish", "question:" + session_id,
+                                   "delivered_unconfirmed",
+                                   "Answer sent in the person's own words",
+                                   "keystrokes delivered; execution not confirmed",
+                                   episode_id=episode_id or "missing")
+                logger.info("Answered a question on %s in the person's own "
+                            "words via %s", session_id[:12],
+                            result.get("terminalName")
+                            or result.get("matchedBy") or "terminal")
+                return True, ""
             # `reached` counts the questions whose first digit landed: on a
             # later failure inside that question the terminal is on it and
             # the count says so; on a first-digit failure the previous
@@ -6406,6 +6616,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             burst_outcome, burst_reached = "typed", reached
         finally:
             self._answering.discard(session_id)
+            if other_text:
+                self._track_own_words(own_outcome, other_text)
             await self._journal_result(burst_intent, burst_outcome, "",
                                        {"reached": burst_reached})
 
@@ -7330,6 +7542,14 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # stores and publishes exactly what it did before origins existed.
         if origin_stamp and not entry.get("origin"):
             entry["origin"] = origin_stamp[:origin.MAX_STAMP_CHARS]
+        # The plan its launch site noted for that stamp: absent for every
+        # session Dark Army did not open with a role.
+        if entry.get("origin") and not entry.get("launch_plan"):
+            plans = self.__dict__.get("_launch_plans", {})
+            plan = (plans.pop("sid:" + session_id, None)
+                    or plans.pop(entry["origin"], None))
+            if plan:
+                entry["launch_plan"] = plan
         return entry
 
     def _touch_session(self, session_id: str, now: float) -> None:
@@ -7348,6 +7568,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         kept = (self._session_states.get(session_id) or {}).get("origin")
         if kept:
             fresh["origin"] = kept
+        kept_plan = (self._session_states.get(session_id) or {}).get(
+            "launch_plan")
+        if kept_plan:
+            fresh["launch_plan"] = kept_plan
         self._session_states[session_id] = fresh
 
     def _step_tool_use(self, session_id: str, step) -> None:
@@ -10697,6 +10921,46 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 extra.append(Path(folder) / "projects")
         return ss.resolve_transcript(sid, extra_dirs=extra)
 
+    def _compose_model_note(self, sid, entry, stub, stats, by) -> None:
+        """Publish `model_role`, `model_line` and `model_off_plan` on a row
+        whose launch had a plan (`agent_models.model_note`); the keys stay
+        absent for an unattributed row, so its snapshot is byte-identical.
+        The first time the note leaves `unknown` the session is counted once
+        (`session_model_checked`)."""
+        plan = ((self._session_states.get(sid) or {}).get("launch_plan")
+                or stub.get("launch_plan"))
+        if not isinstance(plan, dict) or not plan:
+            slot = agent_models.role_for_origin(
+                by, self._is_chief_session(sid)) if by else ""
+            if slot:
+                entry["model_role"] = slot
+            return
+        observed = str(getattr(stats, "model", "") or "")
+        state, words = agent_models.model_note(
+            plan, observed, str(getattr(stats, "effort", "") or ""))
+        slot = str(plan.get("slot") or "")
+        if slot:
+            entry["model_role"] = slot
+        if words:
+            entry["model_line"] = words
+        if state in ("fallback", "differs"):
+            entry["model_off_plan"] = True
+        checked = self.__dict__.get("_model_checked")
+        if (state != "unknown" and checked is not None and sid not in checked
+                and plan.get("model") is not None):
+            checked.add(sid)
+            try:
+                self.analytics().track("session_model_checked", {
+                    "role": slot or "none",
+                    "planned_family": _model_family(
+                        plan.get("preferred") or plan.get("model")),
+                    "observed_family": _model_family(observed),
+                    "state": state,
+                    "picked": str(plan.get("picked") or "table"),
+                })
+            except Exception:  # noqa: BLE001 - analytics never blocks a snapshot
+                logger.debug("session_model_checked not sent", exc_info=True)
+
     def _enrich_agent_stubs(self, stubs: list[dict]) -> dict:
         """Resolve + parse each stub's transcript and group by category. Blocking
         file I/O — run off the event loop (executor). Only one enrichment runs at
@@ -10858,7 +11122,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                     name = self._review_run_name(stamped_run["card_id"]) or name
             entry = {k: v for k, v in stub.items()
                      if k not in ("_category", "_codex_stats",
-                                  "_codex_metrics", "origin")}
+                                  "_codex_metrics", "origin", "launch_plan")}
             entry["name"] = name
             # The identity, as opposed to the description above. Held separately
             # rather than folded into `name` so a surface can show both — the
@@ -10903,6 +11167,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 entry["origin_card"] = stamped["card_id"]
                 entry["origin_line"] = origin.sentence(
                     stamped["by"], origin_title, stamped["stage"])
+            self._compose_model_note(
+                sid, entry, stub, stats, stamped.get("by", "") if stamped else "")
             if stamped and stamped["by"] == "card-start":
                 slug = card_area_by_id.get(stamped["card_id"], "")
                 if slug:
@@ -15912,6 +16178,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # in `_enrich_agent_stubs`: the raw stamp is a key, not a caption.
         if state.get("origin"):
             stub["origin"] = state["origin"]
+        if state.get("launch_plan"):
+            stub["launch_plan"] = state["launch_plan"]
         # Same reason as origin: `_forget_session` pops the state, and the
         # finished row still has to say the tab was gone.
         if state.get("tab_gone"):

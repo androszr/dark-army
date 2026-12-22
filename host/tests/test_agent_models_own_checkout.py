@@ -196,7 +196,8 @@ def test_effort_pin_own_checkout_pins_the_effort_line_of_every_brief_and_shim(
     # An untouched role keeps the shipped Codex level and no other line.
     assert _effort_line(root / ".codex/agents/bc-planner.toml") == (
         'model_reasoning_effort = "high"')
-    assert _effort_line(root / ".claude/agents/bc-planner.md") == ""
+    assert _effort_line(root / ".claude/agents/bc-planner.md") == (
+        "effort: " + agent_models.SHIPPED_EFFORTS["claude"]["planner"])
     # A hand-named brief is never touched.
     assert _effort_line(root / ".claude/agents/mission-control.md") == ""
     # A second pass changes nothing; Default removes the line again.

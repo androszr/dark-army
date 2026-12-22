@@ -18,6 +18,9 @@ ASK = ("Done. Question for the Chief Agent: Push this?\n"
        "1. Push now \u2014 ships it\n2) Hold - wait for CI\n3. Stand by")
 
 
+ASK2 = ASK.replace("Push this?", "Push that?")
+
+
 def test_parse_ask_reads_a_question_and_its_options():
     got = chief.parse_ask(ASK)
     assert got["question"] == "Push this?"
@@ -59,11 +62,15 @@ async def test_two_asks_in_one_pass_queue_two_and_the_baseline_none(
     d._agents_snapshot_cache = _rows(l1=ASK, l2=ASK)
     await d._chief_pass(1000.0)                    # the baseline
     assert d._chief_state()["open_asks"] == []
+    # The same question again is not carried: the baseline had it.
     d._agents_snapshot_cache = _rows(l1=ASK + " ", l2=ASK + "  ")
+    await d._chief_pass(1005.0)
+    assert d._chief_state()["open_asks"] == []
+    d._agents_snapshot_cache = _rows(l1=ASK2, l2=ASK2 + "  ")
     await d._chief_pass(1010.0)
     asks = d._chief_state()["open_asks"]
     assert {a["session_id"] for a in asks} == {"l1", "l2"}
-    assert asks[0]["question"] == "Push this?" and len(asks[0]["options"]) == 3
+    assert asks[0]["question"] == "Push that?" and len(asks[0]["options"]) == 3
     # Asking again from the same session replaces its entry.
     d._agents_snapshot_cache = _rows(
         l1="Question for the Chief Agent: Again?\n1. Yes", l2=ASK + "  ")
@@ -77,7 +84,9 @@ async def _queued(d, monkeypatch):
     _two_asking(d, monkeypatch)
     d._agents_snapshot_cache = _rows(l1="quiet", l2="quiet")
     await d._chief_pass(1000.0)
-    d._agents_snapshot_cache = _rows(l1=ASK, l2=ASK + " ")
+    _queued.n = getattr(_queued, "n", 0) + 1
+    fresh = ASK.replace("Push this?", f"Push this {_queued.n}?")
+    d._agents_snapshot_cache = _rows(l1=fresh, l2=fresh + " ")
     await d._chief_pass(1010.0)
     assert len(d._chief_state()["open_asks"]) == 2
 

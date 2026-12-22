@@ -1848,6 +1848,15 @@ struct Agent: Decodable, Identifiable {
     var originBy = ""
     var originCard = ""
     var originLine = ""
+    /// What this session was meant to run on and whether it does: its role,
+    /// model and thinking level from the approved table
+    /// (`agent_models.ROLE_TABLE`), or where it really ran when that differs.
+    /// **Composed by the daemon and drawn verbatim** (`originLine`'s rule);
+    /// all three keys are absent on a session with no role and from an older
+    /// daemon, and absent draws nothing.
+    var modelLine = ""
+    var modelOffPlan = false
+    var modelRole = ""
     /// The one sentence about an account hand-off — "Handing off to Work:
     /// asking for a brief", "Took over from Main at 90% of five hours" —
     /// composed by the daemon and drawn verbatim under `originLine`. Absent
@@ -1974,6 +1983,9 @@ struct Agent: Decodable, Identifiable {
         case originBy = "origin_by"
         case originCard = "origin_card"
         case originLine = "origin_line"
+        case modelLine = "model_line"
+        case modelOffPlan = "model_off_plan"
+        case modelRole = "model_role"
         case handoffLine = "handoff_line"
         case area
         case areaLine = "area_line"
@@ -2020,6 +2032,9 @@ struct Agent: Decodable, Identifiable {
         originBy = c.value(.originBy, "")
         originCard = c.value(.originCard, "")
         originLine = c.value(.originLine, "")
+        modelLine = c.value(.modelLine, "")
+        modelOffPlan = c.value(.modelOffPlan, false)
+        modelRole = c.value(.modelRole, "")
         handoffLine = c.value(.handoffLine, "")
         area = c.value(.area, "")
         areaLine = c.value(.areaLine, "")
@@ -3316,6 +3331,9 @@ struct WorkRecord: Decodable, Equatable {
     var partnerTurns: Int?
     var partnerCostUsd: Double?
     var partnerWords = ""
+    /// The procedure line the Mac's daemon writes (`procedure_words`); empty
+    /// for a run that was not checked and for an older daemon.
+    var procedureWords = ""
 
     enum CodingKeys: String, CodingKey {
         case verdict, report, summary, files
@@ -3340,6 +3358,7 @@ struct WorkRecord: Decodable, Equatable {
         case partnerTurns = "partner_turns"
         case partnerCostUsd = "partner_cost_usd"
         case partnerWords = "partner_words"
+        case procedureWords = "procedure_words"
     }
 
     init(from decoder: Decoder) throws {
@@ -3369,6 +3388,7 @@ struct WorkRecord: Decodable, Equatable {
         partnerTurns = c.maybe(.partnerTurns)
         partnerCostUsd = c.maybe(.partnerCostUsd)
         partnerWords = c.value(.partnerWords, "")
+        procedureWords = c.value(.procedureWords, "")
     }
 }
 
@@ -4542,6 +4562,10 @@ struct RunHealth: Decodable, Equatable {
     var attempts = 0
     var returns = 0
     var fixRounds: Int?
+    /// Failed tool calls (quantised) and their most common kind, a closed key
+    /// `RunHealthLine.failureWord` spells; absent where not counted.
+    var failedCalls: Int?
+    var failedKind = ""
     /// The effort the running session itself reported (`stats.effort`), `""`
     /// where unknown or from an older daemon — drawn verbatim, never derived.
     var effort = ""
@@ -4557,6 +4581,8 @@ struct RunHealth: Decodable, Equatable {
         case tokensK = "tokens_k"
         case ctxPct = "ctx_pct"
         case fixRounds = "fix_rounds"
+        case failedCalls = "failed_calls"
+        case failedKind = "failed_kind"
     }
 
     init(from decoder: Decoder) throws {
@@ -4571,6 +4597,8 @@ struct RunHealth: Decodable, Equatable {
         attempts = c.value(.attempts, 0)
         returns = c.value(.returns, 0)
         fixRounds = c.maybe(.fixRounds)
+        failedCalls = c.maybe(.failedCalls)
+        failedKind = c.value(.failedKind, "")
         effort = c.value(.effort, "")
         attention = c.value(.attention, false)
         live = c.value(.live, false)
