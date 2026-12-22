@@ -1203,7 +1203,10 @@ async def test_a_refused_stored_address_is_one_warning(
         assert health["status"] == 0 and health["failures"] == 0
         assert daemon.devices_snapshot()["relay_ws_health"]["state"] == \
             relay_ws.HEALTH_BAD_ADDRESS
-        warnings = [r for r in caplog.records if r.levelno >= logging.WARNING]
+        # The connector's own line; the store says once, separately, that it
+        # refused the address (`relay._settle_addresses`).
+        warnings = [r for r in caplog.records if r.levelno >= logging.WARNING
+                    and "relay address refused" not in r.getMessage()]
         assert len(warnings) == 1, [r.getMessage() for r in caplog.records]
         assert "must start with wss://" in warnings[0].getMessage()
         assert "relay socket" in warnings[0].getMessage()

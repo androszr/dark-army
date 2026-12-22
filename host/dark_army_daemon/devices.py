@@ -188,6 +188,7 @@ def save(data: dict) -> bool:
     """Write the ledger atomically at 0600. First create uses ``O_EXCL``;
     later writes tmp+replace, enrollment's shape, so a crash mid-save cannot
     truncate a live file to empty."""
+    paths.refuse_real_state(paths.DEVICES_PATH)
     paths.ensure_state_dir()
     path = paths.DEVICES_PATH
     payload = json.dumps(data, indent=2).encode("utf-8")

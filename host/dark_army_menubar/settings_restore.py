@@ -137,13 +137,7 @@ def restore(path=None, prev=None, *, stamp: str, now=None) -> Outcome:
     aside copy; a failure at any point leaves the current file as it was."""
     path = Path(PREFS_PATH if path is None else path)
     prev = Path(PREFS_PREV_PATH if prev is None else prev)
-    if paths.running_under_pytest():
-        resolved = path.resolve()
-        for real in paths.real_state_dirs():
-            if resolved == real or real in resolved.parents:
-                raise RuntimeError(
-                    "save_preferences refused a write into the real state "
-                    "folder under pytest")
+    paths.refuse_real_state(path)
     p = _read(prev)
     if p.state == "missing":
         return _refuse("refused_missing", "There is no last-good copy to put back.")

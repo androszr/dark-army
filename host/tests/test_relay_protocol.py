@@ -361,3 +361,156 @@ def test_send_ctr_never_reuses_across_a_crash(store):
     relay.reset()  # crash
     fresh = relay.next_send_ctr("dev-1")
     assert fresh > used[-1]
+
+
+# ── addresses that can never work ────────────────────────────────────────────
+
+_BAD = {"url": ["http://127.0.0.1:50208", "http://mailbox.example",
+                "https://", "https://localhost", "https://box.localhost",
+                "https://127.0.0.1", "https://[::1]", "https://0.0.0.0",
+                "https://127.1", "https://[::ffff:127.0.0.1]",
+                "https://mail box.example", "https://mailbox.example:port"],
+        "ws_url": ["ws://127.0.0.1:50208", "ws://relay.example", "wss://",
+                   "wss://localhost", "wss://[::1]:9"]}
+
+
+@pytest.fixture
+def real_rule(enforce_relay_address):
+    """The shipped rule: the loopback seam off."""
+
+
+@pytest.mark.parametrize("key,bad", [(k, v) for k, vs in _BAD.items()
+                                     for v in vs])
+def test_a_bad_address_is_refused_on_load_and_save(store, real_rule, key, bad):
+    lane = "mailbox" if key == "url" else "socket"
+    store.write_text(json.dumps({"channels": {}, key: bad}))
+    relay.invalidate()
+    assert relay.load()[key] == ""
+    assert relay.address_refused(lane) is True
+    data = relay.load()
+    data[key] = bad
+    assert relay.save(data)
+    assert json.loads(store.read_text())[key] == ""
+    setter = relay.set_url if key == "url" else relay.set_ws_url
+    ok, detail = setter(bad)
+    assert ok is False and detail
+
+
+def test_a_loopback_host_gets_its_own_sentence(store, real_rule):
+    ok, detail = relay.set_url("https://localhost")
+    assert ok is False and "this computer" in detail
+
+
+def test_the_last_good_address_is_used_and_load_never_writes(store, real_rule):
+    assert relay.set_url("https://good.example", "pw")[0]
+    assert relay.set_ws_url("wss://good.example")[0]
+    assert relay.create_channel("dev-1")
+    data = json.loads(store.read_text())
+    assert data["url_good"] == "https://good.example"
+    assert data["ws_url_good"] == "wss://good.example"
+    data["url"] = "http://127.0.0.1:50208"
+    data["ws_url"] = "ws://127.0.0.1:1"
+    store.write_text(json.dumps(data))
+    before = store.read_bytes()
+    relay.invalidate()
+    assert relay.get_url() == "https://good.example"
+    assert relay.get_ws_url() == "wss://good.example"
+    assert relay.address_refused("mailbox") is False
+    assert store.read_bytes() == before
+    assert relay.save(relay.load())
+    healed = json.loads(store.read_text())
+    assert healed["url"] == "https://good.example"
+    assert healed["push_secret"] == "pw"
+    assert healed["channels"] == data["channels"]
+
+
+def test_clearing_an_address_clears_the_remembered_one(store, real_rule):
+    assert relay.set_url("https://good.example")[0]
+    assert relay.set_url("")[0]
+    data = json.loads(store.read_text())
+    assert data["url"] == "" and data["url_good"] == ""
+    assert relay.set_ws_url("wss://good.example")[0]
+    assert relay.set_ws_url("")[0]
+    assert json.loads(store.read_text())["ws_url_good"] == ""
+
+
+def test_a_valid_address_beats_a_stale_good_one(store, real_rule):
+    store.write_text(json.dumps({"url": "https://new.example",
+                                 "url_good": "https://old.example"}))
+    relay.invalidate()
+    assert relay.get_url() == "https://new.example"
+
+
+def test_a_file_with_no_remembered_address_reads(store, real_rule):
+    store.write_text(json.dumps({"url": "https://only.example"}))
+    relay.invalidate()
+    assert relay.get_url() == "https://only.example"
+
+
+def test_the_warning_never_holds_the_address(store, real_rule, caplog):
+    store.write_text(json.dumps({"url": "http://127.0.0.1:50208",
+                                 "push_secret": "hunter2"}))
+    with caplog.at_level("WARNING"):
+        for _ in range(3):
+            relay.invalidate()
+            relay.load()
+    lines = [r.getMessage() for r in caplog.records
+             if "relay address" in r.getMessage()]
+    assert len(lines) == 1
+    assert "50208" not in lines[0] and "hunter2" not in lines[0]
+
+
+@pytest.mark.parametrize("key,lane,bad", [
+    ("url", "mailbox", "http://127.0.0.1:50208"),
+    ("ws_url", "socket", "ws://127.0.0.1:1")])
+def test_a_refusal_survives_a_save_and_a_restart(store, real_rule, key, lane,
+                                                 bad):
+    store.write_text(json.dumps({"channels": {}, key: bad}))
+    relay.invalidate()
+    assert relay.save(relay.load())
+    assert json.loads(store.read_text())[f"{key}_refused"] is True
+    relay.reset()
+    assert relay.load()[key] == ""
+    assert relay.address_refused(lane) is True
+
+
+@pytest.mark.parametrize("setter,key,lane,good", [
+    (relay.set_url, "url", "mailbox", "https://good.example"),
+    (relay.set_ws_url, "ws_url", "socket", "wss://good.example")])
+@pytest.mark.parametrize("clear", [False, True], ids=["replace", "clear"])
+def test_setting_or_clearing_forgets_the_refusal(store, real_rule, setter, key,
+                                                 lane, good, clear):
+    store.write_text(json.dumps(
+        {"channels": {}, key: "", f"{key}_refused": True}))
+    relay.invalidate()
+    relay.load()
+    assert relay.address_refused(lane) is True
+    assert setter("" if clear else good)[0]
+    relay.reset()
+    relay.load()
+    assert f"{key}_refused" not in json.loads(store.read_text())
+    assert relay.address_refused(lane) is False
+
+
+def test_a_valid_address_written_by_an_older_build_forgets_the_refusal(
+        store, real_rule):
+    store.write_text(json.dumps(
+        {"url": "https://good.example", "url_refused": True}))
+    relay.invalidate()
+    assert "url_refused" not in relay.load()
+    assert relay.address_refused("mailbox") is False
+
+
+@pytest.mark.parametrize("setter,scheme", [(relay.set_url, "https"),
+                                           (relay.set_ws_url, "wss")])
+def test_a_refused_address_says_what_is_wrong(store, real_rule, setter, scheme):
+    for bad in ("localhost", "127.0.0.1", "0.0.0.0", "[::1]",
+                "localhost:port"):
+        ok, detail = setter(f"{scheme}://{bad}")
+        assert ok is False and "this computer" in detail, bad
+    ok, detail = setter(f"{scheme}:///path")
+    assert ok is False and "this computer" in detail
+    for bad in ("mail box.example", "relay.example:port",
+                "relay.example:99999", "[relay"):
+        ok, detail = setter(f"{scheme}://{bad}")
+        assert ok is False and "not a valid web address" in detail, bad

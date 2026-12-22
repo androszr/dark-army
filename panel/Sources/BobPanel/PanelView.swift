@@ -755,6 +755,9 @@ struct PanelView: View {
             // built against the macOS 26 SDK, painted over the whole bar
             // (a blank row beside the traffic lights).
             .zIndex(1)
+            // The away link's outage, on every page.
+            AwayLinkBanner(outage: snapshot.devices.awayOutage,
+                           frameClock: snapshot.generatedAt)
             HStack(spacing: 0) {
                 // The project rail down the left edge is the window's project
                 // selection (`ProjectRail.swift`): the board shows what it
