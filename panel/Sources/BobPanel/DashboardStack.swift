@@ -72,36 +72,32 @@ struct DashStripCell: View {
     private var list: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(rows.prefix(DashboardDense.listCap)) { row in
-                Button {
-                    listed = false
-                    row.action()
-                } label: {
-                    Text(row.title).font(Theme.mono(11)).foregroundStyle(Theme.phosphorBright)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 12).padding(.vertical, 5)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .clickable()
+                listRow(row.title, ink: Theme.phosphorBright, action: row.action)
             }
             if rows.count > DashboardDense.listCap {
-                Button {
-                    listed = false
-                    onMore()
-                } label: {
-                    Text("\(rows.count - DashboardDense.listCap) more on the board")
-                        .font(Theme.mono(11)).foregroundStyle(Theme.phosphor)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 12).padding(.vertical, 5)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .clickable()
+                listRow("\(rows.count - DashboardDense.listCap) more on the board",
+                        ink: Theme.phosphor, action: onMore)
             }
         }
         .frame(width: 300)
         .padding(.vertical, 6)
+    }
+
+    /// One line of the list: a press closes the list, then acts.
+    private func listRow(_ title: String, ink: Color,
+                         action: @escaping () -> Void) -> some View {
+        Button {
+            listed = false
+            action()
+        } label: {
+            Text(title).font(Theme.mono(11)).foregroundStyle(ink)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12).padding(.vertical, 5)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .clickable()
     }
 }
 
@@ -246,6 +242,27 @@ struct DashLandedRow: View {
     }
 }
 
+/// The foot of a capped list: "show all N" while rows are left over, "show
+/// fewer" once opened past the cap.
+struct DashShowAll: View {
+    let total: Int
+    let cap: Int
+    @Binding var expanded: Bool
+    var size: CGFloat = 9
+    var padding: CGFloat = 0
+
+    var body: some View {
+        if total > cap {
+            Button(expanded ? "show fewer" : "show all \(total)") { expanded.toggle() }
+                .buttonStyle(.plain)
+                .font(Theme.mono(size))
+                .foregroundStyle(Theme.phosphor)
+                .clickable()
+                .padding(padding)
+        }
+    }
+}
+
 /// The column beside the Map: what needs the person, what is being worked
 /// on and what just landed. Its natural height, no scroll of its own.
 struct DashboardStack: View {
@@ -277,15 +294,14 @@ struct DashboardStack: View {
                 ForEach(needs.prefix(waiting.rows)) { item in
                     DashNeedsRow(item: item, face: face(item.sessionId), onOpen: onOpenItem)
                 }
-                showAll(total: needs.count, more: waiting.more, cap: Self.needsCap,
-                        expanded: $needsExpanded)
+                DashShowAll(total: needs.count, cap: Self.needsCap, expanded: $needsExpanded)
             }
             section("under way", count: underWay.count, empty: "nothing in progress") {
                 ForEach(underWay.prefix(working.rows)) { card in
                     DashUnderWayRow(card: card, face: face(card.sessionId), onVerb: onCardVerb)
                 }
-                showAll(total: underWay.count, more: working.more, cap: Self.underWayCap,
-                        expanded: $underWayExpanded)
+                DashShowAll(total: underWay.count, cap: Self.underWayCap,
+                            expanded: $underWayExpanded)
             }
             section("recently landed", count: min(landed.count, Self.landedCap),
                     empty: "nothing new") {
@@ -314,18 +330,5 @@ struct DashboardStack: View {
         .padding(.horizontal, 10).padding(.vertical, 6)
         .background(RoundedRectangle(cornerRadius: Theme.corner).fill(Theme.card))
         .overlay(RoundedRectangle(cornerRadius: Theme.corner).stroke(Theme.rule, lineWidth: 1))
-    }
-
-    @ViewBuilder
-    private func showAll(total: Int, more: Int, cap: Int, expanded: Binding<Bool>) -> some View {
-        if more > 0 || (expanded.wrappedValue && total > cap) {
-            Button(more > 0 ? "show all \(total)" : "show fewer") {
-                expanded.wrappedValue.toggle()
-            }
-            .buttonStyle(.plain)
-            .font(Theme.mono(9))
-            .foregroundStyle(Theme.phosphor)
-            .clickable()
-        }
     }
 }
