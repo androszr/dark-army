@@ -135,6 +135,23 @@ def test_old_names_are_read_through_the_stored_initialiser():
     assert "pendingUsage = true" in router
 
 
+def test_a_fresh_launch_reads_the_named_launch_tab():
+    app = _read(APP)
+    assert "static let launch: PhoneTab = .dashboard" in _enum(app, "PhoneTab")
+    assert "@State private var selectedTab: PhoneTab = .launch\n" in app
+    assert "selectedTab = PhoneTab(stored: saved.tab) ?? .launch\n" in app
+
+
+def test_every_word_a_notification_may_carry_is_checked_below():
+    """`PushRoute.words` is the closed set; each is asked of the compiled
+    enum in `test_old_tab_names_land_on_the_menu`."""
+    push = _read(PHONE / "Push.swift")
+    words = re.search(r"static let words: Set<String> = \[([^\]]*)\]", push)
+    assert words
+    assert set(re.findall(r'"([a-z]+)"', words.group(1))) == {
+        "needs", "worktrees", "scouting"}
+
+
 @pytest.mark.slow
 @pytest.mark.skipif(shutil.which("swiftc") is None, reason="needs swiftc")
 def test_old_tab_names_land_on_the_menu(tmp_path):
@@ -145,6 +162,7 @@ def test_old_tab_names_land_on_the_menu(tmp_path):
         _enum(_read(APP), "PhoneTab"),
         """
 func check(_ ok: Bool, _ what: String) { if !ok { print(what); exit(1) } }
+check(PhoneTab.launch == .dashboard, "a fresh launch opens the dashboard")
 check(PhoneTab(stored: "usage") == .menu, "usage")
 check(PhoneTab(stored: "comm") == .comm, "comm")
 check(MenuSection(rawValue: "comm") == .comm, "comm section")
