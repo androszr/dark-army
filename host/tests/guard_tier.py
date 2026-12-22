@@ -124,6 +124,7 @@ SAFETY: frozenset[str] = frozenset({
     "test_backups.py",
     "test_state_dir_isolation.py",
     "test_state_dir_permissions.py",
+    "test_state_fence.py",
     "test_jobs_store.py",
     "test_hooks_install.py",
     "test_worktree_remove.py",
