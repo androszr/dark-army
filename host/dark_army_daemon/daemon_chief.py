@@ -2433,10 +2433,12 @@ class ChiefMixin:
     async def _queue_ready_sweep(self, state: dict) -> None:
         """A `plan` item leaves once its card is queued, started or gone, a
         `merge` item once a merge is under way or done or the card leaves
-        Done. It waits for the first board snapshot; a card trimmed from the
-        snapshot is read from the store."""
+        Done. It waits for the first board snapshot, and while the board
+        cannot be read nothing leaves; a card trimmed from the snapshot is
+        read from the store."""
         board = getattr(self, "_board_state", None)
-        if not isinstance(board, dict) or "cards" not in board:
+        if (not isinstance(board, dict) or "cards" not in board
+                or board.get("available") is False):
             return
         for ask in list(state.get("open_asks") or []):
             ready = ask.get("ready")
@@ -2445,7 +2447,12 @@ class ChiefMixin:
             cid = str(ask.get("card_id") or "")
             card = self._queue_board_card(cid)
             if self._board is not None:
-                row = await self._board_call("get", cid)
+                try:
+                    row = await self._board_call("get", cid)
+                except Exception:         # never at the briefing's expense
+                    logger.warning("could not read a ready item's card",
+                                   exc_info=True)
+                    continue
                 if row:
                     card = {**row, **(self._queue_board_card(cid) or {})}
             elif card is None:

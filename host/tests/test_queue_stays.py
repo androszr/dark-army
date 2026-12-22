@@ -483,6 +483,47 @@ async def test_the_ready_sweep_waits_for_a_board_and_reads_the_store(
 
 
 @pytest.mark.asyncio
+async def test_a_board_that_cannot_be_read_keeps_a_ready_item(
+        daemon, monkeypatch):
+    d, store = daemon
+    _as_bob(d, monkeypatch)
+    _board(d, _card("m", "done", worktree_branch="b"))
+    assert d.chief_queue_file("bob", "Merge?", ready="merge", card_id="m")[0]
+    state = d._chief_state()
+
+    def broken(cid):
+        raise OSError("disk")
+
+    monkeypatch.setattr(store, "get", broken)
+    await d._queue_ready_sweep(state)            # the pass goes on
+    assert len(state["open_asks"]) == 1
+    monkeypatch.setattr(store, "get", lambda cid: None)
+    d._board_state = {"available": False, "cards": []}
+    await d._queue_ready_sweep(state)
+    assert len(state["open_asks"]) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("free", [True, False])
+async def test_a_replacing_hand_off_settles_only_what_it_answers(
+        daemon, monkeypatch, free):
+    d, _store = daemon
+    await _asked(d, monkeypatch)
+    _reply(d, monkeypatch)
+    monkeypatch.setattr(d, "_delegate_free", lambda entry, **kw: free)
+    monkeypatch.setattr(d, "_delegate_queued", AsyncMock())
+    ok, detail = await d.chief_delegate("bob", "mission", "changed: go left",
+                                        tab="main", replaces=True)
+    assert ok, detail
+    assert "Which folder?" in detail and "l1" in _sids(d)
+    ok, detail = await d.chief_delegate(
+        "bob", "mission", "Docs", tab="main", replaces=True,
+        answers_question="Which folder")
+    assert ok, detail
+    assert _sids(d) == ["l2"]
+
+
+@pytest.mark.asyncio
 async def test_the_channel_request_files_a_ready_card(daemon, monkeypatch):
     d, store = daemon
     _as_bob(d, monkeypatch)
