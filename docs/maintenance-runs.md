@@ -19,7 +19,11 @@ and every bound is decided by Dark Army, never by the run:
 
 1. The master switch `maintenance_enabled` is **off by default**, not in
    `first_run.FIRST_RUN_PREFERENCES`, and each chore has its own switch
-   (`maintenance_docs`, `maintenance_sweep`, on under the master).
+   (`maintenance_docs`, `maintenance_sweep`, on under the master;
+   `maintenance_crew`, **off even under the master**, because it spends more
+   of the allowance and an upgrade must not start it where maintenance is
+   already on: `Chore.default_on`, read by `maintenance.prefs`, the daemon's
+   start-up dict and the menu-bar app alike).
 2. `board_dispatch_enabled` must be on: the desk switch gates everything and
    the phone cannot turn it on.
 3. A run starts only inside the **night window**: `maintenance_hour` to
@@ -97,9 +101,9 @@ master switch is off. A raise is logged and the next tick still comes.
 changes, so the section is news when a line changes and never on the clock;
 the menu-bar setters ask for it over the loop (`call_soon_threadsafe`).
 
-## The two chores
+## The three chores
 
-Both are `maintenance.CHORES`, with their own brief, constant opening prompt
+All are `maintenance.CHORES`, with their own brief, constant opening prompt
 and `--allowed-tools` narrowing: the checkout's `Read(//<root>/**)`, `Grep`,
 `Glob`, the exact commands the brief runs, `Edit(//<root>/scout/**)` and the
 one card verb. **Never a bare `Read`, `Bash(*)` or a write outside `scout/`.**
@@ -112,6 +116,10 @@ one card verb. **Never a bare `Read`, `Bash(*)` or a write outside `scout/`.**
   `git branch --merged`. It deletes nothing: DELETE stays the person's press
   (`docs/card-worktrees.md`), and scratch stays with the automatic sweeper
   (`scratch_sweep.py`).
+
+- **`crew`** (Crew check): grades yesterday's finished card runs and proposes
+  the brief fix (*The crew check*, below). It runs no command but the report
+  checker and `date`.
 
 Each writes `scout/<YYYY-MM-DD>-maintenance-<id>/report.md` in the scout
 shape (`- **Card:** none — scheduled maintenance`), checked by
@@ -182,6 +190,99 @@ ignores a project's allow entries for an untrusted folder):
 A rule that stops matching turns every night into a stuck prompt, so
 re-measure after a CLI major version.
 
+## The crew check
+
+The third chore reads Dark Army's own crew at work and writes the morning
+report that names which brief, skill or `CLAUDE.md` line made yesterday's
+runs waste effort. It is `maintenance.CHORES`' `crew`, with
+`prepares_input=True`, and its code is `crew_check.py` (pure) with
+`_crew_prepare` in `daemon_maintenance.py`.
+
+**The input.** `start_maintenance` calls `_maintenance_prepare` after
+`resolve_executable` and **before** the day mark. `_crew_prepare` reads
+`BoardStore.finished_runs_between` for the 24 hours ending when tonight's
+window opened (`crew_check.window`), then does everything that blocks in one
+executor hop, `crew_check.prepare_folder`. The read joins `cards.project`,
+the enrolled label, never `card_runs.root`: a card run's root is often its
+worktree and a root filter silently misses those runs. An open run, a run
+with no session and another project's run are never read. A run whose
+transcript `_claude_transcript` cannot find (Codex, Grok, pruned) is dropped
+before sampling and counted in `available` only. At most `MAX_SAMPLED` (8)
+runs are kept, the ones with the smallest `sha256(card_id + day)`:
+deterministic, and not biased to the newest.
+
+**Condensing and privacy.** Each run becomes `runs/<n>.md` under
+`scout/<day>-maintenance-crew/` (folder 0700, files 0600, `scout/` git-ignored)
+beside `input.json`. A file holds what the person asked, each tool the run
+used with its `is_error` flag and failure class, the skills and briefs loaded
+(with their digests, `skill_costs.file_version` for a brief), the prose
+volume, the final message and Dark Army's own figures. **No tool output text
+is ever kept**, only class and flag, and a `user` row the harness wrote (a `!`
+command's output, a background task's result, a compaction summary) is not
+taken for the person's words; a non-shell tool's input shrinks to its
+path-like keys; every string passes `issue_report.redact` (secrets, the home
+folder) whole, before any clip; a file with a NUL byte is refused; a read stops at
+`MAX_TRANSCRIPT_BYTES` (32 MiB) and says so. Every file stays under
+`RUN_FILE_LINES` (500) lines, because the shunt guard refuses a whole-file
+read over 1200 lines inside the run and the run cannot use the shunt skill.
+The raw session record is never handed over and nothing from a transcript
+reaches analytics or the ledger.
+
+**Two figures are not recomputed.** The failed-call count and its top class
+come from the run-health ledger's frozen reading (`failed_calls`,
+`failed_kind`); the procedure result from the `card_runs` `procedure` column
+(`procedure_check.py`). The per-call trail is evidence for the grader, never a
+second total, and the report prints no failed-call total computed from it. A
+missing figure reads `not recorded`, never 0. `crew_check.procedure_score`
+maps the procedure result to a band (all kept 1, one missed 0.8, two 0.4,
+more 0.2) and **overrides** whatever the model wrote for `procedure`.
+
+**The scorecards** are `.claude/rubrics/{efficiency,procedure,tests,verbosity}.md`:
+four bands (1, 0.8, 0.4, 0.2), each one observable behaviour, and the rule
+line *A mistake a skill, brief line or check would have prevented still
+counts: name that file.* "Pass" is 0.8 or 1.
+
+**The run** (`CREW_BRIEF`) scores each run, writes `report.md` (opening with
+the input's `approval.line`, then the before/after lines, then a per-run
+table, then the failures grouped by the file to blame with one proposed diff
+under `proposed/` each, **never applied**), writes `grades.json` and files at
+most one `Crew:` card for the top group, skipping a fix already in the input's
+`open_crew_titles`. It holds no `loop.py dedup` allow: that needs a `*` the
+wildcard test forbids, so the daemon hands the open `Crew:` titles in the input
+instead, and the one-card-a-day rung bounds the cost of a miss. A night with no
+finished runs opens no session and spends no allowance: the day is still
+written, as a lasting line (`NO_RUNS_LINE`), or every tick in the window would
+re-read the board.
+
+**Grades ingestion and the ledger.** At preparation Dark Army records the
+night's own `{nonce, runs: [{card_id, at, procedure_score, loaded}]}` in the
+ledger (`nights`, newest 30). The next night's preparation folds the earlier
+`grades.json` files in (`crew_check.ingest`) only where the file's `nonce`
+equals **that record's**; the folder's `input.json` is the run's to read and
+rewrite, so it is never an authority. `loaded` is cleaned to `{kind, name,
+version}` (kind `skill` or `brief`, a plain name, a hex digest) and nothing
+else. A `grades.json` of an unexpected shape is counted as dropped, and a
+folder that fails to parse is marked ingested, so the next night moves on.
+`validate_grades` keeps card ids the night listed, scores in the four bands, Dark Army's own `procedure`
+score, and blame paths that are relative, free of `..`, exist and start with
+`.claude/`, `docs/`, `CLAUDE.md` or `AGENTS.md`. No reason text is stored.
+`paths.CREW_GRADES_PATH` (`crew-grades.json`, 0600, `_PRIVATE_FILES`):
+`{version: 1, grades: {card_id: {day, at, scores, loaded, blame}}, filed:
+[{card_id, day, group, state, settled_at, merged_at}], ingested: [day]}`,
+newest `LEDGER_MAX` (500) within `LEDGER_DAYS` (90), forward-compatible like
+the maintenance ledger. A card the run files is entered `open` by
+`_maintenance_card_commit` and settles to `merged` (its `merge_state`) or
+`gone` (the board no longer has it), sticky; `merged_at` is the card's
+`updated_at`, which the merge stamps, never the earlier `done_at`. `approval` and `before_after`
+turn that into the report's opening figures: Crew cards merged against
+deleted, and for each card merged in the last two weeks the efficiency pass
+rate of runs that loaded the edited file in the week before and the week after
+(a side with no runs is `None`, never 0%). Three analytics events:
+`crew_check_prepared`, `crew_grades_recorded`, `crew_card_settled`.
+
+**What the suite cannot see.** The chore's permission spellings against the
+installed CLI, and a real night's run: re-measure after a CLI major version.
+
 ## The card rung
 
 A card request from a session whose stored origin parses as `maintenance` is
@@ -219,8 +320,8 @@ to a stamp. Any other session is untouched.
 
 ## What is not here
 
-The dependency audit and the retrospective scout chores (they plug into
-`CHORES`), chores in other projects (the agent pack would carry the brief),
+The dependency audit (it plugs into `CHORES`; the weekly retrospective landed
+as a scout card, `tools/retro.py`, not as a chore), chores in other projects (the agent pack would carry the brief),
 chores that edit, a run closing its own terminal (`close-out.sh --close` means
 the person asked in words), and anything that deletes. The v1 chores run in
 Dark Army's own checkout only. The docs chore's failure count is not a

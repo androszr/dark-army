@@ -245,6 +245,14 @@ An enum, a count and a duration only; never a link, a question or an answer
 | `magpie_link_sent` | the phone's `magpie_add` is answered | `outcome` (`ok` / `refused` / `failed`), `refusal_code` (`magpie_off`, `magpie_missing`, `bad_link`, `too_many`, `enqueue_failed` or `none`), `surface` (`phone`) | Is the phone's Magpie used to send links, and what refuses it? | live |
 | `magpie_question_asked` | a `magpie_ask` ends or is refused | `outcome` (`answered` / `failed` / `timed_out` / `refused`), `sources_count`, `seconds` | Do the phone's questions to the knowledge base get answered, and how long do they take? | live |
 
+### Crew check
+
+| Event | When it fires | Properties | Question it answers | Status |
+|---|---|---|---|---|
+| `crew_check_prepared` | the daemon finishes tonight's Crew check preparation (`daemon_maintenance.py`) | `outcome` (`prepared` / `no_runs` / `failed`), `available`, `sampled`, `truncated` | Does Crew check earn its tokens, or is it idle for want of finished runs? | live |
+| `crew_grades_recorded` | a night's `grades.json` is ingested into the grades ledger | `runs`, `pass_efficiency`, `pass_tests`, `pass_verbosity`, `pass_procedure`, `groups`, `dropped`, `card_filed` (bool) | Does the efficiency pass rate rise over the weeks? | live |
+| `crew_card_settled` | a filed Crew card first reads merged or deleted | `state` (`merged` / `gone`), `days` | Are Crew cards merged rather than deleted? | live |
+
 ### Planned (from backlog plans)
 
 | Event | When it fires | Properties | Question it answers | Status |

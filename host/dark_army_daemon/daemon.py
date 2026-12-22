@@ -2493,7 +2493,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # mutated**, and the scheduler reads it on the loop at each tick.
         self.maintenance_enabled: bool = False
         self.maintenance_hour: int = maintenance.DEFAULT_HOUR
-        self.maintenance_chores: dict = {c.id: True for c in maintenance.CHORES}
+        self.maintenance_chores: dict = {c.id: c.default_on
+                                        for c in maintenance.CHORES}
         # Reply by typing onto the session's own input line (`_reply_by_typing`)
         # rather than only through the channel. Same plain-attribute shape:
         # read on the loop at the moment of the reply and on the snapshot
