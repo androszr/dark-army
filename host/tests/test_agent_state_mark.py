@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 MAC = ROOT / "panel" / "Sources" / "BobPanel"
 PHONE = ROOT / "ios" / "BobPhone"
 
-MAC_SURFACES = ("ProcessTable", "ProjectTabs", "TerminalsPane", "InboxView",
+MAC_SURFACES = ("ProcessTable", "ProjectTabs", "TerminalsPane",
                 "FleetMapView", "AgentDetailPane", "BoardCardView", "BoardCardSheet")
 PHONE_SURFACES = ("ProcessTable", "NeedsYouView", "AgentDetailView", "BoardView")
 
@@ -184,9 +184,6 @@ def test_removal_of_the_signals_that_only_repeated_the_mark():
 
 
 def test_keeps_the_list_accents_and_the_hidden_mark():
-    inbox = _text(MAC / "InboxView.swift")
-    entry = inbox[inbox.index("private func entry("):]
-    assert ".fill(Theme.needsYou)" in entry and ".frame(width: 3)" in entry
     needs = _text(PHONE / "NeedsYouView.swift")
     row = needs[needs.index("struct InboxRow: View"):]
     assert "Rectangle().fill(Theme.needsYou).frame(width: 2)" in row

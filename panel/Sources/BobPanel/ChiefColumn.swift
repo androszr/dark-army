@@ -3,25 +3,21 @@ import SwiftUI
 /// **The Chief Agent's column** (`plans/2026-12-21-chief-column-dashboard-map.md`):
 /// the window's right side on every top view, in place of the Inbox / Agents /
 /// Map / Chief tab strip. From the top: his face and mood, a one-line count of
-/// the team, a short Needs you list (the inbox, its rows and presses
-/// unchanged), the questions his delegates queued for him, then his chat with
+/// the team, the person's question queue, then his chat with
 /// its fixed question dock and the composer with hold-to-talk filling the rest.
+/// The column draws no Needs you list (`plans/2026-12-21-remove-chief-column-needs-you.md`):
+/// the top bar's waiting tally opens the top waiting entry instead.
 ///
 /// The column only arranges what the panel hands it; every verb is the
 /// panel's own. **Each of his questions shows once, in his chat's dock**
-/// (21 Dec 2026, after the first build drew it three times): the Needs you
-/// section counts it and points at the dock in one line, never a copy; the
-/// transcript keeps a one-line stub (`CommAskStub.line`). His chat is mounted
+/// (21 Dec 2026, after the first build drew it three times): the counts'
+/// tally counts it, never a copy; the transcript keeps a one-line stub (`CommAskStub.line`). His chat is mounted
 /// once: here, unless his conversation fills the middle column, in which case
 /// the slot shows his team instead (`ChiefTeam.swift`) and a link brings his
 /// chat back (`ChiefPlacement.slot`).
 enum ChiefColumnRules {
-    /// Needs you rows visible before the list scrolls: about four.
-    static let needsMaxHeight: CGFloat = 232
-    /// The delegates' queue's cap, so the chat keeps the room.
-    static let asksMaxHeight: CGFloat = 150
-    /// How long a jump to Needs you lights it.
-    static let flashSeconds: Double = 1.4
+    /// The question queue's cap, so the chat keeps the room: three lanes fit.
+    static let asksMaxHeight: CGFloat = 220
     /// The corner-office scene, at the header's right beside his name: a
     /// low header (21 Dec 2026), the scene's own 96 × 28 shape.
     static let officeHeight: CGFloat = 48
@@ -38,21 +34,6 @@ enum ChiefColumnRules {
     /// counts' "need you" tally is the column's one needs-you signal.
     static func headerAlerts(_ mood: ChiefBannerRules.Mood) -> Bool { false }
 
-    /// Whether the Needs you section is drawn as a list: only while the
-    /// inbox holds something. His own question is never a row here — its
-    /// words are in his dock.
-    static func listsNeeds(count: Int) -> Bool { count > 0 }
-
-    /// What the Needs you section draws (24 Dec 2026, after the person saw
-    /// "needs you" three times in one column): the inbox's rows when it
-    /// holds any; nothing at all while only his own question waits (the dock
-    /// has it, the tally counts it); one quiet line when nothing waits.
-    enum NeedsSection: Equatable { case list, hidden, nothing }
-    static func needsSection(inbox: Int, chiefAsking: Bool) -> NeedsSection {
-        if inbox > 0 { return .list }
-        return chiefAsking ? .hidden : .nothing
-    }
-
     /// Whether the delegates' queue is drawn: only while it holds a question
     /// and he is not asking one himself — his question *is* the queue's
     /// question carried to the person, so both would say it twice.
@@ -66,14 +47,13 @@ enum ChiefColumnRules {
 
     /// Every surface in the column that says "something needs you", for one
     /// state — the test pins it to one while he asks.
-    static func needsSignals(mood: ChiefBannerRules.Mood, inbox: Int, chiefAsking: Bool,
+    static func needsSignals(mood: ChiefBannerRules.Mood, chiefAsking: Bool,
                              tally: Int, delegateAsks: Int) -> [String] {
         var out: [String] = []
         if tally > 0 { out.append("tally") }
         if headerAlerts(mood) || headline(mood) == ChiefBannerRules.line(.needsYou) {
             out.append("header")
         }
-        if needsSection(inbox: inbox, chiefAsking: chiefAsking) == .list { out.append("needs") }
         if chiefAsking, showsAsks(count: delegateAsks, chiefAsking: chiefAsking) {
             out.append("queue")
         }
@@ -125,28 +105,20 @@ enum ChiefPlacement {
     static func flippedForChat(preference: Bool) -> Bool { !preference }
 }
 
-struct ChiefColumn<Counts: View, Needs: View, Asks: View, Chat: View, Team: View>: View {
+struct ChiefColumn<Counts: View, Asks: View, Chat: View, Team: View>: View {
     @ObservedObject var client: DaemonClient
-    /// What the inbox holds, the same number the brand bar draws.
-    let inboxCount: Int
     /// The Terminals view is open on Lead Agents (its Chief tab may be the
     /// one showing).
     let missionShown: Bool
-    /// Bumped by a jump to Needs you (the bar's status tally, a banner tap):
-    /// the section lights for a moment.
-    let flash: Int
     let hasOwnQuestion: Bool
     let onOpenChief: () -> Void
     @ViewBuilder let counts: () -> Counts
-    @ViewBuilder let needs: () -> Needs
     @ViewBuilder let asks: () -> Asks
     @ViewBuilder let chat: () -> Chat
     @ViewBuilder let team: () -> Team
 
-    @State private var lit = false
     @ObservedObject private var tabChoice = MissionTabChoice.shared
     @ObservedObject private var teamChoice = ChiefTeamChoice.shared
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var mood: ChiefBannerRules.Mood { ChiefBannerRules.mood(in: client.snapshot) }
 
@@ -186,11 +158,10 @@ struct ChiefColumn<Counts: View, Needs: View, Asks: View, Chat: View, Team: View
             header
             counts()
             Divider()
-            needsSection
             if ChiefColumnRules.showsAsks(count: client.snapshot.mission.chiefAsks.count,
                                           chiefAsking: hasOwnQuestion) {
                 // Clipped: a capped frame does not clip in SwiftUI, and the
-                // first build's taller card drew over Needs you and the chat.
+                // first build's taller card drew over the chat.
                 asks()
                     .frame(maxHeight: ChiefColumnRules.asksMaxHeight)
                     .clipped()
@@ -209,7 +180,6 @@ struct ChiefColumn<Counts: View, Needs: View, Asks: View, Chat: View, Team: View
             }
         }
         .backgroundUnlessGlass(Theme.bg)
-        .onChange(of: flash) { _, _ in light() }
         .onAppear { if slot == .team { trackTeamShown() } }
         .onChange(of: slot) { _, now in if now == .team { trackTeamShown() } }
         // The pin never outlives the reason for it: gone when the middle
@@ -262,44 +232,6 @@ struct ChiefColumn<Counts: View, Needs: View, Asks: View, Chat: View, Team: View
         .accessibilityHint(ChiefAgent.openHint)
     }
 
-    @ViewBuilder
-    private var needsSection: some View {
-        switch ChiefColumnRules.needsSection(inbox: inboxCount, chiefAsking: hasOwnQuestion) {
-        case .hidden:
-            EmptyView()
-        case .list, .nothing:
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 6) {
-                    Text("NEEDS YOU")
-                        .font(Theme.mono(10, weight: .semibold))
-                        .tracking(0.8)
-                        .foregroundStyle(inboxCount > 0 ? Theme.needsYou : Theme.faint)
-                    if inboxCount > 0 {
-                        Text("\(inboxCount)")
-                            .font(Theme.mono(10, weight: .semibold))
-                            .foregroundStyle(Theme.needsYou)
-                    }
-                    Spacer()
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6)
-                if inboxCount > 0 {
-                    needs()
-                        .frame(maxHeight: ChiefColumnRules.needsMaxHeight)
-                        .clipped()
-                } else {
-                    Text("Nothing needs you.")
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.dim)
-                        .padding(.horizontal, 14)
-                        .padding(.bottom, 8)
-                }
-                Divider()
-            }
-            .background(lit ? Theme.needsYou.opacity(0.12) : Color.clear)
-        }
-    }
-
     private var showTeamBar: some View {
         HStack {
             Button {
@@ -316,13 +248,5 @@ struct ChiefColumn<Counts: View, Needs: View, Asks: View, Chat: View, Team: View
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
-    }
-
-    private func light() {
-        Motion.animate(.easeOut(duration: 0.2), reduced: reduceMotion) { lit = true }
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(ChiefColumnRules.flashSeconds))
-            Motion.animate(.easeOut(duration: 0.4), reduced: reduceMotion) { lit = false }
-        }
     }
 }

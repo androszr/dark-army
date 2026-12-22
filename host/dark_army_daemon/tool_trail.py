@@ -13,10 +13,11 @@ reads those blocks, incrementally, by byte offset.
 test on the descriptor, never a `stat` first — a FIFO at that name must not
 block the executor for ever. A NUL byte refuses the read.
 
-**Output text never leaves this module** beyond three things: the failure
-class, the signature (a hash) and `error_head`, the first 200 characters of
-the first line, which stays in memory for the stuck-turn judge and is never
-stored or printed.
+**Output text never leaves this module** beyond four things: the failure
+class, the run-wide failure kind (`run_failure_kind`, one of
+`RUN_FAILURE_KINDS`), the signature (a hash) and `error_head`, the first 200
+characters of the first line, which stays in memory for the stuck-turn judge
+and is never stored or printed.
 """
 
 from __future__ import annotations
@@ -170,6 +171,12 @@ def _blocks(row, calls: list, results: list) -> None:
                                 "text": _text_of(block.get("content"))})
 
 
+def result_text(content) -> str:
+    """The text of a `tool_result` block's `content`, clipped to
+    `CLASS_LOOK_BYTES`. Memory only."""
+    return _text_of(content)
+
+
 def _text_of(content) -> str:
     if isinstance(content, str):
         return content[:CLASS_LOOK_BYTES]
@@ -212,6 +219,44 @@ def failure_class(text) -> str:
     if _SHELL_NOT_FOUND_RE.search(head):
         return NOT_FOUND
     return OTHER
+
+
+#: The closed set of kinds a run's failed tool calls are sorted into, in the
+#: order a tie is broken (`run_health.top_failure_kind`). Never widened by
+#: tool output: a result is classed by `run_failure_kind` and by nothing else.
+RUN_FAILURE_KINDS = ("blocked", "bad_input", "module_missing", "not_found",
+                     "shell_exit", "tool_server", "other")
+#: A refusal, not a fault: a person's or the harness's "no".
+_BLOCKED_PREFIXES = (
+    "Permission for this action was denied",
+    "Permission to use ",
+    "The user doesn't want to proceed",
+    "[Request interrupted by user",
+    "The server-side auto mode classifier",
+    "<tool_use_error>Blocked:",
+)
+
+
+def run_failure_kind(name, text) -> str:
+    """One of `RUN_FAILURE_KINDS` for a failed call: a refusal, a bad input,
+    a missing module or command, a shell exit, a tool-server error, or
+    `other`. Pure; `failure_class` is left alone because it feeds
+    `signature` and `repo_facts`. No text leaves the function."""
+    head = str(text or "")[:CLASS_LOOK_BYTES].strip()
+    if head.startswith(_BLOCKED_PREFIXES):
+        return "blocked"
+    if head.startswith("<tool_use_error>"):
+        return "bad_input"
+    cls = failure_class(head)
+    if cls == MODULE_MISSING:
+        return "module_missing"
+    if cls == NOT_FOUND:
+        return "not_found"
+    if _EXIT_RE.match(head) is not None:
+        return "shell_exit"
+    if str(name or "").startswith("mcp__"):
+        return "tool_server"
+    return "other"
 
 
 def _first_line(text) -> str:
