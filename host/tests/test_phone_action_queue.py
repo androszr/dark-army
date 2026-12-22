@@ -242,7 +242,8 @@ func runScript(_ steps: [[String: String]], snapshot: Snapshot?) {
             bind(step, r.id)
         case "markSending": ledger.markSending(id(step))
         case "accept":
-            ledger.accept(id(step), revision: step["revision"].flatMap(Int.init))
+            ledger.accept(id(step), revision: step["revision"].flatMap(Int.init),
+                          now: step["now"].flatMap(Double.init) ?? Date().timeIntervalSince1970)
             ledger.answeredInPart(id(step), detail: step["detail"] ?? "")
         case "grewWords":
             print("WORDS4:\(step["attempts"] ?? "") \(ReceiptLedger.groupGrewWords(attempts: Int(step["attempts"] ?? "") ?? 0))")
@@ -258,7 +259,8 @@ func runScript(_ steps: [[String: String]], snapshot: Snapshot?) {
         case "refuse":
             ledger.refuse(id(step), detail: step["detail"] ?? "",
                           surfaced: step["surfaced"] == "1",
-                          refusal: step["refusal"] ?? "")
+                          refusal: step["refusal"] ?? "",
+                          now: step["now"].flatMap(Double.init) ?? Date().timeIntervalSince1970)
         case "holdOff": ledger.holdOff(id(step))
         case "gaveUp": ledger.gaveUp(id(step), why: step["why"] ?? ReceiptLedger.gaveUpLine)
         case "faceNeeded": ledger.gaveUp(id(step), why: ReceiptLedger.faceNeededLine)
@@ -277,7 +279,13 @@ func runScript(_ steps: [[String: String]], snapshot: Snapshot?) {
             }
         case "read": ledger.read(id(step))
         case "releaseHolds": ledger.releaseHolds()
-        case "settled": if let snap = snapshot { ledger.settled(against: snap) }
+        case "settled":
+            if let snap = snapshot {
+                ledger.settled(
+                    against: snap,
+                    askedAt: step["askedAt"].flatMap(Double.init) ?? .greatestFiniteMagnitude,
+                    now: step["now"].flatMap(Double.init) ?? Date().timeIntervalSince1970)
+            }
         case "settledOn":
             if let data = step["later"]?.data(using: .utf8),
                let later = try? JSONDecoder().decode(Snapshot.self, from: data) {
@@ -290,7 +298,8 @@ func runScript(_ steps: [[String: String]], snapshot: Snapshot?) {
             return ["name": name, "state": r.state.rawValue, "authorised": r.authorised,
                     "heldUntil": r.heldUntil, "attempts": r.attempts,
                     "createdAt": r.createdAt, "lastError": r.lastError, "statusWord": r.statusWord,
-                    "scope": r.scope, "subject": r.subject, "effect": "\(r.effect)"]
+                    "scope": r.scope, "subject": r.subject, "effect": "\(r.effect)",
+                    "landedStamp": r.landedStamp]
         }
         let data = try! JSONSerialization.data(withJSONObject: rows)
         print("LEDGER " + String(decoding: data, as: UTF8.self))
@@ -904,7 +913,7 @@ def test_a_reply_on_a_row_that_keeps_waiting_closes_done_after_the_hold(queue_bi
     out = _run(queue_bin, {"receipts": rows, "now": 1000.5 + 10})
     assert out["HOLD"] == "1,1,0"
     receipts = _text("Receipts.swift")
-    settled = _block(receipts, "    func settled(against snapshot: Snapshot)", 900)
+    settled = _block(receipts, "    func settled(against snapshot: Snapshot,", 1100)
     assert "|| Self.holdExpired(receipts[index], now: now)" in settled
     assert "static let replyHold: TimeInterval = 10" in receipts
 
@@ -1061,7 +1070,7 @@ def test_a_successful_poll_releases_the_transport_backoff(queue_bin):
     assert rows["sent"]["state"] == "sent" and rows["sent"]["heldUntil"] == 0
     assert rows["stuck"]["state"] == "stuck" and rows["stuck"]["heldUntil"] > 0
     client = _text("Client.swift")
-    for site in [i for i in range(len(client)) if client.startswith("receipts.settled(against: snapshot)", i)]:
+    for site in [i for i in range(len(client)) if client.startswith("receipts.settled(against: snapshot,", i)]:
         assert "receipts.releaseHolds()" in client[site - 400:site], "released before settled"
 
 
@@ -1458,7 +1467,7 @@ def test_a_new_press_replaces_the_failed_one(queue_bin):
     assert set(rows) == {"o", "b"}
 
 
-@pytest.mark.parametrize("listed,state", [([], "done"), ([{"id": "1"}], "stuck")])
+@pytest.mark.parametrize("listed,state", [([], "done"), ([{"id": "1"}], "accepted")])
 def test_no_longer_waiting_is_done_only_when_the_item_is_gone(
         queue_bin, listed, state):
     _, rows = _queue_run(queue_bin, [
@@ -1467,6 +1476,45 @@ def test_no_longer_waiting_is_done_only_when_the_item_is_gone(
          "detail": "that question is no longer waiting"},
         {"op": "settled"}], _queue_snapshot(*listed))
     assert rows["a"]["state"] == state
+
+
+def test_a_lost_reply_fails_only_on_a_picture_asked_for_afterwards(queue_bin):
+    refused = [_press("a", "1", option="1"), {"op": "markSending", "ref": "a"},
+               {"op": "refuse", "ref": "a", "now": "1000",
+                "detail": "that question is no longer waiting"}]
+    listed = _queue_snapshot({"id": "1"})
+    for asked in ("0", "999"):
+        _, rows = _queue_run(queue_bin, refused + [
+            {"op": "settled", "askedAt": asked, "now": "1100"}], listed)
+        assert rows["a"]["state"] == "accepted", asked
+    _, rows = _queue_run(queue_bin, refused + [
+        {"op": "settled", "askedAt": "1050", "now": "1100"}], listed)
+    assert rows["a"]["state"] == "stuck"
+    assert rows["a"]["lastError"].startswith("The Mac still lists this question")
+    assert rows["a"]["statusWord"] == "STUCK"
+
+
+def test_a_second_option_on_a_lost_reply_is_a_duplicate(queue_bin):
+    out, rows = _queue_run(queue_bin, [
+        _press("a", "1", option="1"), {"op": "markSending", "ref": "a"},
+        {"op": "refuse", "ref": "a",
+         "detail": "that question is no longer waiting"},
+        _press("b", "1", option="2")])
+    assert out["DUPPRESS:b"] == "true" and set(rows) == {"a"}
+
+
+@pytest.mark.parametrize("sends,state", [(1, "stuck"), (2, "accepted")])
+def test_a_group_refusal_waits_only_on_a_resend(queue_bin, sends, state):
+    """On a first send nothing went out, so the press fails at once."""
+    script = [{"op": "queuePress", "as": "g", "group": "G"},
+              {"op": "markSending", "ref": "g"}]
+    if sends == 2:
+        script += [{"op": "holdOff", "ref": "g"},
+                   {"op": "markSending", "ref": "g"}]
+    script.append({"op": "refuse", "ref": "g",
+                   "detail": "nothing in that group can be answered together"})
+    _, rows = _queue_run(queue_bin, script, _group("1", "2"))
+    assert (rows["g"]["attempts"], rows["g"]["state"]) == (sends, state)
 
 
 def test_the_queue_list_names_no_scope_as_a_subject(queue_bin):
