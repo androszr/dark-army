@@ -546,6 +546,14 @@ final class PhoneAnalytics {
         ])
     }
 
+    /// A chip tap on the Board changed the project. `scope` is `one` or
+    /// `all`, never a project name; `scrolled` says the list was off its top.
+    func boardProjectChosen(scope: String, scrolled: Bool) {
+        track("phone_board_project_chosen", [
+            "scope": .word(scope), "scrolled": .flag(scrolled),
+        ])
+    }
+
     /// A range chip was pressed on the History screen's insights. `range` is
     /// `7d`, `30d` or `90d`, never anything typed.
     func historyRangeChanged(range: String) {
