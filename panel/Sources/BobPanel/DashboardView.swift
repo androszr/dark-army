@@ -1,9 +1,8 @@
 import SwiftUI
 
-/// The dashboard: one page across both of the window's halves — the board's
-/// and the rail's — with what needs a decision, the live fleet, the
-/// pipeline, the budgets and the machine itself, each a jump to where it is
-/// handled.
+/// The dashboard: the wide pane's page, fitted to one screen — a strip of
+/// five counts, the Map beside what needs the person, what is under way and
+/// what landed, then the limits, the machine and who is using it.
 ///
 /// It reads the snapshot the panel already holds and decides nothing
 /// (`DashboardRules`); every press is handed back to `PanelView`, which owns
@@ -27,6 +26,10 @@ struct DashboardView: View {
     var onInbox: () -> Void
     var onTerminals: () -> Void
     var onPage: (PanelView.Tab) -> Void
+    /// A card verb on the strip or the stack: the panel opens the card
+    /// window and arms what the board would (`CardVerbRoute`). The dashboard
+    /// writes nothing itself.
+    var onCardVerb: (BoardCard, CardActionWeight.Verb) -> Void = { _, _ in }
     /// The Map (`FleetMapPane`), built by the panel because every press on
     /// it is the panel's own navigation. The flag says whether the Map is
     /// expanded to fill the wide pane (`map_full`) or one panel of the page
@@ -44,6 +47,9 @@ struct DashboardView: View {
     /// The picker's choice: `""` is All, else that one project (the rail's
     /// own Show only).
     var onScope: (String) -> Void = { _ in }
+    /// A box's laid-out width ("cell.working", "machine"), for the test that
+    /// holds the page to a narrow pane.
+    var onBoxWidth: (String, CGFloat) -> Void = { _, _ in }
 
     /// The last hour of machine readings, polled from
     /// `/api/vitals-history` while the dashboard is on screen.
@@ -82,21 +88,18 @@ struct DashboardView: View {
         /// say they still cover every project.
         let narrowed: Bool
         /// Sessions working, counted from the same rows the live-fleet panel
-        /// lists — Lead Agents and its tabs left out (`FleetFold.live`),
-        /// so the tile and the list cannot disagree. Fleet-wide: it is the
-        /// connection's light.
+        /// lists — Lead Agents and its tabs left out (`FleetFold.live`).
+        /// Fleet-wide: it is the connection's light.
         let working: Int
-        /// The working tile's count: the scoped rows, so tile and list agree.
-        let scopedWorking: Int
         /// Every working session and helper, Lead Agents' included —
         /// the headline's number.
         let withMission: Int
-        /// The working tile: its number, Lead Agents' working sessions
-        /// and the helpers in it (Lead Agents counted under All only).
+        /// The working cell: its number and the helpers in it (Lead Agents
+        /// counted under All only).
         let tileWorking: Int
-        let tileMissions: Int
         let tileHelpers: Int
-        let stages: [DashboardRules.Stage]
+        /// The board's cards under the rail's choice, in board order.
+        let cards: [BoardCard]
     }
 
     private func figures() -> Figures {
@@ -107,16 +110,12 @@ struct DashboardView: View {
         let shownLive = scope.isEmpty ? live : DashboardRules.scoped(live, selected: scope)
         let working = DashboardRules.workingCount(live.map(\.category),
                                                   helpers: live.map(\.agent.subagents))
-        let scopedWorking = scope.isEmpty ? working
-            : DashboardRules.workingCount(shownLive.map(\.category),
-                                          helpers: shownLive.map(\.agent.subagents))
         // Lead Agents and its helpers are working too: the headline and
         // the tile count them under All (it is nobody's project), each
         // session once — a Lead Agents with helpers is on both lists.
         let seen = Set(live.map(\.id))
         let extra = scope.isEmpty ? missions.filter { !seen.contains($0.id) } : []
         let counted = (scope.isEmpty ? live : shownLive) + extra
-        let missionIds = Set(missions.map(\.id))
         return Figures(
             snapshot: snap,
             shownInbox: shownInbox,
@@ -124,50 +123,43 @@ struct DashboardView: View {
             narrowed: DashboardRules.scopeLabel(selected: scope, allNames: projectNames)
                 != "All projects",
             working: working,
-            scopedWorking: scopedWorking,
             withMission: DashboardRules.workingCount(
                 live.map(\.category) + missions.filter { !seen.contains($0.id) }.map(\.category),
                 helpers: live.map(\.agent.subagents)
                     + missions.filter { !seen.contains($0.id) }.map(\.agent.subagents)),
             tileWorking: DashboardRules.workingCount(counted.map(\.category),
                                                      helpers: counted.map(\.agent.subagents)),
-            tileMissions: counted.filter {
-                $0.category == .running && missionIds.contains($0.id)
-            }.count,
             tileHelpers: counted.reduce(0) { $0 + max(0, $1.agent.subagents) },
-            stages: cardCache.stages(board: snap.board, scope: scope, working: working,
-                                     scopedWorking: scopedWorking))
+            cards: scope.isEmpty ? snap.board.cards
+                : DashboardRules.scoped(snap.board.cards, selected: scope))
     }
 
     var body: some View {
         let f = figures()
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                headline(f)
-                if mapExpanded {
-                    mapPanel(f)
-                } else {
-                    tiles(f)
-                    // The Map is the page's centre. The machine's five charts
-                    // take the full width below it — in a half column every
-                    // name and figure was cut to "cpu 5…" — and the limits
-                    // and the local model follow, each full width too (the
-                    // local model draws nothing while no model is set up, so
-                    // a shared row would leave the limits a half-empty one).
-                    mapPanel(f)
-                    machine(f)
-                    limits(f)
-                    localModelBox(f)
-                    if let census, census.available {
-                        processes(f, census)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: DashboardDense.rowGap) {
+                    headline(f)
+                        .frame(height: DashboardDense.headlineHeight)
+                    if mapExpanded {
+                        mapPanel(f)
                     } else {
-                        resources(f)
+                        strip(f, proxy)
+                        mainRow(f)
+                        bottomRow(f)
+                        // Below the fold.
+                        if let census, census.available {
+                            processes(f, census)
+                        } else {
+                            resources(f)
+                        }
+                        localModelBox(f)
                     }
                 }
+                .padding(DashboardDense.pagePad)
+                .frame(maxWidth: 1600, alignment: .leading)
+                .frame(maxWidth: .infinity)
             }
-            .padding(16)
-            .frame(maxWidth: 1600, alignment: .leading)
-            .frame(maxWidth: .infinity)
         }
         .background(Theme.bg)
         // The dashboard is mounted only while it is open, so this runs only
@@ -273,21 +265,25 @@ struct DashboardView: View {
             if MachineChartRules.collecting(history) {
                 // A first launch, or an older daemon with no history: the
                 // current reading, and a sentence saying the chart is coming.
-                VStack(alignment: .leading, spacing: 8) {
-                    MachineStrip(gauges: DashboardRules.gauges(vitals: snapshot.vitals,
-                                                               power: snapshot.power))
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(DashboardRules.gauges(vitals: snapshot.vitals,
+                                                  power: snapshot.power),
+                            id: \.label) { gauge in
+                        HStack(spacing: MachineRows.gap) {
+                            MachineRows.labelText(gauge.label)
+                            Spacer(minLength: 0)
+                            MachineRows.valueText(gauge.value)
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("\(gauge.label) \(gauge.value)")
+                    }
                     Text("collecting — the chart fills over the next hour")
                         .font(Theme.mono(10)).foregroundStyle(Theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(12)
+                .padding(.horizontal, MachineRows.sidePadding).padding(.vertical, 8)
             } else {
-                HStack(alignment: .top, spacing: 22) {
-                    ForEach(MachineChartRules.series(history), id: \.label) { series in
-                        MachineChart(series: series)
-                            .frame(minWidth: 0, maxWidth: .infinity)
-                    }
-                }
-                .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 10)
+                MachineRows(series: MachineChartRules.series(history))
             }
         }
     }
@@ -315,9 +311,8 @@ struct DashboardView: View {
                     ForEach(shown) { owner in
                         resourceRow(owner, peak: peak)
                     }
-                    showAll(total: owners.count,
-                            more: resourcesExpanded ? 0 : max(0, owners.count - 6),
-                            expanded: $resourcesExpanded, canFold: owners.count > 6)
+                    DashShowAll(total: owners.count, cap: 6, expanded: $resourcesExpanded,
+                                size: 10, padding: 12)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.vertical, 4)
@@ -393,7 +388,8 @@ struct DashboardView: View {
         return ["Lead Agents", tab, line].compactMap { $0 }.joined(separator: " · ")
     }
 
-    private func resourceRow(_ owner: VitalsOwner, peak: Double) -> some View {
+    private func resourceRow(_ owner: VitalsOwner, peak: Double,
+                             compact: Bool = false) -> some View {
         let agent = owner.isDarkArmy ? nil
             : client.snapshot.agents.row(session: owner.sessionId)?.0
         let row = owner.isDarkArmy ? nil : liveRow(owner.sessionId)
@@ -414,6 +410,12 @@ struct DashboardView: View {
             guard let row else { return }
             if isMission { onMission() } else { onOpenAgent(row) }
         } label: {
+            if compact {
+                // A third of the page: no project column and no bar.
+                DashCompactSessionRow(who: who, what: what,
+                                      cpu: VitalsOwner.cpuText(owner.rowPct),
+                                      ram: VitalsOwner.ramText(owner.ramMb), heavy: heavy)
+            } else {
             HStack(spacing: 8) {
                 Text(who)
                     .font(Theme.mono(11, weight: .bold))
@@ -450,6 +452,7 @@ struct DashboardView: View {
             }
             .padding(.horizontal, 12).padding(.vertical, 5)
             .contentShape(Rectangle())
+            }
         }
         .buttonStyle(.plain)
         .clickable()
@@ -465,44 +468,220 @@ struct DashboardView: View {
         return f.withMission > 0 ? "live · \(f.withMission) working" + across : "live · quiet" + across
     }
 
-    // MARK: - headline figures
-    //
-    // The pipeline's stages: `DashboardCardCache.stages`, once per change.
+    // MARK: - the strip: five counts, each one press from what it counts
 
-    private func tiles(_ f: Figures) -> some View {
-        let snapshot = f.snapshot
-        let narrowed = f.narrowed
-        let spend = DashboardRules.spend(snapshot.fleetFigures, section: snapshot.spend)
-        let done = f.stages.first { $0.column == "done" }?.count ?? 0
-        let waiting = f.shownInbox.count
-        let elsewhere = DashboardRules.elsewhere(total: inbox.count, shown: waiting)
-        let idle = scope.isEmpty ? snapshot.counts.idle
-            : f.shownLive.filter { $0.category == .sleeping }.count
-        return HStack(alignment: .top, spacing: 10) {
-            Tile(label: "needs you", value: "\(waiting)",
-                 line: elsewhere ?? (waiting == 0 ? "nothing waiting" : "oldest first below"),
-                 symbol: "bell",
-                 // Amber while anything waits anywhere: a scope never makes
-                 // a waiting person look calm.
-                 tone: DashboardRules.tone(warn: !inbox.isEmpty, empty: inbox.isEmpty),
-                 action: onInbox)
-            Tile(label: "working", value: "\(f.tileWorking)",
-                 line: DashboardRules.workingLine(
-                    missions: f.tileMissions, helpers: f.tileHelpers, idle: idle),
-                 symbol: "sparkles",
-                 tone: DashboardRules.tone(warn: false, empty: f.tileWorking == 0),
-                 action: { mapExpanded = false })
-            Tile(label: "to review", value: "\(done)",
-                 line: "finished cards in Done", symbol: "checklist",
-                 tone: DashboardRules.tone(warn: done > 0, empty: done == 0),
-                 action: onBoard)
-            Tile(label: "spend today", value: spend.value,
-                 line: narrowed ? spend.line + " · all projects" : spend.line,
-                 symbol: "dollarsign",
-                 tone: DashboardRules.tone(warn: false, empty: spend.empty),
-                 spark: spend.bars, action: { onPage(.history) })
+    private func strip(_ f: Figures, _ proxy: ScrollViewProxy) -> some View {
+        let queue = DashboardDense.reviewQueue(f.cards)
+        let oldest = DashboardDense.oldestAsk(f.shownInbox)
+        let cells = DashboardDense.cells(
+            waiting: f.shownInbox.count,
+            elsewhere: max(0, inbox.count - f.shownInbox.count),
+            anyWaiting: !inbox.isEmpty,
+            sessions: max(0, f.tileWorking - f.tileHelpers),
+            helpers: f.tileHelpers,
+            review: queue.count,
+            spend: DashboardRules.spend(f.snapshot.fleetFigures, section: f.snapshot.spend),
+            gauges: DashboardRules.gauges(vitals: f.snapshot.vitals, power: f.snapshot.power),
+            narrowed: f.narrowed)
+        func row(_ shown: [DashboardDense.Cell]) -> some View {
+            HStack(spacing: 8) {
+                ForEach(shown, id: \.kind) { cell in
+                    cellView(cell)
+                        .frame(minWidth: DashboardDense.cellMinWidth,
+                               idealWidth: DashboardDense.cellMinWidth, maxWidth: .infinity)
+                        .background(widthReader("cell.\(cell.label.lowercased())"))
+                }
+            }
         }
-        .fixedSize(horizontal: false, vertical: true)
+        @ViewBuilder
+        func cellView(_ cell: DashboardDense.Cell) -> some View {
+        switch cell.kind {
+        case .needs:
+            DashStripCell(cell: cell, rows: f.shownInbox
+                .filter { $0.id != oldest?.id }
+                .map { item in
+                    DashListRow(id: item.id, title: item.title) {
+                        open(item, place: "list_row")
+                    }
+                }, onList: { countPress("needs_you_cell", "list") }, onMore: onBoard) {
+                if let oldest {
+                    open(oldest, place: "needs_you_cell")
+                } else {
+                    // Nothing in the scope: what waits elsewhere,
+                    // or the board.
+                    countPress("needs_you_cell", "open")
+                    onInbox()
+                }
+            }
+        case .working:
+            DashStripCell(cell: cell) {
+                countPress("working_cell", "scroll")
+                proxy.scrollTo("dash.map", anchor: .top)
+            }
+        case .review:
+            DashStripCell(cell: cell, rows: queue.map { card in
+                DashListRow(id: card.id, title: card.title) {
+                    press(card, .reviewMerge, place: "list_row")
+                }
+            }, onList: { countPress("review_cell", "list") }, onMore: onBoard) {
+                if let first = queue.first {
+                    press(first, .reviewMerge, place: "review_cell")
+                } else {
+                    countPress("review_cell", "open")
+                    onBoard()
+                }
+            }
+        case .spend:
+            DashStripCell(cell: cell) {
+                countPress("spend_cell", "open")
+                onPage(.history)
+            }
+        case .machine:
+            DashStripCell(cell: cell) {
+                countPress("machine_cell", "scroll")
+                proxy.scrollTo("dash.machine", anchor: .top)
+            }
+        }
+        }
+        // Five across where they fit their words, else three over two.
+        return ViewThatFits(in: .horizontal) {
+            row(cells)
+            VStack(spacing: 8) {
+                row(Array(cells.prefix(3)))
+                row(Array(cells.dropFirst(3)))
+            }
+        }
+    }
+
+    private func countPress(_ place: String, _ verb: String) {
+        PanelAnalytics.track("dashboard_item_pressed", ["place": place, "verb": verb])
+    }
+
+    private func open(_ item: InboxItem, place: String) {
+        countPress(place, DashboardDense.needsWord(for: item.wire) == "Answer" ? "answer" : "open")
+        onOpenItem(item)
+    }
+
+    private func press(_ card: BoardCard, _ verb: CardActionWeight.Verb, place: String) {
+        let word: String
+        switch verb {
+        case .reviewMerge: word = "review_merge"
+        case .done: word = "done"
+        case .start, .startHere: word = "start"
+        case .answer: word = "answer"
+        case .refine, .fix, .delete: word = "open"
+        }
+        countPress(place, word)
+        onCardVerb(card, verb)
+    }
+
+    // MARK: - the main row: the Map beside the three lists
+
+    private func mainRow(_ f: Figures) -> some View {
+        // The ideal width is the Map's minimum, not its last measurement, or
+        // a narrowed window would flip to the fallback and stay there.
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: DashboardDense.rowGap) {
+                mapPanel(f)
+                    .frame(minWidth: DashboardDense.mapMinWidth,
+                           idealWidth: DashboardDense.mapMinWidth, maxWidth: .infinity)
+                stack(f).frame(width: DashboardDense.stackWidth)
+            }
+            VStack(spacing: DashboardDense.rowGap) {
+                mapPanel(f)
+                stack(f)
+            }
+        }
+    }
+
+    private func stack(_ f: Figures) -> some View {
+        let agents = f.snapshot.agents
+        return DashboardStack(
+            needs: f.shownInbox,
+            underWay: DashboardDense.underWay(f.cards),
+            landed: DashboardDense.landed(f.cards),
+            face: { session in
+                guard let (agent, bucket) = agents.row(session: session) else { return nil }
+                return (Cast.character(for: agent), Cast.state(forBucket: bucket))
+            },
+            onOpenItem: { open($0, place: "needs_you_row") },
+            onCardVerb: { card, verb in
+                press(card, verb,
+                      place: card.column == "in_progress" ? "under_way_row" : "landed_row")
+            },
+            dispatchEnabled: f.snapshot.board.dispatchEnabled)
+    }
+
+    // MARK: - the bottom row: limits, machine, using this Mac
+
+    private func bottomRow(_ f: Figures) -> some View {
+        // Too narrow for three boxes side by side: the limits take their own
+        // line and the other two share the next.
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: DashboardDense.rowGap) {
+                limitsBox(f)
+                    .frame(minHeight: DashboardDense.bottomRowHeight, alignment: .top)
+                machineBox(f)
+                usingBox(f)
+            }
+            VStack(alignment: .leading, spacing: DashboardDense.rowGap) {
+                limitsBox(f)
+                HStack(alignment: .top, spacing: DashboardDense.rowGap) {
+                    machineBox(f)
+                    usingBox(f)
+                }
+            }
+        }
+    }
+
+    private func limitsBox(_ f: Figures) -> some View {
+        limits(f).frame(width: DashboardDense.limitsWidth)
+    }
+
+    private func machineBox(_ f: Figures) -> some View {
+        machine(f)
+            .frame(minWidth: DashboardDense.boxMinWidth,
+                   idealWidth: DashboardDense.boxMinWidth, maxWidth: .infinity)
+            .frame(minHeight: DashboardDense.bottomRowHeight, alignment: .top)
+            .background(widthReader("machine"))
+            .id("dash.machine")
+    }
+
+    private func usingBox(_ f: Figures) -> some View {
+        heaviestSessions(f)
+            .frame(minWidth: DashboardDense.boxMinWidth,
+                   idealWidth: DashboardDense.boxMinWidth, maxWidth: .infinity)
+            .frame(minHeight: DashboardDense.bottomRowHeight, alignment: .top)
+    }
+
+    private func widthReader(_ name: String) -> some View {
+        GeometryReader { geo in
+            Color.clear.onAppear { onBoxWidth(name, geo.size.width) }
+                .onChange(of: geo.size.width) { _, width in onBoxWidth(name, width) }
+        }
+    }
+
+    /// The five sessions using this Mac the most, under the rail's choice.
+    private func heaviestSessions(_ f: Figures) -> some View {
+        let owners = f.snapshot.vitals.available ? Array(scopedOwners(f.snapshot).prefix(5)) : []
+        let peak = max(1.0, owners.compactMap(\.rowPct).max() ?? 1.0)
+        return DashPanel(title: "using this Mac", symbol: "cpu", ink: Theme.phosphor,
+                         tag: f.narrowed ? "selected project" : nil,
+                         trailing: nil, onTrailing: nil) {
+            VStack(spacing: 0) {
+                if owners.isEmpty {
+                    Text(!f.snapshot.vitals.available ? "no reading yet"
+                         : f.narrowed ? "no sessions in this project" : "no sessions running")
+                        .font(Theme.mono(10)).foregroundStyle(Theme.dim)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                }
+                ForEach(owners) { owner in
+                    resourceRow(owner, peak: peak, compact: true)
+                }
+            }
+            .padding(.vertical, 4)
+        }
     }
 
     // MARK: - row helpers
@@ -517,33 +696,17 @@ struct DashboardView: View {
         return agent.agentActivity
     }
 
-    /// The foot of a capped list: "show all N" while rows are left over,
-    /// "show fewer" once opened past the cap.
-    @ViewBuilder
-    private func showAll(total: Int, more: Int, expanded: Binding<Bool>,
-                         canFold: Bool) -> some View {
-        if more > 0 || (expanded.wrappedValue && canFold) {
-            Button(more > 0 ? "show all \(total)" : "show fewer") {
-                expanded.wrappedValue.toggle()
-            }
-            .buttonStyle(.plain)
-            .font(Theme.mono(10))
-            .foregroundStyle(Theme.phosphor)
-            .clickable()
-            .padding(12)
-        }
-    }
-
     // MARK: - the Map
 
     /// The org chart, the view the rail's Map tab drew, as the page's centre
     /// panel. It draws at its natural height inside the page's one scroll: the
     /// box measures only its width (`DashMapWidth`), never a fixed height, so
     /// the map has no scroll of its own. `fleetRailWidth` is the pane's side +
-    /// 24 (640 at most, 900 expanded).
+    /// 24: the box's whole width beside the lists (640 until a measurement
+    /// lands), 900 at most expanded.
     private func mapPanel(_ f: Figures) -> some View {
-        let cap: CGFloat = mapExpanded ? 900 : 640
-        let side = min(mapWidth > 0 ? mapWidth : cap, cap)
+        let side: CGFloat = mapExpanded ? min(mapWidth > 0 ? mapWidth : 900, 900)
+            : (mapWidth > 0 ? mapWidth : 640)
         return DashPanel(title: "map", symbol: "point.3.connected.trianglepath.dotted",
                   ink: Theme.phosphor,
                   tag: f.narrowed ? "selected project" : nil,
@@ -551,7 +714,9 @@ struct DashboardView: View {
                   onTrailing: { mapExpanded.toggle() }) {
             mapPane(mapExpanded)
                 .environment(\.fleetRailWidth, side + 24)
-                .frame(maxWidth: .infinity, alignment: .top)
+                // Without `minWidth: 0` a box drawn at its last width
+                // could grow and never shrink again.
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .top)
                 .background(GeometryReader { geo in
                     Color.clear.preference(key: DashMapWidth.self, value: geo.size.width)
                 })
@@ -559,6 +724,8 @@ struct DashboardView: View {
                     if abs(mapWidth - width) > 0.5 { mapWidth = width }
                 }
         }
+        .clipped()
+        .id("dash.map")
     }
 
     // MARK: - limits (one usage dial per account)
@@ -723,85 +890,8 @@ struct LivePulse: View {
     }
 }
 
-/// CPU, memory, internet and battery as a row of small meters.
-struct MachineStrip: View {
-    let gauges: [DashboardRules.Gauge]
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        HStack(spacing: 14) {
-            ForEach(gauges, id: \.label) { gauge in
-                HStack(spacing: 6) {
-                    Text(gauge.label).font(Theme.mono(10)).foregroundStyle(Theme.dim)
-                    if let fill = gauge.fill {
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(Theme.rule).frame(width: 44, height: 5)
-                            Capsule().fill(gauge.hot ? Theme.amber : Theme.phosphor)
-                                .frame(width: max(2, 44 * fill), height: 5)
-                                .animation(Motion.animation(.easeInOut(duration: 0.6), reduced: reduceMotion), value: fill)
-                        }
-                    }
-                    Text(gauge.value).font(Theme.mono(11, weight: .semibold))
-                        .foregroundStyle(gauge.hot ? Theme.amber : Theme.phosphorBright)
-                        .monospacedDigit()
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(gauge.label) \(gauge.value)")
-            }
-        }
-    }
-}
-
-private struct Tile: View {
-    let label: String
-    let value: String
-    let line: String
-    let symbol: String
-    let tone: DashboardRules.IconTone
-    /// The spend tile's five days, oldest first; empty draws none.
-    var spark: [Double] = []
-    let action: () -> Void
-
-    private var warn: Bool { tone == .warn }
-
-    var body: some View {
-        Button(action: action) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(label.uppercased()).font(Theme.mono(9, weight: .semibold))
-                        .foregroundStyle(warn ? Theme.amber : Theme.dim)
-                    Text(value).font(Theme.mono(26, weight: .bold))
-                        .foregroundStyle(warn ? Theme.amber : Theme.phosphorBright)
-                        .monospacedDigit()
-                        .contentTransition(.numericText())
-                    Text(line).font(Theme.mono(10)).foregroundStyle(Theme.dim).lineLimit(1)
-                    if spark.count > 1 {
-                        HStack(alignment: .bottom, spacing: 8) {
-                            Sparkline(values: spark)
-                            Text("\(spark.count) days").font(Theme.mono(9))
-                                .foregroundStyle(Theme.dim)
-                        }
-                        .padding(.top, 2)
-                    }
-                }
-                Spacer(minLength: 4)
-                IconBadge(symbol: symbol, tone: tone, size: .tile)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .padding(12)
-            .background(RoundedRectangle(cornerRadius: Theme.corner).fill(Theme.card))
-            .overlay(RoundedRectangle(cornerRadius: Theme.corner)
-                .stroke(warn ? Theme.amber.opacity(0.6) : Theme.rule, lineWidth: 1))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .clickable()
-        .accessibilityLabel("\(label) \(value), \(line)")
-    }
-}
-
-/// The spend tile's five bars, today's (the last) bright.
-private struct Sparkline: View {
+/// The spend cell's five bars, today's (the last) bright.
+struct DashSparkline: View {
     let values: [Double]
 
     var body: some View {
@@ -811,10 +901,10 @@ private struct Sparkline: View {
                 let today = index == values.count - 1
                 Rectangle()
                     .fill(today ? Theme.phosphorBright : Theme.phosphor.opacity(0.55))
-                    .frame(width: 5, height: max(1, 22 * value / top))
+                    .frame(width: 5, height: max(1, 18 * value / top))
             }
         }
-        .frame(height: 22, alignment: .bottom)
+        .frame(height: 18, alignment: .bottom)
         .accessibilityHidden(true)
     }
 }
@@ -871,39 +961,51 @@ struct IconBadge: View {
     }
 }
 
-/// One small line chart of the machine panel: its label, the newest
-/// reading, a dim note, the hour as a line over a faint fill, a dashed 85%
-/// line where there is one with the part above it amber, and offline
-/// stretches as amber gaps. Draws `MachineChartRules.Series` and decides
-/// nothing.
-private struct MachineChart: View {
+/// The machine panel's readings, one line each, one under the other: the
+/// name, the hour as a line and the newest figure. The line gives way; the
+/// name and the figure are never cut.
+struct MachineRows: View {
+    static let sidePadding: CGFloat = 12
+    static let gap: CGFloat = 8
+
+    let series: [MachineChartRules.Series]
+
+    static func labelText(_ text: String) -> some View {
+        Text(text).font(Theme.mono(10)).foregroundStyle(Theme.dim).fixedSize()
+    }
+
+    static func valueText(_ text: String) -> some View {
+        Text(text).font(Theme.mono(11, weight: .bold)).foregroundStyle(Theme.phosphorBright)
+            .monospacedDigit().fixedSize()
+    }
+
+    var body: some View {
+        VStack(spacing: 2) {
+            ForEach(series, id: \.label) { MachineChart(series: $0) }
+        }
+        .padding(.horizontal, Self.sidePadding).padding(.vertical, 8)
+    }
+}
+
+/// One reading of the machine panel: its label, the hour as a line over a
+/// faint fill, a dashed 85% line where there is one with the part above it
+/// amber, offline stretches as amber gaps, and the newest figure. The peak
+/// note is spoken. Draws `MachineChartRules.Series` and decides nothing.
+struct MachineChart: View {
     let series: MachineChartRules.Series
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(series.label).font(Theme.mono(11)).foregroundStyle(Theme.dim)
-                    .lineLimit(1)
-                Text(series.now).font(Theme.mono(15, weight: .bold))
-                    .foregroundStyle(Theme.phosphorBright)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                Text(series.note).font(Theme.mono(10)).foregroundStyle(Theme.dim)
-                    .lineLimit(1)
-                    .truncationMode(.head)
-            }
+        HStack(spacing: MachineRows.gap) {
+            MachineRows.labelText(series.label)
+                .frame(minWidth: 88, alignment: .leading)
             Canvas { context, size in draw(in: &context, size: size) }
-                .frame(height: 48)
+                .frame(height: 18)
+                .frame(minWidth: 0, maxWidth: .infinity)
                 .overlay(alignment: .bottom) {
                     Rectangle().fill(Theme.rule).frame(height: 1)
                 }
-            HStack {
-                Text("−60m")
-                Spacer()
-                Text("now")
-            }
-            .font(Theme.mono(10)).foregroundStyle(Theme.dim)
+            MachineRows.valueText(series.now)
+                .frame(minWidth: 52, alignment: .trailing)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(series.label) over the last hour, now \(series.now), \(series.note)")
@@ -973,13 +1075,49 @@ private struct MachineChart: View {
     }
 }
 
+/// A session's line where the panel is a third of the page: who, on what,
+/// its processor and memory.
+struct DashCompactSessionRow: View {
+    let who: String
+    let what: String
+    let cpu: String
+    let ram: String
+    let heavy: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(who)
+                .font(Theme.mono(10, weight: .bold))
+                .foregroundStyle(Theme.phosphorBright)
+                .frame(width: 56, alignment: .leading)
+                .lineLimit(1)
+            Text(what)
+                .font(Theme.mono(9)).foregroundStyle(Theme.dim)
+                .lineLimit(1)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            Text(cpu)
+                .font(Theme.mono(9).monospacedDigit())
+                .foregroundStyle(heavy ? Theme.amber : Theme.phosphorBright)
+                .fixedSize()
+            Text(ram)
+                .font(Theme.mono(9).monospacedDigit())
+                .foregroundStyle(Theme.dim)
+                .fixedSize()
+        }
+        .padding(.horizontal, 12).padding(.vertical, 4)
+        .contentShape(Rectangle())
+    }
+}
+
 /// The Map box's width, read from a background reader (never its height).
 private struct DashMapWidth: PreferenceKey {
     static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
 }
 
-private struct DashPanel<Content: View>: View {
+struct DashPanel<Content: View>: View {
     let title: String
     let symbol: String
     let ink: Color
@@ -1026,6 +1164,7 @@ private struct DashPanel<Content: View>: View {
                 guard let folded else { return }
                 Motion.animate(.easeInOut(duration: 0.15), reduced: reduceMotion) { folded.wrappedValue.toggle() }
             }
+            .clickable(folded != nil)
             .help(folded == nil ? "" : (isFolded ? "Expand" : "Collapse"))
             if !isFolded {
                 Divider()
@@ -1034,17 +1173,5 @@ private struct DashPanel<Content: View>: View {
         }
         .background(RoundedRectangle(cornerRadius: Theme.corner).fill(Theme.card))
         .overlay(RoundedRectangle(cornerRadius: Theme.corner).stroke(Theme.rule, lineWidth: 1))
-    }
-}
-
-private struct JumpButton: View {
-    let title: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(title, action: action)
-            .buttonStyle(GlassOutlineButtonStyle(
-                outline: AlarmOutline(color: Theme.phosphor, size: 10), size: 10))
-            .clickable()
     }
 }

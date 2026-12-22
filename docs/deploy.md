@@ -145,6 +145,10 @@ the terminal name. The record carries `mode: "deploy"`, `remote` and
    most `deploy_ci_reruns` times — the preference behind Settings → Pipeline
    → *Re-run checks GitHub never started* (Off, 1, 2 or 3; default
    `deploys.CI_RERUNS`, 2; clamped by `DeployVerbsMixin.set_deploy_ci_reruns`).
+   A repository that starts such a run again by itself (Dark Army's
+   `rerun-dropped.yml`, *When GitHub goes red*) is waited for first: the run
+   counts that second attempt as one of its tries, so TestFlight never
+   uploads twice.
    Dark Army's own review run's TestFlight step (`review_run.OWN_STEPS`)
    follows the same rule (`deploys.rerun_rule`): it starts the workflow,
    follows it to its end and re-runs it the same way; a run that failed in its own steps is
@@ -162,6 +166,21 @@ the terminal name. The record carries `mode: "deploy"`, `remote` and
    the Mac, each left for a person.) Dark Army's own TestFlight step is not
    repaired this way.
 
+**A failed check after a landed push stays on the row.** The line reads
+*Pushed, but the GitHub check failed*, in red, with **Open the failed
+check** under it when the step's words held a GitHub Actions run link
+(`review_run.step_url`; the client accepts only `https` on `github.com`).
+While the run is `done`, or `ended` because it closed itself
+(`closed_itself`, also written when a next press closes its idle terminal
+first), the project stays listed for
+`SHOW_FAILED_CHECK_SECONDS` (a week) rather than 15 minutes, until a newer
+deploy replaces the line; a run the person ended is gone at once. The
+version words read *released* once the push is done, with *next vX* beside
+them when the finished failed-check project has something new
+(`DeployRules.versionLine`). A card
+listed afterwards was not that run's deploy, so its rail does not show it
+as pushed.
+
 A project whose own review steps leave the push out (the pack's
 `after_steps`; `review_offer`'s `push_allowed`) is refused
 (`NO_PUSH_STEP_REFUSAL`): Deploy reaches no further than that project's
@@ -172,8 +191,11 @@ block. **There is no picks pause.** The assistant writes `findings.md`, fixes
 every BLOCK and FIX finding itself (a FIX finding it judges wrong is
 `STEP fix: skipped — why`), leaves WARN and NOTE alone, runs the covering
 tests, then **runs every suite the project's CI runs, whole**
-(`deploys.FULL_SUITE`: in Dark Army the host pytest, `ruff check .` and the
-panel's `swift test`), then performs the steps. Covering tests never reach
+(`deploys.FULL_SUITE`: in Dark Army the host pytest, `ruff check .`, the
+panel's `swift test` and the phone app's release build,
+`tools/phone_archive_check.py --since <remote>/<branch>` through
+`tools/suite_lock.py`, whose exit 1 or 2 is a BLOCK and whose `GAP:` line is
+repeated word for word in the `STEP push` line; *When GitHub goes red*). Covering tests never reach
 the repository-wide guards — a role's context budget, the tooltip allowlist,
 a byte cap — which fail on files the change never touched; each failure is a
 BLOCK, fixed and the suite rerun whole, and a suite still red or not runnable
@@ -192,6 +214,75 @@ published in the snapshot's `review` section like any other, with `mode`.
 **The press is the permission.** DEPLOY is armed then confirmed on both
 clients, and the confirmation names what happens ("Review, commit and
 push?"). It authorises commit and push for that run and nothing else.
+
+## When GitHub goes red
+
+Two things turn a deploy that passed here red on GitHub: its machine builds
+the phone app with a different Xcode, or it had no machine free. Every check
+stays as strict as before; nothing here skips or loosens one.
+
+### What the runs of 7 to 22 Dec 2026 showed
+
+| What failed | Cause | What covers it |
+|---|---|---|
+| TestFlight 51001987667, 51008985301: Archive | Swift 6.4.2 (Xcode 27.2) crashed in its `CopyPropagation` pass; 6.4.4 here built the same commit | The gap is named before the push; the fallback machine tries |
+| TestFlight 50365411498, 49921347378, 49913964168 and Tests 51001987722: job cancelled after about 15 min with no steps | "The job was not acquired by Runner": no machine, **not the time limit** | Two machine kinds, then one automatic re-run |
+| TestFlight 49006677040, 49120963559: Archive | Xcode 26 could not type-check an expression the Debug tests passed | The release build before the push |
+| Tests 50540165159 | The runner's older SQLite; no log named its version | `tests.yml`'s Install step prints the Python and SQLite versions |
+| Tests 49862720618 | A repository-wide guard the covering tests never ran | A deploy runs whole suites |
+
+**The time limit stays 45 minutes.** No run has reached it: the successful
+archive jobs took 8 to 12 minutes. A cancel at 15 minutes with no steps is a
+missing machine.
+
+### The release build before the push
+
+`tools/phone_archive_check.py [--since <ref>]` runs the Archive step's own
+command (Release, signing off, nothing uploaded; a test holds the two equal)
+in a temporary folder. With `--since` it builds only when `ios/` or
+`testflight.yml` changed, and an unreadable ref builds. Exit 0 pass or skip,
+1 the app did not build, 2 it could not run.
+
+It reads GitHub's Xcode from the newest `phone-dd-` cache key. An installed
+`/Applications/Xcode*.app` with that build is used through `DEVELOPER_DIR`
+(never `xcode-select -s`); otherwise the selected Xcode builds and a `GAP:`
+line names both versions, or says GitHub's is unknown. A gap never changes the
+exit code, and **a pass with a gap is not proof**: a fault in the other
+compiler cannot show here. Installing GitHub's Xcode beside this one closes it.
+
+### The fallback machine
+
+`testflight.yml`'s `upload_fallback` (`macos-26`) runs when no machine took
+`upload`, or when `upload`'s Archive step failed. A failed export or upload
+never starts it, because the build number may already be used. When only the
+fallback could build, the verdict job says so in a warning; keep it, or a
+broken first machine hides behind a green run. From April 2027 that machine's
+older Xcode is refused by the existing guard.
+
+### One automatic re-run
+
+`rerun-dropped.yml` runs `tools/ci_rerun_dropped.py` from the default branch
+when Tests or TestFlight ends red. It starts the run again only when it is the
+first attempt, a job was dropped for want of a machine, no other job failed
+(TestFlight's verdict job aside), no build was uploaded and the commit is
+still the branch's newest (`tests.yml` cancels an older run on the same
+branch). Tests re-runs its failed jobs; TestFlight re-runs whole, with the
+same build number, since nothing went up. Its token's
+`actions: write` is more than re-running: it also allows dispatching,
+cancelling and disabling workflows and deleting caches and logs. The
+protection is that only the default branch's code runs, never the finished
+run's, and the script only re-runs. `workflow_run` fires only from the default
+branch, so it works once it is on `main`. A tag push or a deleted branch has
+no newest commit to compare with, so it is left alone.
+
+Its own runs attach to the default branch's newest commit and show in the
+deploy's `gh run list --commit`, usually as `skipped`. They are not checks: a
+skipped or failed one is never a red check and is not watched with
+`--exit-status`. The deploy's wait for the second attempt is bounded: still on
+attempt 1 a few minutes after the "Re-run dropped runs" run finished, or none
+appearing, and the run carries on with its own re-run rule. With re-runs off
+it still checks the attempt before reporting, since the repository may try
+once on its own.
 
 ## Deploy all
 
@@ -306,7 +397,11 @@ That refusal (`TERMINAL_OPEN_REFUSAL`) is never a dead end: the entry's
 `held_run` names the run whose terminal is open (`""` otherwise), `held_note`
 is one plain line saying why (`deploys.HELD_NOTES`: stale, still working,
 still waiting on you) and `held_stale` is true when that run's session is idle
-or gone. Both clients draw `held_note` and **End that run** beside it — armed,
+or gone. An idle holder's note says what will happen: on a row that offers
+Deploy, *Deploy closes it first, then starts a new one*; on a row that offers
+none, *End that run closes it*. Where the holder is idle and Deploy is offered
+(`DeployRules.deployBesideEnd`) both clients draw Deploy beside (on the phone,
+above) End that run and not in the row's heading; never both. Both clients draw `held_note` and **End that run** beside it — armed,
 then confirmed — which sends `review_end {run_id}` (the Mac, and the phone
 through the sealed door; `review_end` is on both `LAN_ACTIONS` and
 `REMOTE_ACTIONS`). A stale holder keeps DEPLOY and REVIEW & MERGE offered:
