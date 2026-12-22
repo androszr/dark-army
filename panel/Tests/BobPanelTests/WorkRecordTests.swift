@@ -17,6 +17,12 @@ final class WorkRecordTests: XCTestCase {
         try JSONDecoder().decode(WorkRecord.self, from: Data(json.utf8))
     }
 
+    func testTheProcedureLineAbsentDecodesToNothingAndPresentIsVerbatim() throws {
+        XCTAssertEqual(try record(#"{"card_id":"a"}"#).procedureWords, "")
+        let r = try record(#"{"card_id":"a","procedure_words":"Procedure: 2 of 3 kept; missed: impact before edit"}"#)
+        XCTAssertEqual(r.procedureWords, "Procedure: 2 of 3 kept; missed: impact before edit")
+    }
+
     // MARK: - absence
 
     func testAnAbsentRecordDecodesToNil() throws {

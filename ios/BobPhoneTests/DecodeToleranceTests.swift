@@ -346,6 +346,12 @@ final class DecodeToleranceTests: XCTestCase {
         XCTAssertEqual(record.filesTotal, 0)
     }
 
+    func testTheProcedureLineAbsentDecodesToNothingAndPresentIsVerbatim() throws {
+        XCTAssertEqual(try decode(WorkRecord.self, "{}").procedureWords, "")
+        let r = try decode(WorkRecord.self, #"{"procedure_words":"Procedure: 3 of 3 kept"}"#)
+        XCTAssertEqual(r.procedureWords, "Procedure: 3 of 3 kept")
+    }
+
     // MARK: - run health
 
     /// A card carrying `run_health` decodes it; a card without decodes
