@@ -218,7 +218,7 @@ AT_ONCE_MARKS = ("\u2753", "\u21a9")
 #: question for the person, a delegate's answer, a session waiting on the
 #: person, a stopped merge, a worrying run; everything else after, in its
 #: own order.
-_RANK_MARKS = ("\u2753", "\u21a9", "\u23f3", "\u26d4", "\u26a0",
+_RANK_MARKS = ("\u2753", "\u21a9", "\u23f3", "\u26d4", "\u29d7", "\u26a0",
                "\u23cf", "\u23f8")
 #: How long a delegation waits for its answer before it is forgotten.
 DELEGATION_TTL_SECONDS = 6 * 3600
@@ -267,9 +267,11 @@ COORDINATE_TTL_SECONDS = 48 * 3600
 MAX_COORDINATED = 12
 #: The kinds of milestone handed to the coordinating tab.
 COORDINATION_KINDS = ("question", "decision", "waiting", "planned",
-                      "finished", "stopped", "merged", "merge_stopped")
+                      "finished", "stopped", "merged", "merge_stopped",
+                      "cancelled")
 #: The kinds that add no `⇢` line: Bob already gets `⤴` and `⛔`.
-SILENT_COORDINATION_KINDS = ("merged", "merge_stopped")
+#: `cancelled` adds none either: the verb's own answer told him.
+SILENT_COORDINATION_KINDS = ("merged", "merge_stopped", "cancelled")
 #: How long a run reads stopped before its coordinating tab is told.
 STOP_SETTLE_SECONDS = 15
 #: Said with every press that leaves a tab coordinating a card.
@@ -303,6 +305,8 @@ _COORDINATION_WHAT = {
                "that it landed"),
     "merge_stopped": ("its Review & merge was turned down ({ask}) \u2014 that "
                       "is the person's call; name it in your report"),
+    "cancelled": ("the person cancelled it: {ask}. Stop following it; never "
+                  "start, merge or push it"),
 }
 
 
@@ -325,6 +329,9 @@ def coordination_text(kind: str, title: str, card_id: str, ask: str = "",
             f"settle \u2014 goes up: end your report on \"{ASK_MARKER}\" with "
             "the question and up to three options, your recommendation first. "
             "End with a one-line report either way, then end the turn.")
+    # A cancelled card has no question left to answer.
+    if kind == "cancelled":
+        rule = " End with a one-line report either way, then end the turn."
     lead = _BRIEF_LEAD
     # The quote gives way first: a line over the terminal's cap is refused
     # whole, and the question would never arrive.
@@ -559,7 +566,65 @@ def lead_states_line(states: list) -> str:
     return ("Leads now: " + " \u00b7 ".join(parts)) if parts else ""
 
 
-def line_detail(entries, typed=None) -> Optional[dict]:
+# --- a held line says why (22 Dec 2026) ---------------------------------------
+
+#: How long the oldest message in a line waits before he is told why.
+HELD_LINE_SECONDS = 300
+#: How long after that first line he is told once more.
+HELD_LINE_AGAIN_SECONDS = 1800
+#: The mark that opens the line.
+HELD_LINE_MARK = "\u29d7"
+
+#: `{why: (in the briefing's sentence, shorter)}`, in the order `held_why`
+#: tries them. `{n}` is the whole minutes the reason has held.
+HELD_WHY_WORDS = {
+    "clearing": ("it is being cleared for a hand-off", "being cleared"),
+    "gone": ("its tab is closed", "tab closed"),
+    "prompt": ("it is waiting on a permission prompt", "permission prompt"),
+    "question": ("it is waiting on an open question", "open question"),
+    "limit": ("it is stopped on its usage limit", "usage limit"),
+    "answer": ("its last answer has not been taken yet", "answer not taken"),
+    "loop": ("its turn has not ended for {n} min (waiting in a shell loop)",
+             "waiting in a loop"),
+    "turn": ("its turn has not ended for {n} min", "turn not ended"),
+}
+#: The reasons a replacing hand-off gets past: it is typed mid-turn.
+_HELD_REPLACEABLE = ("loop", "turn")
+
+
+def held_why(*, clearing: bool = False, gone: bool = False,
+             prompt: bool = False, question: bool = False,
+             limit: bool = False, answer: bool = False,
+             loop: bool = False) -> str:
+    """Why a waiting line is not being typed: the first that fits, else the
+    tab's turn has not ended. Pure."""
+    for why, holds in (("clearing", clearing), ("gone", gone),
+                       ("prompt", prompt), ("question", question),
+                       ("limit", limit), ("answer", answer),
+                       ("loop", loop)):
+        if holds:
+            return why
+    return "turn"
+
+
+def held_short(why: str) -> str:
+    return HELD_WHY_WORDS.get(why, HELD_WHY_WORDS["turn"])[1]
+
+
+def held_line(target: str, label: str, why: str, held_minutes: int,
+              why_minutes: int, count: int, excerpt: str) -> str:
+    """The briefing line for a line of hand-offs that has waited too long."""
+    reason = HELD_WHY_WORDS.get(why, HELD_WHY_WORDS["turn"])[0].format(
+        n=max(1, int(why_minutes)))
+    noun = "message" if count == 1 else "messages"
+    tail = (" A hand-off with replaces reaches it now."
+            if why in _HELD_REPLACEABLE else "")
+    return (f"{HELD_LINE_MARK} Held {int(held_minutes)} min: "
+            f"{who_of(target, label)} has not read {count} {noun}, because "
+            f"{reason}. Oldest: \u201c{excerpt}\u201d.{tail}")
+
+
+def line_detail(entries, typed=None, why: str = "") -> Optional[dict]:
     """One Lead tab's `message_queue` on `mission.tabs`: the Chief's
     hand-offs waiting in its line (`entries`), then what waits in the
     terminal's own typing lane (`typed`, the agent row's `message_queue`).
@@ -583,7 +648,7 @@ def line_detail(entries, typed=None) -> Optional[dict]:
                        if e.get("tied", True) is False
                        else "waiting for this Lead to finish"),
             "excerpt": held_excerpt(e.get("text", ""), LINE_EXCERPT_CHARS),
-            "why": ""})
+            "why": why})
     typed = typed if isinstance(typed, dict) else {}
     typed_items = [i for i in typed.get("items") or [] if isinstance(i, dict)]
     if not items and not typed_items:
@@ -1554,7 +1619,7 @@ def load_lines(path) -> dict:
     `fresh` true (nothing is known, so nothing already in a Lead's last turn
     is carried again)."""
     out = {"queued": {}, "delivered": {}, "told": {}, "coordinating": {},
-           "fresh": True}
+           "cancelled": {}, "fresh": True}
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError, UnicodeError):
@@ -1563,6 +1628,7 @@ def load_lines(path) -> dict:
         return out
     out["fresh"] = False
     out["coordinating"] = _clean_coordinated(raw.get("coordinating"))
+    out["cancelled"] = clean_cancelled(raw.get("cancelled"))
     queued = raw.get("queued")
     if isinstance(queued, dict):
         for tab, items in queued.items():
@@ -1570,7 +1636,10 @@ def load_lines(path) -> dict:
                 continue
             kept = [e for e in (_clean_entry(i) for i in items) if e]
             if kept:
-                out["queued"][tab[:32]] = kept[:MAX_QUEUED_PER_TAB]
+                # Cancel notices sit over the cap (`_delegate_queue`).
+                over = sum(1 for e in kept
+                           if e["now"] and e["kind"] == "milestone")
+                out["queued"][tab[:32]] = kept[:MAX_QUEUED_PER_TAB + over]
     delivered = raw.get("delivered")
     if isinstance(delivered, dict):
         for sid, digest in delivered.items():
@@ -1603,7 +1672,8 @@ def save_lines(path, data: dict) -> None:
                    if items},
         "delivered": delivered,
         "told": told,
-        "coordinating": _clean_coordinated(data.get("coordinating"))})
+        "coordinating": _clean_coordinated(data.get("coordinating")),
+        "cancelled": clean_cancelled(data.get("cancelled"))})
 
 
 # --- idle Leads and held run places (21 Dec 2026) ----------------------------
@@ -1636,6 +1706,36 @@ def due_spells(spells: dict, now_map: dict, now: float,
            for key, spell in sorted(out.items(), key=lambda kv: kv[1]["since"])
            if not spell["told"] and now - spell["since"] >= threshold]
     return out, due
+
+
+#: The most cancelled cards remembered, oldest dropped.
+MAX_CANCELLED = 64
+
+
+def live_cancelled(cancelled: dict, cards) -> dict:
+    """The cancelled cards Dark Army still leaves alone: each still in Prep
+    with no refinement. A card that left Prep, is being refined or is gone
+    was taken up again by somebody (or deleted). Pure."""
+    by_id = {str(c.get("id") or ""): c for c in cards or ()
+             if isinstance(c, dict)}
+    return {cid: at for cid, at in (cancelled or {}).items()
+            if cid in by_id
+            and str(by_id[cid].get("column_name") or "") == "prep"
+            and not str(by_id[cid].get("refine_state") or "")}
+
+
+def clean_cancelled(raw) -> dict:
+    """`{card id: epoch}` as kept in the file, the newest `MAX_CANCELLED`."""
+    out = {}
+    if isinstance(raw, dict):
+        for cid, at in raw.items():
+            if isinstance(cid, str) and cid:
+                try:
+                    out[cid[:64]] = float(at)
+                except (TypeError, ValueError):
+                    out[cid[:64]] = 0.0
+    newest = sorted(out, key=lambda c: out[c])
+    return {c: out[c] for c in newest[-MAX_CANCELLED:]}
 
 
 def unplanned_prep(cards, skip_ids=(), limit: int = IDLE_LEAD_CARDS) -> list:
