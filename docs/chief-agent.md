@@ -95,8 +95,8 @@ keeps its old tool list (no `dark_army_queue_ask`, no pop-up denial); reopen him
   person's own reply lane), to the first **free** tab of the pool
   (`_delegate_pool`): for `mission` Lead Agents' main tab and its extra
   tabs on Claude, for `support` the Support Agents tabs. Free means not
-  working, no dialog or question on its input line and no hand-off of his
-  already pending — and **a tab whose turn has ended counts as free even
+  working, no dialog or question on its input line, not stopped on its usage
+  limit and no hand-off of his already pending — and **a tab whose turn has ended counts as free even
   while it watches something in the background** (`background_ok`,
   `_delegate_parked`: a merge watch kept its bucket `running`, so Bob was
   refused "all 4 busy" beside an idle Lead, 21 Dec 2026). `_delegate_pick`
@@ -104,7 +104,8 @@ keeps its old tool list (no `dark_army_queue_ask`, no pop-up denial); reopen him
   watching one. A watching tab is typed to as it is, never cleared, so its
   watch goes on; an idle tab whose row is named for an earlier request is
   `/clear`ed first (`wrap_up_session`) and the message is delivered to its
-  successor once it is up. When no tab is free and fewer than
+  successor once it is up — seen within `chief.CLEAR_CONFIRM_SECONDS`, else
+  the unsent line is wiped and the hand-off re-routed once, else handed back. When no tab is free and fewer than
   `chief.MAX_LEAD_AGENTS` (4) Lead Agents — or `MAX_SUPPORT_TABS` Support
   Agents — are open, one more is opened (`open_mission` /
   `open_mission_tab`) and the message is delivered after its opening turn.

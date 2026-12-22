@@ -1029,8 +1029,8 @@ real columns and to what the prompt builders send.
   **Which Claude account a launch uses** is chosen at the launch, on the
   loop, by `_account_wrap` at every Claude seam: an argv lead
   `/usr/bin/env CLAUDE_CONFIG_DIR=<folder>` (`dispatch.account_argv`), off
-  by default and byte-equal when off; Lead Agents and the `claude -p`
-  helpers stay on Main. The card records `run_account`
+  by default and byte-equal when off; the `claude -p` helpers stay on
+  Main; Lead Agents takes the least-used account not at its limit. The card records `run_account`
   (`docs/launch-accounts.md`).
 
   Above the guard sits the **plan gate** (`daemon._plan_gate_refusal`,
