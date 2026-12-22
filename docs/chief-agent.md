@@ -706,7 +706,12 @@ built; written by `_queue_save()` after every change, on the executor.
 of `option` (1-based) or `text` (1 to 1000 characters, one line), or a `group`
 (each `group_bulk` item with option 1). The item is taken out and the file
 saved **before** it is routed, then `_queue_route`, **the one routing point**,
-delivers it, and a refusal puts the item back. A card goes through
+delivers it, and a refusal puts the item back. **Two quick answers to one
+Lead arrive one after the other** (22 Dec 2026): while an answer, or a line's
+next hand-off, is being typed the tab is held in `taking`, so the second reads
+it as busy and waits in its line rather than typing over the first; a full
+line refuses in words and the item goes back. Answers to different Leads do
+not wait for each other. A card goes through
 `answer_card_decision` with the stored question; his own question is typed into
 his chat (`chief.next_answer_text`; Stand by types nothing); a Lead's answer
 goes straight to that Lead (`chief.DELEGATE_ANSWER_ROUTE == "direct"`: its own

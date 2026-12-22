@@ -5,6 +5,7 @@ on a decision sit beside it, and an answer goes straight to whoever asked."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from unittest.mock import AsyncMock
@@ -863,3 +864,170 @@ async def test_a_dismissed_card_question_stays_dismissed(daemon, monkeypatch):
     card["decision_question"] = "Ship on Monday?"
     d._queue_cards_sweep(state, 5.0)
     assert len(_by(d, source="card")) == 1
+
+
+# --- quick answers, one after another ----------------------------------------
+
+
+def _ask_item(ident, sid, question="Which?"):
+    return {"id": ident, "session_id": sid, "target": "mission", "who": "Lead",
+            "question": question, "about": "",
+            "options": [{"label": "Yes", "detail": ""}], "at": 1.0,
+            "lane": "blocking", "source": "delegate", "group": "G",
+            "group_label": "G", "expires_at": 0.0, "card_id": "",
+            "reminded": False}
+
+
+def _leads(d, monkeypatch, *items):
+    _as_bob(d, monkeypatch)
+    state = d._chief_state()
+    state["open_asks"] = list(items)
+    return state
+
+
+def _cancel_lines(d):
+    for task in list(d._chief_state().get("queue_tasks", {}).values()):
+        task.cancel()
+
+
+@pytest.mark.asyncio
+async def test_two_answers_to_one_lead_arrive_one_after_the_other(
+        daemon, monkeypatch):
+    d, _store = daemon
+    state = _leads(d, monkeypatch, _ask_item("1", "l1", "First?"),
+                   _ask_item("2", "l1", "Second?"))
+    typed: list = []
+    release = asyncio.Event()
+
+    async def reply(sid, text):
+        typed.append(text)
+        await release.wait()
+        return True, ""
+
+    monkeypatch.setattr(d, "reply_to_session", reply)
+    # Before the line's task starts: its two-second look costs nothing here.
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda s: real_sleep(0))
+    first = asyncio.ensure_future(d.chief_queue_answer(ask_id="1", option=1))
+    second = asyncio.ensure_future(d.chief_queue_answer(ask_id="2", option=1))
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert len(typed) == 1 and second.done()
+    assert state["taking"] == {"main"}
+    release.set()
+    assert (await first)[0] and (await second)[0]
+    assert state["taking"] == set()
+    assert list(state["delegations"]) == ["l1"]
+    assert "First?" in state["delegations"]["l1"]["text"]
+    try:
+        # The Lead finishes: its answer is taken, and the line goes out.
+        state["delegations"].pop("l1")
+        for _ in range(50):
+            await real_sleep(0)
+        assert len(typed) == 2 and "Second?" in typed[1]
+        assert "First?" in typed[0]
+        assert list(state["delegations"]) == ["l1"]
+    finally:
+        _cancel_lines(d)
+
+
+@pytest.mark.asyncio
+async def test_the_line_holds_the_tab_while_it_types(daemon, monkeypatch):
+    d, _store = daemon
+    state = _leads(d, monkeypatch, _ask_item("1", "l1"))
+    held: list = []
+
+    async def reply(sid, text):
+        held.append(set(state.get("taking", set())))
+        return True, ""
+
+    monkeypatch.setattr(d, "reply_to_session", reply)
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda s: real_sleep(0))
+    d._delegate_queue("bob", "mission", "main", "words", "tab main",
+                      kind="answer")
+    try:
+        for _ in range(50):
+            await real_sleep(0)
+        assert held == [{"main"}]
+        assert state["taking"] == set()
+    finally:
+        _cancel_lines(d)
+
+
+@pytest.mark.asyncio
+async def test_two_answers_to_different_leads_do_not_wait_for_each_other(
+        daemon, monkeypatch):
+    d, _store = daemon
+    state = _leads(d, monkeypatch, _ask_item("1", "l1"), _ask_item("2", "l2"))
+    typed: list = []
+    release = asyncio.Event()
+
+    async def reply(sid, text):
+        typed.append(sid)
+        await release.wait()
+        return True, ""
+
+    monkeypatch.setattr(d, "reply_to_session", reply)
+    both = [asyncio.ensure_future(d.chief_queue_answer(ask_id=i, option=1))
+            for i in ("1", "2")]
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert sorted(typed) == ["l1", "l2"]
+    release.set()
+    assert all(ok for ok, _ in await asyncio.gather(*both))
+    assert state["taking"] == set()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", [(False, "no terminal"), RuntimeError("boom")])
+async def test_a_refused_route_puts_only_its_item_back_and_frees_the_tab(
+        daemon, monkeypatch, outcome):
+    d, _store = daemon
+    state = _leads(d, monkeypatch, _ask_item("1", "l1"), _ask_item("2", "l2"))
+
+    async def reply(sid, text):
+        if sid != "l1":
+            return True, ""
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(d, "reply_to_session", reply)
+    ok, _ = await d.chief_queue_answer(ask_id="1", option=1)
+    assert not ok
+    ok, _ = await d.chief_queue_answer(ask_id="2", option=1)
+    assert ok
+    assert [a["id"] for a in state["open_asks"]] == ["1"]
+    assert state["taking"] == set()
+
+
+@pytest.mark.asyncio
+async def test_one_question_answered_twice_at_once_is_delivered_once(
+        daemon, monkeypatch):
+    d, _store = daemon
+    _leads(d, monkeypatch, _ask_item("1", "l1"))
+    reply = AsyncMock(return_value=(True, ""))
+    monkeypatch.setattr(d, "reply_to_session", reply)
+    results = await asyncio.gather(
+        d.chief_queue_answer(ask_id="1", option=1),
+        d.chief_queue_answer(ask_id="1", option=1))
+    assert sorted(ok for ok, _ in results) == [False, True]
+    assert reply.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_a_partly_refused_group_says_the_count_then_the_reason(
+        daemon, monkeypatch):
+    """The phone reads this shape (`ReceiptLedger.queuePartialReason`)."""
+    d, _store = daemon
+    state = _leads(d, monkeypatch, _ask_item("1", "l1"), _ask_item("2", "l2"))
+
+    async def reply(sid, text):
+        return (True, "") if sid == "l1" else (False, "no terminal")
+
+    monkeypatch.setattr(d, "reply_to_session", reply)
+    ok, detail = await d.chief_queue_answer(group="G", surface="phone")
+    assert ok
+    assert detail.startswith("answered 1; ") and "no terminal" in detail
+    assert [a["id"] for a in state["open_asks"]] == ["2"]

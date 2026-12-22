@@ -114,6 +114,12 @@ struct Probe: Decodable {
         case "questionGone": return .questionGone(sessionId: id, questionId: extra)
         case "replyHold": return .replyHold(sessionId: id, questionId: extra)
         case "planApproved": return .planApproved(cardId: id, digest: extra)
+        case "queueItem":
+            // `extra` is the wanted end; an `id` with commas is a group's members.
+            return id.contains(",")
+                ? .queueItem(itemId: "", end: extra,
+                             memberIds: id.split(separator: ",").map(String.init))
+                : .queueItem(itemId: id, end: extra, memberIds: [])
         default: return .none
         }
     }
@@ -170,6 +176,35 @@ func runScript(_ steps: [[String: String]], snapshot: Snapshot?) {
                                    fields: [:], effect: .none, pairingToken: "p",
                                    authorised: step["authorised"] == "1")
             bind(step, r.id)
+        case "queuePress":
+            // A queue press the way the phone makes it: its fields, its own
+            // scope and the effect the ledger's table gives it.
+            var fields: [String: String] = [:]
+            for key in ["id", "group", "option", "text", "choice"] {
+                if let value = step[key] { fields[key] = value }
+            }
+            let action = step["action"] ?? PhoneActions.chiefQueueAnswer
+            let scope = ReceiptLedger.queueScope(action: action, fields: fields) ?? "none"
+            var effect = ReceiptLedger.effect(for: action, fields: fields, scope: scope)
+            if let snap = snapshot {
+                effect = ReceiptLedger.queueBaseline(effect, action: action,
+                                                     fields: fields, in: snap)
+            }
+            let dup = ReceiptLedger.duplicate(action: action, scope: scope,
+                                              fields: fields, in: ledger.receipts)
+            print("DUPPRESS:\(step["as"] ?? "") \(dup)")
+            if !dup {
+                let r = ledger.enqueue(action: action, scope: scope, fields: fields,
+                                       effect: effect, pairingToken: "p",
+                                       authorised: false)
+                bind(step, r.id)
+            }
+        case "sendNext":
+            // The one ordered sender's pick; marked as going out.
+            let next = ReceiptLedger.nextSendable(in: ledger.receipts, pairingToken: "p",
+                                                  now: Date().timeIntervalSince1970)
+            print("SENT:\(step["as"] ?? "") \(next?.scope ?? "-")")
+            if let next { ledger.markSending(next.id) }
         case "open":
             // "atLeast": a save judged by the card's change number
             // (`.cardRevision(cardId: scope, atLeast:)`); absent is `.none`.
@@ -180,7 +215,20 @@ func runScript(_ steps: [[String: String]], snapshot: Snapshot?) {
                                 fields: [:], effect: effect, pairingToken: "p")
             bind(step, r.id)
         case "markSending": ledger.markSending(id(step))
-        case "accept": ledger.accept(id(step), revision: step["revision"].flatMap(Int.init))
+        case "accept":
+            ledger.accept(id(step), revision: step["revision"].flatMap(Int.init))
+            ledger.answeredInPart(id(step), detail: step["detail"] ?? "")
+        case "grewWords":
+            print("WORDS4:\(step["attempts"] ?? "") \(ReceiptLedger.groupGrewWords(attempts: Int(step["attempts"] ?? "") ?? 0))")
+        case "inPlay":
+            print("INPLAY:\(step["id"] ?? "") \(ReceiptLedger.queueAnswerInPlay(step["id"] ?? "", in: ledger.receipts))")
+        case "grew":
+            // Whether the named group press would now answer a stranger.
+            if let r = ledger.receipts.first(where: { $0.id == id(step) }),
+               let data = step["later"]?.data(using: .utf8),
+               let later = try? JSONDecoder().decode(Snapshot.self, from: data) {
+                print("GREW:\(step["as"] ?? "") \(ReceiptLedger.queueGroupGrew(r, in: later))")
+            }
         case "refuse":
             ledger.refuse(id(step), detail: step["detail"] ?? "",
                           surfaced: step["surfaced"] == "1",
@@ -204,13 +252,19 @@ func runScript(_ steps: [[String: String]], snapshot: Snapshot?) {
         case "read": ledger.read(id(step))
         case "releaseHolds": ledger.releaseHolds()
         case "settled": if let snap = snapshot { ledger.settled(against: snap) }
+        case "settledOn":
+            if let data = step["later"]?.data(using: .utf8),
+               let later = try? JSONDecoder().decode(Snapshot.self, from: data) {
+                ledger.settled(against: later)
+            }
         default: break
         }
         let rows: [[String: Any]] = ledger.receipts.map { r in
             let name = names.first(where: { $0.value == r.id })?.key ?? r.id
             return ["name": name, "state": r.state.rawValue, "authorised": r.authorised,
                     "heldUntil": r.heldUntil, "attempts": r.attempts,
-                    "createdAt": r.createdAt, "lastError": r.lastError, "statusWord": r.statusWord]
+                    "createdAt": r.createdAt, "lastError": r.lastError, "statusWord": r.statusWord,
+                    "scope": r.scope, "subject": r.subject, "effect": "\(r.effect)"]
         }
         let data = try! JSONSerialization.data(withJSONObject: rows)
         print("LEDGER " + String(decoding: data, as: UTF8.self))
@@ -1250,3 +1304,286 @@ def test_the_goal_met_sentences_are_the_macs_own():
     client = _text("Client.swift")
     assert client.count("receipts.accept(mark, revision: parsed.revision)") == 2
     assert "receipts.accept(mark)" not in client
+
+
+# --- the question queue: one question, one subject ------------------------------
+
+
+def _queue_snapshot(*items: dict, mission: bool = True) -> str:
+    if not mission:
+        return "{}"
+    return json.dumps({"mission": {
+        "available": True,
+        "chief_asks": [{"question": "q", "options": [{"label": "a"}], **i}
+                       for i in items]}})
+
+
+def _press(name: str, ask: str, **more) -> dict:
+    return {"op": "queuePress", "as": name, "id": ask, **more}
+
+
+def _queue_run(binary, script, snapshot=None):
+    out = _run(binary, {"script": script,
+                        "snapshot": snapshot if snapshot is not None else
+                        _queue_snapshot(*[{"id": str(i)} for i in range(1, 6)])})
+    return out, {row["name"]: row for row in json.loads(out["LEDGER"])}
+
+
+def test_five_answers_are_accepted_at_once_and_go_in_order(queue_bin):
+    script = [_press(f"a{i}", str(i), option="1") for i in range(1, 6)]
+    script += [{"op": "sendNext", "as": str(i)} for i in range(1, 6)]
+    out, rows = _queue_run(queue_bin, script)
+    assert [out[f"DUPPRESS:a{i}"] for i in range(1, 6)] == ["false"] * 5
+    assert [out[f"SENT:{i}"] for i in range(1, 6)] == [
+        f"queue:{i}" for i in range(1, 6)]
+    assert len(rows) == 5
+
+
+def test_a_second_option_on_one_question_is_refused_not_a_second_question(queue_bin):
+    out, rows = _queue_run(queue_bin, [
+        _press("a", "1", option="1"), _press("b", "1", option="2"),
+        _press("c", "2", option="2")])
+    assert (out["DUPPRESS:a"], out["DUPPRESS:b"], out["DUPPRESS:c"]) == (
+        "false", "true", "false")
+    assert set(rows) == {"a", "c"}
+
+
+def test_an_accepted_answer_still_holds_its_question(queue_bin):
+    out, rows = _queue_run(queue_bin, [
+        _press("a", "1", option="1"), {"op": "markSending", "ref": "a"},
+        {"op": "accept", "ref": "a"}, _press("b", "1", option="2")])
+    assert out["DUPPRESS:b"] == "true"
+    assert rows["a"]["state"] == "accepted"
+
+
+@pytest.mark.parametrize("end,listed,landed", [
+    ("answered", [], True),
+    ("answered", [{"id": "a"}], False),
+    ("answered", [{"id": "a", "snoozed_until": 9}], False),
+    ("snoozed", [], True),
+    ("snoozed", [{"id": "a", "snoozed_until": 9}], True),
+    ("snoozed", [{"id": "a"}], False),
+    ("awake", [], True),
+    ("awake", [{"id": "a"}], True),
+    ("awake", [{"id": "a", "snoozed_until": 9}], False),
+])
+def test_a_queue_press_lands_against_the_macs_list(queue_bin, end, listed, landed):
+    out = _run(queue_bin, {"probe": {"effect": "queueItem", "id": "a", "extra": end},
+                           "snapshot": _queue_snapshot(*listed)})
+    assert out["LANDED"] == str(landed).lower()
+    # Never dropped unsent, whatever the list says.
+    assert out["EVIDENCE"] == "false"
+
+
+def test_a_group_lands_when_no_member_is_listed(queue_bin):
+    probe = {"effect": "queueItem", "id": "a,b", "extra": "answered"}
+    for listed, landed in (([{"id": "c"}], "true"), ([{"id": "b"}], "false")):
+        out = _run(queue_bin, {"probe": probe,
+                               "snapshot": _queue_snapshot(*listed)})
+        assert out["LANDED"] == landed, listed
+
+
+def test_a_picture_without_the_mission_section_proves_nothing(queue_bin):
+    out = _run(queue_bin, {"probe": {"effect": "queueItem", "id": "a",
+                                     "extra": "answered"},
+                           "snapshot": _queue_snapshot(mission=False)})
+    assert (out["LANDED"], out["EVIDENCE"]) == ("false", "false")
+
+
+def test_a_group_press_names_its_bulk_members(queue_bin):
+    snap = _queue_snapshot({"id": "1", "group": "G", "group_bulk": True},
+                           {"id": "2", "group": "G", "group_bulk": True},
+                           {"id": "3", "group": "H", "group_bulk": True})
+    _, rows = _queue_run(queue_bin, [
+        {"op": "queuePress", "as": "g", "group": "G"}], snap)
+    assert rows["g"]["scope"] == "queue-group:G"
+    assert 'memberIds: ["1", "2"]' in rows["g"]["effect"]
+
+
+def test_past_the_window_both_queue_verbs_stop(queue_bin):
+    late = str(int(time.time()) + 2000)
+    out, _ = _queue_run(queue_bin, [
+        _press("a", "1", option="1"),
+        _press("s", "2", choice="hour", action="chief_queue_snooze"),
+        {"op": "staleStop", "ref": "a", "now": late},
+        {"op": "staleStop", "ref": "s", "now": late}])
+    assert out["STALE:a"].startswith("Too long ago to send safely")
+    assert out["STALE:s"].startswith("Too long ago to send safely")
+
+
+def test_a_refusal_on_the_third_leaves_the_other_four_alone(queue_bin):
+    script = [_press(f"a{i}", str(i), option="1") for i in range(1, 6)]
+    script += [{"op": "markSending", "ref": "a3"},
+               {"op": "refuse", "ref": "a3", "detail": "no terminal"}]
+    _, rows = _queue_run(queue_bin, script)
+    assert rows["a3"]["state"] == "stuck"
+    assert rows["a3"]["lastError"] == "no terminal"
+    for name in ("a1", "a2", "a4", "a5"):
+        assert (rows[name]["state"], rows[name]["lastError"]) == ("queued", "")
+
+
+def test_a_new_press_replaces_the_failed_one(queue_bin):
+    _, rows = _queue_run(queue_bin, [
+        _press("a", "1", option="1"), {"op": "markSending", "ref": "a"},
+        {"op": "refuse", "ref": "a", "detail": "no terminal"},
+        _press("o", "2", option="1"), {"op": "markSending", "ref": "o"},
+        {"op": "refuse", "ref": "o", "detail": "no terminal"},
+        _press("b", "1", option="2")])
+    assert set(rows) == {"o", "b"}
+
+
+@pytest.mark.parametrize("listed,state", [([], "done"), ([{"id": "1"}], "stuck")])
+def test_no_longer_waiting_is_done_only_when_the_item_is_gone(
+        queue_bin, listed, state):
+    _, rows = _queue_run(queue_bin, [
+        _press("a", "1", option="1"), {"op": "markSending", "ref": "a"},
+        {"op": "refuse", "ref": "a",
+         "detail": "that question is no longer waiting"},
+        {"op": "settled"}], _queue_snapshot(*listed))
+    assert rows["a"]["state"] == state
+
+
+def test_the_queue_list_names_no_scope_as_a_subject(queue_bin):
+    _, rows = _queue_run(queue_bin, [
+        _press("a", "1", option="1"),
+        {"op": "queuePress", "as": "g", "group": "G"}])
+    assert {r["subject"] for r in rows.values()} == {""}
+
+
+def test_an_effect_from_a_newer_file_reads_as_none():
+    text = _text("Receipts.swift")
+    assert "(try? c.decode(ReceiptEffect.self, forKey: .effect)) ?? .none" in text
+
+
+def test_the_queue_view_holds_no_shared_flag_and_never_awaits_a_post():
+    view = _text("ChiefAgent.swift")
+    assert "var sending = false" not in view
+    assert "disabled(sending" not in view
+    assert "client.post(" not in view
+    assert "client.enqueue(" in view
+
+
+def test_both_surfaces_answer_under_the_questions_own_scope():
+    client = _text("Client.swift")
+    key = _block(client, "private static func scopeKey(", 700)
+    assert "ReceiptLedger.queueScope(" in key
+    assert "ReceiptLedger.queueScope(" in _text("ChatCardPhoneView.swift")
+    assert "ReceiptLedger.queueBaseline(" in _block(
+        client, "func enqueue(action: String", 4200)
+
+
+# --- a group press: partly refused, grown, or overtaken ------------------------
+
+
+def _group(*ids):
+    return _queue_snapshot(*[{"id": i, "group": "G", "group_bulk": True}
+                             for i in ids])
+
+
+_GROUP = {"op": "queuePress", "as": "g", "group": "G"}
+
+
+def test_a_partly_refused_group_fails_at_once_with_the_macs_reason(queue_bin):
+    _, rows = _queue_run(queue_bin, [
+        _GROUP, {"op": "markSending", "ref": "g"},
+        {"op": "accept", "ref": "g", "detail": "answered 1; no terminal"}],
+        _group("1", "2"))
+    assert (rows["g"]["state"], rows["g"]["lastError"]) == ("stuck", "no terminal")
+
+
+def test_a_wholly_answered_group_is_accepted(queue_bin):
+    _, rows = _queue_run(queue_bin, [
+        _GROUP, {"op": "markSending", "ref": "g"},
+        {"op": "accept", "ref": "g", "detail": "answered 2"}], _group("1", "2"))
+    assert rows["g"]["state"] == "accepted"
+
+
+def test_a_question_pressed_on_its_own_leaves_the_failed_group(queue_bin):
+    _, rows = _queue_run(queue_bin, [
+        _GROUP, {"op": "markSending", "ref": "g"},
+        {"op": "refuse", "ref": "g", "detail": "no terminal"},
+        _press("a", "1", option="2")], _group("1", "2"))
+    assert 'memberIds: ["2"]' in rows["g"]["effect"]
+
+
+def test_a_refusal_read_by_the_card_still_closes_done_once_gone(queue_bin):
+    _, rows = _queue_run(queue_bin, [
+        _press("a", "1", option="1"), {"op": "markSending", "ref": "a"},
+        {"op": "refuse", "ref": "a",
+         "detail": "that question is no longer waiting"},
+        {"op": "read", "ref": "a"}, {"op": "settled"}], _queue_snapshot())
+    assert rows["a"]["state"] == "done"
+
+
+def test_an_answer_in_play_blocks_a_direct_press(queue_bin):
+    out, _ = _queue_run(queue_bin, [
+        _press("a", "3", option="1"), _GROUP,
+        {"op": "inPlay", "id": "3"}, {"op": "inPlay", "id": "1"},
+        {"op": "inPlay", "id": "9"}],
+        _queue_snapshot({"id": "1", "group": "G", "group_bulk": True},
+                        {"id": "3"}))
+    assert (out["INPLAY:3"], out["INPLAY:1"], out["INPLAY:9"]) == (
+        "true", "true", "false")
+
+
+def test_a_question_joining_after_the_tap_stops_the_group(queue_bin):
+    out, _ = _queue_run(queue_bin, [
+        _GROUP,
+        {"op": "grew", "ref": "g", "as": "same", "later": _group("1", "2")},
+        {"op": "grew", "ref": "g", "as": "fewer", "later": _group("2")},
+        {"op": "grew", "ref": "g", "as": "joined", "later": _group("2", "3")}],
+        _group("1", "2"))
+    assert (out["GREW:same"], out["GREW:fewer"], out["GREW:joined"]) == (
+        "false", "false", "true")
+
+
+def test_the_sender_and_the_direct_press_hold_those_rules():
+    client = _text("Client.swift")
+    sender = client[client.index("func flushReceipts() async"):
+                    client.index("func retryReceipt(")]
+    assert sender.index("await readyQueueGroup(") \
+        < sender.index("receipts.markSending(")
+    assert "if ready != true { continue }" in sender
+    check = _block(client, "private func readyQueueGroup(", 900)
+    assert check.index("await refreshAfterWrite()") \
+        < check.index("ReceiptLedger.queueGroupGrew(")
+    body = client[client.index("func post(action: String"):client.index("func quietPost(")]
+    assert body.index("ReceiptLedger.queueAnswerInPlay(") \
+        < body.index("receipts.open(")
+    assert body.count("await refreshBeforePartial(") == 2
+
+
+def test_a_discarded_group_press_is_not_sent_after_the_read():
+    check = _block(_text("Client.swift"), "private func readyQueueGroup(", 900)
+    read = check.index("await refreshAfterWrite()")
+    again = check.index("receipts.receipts.first(where: { $0.id == receipt.id })")
+    assert read < again < check.index("ReceiptLedger.queueGroupGrew(")
+    assert "still.state == .queued || still.state == .sent else { return false }" \
+        in check
+
+
+def test_a_resent_group_says_it_was_not_sent_again(queue_bin):
+    out, _ = _queue_run(queue_bin, [{"op": "grewWords", "attempts": "0"},
+                                    {"op": "grewWords", "attempts": "1"}])
+    assert "so nothing was sent" in out["WORDS4:0"]
+    assert "so it was not sent again" in out["WORDS4:1"]
+
+
+def test_a_direct_press_does_not_promise_its_option_will_go():
+    client = _text("Client.swift")
+    body = client[client.index("func post(action: String"):client.index("func quietPost(")]
+    guarded = body[body.index("ReceiptLedger.queueAnswerInPlay("):][:400]
+    assert "Self.answerInPlayRefusal" in guarded
+    assert '"An answer to this question is already being sent."' in client
+
+
+@pytest.mark.parametrize("listed,state", [(("2",), "stuck"), ((), "done"),
+                                          (("9",), "done")])
+def test_a_failed_group_closes_once_none_of_its_questions_is_listed(
+        queue_bin, listed, state):
+    later = _group(*listed)
+    _, rows = _queue_run(queue_bin, [
+        _GROUP, {"op": "markSending", "ref": "g"},
+        {"op": "accept", "ref": "g", "detail": "answered 1; no terminal"},
+        {"op": "settledOn", "later": later}], _group("1", "2"))
+    assert rows["g"]["state"] == state

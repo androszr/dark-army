@@ -1317,7 +1317,8 @@ class ChiefMixin:
         try:
             while line:             # each item's own age is its limit
                 await asyncio.sleep(2.0)
-                if tab in state["pending"]:
+                # `taking`: somebody is typing into the tab right now.
+                if tab in state["pending"] or tab in state.setdefault("taking", set()):
                     continue
                 late = [e for e in line if time.time() - float(
                     e.get("at") or time.time()) > chief.QUEUED_WAIT_SECONDS]
@@ -1380,8 +1381,19 @@ class ChiefMixin:
                     continue
                 item = line.pop(0)
                 self._chief_save_lines()
-                ok, reason = await self._delegate_send(
-                    session_id, sid, target, item["text"], label)
+                # Held while typing: the line is empty and no delegation is
+                # recorded yet, so the tab would otherwise read free.
+                taking = state.setdefault("taking", set())
+                if tab in taking:          # taken during the awaits above
+                    line.insert(0, item)
+                    self._chief_save_lines()
+                    continue
+                taking.add(tab)
+                try:
+                    ok, reason = await self._delegate_send(
+                        session_id, sid, target, item["text"], label)
+                finally:
+                    taking.discard(tab)
                 if ok and item.get("now"):
                     self._chief_replaced(item.get("withdrawn", 0), "idle",
                                          item.get("at"))
@@ -3095,8 +3107,16 @@ class ChiefMixin:
         if len(text) > self.MAX_REPLY_CHARS:
             return False, "that answer is too long to send"
         if self._delegate_free(entry, addressed=True):
-            ok, detail = await self._delegate_send(
-                bob, sid, target, text, entry["label"])
+            # Held until the typing lands, so a second answer to this Lead
+            # joins its line instead of reading it free. Nothing is awaited
+            # between the check and the add.
+            taking = self._chief_state().setdefault("taking", set())
+            taking.add(entry["tab"])
+            try:
+                ok, detail = await self._delegate_send(
+                    bob, sid, target, text, entry["label"])
+            finally:
+                taking.discard(entry["tab"])
         else:
             ok, detail = self._delegate_queue(
                 bob, target, entry["tab"], text, entry["label"],
