@@ -3114,7 +3114,8 @@ class ApiServer:
     MISSION_ACTIONS = ("mission_open", "mission_end",
                        "mission_tab_open", "mission_tab_close",
                        "mission_tab_rename", "support_open", "chief_open",
-                       "chief_ask_dismiss", "chief_queue_answer")
+                       "chief_ask_dismiss", "chief_queue_answer",
+                       "chief_queue_snooze")
 
     async def _chief_queue_answer_run(self, payload: dict, surface: str):
         """`chief_queue_answer` on either door. Reads `id` (str, at most 64),
@@ -3129,6 +3130,27 @@ class ApiServer:
         text = payload.get("text", "")
         group = payload.get("group", "")
         option = payload.get("option", "")
+        # A several-part answer travels as numbered fields, `option_1` to
+        # `option_4` (a digit) and `text_1` to `text_4` (str, at most 1000):
+        # the phone's `post` takes strings only.
+        parts = None
+        for n in range(1, 5):
+            o = payload.get(f"option_{n}", "")
+            t = payload.get(f"text_{n}", "")
+            if isinstance(o, bool) or isinstance(t, bool):
+                return bad("answer every part")
+            if isinstance(o, int):
+                o = str(o)
+            if (not isinstance(o, str) or o not in ("", "1", "2", "3", "4")
+                    or not isinstance(t, str) or len(t) > 1000):
+                return bad("answer every part")
+            if o or t:
+                if parts is None:
+                    parts = [(0, "")] * 4
+                parts[n - 1] = (int(o or 0), t)
+        if parts is not None:
+            while parts and parts[-1] == (0, ""):
+                parts.pop()
         if (not isinstance(ask_id, str) or len(ask_id) > 64
                 or not isinstance(text, str) or len(text) > 1000
                 or not isinstance(group, str) or len(group) > 64):
@@ -3141,7 +3163,24 @@ class ApiServer:
             return bad("pick one of the options")
         ok, detail = await self._daemon.chief_queue_answer(
             ask_id=ask_id, option=int(option or 0), text=text, group=group,
-            surface=surface)
+            surface=surface, **({"parts": parts} if parts is not None else {}))
+        return (200 if ok else 409), "application/json", json.dumps(
+            {"ok": ok, "detail": detail or ""}).encode()
+
+    def _chief_queue_snooze_run(self, payload: dict, surface: str):
+        """`chief_queue_snooze` on either door. Reads `id` (str, at most 64)
+        and `choice` (`hour`, `morning` or `wake`); a bad shape is a 400, a
+        refusal in the daemon's own words a 409. No session id is read or
+        sent."""
+        ask_id = payload.get("id", "")
+        choice = payload.get("choice", "")
+        if (not isinstance(ask_id, str) or not ask_id or len(ask_id) > 64
+                or choice not in ("hour", "morning", "wake")):
+            return 400, "application/json", json.dumps(
+                {"ok": False, "detail": "say which question and when"}
+            ).encode()
+        ok, detail = self._daemon.chief_queue_snooze(
+            ask_id=ask_id, choice=choice, surface=surface)
         return (200 if ok else 409), "application/json", json.dumps(
             {"ok": ok, "detail": detail or ""}).encode()
 
@@ -3216,6 +3255,13 @@ class ApiServer:
             # runs the same helper with surface "phone" (`_lan_run`).
             payload = request.json() if request is not None else {}
             return await self._chief_queue_answer_run(
+                payload if isinstance(payload, dict) else {}, "mac")
+        elif action == "chief_queue_snooze":
+            # Snooze, or bring back, one queued question. Desk token; the
+            # phone's own door runs the same helper with surface "phone"
+            # (`_lan_run`). Reads `id` and `choice`.
+            payload = request.json() if request is not None else {}
+            return self._chief_queue_snooze_run(
                 payload if isinstance(payload, dict) else {}, "mac")
         elif action == "mission_tab_close":
             payload = request.json() if request is not None else {}
@@ -4861,6 +4907,12 @@ class ApiServer:
         # a session, and Dismiss stays loopback only. Its own line, chosen on
         # purpose. No parenthesis in this block.
         "chief_queue_answer",
+        # Putting a queued question off from the paired phone, for an hour
+        # or until tomorrow morning, or bringing it back. A person's call,
+        # on the lease like every write and absent from the helper bot's
+        # reach. It names the question by its id and never a session. Its
+        # own line, chosen on purpose. No parenthesis in this block.
+        "chief_queue_snooze",
         # Starting a review run from the phone's Menu. It opens a session
         # that can act on the project, so its reach is bounded by
         # terminal_input and no lower: one provider in one enrolled folder
@@ -5183,6 +5235,11 @@ class ApiServer:
         # lease guards it like every write, the wire carries no session id.
         # No parenthesis in this block.
         "chief_queue_answer",
+        # Away as well as at home, and its own decision: a question put off
+        # on the train comes back on time and not before. One call by id,
+        # the lease guards it like every write, the wire carries no session
+        # id. No parenthesis in this block.
+        "chief_queue_snooze",
         # Away as well as at home, and its own decision: a review of what
         # is not yet on the remote is a thing to start from the train, and
         # the press can start nothing but that one provider in that one
@@ -5321,6 +5378,8 @@ class ApiServer:
         "chief_open",
         # An answer to a queued question is a person's decision.
         "chief_queue_answer",
+        # So is putting a blocking question out of sight.
+        "chief_queue_snooze",
         # What to scout and which ideas to plan or drop is the person's call.
         "scouting_add", "scouting_plan", "scouting_delete",
         # Sending a link to Magpie and spending the person's Claude usage on
@@ -5712,6 +5771,8 @@ class ApiServer:
                 {"ok": ok, "detail": detail or ""}).encode()
         if action == "chief_queue_answer":
             return await self._chief_queue_answer_run(payload, "phone")
+        if action == "chief_queue_snooze":
+            return self._chief_queue_snooze_run(payload, "phone")
         if action in ("mission_tab_open", "mission_tab_close",
                       "mission_tab_rename", "chief_open"):
             # The panel route's own handler: `tab` is the field read, and

@@ -1713,6 +1713,15 @@ struct PanelView: View {
     private var chiefQueueList: some View {
         ChiefQueueList(
             asks: snapshot.mission.chiefAsks,
+            snoozeChoices: snapshot.mission.chiefQueueSnoozeChoices,
+            onSnooze: { ask, choice in
+                let result = await client.chiefQueueSnooze(id: ask.id, choice: choice)
+                return result.ok ? "" : result.detail
+            },
+            onParts: { ask, picks in
+                let result = await client.chiefQueueAnswerParts(id: ask.id, picks: picks)
+                return result.ok ? "" : result.detail
+            },
             onOption: { ask, option in
                 let result = await client.chiefQueueAnswer(id: ask.id, option: option)
                 return result.ok ? "" : result.detail
@@ -3496,9 +3505,11 @@ struct PanelView: View {
                 // The person's question queue, beside it and never added into
                 // it: `need you` is the one bucket count (`_activity_counts`).
                 if !snapshot.mission.chiefAsks.isEmpty {
-                    Tally(label: "queued", value: snapshot.mission.chiefAsks.count,
+                    Tally(label: "queued",
+                          value: ChiefQueueRules.awakeCount(snapshot.mission.chiefAsks),
                           tint: ChiefQueueRules.queueIsUrgent(snapshot.mission.chiefAsks)
-                              ? Theme.needsYou : Theme.muted)
+                              ? Theme.needsYou : Theme.muted,
+                          note: ChiefQueueRules.snoozedNote(snapshot.mission.chiefAsks))
                 }
                 Spacer()
             }

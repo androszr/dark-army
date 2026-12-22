@@ -89,6 +89,10 @@ class _Daemon(SimpleNamespace):
         self.calls.append(("rename", tab, name))
         return True, ""
 
+    def chief_queue_snooze(self, ask_id="", choice="", surface="mac"):
+        self.calls.append(("snooze", ask_id, choice, surface))
+        return True, ""
+
 
 def _server(daemon) -> ApiServer:
     srv = object.__new__(ApiServer)
@@ -128,6 +132,8 @@ PAYLOADS = {
     "mission_tab_rename": {"action": "mission_tab_rename", "tab": "t2",
                            "name": "ops"},
     "autopilot_fix": {"action": "autopilot_fix", "goal": "g1"},
+    "chief_queue_snooze": {"action": "chief_queue_snooze", "id": "ab12",
+                           "choice": "hour"},
     "board_decision_answer": {"action": "board_decision_answer",
                               "card_id": "c1", "answer": "keep it",
                               "expected_decision_question": "Keep it?"},
@@ -357,7 +363,7 @@ def test_the_bot_never_list_is_exactly_these_four():
         "chief_open",
         # An answer to a queued question is a person's decision
         # (`test_chief_queue.py`).
-        "chief_queue_answer"}
+        "chief_queue_answer", "chief_queue_snooze"}
 
 
 @pytest.fixture

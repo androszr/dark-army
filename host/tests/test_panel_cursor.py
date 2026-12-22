@@ -325,7 +325,10 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # queued ask's Answer in chat, Dismiss and Send, the group's answer-all
     # and the option buttons (`ChiefQueue.swift`, `docs/chief-agent.md`),
     # less the two pop-up buttons it removes: 346 to 349.
-    assert 80 <= count <= 349, (
+    # 2026-12-22 the queue's Snooze menu, Bring back now, the several-part
+    # option buttons and their one Send answers (`ChiefQueue.swift`,
+    # `docs/chief-agent.md`): 349 to 352.
+    assert 80 <= count <= 352, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )
