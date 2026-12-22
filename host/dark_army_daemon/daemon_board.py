@@ -20806,8 +20806,8 @@ class BoardVerbsMixin:
     def _done_view_now(self, store_token: str) -> str:
         """The store's Done view token with the daemon's in-memory merge
         work folded in — merging, queued in a batch, a review running, a
-        Review & merge waiting — which a Done card draws and no column
-        records. The frame and the archive page both stamp this one, so a
+        Review & merge waiting — and the Lead's name (`lead_label`), which a
+        Done card draws and no column records. The frame and the archive page both stamp this one, so a
         held copy refetches when any of it moves and never otherwise."""
         if not store_token:
             return store_token
@@ -20825,6 +20825,15 @@ class BoardVerbsMixin:
         parts += sorted(f"c:{k}:{(v or {}).get('purpose') or ''}"
                         for k, v in (getattr(self, "_consults", None)
                                      or {}).items())
+        # Only a Lead a Done card shows: a name on a running card must not
+        # refetch the archive.
+        leads = getattr(self, "_card_leads", None) or {}
+        if leads:
+            rows = self._board.cards_by_id(list(leads))
+            parts += sorted(
+                f"l:{k}:{leads[k]}" for k, c in rows.items()
+                if c.get("column_name") == "done"
+                and str(c.get("merge_state") or "") != "merged")
         if len(parts) == 1:
             return store_token
         return hashlib.sha256("\n".join(parts).encode()).hexdigest()

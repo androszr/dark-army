@@ -283,7 +283,7 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     go stale at different moments. **Two tokens ride the board and are not
     interchangeable** — `done_clear_token` is exact membership and the only
     thing `clear_done` compares; `done_view_token` also moves on a revision,
-    a review and merge work, which is what tells a held copy it is stale.
+    a review, merge work and a Done card's `lead_label`, which is what tells a held copy it is stale.
     `BoardStore.done_tokens()` reads both under one lock. A client that never
     sends the query keeps today's whole Done preview, so no older screen can
     lose its finished column.
