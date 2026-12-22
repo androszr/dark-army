@@ -29,7 +29,7 @@ from datetime import datetime
 from typing import NamedTuple, Optional
 from pathlib import Path
 
-from . import channel_server, mission, paths
+from . import channel_server, lead_permission, mission, paths
 from .board_queue import CLAIMING_LINK_STATES
 
 #: The person-facing role and the persona.
@@ -198,6 +198,14 @@ ASK_MARKER = "Question for the Chief Agent:"
 #: The older wording, naming him by his persona; accepted for older sessions.
 LEGACY_ASK_MARKER = "Question for Bob:"
 ASK_MARKERS = (ASK_MARKER, LEGACY_ASK_MARKER)
+#: How a Lead closes a report on something the Chief Agent settles himself (a
+#: hand-off, a permission, the order of cards already approved): it never
+#: enters the person's queue (`question_owner`).
+SETTLE_MARKER = "For the Chief Agent to settle:"
+#: Every marker that opens a closing block.
+BLOCK_MARKERS = (*ASK_MARKERS, SETTLE_MARKER)
+#: The words a settle line carries; the briefer sends such a line urgently.
+SETTLE_WORDS = "asks you to settle, not the person"
 
 #: The briefing's pacing (`wake_class`, `due_at`): what needs somebody goes on
 #: the pass that sees it, a Lead's answer at most `SOON_SECONDS` after the
@@ -293,10 +301,11 @@ MAX_COORDINATED = 12
 #: The kinds of milestone handed to the coordinating tab.
 COORDINATION_KINDS = ("question", "decision", "waiting", "planned",
                       "finished", "stopped", "merged", "merge_stopped",
-                      "cancelled")
+                      "cancelled", "taken_back")
 #: The kinds that add no `⇢` line: Bob already gets `⤴` and `⛔`.
 #: `cancelled` adds none either: the verb's own answer told him.
-SILENT_COORDINATION_KINDS = ("merged", "merge_stopped", "cancelled")
+SILENT_COORDINATION_KINDS = ("merged", "merge_stopped", "cancelled",
+                             "taken_back")
 #: How long a run reads stopped before its coordinating tab is told.
 STOP_SETTLE_SECONDS = 15
 #: Said with every press that leaves a tab coordinating a card.
@@ -333,6 +342,8 @@ _COORDINATION_WHAT = {
                       "is the person's call; name it in your report"),
     "cancelled": ("the person cancelled it: {ask}. Stop following it; never "
                   "start, merge or push it"),
+    "taken_back": ("the Chief Agent took it back from this tab. Stop working "
+                   "on it; never start, merge or push it"),
 }
 
 
@@ -356,7 +367,7 @@ def coordination_text(kind: str, title: str, card_id: str, ask: str = "",
             "the question and up to three options, your recommendation first. "
             "End with a one-line report either way, then end the turn.")
     # A cancelled card has no question left to answer.
-    if kind == "cancelled":
+    if kind in ("cancelled", "taken_back"):
         rule = " End with a one-line report either way, then end the turn."
     lead = _BRIEF_LEAD
     # The quote gives way first: a line over the terminal's cap is refused
@@ -518,17 +529,25 @@ def row_name(request: str, generated: str = "") -> str:
     return TITLE_PREFIX + " ".join(words).rstrip(" .,:;…")
 
 
-def delegation_text(target: str, message: str) -> str:
+def delegation_text(target: str, message: str, cards=None) -> str:
     """The words a delegate receives, as its own person's message: who sent
     it, that the answer travels back on its own, and that a question for the
     person goes to Bob, never to the person."""
     who = "Lead Agents" if target == "mission" else "Support Agents"
-    return (f"From Bob, the Chief Agent, on the person's behalf, to "
+    text = (f"From Bob, the Chief Agent, on the person's behalf, to "
             f"{who}: {message.strip()} \u2014 When you are done, end with a "
             "short report; Dark Army hands it back to Bob. Never ask the "
             "person anything yourself (no AskUserQuestion): if you need a "
             f"decision, end your report with \"{ASK_MARKER}\" and the "
             "question with up to three options, your recommendation first.")
+    if cards:
+        # The line gives way to the message: a text over the terminal's cap
+        # is refused whole.
+        line = (" Cards handed to you: "
+                + ", ".join(str(c)[:8] for c in cards) + ".")
+        if len(text) + len(line) <= DELIVERY_CHARS:
+            text += line
+    return text
 
 
 #: Put after the standing head of a hand-off that replaces earlier ones, so
@@ -538,9 +557,9 @@ REPLACES_LINE = ("This replaces my earlier hand-offs to you; where they "
 REPLACES_NEEDS_TAB = "name the Lead whose hand-offs this replaces"
 
 
-def replacing_text(target: str, message: str) -> str:
+def replacing_text(target: str, message: str, cards=None) -> str:
     """`delegation_text` for a hand-off that replaces the earlier ones."""
-    return delegation_text(target, REPLACES_LINE + message.strip())
+    return delegation_text(target, REPLACES_LINE + message.strip(), cards)
 
 
 def replaced_brief(brief: str, message: str, at: float) -> str:
@@ -880,10 +899,10 @@ _OPT_LINE_RE = re.compile(r"^\s*(\d+[.)]|[-*+])\s")
 _SENTENCE_ENDS = (".", "!", "?")
 
 
-def _marker_hits(line: str) -> list:
+def _marker_hits(line: str, markers=BLOCK_MARKERS) -> list:
     """`(index, length)` of every marker spelling in a line, in order."""
     low, hits = line.lower(), []
-    for marker in ASK_MARKERS:
+    for marker in markers:
         m, at = marker.lower(), 0
         while True:
             at = low.find(m, at)
@@ -895,7 +914,7 @@ def _marker_hits(line: str) -> list:
 
 
 def _closing_candidate(lines: list, offs: list, first: int, last: int,
-                       skip: set, end: int):
+                       skip: set, end: int, markers=BLOCK_MARKERS):
     """The last marker in lines[first:last] that opens a closing block, as
     `(start, after)`, else None."""
     for i in range(last - 1, first - 1, -1):
@@ -904,7 +923,7 @@ def _closing_candidate(lines: list, offs: list, first: int, last: int,
         line = lines[i]
         if line.lstrip().startswith((">", "|")):
             continue
-        for at, size in reversed(_marker_hits(line)):
+        for at, size in reversed(_marker_hits(line, markers)):
             before = line[:at]
             if before.count("`") % 2:
                 continue
@@ -1011,7 +1030,7 @@ def match_question(items, quote: str = ""):
     return hits[0] if len(hits) == 1 else None
 
 
-def ask_block(words):
+def ask_block(words, markers=BLOCK_MARKERS):
     """The closing question block of a delegate's report as an `AskBlock`, or
     None when it does not end on one. The rule, in one place:
 
@@ -1047,13 +1066,14 @@ def ask_block(words):
         if pairs and pairs[-1][1] == n - 1:
             o, c = pairs[-1]
             inner = [i for i in range(o + 1, c) if lines[i].strip()]
-            if inner and _marker_hits(lines[inner[0]]):
-                got = _closing_candidate(lines, offs, o + 1, c, set(), end)
+            if inner and _marker_hits(lines[inner[0]], markers):
+                got = _closing_candidate(lines, offs, o + 1, c, set(), end,
+                                         markers)
                 if got:
                     cut = len(body[:offs[c]].rstrip())
                     return AskBlock(offs[o] if o >= 0 else 0, got[0],
                                     got[1], cut)
-        got = _closing_candidate(lines, offs, 0, n, skip, end)
+        got = _closing_candidate(lines, offs, 0, n, skip, end, markers)
         if got:
             return AskBlock(got[0], got[0], got[1], end)
         return None
@@ -1105,6 +1125,56 @@ def ask_line(target: str, words: str, label: str = "") -> str:
     if b:
         text = text[b.start:b.end]
     head = f"\u2753 {who_of(target, label)} asks"
+    if about:
+        head += f" (about: {about})"
+    return f"{head}: {_one_line(text, QUOTE_CHARS)}"
+
+
+#: What says a block is about the Chief Agent's own permission.
+_PERMISSION_RE = re.compile(
+    r"\b(?:hand-?off|permission|renew\w*|lapsed)\b", re.I)
+
+
+#: Stems that keep a report's closing block with the person, every word form.
+#: `RISKY_WORDS` is shared with the queue's lanes and stays whole words.
+_PERSONS_RE = re.compile(
+    r"\b(?:delet|remov|spend|spent|cost|purchas|buy|bought|money|upload|"
+    r"publish|push|releas|deploy|eras|destroy|destruct|overwrit|discard)\w*"
+    # Bounded, so "payload", "dropdown" and "WIP" are not spending or deleting.
+    r"|\b(?:pay(?:s|ing|ment|ments|able|roll|out|outs)?|paid|"
+    r"drop(?:s|ped|ping)?|wip(?:e|es|ed|ing)|forc(?:e|es|ed|ing)|dollars?)\b"
+    r"|[$\u20ac\u00a3\u00a5]", re.I)
+
+
+def question_owner(words, refused: bool = False) -> str:
+    """Whose a report's closing block is: `person` or `chief`. A block that
+    names spending, deleting or publishing is the person's whatever marker it
+    carries. One under `SETTLE_MARKER` is the Chief Agent's; so is one about
+    a hand-off or a permission from a tab Dark Army itself refused
+    (`refused`). Everything else is the person's, as before. Pure."""
+    text = str(words or "")
+    b = ask_block(text)
+    if b is None:
+        return "person"
+    block = text[b.start:b.end]
+    if _RISKY_RE.search(block) or _PERSONS_RE.search(block):
+        return "person"
+    if SETTLE_MARKER.lower() in text[b.start:b.after].lower():
+        return "chief"
+    if refused and _PERMISSION_RE.search(block):
+        return "chief"
+    return "person"
+
+
+def settle_line(target: str, words: str, label: str = "") -> str:
+    """The line for a block the Chief Agent settles himself; it enters no
+    queue."""
+    text = str(words or "")
+    about = gist(text)
+    b = ask_block(text)
+    if b:
+        text = text[b.start:b.end]
+    head = f"\u26a0 {who_of(target, label)} {SETTLE_WORDS}"
     if about:
         head += f" (about: {about})"
     return f"{head}: {_one_line(text, QUOTE_CHARS)}"
@@ -1785,7 +1855,7 @@ def render(lines: list, limit: int = BRIEFING_CHARS,
 HELD_EXCERPT_CHARS = 80
 #: What a coordination record keeps across a restart, all but `at` text.
 _COORD_TEXT_KEYS = ("tab", "label", "brief", "column", "q_sig", "d_sig",
-                    "stop_sig", "merge_sig")
+                    "stop_sig", "merge_sig", "terminal")
 #: The most "already carried to the Chief" digests kept, oldest dropped.
 MAX_DELIVERED_ASKS = 64
 #: Questions remembered as told per tab (`told` in `chief-lines.json`), and
@@ -1887,7 +1957,13 @@ def _clean_entry(raw):
         withdrawn = max(0, int(raw.get("withdrawn") or 0))
     except (TypeError, ValueError):
         withdrawn = 0
+    # `None` (an older tool list) and `[]` (no cards) stay apart.
+    cards = raw.get("cards")
+    cards = ([str(c)[:64] for c in cards if isinstance(c, str) and c]
+             [:lead_permission.MAX_HANDED_CARDS]
+             if isinstance(cards, list) else None)
     return {"kind": kind, "card": str(raw.get("card") or "")[:64],
+            "cards": cards,
             "now": raw.get("now") is True, "withdrawn": withdrawn,
             "text": text[:MAX_DELEGATION_CHARS * 2], "at": at,
             "conv": str(raw.get("conv") or "")[:80],
@@ -1924,7 +2000,7 @@ def load_lines(path) -> dict:
     `fresh` true (nothing is known, so nothing already in a Lead's last turn
     is carried again)."""
     out = {"queued": {}, "delivered": {}, "told": {}, "coordinating": {},
-           "cancelled": {}, "fresh": True}
+           "cancelled": {}, "grants": {}, "work": {}, "fresh": True}
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError, UnicodeError):
@@ -1934,6 +2010,8 @@ def load_lines(path) -> dict:
     out["fresh"] = False
     out["coordinating"] = _clean_coordinated(raw.get("coordinating"))
     out["cancelled"] = clean_cancelled(raw.get("cancelled"))
+    out["grants"] = lead_permission.clean_grants(raw.get("grants"))
+    out["work"] = lead_permission.clean_work(raw.get("work"))
     queued = raw.get("queued")
     if isinstance(queued, dict):
         for tab, items in queued.items():
@@ -1978,7 +2056,9 @@ def save_lines(path, data: dict) -> None:
         "delivered": delivered,
         "told": told,
         "coordinating": _clean_coordinated(data.get("coordinating")),
-        "cancelled": clean_cancelled(data.get("cancelled"))})
+        "cancelled": clean_cancelled(data.get("cancelled")),
+        "grants": lead_permission.clean_grants(data.get("grants")),
+        "work": lead_permission.clean_work(data.get("work"))})
 
 
 # --- idle Leads and held run places (21 Dec 2026) ----------------------------
