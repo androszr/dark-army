@@ -144,7 +144,30 @@ enum NeedsYouActivityRule {
         state.tokensK = snapshot.fleetFigures.tokensK
         state.costUsdHour = snapshot.fleetFigures.costUsdHour
         state.tokensKHour = snapshot.fleetFigures.tokensKHour
+        if snapshot.board.liveActivityQueue {
+            let queue = queueFields(snapshot.mission.chiefAsks)
+            state.queueCount = queue.count
+            state.queueTopSource = queue.topSource
+            state.queueTopSince = queue.topSince
+        }
         return state
+    }
+
+    /// The question queue's closed summary, restating the Mac's
+    /// `live_activity.queue_fields` rule for rule: the count of items
+    /// (clamped to 99, sent even at 0), and for the **first** item in wire
+    /// order whose lane is `blocking`, its source only when it is one of
+    /// `NeedsYouAttributes.QueueSource.words` and its stamp, floored to
+    /// whole seconds, only when above 0. Reads `lane`, `source` and `at`
+    /// alone; never the question's words, a name or an option.
+    static func queueFields(_ items: [ChiefQueueItem])
+        -> (count: Int, topSource: String, topSince: Double) {
+        let count = min(items.count, 99)
+        guard let top = items.first(where: { $0.lane == "blocking" }),
+              NeedsYouAttributes.QueueSource.words.contains(top.source)
+        else { return (count, "", 0) }
+        let since: Double = top.at.isFinite && top.at > 0 ? Double(Int(top.at)) : 0
+        return (count, top.source, since)
     }
 
     /// The fleet card's fallback face: the head of the waiting bucket as an
@@ -258,6 +281,8 @@ enum NeedsYouActivityRule {
             && a.standingBy == b.standingBy && a.costUsd == b.costUsd
             && a.tokensK == b.tokensK
             && a.costUsdHour == b.costUsdHour && a.tokensKHour == b.tokensKHour
+            && a.queueCount == b.queueCount && a.queueTopSource == b.queueTopSource
+            && a.queueTopSince == b.queueTopSince
             && abs(a.since - b.since) < 2
     }
 }

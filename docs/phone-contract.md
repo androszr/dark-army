@@ -2315,6 +2315,26 @@ otherwise. The phone has no review screen: `PhoneTab.retired` lands the
 review link on Needs you, behind the gate, where the run's entry is listed,
 and the banner's **Open review** button does the same.
 
+**The queue's line on the Lock Screen card** (`plans/2026-12-21-lock-screen-question-queue.md`).
+The fleet card's summary header row, beside the brand mark, draws one line
+from three closed optional fields, `queue_count`, `queue_top_source` and
+`queue_top_since` (`ContentState.queueWords`, `QueueLine`): "3 queued · an
+agent's question · 14 min" — the number of items in `chief_asks_snapshot()`
+(clamped to 99), the asker kind of the **first `blocking`** item in the
+daemon's order (`delegate` "an agent's question", `card` "a card's decision",
+`chief` "the Chief Agent's question"; a word off `QueueSource.words` draws no
+kind) and how long ago it was asked. A queue with no blocking item draws the
+count alone; a count of 0 or an unknown one draws nothing. The line is one
+`lineLimit(1)` at a lower layout priority than the freshness text, so the card
+stays inside the 160pt ceiling. VoiceOver reads "N questions queued" and the
+kind. The words of the question, the asker's name, the options and every id
+never ride: the wire is closed (`live_activity.queue_fields` reads `lane`,
+`source` and `at` alone). The phone composes the fields for its own start and
+update only where the board says `live_activity_queue` (absent means false), from
+`mission.chief_asks` by `NeedsYouActivityRule.queueFields`, which restates the
+Mac's rule rule for rule, so the two ends agree. `is_up` is unchanged: the
+queue alone never keeps the card up. The card's tap is unchanged.
+
 **The one agent at the top of Needs you is a Live Activity** — a card on
 the Lock Screen and, on phones that have one, in the Dynamic Island: the
 portrait, the nickname and what it wants (`ContentState.askLine`: "wants to
@@ -2456,7 +2476,7 @@ card with no ask id offer nothing.
   (the alert policy's `answerable`), in the relay's id shape, and never the
   ask's words (`live_activity.ACTION_KEYS`, `relay_client.ACTIVITY_ACTION_KEYS`,
   `push.js`, `NeedsYouAttributes.ContentState.requestId`; with `tool_class`
-  the card is at most seventeen keys — `docs/transport-contract.md`, *A
+  the card is at most twenty keys — `docs/transport-contract.md`, *A
   permission card says what kind of thing is asked*). A relay deployed before the key builds its state from
   the keys it knows and drops it: the card still updates, and draws no Allow
   or Deny. `live_activity.same` compares it, so a new ask on the same agent

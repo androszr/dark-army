@@ -1524,6 +1524,12 @@ class BoardVerbsMixin:
             # sends no key, which decodes false, so the phone keeps the
             # face-only card and the two ends agree on when it is up.
             "live_activity_fleet": True,
+            # And once more: the fleet card also carries the question
+            # queue's three closed fields (count, the first blocking item's
+            # asker kind and stamp). An older Mac sends no key, which decodes
+            # false, so the phone composes no queue fields and the two ends
+            # agree.
+            "live_activity_queue": True,
             # The four-section briefing Lead Agents reads, and that a
             # paired phone may fetch through its sealed door. An older Mac
             # sends no key — which decodes false — so the phone draws

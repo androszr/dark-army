@@ -218,6 +218,22 @@ test('a permission card carries its tool class from the closed set, and no other
   const none=harness(); assert.equal((await activity(none)).statusCode,200);
   assert.equal('tool_class' in none.sent[0].body.aps['content-state'],false);
 });
+test('the queue triple is written in set and dropped off set or off shape, never a 400',async()=>{
+  const h=harness(); assert.equal((await activity(h,{queue_count:3,queue_top_source:'delegate',queue_top_since:1700000000})).statusCode,200);
+  const cs=h.sent[0].body.aps['content-state'];
+  assert.equal(cs.queue_count,3); assert.equal(cs.queue_top_source,'delegate'); assert.equal(cs.queue_top_since,1700000000);
+  const zero=harness(); assert.equal((await activity(zero,{queue_count:0})).statusCode,200);
+  assert.equal(zero.sent[0].body.aps['content-state'].queue_count,0);
+  assert.equal('queue_top_source' in zero.sent[0].body.aps['content-state'],false);
+  const bad=harness(); assert.equal((await activity(bad,{queue_count:100,queue_top_source:'rm -rf /',queue_top_since:-1})).statusCode,200);
+  for (const k of ['queue_count','queue_top_source','queue_top_since']) assert.equal(k in bad.sent[0].body.aps['content-state'],false,k);
+  const shape=harness(); assert.equal((await activity(shape,{queue_count:'3',queue_top_source:7,queue_top_since:1.5})).statusCode,200);
+  for (const k of ['queue_count','queue_top_source','queue_top_since']) assert.equal(k in shape.sent[0].body.aps['content-state'],false,k);
+  const huge=harness(); assert.equal((await activity(huge,{queue_top_since:4102444801})).statusCode,200);
+  assert.equal('queue_top_since' in huge.sent[0].body.aps['content-state'],false);
+  const none=harness(); assert.equal((await activity(none)).statusCode,200);
+  for (const k of ['queue_count','queue_top_source','queue_top_since']) assert.equal(k in none.sent[0].body.aps['content-state'],false,k);
+});
 test('an end carries a dismissal date and the last state, kind optional',async()=>{
   const h=harness(); assert.equal((await activity(h,{event:'end'})).statusCode,200);
   assert.equal(h.sent[0].body.aps.event,'end');

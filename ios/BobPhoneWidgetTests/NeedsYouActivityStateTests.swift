@@ -220,11 +220,65 @@ final class NeedsYouLockScreenLayoutTests: XCTestCase {
                since: ago(75), sessionId: "s-2", working: 12, needsYou: 11,
                standingBy: 10, costUsd: 1234.56, tokensK: 98_765,
                costUsdHour: 42.1, tokensKHour: 9_999), false),  // unstamped: a dash
+        ("waiting-queue-worst-case",
+         .init(nickname: "Nyx", slug: "nyx", kind: "permission",
+               work: String(repeating: "Rename the strip ladder and every label ", count: 2)
+                   .prefix(80).description,
+               since: ago(75), sessionId: "s-4", working: 12, needsYou: 11,
+               standingBy: 10, costUsd: 1234.56, tokensK: 98_765,
+               costUsdHour: 42.1, tokensKHour: 9_999, updatedAt: ago(1),
+               queueCount: 12, queueTopSource: "chief", queueTopSince: ago(125)), false),
         ("waiting-stale", .init(nickname: "Vex", slug: "vex", kind: "question",
                                 work: "Card screen", since: ago(52), sessionId: "s-3",
                                 working: nil, needsYou: nil, standingBy: nil,
                                 updatedAt: ago(40)), true),
     ] }
+
+    private func decode(_ json: String) throws -> NeedsYouAttributes.ContentState {
+        try JSONDecoder().decode(NeedsYouAttributes.ContentState.self, from: Data(json.utf8))
+    }
+
+    func testTheQueueFieldsDecodeAndDefaultWhenAbsent() throws {
+        let full = try decode("""
+        {"nickname":"Vex","kind":"attention","since":10,"session_id":"s-1",
+         "working":1,"needs_you":1,"standing_by":0,
+         "queue_count":3,"queue_top_source":"delegate","queue_top_since":1758355200}
+        """)
+        XCTAssertEqual(full.queueCount, 3)
+        XCTAssertEqual(full.queueTopSource, "delegate")
+        XCTAssertEqual(full.queueTopSince, 1_758_355_200)
+        let dbl = try decode(#"{"queue_top_since":1758355200.0}"#)
+        XCTAssertEqual(dbl.queueTopSince, 1_758_355_200)
+        let old = try decode(#"{"working":1}"#)
+        XCTAssertNil(old.queueCount)
+        XCTAssertEqual(old.queueTopSource, "")
+        XCTAssertEqual(old.queueTopSince, 0)
+        XCTAssertNil(old.queueWords)
+        let junk = try decode(#"{"queue_count":"x","queue_top_source":7,"queue_top_since":"y"}"#)
+        XCTAssertNil(junk.queueCount)
+        XCTAssertEqual(junk.queueTopSource, "")
+    }
+
+    func testQueueWordsSayTheCountAndTheKindAndNothingElse() {
+        func words(_ n: Int?, _ source: String) -> String? {
+            NeedsYouAttributes.ContentState(queueCount: n, queueTopSource: source).queueWords
+        }
+        XCTAssertEqual(words(1, "delegate"), "1 queued \u{00B7} an agent's question")
+        XCTAssertEqual(words(2, "card"), "2 queued \u{00B7} a card's decision")
+        XCTAssertEqual(words(5, "chief"), "5 queued \u{00B7} the Chief Agent's question")
+        XCTAssertEqual(words(4, ""), "4 queued")
+        XCTAssertEqual(words(4, "rm -rf"), "4 queued")
+        XCTAssertNil(words(0, "delegate"))
+        XCTAssertNil(words(nil, "delegate"))
+    }
+
+    func testTheSpokenLabelNamesTheQueue() {
+        let state = NeedsYouAttributes.ContentState(
+            working: 1, needsYou: 1, standingBy: 0, queueCount: 3, queueTopSource: "delegate")
+        let said = NeedsYouSpoken.label(state: state, stale: false)
+        XCTAssertTrue(said.contains("3 questions queued"))
+        XCTAssertTrue(said.contains("an agent's question"))
+    }
 
     func testTheSendStampRoundTripsAndAnOldPayloadHasNone() throws {
         let stamped = try JSONDecoder().decode(NeedsYouAttributes.ContentState.self,
