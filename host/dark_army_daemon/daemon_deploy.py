@@ -37,6 +37,7 @@ from . import paths
 from . import releases
 from . import review_run
 from . import work_record
+from . import worktrees
 
 logger = logging.getLogger("dark-army.deploy")
 
@@ -637,6 +638,7 @@ class DeployVerbsMixin:
             projects.append(entry)
         projects = projects[:deploys.MAX_PROJECTS]
         section = {"available": True, "projects": projects}
+        self._live_backfill_roots()
         live_changed = self._live_note(fresh)
         live_changed |= self._release_note(runs)
         with lock:
@@ -687,8 +689,12 @@ class DeployVerbsMixin:
                         or dispatch.normalise_root(
                             str(c.get("project") or "")) == root]
                 unpushed = [c.get("id") for c in reading.get("cards") or ()]
-                found.extend(live_cards.deployed_candidates(
-                    mine, unpushed, read_at))
+                # Each record keeps its card's folder; a card with none
+                # takes the reading's.
+                found.extend(
+                    dict(c, root=c.get("root") or root)
+                    for c in live_cards.deployed_candidates(
+                        mine, unpushed, read_at))
             if not found:
                 return False
             lock = self._deploy_lock_get()
@@ -704,6 +710,78 @@ class DeployVerbsMixin:
             logger.warning("live cards note failed", exc_info=True)
             return False
 
+    def _live_card_roots(self) -> dict:
+        """`{card id: folder}` off the board for records that carry none.
+        **Blocking** — taken outside the deploy lock."""
+        store = getattr(self, "_board", None)
+        if store is None:
+            return {}
+        out = {}
+        for cid, rec in (self._live_state().get("cards") or {}).items():
+            if rec.get("root"):
+                continue
+            card = store.get(cid)
+            root = str((card or {}).get("root") or "")
+            if root:
+                out[cid] = root
+        return out
+
+    def _live_backfill_roots(self) -> None:
+        """Fill records written before `root` from the board, once a run.
+        **Executor only**; never raises."""
+        if getattr(self, "_live_roots_filled", False) \
+                or getattr(self, "_board", None) is None:
+            return
+        try:
+            found = self._live_card_roots()
+            if found:
+                with self._deploy_lock_get():
+                    cards = dict(self._live_state().get("cards") or {})
+                    for cid, root in found.items():
+                        rec = cards.get(cid)
+                        if rec is not None and not rec.get("root"):
+                            cards[cid] = dict(rec, root=root)
+                    state = {"cards": cards}
+                    paths.atomic_write_json(paths.LIVE_CARDS_PATH, state)
+                    self._live_cards = state
+            self._live_roots_filled = True
+        except Exception:
+            logger.warning("live card folders not filled", exc_info=True)
+
+    def _live_scope_of(self, rec: dict, card_root: str = "",
+                       roots=None) -> str:
+        """The one enrolled project a Live record belongs to, or "": its own
+        folder, else its card's, else its label when exactly one enrolled
+        project carries it."""
+        folder = str(rec.get("root") or "") or str(card_root or "")
+        if folder:
+            return enrollment.enrolled_owner(worktrees.checkout_root(folder))
+        label = str(rec.get("project") or "")
+        if roots is None:
+            roots = enrollment.enrolled_roots()
+        named = [r for r in roots
+                 if label and os.path.basename(r.rstrip("/")) == label]
+        return named[0] if len(named) == 1 else ""
+
+    def _live_shown_scopes(self, state: dict, now: float) -> list:
+        """`[{root, project, count}]` over the cards Live draws."""
+        rows = live_cards.shown(state, now)
+        if not rows:
+            return []
+        records = state.get("cards") or {}
+        card_roots = self._live_card_roots()
+        roots = enrollment.enrolled_roots()
+        counts: dict = {}
+        for row in rows:
+            owner = self._live_scope_of(records.get(row["id"]) or {},
+                                        card_roots.get(row["id"], ""), roots)
+            if owner:
+                counts[owner] = counts.get(owner, 0) + 1
+        return sorted(
+            ({"root": r, "project": os.path.basename(r.rstrip("/")) or r,
+              "count": n} for r, n in counts.items()),
+            key=lambda s: (s["project"].lower(), s["root"]))
+
     def live_snapshot(self, board_ids=()) -> dict:
         """The board snapshot's `live` key (`live_cards.section`)."""
         try:
@@ -713,35 +791,68 @@ class DeployVerbsMixin:
             ids = list((state.get("cards") or {}).keys())
             if store is not None and ids:
                 done_recorded = store.done_count_among(ids)
-            return live_cards.section(state, time.time(), board_ids,
-                                      done_recorded)
+            now = time.time()
+            return live_cards.section(state, now, board_ids, done_recorded,
+                                      self._live_shown_scopes(state, now))
         except Exception:
             logger.warning("live snapshot failed", exc_info=True)
             return {"available": True, "days": 7, "cards": [], "off_done": [],
-                    "done_recorded": 0}
+                    "done_recorded": 0, "scopes": []}
 
-    async def clear_live(self) -> tuple:
-        """Clear: retire every card the Live group shows. `(ok, detail)`."""
+    async def clear_live(self, root: Optional[str] = None) -> tuple:
+        """Clear: retire every card the Live group shows, or one enrolled
+        project's. Hides only; no card is deleted. `(ok, detail)`."""
         loop = asyncio.get_running_loop()
+        scope = "all" if root is None else "project"
 
         def work():
+            """`(project root or None, refusal, how many)`."""
+            wanted, card_roots = None, {}
+            if root is not None:
+                try:
+                    wanted = dispatch.normalise_root(str(root or "").strip())
+                except (OSError, ValueError):
+                    wanted = ""
+                if not wanted or wanted not in enrollment.enrolled_roots():
+                    return None, ("that folder is not an enrolled project; "
+                                  "nothing was hidden"), 0
+                # Read before the deploy lock: the two locks never nest.
+                card_roots = self._live_card_roots()
             lock = self._deploy_lock_get()
             with lock:
-                state, n = live_cards.clear(self._live_state(), time.time())
+                state = self._live_state()
+                only = None
+                if wanted is not None:
+                    enrolled = enrollment.enrolled_roots()
+                    only = {
+                        cid for cid, rec in (state.get("cards") or {}).items()
+                        if self._live_scope_of(
+                            rec, card_roots.get(cid, ""), enrolled) == wanted}
+                state, n = live_cards.clear(state, time.time(), only=only)
                 if not n:
-                    return 0
+                    return wanted, live_cards.NOTHING_TO_CLEAR, 0
                 paths.atomic_write_json(paths.LIVE_CARDS_PATH, state)
                 self._live_cards = state
-                return n
+                return wanted, "", n
         try:
-            n = await loop.run_in_executor(None, work)
+            wanted, refusal, n = await loop.run_in_executor(None, work)
         except Exception:
             logger.warning("live clear failed", exc_info=True)
+            self._track_live_hidden(scope, False, 0)
             return False, "Dark Army could not save that change"
-        if not n:
-            return False, live_cards.NOTHING_TO_CLEAR
+        self._track_live_hidden(scope, not refusal, n)
+        if refusal:
+            return False, refusal
         await self._publish_board()
+        if wanted is not None:
+            return True, live_cards.CLEARED_PROJECT_NOTE.format(
+                n=n, project=os.path.basename(wanted.rstrip("/")) or wanted)
         return True, live_cards.CLEARED_NOTE.format(n=n)
+
+    def _track_live_hidden(self, scope: str, ok: bool, count: int) -> None:
+        self.track_event("live_cards_hidden", {
+            "scope": scope, "outcome": "done" if ok else "refused",
+            "count": int(count or 0)})
 
     @staticmethod
     def _deploy_run_key(run, mrun) -> Optional[tuple]:
