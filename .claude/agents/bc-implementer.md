@@ -118,7 +118,7 @@ name in brackets is the row's `gate` value in the ledger.
 | Byte-compile (`compileall`) | `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar` | any Python change |
 | Panel (`swift`) | `cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'` — run in the foreground and waited on; **no edits until it returns** | any `panel/` change |
 | Bundle (`bundle`) | `cd host && ./build.sh --allow-untagged` | `setup.py`, `build.sh`, `hooks.py`, packaging |
-| Phone (`phone`) | `SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh phone && SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh run phone <dispatch> -- bash -c 'cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS Simulator,name=<an available iPhone>" -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"'` | only when `gate.sh phone` prints `PHONE: run` (an `ios/` path in the delta); **once** per dispatch, after the other gates and before `pytest-touched`; never otherwise — a `PHONE: skip` is reported as `skipped — CI's phone job`; `-only-testing` while fixing is no licence for extra full runs |
+| Phone (`phone`) | `SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh phone && SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh run phone <dispatch> -- bash -c 'cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS Simulator,name=<an available iPhone>" -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"'` | only when `gate.sh phone` prints `PHONE: run` (an `ios/` path in the delta); **once** per dispatch, after the other gates and before `pytest-touched`; never otherwise — a `PHONE: later` is reported as `phone — later (final run)`, a `PHONE: skip` as `skipped — CI's phone job`. Boot first, outside the queue (`xcrun simctl bootstatus '<that iPhone>' -b`, never shut it down); `gate.sh run` then takes the suite lock. The destination is `name=` only, never `id=` (refused before building, not an attempt). The verifier proves the run with `gate.sh reuse phone`, so a later edit or a narrowed command builds again; `-only-testing` while fixing is no licence for extra full runs |
 
 In a card worktree with no `host/.venv`, `gate.sh run` borrows the main checkout's;
 elsewhere `.venv/bin/` means the folder `gate.sh venv` prints.
@@ -133,7 +133,7 @@ command from the cwd you are in, writes the log under `$SCRATCH`, appends the
 ledger row with the delta digest, refuses to run a gate whose budget is spent
 (exit 3) and stops on the same ids red twice running (exit 4) — both mean
 report `STATUS: partial` now. Never write a ledger row by hand. `gate.sh run` takes
-the suite lock itself for `pytest-full` and `swift`; give those calls the tool's
+the suite lock itself for `pytest-full`, `swift` and `phone`; give those calls the tool's
 longest timeout, since a wait counts against it. It runs every gate at low
 priority through `low-priority.sh`; `SHIP_PRIORITY=normal` is the person's
 switch, never set by an agent.
@@ -146,7 +146,7 @@ exit 0, log on disk, need not run twice inside one dispatch; a plan line
 naming the full suite is the coordinator's run (`AT THE FULL RUN`); a changed digest, a nonzero exit
 or a missing log means it runs again. Nothing you ran satisfies the
 verifier's table and nothing the verifier ran satisfies yours. Your last
-green `pytest-touched` and `swift` logs can spare the verifier a second run, but
+green `pytest-touched`, `swift` and `phone` logs can spare the verifier a second run, but
 only if its own `gate.sh reuse` re-proves them: run each through `gate.sh run`
 with the canonical command (for the panel, `gate.sh run swift <d> -- sh -c
 'swift build --build-tests && swift test --skip-build'`) and edit nothing after
