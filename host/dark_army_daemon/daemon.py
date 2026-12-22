@@ -131,6 +131,7 @@ from . import trust_marks
 from .session_store import save_sessions, load_sessions, load_pending_questions
 from .paths import PID_PATH, LOCK_PATH, STATE_DIR, ensure_state_dir
 from .daemon_board import BoardVerbsMixin
+from .daemon_work import WorkMixin
 from .daemon_issues import IssueVerbsMixin
 from .daemon_recovery import RecoveryMixin
 from .daemon_flags import FlagsMixin
@@ -2055,7 +2056,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 SettingAsksMixin, PilotLessonsMixin, LocalModelMixin, RouterModelMixin,
                 LocalSplitMixin, MagpieMixin, InsightsMixin, ChiefMixin,
                 ChiefCancelMixin, LeadPermissionMixin,
-                HandoffVerbsMixin, SpeedUpMixin):
+                HandoffVerbsMixin, SpeedUpMixin, WorkMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -2656,6 +2657,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # once per SSE frame — never touches SQLite on the event loop. Recomputed
         # on a mutation or a reconcile and at no other time.
         self._board_state: dict = {}
+        # `{card_id: at}`: a Start refused because the project's queue was
+        # full, which leaves no trace on the card (`daemon_work.py`). Memory
+        # only.
+        self._queue_wanted: dict = {}
         # The manual-check badge's last published answer, per flagged card.
         # Memory only, like `_board_missing_since`: it is a drift detector for
         # a bit that is *derived* from the agents snapshot and never stored, so
@@ -13218,7 +13223,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 None, image_preview.preview, cwd, path)
 
     async def conversation_page(self, session_id: str, since: int = 0,
-                                key: str = "", agent: str = "") -> dict:
+                                key: str = "", agent: str = "",
+                                work: str = "") -> dict:
         """One page of a published session's conversation — or, with
         ``agent``, of one of its helpers' own journals.
 
@@ -13263,10 +13269,14 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             context = self._chat_card_context(sid)
             shape = functools.partial(chat_cards.shape_of, context=context)
         loop = asyncio.get_running_loop()
-        page = await loop.run_in_executor(
-            None,
-            functools.partial(self._conversations.page, provider, path,
-                              since, key, sidechain=sidechain, shape=shape))
+        read = functools.partial(self._conversations.page, provider, path,
+                                 since, key, sidechain=sidechain, shape=shape)
+        if getattr(context, "work", False):
+            # The work card: the facts are read here, on the loop; composing
+            # them rides the page's own executor hop (`daemon_work.py`).
+            read = functools.partial(
+                self._work_page, read, work, self._work_facts(sid))
+        page = await loop.run_in_executor(None, read)
         if getattr(context, "fresh", None):
             # A card the chat had to read: the queue shows its name too.
             try:
@@ -13296,6 +13306,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                     lookup = self._lead_journal(entry["session_id"])
                     if lookup is not None:
                         context.leads[who] = lookup
+            context.work = bool(self._work_chat(sid))
         except Exception:
             logger.debug("could not build the chat cards' context", exc_info=True)
         return context

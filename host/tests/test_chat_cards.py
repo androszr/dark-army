@@ -736,3 +736,47 @@ async def test_a_chat_read_resolves_its_own_codes_then_publishes_once(
         publish.assert_awaited_once()
     finally:
         store.close()
+
+
+# --- the work mark ----------------------------------------------------------
+
+MARK = "<!-- dark-army:work -->"
+
+
+def _work(text, on=True):
+    return shape("agent", text, False, chat_cards.Context(work=on))
+
+
+@pytest.mark.parametrize("words", [MARK, f"Here it is.\n{MARK}",
+                                   f"Here.\n  {MARK}  \nI would start Echo."])
+def test_the_mark_alone_on_its_line_is_work(words):
+    got = _work(words)
+    assert got["kind"] == "work"
+    assert MARK not in got["above"]
+
+
+def test_the_mark_keeps_the_words_around_it():
+    assert _work(f"One.\n{MARK}\nTwo.")["above"] == "One.\nTwo."
+
+
+@pytest.mark.parametrize("words", [
+    f"Say `{MARK}` on a line.", f"The mark is {MARK} here.",
+    f"```\n{MARK}\n```", f"~~~\n{MARK}\n~~~", "<!-- dark-army:work",
+    "Nothing here."])
+def test_a_quoted_fenced_or_cut_mark_is_no_work(words):
+    got = _work(words)
+    assert got is None or got["kind"] != "work"
+
+
+def test_only_his_and_the_leads_chats_raise_the_card():
+    assert _work(MARK, on=False) is None
+    assert shape("agent", MARK) is None
+    assert shape("user", MARK, False, chat_cards.Context(work=True)) is None
+    assert shape("agent", MARK, True, chat_cards.Context(work=True)) is None
+
+
+def test_a_question_comes_before_work_and_work_before_a_report():
+    asked = f"{MARK}\n\n{chief.ASK_MARKER} Go?\n1. Yes\n2. No\n"
+    assert _work(asked)["kind"] == "question"
+    report = f"## Work done\n\nmerged as a12a456f\n{MARK}"
+    assert _work(report)["kind"] == "work"

@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 from . import chat_names, chief, work_report
+from .work_mark import split_work
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +95,9 @@ class Context:
     who: str = ""
     names: Optional[Callable] = None
     fresh: list = field(default_factory=list)
+    #: Whether this chat may raise the work card: the Chief Agent's and a
+    #: Lead Agents tab's, never a card session's or a helper's.
+    work: bool = False
 
 
 def shape_of(kind: str, text: str, truncated: bool = False,
@@ -142,6 +146,10 @@ def _shape(kind: str, words: str, truncated: bool,
     if kind == "agent" and not truncated:
         if chief.ask_block(words) is not None:
             return _question(words, context.who if context else "")
+        if context is not None and context.work:
+            above = split_work(words)
+            if above is not None:
+                return {"kind": "work", "above": above}
         return _report(words)
     return None
 
