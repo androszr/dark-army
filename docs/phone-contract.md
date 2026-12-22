@@ -3239,8 +3239,8 @@ draws several.
 `PhoneUndo.seconds` (five) with Undo, on `VerdictHold` in an instance of its
 own (`.shared`'s screens drop every held id they do not know). A press that
 expires within ten seconds is sent at once; a different press sends the first
-at once, while the same one pressed again replaces it unsent; leaving the foreground sends what is held (`LookPresses.shared.flush()`
-in `BobPhoneApp`). A press that cannot be taken back asks once in a
+at once, while the same one pressed again replaces it unsent; leaving the
+foreground sends what is held (`LookPresses.shared.flush()` in `BobPhoneApp`). A press that cannot be taken back asks once in a
 half-height sheet (`lookAsk`) with the destructive button and a filled button
 that keeps things; swiping the sheet away keeps. Nothing real uses
 `LookPresses.shared` before step 3. Allow, Deny and the existing dialogs are

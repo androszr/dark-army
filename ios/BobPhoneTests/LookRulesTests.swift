@@ -118,8 +118,13 @@ final class LookRulesTests: XCTestCase {
 
     // MARK: - Undo and the second press
 
-    private func settle() async {
+    /// Past the wait, then up to ten seconds more for a send that is due: a
+    /// busy CI runner fires the timer late.
+    private func settle(until done: () -> Bool = { true }) async {
         try? await Task.sleep(nanoseconds: UInt64((PhoneUndo.seconds + 0.5) * 1_000_000_000))
+        for _ in 0..<100 where !done() {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
     }
 
     func testUndoDropsTheSend() async {
@@ -158,7 +163,7 @@ final class LookRulesTests: XCTestCase {
         XCTAssertEqual(first, 0)
         XCTAssertEqual(second, 0)
         XCTAssertEqual(presses.current?.words, "Two")
-        await settle()
+        await settle { second > 0 }
         XCTAssertEqual(first, 0)
         XCTAssertEqual(second, 1)
     }
@@ -212,13 +217,23 @@ final class LookRulesTests: XCTestCase {
         window.rootViewController = host
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
-        func wait() { RunLoop.main.run(until: Date().addingTimeInterval(1.5)) }
-        wait()
+        // Up to 15 seconds each: a CI runner presents slowly.
+        func wait(until done: () -> Bool) {
+            let limit = Date().addingTimeInterval(15)
+            while !done(), Date() < limit {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            }
+        }
+        wait { host.presentedViewController?.traitCollection.userInterfaceStyle == .light }
         let page = try XCTUnwrap(host.presentedViewController, "the page never opened")
         XCTAssertEqual(page.traitCollection.userInterfaceStyle, .light,
                        "the page never turned light, so closing it proves nothing")
         cover.shown = false
-        wait()
+        wait {
+            host.presentedViewController == nil && cover.scheme == .dark
+                && host.traitCollection.userInterfaceStyle == .dark
+                && window.traitCollection.userInterfaceStyle == .dark
+        }
         XCTAssertNil(host.presentedViewController)
         XCTAssertEqual(cover.scheme, .dark)
         XCTAssertEqual(host.traitCollection.userInterfaceStyle, .dark)
@@ -230,7 +245,7 @@ final class LookRulesTests: XCTestCase {
         var sent = 0
         presses.press(id: "a", words: "Sample", expiresIn: 60) { sent += 1 }
         XCTAssertEqual(sent, 0)
-        await settle()
+        await settle { sent > 0 }
         XCTAssertEqual(sent, 1)
         XCTAssertNil(presses.current)
     }
