@@ -357,3 +357,42 @@ device; a newer reply replaces an older. **Event.** `reply_spoken {surface:
 bubble | chat, ended: finished | stopped | barged | dismissed | replaced |
 expired | cancelled, cut, code, question, duration_seconds}`, never the words.
 What no test sees: sound out of the speakers and how fast it stops.
+
+## The Chief Agent's quick commands (21 Dec 2026)
+
+One scrolling row above his message box, never wrapped: **Status & next**
+first, then **Go**, **Fix it**, **Leads?** and **Lineup**. The row is
+`CommRules.chiefChips` (`(key, label, question)`), byte-pinned across the
+Mac and the phone and restated by the host's `chief.STATUS_LINE` and
+`chief.CHIEF_CHIPS` (`test_comm_rules.py`). Keys: `status`, `go`, `fix`,
+`leads`, `lineup`. Lines: Go "Proceed with your recommendation."; Fix it
+"Find the root cause of what I just showed you, fix it directly from here,
+then commit on main, rebuild and restart."; Leads? "Are any Lead Agents
+stuck or idle? Say which, why, and give idle ones queued work."; Lineup
+"List the queue and what each Lead Agent is working on, in priority
+order." Fix it is the person's own words, but the Chief Agent never writes
+code: his brief reads it as a "just fix it" and hands it to Lead Agents
+through a card. Status & next asks for at most twelve lines, the Bearings Tally
+line first, what needs the person next, and up to three next steps filed in
+the person's question queue (`dark_army_queue_ask`, lane next) rather than
+a pop-up question. The Tally counts cards: an In progress card whose session
+is waiting on the person counts as running and also appears under what needs
+the person, so the two can differ by design.
+
+**The chat draws the label, not the line.** `CommRules.chipLabel(for:)`
+returns a button's label only for an exact match of its line (whitespace
+collapsed), so words the person typed are never relabelled. The person
+bubble and the echo, on the Mac (`MissionChatPane`) and the phone
+(`ChatPersonBubble(label:)`), draw it small; the full line still goes to
+him, and the Mac's bubble's accessibility label reads "You pressed <label>"
+(no tooltip). This is its own rule,
+not a fold kind: a chip press is the person's own words.
+
+**Events.** `chief_status_pressed {surface}` (unchanged) and
+`chief_chip_pressed {surface, chip}`; the phone's press is counted at the
+sealed door by the fixed line (`chief.chip_for`), never by words.
+
+**Left out.** Tidy main (a one-press commit of everything uncommitted would
+sweep other cards' work into a commit) and Speed up (it needs the person's
+quoted word, so it waits for its own card).
+

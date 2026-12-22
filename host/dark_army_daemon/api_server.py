@@ -2428,6 +2428,11 @@ class ApiServer:
         from . import chief as chief_mod
         if text == chief_mod.STATUS_LINE:
             tracker("chief_status_pressed", {"surface": "phone"}, source=source)
+            return
+        chip = chief_mod.chip_for(text)
+        if chip:
+            tracker("chief_chip_pressed", {"surface": "phone", "chip": chip},
+                    source=source)
 
     @staticmethod
     def _with_refusal_code(status: int, ctype: str, body: bytes) -> bytes:

@@ -691,7 +691,7 @@ struct CommView: View {
                     .padding(.top, 6)
             }
             if chief {
-                statusRow
+                chiefRow
                     .padding(.top, 6)
             }
             if CommRules.showsChips(messageCount: pageHasMessages ? 1 : 0) {
@@ -901,28 +901,33 @@ struct CommView: View {
         .padding(.vertical, 6)
     }
 
-    /// The Chief Agent's one press for his status and proposed next steps:
-    /// always drawn in his chat (`CommRules.chiefStatus`). The sealed door
-    /// counts the press by its line (`chief_status_pressed`).
-    private var statusRow: some View {
-        HStack(spacing: 8) {
-            DecryptButton(action: { press(CommRules.chiefStatus.question) }) {
-                Text(CommRules.chiefStatus.label)
-                    .font(Theme.Text.meta.mono(.medium))
-                    .foregroundStyle(Theme.accent)
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 44)
-                    .background(Capsule().fill(Theme.accent.opacity(0.08)))
-                    .overlay(Capsule().stroke(Theme.accent.opacity(0.35), lineWidth: 1))
-                    .contentShape(Capsule())
+    /// The Chief Agent's buttons, one scrolling line: Status & next first,
+    /// then Go, Fix it, Leads? and Lineup (`CommRules.chiefChips`). The
+    /// sealed door counts each press by its line (`chief_status_pressed`,
+    /// `chief_chip_pressed`).
+    private var chiefRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(CommRules.chiefChips, id: \.key) { chip in
+                    DecryptButton(action: { press(chip.question) }) {
+                        Text(chip.label)
+                            .font(Theme.Text.meta.mono(.medium))
+                            .foregroundStyle(Theme.accent)
+                            .padding(.horizontal, 10)
+                            .frame(minHeight: 44)
+                            .background(Capsule().fill(Theme.accent.opacity(0.08)))
+                            .overlay(Capsule().stroke(Theme.accent.opacity(0.35), lineWidth: 1))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!CommRules.canAsk(status: status))
+                    .opacity(CommRules.canAsk(status: status) ? 1 : 0.45)
+                    .accessibilityLabel(chip.label)
+                    .accessibilityHint(chip.question)
+                }
             }
-            .buttonStyle(.plain)
-            .disabled(!CommRules.canAsk(status: status))
-            .opacity(CommRules.canAsk(status: status) ? 1 : 0.45)
-            .accessibilityLabel("Ask for status and next steps")
-            Spacer(minLength: 0)
+            .padding(.horizontal, 12)
         }
-        .padding(.horizontal, 12)
     }
 
     /// The suggested questions, one scrolling row above the composer.

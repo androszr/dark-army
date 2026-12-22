@@ -75,6 +75,10 @@ REASONS = ("refused", "conflict", "too_large", "rate", "server", "no_answer",
 #: The kind of refusal (`refusals.CODES`), plus `none` for a non-409.
 REFUSAL_CODES = _REFUSAL_CODES + ("none",)
 COMM_SURFACES = ("mac", "phone")
+#: The Chief Agent's four quick buttons after Status & next
+#: (`chief.CHIEF_CHIPS`, pinned by `test_comm_rules.py`).
+CHIEF_CHIP_KEYS = ("go", "fix", "leads", "lineup")
+
 #: The kinds of line Dark Army types itself that a chat folds
 #: (`CommChat.FoldKind`, pinned by `test_comm_fold.py`).
 COMM_FOLD_KINDS = ("briefing", "handoff", "milestone", "review", "wake", "nudge",
@@ -202,6 +206,8 @@ PANEL_EVENTS: dict = {
     # The Chief Agent's one-press status check-in
     # (`plans/2026-12-20-chief-status-button.md`).
     "chief_status_pressed": {"surface": _set(COMM_SURFACES)},
+    "chief_chip_pressed": {"surface": _set(COMM_SURFACES),
+                           "chip": _set(CHIEF_CHIP_KEYS)},
     # A question waiting on the person, answered from the Chief Agent's
     # Actions tab (`plans/2026-12-20-chief-asks-queue.md`).
     "chief_ask_answered": {"via": _set(("option", "chat", "dismiss"))},
