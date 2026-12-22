@@ -133,6 +133,7 @@ struct BobPhoneApp: App {
                     outbox.flushDraftNow()
                     // And where the person was, for the same reason.
                     place.flushNow()
+                    client.flushMagpieRecent()
                     // The open screen closes and the usage notes are written,
                     // for the same reason.
                     PhoneAnalytics.shared.setForeground(false)
@@ -184,6 +185,7 @@ struct BobPhoneApp: App {
                     // it. This ordering is the fix; the debounce is comfort.
                     outbox.flushDraftNow()
                     place.flushNow()
+                    client.flushMagpieRecent()
                     PhoneAnalytics.shared.setForeground(false)
                     PhoneAnalytics.shared.backgrounded()
                     DictationEngine.shared.stop(.system)
@@ -281,6 +283,7 @@ struct BobPhoneApp: App {
                     client.conversationCache.load()
                     client.receipts.load()
                     client.heldPicture.load()
+                    client.magpieStore.load()
                     client.notificationLog.load()
                     place.load()
                     // The draft is on disk again; if it was on screen when
@@ -744,7 +747,8 @@ struct ContentView: View {
         PhonePlace(pairing: place.identity, tab: selectedTab.rawValue,
                    menuSection: menuOpen?.rawValue ?? "",
                    push: place.profileShowing(on: selectedTab.rawValue) ? "profile" : "",
-                   trail: pendingTrail ?? sheets.placeTrail())
+                   trail: pendingTrail ?? sheets.placeTrail(),
+                   magpieLink: place.magpieLink)
     }
 
     private func stashPlace() {

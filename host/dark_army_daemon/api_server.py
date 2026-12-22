@@ -5834,7 +5834,9 @@ class ApiServer:
             if not isinstance(value, str) or handler is None:
                 return 400, "application/json", json.dumps(
                     {"error": "unknown action", "action": action}).encode()
-            status, body = await handler(value, surface="phone")
+            extra = ({"send_id": payload.get("send_id")}
+                     if action == "magpie_add" else {})
+            status, body = await handler(value, surface="phone", **extra)
             return status, "application/json", json.dumps(
                 body, allow_nan=False).encode()
         if action == "autopilot_fix":
