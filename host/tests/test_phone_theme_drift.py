@@ -4,10 +4,10 @@ The panel and phone have generated Signal tokens from one JSON source. Cast
 and board words still have mirrored source and are checked here for drift.
 
 A **Python** test under `host/tests/`, not an XCTest: `cd host && .venv/bin/pytest`
-is the suite that actually runs on this machine and in every verification pass,
-`ios/` has no test target, and the TestFlight workflow runs none — a test in a
-target nobody runs is worse than no test. `test_cast.py` is the precedent for
-pinning Swift source from here.
+is the suite that actually runs on this machine and in every verification pass.
+`ios/BobPhoneTests` runs in CI's phone job and once per phone card, and nothing
+there reads the Mac's sources. `test_cast.py` is the precedent for pinning
+Swift source from here.
 """
 import re
 from pathlib import Path
