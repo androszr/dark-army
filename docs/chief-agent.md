@@ -228,9 +228,12 @@ moment it fires and it gets nothing the press would not:
 | `deploy` | Deploy: `start_deploy` (push, tag, GitHub release and the TestFlight upload are its steps) |
 | `rebuild` | Rebuild & restart: `request_rebuild` (refused mid-merge; installs and restarts) |
 | `enroll` / `unenroll` | Settings' Enrol / Un-enrol: `enrollment.enroll` / `unenroll`, then the rail |
+| `delete_done` | Clear done in one project: `clear_done_cards(count, token, root)`. Deletes for good; needs `root`, `persons_word`, `expected_count` and `expected_token`, and a call without the true ones is refused with the project, the count, the number under Live and the current token. No every-project form |
+| `hide_live` | Clear <project> in Live: `clear_live(root)`. Hides only, deletes nothing; needs `root` and `persons_word`. No every-project form |
 | `setting` | any Settings row, by its id in `GET /api/settings-list`, pressed by the panel through the row's own code (`setting_asks.press`, `SettingsPressWatcher`, `SettingsActions.pressRow`): a switch goes to `on` when given, else flips; an arming row (the kill switch, a removal) arms on the first press and fires on a second; a submenu heading and the desk key are refused |
 
-`deploy`, `rebuild` and every row on the Security, Devices and Advanced pages also need
+`deploy`, `rebuild`, `delete_done`, `hide_live` and every row on the Security,
+Devices and Advanced pages also need
 `persons_word`, the person's words quoted, written to the diary
 (`handoff_action`) and never sent anywhere: `event_log.PRIVATE_DETAIL_KEYS`
 keeps it in the file and out of every entry a reader gets. His diary kinds

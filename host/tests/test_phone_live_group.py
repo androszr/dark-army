@@ -84,6 +84,18 @@ def test_the_phone_decodes_board_live():
     assert "func shownCards(in column: String) -> [BoardCard]" in src
 
 
+def test_the_phone_offers_done_per_project_and_no_live_clear():
+    src = (PHONE / "BoardView.swift").read_text()
+    assert "Clear done in every project" in src
+    assert "Clear done in one project" in src
+    assert "board.clearDoneProjectWritable" in src
+    assert "clear-done:" in src
+    assert "live_clear" not in (PHONE / "Actions.swift").read_text()
+    models = (PHONE / "Models.swift").read_text()
+    assert "clearDoneProjectWritable = c.value(.clearDoneProjectWritable, false)" \
+        in models
+
+
 def test_the_board_tab_draws_live_and_leaves_it_off_done():
     src = (PHONE / "BoardView.swift").read_text()
     assert "PhoneLiveGroupView(client: client, activeProject: activeProject," in src
