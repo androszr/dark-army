@@ -97,13 +97,16 @@ _QUESTION_TOOLS = {"AskUserQuestion", "ask_user_question"}
 MAX_QUESTION_CHARS = 600
 # A label is a button now, and a truncated button is a choice nobody can make:
 # at 40 two real options died at the same "Zawsze działa (nowa gałąź…" and were
-# indistinguishable. 80 fits a full-width panel row on two wrapped lines.
-MAX_OPTION_CHARS = 80
+# indistinguishable, and 80 still cut a real choice. 400 is the question
+# queue's own bound (`chief.OPTION_CHARS`), and every surface wraps.
+MAX_OPTION_CHARS = 400
+# The heading above a question is a tag, not an answer.
+MAX_HEADER_CHARS = 80
 # Grok's options carry the real choice in `description` (Claude's `preview`
-# is a different layout and stays off this field). 200 fits the one-or-two
-# sentence reason both surfaces draw under the label; the hook still drops
-# the unclipped original so a paragraph does not cross the socket.
-MAX_DETAIL_CHARS = 200
+# is a different layout and stays off this field). 400 keeps the whole reason
+# both surfaces draw under the label; the hook still drops the unclipped
+# original so an essay does not cross the socket.
+MAX_DETAIL_CHARS = 400
 MAX_OPTIONS = 4
 # The tool itself takes one to four questions per call, so the list is capped
 # where the tool is, not below it: a fifth question is not a real shape, and a
@@ -1094,7 +1097,7 @@ def questions_from_tool_input(tool_input, question_id: str = "") -> list:
             "text": clip(text, MAX_QUESTION_CHARS),
             "options": options,
             "details": details,
-            "header": clip(str(raw.get("header") or "").strip(), MAX_OPTION_CHARS),
+            "header": clip(str(raw.get("header") or "").strip(), MAX_HEADER_CHARS),
             # Published, not just book-kept: `answer_question` matches on it,
             # so an answer aimed at a question the terminal already dealt with
             # misses instead of choosing an option of whatever was asked next.
@@ -1167,7 +1170,7 @@ def clamp_question(raw) -> dict:
         "text": clip(text, MAX_QUESTION_CHARS),
         "options": options,
         "details": details,
-        "header": clip(str(raw.get("header") or "").strip(), MAX_OPTION_CHARS),
+        "header": clip(str(raw.get("header") or "").strip(), MAX_HEADER_CHARS),
         "id": str(raw.get("id") or ""),
         "multi_select": raw.get("multi_select") is True,
         "has_preview": raw.get("has_preview") is True,

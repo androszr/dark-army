@@ -312,6 +312,28 @@ final class ColumnTextTests: XCTestCase {
         XCTAssertEqual(picked, 1)
     }
 
+    func testALongOptionIsDrawnWholeInANarrowColumn() throws {
+        let why = String(repeating: "the spend fix goes first in the queue ", count: 8)
+            + "to the last word"
+        let name = "Keep it as one card (recommended)"
+        let row = ChiefOptionRow(option: ChiefAsk.Option(label: name, detail: why),
+                                 recommended: true, prominent: true, selected: nil,
+                                 pick: {})
+        let host = mount(row.frame(width: 360), width: 360, height: 700)
+        let drawn = try text(why, in: host)
+        let layout = try XCTUnwrap(drawn.layoutManager)
+        let container = try XCTUnwrap(drawn.textContainer)
+        layout.ensureLayout(for: container)
+        let needed = layout.usedRect(for: container).height
+        XCTAssertGreaterThan(needed, 3 * 13)        // it wraps, several lines
+        XCTAssertGreaterThanOrEqual(drawn.frame.height, needed - 1)
+        XCTAssertEqual(NSMaxRange(layout.glyphRange(for: container)),
+                       layout.numberOfGlyphs)
+        // The tag says it once: the words beside it do not.
+        XCTAssertEqual(try text("Keep it as one card", in: host).string,
+                       "Keep it as one card")
+    }
+
     // MARK: - One press at a time
 
     /// A real click through the window: the text view tracks the queued

@@ -306,6 +306,13 @@ still too large becomes the sealed `err` the phone words. Pinned by
 `test_phone_picture_budget.py`.
 An agent row may carry `message_queue`, the daemon's composed list of that session's waiting and undelivered messages, with at most an 80-character excerpt of the person's own message for three kinds and no id, digest, mark or source token (`docs/steering-queue.md`, *What the agent detail shows*).
 
+**A board card's `lead_label` rides both sealed doors** (the name of the Lead
+Agents tab following the card, `docs/chief-agent.md`), as an ordinary card
+field: it survives `phone_picture` and a changed name moves that card's digest
+alone. Nothing else of the coordinating record goes with it: no terminal
+handle, brief, session id or milestone mark, and nothing of what the Lead may
+press.
+
 ## `POST /api/upload` has its own body rule
 
 **`POST /api/upload` is LAN-only and is the one route with its own body

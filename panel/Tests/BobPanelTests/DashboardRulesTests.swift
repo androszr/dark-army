@@ -278,12 +278,49 @@ final class DashboardRulesTests: XCTestCase {
         XCTAssertEqual(DashboardRules.workingLine(helpers: 3, idle: 1), "incl. 3 helpers · 1 idle")
     }
 
-    func testSpendIsADashWhenUnmeasured() {
-        let spend = DashboardRules.spend(FleetFigures())
+    func testSpendIsADashWhileUnavailable() {
+        var figures = FleetFigures()
+        figures.costUsd = 253
+        figures.costUsdHour = 60
+        let spend = DashboardRules.spend(figures)
         XCTAssertEqual(spend.value, "—")
-        XCTAssertEqual(spend.line, "not measured yet")
+        XCTAssertEqual(spend.line, "still counting")
         XCTAssertTrue(spend.empty)
         XCTAssertEqual(spend.bars, [])
+    }
+
+    func testSpendWhileCountingKeepsTheFigure() {
+        var section = SpendSection(available: true, todayUsd: 31.8, todayTurns: 820, days: [])
+        section.counting = true
+        let spend = DashboardRules.spend(FleetFigures(), section: section)
+        XCTAssertEqual(spend.value, "$31.80")
+        XCTAssertEqual(spend.line, "still counting")
+    }
+
+    func testTheSpendTileSaysItIsStillCounting() {
+        func cell(_ section: SpendSection) -> DashboardDense.Cell {
+            DashboardDense.cells(waiting: 0, elsewhere: 0, anyWaiting: false, sessions: 0,
+                                 helpers: 0, review: 0,
+                                 spend: DashboardRules.spend(FleetFigures(), section: section),
+                                 gauges: [], narrowed: false)[3]
+        }
+        XCTAssertEqual(cell(SpendSection()).value, "—")
+        XCTAssertEqual(cell(SpendSection()).subtitle, "still counting")
+        var section = SpendSection(available: true, todayUsd: 3, todayTurns: 9, days: [])
+        section.counting = true
+        XCTAssertEqual(cell(section).value, "$3.00")
+        XCTAssertEqual(cell(section).subtitle, "still counting")
+        section.counting = false
+        XCTAssertEqual(cell(section).subtitle, "today")
+    }
+
+    func testSpendNobodyCouldPriceIsADashNotTheLiveTotal() {
+        var figures = FleetFigures()
+        figures.costUsd = 0.78
+        let section = SpendSection(available: true, todayUsd: nil, todayTurns: 4, days: [])
+        let spend = DashboardRules.spend(figures, section: section)
+        XCTAssertEqual(spend.value, "—")
+        XCTAssertEqual(spend.line, "not priced · 4 turns")
     }
 
     func testSpendTodayAtApiPrices() {
@@ -310,26 +347,14 @@ final class DashboardRulesTests: XCTestCase {
         XCTAssertEqual(DashboardRules.money(1234.6), "$1235")
     }
 
-    func testFallbackNeverSaysNotMeasuredUnderARealFigure() {
-        var figures = FleetFigures()
-        figures.costUsd = 0.78
-        // An older daemon, or a today nobody could price: the live figures.
-        for section in [SpendSection(),
-                        SpendSection(available: true, todayUsd: nil, todayTurns: 4, days: [])] {
-            let spend = DashboardRules.spend(figures, section: section)
-            XCTAssertEqual(spend.value, "$0.78")
-            XCTAssertNotEqual(spend.line, "not measured yet")
-            XCTAssertFalse(spend.empty)
-        }
-        figures.costUsdHour = 60
-        figures.tokensK = 1500
-        XCTAssertEqual(DashboardRules.spend(figures).line, "$60/h now · 1.5M tokens")
-    }
-
     func testSpendSectionDecodesTolerantly() throws {
         let empty = try JSONDecoder().decode(SpendSection.self, from: Data("{}".utf8))
         XCTAssertFalse(empty.available)
         XCTAssertNil(empty.todayUsd)
+        XCTAssertFalse(empty.counting)
+        let counting = try JSONDecoder().decode(
+            SpendSection.self, from: Data(#"{"available": true, "counting": true}"#.utf8))
+        XCTAssertTrue(counting.counting)
         let full = try JSONDecoder().decode(SpendSection.self, from: Data("""
         {"available": true, "today_usd": 469.23, "today_turns": 7302,
          "days": [{"day": "2026-12-06", "cost_usd": 469.23}, {"day": "x"}], "priced": "api"}

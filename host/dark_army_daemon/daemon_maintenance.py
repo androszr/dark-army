@@ -34,6 +34,7 @@ from . import card_prepare
 from . import crew_check
 from . import dispatch
 from . import enrollment
+from . import launch_accounts
 from . import maintenance
 from . import origin
 from . import paths
@@ -293,6 +294,8 @@ class MaintenanceVerbsMixin:
                 origin.stamp("maintenance", run_id, chore.id), slot="main",
                 model=mt_model, effort=mt_effort, fallback=mt_fallback,
                 picked=mt_picked)
+            # Runs on Main, so it takes Main's Remote Control rule.
+            argv = self._remote_wrap(argv, launch_accounts.main_account())
             spawned, spawn_detail, pid = await dispatch.spawn_local(
                 canonical, argv, maintenance.pty_name(run_id),
                 stamp=origin.stamp("maintenance", run_id, chore.id))

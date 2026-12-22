@@ -221,6 +221,7 @@ _ALLOWED = {
     "desktop_usability_fixture.py": "checks its own throwaway HOME",
     "demo_shots.py": "checks its own throwaway HOME",
     "ship_efficiency.py": "reads skill_costs, writes no state",
+    "agent_wakes.py": "opens history.db read-only, writes no state",
     "sync_security_audit_skill.py": "copies repo files only",
     "sync_shunt_skill.py": "copies repo files only",
 }

@@ -563,8 +563,8 @@ struct MissionChatPane: View {
     var canSend: Bool? = nil
     /// Lead Agents' suggested questions, in a row above the composer.
     var chips: Bool = true
-    /// The Chief Agent's own chat: his **Status & next** button is drawn
-    /// above the composer, always (`CommRules.chiefStatus`).
+    /// The Chief Agent's own chat: typing "/" in his box lists his phrases,
+    /// **Status & next** first (`CommRules.chiefChips`).
     var chief: Bool = false
     /// What the answer bars the agent's detail already draws (permission,
     /// questions, reply, wrap-up) are built from: drawn above the composer in
@@ -1937,7 +1937,8 @@ private struct CommComposerMac: View, Equatable {
     let folder: String
     let busy: Bool
     let chips: Bool
-    /// The Chief Agent's chat: the status button is always drawn.
+    /// The Chief Agent's chat: "/" lists his phrases, and no row stands
+    /// above the box.
     let chief: Bool
     /// Any bubble or echo is drawn: the chips fold into the "…" menu.
     let hasMessages: Bool
@@ -2021,7 +2022,6 @@ private struct CommComposerMac: View, Equatable {
 
     var body: some View {
         VStack(spacing: 8) {
-            if chief { chiefRow }
             if !voiceNote.isEmpty {
                 Text(voiceNote)
                     .font(Theme.mono(10))
@@ -2029,7 +2029,7 @@ private struct CommComposerMac: View, Equatable {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if CommRules.showsChips(messageCount: hasMessages ? 1 : 0), chips {
+            if CommRules.showsChips(messageCount: hasMessages ? 1 : 0), chips, !chief {
                 chipRow
             }
             if !imageNumbers.isEmpty {
@@ -2169,6 +2169,8 @@ private struct CommComposerMac: View, Equatable {
             }
         }
         .onChange(of: canAsk) { _, now in
+            // A "/" typed before he could be asked gains his phrases now.
+            if now, focused { refreshCompletion() }
             guard now, awaitingAsk else { return }
             awaitingAsk = false
             if !focused, CommFocusGesture.mayAutoFocus(window: CommFocusRules.retryWindow) {
@@ -2230,18 +2232,50 @@ private struct CommComposerMac: View, Equatable {
         // may be mid-update, and the model publishes.
         let text = draft, at = caret.at ?? (draft as NSString).length
         let read = complete
+        let phrases = chiefPhraseRows
         DispatchQueue.main.async { [completion] in
-            completion.update(text: text, caret: at, fetch: read)
+            completion.update(text: text, caret: at, phrases: phrases, fetch: read)
+        }
+    }
+
+    /// The Chief Agent's phrases for the "/" word under the caret, only
+    /// while that word is everything in the box.
+    private var chiefPhraseRows: [CommCompletionItem] {
+        guard chief, canAsk, let query = CommRules.phraseQuery(in: draft),
+              CommComplete.trigger(in: draft,
+                                   caret: caret.at ?? (draft as NSString).length)?.query == query
+        else { return [] }
+        return CommRules.chiefPhrases(matching: query).map {
+            CommCompletionItem(name: $0.label, detail: $0.question, phrase: $0.key)
         }
     }
 
     private func insertCompletion() {
         guard let item = completion.chosen, let trigger = completion.trigger else { return }
+        guard item.phrase.isEmpty else { sendPhrase(item.phrase); return }
         let done = CommComplete.applying(item, trigger: trigger, to: draft)
         PanelAnalytics.track("comm_completion_used", ["kind": trigger.kind.rawValue])
         completion.close()
         draft = done.text
         caret.at = done.caret
+        focused = true
+    }
+
+    /// A picked phrase goes at once. The list can outlive the words it was
+    /// drawn for, so the box is read again as it fires.
+    private func sendPhrase(_ key: String) {
+        completion.close()
+        guard canAsk, CommRules.phraseQuery(in: draft) != nil,
+              let chip = CommRules.chiefChips.first(where: { $0.key == key }) else { return }
+        if chip.key == "status" {
+            PanelAnalytics.track("chief_status_pressed", ["surface": "mac"])
+        } else {
+            PanelAnalytics.track("chief_chip_pressed", ["surface": "mac", "chip": chip.key])
+        }
+        draft = ""
+        CommDrafts.set(session, "")
+        CommDrafts.flush()
+        press(chip.question)
         focused = true
     }
 
@@ -2251,7 +2285,10 @@ private struct CommComposerMac: View, Equatable {
             switch key {
             case .up: completion.move(-1); return true
             case .down: completion.move(1); return true
-            case .tab, .enter: insertCompletion(); return true
+            case .tab, .enter:
+                // Tab on a phrase does nothing: it would send, not insert.
+                if CommComplete.accepts(key, completion.chosen) { insertCompletion() }
+                return true
             case .escape: completion.dismiss(); return true
             }
         }
@@ -2308,26 +2345,6 @@ private struct CommComposerMac: View, Equatable {
         .clickable(canAsk)
         .accessibilityLabel("More for \(name)")
         .padding(.bottom, 2)
-    }
-
-    /// The Chief Agent's buttons, one line: Status & next first, then Go,
-    /// Fix it, Leads? and Lineup (`CommRules.chiefChips`). Wider than the
-    /// column, it scrolls sideways.
-    private var chiefRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(CommRules.chiefChips, id: \.key) { chip in
-                    CommChipButton(chip: (chip.label, chip.question), canAsk: canAsk) {
-                        if chip.key == "status" {
-                            PanelAnalytics.track("chief_status_pressed", ["surface": "mac"])
-                        } else {
-                            PanelAnalytics.track("chief_chip_pressed", ["surface": "mac", "chip": chip.key])
-                        }
-                        press(chip.question)
-                    }
-                }
-            }
-        }
     }
 
     private var chipRow: some View {

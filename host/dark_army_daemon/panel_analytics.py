@@ -75,7 +75,7 @@ REASONS = ("refused", "conflict", "too_large", "rate", "server", "no_answer",
 #: The kind of refusal (`refusals.CODES`), plus `none` for a non-409.
 REFUSAL_CODES = _REFUSAL_CODES + ("none",)
 COMM_SURFACES = ("mac", "phone")
-#: The Chief Agent's four quick buttons after Status & next
+#: The Chief Agent's four phrases after Status & next, listed on "/"
 #: (`chief.CHIEF_CHIPS`, pinned by `test_comm_rules.py`).
 CHIEF_CHIP_KEYS = ("go", "fix", "leads", "lineup")
 
