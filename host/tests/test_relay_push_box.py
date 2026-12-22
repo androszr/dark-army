@@ -49,8 +49,10 @@ def test_small_enough_to_audit_in_one_read():
     # (Allow / Deny on the Lock Screen: one block and its comment) and the
     # alert leg's `question` act. 485 after the live card learned the ask's
     # `tool_class` (UI audit B3, 2026-12-06: one closed array and a
-    # three-line block). Still one read.
-    assert len(_read(PUSH).splitlines()) <= 485
+    # three-line block). 500 after the live card learned the question
+    # queue's three closed fields (one array, one helper, three lines).
+    # Still one read.
+    assert len(_read(PUSH).splitlines()) <= 500
 
 
 def test_a_hung_apple_connection_is_bounded_and_torn_down():

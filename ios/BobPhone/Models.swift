@@ -2522,6 +2522,11 @@ struct Board: Decodable {
     /// (`live_activity_fleet`). Absent means false: a new phone against an
     /// older Mac keeps the face-only card.
     var liveActivityFleet = false
+    /// Whether this Mac also puts the question queue's three closed fields
+    /// on the Lock Screen card (`live_activity_queue`). Absent means false:
+    /// the phone then composes no queue fields, so the card it starts and
+    /// the Mac's first update agree.
+    var liveActivityQueue = false
     /// Whether this Mac decides and publishes `run_health` per card. Absent
     /// means **false**: an older Mac sends no key, and the health line on
     /// the card screen is drawn **absent** rather than as a broken line.
@@ -2725,6 +2730,7 @@ struct Board: Decodable {
         case dependenciesSupported = "dependencies_supported"
         case liveActivitySupported = "live_activity_supported"
         case liveActivityFleet = "live_activity_fleet"
+        case liveActivityQueue = "live_activity_queue"
         case runHealthSupported = "run_health_supported"
         case scoutSupported = "scout_supported"
         case promoteSupported = "promote_supported"
@@ -2817,6 +2823,7 @@ struct Board: Decodable {
         dependenciesSupported = c.value(.dependenciesSupported, false)
         liveActivitySupported = c.value(.liveActivitySupported, false)
         liveActivityFleet = c.value(.liveActivityFleet, false)
+        liveActivityQueue = c.value(.liveActivityQueue, false)
         runHealthSupported = c.value(.runHealthSupported, false)
         scoutSupported = c.value(.scoutSupported, false)
         promoteSupported = c.value(.promoteSupported, false)

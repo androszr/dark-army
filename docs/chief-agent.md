@@ -538,7 +538,11 @@ One list of everything waiting on the person
 (`plans/2026-12-21-chief-question-queue.md`), answered on the Mac or the phone
 when it suits them. `_chief_state()["open_asks"]` holds it; the daemon's
 `chief_asks_snapshot()` is the one wire form, and neither client sorts or
-re-derives a lane.
+re-derives a lane. The phone's Lock Screen card carries a closed summary of it
+(count, the first blocking item's asker kind and age, never its words):
+`docs/phone-contract.md`, *The queue's line on the Lock Screen card*, and
+`docs/transport-contract.md`, *The Lock Screen card says how many questions
+wait*.
 
 **Sources.** `chief`: his own Next, filed with `dark_army_queue_ask`
 (`chief_queue_file`; one open Next, a new one replaces it). `delegate`: a
