@@ -33,6 +33,7 @@ ILLEGAL = {
     "illegal-round-gap.json": "round",
     "illegal-unknown-step.json": "unknown step",
     "illegal-repair-after-pass.json": "block",
+    "illegal-repair-after-full-run.json": "block",
 }
 SIX = {"preflight", "verify", "audit", "integration", "security", "repair"}
 
@@ -161,7 +162,7 @@ def test_flow_lines_drift_between_the_map_and_both_adapters(tmp_path):
         "interview", "plan", "deterministic preflight", "file the card", "close out"]
     assert m["modes"]["implement"]["flow"] == [
         "implement", "blind verify", "bug scan", "conditional integration review",
-        "conditional security review", "handoff"]
+        "conditional security review", "one full run", "handoff"]
     root = _tree(tmp_path)
     adapter = root / ".agents/skills/buildidea/SKILL.md"
     adapter.write_text(adapter.read_text() + (
@@ -252,10 +253,20 @@ def test_next_after_a_panel_member_lists_the_rest(tmp_path):
     assert "NEXT: audit" not in text
 
 
-def test_next_after_the_fast_lane_names_the_handoff():
+def test_next_after_the_fast_lane_names_the_full_run():
     code, lines = _run("next", "--mode", "implement", "--path",
                        str(FIXTURES / "legal-fast-lane.json"))
-    assert code == 0 and any("NEXT: handoff" in ln for ln in lines)
+    assert code == 0 and any(ln.startswith("NEXT: full_run") for ln in lines), lines
+
+
+def test_the_full_run_is_reached_from_the_fast_lane_and_from_the_panel():
+    m = json.loads(MAP.read_text())
+    steps = step_map.expand(m, "implement")["steps"]
+    assert steps["lane"]["outcomes"]["fast"]["next"] == "full_run"
+    assert steps["panel"]["outcomes"]["done"]["next"] == "full_run"
+    assert steps["full_run"]["outcomes"]["green"]["next"] == "handoff"
+    assert steps["full_run"]["outcomes"]["red"]["next"] == "verify"
+    assert not steps["full_run"].get("recorded")
 
 
 def test_next_after_a_verify_block_names_the_repair(tmp_path):

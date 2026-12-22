@@ -939,6 +939,31 @@ propose BRPOP. The phone's four failure sentences live in
 `RelayChannel.Trouble`; the Mac's own sealed refusals, `LEASE_REFUSAL`
 included, are shown verbatim and never reworded there.
 
+**The address rule and the last good address.** `relay.address_ok(url,
+scheme)` is the one rule for both lanes: the scheme exactly (`https`, `wss`),
+a host, and a host that is not this computer (`localhost`, `*.localhost`,
+loopback or unspecified in any spelling). `relay.ALLOW_LOOPBACK` additionally
+lets plain `http` / `ws` to this computer through; only tests and the latency
+bench set it, in memory. `load` and `save` both settle the stored addresses:
+a valid one is used and `save` remembers it as `url_good` / `ws_url_good`; an
+empty one stays empty (`set_url("")` clears the remembered one too); a bad one
+is replaced by the remembered one, else by nothing, and `address_refused(lane)`
+makes the connector's standing `bad-address`; `url_refused` /
+`ws_url_refused` keep that across a save and a restart, until a valid address
+or a set (clearing included). `load` never writes. One warning
+per process and lane, never holding the address.
+`_start_relay_connector` also drops channels that belong to no paired phone,
+and nothing at all when the paired list is empty.
+
+**The outage is shown on the Mac.** `away_outage.judge` calls a mailbox
+standing that has not been `ok` for `AWAY_OUTAGE_SECONDS` (300) an outage;
+`BobDaemon._on_relay_tick`, run by the connector's supervisor, latches `since`
+and publishes `devices.away_outage` (`reason`, `line`, `since`) on a change
+only. It leaves when the link answers or Away access goes off. While the
+socket lane is `ok` the line says only that notifications are not reaching the
+phone. One Mac notice per outage (`on_alerts`, `kind` `notice`), held while
+the vitals say offline and for `NOTICE_SETTLE_SECONDS` (60) after, and never sent down the phone leg.
+
 How the phone chooses its route once it knows it is away — relay-first for writes, the direct walk's probe length, the cold-launch seed — is the phone's own rule and lives in `docs/phone-contract.md`. While the socket lane is open the phone sends every request down the socket first and falls the same request through to this mailbox; the rule is `docs/phone-contract.md`'s too.
 
 ## Account dials are on both phone tuples
@@ -991,8 +1016,11 @@ collides; `snapshot`, which `_window_start` reads, stays Main's. **No email
 and no folder rides any door** (and the `accounts` section names ids and
 labels only, *Account dials are on both phone tuples*): the email each account signed in with is
 read on the menu bar (`limits.account_email_for`) for the strip's tooltip
-and the panel's stdin `account_emails`, nothing else. Pinned by
-`test_account_rings.py`.
+and the panel's stdin `account_emails`, nothing else. The panel's
+`account_emails` also feeds its **Copy my accounts' emails** button, which
+writes this Mac's clipboard only (`docs/launch-accounts.md`, *A page opens for
+every account*): still no door. Pinned by `test_account_rings.py` and
+`test_page_copy_rule.py`.
 
 ## Phone Spenders are grouped by provider
 

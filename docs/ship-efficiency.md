@@ -1189,6 +1189,78 @@ read whole stands, and each role's own budget in `inventory --check`
 (`ROLE_BUDGETS` since 6 Dec 2026; the 24% aggregate floor before it) is the
 bound on any brief growing.
 
+## One full run per card
+
+*22 Dec 2026.* A card ran the whole host suite about twice and queued for each
+turn: over the 45 rows of `ship-runs.jsonl` naming this project, 2.13
+`pytest-full` runs a card, not counting the verifier's own (1.37 at one
+dispatch, 2.5 at two, 3.4 at three; 14 of 44 cards had a `verify` repair, 14 an
+`audit` repair), and nine leftover logs showed queue waits of 0:51 to 6:00 for
+runs of 153 to 273 s over about 20,680 tests.
+
+**The rules.**
+
+- While building and repairing, a card runs the failing ids
+  (`pytest-targeted`), then `gate.sh run pytest-touched`: the files
+  `tools/touched_tests.py` picks, plus the guard set
+  (`host/tests/guard_tier.py`). It takes no command and no suite lock, and runs
+  on four workers under the shared worker budget. `pytest-fast` left the briefs;
+  `gate.sh` still accepts the name for runs already going.
+- **The pick**, first match wins: a deleted or renamed file, `gate.sh`, the
+  picker, an unreadable baseline or any error → `full`. A test file → itself
+  and the tests importing it. A test registry (`slow_tier`, `guard_tier`,
+  `ui_counts`, `swift_pin_keep`) whose list entries alone changed → the files
+  named; anything else under `host/tests/`, or a build or test configuration
+  file → `full`. A daemon or menu-bar module → its own tests and every test
+  importing or naming it, when at most 25 do; a wider module → its own and the
+  change's tests if one reaches it directly or through one importing module,
+  else `full`. A `panel/` or `ios/` file → every test naming it, plus that
+  app's *walkers*: the tests that mention the app and, themselves or through a
+  helper, walk folders or compose Swift names (about 125 files each); `full`
+  only when no walker can be found. Anything else (docs, briefs and the rest) →
+  every test naming it, else `full`: tests glob those trees and compose names,
+  so a file nobody names is not a file nobody reads. A registry name moved between
+  two lists counts as moved. The files
+  red in the newest red pytest row are added, and more than half of all test
+  files picked is `full`.
+- A `full` pick is recorded as `pytest-full`, with its command, lock and budget.
+- **The guard set** is every security, secret, locked-door, data-loss and
+  destructive-action test (`SAFETY`), the checks over the whole tree
+  (`REPO_WIDE`) and the byte-equal pins. The cap is 130 CPU-seconds and only
+  `REPO_WIDE` entries may leave to meet it. A safety-named file in neither list
+  fails `test_guard_tier.py`.
+- **One full run**, on the finished code, after the lane or the reviewers
+  (`references/implement.md`, *Phase 6.10*). It is run with `--closing`, a
+  budget of its own that only a red run spends (two a dispatch), so a builder
+  that used both `pytest-full` attempts cannot leave it without one. `gate.sh reuse pytest-full` proves
+  it: same commit, every file's name, mode and bytes, toolchain, command, exit
+  0 and a passing summary. A red there is repaired, re-reviewed and run again.
+  Nothing is reused between sessions, and GitHub's checks are unchanged.
+- Each gate row carries `cpu_s` and `wall_s` (the lock wait left out), folded
+  into `ship-runs.jsonl` as `gate_seconds`.
+
+**Figures.** The guard set on 22 Dec 2026: 151 entries, about 4,600 tests,
+**108.5 CPU-seconds** (81.2 user, 27.3 system) and 42 s wall on four workers at
+low priority, load 6.7 at the start. An earlier draft of the list measured 128
+CPU-seconds and 90 s at load 14. `test_state_fence.py` joined `SAFETY` later the
+same day, alone about 19 CPU-seconds, so the set sits close to its cap. The pick, simulated over the last 120 card
+merges, answered `full` for 20 (17%: 12 a fixture, 5 `conftest.py`, 2 a wide
+module with no test of its own, 1 a deleted file); the rest picked a median of
+1,910 tests beyond the guard set (90th percentile 5,335). At 0.027 CPU-seconds
+a test that is an **estimated** saving of 5 to 7 processor-minutes a card and
+one queued full run; `gate_seconds` is what will measure it. The first gated
+full run that carried the figures, the same day: 21,061 tests, **1,160
+CPU-seconds** and 239 s wall on eight workers at low priority, which is more
+than the 0.027 a test the estimate assumed.
+
+With the walker rule, a replay of the same 120 merges answers `full` for **37
+(31%)**: 17 a shared test file, 8 more than half the suite, 12 the rest. That
+is above the 17% simulated before the rules were built; answering `full` for
+every unnamed app file made it 54%.
+
+A card that edits `gate.sh` still runs the suite more than once: `reuse`
+refuses a changed helper.
+
 ## Weekly retrospective
 
 Observed crew figures are no longer kept by hand. `tools/retro.py` reads a

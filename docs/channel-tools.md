@@ -363,6 +363,14 @@ they did not have:
   `CHANNEL_MESSAGE_TYPES`, `_route_channel` and the reply-on-refusal tuple
   as `board_propose_request`. Pinned by `host/tests/test_analytics_review.py`.
 
+- `dark_army_queue_ask` and `dark_army_delegate` — the Chief Agent's alone
+  (`docs/chief-agent.md`, *The question queue*). `queue_ask` also takes
+  `ready` (`design`, `plan`, `merge`), `link` (https) and `card_id` for
+  something finished that waits on the person's pick, accepted once.
+  `delegate` also takes `answers_question` (a queued question's first words):
+  the message carries the person's answer and that one item leaves; no match
+  sends nothing. No delegation settles a question otherwise; an asker takes one
+  back by writing `Question withdrawn: <why>` in its report.
 - `dark_army_handoff_action` — Lead Agents' presses on a Chief Agent
   hand-off (`docs/chief-agent.md`, *What a hand-off may do*). Two of its
   actions clear finished cards for **one** enrolled project: `delete_done`
