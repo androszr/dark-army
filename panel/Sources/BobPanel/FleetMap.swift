@@ -394,23 +394,26 @@ enum FleetMap {
     }
 
     static func layout(width: Double, leads: Int, groupSizes: [Int],
-                       stations: Int) -> FleetMapLayout {
+                       stations: Int, compact: Bool = false) -> FleetMapLayout {
         let total = groupSizes.reduce(0, +)
-        let portrait = portraitSize(count: total)
+        // Compact is the dashboard's: small card tiles, and no "+n helpers"
+        // line under any face (the helper dots say it).
+        let portrait = compact ? compactFace : portraitSize(count: total)
+        let helpers = compact ? 0 : helperBlock
         let leadPortrait = 36.0
         let youY = youFace / 2 + 8
-        let chiefY = youY + youFace / 2 + 22 + chiefFace / 2
+        let chiefY = youY + youFace / 2 + (compact ? 16 : 22) + chiefFace / 2
         // The Chief's face, name, note and helper line end here; the bus to
         // the Lead and Support Agents runs below it, never through the name.
         let chiefLabelBottom = chiefY + chiefFace / 2 + 2 + labelBlock
-            + noteBlock + helperBlock
+            + noteBlock + helpers
         let leadBus = chiefLabelBottom + 10
         // Leads row: wraps past what the width holds.
         let leadPitch = 72.0
         let perRow = max(1, Int(width / leadPitch))
         let leadRows = max(1, Int((Double(max(leads, 1)) / Double(perRow)).rounded(.up)))
-        let leadRowH = leadPortrait + 4 + labelBlock + noteBlock + helperBlock + 14
-        let leadsTop = leadBus + 16 + leadPortrait / 2
+        let leadRowH = leadPortrait + 4 + labelBlock + noteBlock + helpers + 14
+        let leadsTop = leadBus + (compact ? 12 : 16) + leadPortrait / 2
         var leadPoints: [CGPoint] = []
         for i in 0..<leads {
             let row = i / perRow
@@ -420,9 +423,9 @@ enum FleetMap {
             leadPoints.append(CGPoint(x: x, y: leadsTop + Double(row) * leadRowH))
         }
         let leadsBottom = leadsTop + Double(leadRows - 1) * leadRowH + leadPortrait / 2 + 2
-            + labelBlock + noteBlock + helperBlock
+            + labelBlock + noteBlock + helpers
         // Board strip: four lanes joined by three arrow gaps.
-        let laneTop = leadsBottom + 18
+        let laneTop = leadsBottom + (compact ? 12 : 18)
         let laneH = laneHeight
         let laneW = (width - 8 - 3 * laneGap) / 4
         let laneRects = (0..<4).map {
@@ -431,17 +434,21 @@ enum FleetMap {
         }
         // Groups (card tiles) flow left to right and wrap.
         let pitch = portrait + 16
-        let rowH = portrait + 4 + labelBlock + noteBlock + helperBlock + 14
+        let header = compact ? compactTitle : tileHeader
+        let headerGap = compact ? 0.0 : 6.0
+        let rowH = compact ? compactTile - compactTitle
+            : portrait + 4 + labelBlock + noteBlock + helperBlock + 14
+        let narrowest = compact ? compactTile : tileMinWidth
         let maxCols = max(1, Int((width - 16) / pitch))
         var frames: [FleetGroupFrame] = []
         var cursorX = 4.0
-        var cursorY = laneTop + laneH + 20
+        var cursorY = laneTop + laneH + (compact ? 12 : 20)
         var lineH = 0.0
         for size in groupSizes {
             let cols = max(1, min(size, maxCols))
             let rows = max(1, Int((Double(size) / Double(cols)).rounded(.up)))
-            let w = min(max(tileMinWidth, Double(cols) * pitch + 8), width - 8)
-            let h = tileHeader + 6 + Double(rows) * rowH
+            let w = min(max(narrowest, Double(cols) * pitch + 8), width - 8)
+            let h = header + headerGap + Double(rows) * rowH
             if cursorX + w > width - 4 && cursorX > 4 {
                 cursorX = 4
                 cursorY += lineH + 6
@@ -451,8 +458,8 @@ enum FleetMap {
             let inset = max(0, (w - Double(cols) * pitch) / 2)
             let centers = (0..<size).map { i in
                 CGPoint(x: rect.minX + inset + pitch * (Double(i % cols) + 0.5),
-                        y: rect.minY + tileHeader + 6 + Double(i / cols) * rowH
-                            + portrait / 2 + 2)
+                        y: rect.minY + header + headerGap + Double(i / cols) * rowH
+                            + portrait / 2 + (compact ? 5 : 2))
             }
             frames.append(FleetGroupFrame(rect: rect, centers: centers))
             cursorX += w + 6
@@ -461,7 +468,7 @@ enum FleetMap {
         // No card agent running: one short line of words in place of the
         // group boxes, not an empty field.
         let groupsBottom = frames.isEmpty ? laneTop + laneH + 30 : cursorY + lineH
-        let stationsY = groupsBottom + (frames.isEmpty ? 30 : 48)
+        let stationsY = groupsBottom + (frames.isEmpty ? 30 : compact ? 26 : 48)
         let n = max(1, stations)
         let points = (0..<stations).map {
             CGPoint(x: width * (Double($0) + 0.5) / Double(n), y: stationsY)
@@ -491,6 +498,11 @@ enum FleetMap {
     static let tileHeader = 76.0
     /// The narrowest a card tile is drawn, so its title and figures read.
     static let tileMinWidth = 160.0
+    /// The dashboard's compact tile: its height, its width for one agent,
+    /// its portrait and its one-line title.
+    static let compactTile = 70.0
+    static let compactFace = 32.0
+    static let compactTitle = 12.0
     /// The gap between two lanes, where the flow arrow sits.
     static let laneGap = 12.0
     /// A lane's height: the word and count, then its note.
@@ -498,8 +510,8 @@ enum FleetMap {
 
     /// How far below its face centre a portrait's whole block (face, rule,
     /// name, note) is centred, so the face itself sits on the layout point.
-    static func portraitDrop(face: Double, note: Bool) -> Double {
-        (labelBlock + (note ? noteBlock + helperBlock : 0)) / 2
+    static func portraitDrop(face: Double, note: Bool, helpers: Bool = true) -> Double {
+        (labelBlock + (note ? noteBlock + (helpers ? helperBlock : 0) : 0)) / 2
     }
 
     /// A tool name as a person reads it: an MCP tool loses its

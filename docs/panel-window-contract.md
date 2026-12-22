@@ -815,10 +815,27 @@ page to keep open: it shows the rail's project choice and keeps time.
 
 **The dashboard fills the wide pane only (21 Dec 2026):** `dashboardOpen`
 dims, blocks and hides `widePane` alone, so the Chief column is never covered.
-Its centre is the Map (`DashboardView.mapPanel`, `PanelView.dashboardMap`);
-Decide now, the live fleet, Lead Agents, the pipeline and the jumps are gone
-(the scope and clock rules below still hold). A needs you press opens the top
-waiting entry (`openTopWaiting`).
+
+**The layout (21 Dec 2026).** Headline; a 56pt strip of five counts (needs
+you, working, to review, spend, machine; `DashboardDense.cells`); the Map
+(`DashboardView.mapPanel`, `PanelView.dashboardMap`, compact) beside a 408pt
+stack; then limits, machine (one line per reading) and the five sessions using
+this Mac most; below the fold the census and the local model. It fits a
+1440×900 window with the column at 400pt (`DashboardDense.foldBudget`); more
+than fits lengthens the page's one scroll. Needs you, Under way and Recently
+landed are back beside the Map (option A, 21 Dec 2026); the live fleet, Lead
+Agents, the pipeline and the jumps stay gone. Needs you lists the same
+`Inbox.items` the top bar counts, Under way the In-progress cards with the
+daemon's `run_estimate`, Recently landed at most four cards (finished ones
+awaiting review, then planned Backlog ones). Answer on the strip opens the
+ask that has waited longest (`DashboardDense.oldestAsk`). Every card verb
+opens the card window, armed where the board arms (`CardVerbRoute`,
+`PanelView.dashboardCardVerb`), and the dashboard never writes; a Done that
+arms nothing is drawn in that window's header, and a Delete armed there is
+dropped. Recently landed offers Start only where the tile would
+(`DashboardDense.canStart`). Where the words no longer fit, the strip takes two
+lines and the limits box takes its own. A strip list holds 8 rows, then
+"N more on the board". Presses count `dashboard_item_pressed`.
 
 **The scope is the rail's, and nothing else's.** `PanelView.dashboard(inbox:)`
 hands it `boardMirror.projectFilter` and `snapshot.board.projectNames`; the
@@ -833,12 +850,12 @@ copy and never the source. The top bar's prompt names the scope as on the
 board, `~/dashboard/` + `ProjectScopeLabel`.
 
 **What stays fleet-wide, and says so.** The machine charts, the limits, the
-spend tile, Lead Agents and the live pulse have no project on the wire
+spend cell, Lead Agents and the live pulse have no project on the wire
 (spend is priced store-wide, limits are per account). While a scope narrows
 the page (`DashboardRules.scopeLabel` is not "All projects") each carries
 the small words "all projects", and the pulse reads `live · N working across
-all projects`. The working tile counts the scoped rows; its helpers half is
-dropped (`workingLine(helpers: nil, …)`) because helpers carry no project.
+all projects`. The working cell counts the scoped rows and their helpers
+(Lead Agents' under All only).
 
 **The limits are dials, and the top bar carries their rings (21 Dec 2026).**
 The dashboard's limits panel is `UsageDialRow(place: .dashboard)`: one dial per
@@ -854,8 +871,8 @@ account order). `UsageDialRules` is the only source of colour and thresholds,
 and both places open one `UsageDialDetails(focus:)` through `UsageDialButton`
 (`usage_dial_opened` carries `where`: `dashboard` or `top_bar`).
 
-**Nothing waiting is hidden silently.** The needs-you tile counts the scope
-and says `DashboardRules.elsewhere` ("2 more waiting in other projects"); it
+**Nothing waiting is hidden silently.** The needs-you cell counts the scope
+and, with nothing waiting in it, says "+2 elsewhere"; it
 stays amber while anything waits anywhere, and the bar's count stays fleet-wide.
 
 **The clock is a leaf.** Each wait (Decide now, from `InboxItem.since`; undated
@@ -880,23 +897,25 @@ Escape and each view's ‹ Dashboard. Any bar press ends the way back, and so
 does the board coming back by its own route — except the pane change the
 press itself made (`dashboardLanding`, `BrandBarRules.keepsBackToDashboard`).
 
-## The Mac draws no Needs you list (21 Dec 2026)
+## The right column draws no Needs you list (21 Dec 2026)
 
 `plans/2026-12-21-remove-chief-column-needs-you.md`. The Chief column's
 Needs you block (heading, **Dismiss all**, one row per entry) and
 `InboxView.swift` are gone; the column reads header, counts, his
 delegates' questions, his chat. `Inbox.swift` stays: it feeds the tally,
-the dashboard tile, `open(item:)` and the phone's byte-pins.
+the dashboard's cell and list (the Mac's one Needs you list), `open(item:)`
+and the phone's byte-pins.
 
 - **Where a waiter is reached on the Mac:** the menu-bar strip's count,
-  banners (a tap opens the agent), the Map's faces and "needs you" tile,
+  banners (a tap opens the agent), the Map's faces, the dashboard's strip
+  and Needs you list,
   the rail tile's `!`, the board card's live-agent row, the Terminals tabs'
   `!`, and the top bar's tally.
 - **The tally's rule:** `BrandBarRules.tallyTarget(inboxItems)` is the ranked
   inbox's first entry; the press (`openTopWaiting`, read at the press, board
   first, then `open(item:)`) opens it, stamps `PanelVia.inbox`, and the tally
-  is plain text, no button, when nothing waits. The dashboard's "needs you"
-  tile and the palette's "Needs you" take the same route.
+  is plain text, no button, when nothing waits. The palette's "Needs you"
+  takes the same route.
 - **Dismiss and Dismiss all are phone-only** (`inbox_ack`); the Mac's
   `inbox_dismiss*` verb values stay in `SessionVerb` and `SESSION_VERBS`.
 - Pinned by `test_chief_column_no_needs_you.py`.
