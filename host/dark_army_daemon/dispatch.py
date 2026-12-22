@@ -315,10 +315,12 @@ MODELS = {
     # than a different family. Read off this build's own known-model list
     # (`~/.local/share/claude/versions/<v>`), which names far more than these:
     # the two current generations are a menu, the archive is not.
-    "claude": ("opus", "claude-opus-5-5", "claude-opus-5-5[1m]",
+    # The 5.6 pins come from Anthropic's model pages (2026-12-22): 1M is their
+    # standard window, hence no `[1m]` pin, as Haiku 5.5.
+    "claude": ("opus", "claude-opus-5-6", "claude-opus-5-5", "claude-opus-5-5[1m]",
                "claude-opus-5", "claude-opus-5[1m]",
                "claude-opus-4-8",
-               "sonnet", "claude-sonnet-5-5", "claude-sonnet-5-5[1m]",
+               "sonnet", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5-5[1m]",
                "claude-sonnet-5", "claude-sonnet-5[1m]",
                "claude-sonnet-4-6",
                "fable", "claude-fable-5-2", "claude-fable-5-1", "claude-fable-5",
