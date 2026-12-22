@@ -1261,6 +1261,13 @@ every unnamed app file made it 54%.
 A card that edits `gate.sh` still runs the suite more than once: `reuse`
 refuses a changed helper.
 
+**The phone follows the same rule** (22 Dec 2026). Over 45 cards, 19 ran the
+phone gate 31 times (1.6 a phone card) before the checker's own unrecorded
+build. The checker now reuses a green phone run for unchanged code, the build
+takes its turn in the suite queue, and a repair outside `ios/` waits for the
+final run. A repaired phone card still builds twice. The contract is
+`docs/machine-load.md`, *The phone's simulator tests*.
+
 ## Weekly retrospective
 
 Observed crew figures are no longer kept by hand. `tools/retro.py` reads a
