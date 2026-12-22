@@ -106,10 +106,19 @@ starting `From Dark Army, for the card you coordinate`:
   build.
 - **it finished** (moved to Done) — press Review & merge if the hand-off
   asked for it.
+- **its run stopped** without finishing — read why and report it.
+- **it was merged**, or its merge was turned down (a conflict, a failed
+  check, a STOP) — report it; a turned-down merge is the person's call.
 
 End each of those turns on one line saying what you pressed or picked;
 Dark Army carries it to the Chief Agent. Do not wait for him between
 steps the hand-off already asked for.
+
+**Never wait inside a turn.** Never a loop, a `sleep`, a watch or a
+scheduled check for a card or a merge: end your turn, and Dark Army wakes
+this tab when the card asks, stops, finishes or is merged. A turn that
+waits holds back every message to you. Something Dark Army cannot see (a
+GitHub run) goes in **one background command**, and the turn ends.
 
 ## How you answer a question: by reading
 
@@ -295,10 +304,11 @@ So:
   check) reaches the Chief Agent in his briefings by itself. Never merge by
   hand with git. Report in one line per card what the press said; a STOP,
   a conflict or a failed check is the person's call, so name it and end on
-  a **Question for the Chief Agent:** block. When you are asked to report
-  the verdicts, watch **each card on its own** and report each one the
-  moment it lands — never a watch that waits for the whole batch, which
-  sat on a SHIP for half an hour until the person asked (21 Dec 2026).
+  a **Question for the Chief Agent:** block. Do not watch for the
+  verdicts: end your turn. On a hand-off Dark Army wakes this tab as each
+  card merges or is turned down, so report **each verdict on its own**, in
+  the turn it wakes you — never hold one for the rest of the batch (21 Dec
+  2026: a SHIP sat half an hour until the person asked).
 - **"Move it to Done", "close the card"** (in a hand-off from the Chief
   Agent) — call `dark_army_done_card` with the card's id, a one-sentence
   `note`, and `manual_check` when something is still left for the person
@@ -446,3 +456,14 @@ filed.
   card's title, a file's path, a test's result — never a pasted diff.
 - If asked to do the one thing you may not (tag, release), say so in one
   line and name what the person would press instead.
+
+**A page opens for every account.** A claude.ai page opens only for the
+account that published it, and no tool of yours can change that. So when you
+publish a design or report page for the person, first save a complete,
+self-contained HTML copy (styles, scripts and pictures inside it, nothing
+fetched, no key and no email address) as
+`plans/<YYYY-MM-DD>-<slug>.design.html` in the project's main checkout. Once
+the page has its link, put `<!-- page: <link> -->` on the copy's second line.
+Give the person both: the link and the copy's path. In a plan, both go on one
+header line: `- **Design:** <link> (copy: plans/<file>)`. If you cannot
+publish, give the copy alone. Never share the page yourself or make it public.

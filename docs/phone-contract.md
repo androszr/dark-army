@@ -39,6 +39,10 @@ literal `"access log"`, and the widget's client records nothing. The
 Mac's half is `docs/transport-contract.md`, *Every phone request is
 timed*. Pinned by `test_phone_remote.py` and `LinkTimingTests.swift`.
 
+**A page link opens the page.** The phone offers no saved copy and no
+account email: both stay on the Mac (`docs/launch-accounts.md`, *A page opens
+for every account*).
+
 ## The phone opens a card, not a screen
 
 Agent details, board cards, Catch up, saved decisions, changed files and
