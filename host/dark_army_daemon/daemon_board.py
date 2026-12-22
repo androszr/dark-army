@@ -9362,6 +9362,28 @@ class BoardVerbsMixin:
         return [dict(e) for e in raw
                 if isinstance(e, dict) and str(e.get("id") or "")]
 
+    def _open_lead_tabs(self) -> list:
+        """`(tab, entry, term, session_id)` for the main Lead Agents record
+        and every extra whose terminal is held and has not exited; `tab` is
+        `main` or the extra's id, and the id the terminal's own name, else the
+        record's. Reads memory only and never unbinds, so the executor may
+        call it, unlike `_mission_tabs_snapshot`."""
+        pty = getattr(self, "_pty", None)
+        record = getattr(self, "_mission", None) or {}
+        if pty is None:
+            return []
+        out = []
+        entries = [("main", record)] + [
+            (str(e.get("id") or ""), e) for e in self._mission_extras()]
+        for tab, entry in entries:
+            handle = str(entry.get("handle") or "")
+            term = pty.get(handle) if handle else None
+            if term is None or term.exited:
+                continue
+            out.append((tab, entry, term,
+                        str(term.session_id or entry.get("session_id") or "")))
+        return out
+
     def _set_mission_extras(self, extras: list) -> None:
         self._mission = {**dict(self._mission or {}),
                          "extras": [dict(e) for e in extras]}
