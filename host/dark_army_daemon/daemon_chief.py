@@ -882,7 +882,10 @@ class ChiefMixin:
         state["delegations"][sid] = record
         if midturn:
             self._chief_state()["delegations"][sid]["midturn"] = True
-        if chief.is_merged_milestone(text):
+        # Only when nothing else was still unanswered there: the next words
+        # would else be that hand-off's own report, which may not wait.
+        if chief.is_merged_milestone(text) and (
+                not older or older.get("landed")):
             self._chief_state()["delegations"][sid]["landed"] = True
         if target == "mission":
             handed = self._chief_state().setdefault("handed", {})
