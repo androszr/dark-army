@@ -34,8 +34,11 @@ USAGE_EVENTS = (
     "history_viewed", "history_range_changed", "history_finding_pressed",
     "machine_processes_expanded", "chief_opened", "chief_status_pressed",
     "chief_ask_answered", "fleet_map_portrait_pressed",
+    "dashboard_item_pressed",
     "comm_ask_dock_shown", "comm_mic_used", "reply_spoken", "comm_fold_expanded",
+    "comm_card_action",
     "chief_team_shown", "chief_team_pressed", "chief_chip_pressed",
+    "page_link_shown", "page_copy_opened", "page_emails_copied",
 )
 EXISTING_EVENTS = (
     "panel_opened", "board_viewed", "composer_opened", "settings_opened",
@@ -89,6 +92,7 @@ VALID = {
     "comm_completion_used": {"kind": "slash"},
     "comm_copy_pressed": {"surface": "mac", "what": "markdown"},
     "comm_fold_expanded": {"surface": "mac", "kind": "briefing"},
+    "comm_card_action": {"surface": "mac", "kind": "question", "action": "option"},
     "comm_selection_copied": {"surface": "mac", "messages": 3, "via": "drag"},
     "comm_banner_opened": {"surface": "mac", "state": "running"},
     "markdown_block_shown": {"kind": "chart", "drawn": "native"},
@@ -109,6 +113,10 @@ VALID = {
                                    "tab": "main"},
     "chief_team_shown": {"middle": "chat", "waiting": True, "under_way": 3},
     "chief_team_pressed": {"target": "card_restart"},
+    "dashboard_item_pressed": {"place": "review_cell", "verb": "review_merge"},
+    "page_link_shown": {"place": "plan", "has_copy": True},
+    "page_copy_opened": {"place": "chat", "ok": True},
+    "page_emails_copied": {"place": "instructions", "count": 3},
 }
 
 FORGED = {"project": "dark-army", "title": "fix login", "root": "/Users/x/repo"}

@@ -47,6 +47,9 @@ struct FleetMapPane: View {
     let reduceMotion: Bool
     let selected: String?
     let onSelect: (SectionRow) -> Void
+    /// The dashboard's smaller drawing of the same map: compact card tiles,
+    /// one feed line. The expanded Map is the full drawing.
+    var compact = false
 
     /// `seq` -> the wall-clock second this pane first saw it. A call seen
     /// while the pane was not watching is stamped 0, which reads as landed.
@@ -105,7 +108,7 @@ struct FleetMapPane: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: compact ? 8 : 12) {
             if !activity.available || stations.isEmpty {
                 Text("No activity yet")
                     .font(Theme.mono(11))
@@ -116,11 +119,12 @@ struct FleetMapPane: View {
                     .padding(.horizontal, 4)
                 mapBody
             }
-            FleetFeed(rows: FleetMap.feedRows(sessions: callsBySession,
-                                              names: nameMap, in: ids),
-                      labels: Dictionary(stations.map { ($0.id, $0.label) },
-                                         uniquingKeysWith: { first, _ in first }),
-                      moves: FleetMap.moveLines(moves.map { ($0.move, $0.title) }))
+            if compact {
+                // One line of recent activity along the bottom edge.
+                feed(maxRows: 1)
+            } else {
+                feed()
+            }
         }
         .padding(.vertical, 6)
         .onAppear {
@@ -136,6 +140,16 @@ struct FleetMapPane: View {
         .onChange(of: visible) { _, nowVisible in
             if nowVisible { watchingSince = now() }
         }
+    }
+
+    private func feed(maxRows: Int? = nil) -> FleetFeed {
+        let fresh = moves.last.map { FleetFeed.moveIsFresh(seenAt: $0.seenAt, now: now()) }
+        return FleetFeed(rows: FleetMap.feedRows(sessions: callsBySession, names: nameMap, in: ids),
+                         labels: Dictionary(stations.map { ($0.id, $0.label) },
+                                            uniquingKeysWith: { first, _ in first }),
+                         moves: FleetMap.moveLines(moves.map { ($0.move, $0.title) }),
+                         maxRows: maxRows,
+                         freshMove: fresh ?? false)
     }
 
     private var nameMap: [String: String] {
@@ -197,7 +211,14 @@ struct FleetMapPane: View {
                 seenAt: (settling || !visible) ? 0 : t))
         }
         if moves.count > 4 { moves.removeFirst(moves.count - 4) }
-        if !settling && visible { scheduleSettle() }
+        if !settling && visible {
+            scheduleSettle()
+            // The compact Map's line goes back to the calls once the move
+            // is no longer news.
+            DispatchQueue.main.asyncAfter(deadline: .now() + FleetFeed.moveFreshFor + 0.3) {
+                settle += 1
+            }
+        }
     }
 
     private func noteCategories() {
@@ -237,7 +258,7 @@ struct FleetMapPane: View {
         let row = FleetMap.rowStations(stations)
         let layout = FleetMap.layout(width: side, leads: leads.count,
                                      groupSizes: groups.map { $0.sessionIds.count },
-                                     stations: row.count)
+                                     stations: row.count, compact: compact)
         var positions: [String: CGPoint] = [:]
         if let chief { positions[chief.agent.sessionId] = layout.chief }
         for (i, lead) in leads.enumerated() where i < layout.leads.count {
@@ -368,9 +389,10 @@ struct FleetMapPane: View {
                 .position(x: lane.midX, y: lane.midY)
             }
             ForEach(Array(zip(plan.groups, layout.groups).enumerated()), id: \.offset) { _, pair in
-                tileHeader(pair.0, width: pair.1.rect.width - 10)
+                tileHeader(pair.0, width: pair.1.rect.width - (compact ? 6 : 10))
                     .position(x: pair.1.rect.midX,
-                              y: pair.1.rect.minY + FleetMap.tileHeader / 2 + 2)
+                              y: pair.1.rect.minY
+                                  + (compact ? FleetMap.compactTitle : FleetMap.tileHeader) / 2 + 2)
             }
             ForEach(Array(plan.positions.keys.sorted()), id: \.self) { sid in
                 if let row = rowsById[sid], let at = plan.positions[sid] {
@@ -378,14 +400,31 @@ struct FleetMapPane: View {
                     let edge = kind == .chief ? FleetMap.chiefFace
                         : (kind == .agent ? layout.portrait : layout.leadPortrait)
                     portrait(row, size: edge, role: kind,
-                             labelWidth: kind == .agent ? layout.portrait + 16 : 68,
+                             labelWidth: kind == .agent ? noteWidth(sid, plan) : 68,
                              note: kind == .agent ? agentNote(sid) : (runningStation(sid) ?? ""))
                         .position(x: at.x,
-                                  y: at.y + FleetMap.portraitDrop(face: edge, note: true))
+                                  y: at.y + (compact && kind == .agent
+                                             // Face and note alone: no name line.
+                                             ? FleetMap.noteBlock / 2
+                                             : FleetMap.portraitDrop(face: edge, note: true,
+                                                                     helpers: !compact)))
                 }
             }
         }
         .frame(width: side, height: layout.height)
+        // Compact keeps every path and label inside the panel.
+        .modifier(ClippedWhen(on: compact))
+    }
+
+    /// The width of the line under a card agent's face: its own tile's where
+    /// it is compact and alone in it.
+    private func noteWidth(_ sid: String, _ plan: FleetChartPlan) -> Double {
+        guard compact else { return plan.layout.portrait + 16 }
+        for (group, frame) in zip(plan.groups, plan.layout.groups)
+        where group.sessionIds == [sid] {
+            return frame.rect.width - 4
+        }
+        return plan.layout.portrait + 16
     }
 
     /// The person at the top of the chart: Androll's portrait in a phosphor
@@ -420,9 +459,10 @@ struct FleetMapPane: View {
             Text(group.title)
                 .font(Theme.mono(9))
                 .foregroundStyle(Theme.dim)
-                .lineLimit(2)
+                .lineLimit(compact ? 1 : 2)
                 .fixedSize(horizontal: false, vertical: true)
-            if let card {
+            // Compact carries no figures: the Under way list has them.
+            if let card, !compact {
                 Text(FleetMap.cardTag(card.id))
                     .font(Theme.mono(8))
                     .foregroundStyle(Theme.subtle)
@@ -444,7 +484,9 @@ struct FleetMapPane: View {
                 }
             }
         }
-        .frame(width: width, height: FleetMap.tileHeader, alignment: .topLeading)
+        .frame(width: width,
+               height: compact ? FleetMap.compactTitle : FleetMap.tileHeader,
+               alignment: .topLeading)
     }
 
     /// The line under a card agent's face: its station and the tool running.
@@ -750,32 +792,46 @@ struct FleetMapPane: View {
                               size: size + 6)
                     portraitFace(agent, size: size)
                 }
-                // The shared state mark beside the name (live categories
-                // only); the ring says the state, the mark spells it.
-                HStack(spacing: 2) {
-                    StateMarkView(mark: AgentStateMark(bucket: row.category.rawValue), size: 9)
-                    Text(name)
-                        .font(Theme.mono(9))
-                        .foregroundStyle(selected == row.id ? Theme.phosphorBright : Theme.dim)
-                        .lineLimit(1)
+                // A compact card agent has no name line, so the state mark
+                // sits on its ring: never colour alone.
+                .overlay(alignment: .bottomTrailing) {
+                    if compact && role == .agent {
+                        StateMarkView(mark: AgentStateMark(bucket: row.category.rawValue), size: 9)
+                            .background(Circle().fill(Theme.bg))
+                    }
                 }
-                .frame(maxWidth: labelWidth)
-                .frame(height: 12)
-                .padding(.top, 4)
+                // The shared state mark beside the name (live categories
+                // only); the ring says the state, the mark spells it. A
+                // compact card agent is face and station alone.
+                if !(compact && role == .agent) {
+                    HStack(spacing: 2) {
+                        StateMarkView(mark: AgentStateMark(bucket: row.category.rawValue), size: 9)
+                        Text(name)
+                            .font(Theme.mono(9))
+                            .foregroundStyle(selected == row.id ? Theme.phosphorBright : Theme.dim)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: labelWidth)
+                    .frame(height: 12)
+                    .padding(.top, 4)
+                }
                 if let note {
-                    Text(note.isEmpty ? " " : "→ \(note)")
+                    // Compact drops the arrow: a 70pt tile needs its room.
+                    Text(note.isEmpty ? " " : compact ? note : "→ \(note)")
                         .font(Theme.mono(8))
                         .foregroundStyle(Theme.faint)
                         .lineLimit(1)
                         .frame(maxWidth: labelWidth)
                         .frame(height: 10)
                 }
-                Text(helperText.isEmpty ? " " : helperText)
-                    .font(Theme.mono(8))
-                    .foregroundStyle(Theme.subtle)
-                    .lineLimit(1)
-                    .frame(maxWidth: labelWidth)
-                    .frame(height: 10)
+                if !compact {
+                    Text(helperText.isEmpty ? " " : helperText)
+                        .font(Theme.mono(8))
+                        .foregroundStyle(Theme.subtle)
+                        .lineLimit(1)
+                        .frame(maxWidth: labelWidth)
+                        .frame(height: 10)
+                }
             }
             .contentShape(Rectangle())
         }
@@ -824,28 +880,57 @@ struct FleetFeed: View {
     let labels: [String: String]
     /// Card moves, newest first (`FleetMap.moveLines`).
     var moves: [String] = []
+    /// The compact Map's cap on lines; nil draws them all under RECENT.
+    var maxRows: Int? = nil
+    /// The newest move happened just now.
+    var freshMove = false
+
+    /// How long a card move holds the compact Map's one line.
+    static let moveFreshFor: Double = 8
+
+    static func moveIsFresh(seenAt: Double, now: Double) -> Bool {
+        seenAt > 0 && now - seenAt < moveFreshFor
+    }
+
+    /// The capped feed's lines: a running call first, then a move while it
+    /// is fresh, then the newest call, then an old move for want of calls.
+    static func capped(moves: [String], rows: [FleetFeedRow], freshMove: Bool,
+                       cap: Int) -> (moves: [String], rows: [FleetFeedRow]) {
+        let running = rows.filter { $0.end == .running }
+        let others = rows.filter { $0.end != .running }
+        let shownMoves = running.isEmpty && (freshMove || rows.isEmpty)
+            ? Array(moves.prefix(cap)) : []
+        return (shownMoves, Array((running + others).prefix(max(0, cap - shownMoves.count))))
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 6) {
-                Text("RECENT")
-                    .font(Theme.mono(9, weight: .medium))
-                    .foregroundStyle(Theme.faint)
-                Rectangle().fill(Theme.hair).frame(height: 1)
+        let shown = maxRows.map {
+            Self.capped(moves: moves, rows: rows, freshMove: freshMove, cap: $0)
+        } ?? (moves: moves, rows: rows)
+        let shownMoves = shown.moves
+        let shownRows = shown.rows
+        return VStack(alignment: .leading, spacing: 3) {
+            if maxRows == nil {
+                HStack(spacing: 6) {
+                    Text("RECENT")
+                        .font(Theme.mono(9, weight: .medium))
+                        .foregroundStyle(Theme.faint)
+                    Rectangle().fill(Theme.hair).frame(height: 1)
+                }
+                .padding(.bottom, 3)
             }
-            .padding(.bottom, 3)
             if moves.isEmpty && rows.isEmpty {
                 Text("No calls yet")
                     .font(Theme.mono(10))
                     .foregroundStyle(Theme.faint)
             }
-            ForEach(Array(moves.enumerated()), id: \.offset) { _, line in
+            ForEach(Array(shownMoves.enumerated()), id: \.offset) { _, line in
                 Text(line)
                     .font(Theme.mono(10))
                     .foregroundStyle(Theme.dim)
                     .lineLimit(1)
             }
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+            ForEach(Array(shownRows.enumerated()), id: \.offset) { _, row in
                 let ink = row.end == .failed ? Theme.alarm
                     : row.end == .running ? Theme.phosphorBright : Theme.dim
                 HStack(spacing: 6) {
@@ -872,5 +957,18 @@ struct FleetFeed: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
         .padding(.top, 6)
+    }
+}
+
+/// Clips the chart to its own frame where asked (the compact Map).
+private struct ClippedWhen: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        if on {
+            content.clipped()
+        } else {
+            content
+        }
     }
 }

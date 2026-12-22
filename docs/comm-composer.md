@@ -287,9 +287,10 @@ once per question id. Pinned by `test_chief_voice.py` (`-k dock`) and
 `ChiefTalkTests`. What no test sees: whether the motion feels steady.
 
 **The Chief Agent raises no dialogs** (21 Dec 2026): `AskUserQuestion` is denied
-to him at launch, and his "what next" is filed in the person's question queue
-instead (`docs/chief-agent.md`, *The question queue*), so his dock shows only
-permissions. Lead tabs' docks are unchanged.
+to him at launch, so his dock shows only permissions. A decision he needs from
+the person is filed in the question queue with `dark_army_queue_ask`; he asks
+no "what next" (`docs/chief-agent.md`, *The question queue*). Lead tabs' docks
+are unchanged.
 
 ## Talk in the Chief Agent's chat (21 Dec 2026)
 
@@ -325,18 +326,20 @@ several-question answer draw none). Daemon side and refusals:
 
 ## His replies read aloud (21 Dec 2026)
 
-`plans/2026-12-21-chief-replies-read-aloud.md`. Behind a per-device switch,
-**off by default**, the Chief Agent's next reply after a line the person
-*spoke* is read aloud by the system's on-device voice (`AVSpeechSynthesizer`,
-default voice for the device language, no network). A typed line never makes
-him speak. Mac: Settings ▸ General ▸ *Talk by voice* ▸ *Read the Chief Agent's
-replies aloud*, preference `speak_replies` (new key, read as `is True`, carried
-in the context push, set by the panel action `set_speak_replies`; not
-proposable). Phone: `@AppStorage("voice.speakReplies")` on the Menu screen
-(`docs/phone-contract.md`).
+`plans/2026-12-21-chief-replies-read-aloud.md`. **The Mac only for now.**
+Behind a switch, **off by default**, the Chief Agent's next reply after a line
+the person *spoke* is read aloud by the system's on-device voice
+(`AVSpeechSynthesizer`, default voice for the device language, no network). A
+typed line never makes him speak. Settings ▸ General ▸ *Talk by voice* ▸ *Read
+the Chief Agent's replies aloud*, preference `speak_replies` (new key, read as
+`is True`, carried in the context push, set by the panel action
+`set_speak_replies`; not proposable). The phone does not read aloud for now:
+Swift 6.4.2's optimiser crashes compiling that code (runs 51001987667 and
+51008985301), so it was removed from the phone app (`docs/phone-contract.md`).
 
 **The shared rule** is `CommChat`'s *Spoken replies* extension, byte-equal on
-both clients and run under `swiftc` by `test_spoken_replies.py`. `speakable`
+both clients (the phone's copy stays unused, for the Mac's sake) and run under
+`swiftc` by `test_spoken_replies.py`. `speakable`
 drops HTML comments, fenced code (one "There is code in the chat."), tables,
 link targets, URLs ("a link"), paths and file names; `spokenReply` is his
 **last** agent turn after the line; `speechScript` cuts to four sentences or 400
@@ -351,9 +354,9 @@ bubble (`TalkController.speakBubble`; the bubble's timer is held while he is
 read and a "reading aloud" mark shows; x, Escape or the key again stops it) and
 the Chief chat (`MissionChatPane.speakLoop`, **Stop reading** above the
 composer, the one added `.clickable()`). **Barge-in.** The voice stops before
-any microphone listens (`TalkController.pressed`, `ChiefTalkModel.begin`, and on
-the phone `DictationEngine.start`), so it never hears itself. One voice per
-device; a newer reply replaces an older. **Event.** `reply_spoken {surface:
+any microphone listens (`TalkController.pressed`, `ChiefTalkModel.begin`), so
+it never hears itself. One voice; a newer reply replaces an older. **Event.**
+`reply_spoken {surface:
 bubble | chat, ended: finished | stopped | barged | dismissed | replaced |
 expired | cancelled, cut, code, question, duration_seconds}`, never the words.
 What no test sees: sound out of the speakers and how fast it stops.
@@ -396,3 +399,56 @@ sealed door by the fixed line (`chief.chip_for`), never by words.
 sweep other cards' work into a commit) and Speed up (it needs the person's
 quoted word, so it waits for its own card).
 
+## Chat cards
+
+A briefing, a question, a Lead's answer, a hand-off, a milestone and a report
+are each drawn as a card on the Mac (`ChatCardView.swift`) and the phone
+(`ChatCardPhoneView.swift`). **The daemon reads the shape once**
+(`chat_cards.py`) and `/api/conversation` serves it as a turn's optional
+`shape`; neither client parses the words. A turn is recognised only by the
+fixed openings Dark Army's own composers write (`chief.BRIEFING_HEAD`, the
+delegation head, the coordination head), a closing question block
+(`chief.ask_block`) or a report's own heading, verdict line or commit hash.
+**No shape, or one a client cannot read, is today's bubble or fold row.**
+Helper journals get none, and a truncated turn is never a question or a report.
+The words an agent receives do not change.
+
+- **Briefing.** A header with the NEED YOU and update counts; every needs-you
+  row (`chief._RANK_MARKS`, the "The person answered" line excepted) is drawn
+  with its icon, face, card chip and tag; the rest fold into one line
+  (`CommChat.updateLine`). With nothing that needs the person the whole
+  briefing is one header line.
+- **Question.** The question and one button per option of the matching queue
+  item (`CommChat.queueMatch`: the same words and the same asker, for a Lead's own
+  question the name its tab has in the queue, served as the shape's `who`;
+  once the asker asks again, only the later card has buttons
+  (`CommChat.openEntries`); two matches are none; a several-part item is answered on the queue).
+  A press is `chief_queue_answer` and nothing else, held three seconds with
+  Undo (`CommChat.AnswerHold`, one shared `ChatAnswerHold` per client, so
+  hiding the panel or changing tabs cancels nothing; quitting inside the hold
+  sends nothing, and the phone sends at once when it leaves the foreground).
+  With no button the options are plain text: under "Answer this in the question
+  queue" when it waits there but cannot be answered from the card (several
+  parts, no options, two alike), else under "Not waiting in your question
+  queue." (`CommChat.unmatchedLine`). A question or report card sits inside the
+  reply's own wrapper, so the name, files, pictures, copy and time stay.
+- **Answer.** The Lead's whole message where its journal still holds it
+  (at most 6000 characters), folded after six lines. The journal's message
+  must be the quote whole, or open or close with it where the quote was cut
+  (`ConversationReader.reply_containing`); else the quote stands alone. A first
+  page turn too large with its shape loses these, then the shape.
+- **Hand-off and milestone.** The fold row with its title; open, the numbered
+  tasks or the body, the standing rules behind one chip.
+- **Report.** Commit chips (solid merged, dashed local only) over the report's
+  own words. A state is claimed only for a plain affirmative: a negation,
+  pending or undoing word in the clause leaves it blank, and where a clause names
+  several commits each comma part speaks for its own. SHIP and STOP come
+  from a `VERDICT:` line alone, conflict and failed check from `Merge stopped
+  on …`. The ticked checks end at the Verified list. A chip copies the
+  hash; no chip merges, pushes or starts.
+
+**Raw** on every card shows the verbatim words. A card chip is drawn only when
+exactly one board card has that title and project. Presses are
+`comm_card_action` / `phone_comm_card_action`. Pinned by `test_chat_cards.py`,
+`test_chat_cards_swift.py` and `ChatCardTests.swift`. What no test sees:
+whether the cards read at a glance.

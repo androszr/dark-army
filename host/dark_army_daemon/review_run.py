@@ -256,12 +256,28 @@ _STEP_LINE_RE = re.compile(
     re.IGNORECASE)
 
 
+#: The one link a step's words may carry to a client: a GitHub Actions run,
+#: its job or attempt. The words are written by an agent, so no other host,
+#: query or user part ever becomes a link.
+_RUN_URL_RE = re.compile(
+    r"https://github\.com/[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}"
+    r"/actions/runs/[0-9]{1,20}(?:/(?:job|attempts)/[0-9]{1,20})?"
+    r"(?![A-Za-z0-9_])")
+
+
+def step_url(text) -> str:
+    """The last GitHub Actions run link in `text`, `""` with none."""
+    found = _RUN_URL_RE.findall(str(text or ""))
+    return found[-1] if found else ""
+
+
 def parse_steps(text: str) -> dict:
-    """`{lines: [{id, status, words}], done}` from `STEP <id>: done|failed|
+    """`{lines: [{id, status, words, url}], done}` from `STEP <id>: done|failed|
     skipped|started — <words>` lines; a later line for the same id replaces
     an earlier one in place (`started` then `done` reads as `done`). `done`
     is True when a line reading `DONE` follows. Bounded by
-    `MAX_LEDGER_LINES`."""
+    `MAX_LEDGER_LINES`. `url` is `step_url` of the whole line's words,
+    read before they are clipped."""
     order: list = []
     by_id: dict = {}
     done = False
@@ -274,7 +290,8 @@ def parse_steps(text: str) -> dict:
             continue
         sid = m.group(1).lower()
         row = {"id": sid, "status": m.group(2).lower(),
-               "words": _clip(m.group(3), MAX_LINE_CHARS)}
+               "words": _clip(m.group(3), MAX_LINE_CHARS),
+               "url": step_url(m.group(3))}
         if sid not in by_id:
             if len(order) >= MAX_LEDGER_LINES:
                 continue
@@ -397,6 +414,10 @@ RECORD_DEFAULTS = {
     # A finished deploy somebody typed into afterwards: its terminal is
     # theirs now, and Dark Army never closes it by itself.
     "keep_open": False,
+    # A finished deploy whose terminal Dark Army closed (unasked, or ahead
+    # of another run's start), so a failed check outlives it on the Deploy
+    # row (a person's End never sets it).
+    "closed_itself": False,
 }
 
 #: The modes that fix their own BLOCK and FIX findings: no picks pause, so
@@ -404,18 +425,46 @@ RECORD_DEFAULTS = {
 AUTO_FIX_MODES = ("deploy", "merge")
 
 
+def _landed_deploy_statuses(run: dict) -> Optional[dict]:
+    """`{step id: status}` for a deploy whose push is `done` and whose every
+    authorised step has a ledger line; None for anything else. It reads no
+    state."""
+    if run.get("mode") != "deploy":
+        return None
+    status = {str(ln.get("id") or ""): ln.get("status")
+              for ln in run.get("ledger") or []}
+    wanted = {str(s.get("id") or "") for s in run.get("steps") or []}
+    if status.get("push") != "done" or not wanted <= set(status):
+        return None
+    return status
+
+
 def finished_clean(run: dict) -> bool:
     """Whether a `done` deploy leaves nothing for a person to read in its
     terminal: the push is `done` and every authorised step and every ledger
     line is `done` or `skipped`. A failed, unsettled or missing step, or a
-    push that was skipped, is False and the terminal stays open."""
-    if run.get("mode") != "deploy" or run.get("state") != "done":
+    push that was skipped, is False."""
+    if run.get("state") != "done":
         return False
-    status = {str(ln.get("id") or ""): ln.get("status")
-              for ln in run.get("ledger") or []}
-    wanted = {str(s.get("id") or "") for s in run.get("steps") or []}
-    return (status.get("push") == "done" and wanted <= set(status)
-            and all(v in ("done", "skipped") for v in status.values()))
+    status = _landed_deploy_statuses(run)
+    return status is not None \
+        and all(v in ("done", "skipped") for v in status.values())
+
+
+def check_failed_after_push(run: dict) -> bool:
+    """Whether a deploy landed and only its GitHub check (`ci`) failed:
+    every other line is `done` or `skipped`. It reads no state, so it still
+    holds once the run is `ended`."""
+    status = _landed_deploy_statuses(run)
+    return status is not None and status.get("ci") == "failed" \
+        and all(v in ("done", "skipped")
+                for sid, v in status.items() if sid != "ci")
+
+
+def finished_check_failed(run: dict) -> bool:
+    """`check_failed_after_push` of a `done` run: its terminal closes itself
+    too, and the Deploy row keeps the failure."""
+    return run.get("state") == "done" and check_failed_after_push(run)
 
 
 def merge_finished_clean(run: dict) -> bool:

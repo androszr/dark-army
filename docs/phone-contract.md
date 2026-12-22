@@ -39,6 +39,10 @@ literal `"access log"`, and the widget's client records nothing. The
 Mac's half is `docs/transport-contract.md`, *Every phone request is
 timed*. Pinned by `test_phone_remote.py` and `LinkTimingTests.swift`.
 
+**A page link opens the page.** The phone offers no saved copy and no
+account email: both stay on the Mac (`docs/launch-accounts.md`, *A page opens
+for every account*).
+
 ## The phone opens a card, not a screen
 
 Agent details, board cards, Catch up, saved decisions, changed files and
@@ -2579,20 +2583,14 @@ everywhere (header, placeholder, "…", Stop, Send) and draws one header.
 Pinned by `test_chief_voice.py`. What no test sees: the microphone, Control
 Center and the system opening the app from a control: checked on a device.
 
-**His replies read aloud (21 Dec 2026).** Menu has a switch, *Read the Chief
-Agent's replies aloud* (`@AppStorage("voice.speakReplies")`, default off, this
-phone only). With it on, a spoken send or pick in his chat (hold, or armed from
-the control or widget) arms one reading of his next reply
-(`CommChat.speakDue`, 300 s); a typed line, leaving the tab or the app
-disarms. `ReplySpeaker` (`Dictation.swift`) sets `.playback` / `.spokenAudio`
-with `.duckOthers` on every reading (it plays through the silent switch: the
-reading only follows a line just spoken, behind an off-by-default switch) and
-deactivates with `.notifyOthersOnDeactivation`; `DictationEngine.start` stops
-it first, for every field, so no microphone listens over the voice.
-`UIBackgroundModes` stays `fetch`: leaving the app stops it. A **Stop reading**
-row shows above the field. Event `phone_reply_spoken` (`ended`, `cut`, `code`,
-`question`, `duration_seconds`); `phone_app_opened` carries `speak_replies`.
-Pinned by `test_spoken_replies.py`; audio and ducking are checked on a device.
+**His replies are not read aloud on the phone for now (22 Dec 2026).** Swift
+6.4.2's optimiser (GitHub's TestFlight runner) crashes compiling the phone's
+read-aloud code (`CopyPropagation` on `CommChat.SpeakArm`: runs 51001987667
+and 51008985301), so the switch, the **Stop reading** row, `ReplySpeaker` and
+the event `phone_reply_spoken` (retired) are removed, not hidden. A saved
+`voice.speakReplies` is ignored. The shared rule in `CommChat.swift` stays for
+the Mac, which still reads aloud (`docs/comm-composer.md`, *His replies read
+aloud*). `test_spoken_replies.py` fails if the phone's code comes back.
 
 ## The Chief Agent tab's question queue (21 Dec 2026)
 
@@ -2618,7 +2616,10 @@ An item with `questions` draws every part with its header, one pick or one
 typed line each, and a single **Send answers**, greyed until every part has an
 answer (`ChiefQueuePane.canSend`); the press posts `option_N` / `text_N`
 fields. An older phone's plain answer to such an item is refused by the Mac in
-words. The Mac's `ChiefQueueRules` and the phone's are tested against the same
+words. An item also carries `link` and `ready` (`""` from an older Mac): one
+button under the question, **Open · host** for an https link (`ChiefLink`,
+checked again on the phone, byte-equal to the Mac's) or **Open the card** for a
+card on the board, 44 points tall. The Mac's `ChiefQueueRules` and the phone's are tested against the same
 table; the daemon owns the choices, return times and order. What no
 test sees: the drawing and the round trip on a device.
 

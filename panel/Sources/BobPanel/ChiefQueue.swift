@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// **The person's question queue** (`plans/2026-12-21-chief-question-queue.md`,
@@ -229,6 +230,9 @@ struct ChiefQueueList: View {
     let onGroup: (String) async -> String
     let onChat: (ChiefAsk) -> Void
     let onDismiss: (ChiefAsk) -> Void
+    /// The cards on the board, and how one is shown.
+    var cardIds: Set<String> = []
+    var onOpenCard: (String) -> Void = { _ in }
 
     @State private var otherFor: String?
     @State private var otherText = ""
@@ -311,6 +315,7 @@ struct ChiefQueueList: View {
             } else {
                 singleBody(ask)
             }
+            openButton(ask)
             if let words = refusals[ask.id], !words.isEmpty { refusal(words) }
             HStack(spacing: 12) {
                 if ask.questions.isEmpty {
@@ -333,6 +338,23 @@ struct ChiefQueueList: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.hair.opacity(0.4))
         .clipShape(RoundedRectangle(cornerRadius: 6))
+    }
+
+    /// One Open button: the item's link (host shown), else its card on the
+    /// board. Nothing when neither holds. Opening is local.
+    @ViewBuilder
+    private func openButton(_ ask: ChiefAsk) -> some View {
+        if let url = ChiefLink.url(ask.link) {
+            Button(ChiefLink.label(url)) { NSWorkspace.shared.open(url) }
+                .buttonStyle(.bordered)
+                .font(Theme.mono(10))
+                .clickable()
+        } else if !ask.cardId.isEmpty, cardIds.contains(ask.cardId) {
+            Button(ChiefLink.cardLabel) { onOpenCard(ask.cardId) }
+                .buttonStyle(.bordered)
+                .font(Theme.mono(10))
+                .clickable()
+        }
     }
 
     /// Snooze (a menu of the daemon's choices) or Bring back now.

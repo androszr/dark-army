@@ -130,6 +130,16 @@ enum ChiefTeamRules {
         DashboardRules.missionLine(title: agent.name, activity: agent.agentActivity)
     }
 
+    /// How long after its tab opens a Lead with no row is still starting.
+    /// The daemon's `chief.DELIVERY_WAIT_SECONDS`.
+    static let launchWindowSeconds: Double = 240
+
+    /// What a Lead with no row says: `starting` just after its tab opened,
+    /// else `idle`.
+    static func restingWords(openedAt: Double, asOf: Double) -> String {
+        openedAt > 0 && asOf - openedAt < launchWindowSeconds ? "starting" : "idle"
+    }
+
     /// The face's name: the row's nickname, else the tab's label.
     static func name(agent: Agent?, tabId: String, mission: MissionSection) -> String {
         if let nick = agent?.nickname, !nick.isEmpty { return nick }
@@ -286,6 +296,9 @@ struct ChiefTeamPanel: View {
             if !open { PanelAnalytics.track("chief_team_pressed", ["target": "lead_preview"]) }
             expanded = open ? nil : lead.tabId
         }
+        let openedAt = lead.tabId == "main"
+            ? mission.openedAt
+            : mission.tabs.first(where: { $0.id == lead.tabId })?.openedAt ?? 0
         return VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .top, spacing: 8) {
                 face(agent: agent, bucket: bucket, name: name)
@@ -305,8 +318,11 @@ struct ChiefTeamPanel: View {
                             }
                         }
                     }
-                    ColumnText(text: agent.map { ChiefTeamRules.jobWords(agent: $0) } ?? "starting",
-                               size: 11, color: Theme.dim, lineLimit: 1, onPress: toggle, pressIsLocal: true, pressSubject: subject)
+                    if let agent {
+                        jobText(ChiefTeamRules.jobWords(agent: agent), toggle: toggle, subject: subject)
+                    } else {
+                        resting(openedAt: openedAt, toggle: toggle, subject: subject)
+                    }
                     if let waiting {
                         ColumnText(text: "\u{29D7} \(waiting.headline) \u{00B7} \(waiting.excerpt)",
                                    size: 10, color: Theme.attention, lineLimit: 2,
@@ -324,7 +340,9 @@ struct ChiefTeamPanel: View {
                 } label: { Color.clear.contentShape(Rectangle()) }
                     .buttonStyle(.plain)
                     .accessibilityLabel([name,
-                                         agent.map { ChiefTeamRules.jobWords(agent: $0) } ?? "starting",
+                                         agent.map { ChiefTeamRules.jobWords(agent: $0) }
+                                             ?? ChiefTeamRules.restingWords(
+                                                 openedAt: openedAt, asOf: Date().timeIntervalSince1970),
                                          waiting.map { "\($0.headline) \u{00B7} \($0.excerpt)" } ?? ""]
                         .filter { !$0.isEmpty }.joined(separator: ", "))
             }
@@ -348,6 +366,31 @@ struct ChiefTeamPanel: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 5)
+    }
+
+    /// The row's second line: selectable, and a plain press on it toggles.
+    private func jobText(_ words: String, toggle: @escaping () -> Void,
+                         subject: String) -> some View {
+        ColumnText(text: words, size: 11, color: Theme.dim, lineLimit: 1,
+                   onPress: toggle, pressIsLocal: true, pressSubject: subject)
+    }
+
+    /// A Lead with no row, aged against the panel's own clock: the
+    /// snapshot's stands still while nothing changes.
+    @ViewBuilder
+    private func resting(openedAt: Double, toggle: @escaping () -> Void,
+                         subject: String) -> some View {
+        if client.visible {
+            TimelineView(.periodic(from: .now, by: 5)) { context in
+                jobText(ChiefTeamRules.restingWords(
+                    openedAt: openedAt, asOf: context.date.timeIntervalSince1970),
+                        toggle: toggle, subject: subject)
+            }
+        } else {
+            jobText(ChiefTeamRules.restingWords(
+                openedAt: openedAt, asOf: Date().timeIntervalSince1970),
+                    toggle: toggle, subject: subject)
+        }
     }
 
     private func meta(agent: Agent, bucket: String) -> String {

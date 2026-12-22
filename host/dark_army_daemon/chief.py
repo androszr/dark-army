@@ -23,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import urllib.parse
 import time
 from datetime import datetime
 from typing import NamedTuple, Optional
@@ -65,13 +66,13 @@ DISALLOWED_TOOLS = ("AskUserQuestion",)
 #: person must decide; Status & next asks for next steps in his reply.
 ASK_RULE = (
     "Write the update as your reply's own text; words only in your "
-    "thinking never reach the person. Then stop, filing nothing, and ask "
-    "with dark_army_queue_ask (lane blocking or risky, recommendation "
-    "first) only when the person must decide: a STOP, a conflict or failed "
-    "check, a question a card or delegate cannot settle, or spending, "
-    "deleting or publishing. Never file next steps or a stand-by offer, "
-    "never ask again about what was answered or handed off, never use "
-    "AskUserQuestion.")
+    "thinking never reach the person. Then stop; ask with "
+    "dark_army_queue_ask (lane blocking or risky, recommendation first) "
+    "only when the person must decide: a STOP, a conflict or failed "
+    "check, a question no card or delegate can settle, spending, deleting "
+    "or publishing, or finished work to pick (ready). File no next steps "
+    "or stand-by offer, never re-ask what was answered or handed off, "
+    "never use AskUserQuestion.")
 
 #: Said in a briefing that carries a delegate's question: it is already in
 #: the person's queue, so he adds context and never asks it again.
@@ -267,7 +268,14 @@ COORDINATE_TTL_SECONDS = 48 * 3600
 MAX_COORDINATED = 12
 #: The kinds of milestone handed to the coordinating tab.
 COORDINATION_KINDS = ("question", "decision", "waiting", "planned",
-                      "finished")
+                      "finished", "stopped", "merged", "merge_stopped")
+#: The kinds that add no `⇢` line: Bob already gets `⤴` and `⛔`.
+SILENT_COORDINATION_KINDS = ("merged", "merge_stopped")
+#: How long a run reads stopped before its coordinating tab is told.
+STOP_SETTLE_SECONDS = 15
+#: Said with every press that leaves a tab coordinating a card.
+WAKE_NOTE = ("End your turn now; Dark Army wakes this tab when the card asks, "
+             "stops, finishes or is merged. Do not wait for it.")
 #: The longest quote of the hand-off that started the coordination.
 COORDINATION_BRIEF_CHARS = 500
 
@@ -289,6 +297,13 @@ _COORDINATION_WHAT = {
     "finished": ("its agent finished and it moved to Done \u2014 press "
                  "Review & merge (dark_army_review_merge) if the hand-off "
                  "asked for it, else report that it is ready to merge"),
+    "stopped": ("its run stopped without finishing \u2014 read the card and "
+                "its thread, then report what happened; start it again only "
+                "if the hand-off asked for the build and the cause is gone"),
+    "merged": ("its branch is merged \u2014 nothing is left to press; report "
+               "that it landed"),
+    "merge_stopped": ("its Review & merge was turned down ({ask}) \u2014 that "
+                      "is the person's call; name it in your report"),
 }
 
 
@@ -310,8 +325,8 @@ def coordination_text(kind: str, title: str, card_id: str, ask: str = "",
             "person asked for, or that neither the plan nor the code can "
             f"settle \u2014 goes up: end your report on \"{ASK_MARKER}\" with "
             "the question and up to three options, your recommendation first. "
-            "End with a one-line report either way.")
-    lead = " The hand-off you took this card on: "
+            "End with a one-line report either way, then end the turn.")
+    lead = _BRIEF_LEAD
     # The quote gives way first: a line over the terminal's cap is refused
     # whole, and the question would never arrive.
     room = DELIVERY_CHARS - len(head) - len(rule) - len(lead) - 2
@@ -321,6 +336,23 @@ def coordination_text(kind: str, title: str, card_id: str, ask: str = "",
     return head + rule + tail
 
 
+_BRIEF_LEAD = " The hand-off you took this card on: "
+
+
+def rebrief_milestone(text: str, message: str, brief: str,
+                      at: float) -> str:
+    """A milestone still waiting when a later decision replaced the hand-off
+    it quotes: the quote names the change first (`brief`, else composed from
+    the old quote), and the line stays inside the terminal's cap."""
+    head, _, quoted = str(text).partition(_BRIEF_LEAD)
+    brief = brief or replaced_brief(quoted.strip("\u201c\u201d"), message, at)
+    room = DELIVERY_CHARS - len(head) - len(_BRIEF_LEAD) - 2
+    if room <= 0:
+        return head
+    quote = _one_line(brief, min(COORDINATION_BRIEF_CHARS, room))
+    return f"{head}{_BRIEF_LEAD}\u201c{quote}\u201d"
+
+
 def coordination_line(kind: str, title: str, label: str = "") -> str:
     """Bob's briefing line for a milestone handed to the coordinating tab:
     an ordinary line, never a needs-you one."""
@@ -328,7 +360,8 @@ def coordination_line(kind: str, title: str, label: str = "") -> str:
             "decision": "is answering its parked question",
             "waiting": "is answering it",
             "planned": "is taking it on now its plan is attached",
-            "finished": "is taking it on to Review & merge"}.get(
+            "finished": "is taking it on to Review & merge",
+            "stopped": "is looking into its stopped run"}.get(
                 kind, "has it")
     return (f"\u21e2 {who_of('mission', label)} {what}: "
             f"{_one_line(title, 70)}")
@@ -354,6 +387,77 @@ def question_words(question) -> str:
         multi = " (pick any)" if item.get("multi_select") is True else ""
         parts.append(f"Q{n}: {text}{multi} " + " ".join(opts))
     return " | ".join(parts)
+
+
+# --- a Lead that waits inside its turn (22 Dec 2026) ------------------------
+
+#: How long a call must have run before a wait loop is named.
+LEAD_WAIT_SECONDS = 60
+#: How often a Lead tab's transcript is read for one.
+LEAD_WAIT_CHECK_SECONDS = 10
+#: The most nudges one hand-off gets.
+MAX_LEAD_NUDGES = 3
+#: A longer command is not read: the matching runs on the loop.
+MAX_WAIT_COMMAND_CHARS = 4000
+
+_HEREDOC_RE = re.compile(
+    r"<<-?\s*(['\"]?)([A-Za-z_]\w*)\1[^\n]*\n.*?(?:\n\s*\2\b|\Z)", re.S)
+_QUOTED_RE = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", re.S)
+_COMMENT_RE = re.compile(r"(?:^|(?<=\s))#[^\n]*")
+#: A word at command position: at the start, after a separator, or after a
+#: shell keyword that opens a command.
+_COMMAND_RE = re.compile(
+    r"(?:^|(?<=[;&|(\n{!])|(?<=\bdo)|(?<=\bthen)|(?<=\belse))[ \t]*"
+    r"(do|done|sleep|gh[ \t]+run[ \t]+watch)(?![\w-])"
+    r"(?:[ \t]+(\d+(?:\.\d+)?)([smhd]?)(?![\w.]))?", re.M)
+_LOOP_RE = re.compile(r"(?:^|[;&|(\n{])[ \t]*(?:for|while|until)\b", re.M)
+_SLEEP_UNITS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
+
+
+def is_wait_loop(command) -> bool:
+    """Whether a shell command is a wait: `sleep` inside a `for` / `while` /
+    `until` loop, sleeps of `LEAD_WAIT_SECONDS` or more in all, or
+    `gh run watch`. A build or a test run is not one, and in doubt the answer
+    is no (quoted text, comments and here-documents are not read)."""
+    text = str(command or "")
+    if len(text) > MAX_WAIT_COMMAND_CHARS:
+        return False
+    text = _HEREDOC_RE.sub("\n", text)
+    text = _QUOTED_RE.sub(" Q ", text)
+    text = _COMMENT_RE.sub("", text)
+    loops = bool(_LOOP_RE.search(text))
+    depth, total = 0, 0.0
+    pos = 0
+    while True:
+        m = _COMMAND_RE.search(text, pos)
+        if m is None:
+            break
+        word = m.group(1)
+        # Resume at the word's end, so the separator before the next command
+        # (and `do` itself, as an opener) is still there to match.
+        pos = m.end(1)
+        if word == "do":
+            depth += 1
+        elif word == "done":
+            depth = max(0, depth - 1)
+        elif word == "sleep":
+            if loops and depth:
+                return True
+            if m.group(2):
+                total += float(m.group(2)) * _SLEEP_UNITS[m.group(3) or ""]
+        else:
+            return True
+    return total >= LEAD_WAIT_SECONDS
+
+
+def lead_wait_nudge(held: int) -> str:
+    """Dark Army's one fixed line to a Lead waiting inside its turn. Its
+    first words fold it in the chat as a card milestone."""
+    return ("From Dark Army, for the card you coordinate or anything else you "
+            f"are waiting for: you are waiting inside your turn, and {held} "
+            "message(s) cannot reach you. End this turn now with one line on "
+            "where things stand. Dark Army wakes you at your card's next "
+            "step. Start no new wait and no scheduled check.")
 
 
 def allowed_tools(root, projects=()) -> tuple:
@@ -395,21 +499,47 @@ def delegation_text(target: str, message: str) -> str:
             "question with up to three options, your recommendation first.")
 
 
-def message_room(target: str) -> int:
+#: Put after the standing head of a hand-off that replaces earlier ones, so
+#: the chat still folds it as a hand-off.
+REPLACES_LINE = ("This replaces my earlier hand-offs to you; where they "
+                 "disagree, this one wins. ")
+REPLACES_NEEDS_TAB = "name the Lead whose hand-offs this replaces"
+
+
+def replacing_text(target: str, message: str) -> str:
+    """`delegation_text` for a hand-off that replaces the earlier ones."""
+    return delegation_text(target, REPLACES_LINE + message.strip())
+
+
+def replaced_brief(brief: str, message: str, at: float) -> str:
+    """A coordinated card's quoted hand-off once a later one replaced it: the
+    change first, so a later milestone does not quote only the old order."""
+    clock = time.strftime("%H:%M", time.localtime(at))
+    text = f"Replaced at {clock} by: {_one_line(message, 300)}"
+    before = held_excerpt(brief, 160)
+    if before:
+        text = f"{text} Before: {before}"
+    return _one_line(text, COORDINATION_BRIEF_CHARS)
+
+
+def message_room(target: str, replaces: bool = False) -> int:
     """How long Bob's own message may be so that the whole typed hand-off
     (`delegation_text`, preamble and footer included) fits the delegate's
     terminal (`DELIVERY_CHARS`). A longer one used to be accepted and then
     refused at the terminal ("Too long — 2000 characters max"), where
     nobody read it (21 Dec 2026); `chief_delegate` now refuses it at once
     with this number."""
-    return max(0, min(MAX_DELEGATION_CHARS,
-                      DELIVERY_CHARS - len(delegation_text(target, ""))))
+    standing = len(delegation_text(target, ""))
+    if replaces:
+        standing += len(REPLACES_LINE)
+    return max(0, min(MAX_DELEGATION_CHARS, DELIVERY_CHARS - standing))
 
 
-def too_long_line(target: str, length: int) -> str:
+def too_long_line(target: str, length: int, replaces: bool = False) -> str:
     """The refusal for a hand-off that would not fit, with the real limit."""
     return (f"too long to hand over: {length} characters, and a hand-off to "
-            f"{who_of(target)} holds {message_room(target)} (Dark Army's own "
+            f"{who_of(target)} holds {message_room(target, replaces)} "
+            "(Dark Army's own "
             f"lines fill the rest of the {DELIVERY_CHARS} its terminal "
             "takes); nothing was sent — split it into parts, or file it as a "
             "card and hand over the card")
@@ -728,6 +858,69 @@ def _tail_ok(lines: list, i: int, last: int, col: int,
     return True
 
 
+def _fenced(lines: list) -> tuple:
+    """`(pairs, skip)`: the fenced blocks of `lines`, paired from the end
+    (a tail can be cut after an opening fence), and every line inside one."""
+    fences = [i for i, row in enumerate(lines) if _FENCE_RE.match(row)]
+    pairs = []
+    if len(fences) % 2:
+        pairs.append((-1, fences[0]))
+        fences = fences[1:]
+    pairs += list(zip(fences[::2], fences[1::2]))
+    skip = set()
+    for o, c in pairs:
+        skip.update(range(max(o, 0), c + 1))
+    return pairs, skip
+
+
+#: How a Lead takes a question back, on its own line in its report:
+#: `Question withdrawn: <why>`, or `Question withdrawn ("<first words>"):
+#: <why>` when it has several open.
+WITHDRAW_MARKER = "Question withdrawn"
+_WITHDRAW_RE = re.compile(
+    r"^ {0,3}(?:[-*]\s+)?(?:\*\*|__|\*|_)?" + WITHDRAW_MARKER
+    + r"(?:\s*\(\s*[\"\u201c](.*?)[\"\u201d]\s*\))?"
+    r"\s*(?:\*\*|__|\*|_)?\s*(?::(.*))?\.?\s*$", re.I)
+
+
+def withdrawal(words) -> list:
+    """`[(first words, why)]` for each withdrawal line in a report, `[]` for
+    none. A line inside a fence, a quote, a table, an indented block or an
+    inline code span is only a mention. Pure; never raises."""
+    try:
+        lines = str(words or "").splitlines()
+        _pairs, skip = _fenced(lines)
+        out = []
+        for i, row in enumerate(lines):
+            if i in skip:
+                continue
+            m = _WITHDRAW_RE.match(row)
+            if not m:
+                continue
+            why = (m.group(2) or "").strip().strip("*_ ").strip()
+            out.append(((m.group(1) or "").strip(), why))
+        return out
+    except Exception:
+        return []
+
+
+def _fold(text) -> str:
+    text = str(text or "").replace("\u201c", '"').replace("\u201d", '"')
+    return " ".join(text.split()).strip(" \"'.\u2026?").casefold()
+
+
+def match_question(items, quote: str = ""):
+    """The one of `items` whose question starts with `quote`; with no quote,
+    the only one there is. `None` for no match or more than one."""
+    items = [i for i in items if isinstance(i, dict)]
+    want = _fold(quote)
+    if not want:
+        return items[0] if not str(quote or "").strip() and len(items) == 1 \
+            else None
+    hits = [i for i in items if _fold(i.get("question")).startswith(want)]
+    return hits[0] if len(hits) == 1 else None
+
+
 def ask_block(words):
     """The closing question block of a delegate's report as an `AskBlock`, or
     None when it does not end on one. The rule, in one place:
@@ -759,15 +952,7 @@ def ask_block(words):
         for row in lines:
             offs.append(pos)
             pos += len(row)
-        fences = [i for i, row in enumerate(lines) if _FENCE_RE.match(row)]
-        pairs = []
-        if len(fences) % 2:
-            pairs.append((-1, fences[0]))
-            fences = fences[1:]
-        pairs += list(zip(fences[::2], fences[1::2]))
-        skip = set()
-        for o, c in pairs:
-            skip.update(range(max(o, 0), c + 1))
+        pairs, skip = _fenced(lines)
         n = len(lines)
         if pairs and pairs[-1][1] == n - 1:
             o, c = pairs[-1]
@@ -836,7 +1021,8 @@ def ask_line(target: str, words: str, label: str = "") -> str:
 
 
 #: The queue of questions waiting on the person (`state["open_asks"]`).
-MAX_OPEN_ASKS = 12
+#: Filed items kept at once; the oldest past it leaves with a line.
+MAX_OPEN_ASKS = 40
 MAX_ASK_OPTIONS = 4
 _OPTION_RE = re.compile(r"^\s*\d+[.)]\s+(.+)$")
 
@@ -913,8 +1099,68 @@ NEXT_REFUSAL = (
     "your reply; file a decision with lane blocking, or risky for spending, "
     "deleting or publishing.")
 #: After this long a Blocking or Risky item is mentioned to the Chief Agent,
-#: once (`queue_remind_line`).
-QUEUE_REMIND_SECONDS = 24 * 3600
+#: once, one line for every item overdue (`queue_remind_line`).
+QUEUE_REMIND_SECONDS = 3600
+#: The longest that line is.
+QUEUE_REMIND_CHARS = 900
+_REMIND_TAIL = " Tell the person in one line; do not ask again."
+#: What he may file as ready for the person's pick, and how many of the
+#: keys ever filed are remembered (`ready_key`, newest kept).
+READY_KINDS = ("design", "plan", "merge")
+MAX_READY_ASKED = 200
+MAX_LINK_CHARS = 500
+ALREADY_ASKED_REFUSAL = "already asked: the person has had that item"
+
+
+def clean_link(link):
+    """An https link with a host, no user part, no control character and at
+    most `MAX_LINK_CHARS`; `""` for none given; `None` when refused."""
+    text = str(link or "")
+    if not text.strip():
+        return ""
+    if len(text) > MAX_LINK_CHARS or any(
+            ord(c) <= 32 or ord(c) == 127 or c.isspace() for c in text):
+        return None
+    try:
+        parts = urllib.parse.urlsplit(text)
+        host = parts.hostname
+    except ValueError:
+        return None
+    if (parts.scheme.lower() != "https" or not host or "@" in parts.netloc
+            or "%" in parts.netloc or "\\" in text):
+        return None
+    return text
+
+
+def ready_key(kind: str, card_id: str, link: str, tip: str = "") -> str:
+    """What makes a ready item the same one: the kind plus its card, else its
+    link; a merge also the branch tip, so later work may be asked about."""
+    key = f"{kind}:{card_id or link}"
+    if kind == "merge" and tip:
+        key += f"@{tip}"
+    return key
+
+
+def withdrawn_line(who: str, question: str, why: str) -> str:
+    return (f"\u2212 {_one_line(who, 60)} took back its question "
+            f"\"{_one_line(question, 120)}\": {_one_line(why, 200)}")
+
+
+def not_withdrawn_line(who: str, why: str) -> str:
+    return (f"\u26a0 {_one_line(who, 60)} wrote that it took a question back, "
+            f"but nothing was withdrawn: {why}.")
+
+
+def asker_gone_line(who: str, question: str) -> str:
+    return (f"\u26a0 {_one_line(who, 60)}'s conversation that asked has "
+            "ended; its question "
+            f"\"{_one_line(question, 150)}\" stays in the person's queue, and "
+            "the answer will come to you.")
+
+
+def overflow_line(who: str, question: str) -> str:
+    return ("\u26a0 The question queue is full, so the oldest item left it "
+            f"unanswered: {_one_line(who, 60)}: {_one_line(question, 200)}")
 #: The most card items the queue derives at once.
 MAX_QUEUE_CARDS = 12
 #: How a delegate's answer travels: `direct` types it into the asking Lead's
@@ -1035,16 +1281,23 @@ def queue_answer_line(who: str, question: str, answer: str,
             "delivered it; do not hand it down again.")
 
 
-def queue_remind_line(item: dict) -> str:
-    """The once-a-day reminder of a Blocking or Risky item still waiting."""
-    return (f"\u23f3 Still waiting on the person after a day: "
-            f"{_one_line(item.get('who'), 60)}: "
-            f"{_one_line(item.get('question'), 200)}")
+def queue_remind_line(items: list) -> str:
+    """The one line for every Blocking or Risky item past the hour: how many,
+    who and what, clipped to `QUEUE_REMIND_CHARS`."""
+    count = len(items)
+    head = ("\u23f3 Still waiting on the person after an hour: "
+            f"{count} item{'' if count == 1 else 's'}: ")
+    each = "; ".join(
+        f"{_one_line(i.get('who'), 40)}: {_one_line(i.get('question'), 90)}"
+        for i in items)
+    room = QUEUE_REMIND_CHARS - len(head) - len(_REMIND_TAIL) - 1
+    return head + _clip(each, room) + "." + _REMIND_TAIL
 
 
 _KEEP_KEYS = ("id", "session_id", "target", "who", "question", "about",
               "options", "at", "lane", "source", "group", "group_label",
-              "expires_at", "card_id", "reminded", "questions")
+              "expires_at", "card_id", "reminded", "questions", "digest",
+              "turn", "gone", "woke_at", "ready", "link", "ready_key")
 
 
 def _clean_queue_item(raw):
@@ -1076,6 +1329,11 @@ def _clean_queue_item(raw):
         expires = float(raw.get("expires_at") or 0.0)
     except (TypeError, ValueError):
         expires = 0.0
+    ready = raw.get("ready")
+    try:
+        woke = float(raw.get("woke_at") or 0.0)
+    except (TypeError, ValueError):
+        woke = 0.0
     return {"id": ident, "session_id": str(raw.get("session_id") or "")[:80],
             "target": str(raw.get("target") or "mission")[:16],
             "who": str(raw.get("who") or "")[:80],
@@ -1084,9 +1342,16 @@ def _clean_queue_item(raw):
             "options": options[:MAX_ASK_OPTIONS], "at": at, "lane": lane,
             "source": source, "group": str(raw.get("group") or "")[:80],
             "group_label": str(raw.get("group_label") or "")[:80],
-            "expires_at": expires, "card_id": "",
+            "expires_at": expires,
+            "card_id": str(raw.get("card_id") or "")[:64],
             "reminded": raw.get("reminded") is True,
-            "questions": parse_parts(raw.get("questions"))}
+            "questions": parse_parts(raw.get("questions")),
+            "digest": str(raw.get("digest") or "")[:32],
+            "turn": str(raw.get("turn") or "")[:32],
+            "gone": raw.get("gone") is True, "woke_at": woke,
+            "ready": ready if ready in READY_KINDS else "",
+            "link": clean_link(raw.get("link")) or "",
+            "ready_key": str(raw.get("ready_key") or "")[:600]}
 
 
 def load_queue(path) -> list:
@@ -1103,26 +1368,60 @@ def load_queue(path) -> list:
     return out[-(MAX_OPEN_ASKS + 4):]
 
 
-def queue_payload(items, snoozed=None) -> dict:
+def load_ready_asked(path) -> list:
+    """The ready keys ever filed, oldest first; `[]` for a missing, damaged
+    or older file."""
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeError):
+        return []
+    keys = raw.get("ready_asked") if isinstance(raw, dict) else None
+    if not isinstance(keys, list):
+        return []
+    return [k for k in keys if isinstance(k, str) and k][-MAX_READY_ASKED:]
+
+
+def load_reminded_cards(path) -> set:
+    """The ids of the card items already pointed out; empty for a missing,
+    damaged or older file."""
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeError):
+        return set()
+    ids = raw.get("reminded_cards") if isinstance(raw, dict) else None
+    if not isinstance(ids, list):
+        return set()
+    return {i[:64] for i in ids if isinstance(i, str) and i}
+
+
+def queue_payload(items, snoozed=None, ready_asked=None,
+                  reminded_cards=None) -> dict:
     """What is written: only `chief` and `delegate` items (a card's item is
     derived from the board again), and the `snoozed` map `{item id: epoch}`
-    when it holds anything. Both keys are additive; `version` stays 1."""
+    when it holds anything. `ready_asked` and `reminded_cards` likewise. Every
+    added key is additive; `version` stays 1."""
     kept = [{k: i.get(k) for k in _KEEP_KEYS} for i in items
             if isinstance(i, dict) and i.get("source") in ("chief", "delegate")]
     out: dict = {"version": QUEUE_VERSION, "items": kept}
     if snoozed:
         out["snoozed"] = {str(k): float(v) for k, v in snoozed.items()}
+    if ready_asked:
+        out["ready_asked"] = list(ready_asked)[-MAX_READY_ASKED:]
+    if reminded_cards:
+        out["reminded_cards"] = sorted(str(i) for i in reminded_cards)
     return out
 
 
-def dump_queue(items, snoozed=None) -> str:
-    """The file's text for `items` (and `snoozed`)."""
-    return json.dumps(queue_payload(items, snoozed))
+def dump_queue(items, snoozed=None, ready_asked=None) -> str:
+    """The file's text for `items` (`snoozed`, `ready_asked`)."""
+    return json.dumps(queue_payload(items, snoozed, ready_asked))
 
 
-def save_queue(path, items, snoozed=None) -> None:
+def save_queue(path, items, snoozed=None, ready_asked=None,
+               reminded_cards=None) -> None:
     """Write the queue atomically, 0600. Raises `OSError`."""
-    paths.atomic_write_json(path, queue_payload(items, snoozed))
+    paths.atomic_write_json(
+        path, queue_payload(items, snoozed, ready_asked, reminded_cards))
 
 
 def load_snoozes(path) -> dict:
@@ -1284,6 +1583,9 @@ def render(lines: list, limit: int = BRIEFING_CHARS) -> str:
 
 #: How many characters of each waiting message a hand-back quotes.
 HELD_EXCERPT_CHARS = 80
+#: What a coordination record keeps across a restart, all but `at` text.
+_COORD_TEXT_KEYS = ("tab", "label", "brief", "column", "q_sig", "d_sig",
+                    "stop_sig", "merge_sig")
 #: The most "already carried to the Chief" digests kept, oldest dropped.
 MAX_DELIVERED_ASKS = 64
 #: Questions remembered as told per tab (`told` in `chief-lines.json`), and
@@ -1328,6 +1630,8 @@ def held_excerpt(text, limit: int = HELD_EXCERPT_CHARS) -> str:
     without the standing preamble `delegation_text` put around it."""
     body = " ".join(str(text or "").split())
     body = _DELEGATION_HEAD_RE.sub("", body, count=1)
+    if body.startswith(REPLACES_LINE):
+        body = body[len(REPLACES_LINE):]
     cut = body.find(_DELEGATION_TAIL)
     if cut > 0:
         body = body[:cut]
@@ -1353,9 +1657,16 @@ def held_back_line(target: str, label: str, why: str, excerpts: list) -> str:
             "send again what still applies.")
 
 
+#: What a waiting line is: the Chief's hand-off, the person's answer from the
+#: queue, or a coordinated card's milestone.
+ENTRY_KINDS = ("handoff", "answer", "milestone")
+_MILESTONE_HEAD = "From Dark Army, for the card"
+
+
 def _clean_entry(raw):
     """One waiting hand-off as it is kept: `{text, at, conv, target, label,
-    tied}`, or `None` for anything that is not one. `tied` (absent in an
+    tied, kind, card, now, withdrawn}`, or `None` for anything that is not
+    one. `kind`, `card` and `now` default for an older file. `tied` (absent in an
     older file: true, which was every waiting line then) keeps it in its own
     tab's line; an untied one, which joined the shortest line, may be taken
     by whichever Lead is free first."""
@@ -1368,11 +1679,42 @@ def _clean_entry(raw):
         at = float(raw.get("at") or 0.0)
     except (TypeError, ValueError):
         at = 0.0
-    return {"text": text[:MAX_DELEGATION_CHARS * 2], "at": at,
+    kind = raw.get("kind")
+    if kind not in ENTRY_KINDS:
+        kind = ("milestone" if text.startswith(_MILESTONE_HEAD)
+                else "handoff")
+    try:
+        withdrawn = max(0, int(raw.get("withdrawn") or 0))
+    except (TypeError, ValueError):
+        withdrawn = 0
+    return {"kind": kind, "card": str(raw.get("card") or "")[:64],
+            "now": raw.get("now") is True, "withdrawn": withdrawn,
+            "text": text[:MAX_DELEGATION_CHARS * 2], "at": at,
             "conv": str(raw.get("conv") or "")[:80],
             "target": str(raw.get("target") or "mission")[:16],
             "label": str(raw.get("label") or "")[:40],
             "tied": raw.get("tied") is not False}
+
+
+def _clean_coordinated(raw):
+    """`{card id: record}` as kept in the file, tolerantly: a record with no
+    tab is skipped, the newest are kept up to the in-memory cap."""
+    out = {}
+    if not isinstance(raw, dict):
+        return out
+    for cid, rec in raw.items():
+        if not isinstance(cid, str) or not isinstance(rec, dict) \
+                or not rec.get("tab"):
+            continue
+        kept = {k: str(rec.get(k) or "")[:2000] for k in _COORD_TEXT_KEYS}
+        kept["unplanned"] = rec.get("unplanned") is True
+        try:
+            kept["at"] = float(rec.get("at") or 0.0)
+        except (TypeError, ValueError):
+            kept["at"] = 0.0
+        out[cid[:64]] = kept
+    newest = sorted(out, key=lambda c: out[c]["at"])
+    return {c: out[c] for c in newest[-MAX_COORDINATED * MAX_LEAD_AGENTS:]}
 
 
 def load_lines(path) -> dict:
@@ -1381,7 +1723,8 @@ def load_lines(path) -> dict:
     bad entry are skipped, and a missing or damaged file reads as empty with
     `fresh` true (nothing is known, so nothing already in a Lead's last turn
     is carried again)."""
-    out = {"queued": {}, "delivered": {}, "told": {}, "fresh": True}
+    out = {"queued": {}, "delivered": {}, "told": {}, "coordinating": {},
+           "fresh": True}
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError, UnicodeError):
@@ -1389,6 +1732,7 @@ def load_lines(path) -> dict:
     if not isinstance(raw, dict):
         return out
     out["fresh"] = False
+    out["coordinating"] = _clean_coordinated(raw.get("coordinating"))
     queued = raw.get("queued")
     if isinstance(queued, dict):
         for tab, items in queued.items():
@@ -1428,7 +1772,8 @@ def save_lines(path, data: dict) -> None:
                    for tab, items in (data.get("queued") or {}).items()
                    if items},
         "delivered": delivered,
-        "told": told})
+        "told": told,
+        "coordinating": _clean_coordinated(data.get("coordinating"))})
 
 
 # --- idle Leads and held run places (21 Dec 2026) ----------------------------
