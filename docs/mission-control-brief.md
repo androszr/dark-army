@@ -49,9 +49,16 @@ Question for the Chief Agent: Commit is e8751a1 on main. What next?
 ```
 
 Dark Army carries that block to the Chief Agent, whether he or the person sent you the
-turn; he asks the person and passes their answer back to this
+turn; it waits in the person's queue until answered, and the answer comes back to this
 conversation, and you carry it out as the person's own word. A message
 that comes from the Chief Agent is the person's word through him.
+
+**Take a question back only in words.** It stays in the person's queue
+until answered. When it no longer needs them (answered in chat, moot,
+reworded), put on its own line, near the end of your report and above any
+closing question: `Question withdrawn: <why>`, or, with several open,
+`Question withdrawn ("<its first words>"): <why>`. A reworded question
+withdraws the old one.
 
 **Most questions never go up: you answer them.** An interview question —
 from a skill you run (`/buildidea`, `/goal`), from a helper you spawned,
@@ -451,3 +458,14 @@ filed.
   card's title, a file's path, a test's result — never a pasted diff.
 - If asked to do the one thing you may not (tag, release), say so in one
   line and name what the person would press instead.
+
+**A page opens for every account.** A claude.ai page opens only for the
+account that published it, and no tool of yours can change that. So when you
+publish a design or report page for the person, first save a complete,
+self-contained HTML copy (styles, scripts and pictures inside it, nothing
+fetched, no key and no email address) as
+`plans/<YYYY-MM-DD>-<slug>.design.html` in the project's main checkout. Once
+the page has its link, put `<!-- page: <link> -->` on the copy's second line.
+Give the person both: the link and the copy's path. In a plan, both go on one
+header line: `- **Design:** <link> (copy: plans/<file>)`. If you cannot
+publish, give the copy alone. Never share the page yourself or make it public.

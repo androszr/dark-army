@@ -577,13 +577,7 @@ def save_preferences(path: Path = PREFS_PATH, updates: dict = None) -> bool:
     if updates is None:
         updates = {}
     path = Path(path)
-    if paths.running_under_pytest():
-        resolved = path.resolve()
-        for real in paths.real_state_dirs():
-            if resolved == real or real in resolved.parents:
-                raise RuntimeError(
-                    "save_preferences refused a write into the real state "
-                    "folder under pytest")
+    paths.refuse_real_state(path)
     if path.parent == STATE_DIR:
         ensure_state_dir()
     else:

@@ -176,6 +176,57 @@ def test_a_filtered_out_list_says_so_in_words():
     assert "!activeProject.isEmpty && !visible.anyVisible" in columns
 
 
+# --- the pinned strip (the phone's Board) ---------------------------------------
+
+
+def test_the_board_pins_the_project_strip_above_the_scroll():
+    """Scrolled well down, the projects are still under the header: the strip
+    sits above the list's one `ScrollView`, and the rest scrolls with it."""
+    board = _code(_read(BOARD))
+    columns = _block(board, "private var columnsBody")
+    scroll = columns.index("ScrollView {")
+    assert columns.count("projectStrip") == 1
+    assert columns.index("projectStrip") < scroll
+    assert columns.index("pipelineLink") > scroll
+    assert columns.index("searchField") > scroll
+
+
+def test_only_the_board_asks_for_the_slimmer_pinned_strip():
+    assert "pinned: true" in _block(_code(_read(BOARD)), "private var projectStrip")
+    others = [p.name for p in PHONE.rglob("*.swift")
+              if p != BOARD and "pinned: true" in _code(_read(p))]
+    assert others == []
+    strip = _block(_code(_read(FLEET)), "struct PhoneProjectStrip")
+    assert "var pinned = false" in strip
+
+
+def test_the_column_row_and_its_jump_are_gone():
+    board = _read(BOARD)
+    for gone in ("columnStrip", "stripTint", "rowAnchor"):
+        assert gone not in board, gone
+
+
+def test_a_project_change_lands_at_the_top_and_writes_no_fold():
+    board = _code(_read(BOARD))
+    columns = _block(board, "private var columnsBody")
+    assert ".onChange(of: activeProject) { _, _ in landAtTop(proxy) }" in columns
+    assert ".id(Self.listTop)" in columns
+    landing = _block(board, "private func landAtTop(")
+    assert "proxy.scrollTo(Self.listTop, anchor: .top)" in landing
+    assert "rowFlips" not in landing
+    assert board.count("rowFlipsJoined =") == 1
+
+
+def test_a_chip_tap_that_changes_the_project_is_counted_without_a_name():
+    board = _code(_read(BOARD))
+    assert "noteProjectPress(press)" in _block(board, "private var projectStrip")
+    note = _block(board, "private func noteProjectPress(")
+    assert "boardProjectChosen(" in note
+    assert 'scope: name.isEmpty ? "all" : "one"' in note
+    assert "scrolled: spot.down" in note
+    assert "name != activeProject" in note
+
+
 # --- the rules, run -------------------------------------------------------------
 
 
