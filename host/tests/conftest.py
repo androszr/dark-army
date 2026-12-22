@@ -230,6 +230,9 @@ def _isolate_sessions(tmp_path, monkeypatch):
     # carried the name, and a missing name must not error every test.
     monkeypatch.setattr(paths, "CHIEF_LINES_PATH", tmp_path / "chief-lines.json",
                         raising=False)
+    # The person's question queue (`chief.py`'s `load_queue`): the same rule.
+    monkeypatch.setattr(paths, "CHIEF_QUEUE_PATH", tmp_path / "chief-queue.json",
+                        raising=False)
 
 
 @pytest.fixture(autouse=True)

@@ -456,6 +456,16 @@ they did not have:
   `board_papercut_request`. Denied to maintenance runs through
   `maintenance.mcp_deny_rules`. Pinned by `host/tests/test_papercut.py`.
 
+- `dark_army_speed_up` — **the Chief Agent speeds a project up**
+  (`speed_up_request`, `docs/speed-up.md`). `action: start` with `project` (or
+  `root`), `persons_word` (the person's quoted words, required), and
+  optionally `minutes` (30..480), `runs` (2..6) and `budget` (`light` /
+  `half` / `most`); `action: stop`. Only the Chief Agent's session is
+  answered (`CHIEF_ONLY_REFUSAL`), and it lists on Claude only, after
+  `dark_army_handoff_action`. It starts the project's planned cards, plans
+  waiting ideas and adds agents while the Mac and the budget allow; nothing
+  running is ever stopped.
+
 ## Two names, one script
 
 The dual-name window (23 Sep 2026). The server was registered as `bob` on

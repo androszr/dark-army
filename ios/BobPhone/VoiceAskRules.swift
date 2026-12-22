@@ -303,9 +303,11 @@ enum VoiceAskFlow {
 /// arriving there from a Control Center button or a widget
 /// (`docs/phone-contract.md`, *Talk to the Chief Agent*). Foundation only.
 ///
-/// A line is never typed while his question is open (the daemon refuses it,
-/// `TERMINAL_QUESTION_REFUSAL`): a matching option is picked, anything else
-/// stays in the field with a line saying why.
+/// A line is never typed as a message while his question is open (the daemon
+/// refuses it, `TERMINAL_QUESTION_REFUSAL`): a matching option is picked, any
+/// other line answers a single pick-one question in the person's own words
+/// (`.other`), and an ask voice cannot answer stays in the field with a line
+/// saying why.
 enum ChiefTalkRules {
     /// A press held this long listens until release; a shorter one is a tap.
     static let holdSeconds = 0.35
@@ -313,6 +315,7 @@ enum ChiefTalkRules {
     enum Outcome: Equatable {
         case send
         case pick(Int)
+        case other
         case keep
         case empty
     }
@@ -328,7 +331,7 @@ enum ChiefTalkRules {
             if let index = CommChat.spokenPick(words: line, options: singleChoiceOptions) {
                 return .pick(index)
             }
-            return .keep
+            return singleChoiceOptions.isEmpty ? .keep : .other
         }
         return CommRules.canAsk(status: status) ? .send : .keep
     }

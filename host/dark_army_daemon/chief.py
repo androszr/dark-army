@@ -28,6 +28,7 @@ from typing import NamedTuple, Optional
 from pathlib import Path
 
 from . import channel_server, mission, paths
+from .board_queue import CLAIMING_LINK_STATES
 
 #: The person-facing role and the persona.
 NAME = "Chief Agent"
@@ -50,25 +51,36 @@ BRIEF_RELPATH = "docs/chief-agent-brief.md"
 #: person's way of saying "nothing now" without typing.
 STAND_BY = "Stand by for now"
 
-#: What Bob does after every status he gives — the opening briefing, a
-#: relayed BRIEFING and any answer to "what is going on": one
-#: `AskUserQuestion` interview proposing the next steps, his recommendation
-#: first and `STAND_BY` last.
-NEXT_QUESTION = (
-    "Write the update as your reply's own text before that question; "
-    "words only in your thinking never reach the person. "
-    "Then ask what next with one AskUserQuestion (header \"Next\"): up to "
-    "three concrete next steps you propose — review & merge a finished "
-    "card, start a card, hand something to Lead Agents or Support Agents "
-    "— your recommendation first, and \"" + STAND_BY + "\" as the last "
-    "option.")
+#: The one tool Bob is denied at launch (`--disallowed-tools`): the pop-up
+#: box. A deny outranks every allow, so the soft wording below is backed by
+#: a hard guarantee on every path that spawns him (`daemon_board.py`'s
+#: `chief` branch, the account hand-off included).
+DISALLOWED_TOOLS = ("AskUserQuestion",)
 
-#: Said in a briefing that carries a delegate's question: the person is
-#: told what the work was about, not only a tab, a commit or a branch.
+#: What Bob does after every status he gives — the opening briefing, a
+#: relayed BRIEFING and any answer to "what is going on": file one Next in
+#: the person's question queue with `dark_army_queue_ask`, his recommendation
+#: first and `STAND_BY` last. Nothing opens over the person's work.
+NEXT_QUESTION = (
+    "Write the update as your reply's own text; words only in your "
+    "thinking never reach the person. "
+    "Then file what next in the person's question queue with "
+    "dark_army_queue_ask (lane \"next\"): one question and up to three "
+    "concrete next steps you propose \u2014 review & merge a finished "
+    "card, start a card, hand something to Lead Agents or Support Agents "
+    "\u2014 your recommendation first, and \"" + STAND_BY + "\" as the "
+    "last option. The person answers it when it suits them and the pick "
+    "is typed to you; never call AskUserQuestion, nothing may open over "
+    "their work. A briefing made only of \u21a9 answers from their queue "
+    "needs no new Next.")
+
+#: Said in a briefing that carries a delegate's question: it is already in
+#: the person's queue, so he adds context and never asks it again.
 ABOUT_RULE = (
-    "When you put a \u2753 question to the person, open it with one plain "
+    "A \u2753 question is already in the person's queue: add one plain "
     "sentence saying what that card or task was about (the line's "
-    "\"about:\"), never only a tab id, a commit hash or a branch.")
+    "\"about:\"), never only a tab id, a commit hash or a branch, and "
+    "never ask it again.")
 
 OPENING_PROMPT = (
     "Introduce yourself as Bob, the Chief Agent, in one line, then give "
@@ -83,10 +95,10 @@ OPENING_PROMPT = (
 #: (`api_server._track_phone_comm`); the words themselves are never sent.
 STATUS_LINE = (
     "Status and next steps: brief me on what is happening right now from "
-    "the Bearings digest, needs-you first, then ask what next with one "
-    "AskUserQuestion headed Next: up to three concrete next steps you "
-    "propose, your recommendation first, and Stand by for now as the last "
-    "option.")
+    "the Bearings digest, needs-you first, then file what next in my "
+    "question queue with dark_army_queue_ask, lane next: up to three "
+    "concrete next steps you propose, your recommendation first, and "
+    "Stand by for now as the last option. Never use AskUserQuestion.")
 
 #: The row name before anybody asked him anything, and the prefix after.
 READY_NAME = "Bob - Ready"
@@ -161,13 +173,38 @@ AT_ONCE_MARKS = ("\u2753", "\u21a9")
 #: question for the person, a delegate's answer, a session waiting on the
 #: person, a stopped merge, a worrying run; everything else after, in its
 #: own order.
-_RANK_MARKS = ("\u2753", "\u21a9", "\u23f3", "\u26d4", "\u26a0")
+_RANK_MARKS = ("\u2753", "\u21a9", "\u23f3", "\u26d4", "\u26a0",
+               "\u23cf", "\u23f8")
 #: How long a delegation waits for its answer before it is forgotten.
 DELEGATION_TTL_SECONDS = 6 * 3600
 #: The longest quote of a delegate's last words.
 QUOTE_CHARS = 600
 
 BRIEFING_HEAD = "BRIEFING"
+
+# --- sessions that sit idle while work waits (21 Dec 2026) -------------------
+#
+# Two lines inside the briefing, not an eighth place the daemon acts: they
+# type nothing into any Lead or card session, move, close and free nothing.
+
+#: How long a Lead Agents tab sits idle before the briefing says so.
+IDLE_LEAD_MINUTES = 10
+IDLE_LEAD_SECONDS = IDLE_LEAD_MINUTES * 60
+#: The most unplanned Prep cards the idle-Lead line names.
+IDLE_LEAD_CARDS = 3
+IDLE_LEAD_MARK = "\u23f8"
+#: How long a card run's turn is over, while its card holds a run place,
+#: before the briefing says so.
+HELD_SLOT_MINUTES = 10
+HELD_SLOT_SECONDS = HELD_SLOT_MINUTES * 60
+#: How long a run still `working` may say nothing before it counts as stalled;
+#: equal to `background_watch.PARK_MAX_SECONDS`, past which even an open tool
+#: call no longer exempts a session from eviction.
+HELD_STALL_MINUTES = 60
+HELD_STALL_SECONDS = HELD_STALL_MINUTES * 60
+#: The most held cards one line names.
+HELD_SLOT_CARDS = 3
+HELD_SLOT_MARK = "\u23cf"
 
 # --- a card a Lead Agents tab coordinates ---------------------------------
 #
@@ -799,6 +836,229 @@ def parse_ask(words) -> dict:
         return empty
 
 
+# --- the person's question queue (21 Dec 2026) -----------------------------
+#
+# One list of everything waiting on the person: the Chief Agent's Next, each
+# Lead's closing question and each card waiting on a decision. The person
+# answers it on the Mac or the phone when it suits them; nothing opens over
+# their work. `daemon_chief.ChiefMixin` keeps it; this section is the pure half.
+
+#: The lanes, in the order they are drawn: something has stopped until the
+#: person answers (`blocking`), spending, deleting or publishing (`risky`),
+#: and the Chief Agent's suggestions (`next`).
+QUEUE_LANES = ("blocking", "risky", "next")
+#: Who filed an item.
+QUEUE_SOURCES = ("chief", "delegate", "card")
+#: A delegate's question is `risky` when it says one of these, whole words,
+#: any case. A closed list: the closing block has no lane field.
+RISKY_WORDS = (
+    "push", "pushing", "publish", "publishing", "release", "releasing",
+    "deploy", "deploying", "delete", "deleting", "remove", "removing",
+    "spend", "spending", "pay", "paying", "purchase", "buy", "force",
+    "drop", "wipe", "erase", "destroy", "overwrite")
+_RISKY_RE = re.compile(r"\b(?:" + "|".join(RISKY_WORDS) + r")\b", re.I)
+#: A Next lapses after this long, or when a newer one replaces it; that
+#: counts as "stand by". A Blocking or Risky item never answers itself.
+NEXT_EXPIRY_SECONDS = 4 * 3600
+#: After this long a Blocking or Risky item is mentioned to the Chief Agent,
+#: once (`queue_remind_line`).
+QUEUE_REMIND_SECONDS = 24 * 3600
+#: The most card items the queue derives at once.
+MAX_QUEUE_CARDS = 12
+#: How a delegate's answer travels: `direct` types it into the asking Lead's
+#: own conversation and tells the Chief Agent in one line; `chief` types it
+#: to the Chief Agent, who hands it down, as before. The one switch.
+ANSWER_ROUTES = ("direct", "chief")
+DELEGATE_ANSWER_ROUTE = "direct"
+#: The longest answer a person types in "Other\u2026".
+MAX_ANSWER_CHARS = 1000
+#: The file's shape version.
+QUEUE_VERSION = 1
+
+
+def lane_for(source: str, question: str = "", lane: str = "") -> str:
+    """The lane an item takes. A card's decision blocks; a delegate's
+    question is `risky` when it names spending, deleting or publishing, else
+    `blocking`; the Chief Agent's own filing takes the lane he gives
+    (default `next`)."""
+    if source == "card":
+        return "blocking"
+    if source == "chief":
+        return lane if lane in QUEUE_LANES else "next"
+    return "risky" if _RISKY_RE.search(str(question or "")) else "blocking"
+
+
+def _group_of(item: dict) -> str:
+    return str(item.get("group") or item.get("id") or "")
+
+
+def queue_order(items) -> list:
+    """The items in the order they are drawn: lane (`QUEUE_LANES`), then the
+    groups of that lane by their oldest item, then oldest first inside a
+    group. A new list; the items are not copied."""
+    items = [i for i in items if isinstance(i, dict)]
+
+    def lane_rank(i):
+        lane = i.get("lane")
+        return QUEUE_LANES.index(lane) if lane in QUEUE_LANES else 0
+
+    oldest: dict = {}
+    for i in items:
+        key = (lane_rank(i), _group_of(i))
+        at = float(i.get("at") or 0.0)
+        oldest[key] = min(at, oldest.get(key, at))
+    return sorted(items, key=lambda i: (
+        lane_rank(i), oldest[(lane_rank(i), _group_of(i))], _group_of(i),
+        float(i.get("at") or 0.0)))
+
+
+def group_bulk_ids(items) -> set:
+    """The ids that may be answered together with option 1: every item of a
+    group of two or more, each with at least one option, never in the
+    `risky` lane."""
+    groups: dict = {}
+    for i in items:
+        if isinstance(i, dict):
+            groups.setdefault((i.get("lane"), _group_of(i)), []).append(i)
+    out = set()
+    for (lane, _g), members in groups.items():
+        if lane == "risky" or len(members) < 2:
+            continue
+        if all(m.get("options") for m in members):
+            out.update(str(m.get("id") or "") for m in members)
+    return out
+
+
+def answer_words(item: dict, option: int = 0, text: str = "") -> str:
+    """The person's answer as words: the option's label (with its detail
+    when it has one) or the typed text. `""` when `option` is out of range."""
+    if text:
+        return " ".join(str(text).split())
+    options = item.get("options") or []
+    if not 1 <= int(option or 0) <= len(options):
+        return ""
+    opt = options[int(option) - 1]
+    label = str(opt.get("label") or "")
+    detail = str(opt.get("detail") or "")
+    return f"{label} \u2014 {detail}" if detail else label
+
+
+def queue_answer_text(target: str, question: str, answer: str) -> str:
+    """What the asking Lead receives, as its own person's message."""
+    return delegation_text(
+        target, f"The person answered your question "
+        f"\"{_one_line(question, 300)}\" in Dark Army's question queue: "
+        f"{_one_line(answer, MAX_ANSWER_CHARS)}")
+
+
+def relay_answer_text(who: str, question: str, answer: str) -> str:
+    """The `chief` route: what the Chief Agent receives, to hand down."""
+    return (f"Answer to {who}'s question \"{_one_line(question, 300)}\": "
+            f"{_one_line(answer, MAX_ANSWER_CHARS)}")
+
+
+def next_answer_text(question: str, answer: str) -> str:
+    """The person's pick on his own Next, typed into his chat."""
+    return (f"My answer to your question \"{_one_line(question, 300)}\": "
+            f"{_one_line(answer, MAX_ANSWER_CHARS)}")
+
+
+def queue_answer_line(who: str, question: str, answer: str,
+                      via: str = "queue") -> str:
+    """Bob's one-line note that the person answered a Lead's or a card's
+    question in their queue. An ordinary \u21a9 line: Dark Army has already
+    delivered it, so he does not hand it down again."""
+    return (f"\u21a9 The person answered {who}'s question "
+            f"\"{_one_line(question, 120)}\" in their queue: "
+            f"{_one_line(answer, 200)} \u2014 Dark Army has already "
+            "delivered it; do not hand it down again.")
+
+
+def queue_remind_line(item: dict) -> str:
+    """The once-a-day reminder of a Blocking or Risky item still waiting."""
+    return (f"\u23f3 Still waiting on the person after a day: "
+            f"{_one_line(item.get('who'), 60)}: "
+            f"{_one_line(item.get('question'), 200)}")
+
+
+_KEEP_KEYS = ("id", "session_id", "target", "who", "question", "about",
+              "options", "at", "lane", "source", "group", "group_label",
+              "expires_at", "card_id", "reminded")
+
+
+def _clean_queue_item(raw):
+    """One queued item as it is kept, every key defaulted, or `None`."""
+    if not isinstance(raw, dict):
+        return None
+    ident = str(raw.get("id") or "")[:64]
+    question = " ".join(str(raw.get("question") or "").split())
+    if not ident or not question:
+        return None
+    source = raw.get("source")
+    if source not in QUEUE_SOURCES:
+        source = "delegate"
+    if source == "card":
+        return None                       # re-derived from the board
+    lane = raw.get("lane")
+    if lane not in QUEUE_LANES:
+        lane = "blocking"
+    options = []
+    for o in raw.get("options") or []:
+        if isinstance(o, dict) and str(o.get("label") or "").strip():
+            options.append({"label": _clip(o.get("label"), 80),
+                            "detail": _clip(o.get("detail"), 160)})
+    try:
+        at = float(raw.get("at") or 0.0)
+    except (TypeError, ValueError):
+        at = 0.0
+    try:
+        expires = float(raw.get("expires_at") or 0.0)
+    except (TypeError, ValueError):
+        expires = 0.0
+    return {"id": ident, "session_id": str(raw.get("session_id") or "")[:80],
+            "target": str(raw.get("target") or "mission")[:16],
+            "who": str(raw.get("who") or "")[:80],
+            "question": question[:QUOTE_CHARS],
+            "about": str(raw.get("about") or "")[:GIST_CHARS + 10],
+            "options": options[:MAX_ASK_OPTIONS], "at": at, "lane": lane,
+            "source": source, "group": str(raw.get("group") or "")[:80],
+            "group_label": str(raw.get("group_label") or "")[:80],
+            "expires_at": expires, "card_id": "",
+            "reminded": raw.get("reminded") is True}
+
+
+def load_queue(path) -> list:
+    """The items from the private file at `path`. A missing, damaged or
+    wrong-shaped file reads as `[]`; an unknown key is ignored, a missing
+    one defaulted, a bad entry skipped."""
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeError):
+        return []
+    if not isinstance(raw, dict) or not isinstance(raw.get("items"), list):
+        return []
+    out = [i for i in (_clean_queue_item(r) for r in raw["items"]) if i]
+    return out[-(MAX_OPEN_ASKS + 4):]
+
+
+def queue_payload(items) -> dict:
+    """What is written: only `chief` and `delegate` items (a card's item is
+    derived from the board again)."""
+    kept = [{k: i.get(k) for k in _KEEP_KEYS} for i in items
+            if isinstance(i, dict) and i.get("source") in ("chief", "delegate")]
+    return {"version": QUEUE_VERSION, "items": kept}
+
+
+def dump_queue(items) -> str:
+    """The file's text for `items`."""
+    return json.dumps(queue_payload(items))
+
+
+def save_queue(path, items) -> None:
+    """Write the queue atomically, 0600. Raises `OSError`."""
+    paths.atomic_write_json(path, queue_payload(items))
+
+
 def _rank(line) -> int:
     text = str(line)
     for i, mark in enumerate(_RANK_MARKS):
@@ -962,3 +1222,139 @@ def save_lines(path, data: dict) -> None:
                    if items},
         "delivered": delivered})
 
+
+# --- idle Leads and held run places (21 Dec 2026) ----------------------------
+
+
+def due_spells(spells: dict, now_map: dict, now: float,
+               threshold: float) -> tuple:
+    """`(new spells, due)`: the stretches a condition has lasted, and the ones
+    now worth a line. `spells` is `{key: {"since", "told", "label"}}`,
+    `now_map` `{key: (label, since_hint)}` for every key that holds on this
+    pass. A key absent from `now_map` is dropped, which re-arms it; a new key
+    starts at `min(now, since_hint)` when the hint is positive, else `now`;
+    an existing one keeps `since` and `told`. `due` is `[(key, label,
+    minutes)]` for each spell not yet told and at least `threshold` old,
+    oldest first. Pure: the input is never changed."""
+    out: dict = {}
+    for key, (label, hint) in now_map.items():
+        old = spells.get(key)
+        if isinstance(old, dict):
+            out[key] = {"since": float(old.get("since") or now),
+                        "told": bool(old.get("told")), "label": label}
+            continue
+        try:
+            hint = float(hint or 0)
+        except (TypeError, ValueError):
+            hint = 0.0
+        out[key] = {"since": min(now, hint) if hint > 0 else now,
+                    "told": False, "label": label}
+    due = [(key, spell["label"], (now - spell["since"]) / 60.0)
+           for key, spell in sorted(out.items(), key=lambda kv: kv[1]["since"])
+           if not spell["told"] and now - spell["since"] >= threshold]
+    return out, due
+
+
+def unplanned_prep(cards, skip_ids=(), limit: int = IDLE_LEAD_CARDS) -> list:
+    """`[(card_id, title, project)]`: the highest-priority Prep cards that
+    still have no plan and no run, none in `skip_ids`. Pure."""
+    skip = {str(i) for i in skip_ids}
+    found = []
+    for index, card in enumerate(cards or ()):
+        if not needs_plan(card):
+            continue
+        if str(card.get("link_state") or "") in CLAIMING_LINK_STATES:
+            continue
+        cid = str(card.get("id") or "")
+        if not cid or cid in skip:
+            continue
+        try:
+            priority = int(card.get("priority") or 0)
+        except (TypeError, ValueError):
+            priority = 0
+        found.append((-priority, index, (cid, _one_line(card.get("title"), 60),
+                                         str(card.get("project") or ""))))
+    found.sort(key=lambda row: (row[0], row[1]))
+    return [row[2] for row in found[:max(0, int(limit))]]
+
+
+def queued_count(cards, project=None) -> int:
+    """How many cards wait for a run place, in `project` when given."""
+    return sum(1 for card in cards or ()
+               if isinstance(card, dict)
+               and str(card.get("queue_state") or "") == "queued"
+               and (project is None
+                    or str(card.get("project") or "") == str(project)))
+
+
+def _waits(n: int) -> str:
+    return f"{n} card waits" if n == 1 else f"{n} cards wait"
+
+
+def idle_lead_line(due: list, prep: list, queued: int) -> str:
+    """The briefing line for Lead Agents tabs idle while Prep ideas wait
+    unplanned; `""` with no idle Lead or no idea. An offer to put to the
+    person, never an order and never a Start. No session or tab id."""
+    if not due or not prep:
+        return ""
+    who = ", ".join(f"{label} {int(minutes)} min" for _, label, minutes in due)
+    line = ""
+    # The offer at the end is the load-bearing part: shorten the titles
+    # before anything is clipped.
+    for room in (60, 40, 24, 12):
+        cards = " \u00b7 ".join(
+            f"\u201c{_one_line(title, room)}\u201d ({project}) [{cid}]"
+            for cid, title, project in prep)
+        line = (f"{IDLE_LEAD_MARK} Idle Leads: {who}. "
+                f"Prep cards with no plan: {cards}.")
+        if queued > 0:
+            line += f" {_waits(queued)} in the run queue."
+        line += (" If the person agrees in your Next question, hand one to an "
+                 "idle Lead with dark_army_delegate (tab: its name) to plan "
+                 "with /buildidea \u2014 planning only, never a Start.")
+        if len(line) <= 600:
+            break
+    return _clip(line, 600)
+
+
+def held_slot_line(due: list, details: dict) -> str:
+    """The briefing line for card runs that hold a run place with no work.
+    `details[key]` is `{title, project, card_id, who, reason, queued, limit,
+    lead}`. Names at most `HELD_SLOT_CARDS` cards, then "and N more". An
+    offer of presses that already exist, never an action; `""` with nothing
+    due. No session or tab id."""
+    if not due:
+        return ""
+    line = ""
+    for room in (60, 40, 24, 12, 6):
+        parts = []
+        for key, _, minutes in due[:HELD_SLOT_CARDS]:
+            d = details.get(key) or {}
+            who = str(d.get("who") or "its agent")
+            mins = int(minutes)
+            sat = (f"{who} silent {mins} min mid-turn"
+                   if d.get("reason") == "stalled"
+                   else f"{who} idle {mins} min")
+            text = (f"\u201c{_one_line(d.get('title'), room)}\u201d "
+                    f"({d.get('project') or ''}) [{d.get('card_id') or ''}] "
+                    f"\u2014 {sat}")
+            if d.get("lead"):
+                text += f" ({d['lead']} looks after it)"
+            queued = int(d.get("queued") or 0)
+            if queued > 0:
+                text += (f", {_waits(queued)} for {d.get('project') or ''}'s "
+                         f"{int(d.get('limit') or 0)} places")
+            parts.append(text)
+        more = len(due) - len(parts)
+        line = (f"{HELD_SLOT_MARK} Run places held with no work (cards still "
+                f"In progress): "
+                + "; ".join(parts))
+        if more > 0:
+            line += f"; and {more} more"
+        line += (". A place frees only when its card moves on: in your Next "
+                 "question offer the person Done, Close its terminal or Send "
+                 "back (on their pick a Lead with your hand-off can press "
+                 "Done or close) \u2014 never on your own.")
+        if len(line) <= 700:
+            break
+    return _clip(line, 700)

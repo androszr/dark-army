@@ -64,6 +64,7 @@ from . import local_models
 from . import router_models
 from . import fleet_load
 from . import goals
+from . import speed_up
 from . import hard_rules
 from . import grok_roster
 from . import identity
@@ -918,6 +919,7 @@ class BoardVerbsMixin:
                     "default_tool": self._default_tool(),
                     "installed": dispatch.installed_tools(), "projects": [],
                     "merge_trips": [],
+                    "speed_up": [],
                     # The model catalogue rides beside `tools` for the same
                     # reason and under `counts`' never-missing-key rule. It is
                     # static — identical JSON every frame — so it never differs
@@ -1110,6 +1112,7 @@ class BoardVerbsMixin:
                                                "available": False, "tools": [],
                                                "installed": dispatch.installed_tools(),
                                                "merge_trips": [],
+                                               "speed_up": [],
                                                "models": {},
                                                "efforts": {},
                                                "done_clear_token": "",
@@ -1207,6 +1210,10 @@ class BoardVerbsMixin:
             # drawn verbatim by both clients, which count nothing
             # themselves. `[]` when none; changes on a trip or a Resume only.
             "merge_trips": self._merge_trips_snapshot(projects, cards),
+            # The live speed-up, composed once (`speed_up.wire`) and drawn
+            # verbatim by both clients; `[]` when none (`docs/speed-up.md`).
+            "speed_up": self.speed_up_snapshot(cards)
+            if hasattr(self, "speed_up_snapshot") else [],
             # The enrolled projects the strip's + can add back: every one
             # not in `projects`. A client with no + ignores the key.
             "addable_projects": self._addable_projects(projects),
@@ -1261,6 +1268,11 @@ class BoardVerbsMixin:
             # sealed reply (`docs/card-worktrees.md`, *Merges that keep
             # stopping pause a project's automatic starts*).
             "merge_trip_resume_writable": True,
+            # And one for the speed-up's Stop: this daemon carries
+            # `board_speed_up_stop` on both phone tuples, and an older one
+            # sends no key, which decodes false, so Stop is drawn *absent*
+            # (`docs/speed-up.md`).
+            "speed_up_stop_writable": True,
             # And a project-list marker: this daemon carries
             # `board_project_show` and `board_project_hide` on both phone
             # tuples, and an older one simply sends no key, which decodes
@@ -1670,6 +1682,13 @@ class BoardVerbsMixin:
                         self.fleet_load_snapshot(),
                         int(getattr(self, "board_load_ceiling", 0) or 0))):
                 out["queue_reason"] = self._load_reason()
+            # An extra place a speed-up lifted wears the speed-up's own hold.
+            if (getattr(self, "_speed_up", None)
+                    and running >= self._base_parallel_limit_for(out.get("root"))
+                    and running < self._parallel_limit_for(out.get("root"))):
+                held = self._speed_up_hold_for(out.get("root"))
+                if held:
+                    out["queue_reason"] = held
         # Two answers about the same card, published rather than re-derived.
         # `work_active` is the queue gate's own per-card answer (`holds`),
         # kept on the wire with its meaning unchanged for installed panels:
@@ -5970,6 +5989,7 @@ class BoardVerbsMixin:
         # `active` is one reading for the gate and the enqueue's sentence —
         # two readings inside one press could disagree with each other, and
         # the walk is not free (item: compute claiming once per frame).
+        speed_running_before = -1
         if card is not None:
             active = await loop.run_in_executor(
                 None, self._claiming_session_ids)
@@ -6015,6 +6035,12 @@ class BoardVerbsMixin:
                         project=str(card.get("project") or "this project"))
                 return await self._enqueue_card(card, queued_replay,
                                                 active=active)
+            # Places taken before this start, for the speed-up's extra-run
+            # count (`_speed_up_note_start`).
+            speed_running_before = len([
+                c for c in board_queue.claims(
+                    all_cards, str(card.get("project") or ""), active)
+                if str(c.get("id") or "") != str(card.get("id") or "")])
 
         executable = await loop.run_in_executor(
             None, dispatch.resolve_executable, card["tool"])
@@ -6151,6 +6177,11 @@ class BoardVerbsMixin:
                 if taste_paths:
                     prompt_card = dict(prompt_card,
                                        taste_canvas=tuple(taste_paths))
+            if (getattr(self, "_speed_up", None)
+                    and self._speed_up_record(card.get("root")) is not None):
+                # A card started in a sped-up project may split its plan's
+                # parts among helpers (`dispatch.SPEED_UP_LINE`).
+                prompt_card = dict(prompt_card, speed_up=True)
             prompt = dispatch.start_prompt(prompt_card)
             rels = attachments.split_field(card.get("attachments"))
             if rels:
@@ -6411,6 +6442,8 @@ class BoardVerbsMixin:
                                      cwd or str(card.get("root") or ""), now)
         logger.info("dispatched card %s (%s) into %s",
                     card["id"][:8], card["tool"], cwd or card["root"])
+        if speed_running_before >= 0 and getattr(self, "_speed_up", None):
+            self._speed_up_note_start(card, speed_running_before)
         extra = {"taste": True} if taste_paths else {}
         if restart:
             extra["restart"] = True
@@ -6921,6 +6954,11 @@ class BoardVerbsMixin:
                    if str(c.get("id") or "") != cid]
         if len(running) >= self._parallel_limit_for(card.get("root")):
             return True
+        # An extra place a speed-up lifted (claims at or over the project's
+        # own limit) starts only while its own hold is clear.
+        if (len(running) >= self._base_parallel_limit_for(card.get("root"))
+                and self._speed_up_hold_for(card.get("root"))):
+            return True
         # The load ceiling: Dark Army's agents already use too much of this
         # Mac and something is running, so no further card starts yet.
         if self._load_holds(all_cards, active, exclude_id=cid):
@@ -7021,6 +7059,13 @@ class BoardVerbsMixin:
             active = self._claiming_session_ids()
         all_cards = await self._board_call("cards") or []
         running = len(board_queue.claims(all_cards, project, active))
+        if (running >= self._base_parallel_limit_for(card.get("root"))
+                and running < self._parallel_limit_for(card.get("root"))):
+            held = self._speed_up_hold_for(card.get("root"))
+            if held:
+                logger.info("queued card %s: the speed-up holds the extra "
+                            "places", card["id"][:8])
+                return False, held
         if (running < self._parallel_limit_for(card.get("root"))
                 and self._load_holds(all_cards, active,
                                      exclude_id=str(card.get("id") or ""))):
@@ -8983,7 +9028,8 @@ class BoardVerbsMixin:
                 chief_mod.allowed_tools(canonical, sorted(roots)),
                 chief_mod.AGENT_NAME,
                 prompt if prompt is not None else chief_mod.OPENING_PROMPT,
-                display_name=chief_mod.DISPLAY_NAME, session_id=session_id)
+                display_name=chief_mod.DISPLAY_NAME, session_id=session_id,
+                disallowed_tools=chief_mod.DISALLOWED_TOOLS)
         else:
             argv = dispatch.mission_argv(
                 executable,
@@ -10181,6 +10227,11 @@ class BoardVerbsMixin:
         # `_flush_goal_starts`, which presses Start on it through
         # `dispatch_card` like any press (`goals.py`).
         self._decide_goal_starts(cards, snapshot=snapshot, active=active)
+        # Speed up (`docs/speed-up.md`): after autopilot, for
+        # `_flush_speed_up`, which presses Refine and Start like any press.
+        if getattr(self, "_speed_up", None) or getattr(
+                self, "_speed_up_decision", None):
+            self._decide_speed_up(cards, active=active, snapshot=snapshot)
         # The readiness score a goal card shows, named one root at a time for
         # `_flush_readiness` (`docs/goal-readiness.md`); nothing is measured
         # here.
@@ -10612,6 +10663,11 @@ class BoardVerbsMixin:
                 if self._auto_start_hold(rows[0].get("root"), cards):
                     continue
                 running = len(board_queue.claims(cards, project, active))
+                # An extra place a speed-up lifted waits on its own hold.
+                if (running >= self._base_parallel_limit_for(
+                        rows[0].get("root"))
+                        and self._speed_up_hold_for(rows[0].get("root"))):
+                    continue
                 # The head is the card that would start, so its own root is
                 # the one to resolve — never a label-to-root guess. Within a
                 # project-label group the roots agree, an alignment
@@ -21806,7 +21862,10 @@ class BoardVerbsMixin:
 
     @staticmethod
     def _clamp_parallel(n) -> int:
-        """One integer, brought into 1..4. The only bound in the app.
+        """One integer, brought into 1..4. The only bound on a project's own
+        dial. A live speed-up lifts the *effective* limit to at most
+        `speed_up.SPEED_UP_CEILING` for a while, a second, temporary bound
+        that never changes what this stores (`docs/speed-up.md`).
 
         Extracted from `set_board_parallel` so the per-project overrides get
         the identical refusal: a hand-edited `preferences.json` carrying 50
@@ -21882,6 +21941,27 @@ class BoardVerbsMixin:
         figure asks this rather than reading `board_parallel_limit`, so a
         future site cannot reintroduce the machine-wide rule by accident.
         """
+        base = self._base_parallel_limit_for(root)
+        records = getattr(self, "_speed_up", None)
+        if not records:
+            return base
+        # A live speed-up lifts the limit, never below the project's own
+        # (`speed_up.lifted_limit`, a pure in-memory read).
+        key = dispatch.normalise_root(str(root or ""))
+        return speed_up.lifted_limit(
+            base, records.get(key) if key else None, time.time())
+
+    def _speed_up_hold_for(self, root) -> str:
+        """`SpeedUpMixin._speed_up_holds`, or `""` with no speed-up on (and on
+        a bare board stub that has no such mixin)."""
+        if not getattr(self, "_speed_up", None):
+            return ""
+        return self._speed_up_holds(root)
+
+    def _base_parallel_limit_for(self, root) -> int:
+        """The project's own limit, with no speed-up: its override where it
+        has one, the machine default where it has not. What a wind-down
+        returns to, and what an extra place is counted against."""
         key = dispatch.normalise_root(str(root or ""))
         if key:
             override = self.board_parallel_overrides.get(key)

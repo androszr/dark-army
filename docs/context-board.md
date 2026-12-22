@@ -444,7 +444,10 @@ three releases: **`ended` holds nothing**; **a card in `done` holds nothing**;
 dispatched session that finishes and goes quiet is evicted from the hook
 stream after the staleness window and comes *back* as a roster stub in
 `running` while its terminal stays open, so `link_state` never reached
-`ended` (`CLAIMING_LINK_STATES`' own argument one rung on).
+`ended` (`CLAIMING_LINK_STATES`' own argument one rung on). That holds for runs
+outside a terminal Dark Army hosts: one inside is not evicted while the
+terminal runs (`_hosted_and_running`), so it keeps its place until its card
+moves on or the terminal closes (`docs/chief-agent.md`, *Held run places*).
 `_claiming_session_ids()` is **pipeline main agents only** — the hook stream
 minus any stray Grok child a parent already claims, plus the Grok roster
 whole and Codex roots only; background agents are *out entirely*, and

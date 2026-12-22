@@ -63,10 +63,16 @@ that happens below him. He never writes code.
 - **His row name** is `Bob - Ready`, then `[Chief]: ` followed by five
   words. A `BRIEFING` line is never his title.
 
-## His three verbs
+## His verbs
 
 Only the Chief Agent may call any of them; the daemon resolves the caller from
-the channel port, never from the message.
+the channel port, never from the message. A fourth,
+**`dark_army_queue_ask`** (`chief_queue_request`), files one question in the
+person's queue (*The question queue*, below); it types nothing and starts
+nothing, and `AskUserQuestion` is denied to him at launch
+(`chief.DISALLOWED_TOOLS`, `--disallowed-tools` in `_spawn_mission_terminal`,
+the account hand-off included). A Chief Agent session open before an update
+keeps its old tool list (no `dark_army_queue_ask`, no pop-up denial); reopen him.
 
 - **`dark_army_start_card`** (`chief_start_request`) is `dispatch_card(card_id)`
   with every guard: the kill switch, the parallel limit, the one-per-project
@@ -178,6 +184,15 @@ the channel port, never from the message.
   delegation lives in memory, so a hand-off made before a Dark Army restart
   no longer counts after it: Bob hands it again. Diary `chief_card_done`
   (`manual_check`, a bool).
+
+- **`dark_army_speed_up`** (`speed_up_request`) speeds one project up for a
+  while on the person's quoted word (`persons_word`) and ends it on `stop`:
+  the project's limit rises to at most six, its Prep cards without a plan are
+  planned while others build, and every extra place obeys the load ceiling,
+  the budget share and the usage limits. Nothing running is ever stopped, and
+  a restart ends it. The record, the holds and the wind-down are
+  `docs/speed-up.md`; a start queues a `⏩` line and an end a `⏹` line for his
+  next briefing (`_chief_note`).
 
 ## What a hand-off may do
 
@@ -298,6 +313,10 @@ turn ends. `chief.diff` turns what changed into lines:
 | ↩ | a delegate's answer (urgent) |
 | ❓ | a delegate's question for the person (urgent) |
 | ⇢ | a coordinated card's milestone handed to its Lead Agents tab |
+| ⏏ | a card run holds a run place with no work (`Held run places`) |
+| ⏸ | a Lead Agents tab idles while Prep ideas wait unplanned (`Idle Leads`) |
+| ⏩ | a speed-up started (Dark Army's own line, urgent) |
+| ⏹ | a speed-up ended, and why (Dark Army's own line, urgent) |
 
 Lead Agents' own sessions and his own are left out of the waiting marks.
 
@@ -309,13 +328,41 @@ stays gathered for the next tick: a delegate's `↩` or `❓` on the pass that
 sees it (`AT_ONCE_MARKS`), other urgent lines at most once a minute
 (`URGENT_SECONDS`), the rest every ten minutes (`DIGEST_SECONDS`), at most 24
 lines (`MAX_LINES`) and `BRIEFING_CHARS` (1,900) characters, under the typed
-line's 2,000: needs-you lines first (`❓ ↩ ⏳ ⛔ ⚠`), the rest counted as
+line's 2,000: needs-you lines first (`❓ ↩ ⏳ ⛔ ⚠ ⏏ ⏸`), the rest counted as
 "… and N more" (21 Dec 2026: 111 `−` lines made every briefing too long to
 type, the gathered lines only grew, and a delegate's answer never arrived).
 Nothing is gathered or pushed while he is not alive, and the first look
 after he appears is only a baseline. Diary `chief_briefing_sent`, with
 `state` (`urgent` or `digest`) and `count`. This is the daemon's seventh
 place of acting on a session (`docs/context-host.md`).
+
+**Idle Leads** (`⏸`, 21 Dec 2026). A Lead Agents tab on Claude is idle when
+its turn is over (`_delegate_ready(addressed=True)`, a parked turn included),
+nothing of his is pending, taking, queued or delegated to it, and no card it
+coordinates has a session waiting on the person. After
+`chief.IDLE_LEAD_MINUTES` (10) of that, and only while Prep cards with no plan
+exist (`chief.unplanned_prep`: the top three by priority), the next briefing
+names the tab, those cards and the run queue's length once per idle stretch;
+the stretch re-arms only after the tab has worked again. The line is an offer
+for his `Next` question: planning (`/buildidea` through `dark_army_delegate`),
+never a Start. `chief.due_spells` holds the bookkeeping, in memory only.
+
+**Held run places** (`⏏`, 21 Dec 2026). A card in In progress whose
+`work_active` is true holds one of its project's run places. When its session
+is idle (bucket `sleeping`, not parked) for `chief.HELD_SLOT_MINUTES` (10), or
+mid-turn with no helper, no park and no event for `chief.HELD_STALL_MINUTES`
+(60, `background_watch.PARK_MAX_SECONDS`), the next briefing names the card,
+its agent, the time and the cards waiting behind it, once per card and session
+stretch; it re-arms when the agent works again, the card moves or the run
+changes. Why it happens: a session in a terminal Dark Army hosts is never
+evicted while that terminal runs (`_hosted_and_running`), so a finished card
+run that leaves its terminal open keeps its claim. The line offers the
+person Done, Close its terminal or Send back, never an action of Dark Army's
+own. A session waiting on the person and a card with no session row are left
+out.
+
+Both lines are inside the seventh place, not an eighth: they type nothing into
+any Lead or card session and start, move, close and free nothing.
 
 His brief turns each briefing into a formatted update, needs-you first.
 
@@ -331,10 +378,11 @@ line (`_delegate_lines`); a turn the person sent a tab directly is watched
 by `_chief_asks`, which carries a new question once and takes a baseline
 when Bob first appears. Every `❓` line carries `(about: …)`, one sentence
 of what the work was (`chief.gist`: the report's `**Asked:**` line, else its
-first prose line), and the Actions tab's entry carries it as `about`; a
-briefing holding a `❓` line tells him to open his question with it, never
-only a tab id, a commit or a branch. Bob asks with `AskUserQuestion` and
-hands the pick back with `dark_army_delegate` and that `tab`.
+first prose line), and the queue's entry carries it as `about`; a
+briefing holding a `❓` line tells him to add that sentence of context, never
+only a tab id, a commit or a branch. The question is already in the person's
+queue (below); he never asks it again, and the person's answer goes straight
+to the asking Lead (`_queue_route`).
 
 **A tab is named by its name, never its id** (21 Dec 2026, the person's
 word: "give me his name, not tab id"). Every line that names a delegate tab
@@ -348,21 +396,24 @@ the person gave the tab, else `main tab` or, only while no face is assigned
 yet, `tab <id>`. The id stays the entry's `tab`, which the tools address;
 `tab` also takes the name, any case, when one tab wears it.
 
-## Every status ends in an interview
+## Every status ends in a queued Next
 
-After every status he gives, Bob asks what next with one
-`AskUserQuestion`, header `Next`. That covers the opening briefing, each
-`BRIEFING` and any "what is going on". The question offers up to three
-concrete next steps he proposes, his recommendation first: review & merge a
-finished card, start a card, or hand something to Lead Agents or Support
-Agents. The last option is always **Stand by for now** (`chief.STAND_BY`).
-`chief.NEXT_QUESTION` carries the rule in the opening prompt and in every
-`BRIEFING` line (`chief.render`), and the brief states it. The status is
-written as reply text before the question: words only in his thinking never
-reach the chat (`chief.NEXT_QUESTION`; the chat shows them labelled as a
-fallback, `docs/comm-composer.md`). The question
-lands on the person's Needs you list like any other `AskUserQuestion`. The
-pick is the person's word, and **Stand by for now** means nothing is done.
+After every status he gives, Bob files what next with `dark_army_queue_ask`
+(lane `next`). That covers the opening briefing, each `BRIEFING` and any
+"what is going on". The filing offers one question and up to three concrete
+next steps he proposes, his recommendation first: review & merge a finished
+card, start a card, or hand something to Lead Agents or Support Agents. The
+last option is always **Stand by for now** (`chief.STAND_BY`), added when he
+leaves it out. `chief.NEXT_QUESTION` carries the rule in the opening prompt
+and in every `BRIEFING` line (`chief.render`), `chief.STATUS_LINE` in the
+**Status & next** button, and the brief states it. The status is written as
+reply text before the filing: words only in his thinking never reach the chat
+(`chief.NEXT_QUESTION`; the chat shows them labelled as a fallback,
+`docs/comm-composer.md`). Nothing opens over the person's work: the pop-up is
+denied to him, so a status no longer lands on Needs you as a dialog. The
+person's pick is typed into his chat as `chief.next_answer_text` and is their
+word; **Stand by for now** types nothing and settles the item. A briefing made
+only of `↩` lines for answers from the queue needs no new Next.
 
 ## Surfaces
 
@@ -402,7 +453,9 @@ pick is the person's word, and **Stand by for now** means nothing is done.
 - **Phone.** The bottom bar is Dashboard, Fleet, Board, **Chief Agent**,
   Menu (`PhoneTab.chief`). The Chief Agent tab is
   `CommView(chief: true)`: his one conversation with his header, opened
-  once per visit with `chief_open`.
+  once per visit with `chief_open`, and a **Queue · N | Chat** switch under
+  the header (`ChiefQueuePane`; Queue when anything waits at the visit's
+  start).
   - Comm moved into the Menu (`MenuSection.comm`).
   - `PhoneTab.comm` stays as a case, so a draft, a link or a jump naming
     `comm` lands on the Menu's Comm (`landComm`).
@@ -410,7 +463,9 @@ pick is the person's word, and **Stand by for now** means nothing is done.
   (`talk_to_chief`); his chat has a hold-to-talk microphone on the Mac and the
   phone; the phone has a *Talk to Chief Agent* control and widget that open
   his chat listening. A spoken line while his question is open picks a matching
-  option or stays in the field; his questions sit in one fixed dock
+  option, or answers it in the person's own words when it matches none (a
+  typed line does the same; `docs/transport-contract.md`, *An answer may be the
+  person's own words*); his questions sit in one fixed dock
   (`docs/comm-composer.md`, *The question dock*, *Talk in the Chief Agent's
   chat*; `docs/phone-contract.md`, *Talk to the Chief Agent*). Behind a
   per-device switch, off by default, his next reply after a *spoken* line is
@@ -430,40 +485,105 @@ pick is the person's word, and **Stand by for now** means nothing is done.
 - `chief_held_line_returned` (`why`, `count`) and `chief_line_balanced`
   (`count`).
 - `chief_briefing_sent` (`state`, `count`).
+- `lead_idle_noted` (`leads`, `cards`, `queue_full`).
+- `run_slot_held_noted` (`reason`, `minutes`, `queued`, `coordinated`).
 - The panel's `chief_opened` (`surface: rail` / `banner` / `column` / `palette` / `talk`).
 - `talk_used` (`target`, `outcome`), `comm_mic_used`, `comm_ask_dock_shown` and
-  the phone's `phone_chief_talk_used`.
+  the phone's `phone_chief_talk_used`; the outcome `other` is a spoken line that
+  answered his question in own words, and the daemon's
+  `question_answered_own_words` (`door`, `outcome`, `chars_bucket`) counts every
+  own-words answer, never the words.
+- `queue_item_filed` (`source`, `lane`), `queue_item_answered` (`surface`,
+  `lane`, `source`, `recommended`, `other`, `bulk`, `age_minutes`) and
+  `queue_item_expired` (`reason`); the panel's `chief_ask_answered` keeps
+  `chat` and `dismiss`.
 - `reply_spoken` and the phone's `phone_reply_spoken` (`ended`, `cut`, `code`,
   `question`, `duration_seconds`).
 
 All are in `analytics/events.md`.
 
-## Questions waiting on the person
+## The question queue
 
-A delegate's closing `Question for the Chief Agent:` block (`chief.ask_block`) is parsed (`chief.parse_ask`:
-the question, at most four numbered options split into label and detail) and
-queued in `_chief_state()["open_asks"]` wherever `chief.ask_line` is emitted,
-never in the baseline pass. Memory only; one entry per asking session (a new
-ask replaces it); at most `chief.MAX_OPEN_ASKS` (12), oldest dropped.
+One list of everything waiting on the person
+(`plans/2026-12-21-chief-question-queue.md`), answered on the Mac or the phone
+when it suits them. `_chief_state()["open_asks"]` holds it; the daemon's
+`chief_asks_snapshot()` is the one wire form, and neither client sorts or
+re-derives a lane.
 
-**Every such question reaches him, a restart included** (21 Dec 2026). A tab
-whose turn ended **parked** on background work reads `running` on the strip but
-its turn is over (`turn_parked_at`, `_turn_parked_over`), so the answers, asks
-and sweep treat it as finished. A question goes in `state["carrying"]` when
-gathered and into `state["delivered"]` (`{session id: digest}`,
+**Sources.** `chief`: his own Next, filed with `dark_army_queue_ask`
+(`chief_queue_file`; one open Next, a new one replaces it). `delegate`: a
+Lead's or Support's closing `Question for the Chief Agent:` block
+(`chief.ask_block`, `chief.parse_ask`: the question and at most four numbered
+options), queued wherever `chief.ask_line` is emitted, never in the baseline
+pass; one entry per asking session, at most `chief.MAX_OPEN_ASKS` (12).
+`card`: a card waiting on a decision (`decision_question`, no answer, not
+Done) that no Lead Agents tab coordinates (that tab is answering it,
+`_coordination_pass`); derived from the board by `_queue_cards_sweep` every
+pass, whether or not he is open, and never written to the file.
+
+**Lanes** (`chief.lane_for`, the daemon decides). A card is `blocking`; a
+delegate's question is `risky` when it names spending, deleting or publishing
+(`chief.RISKY_WORDS`, whole words), else `blocking`; his own filing takes the
+lane he gives (default `next`). `chief.queue_order`: `blocking`, `risky`,
+`next`; inside a lane the groups by their oldest item (a group is the same
+asker or the same card), oldest first inside a group. `group_bulk` is true on
+every item of a group of two or more where each has an option and the lane is
+not `risky`.
+
+**Lapse and reminders.** A Next lapses after `chief.NEXT_EXPIRY_SECONDS`
+(four hours), when a newer one replaces it or while he is absent; that counts
+as "stand by" and nothing is done (`queue_item_expired`). A Blocking or Risky
+item never answers itself: after `chief.QUEUE_REMIND_SECONDS` (a day) he is
+told once (`chief.queue_remind_line`, `⏳`). A delegate item settles when its
+asker runs again or its row is gone; "gone" counts only after the first
+agents snapshot has been published, so a restart never wipes the file before
+the roster is read. There is no age cut-off for a delegate item.
+
+**Persistence.** `~/.dark-army/chief-queue.json` (`paths.CHIEF_QUEUE_PATH`, in
+`_PRIVATE_FILES`; `{"version": 1, "items": [...]}`, every key defaulted on
+read, a damaged file reads empty). Read once when `_chief_state()` is first
+built; written by `_queue_save()` after every change, on the executor.
+
+**Answering** (`chief_queue_answer`, `surface` `mac` or `phone`): exactly one
+of `option` (1-based) or `text` (1 to 1000 characters, one line), or a `group`
+(each `group_bulk` item with option 1). The item is taken out and the file
+saved **before** it is routed, then `_queue_route`, **the one routing point**,
+delivers it, and a refusal puts the item back. A card goes through
+`answer_card_decision` with the stored question; his own Next is typed into
+his chat (`chief.next_answer_text`; Stand by types nothing); a Lead's answer
+goes straight to that Lead (`chief.DELEGATE_ANSWER_ROUTE == "direct"`: its own
+conversation through `_delegate_send`, or its line when it is busy, with its
+reply coming back to him as `↩`) and he gets one `↩` line saying it is
+delivered. Setting the constant to `"chief"` types
+`chief.relay_answer_text` to him instead, as before. A closed Lead tab is
+refused and its item settles. Every route reuses a verb that runs on a
+person's press, so the queue adds no eighth place where the daemon acts on a
+session (`steering.TYPING_SITES` is unchanged). The answer's words never reach
+analytics, the diary or a log line.
+
+**The doors.** `mission.chief_asks`, `[{id, who, question, about, options,
+at, lane, source, group, group_label, group_bulk, expires_at, card_id}]`,
+never a session id. `chief_queue_answer` is on `MISSION_ACTIONS` (the Mac's
+desk token), on `LAN_ACTIONS` and `REMOTE_ACTIONS` (answer-only) and on
+`BOT_NEVER_ACTIONS`; `chief_ask_dismiss` stays loopback only.
+
+**The Mac.** The Chief column's questions area (`ChiefQueueList`,
+`ChiefQueueRules`) draws the lanes and groups: options are buttons (the
+recommended one first and filled), **Other…** a one-line field, **Answer in
+chat** and **Dismiss** stay, and a group gets **Answer all with the
+recommended choice**. The crown tile's badge adds the queue to the sessions
+waiting (`tileBadge`), the top bar shows a separate `queued` tally beside
+`need you` (never added into it), and the column's Needs you list drops a
+`.decision` row whose card is queued (`needsRows`). Only chat and dismiss are
+`chief_ask_answered`; every other answer is `queue_item_answered`.
+
+**The phone.** The Chief Agent tab's **Queue · N | Chat** switch draws the
+same list (`ChiefQueueView`; `docs/phone-contract.md`).
+
+**A Lead's question and the briefing.** A question goes in `state["carrying"]`
+when gathered and into `state["delivered"]` (`{session id: digest}`,
 `chief.ask_digest`, in `chief-lines.json`) only once `_chief_deliver` returned
 True; the baseline after a restart carries one not delivered
 (`chief_ask_carried`, `via: after_restart`), never one he has, and a first run
-with no file seeds the marks and carries nothing.
-
-An entry settles when `chief_delegate` sends or queues to that session, when
-the delegate's row runs again (a parked tab does not count as running again), when its row is gone, after
-`DELEGATION_TTL_SECONDS`, or on the loopback `chief_ask_dismiss` (`id`; on
-neither `LAN_ACTIONS` nor `REMOTE_ACTIONS`). The pass settles every tick, and
-empties the queue while the Chief Agent is absent.
-
-On the wire: `mission.chief_asks`, `[{id, who, question, options:[{label,
-detail}], about, at}]`, oldest first, never a session id. The panel's fourth rail
-tab, **Chief**, lists them with the count beside its name; an option press
-types `Answer to <who>'s question "<question>": <label>` into his
-conversation and dismisses the ask. Counted as `chief_ask_answered`.
+with no file carries nothing. A tab whose turn ended **parked** on background
+work is finished for the answers, asks and sweep (`_turn_parked_over`).
