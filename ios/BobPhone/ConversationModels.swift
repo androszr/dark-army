@@ -10,6 +10,9 @@ struct ConversationTurn: Codable, Identifiable, Equatable {
     var callId: String = ""
     var resultBytes: Int = 0
     var truncated: Bool = false
+    /// The card this turn is drawn as (`CommChat.Shape`); nil from an older
+    /// Mac, for any turn that is no card and for a shape this build cannot read.
+    var shape: CommChat.Shape? = nil
 
     var id: Int { seq }
 
@@ -17,12 +20,12 @@ struct ConversationTurn: Codable, Identifiable, Equatable {
         case seq, kind, ts, text, tool, brief
         case callId = "call_id"
         case resultBytes = "result_bytes"
-        case truncated
+        case truncated, shape
     }
 
     init(seq: Int = 0, kind: String = "", ts: Double = 0, text: String = "",
          tool: String = "", brief: String = "", callId: String = "",
-         resultBytes: Int = 0, truncated: Bool = false) {
+         resultBytes: Int = 0, truncated: Bool = false, shape: CommChat.Shape? = nil) {
         self.seq = seq
         self.kind = kind
         self.ts = ts
@@ -32,6 +35,7 @@ struct ConversationTurn: Codable, Identifiable, Equatable {
         self.callId = callId
         self.resultBytes = resultBytes
         self.truncated = truncated
+        self.shape = shape
     }
 
     init(from decoder: Decoder) throws {
@@ -45,6 +49,7 @@ struct ConversationTurn: Codable, Identifiable, Equatable {
         callId = c.value(.callId, "")
         resultBytes = c.value(.resultBytes, 0)
         truncated = c.value(.truncated, false)
+        shape = try? c.decodeIfPresent(CommChat.Shape.self, forKey: .shape)
     }
 }
 

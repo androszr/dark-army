@@ -688,6 +688,9 @@ async def test_the_source_is_resolved_per_provider(tmp_path, monkeypatch):
     shutil.copy(FIXTURES / "codex.jsonl", codex_path)
 
     class Stub:
+        def _chat_card_context(self):
+            return None
+
         def __init__(self):
             self._conversations = ConversationReader()
             self._session_states = {

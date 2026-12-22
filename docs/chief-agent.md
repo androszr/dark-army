@@ -561,7 +561,9 @@ delegate's question is `risky` when it names spending, deleting or publishing
 lane he gives, `blocking` or `risky` (default `blocking`; `next` is read and
 drawn only for items filed before 22 Dec 2026). `chief.queue_order`: `blocking`, `risky`,
 `next`; inside a lane the groups by their oldest item (a group is the same
-asker or the same card), oldest first inside a group. `group_bulk` is true on
+asker or the same card), oldest first inside a group. A chat's question card
+answers through the same `chief_queue_answer` (`docs/comm-composer.md`,
+*Chat cards*). `group_bulk` is true on
 every item of a group of two or more where each has an option and the lane is
 not `risky`.
 

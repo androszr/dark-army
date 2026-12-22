@@ -39,9 +39,13 @@ enum CommChat {
         /// pictures the person pasted (`conversation.pasted_pictures`):
         /// drawn under the words on the Mac, ignored where nothing can.
         var files: [String] = []
+        /// The card this turn is drawn as (`CommChat.Shape`), nil for the
+        /// plain bubble and from an older Mac.
+        var shape: Shape? = nil
 
         init(seq: Int, kind: String, ts: Double, text: String,
-             tool: String = "", brief: String = "", files: [String] = []) {
+             tool: String = "", brief: String = "", files: [String] = [],
+             shape: Shape? = nil) {
             self.seq = seq
             self.kind = kind
             self.ts = ts
@@ -49,6 +53,7 @@ enum CommChat {
             self.tool = tool
             self.brief = brief
             self.files = files
+            self.shape = shape
         }
     }
 
@@ -68,6 +73,8 @@ enum CommChat {
         var id: Int
         var role: Role
         var text: String
+        /// For `.person` and `.agent`: the turn's card, or nil.
+        var shape: Shape? = nil
         var ts: Double
         /// The last turn folded in.
         var lastSeq: Int
@@ -95,12 +102,12 @@ enum CommChat {
                 // A message of pictures alone still draws: its files are
                 // what the person sent.
                 guard !words.isEmpty || !turn.files.isEmpty else { continue }
-                out.append(Bubble(id: turn.seq, role: .person, text: words,
+                out.append(Bubble(id: turn.seq, role: .person, text: words, shape: turn.shape,
                                   ts: turn.ts, lastSeq: turn.seq, files: turn.files,
                                   fold: fold(words)))
             case "agent":
                 guard !words.isEmpty else { continue }
-                out.append(Bubble(id: turn.seq, role: .agent, text: words,
+                out.append(Bubble(id: turn.seq, role: .agent, text: words, shape: turn.shape,
                                   ts: turn.ts, lastSeq: turn.seq, files: turn.files))
             case "tool":
                 let name = turn.tool.isEmpty ? "tool" : turn.tool
@@ -1087,5 +1094,423 @@ extension CommChat {
         guard !reply.isEmpty || open != nil else { return .wait }
         guard let script = speechScript(reply: reply, question: open) else { return .wait }
         return .speak(script)
+    }
+}
+
+// MARK: - Chat cards
+
+/// The card a turn is drawn as (`chat_cards.py` reads the words once and
+/// serves the reading; neither client parses them). Every field is defaulted
+/// and a bad value gives no shape at all, so the turn draws as it did.
+extension CommChat {
+    enum CardKind: String, Codable, Equatable {
+        case briefing, handoff, milestone, question, report
+    }
+
+    struct ShapeOption: Codable, Equatable {
+        var label = ""
+        var detail = ""
+
+        init(label: String = "", detail: String = "") {
+            self.label = label
+            self.detail = detail
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            label = try c.decodeIfPresent(String.self, forKey: .label) ?? ""
+            detail = try c.decodeIfPresent(String.self, forKey: .detail) ?? ""
+        }
+    }
+
+    struct ShapeCommit: Codable, Equatable {
+        var hash = ""
+        /// `merged`, `pushed`, `local` or "" (the words did not say).
+        var state = ""
+        var title = ""
+        var verdict = ""
+
+        init(hash: String = "", state: String = "", title: String = "", verdict: String = "") {
+            self.hash = hash
+            self.state = state
+            self.title = title
+            self.verdict = verdict
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            hash = try c.decodeIfPresent(String.self, forKey: .hash) ?? ""
+            state = try c.decodeIfPresent(String.self, forKey: .state) ?? ""
+            title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+            verdict = try c.decodeIfPresent(String.self, forKey: .verdict) ?? ""
+        }
+    }
+
+    struct ShapeRow: Codable, Equatable {
+        var mark = ""
+        var needs = false
+        var text = ""
+        var lead = ""
+        var who = ""
+        var about = ""
+        var ask = ""
+        var quote = ""
+        var full = ""
+        var cardId = ""
+        var cardTitle = ""
+        var commits: [ShapeCommit] = []
+        /// An asking row's numbered options, `ask` being the question alone.
+        var options: [ShapeOption] = []
+
+        enum CodingKeys: String, CodingKey {
+            case options
+            case mark, needs, text, lead, who, about, ask, quote, full, commits
+            case cardId = "card_id"
+            case cardTitle = "card_title"
+        }
+
+        init() {}
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            func s(_ key: CodingKeys) throws -> String {
+                try c.decodeIfPresent(String.self, forKey: key) ?? ""
+            }
+            mark = try s(.mark)
+            needs = try c.decodeIfPresent(Bool.self, forKey: .needs) ?? false
+            text = try s(.text)
+            lead = try s(.lead)
+            who = try s(.who)
+            about = try s(.about)
+            ask = try s(.ask)
+            quote = try s(.quote)
+            full = try s(.full)
+            cardId = try s(.cardId)
+            cardTitle = try s(.cardTitle)
+            commits = try c.decodeIfPresent([ShapeCommit].self, forKey: .commits) ?? []
+            options = try c.decodeIfPresent([ShapeOption].self, forKey: .options) ?? []
+        }
+    }
+
+    struct Shape: Codable, Equatable {
+        var kind: CardKind
+        var rows: [ShapeRow] = []
+        var more = 0
+        var title = ""
+        var tasks: [String] = []
+        var body = ""
+        var rules = ""
+        var cardId = ""
+        var step = ""
+        var ask = ""
+        var above = ""
+        var about = ""
+        var question = ""
+        var options: [ShapeOption] = []
+        var commits: [ShapeCommit] = []
+        var verdicts: [String] = []
+        var checks: [String] = []
+
+        enum CodingKeys: String, CodingKey {
+            case kind, rows, more, title, tasks, body, rules, step, ask, above, about
+            case question, options, commits, verdicts, checks
+            case cardId = "card_id"
+        }
+
+        init(kind: CardKind) { self.kind = kind }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            kind = try c.decode(CardKind.self, forKey: .kind)
+            func s(_ key: CodingKeys) throws -> String {
+                try c.decodeIfPresent(String.self, forKey: key) ?? ""
+            }
+            func list<T: Decodable>(_ key: CodingKeys) throws -> [T] {
+                try c.decodeIfPresent([T].self, forKey: key) ?? []
+            }
+            rows = try list(.rows)
+            more = try c.decodeIfPresent(Int.self, forKey: .more) ?? 0
+            title = try s(.title)
+            tasks = try list(.tasks)
+            body = try s(.body)
+            rules = try s(.rules)
+            cardId = try s(.cardId)
+            step = try s(.step)
+            ask = try s(.ask)
+            above = try s(.above)
+            about = try s(.about)
+            question = try s(.question)
+            options = try list(.options)
+            commits = try list(.commits)
+            verdicts = try list(.verdicts)
+            checks = try list(.checks)
+        }
+    }
+
+    /// The shape of a turn as `JSONSerialization` read it, or nil.
+    static func shape(fromJSON object: Any?) -> Shape? {
+        guard let object, JSONSerialization.isValidJSONObject(object),
+              let data = try? JSONSerialization.data(withJSONObject: object) else { return nil }
+        return try? JSONDecoder().decode(Shape.self, from: data)
+    }
+
+    // MARK: the question queue's buttons
+
+    /// One item of the person's question queue, as either client holds it.
+    struct QueueEntry: Equatable {
+        var id: String
+        var who: String
+        var question: String
+        var options: [ShapeOption]
+        /// How many parts a several-part item has; such an item is answered
+        /// on the queue alone.
+        var parts: Int = 0
+    }
+
+    private static func queueWords(_ text: String) -> String {
+        // Bold and edge emphasis are dropped on both sides: the queue keeps
+        // them as written, a briefing row may not.
+        let edges = CharacterSet(charactersIn: "*_").union(.whitespaces)
+        var words = normalised(text.replacingOccurrences(of: "**", with: ""))
+            .trimmingCharacters(in: edges)
+        while words.hasSuffix("\u{2026}") { words.removeLast() }
+        return words.trimmingCharacters(in: edges)
+    }
+
+    /// Every queue item that asks this: its words, and `who` for a briefing
+    /// row (whose `ask` may run on past the question, so `prefix`).
+    private static func queueHits(question: String, who: String, prefix: Bool,
+                                  among entries: [QueueEntry]) -> [QueueEntry] {
+        let asked = queueWords(question)
+        guard !asked.isEmpty else { return [] }
+        return entries.filter { entry in
+            let words = queueWords(entry.question)
+            guard !words.isEmpty else { return false }
+            if !who.isEmpty, entry.who != who { return false }
+            return prefix ? asked.hasPrefix(words) : asked == words
+        }
+    }
+
+    /// The queue item a card's buttons are, or nil: the one item asking this
+    /// that has options and a single part. Two matches are none, so a wrong
+    /// button is never drawn.
+    static func queueMatch(question: String, who: String, prefix: Bool,
+                           among entries: [QueueEntry]) -> QueueEntry? {
+        let hits = queueHits(question: question, who: who, prefix: prefix, among: entries)
+            .filter { $0.parts == 0 && !$0.options.isEmpty }
+        return hits.count == 1 ? hits[0] : nil
+    }
+
+    /// What a card with no buttons says: the question waits in the queue but
+    /// is not answerable from here, or it is not waiting at all.
+    static func unmatchedLine(question: String, who: String, prefix: Bool,
+                              among entries: [QueueEntry]) -> String {
+        queueHits(question: question, who: who, prefix: prefix, among: entries).isEmpty
+            ? answeredLine : answerInQueueLine
+    }
+
+    /// An option's words without the "(recommended)" the first button's own
+    /// mark already says.
+    static func optionLabel(_ label: String) -> String {
+        label.replacingOccurrences(of: "\\s*\\(recommended\\)", with: "",
+                                   options: [.regularExpression, .caseInsensitive])
+            .trimmingCharacters(in: .whitespaces)
+    }
+
+    static let answerHold: Double = 3.0
+    static let answeredLine = "Not waiting in your question queue."
+    static let answerInQueueLine = "Answer this in the question queue"
+    static let otherAnswersLine = "Other answers: in the question queue"
+    static let recommendedMark = "RECOMMENDED"
+
+    /// The wait before a pressed option is sent, per card. Pure: the clients'
+    /// holds drive it with their own clock and queue.
+    struct AnswerHold: Equatable {
+        struct Pick: Equatable {
+            var itemId: String
+            /// 1-based, as `chief_queue_answer` counts.
+            var option: Int
+            var label: String
+            var at: Double
+        }
+
+        enum State: Equatable {
+            case held(Pick)
+            case sending(Pick)
+            case sent(Pick)
+            case refused(String)
+        }
+
+        private(set) var states: [String: State] = [:]
+
+        /// False while this card is already held, sending or sent.
+        @discardableResult
+        mutating func press(_ key: String, itemId: String, option: Int, label: String,
+                            now: Double) -> Bool {
+            switch states[key] {
+            case .held, .sending, .sent: return false
+            default: break
+            }
+            states[key] = .held(Pick(itemId: itemId, option: option, label: label, at: now))
+            return true
+        }
+
+        mutating func undo(_ key: String) {
+            if case .held = states[key] { states[key] = nil }
+        }
+
+        /// The pick to send once the hold is over, or nil: not due yet, undone,
+        /// or its item is no longer among `live`, when nothing is sent.
+        mutating func release(_ key: String, now: Double, live: [String],
+                              force: Bool = false) -> Pick? {
+            guard case .held(let pick) = states[key] else { return nil }
+            guard force || now - pick.at >= CommChat.answerHold else { return nil }
+            guard live.contains(pick.itemId) else {
+                states[key] = nil
+                return nil
+            }
+            states[key] = .sending(pick)
+            return pick
+        }
+
+        /// Every held key, for a client that must send now.
+        var heldKeys: [String] {
+            states.compactMap { key, state in
+                if case .held = state { return key }
+                return nil
+            }.sorted()
+        }
+
+        mutating func settle(_ key: String, refusal: String) {
+            guard case .sending(let pick) = states[key] else { return }
+            states[key] = refusal.isEmpty ? .sent(pick) : .refused(refusal)
+        }
+    }
+
+    // MARK: drawing rules
+
+    /// A briefing row's SF Symbol.
+    static func markSymbol(_ mark: String) -> String {
+        switch mark {
+        case "\u{2753}": return "questionmark.circle"
+        case "\u{21A9}": return "arrow.uturn.backward"
+        case "\u{23F3}": return "hourglass"
+        case "\u{26D4}": return "xmark.octagon"
+        case "\u{26A0}": return "exclamationmark.triangle"
+        case "\u{23CF}": return "tray.full"
+        case "\u{23F8}": return "pause.circle"
+        case "\u{2713}": return "checkmark"
+        case "\u{25B8}": return "play"
+        case "\u{2934}": return "arrow.merge"
+        case "\u{1F50D}": return "magnifyingglass"
+        case "\u{FF0B}": return "plus"
+        case "\u{1F4C4}": return "doc.text"
+        default: return "circle"
+        }
+    }
+
+    /// A needs-you row's coloured tag.
+    static func markTag(_ mark: String) -> String {
+        switch mark {
+        case "\u{2753}": return "ASKS YOU"
+        case "\u{21A9}": return "ANSWERED"
+        case "\u{23F3}": return "NEEDS YOU"
+        case "\u{26D4}": return "STOP"
+        case "\u{26A0}": return "WORRYING"
+        case "\u{23F8}": return "IDLE"
+        case "\u{23CF}": return "HOLDS A PLACE"
+        default: return ""
+        }
+    }
+
+    private static func updateWord(_ mark: String) -> String {
+        switch mark {
+        case "\u{2713}": return "done"
+        case "\u{25B8}": return "started"
+        case "\u{21C4}": return "moved"
+        case "\u{FF0B}": return "new"
+        case "\u{1F4C4}": return "planned"
+        case "\u{2934}": return "merged"
+        case "\u{1F50D}": return "reviewing"
+        case "\u{2714}": return "approved"
+        case "\u{22EF}": return "waiting for review"
+        case "\u{21E2}": return "handed on"
+        case "\u{21A9}": return "answered"
+        case "\u{23E9}": return "sped up"
+        case "\u{23F9}": return "speed-up ended"
+        case "\u{1F4A4}": return "snoozed"
+        case "\u{2212}": return "removed"
+        default: return "other"
+        }
+    }
+
+    /// The folded updates in one line, "2 done · 1 started", in the order
+    /// each kind first appears; `more` is the count the briefing left out.
+    static func updateLine(_ rows: [ShapeRow], more: Int = 0) -> String {
+        var order: [String] = []
+        var counts: [String: Int] = [:]
+        for row in rows where !row.needs {
+            let word = updateWord(row.mark)
+            if counts[word] == nil { order.append(word) }
+            counts[word, default: 0] += 1
+        }
+        var parts = order.map { "\(counts[$0] ?? 0) \($0)" }
+        if more > 0 { parts.append("\(more) more") }
+        return parts.joined(separator: " \u{00B7} ")
+    }
+
+    static let briefingTitle = "Dark Army briefing"
+
+    /// The header's two counts: "2 NEED YOU" and "3 updates".
+    static func cardHeader(_ rows: [ShapeRow], more: Int = 0) -> (needs: String, updates: String) {
+        let needs = rows.filter(\.needs).count
+        let updates = rows.count - needs + more
+        return (needs == 0 ? "" : "\(needs) NEED\(needs == 1 ? "S" : "") YOU",
+                updates == 0 ? "" : (updates == 1 ? "1 update" : "\(updates) updates"))
+    }
+
+    /// The hand-off and milestone row: the fold line and what it is about.
+    static func titledLine(_ fold: Fold, title: String) -> String {
+        let words = normalised(title)
+        return words.isEmpty ? foldLine(fold) : foldLine(fold) + " \u{00B7} " + words
+    }
+
+    static func milestoneStep(_ step: String) -> String {
+        switch step {
+        case "question": return "Its agent asks in a dialog"
+        case "decision": return "A question is parked on the card"
+        case "waiting": return "Its agent is waiting on an answer"
+        case "planned": return "Its plan is attached"
+        case "finished": return "Finished and in Done"
+        default: return ""
+        }
+    }
+
+    static let previewLines = 6
+    static let previewChars = 480
+
+    /// The first six lines of a long answer, or nil when it is whole already.
+    static func preview(_ text: String) -> String? {
+        let lines = text.components(separatedBy: "\n")
+        var kept = lines.prefix(previewLines).joined(separator: "\n")
+        if kept.count > previewChars {
+            kept = String(kept.prefix(previewChars)).trimmingCharacters(in: .whitespaces) + "\u{2026}"
+        }
+        return kept == text ? nil : kept
+    }
+
+    static let showAllWord = "Show all"
+    static let showLessWord = "Show less"
+    static let rawWord = "Raw"
+    static let rulesWord = "rules"
+
+    /// What a commit chip says under its hash.
+    static func commitState(_ state: String) -> String {
+        switch state {
+        case "merged": return "merged"
+        case "pushed": return "pushed"
+        case "local": return "local only"
+        default: return ""
+        }
     }
 }

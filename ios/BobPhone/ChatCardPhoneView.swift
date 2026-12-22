@@ -1,0 +1,687 @@
+import SwiftUI
+
+/// The chat cards on the phone (`docs/comm-composer.md`, *Chat cards*): a turn
+/// whose page carries a `shape` is drawn as a card, read by the Mac's daemon.
+/// A question's buttons are the question queue's own options and a press is
+/// the queue's own answer (`PhoneActions.chiefQueueAnswer`); no card has
+/// another way to answer, and no chip merges, pushes or starts anything.
+/// Nothing is clipped, and **Raw** shows the words the agent received.
+
+// MARK: the hold
+
+/// A pressed option waits `CommChat.answerHold` seconds with Undo before it is
+/// sent: one shared object, so a view leaving the screen cancels nothing.
+@MainActor
+final class ChatAnswerHold: ObservableObject {
+    static let shared = ChatAnswerHold()
+
+    @Published private(set) var hold = CommChat.AnswerHold()
+    private var seq: [String: Int] = [:]
+    /// Each held answer's send, so `flush` can send it early.
+    private var sends: [String: @MainActor (Bool) -> Void] = [:]
+
+    func state(_ key: String) -> CommChat.AnswerHold.State? { hold.states[key] }
+
+    /// `live` is the queue's ids when the wait ends; `send` answers one and
+    /// returns the refusal's words, "" when it landed.
+    func press(_ key: String, itemId: String, option: Int, label: String,
+               live: @escaping @MainActor () -> [String],
+               send: @escaping @MainActor (String, Int) async -> String,
+               sent: @escaping @MainActor () -> Void) {
+        guard hold.press(key, itemId: itemId, option: option, label: label,
+                         now: Date().timeIntervalSince1970) else { return }
+        let mine = (seq[key] ?? 0) + 1
+        seq[key] = mine
+        sends[key] = { [weak self] _ in
+            guard let self, self.seq[key] == mine,
+                  let pick = self.hold.release(key, now: Date().timeIntervalSince1970,
+                                               live: live(), force: true) else { return }
+            self.sends[key] = nil
+            sent()
+            Task { @MainActor in
+                let refusal = await send(pick.itemId, pick.option)
+                self.hold.settle(key, refusal: refusal)
+            }
+        }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(CommChat.answerHold * 1_000_000_000))
+            if self.seq[key] == mine { self.sends[key]?(false) }
+        }
+    }
+
+    func undo(_ key: String) {
+        seq[key] = (seq[key] ?? 0) + 1
+        sends[key] = nil
+        hold.undo(key)
+    }
+
+    /// The app is leaving the foreground, where the timer pauses: send every
+    /// held answer now.
+    func flush() {
+        for key in hold.heldKeys { sends[key]?(true) }
+    }
+}
+
+// MARK: small parts
+
+private struct ChatPhoneFrame<Content: View>: View {
+    var urgent = false
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) { content() }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Theme.raised.opacity(0.6)))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(urgent ? Theme.needsYou.opacity(0.7) : Theme.line, lineWidth: 1))
+    }
+}
+
+private struct ChatPhoneTag: View {
+    let word: String
+    var tint = Theme.needsYou
+
+    var body: some View {
+        Text(word)
+            .font(Theme.Text.micro.mono(.semibold))
+            .foregroundStyle(tint)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .overlay(Capsule().stroke(tint.opacity(0.7), lineWidth: 1))
+    }
+}
+
+private struct ChatPhoneFace: View {
+    let lead: String
+
+    var body: some View {
+        let slug = Cast.leadFaces.contains(lead.lowercased())
+            ? lead.lowercased() : Cast.character(forNickname: lead)
+        HStack(spacing: 5) {
+            if let image = Cast.portrait(slug) {
+                Image(uiImage: image)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: 22, height: 22)
+                    .clipShape(Circle())
+                    .accessibilityHidden(true)
+            }
+            Text(lead)
+                .font(Theme.Text.meta.prose())
+                .foregroundStyle(Theme.text)
+        }
+    }
+}
+
+/// Every press on a card: a 44pt target.
+private struct ChatPhoneButton<Label: View>: View {
+    let action: () -> Void
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        DecryptButton(action: action) {
+            label()
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: the card
+
+struct ChatCardPhoneView: View {
+    @ObservedObject var client: PhoneClient
+    let session: String
+    /// The name of the tab the chat belongs to.
+    let speaker: String
+    let bubble: CommChat.Bubble
+    let shape: CommChat.Shape
+    /// A hand-off's or milestone's row, held by the chat with the fold rows.
+    var open = false
+    var toggleOpen: () -> Void = {}
+    /// A report's own words as the chat draws every reply, below its card.
+    var prose: AnyView? = nil
+
+    @EnvironmentObject private var sheets: PhoneSheetRouter
+    @ObservedObject private var holds = ChatAnswerHold.shared
+    @State private var raw = false
+    @State private var updatesOpen = false
+    @State private var rulesOpen = false
+    @State private var shownAll: Set<Int> = []
+
+    var body: some View {
+        switch shape.kind {
+        case .briefing: briefing
+        case .question: question
+        case .report: report
+        case .handoff, .milestone: titled
+        }
+    }
+
+    private func count(_ kind: String, _ action: String) {
+        PhoneAnalytics.shared.chatCardAction(kind: kind, action: action)
+    }
+
+    private func formatted(_ text: String) -> some View {
+        MarkdownText(source: text, base: 15).equatable()
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func words(_ text: String, _ color: Color = Theme.text) -> some View {
+        Text(text)
+            .font(Theme.Text.meta.prose())
+            .foregroundStyle(color)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var rawText: some View {
+        Text(bubble.text)
+            .font(Theme.Text.micro.mono())
+            .foregroundStyle(Theme.dim)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func rawButton(_ kind: String) -> some View {
+        ChatPhoneButton {
+            raw.toggle()
+            if raw { count(kind, "raw") }
+        } label: {
+            Text(CommChat.rawWord)
+                .font(Theme.Text.micro.mono())
+                .foregroundStyle(raw ? Theme.accent : Theme.faint)
+                .frame(minWidth: 44)
+        }
+        .accessibilityLabel(raw ? "Hide the raw words" : "Show the raw words")
+    }
+
+    @ViewBuilder
+    private func cardChip(_ title: String, id: String, kind: String) -> some View {
+        if !id.isEmpty {
+            ChatPhoneButton {
+                guard let card = client.snapshot.board.cards.first(where: { $0.id == id })
+                else { return }
+                count(kind, "open_card")
+                sheets.show(.card(card))
+            } label: {
+                Text(title)
+                    .font(Theme.Text.micro.mono())
+                    .foregroundStyle(Theme.dim)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.line, lineWidth: 1))
+            }
+            .accessibilityLabel("Open card \(title)")
+        }
+    }
+
+    private func commitChip(_ commit: CommChat.ShapeCommit, kind: String) -> some View {
+        let state = CommChat.commitState(commit.state)
+        let local = commit.state == "local"
+        return ChatPhoneButton {
+            count(kind, "copy_hash")
+            CommClipboard.copy(commit.hash)
+        } label: {
+            HStack(spacing: 6) {
+                Text(commit.hash).font(Theme.Text.micro.mono(.semibold))
+                if !state.isEmpty {
+                    Text(state).font(Theme.Text.micro.mono()).foregroundStyle(Theme.dim)
+                }
+            }
+            .foregroundStyle(commit.state == "merged" ? Theme.accent : Theme.text)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .overlay(RoundedRectangle(cornerRadius: 6)
+                .stroke(commit.state == "merged" ? Theme.accent : Theme.control,
+                        style: StrokeStyle(lineWidth: 1, dash: local ? [3, 2] : [])))
+        }
+        .accessibilityLabel("Copy commit \(commit.hash)\(state.isEmpty ? "" : ", \(state)")")
+    }
+
+    private func chips(_ commits: [CommChat.ShapeCommit], kind: String) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), alignment: .leading)],
+                  alignment: .leading, spacing: 6) {
+            ForEach(Array(commits.enumerated()), id: \.offset) { _, commit in
+                commitChip(commit, kind: kind)
+            }
+        }
+    }
+
+    // MARK: the question box
+
+    private var entries: [CommChat.QueueEntry] {
+        client.snapshot.mission.chiefAsks.map { ask in
+            CommChat.QueueEntry(
+                id: ask.id, who: ask.who, question: ask.question,
+                options: ask.options.map { CommChat.ShapeOption(label: $0.label, detail: $0.detail) },
+                parts: ask.questions.count)
+        }
+    }
+
+    @ViewBuilder
+    private func questionBox(key: String, question: String, written: [CommChat.ShapeOption],
+                             entry: CommChat.QueueEntry?, note: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(entry?.question ?? question)
+                .font(Theme.Text.body.prose())
+                .foregroundStyle(Theme.text)
+                .fixedSize(horizontal: false, vertical: true)
+            switch holds.state(key) {
+            case .held(let pick):
+                words("Answering: \(CommChat.optionLabel(pick.label))", Theme.accent)
+                ChatPhoneButton {
+                    holds.undo(key)
+                    count("question", "undo")
+                } label: {
+                    Text("Undo")
+                        .font(Theme.Text.meta.mono(.semibold))
+                        .foregroundStyle(Theme.attention)
+                        .frame(minWidth: 44)
+                }
+            case .sending(let pick), .sent(let pick):
+                words("\u{2713} \(CommChat.optionLabel(pick.label))", Theme.faint)
+            case .refused(let refusal):
+                options(key: key, written: written, entry: entry, note: note)
+                words(refusal, Theme.attention)
+            case nil:
+                options(key: key, written: written, entry: entry, note: note)
+            }
+        }
+        // An answered card greys out and keeps the pick.
+        .opacity(answered(key) ? 0.6 : 1)
+    }
+
+    private func answered(_ key: String) -> Bool {
+        switch holds.state(key) {
+        case .sending, .sent: return true
+        default: return false
+        }
+    }
+
+    @ViewBuilder
+    private func options(key: String, written: [CommChat.ShapeOption],
+                         entry: CommChat.QueueEntry?, note: String) -> some View {
+        if let entry {
+            ForEach(Array(entry.options.enumerated()), id: \.offset) { index, option in
+                optionButton(key: key, entry: entry, index: index, option: option)
+            }
+            words(CommChat.otherAnswersLine, Theme.faint)
+        } else {
+            ForEach(Array(written.enumerated()), id: \.offset) { index, option in
+                words("\(index + 1). \(option.label)\(option.detail.isEmpty ? "" : " \u{2014} \(option.detail)")",
+                      Theme.dim)
+            }
+            words(note, Theme.faint)
+        }
+    }
+
+    private func optionButton(key: String, entry: CommChat.QueueEntry, index: Int,
+                              option: CommChat.ShapeOption) -> some View {
+        let first = index == 0
+        let label = CommChat.optionLabel(option.label)
+        let client = self.client
+        return ChatPhoneButton {
+            holds.press(
+                key, itemId: entry.id, option: index + 1, label: option.label,
+                live: { client.snapshot.mission.chiefAsks.map(\.id) },
+                send: { id, number in
+                    let result = await client.post(action: PhoneActions.chiefQueueAnswer,
+                                                   fields: ["id": id, "option": String(number)])
+                    return result.ok ? "" : result.detail
+                },
+                sent: { PhoneAnalytics.shared.chatCardAction(kind: "question", action: "option") })
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("\(index + 1)").font(Theme.Text.meta.mono(.semibold))
+                    Text(label)
+                        .font(Theme.Text.body.prose())
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                if !option.detail.isEmpty {
+                    Text(option.detail)
+                        .font(Theme.Text.meta.prose())
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .opacity(0.8)
+                }
+                if first {
+                    Text(CommChat.recommendedMark).font(Theme.Text.micro.mono(.semibold))
+                }
+            }
+            .foregroundStyle(first ? Theme.accentInk : Theme.text)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 10).fill(first ? Theme.accent : Color.clear))
+            .overlay(RoundedRectangle(cornerRadius: 10)
+                .stroke(first ? Theme.accent : Theme.control, lineWidth: 1))
+        }
+        .accessibilityLabel("Answer \(index + 1): \(label)\(first ? ", recommended" : "")")
+    }
+
+    // MARK: briefing
+
+    /// With nothing that needs the person the briefing is one header line.
+    @ViewBuilder
+    private var briefing: some View {
+        if shape.rows.contains(where: \.needs) {
+            fullBriefing
+        } else {
+            quietBriefing
+        }
+    }
+
+    private var quietBriefing: some View {
+        let line = CommChat.updateLine(shape.rows, more: shape.more)
+        let text = "\(CommChat.briefingTitle) \(CommChat.clock(bubble.ts)) \u{00B7} \(line)"
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                ChatPhoneButton { updatesOpen.toggle() } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: updatesOpen ? "chevron.down" : "chevron.right")
+                            .accessibilityHidden(true)
+                            .font(Theme.Text.micro.mono())
+                        Text(text)
+                            .font(Theme.Text.micro.mono())
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(Theme.subtle)
+                }
+                .accessibilityLabel("\(text), \(updatesOpen ? "open" : "folded")")
+                rawButton("briefing")
+            }
+            if raw {
+                rawText
+            } else if updatesOpen {
+                ForEach(Array(shape.rows.enumerated()), id: \.offset) { _, row in
+                    updateRow(row)
+                }
+            }
+        }
+    }
+
+    private var fullBriefing: some View {
+        let header = CommChat.cardHeader(shape.rows, more: shape.more)
+        let line = CommChat.updateLine(shape.rows, more: shape.more)
+        return ChatPhoneFrame(urgent: true) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(CommChat.briefingTitle)
+                    .font(Theme.Text.meta.prose())
+                    .foregroundStyle(Theme.text)
+                Text(CommChat.clock(bubble.ts))
+                    .font(Theme.Text.micro.mono())
+                    .foregroundStyle(Theme.faint)
+                Spacer(minLength: 0)
+                rawButton("briefing")
+            }
+            HStack(spacing: 8) {
+                if !header.needs.isEmpty { ChatPhoneTag(word: header.needs) }
+                if !header.updates.isEmpty {
+                    Text(header.updates).font(Theme.Text.micro.mono()).foregroundStyle(Theme.dim)
+                }
+            }
+            if raw {
+                rawText
+            } else {
+                ForEach(Array(shape.rows.enumerated()), id: \.offset) { index, row in
+                    if row.needs { needsRow(row, index: index) }
+                }
+                if !line.isEmpty {
+                    ChatPhoneButton { updatesOpen.toggle() } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Image(systemName: updatesOpen ? "chevron.down" : "chevron.right")
+                                .accessibilityHidden(true)
+                                .font(Theme.Text.micro.mono())
+                            Text(line)
+                                .font(Theme.Text.micro.mono())
+                                .multilineTextAlignment(.leading)
+                            Spacer(minLength: 0)
+                        }
+                        .foregroundStyle(Theme.subtle)
+                    }
+                    .accessibilityLabel("\(line), \(updatesOpen ? "open" : "folded")")
+                    if updatesOpen {
+                        ForEach(Array(shape.rows.enumerated()), id: \.offset) { _, row in
+                            if !row.needs { updateRow(row) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func updateRow(_ row: CommChat.ShapeRow) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: CommChat.markSymbol(row.mark))
+                    .accessibilityHidden(true)
+                    .font(Theme.Text.micro.mono())
+                    .foregroundStyle(Theme.faint)
+                words(row.text, Theme.dim)
+            }
+            cardChip(row.cardTitle, id: row.cardId, kind: "briefing")
+        }
+    }
+
+    @ViewBuilder
+    private func needsRow(_ row: CommChat.ShapeRow, index: Int) -> some View {
+        let kind = row.mark == "\u{21A9}" ? "answer" : "briefing"
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: CommChat.markSymbol(row.mark))
+                    .accessibilityHidden(true)
+                    .font(Theme.Text.meta.mono(.semibold))
+                    .foregroundStyle(Theme.needsYou)
+                if !row.lead.isEmpty { ChatPhoneFace(lead: row.lead) }
+                Spacer(minLength: 0)
+                let tag = CommChat.markTag(row.mark)
+                if !tag.isEmpty { ChatPhoneTag(word: tag) }
+            }
+            cardChip(row.cardTitle, id: row.cardId, kind: kind)
+            if row.mark == "\u{2753}" && !row.who.isEmpty {
+                if !row.about.isEmpty { words(row.about, Theme.dim) }
+                questionBox(
+                    key: "\(session)|\(bubble.id)|\(index)", question: row.ask,
+                    written: row.options,
+                    entry: CommChat.queueMatch(question: row.ask, who: row.who,
+                                               prefix: true, among: entries),
+                    note: CommChat.unmatchedLine(question: row.ask, who: row.who,
+                                                 prefix: true, among: entries))
+            } else if row.mark == "\u{21A9}" && !row.who.isEmpty {
+                answer(row, index: index)
+            } else {
+                words(row.text)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func answer(_ row: CommChat.ShapeRow, index: Int) -> some View {
+        let whole = row.full.isEmpty ? row.quote : row.full
+        let cut = CommChat.preview(whole)
+        let all = shownAll.contains(index)
+        formatted(all ? whole : (cut ?? whole))
+        if cut != nil {
+            ChatPhoneButton {
+                if all {
+                    shownAll.remove(index)
+                } else {
+                    shownAll.insert(index)
+                    count("answer", "show_all")
+                }
+            } label: {
+                Text(all ? CommChat.showLessWord : CommChat.showAllWord)
+                    .font(Theme.Text.meta.mono())
+                    .foregroundStyle(Theme.accent)
+            }
+        }
+        if !row.commits.isEmpty { chips(row.commits, kind: "answer") }
+    }
+
+    // MARK: question
+
+    private var question: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if !raw, !shape.above.isEmpty { formatted(shape.above) }
+            ChatPhoneFrame(urgent: true) {
+                HStack(spacing: 6) {
+                    Image(systemName: "questionmark.circle")
+                        .accessibilityHidden(true)
+                        .font(Theme.Text.meta.mono(.semibold))
+                        .foregroundStyle(Theme.needsYou)
+                    words("\(speaker) asks")
+                    rawButton("question")
+                }
+                if raw {
+                    rawText
+                } else {
+                    if !shape.about.isEmpty { words(shape.about, Theme.dim) }
+                    questionBox(
+                        key: "\(session)|\(bubble.id)", question: shape.question,
+                        written: shape.options,
+                        entry: CommChat.queueMatch(question: shape.question, who: "",
+                                                   prefix: false, among: entries),
+                        note: CommChat.unmatchedLine(question: shape.question, who: "",
+                                                     prefix: false, among: entries))
+                }
+            }
+        }
+    }
+
+    // MARK: report
+
+    private var report: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ChatPhoneFrame {
+                HStack(spacing: 6) {
+                    words("\(speaker) reports")
+                    rawButton("report")
+                }
+                if !raw {
+                    HStack(spacing: 6) {
+                        ForEach(shape.verdicts, id: \.self) { verdict in
+                            ChatPhoneTag(word: verdict.uppercased(), tint: tint(verdict))
+                        }
+                    }
+                    ForEach(Array(shape.commits.filter { !$0.title.isEmpty }.enumerated()),
+                            id: \.offset) { _, commit in
+                        VStack(alignment: .leading, spacing: 4) {
+                            words(commit.title)
+                            HStack(spacing: 8) {
+                                commitChip(commit, kind: "report")
+                                if !commit.verdict.isEmpty {
+                                    ChatPhoneTag(word: commit.verdict.uppercased(),
+                                                 tint: tint(commit.verdict))
+                                }
+                            }
+                        }
+                    }
+                    let bare = shape.commits.filter { $0.title.isEmpty }
+                    if !bare.isEmpty { chips(bare, kind: "report") }
+                    ForEach(Array(shape.checks.enumerated()), id: \.offset) { _, check in
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Image(systemName: "checkmark")
+                                .accessibilityHidden(true)
+                                .font(Theme.Text.micro.mono())
+                                .foregroundStyle(Theme.accent)
+                            words(check, Theme.dim)
+                        }
+                    }
+                }
+            }
+            // The report's own words, whole.
+            if raw {
+                rawText
+            } else if let prose {
+                prose
+            } else {
+                formatted(bubble.text)
+            }
+        }
+    }
+
+    private func tint(_ verdict: String) -> Color {
+        verdict == "SHIP" || verdict == "merged" ? Theme.accent : Theme.needsYou
+    }
+
+    // MARK: hand-off and milestone
+
+    private var titled: some View {
+        let handoff = shape.kind == .handoff
+        let kind = handoff ? "handoff" : "milestone"
+        let fold = bubble.fold ?? CommChat.Fold(kind: handoff ? .handoff : .milestone, changes: 0)
+        let line = CommChat.titledLine(fold, title: shape.title)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                ChatPhoneButton(action: toggleOpen) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: open ? "chevron.down" : "chevron.right")
+                            .accessibilityHidden(true)
+                            .font(Theme.Text.micro.mono())
+                        Text(line + (bubble.ts > 0 ? " \u{00B7} " + CommChat.clock(bubble.ts) : ""))
+                            .font(Theme.Text.micro.mono())
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(Theme.subtle)
+                }
+                .accessibilityLabel("\(line), from Dark Army, \(open ? "open" : "folded")")
+                rawButton(kind)
+            }
+            if raw {
+                rawText
+            } else if open {
+                ChatPhoneFrame {
+                    if handoff { handoffBody } else { milestoneBody }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var handoffBody: some View {
+        words("Chief Agent to \(speaker), on your behalf", Theme.dim)
+        if shape.tasks.isEmpty {
+            formatted(shape.body)
+        } else {
+            ForEach(Array(shape.tasks.enumerated()), id: \.offset) { index, task in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("\(index + 1).")
+                        .font(Theme.Text.meta.mono())
+                        .foregroundStyle(Theme.dim)
+                    formatted(task)
+                }
+            }
+        }
+        if !shape.rules.isEmpty {
+            ChatPhoneButton { rulesOpen.toggle() } label: {
+                ChatPhoneTag(word: CommChat.rulesWord, tint: Theme.dim)
+            }
+            if rulesOpen { words(shape.rules, Theme.dim) }
+        }
+    }
+
+    @ViewBuilder
+    private var milestoneBody: some View {
+        let step = CommChat.milestoneStep(shape.step)
+        if !step.isEmpty { words(step) }
+        if !shape.ask.isEmpty { formatted(shape.ask) }
+        cardChip(shape.title, id: shape.cardId, kind: "milestone")
+    }
+}
