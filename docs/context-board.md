@@ -822,6 +822,9 @@ real columns and to what the prompt builders send.
   **How much a finished card's change can hurt** (`change_risk`, Done only,
   absent with no map): `docs/card-worktrees.md`.
 
+  **Did the run keep the procedure** (`card_runs.procedure`, read back from the
+  run's own tool trail, information only): `docs/card-worktrees.md`.
+
   **Cost and time on the card.** Every card that has had a run carries
   `run_figures` on the snapshot — `cost_usd`, `cost_coverage`
   (`complete` / `partial` / `unknown`), `active_seconds`, `active_ticking`,

@@ -27,11 +27,17 @@ import json
 import os
 import re
 import stat as stat_mod
+from datetime import datetime, timezone
 from typing import Optional
 
 #: The most one read takes. A session that wrote more than this since the last
 #: read is skipped to the end: better blind than wrong.
 MAX_READ_BYTES = 1024 * 1024
+#: The most a whole-run read (`read_calls_between`) streams, shared across
+#: one run's main journal and its helper journals.
+MAX_TRAIL_BYTES = 64 * 1024 * 1024
+#: Helper journals listed for one run.
+MAX_HELPER_FILES = 200
 #: How much of a result's text is looked at for its class.
 CLASS_LOOK_BYTES = 2048
 #: How much of a command goes into a signature.
@@ -323,3 +329,98 @@ def tool_kind(name) -> str:
     if name.startswith("mcp__"):
         return "mcp"
     return "other"
+
+
+def _epoch(stamp) -> Optional[float]:
+    """A journal line's `timestamp` as epoch seconds, or `None`."""
+    if not isinstance(stamp, str) or not stamp:
+        return None
+    text = stamp[:-1] + "+00:00" if stamp.endswith("Z") else stamp
+    try:
+        when = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return when.timestamp()
+
+
+def read_calls_between(path, since: float, until: Optional[float] = None,
+                       budget: int = MAX_TRAIL_BYTES):
+    """`(calls, complete)`: every `tool_use` block in the journal at `path`
+    whose line's `timestamp` falls in `[since, until]`, as
+    `{"name", "input", "ts"}` (epoch seconds), in file order.
+
+    Streamed line by line off the descriptor of `_open_regular` (so a FIFO is
+    refused, never waited on), and `json.loads` runs only on a line that
+    carries `"tool_use"`. A line without a parseable timestamp is dropped. A
+    NUL byte, an unreadable or non-regular file, or a file larger than
+    `budget` makes the read **incomplete**: the caller must treat a partial
+    trail as no reading, never as a run that skipped a step."""
+    fd, size = _open_regular(path)
+    if fd is None:
+        return [], False
+    if size > budget:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        return [], False
+    calls: list = []
+    try:
+        with os.fdopen(fd, "rb", closefd=True) as handle:
+            for raw in handle:
+                if b"\x00" in raw:
+                    return [], False
+                if b'"tool_use"' not in raw:
+                    continue
+                try:
+                    row = json.loads(raw.decode("utf-8", "replace"))
+                except ValueError:
+                    continue
+                if not isinstance(row, dict):
+                    continue
+                when = _epoch(row.get("timestamp"))
+                if when is None or when < since:
+                    continue
+                if until is not None and when > until:
+                    continue
+                found: list = []
+                _blocks(row, found, [])
+                for call in found:
+                    calls.append({"name": call["name"],
+                                  "input": call["input"], "ts": when})
+    except (OSError, ValueError):
+        return [], False
+    return calls, True
+
+
+def helper_journals(transcript_path) -> Optional[list]:
+    """The sorted `agent-*.jsonl` regular files of the helpers that ran
+    beside a session transcript (`<stem>/subagents/`), or `None` when there
+    are more than `MAX_HELPER_FILES`: a list cut short would be a partial
+    trail, and a partial trail must read as no reading, never as a run that
+    skipped a step. Never raises."""
+    if not transcript_path:
+        return []
+    base = os.path.dirname(str(transcript_path))
+    stem = os.path.splitext(os.path.basename(str(transcript_path)))[0]
+    folder = os.path.join(base, stem, "subagents")
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError:
+        return []
+    out = []
+    for name in names:
+        if not (name.startswith("agent-") and name.endswith(".jsonl")):
+            continue
+        full = os.path.join(folder, name)
+        try:
+            regular = stat_mod.S_ISREG(os.lstat(full).st_mode)
+        except OSError:
+            continue
+        if regular:
+            out.append(full)
+        if len(out) > MAX_HELPER_FILES:
+            return None
+    return out

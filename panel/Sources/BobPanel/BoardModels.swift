@@ -353,6 +353,10 @@ struct WorkRecord: Decodable, Equatable {
     /// older daemon, which decodes to nothing drawn.
     var partnerHandoffs = 0
     var partnerWords = ""
+    /// Which of the three CLAUDE.md procedure rules the run kept, the
+    /// daemon's own sentence (`procedure_words`), drawn verbatim. Empty for a
+    /// run that was not checked and for an older daemon: nothing is drawn.
+    var procedureWords = ""
 
     enum CodingKeys: String, CodingKey {
         case verdict, report, summary, files
@@ -372,6 +376,7 @@ struct WorkRecord: Decodable, Equatable {
         case shuntWords = "shunt_words"
         case partnerHandoffs = "partner_handoffs"
         case partnerWords = "partner_words"
+        case procedureWords = "procedure_words"
     }
 
     init(from decoder: Decoder) throws {
@@ -396,6 +401,7 @@ struct WorkRecord: Decodable, Equatable {
         shuntWords = c.value(.shuntWords, "")
         partnerHandoffs = c.value(.partnerHandoffs, 0)
         partnerWords = c.value(.partnerWords, "")
+        procedureWords = c.value(.procedureWords, "")
     }
 }
 

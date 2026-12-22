@@ -80,6 +80,8 @@ from . import new_project
 from . import origin
 from . import paths
 from . import plan_index
+from . import procedure_check
+from . import tool_trail
 from . import readiness
 from . import run_estimate
 from . import run_figures as run_figures_mod
@@ -15600,6 +15602,62 @@ class BoardVerbsMixin:
         return change_risk.classify([r.get("path") for r in files], rules,
                                     complete=complete)
 
+    def _procedure_reading(self, card: dict, session_id: str,
+                           run_at: float) -> Optional[dict]:
+        """Which of the three CLAUDE.md procedure rules the run kept
+        (`procedure_check.check`), read off the run's own journals: the
+        session transcript and its helpers' (`<stem>/subagents/`), inside the
+        card's window. On the executor (it touches the filesystem). `None`
+        - never "missed" - for a Codex or Grok run, a missing transcript, a
+        shared card with no start yet, or any journal that could not be read
+        in full. Never raises."""
+        try:
+            sid = str(session_id or "")
+            if self._session_provider(sid) in ("codex", "grok"):
+                return None
+            main_root = dispatch.normalise_root(str(card.get("root") or ""))
+            if not main_root:
+                return None
+            code_index = os.path.isdir(os.path.join(main_root, ".gitnexus"))
+            pack = os.path.isfile(os.path.join(
+                main_root, ".claude", "skills", "buildidea", "close-out.sh"))
+            shared = bool(self._card_shares_session(card))
+            window = _card_window(card, shared)
+            if window == ():
+                return None
+            if not code_index and not pack:
+                # No rule can apply, whatever the run did: no trail is read,
+                # and no transcript search runs (it can walk every account's
+                # projects folder, and a worktree release waits on this).
+                return procedure_check.check(
+                    [], code_index=False, pack=False, shared=shared)
+            path = self._claude_transcript(sid)
+            if not path:
+                return None
+            since, until = window if window else (float(run_at), None)
+            since = float(since if since is not None else run_at)
+            helpers = tool_trail.helper_journals(path)
+            if helpers is None:
+                return None
+            calls: list = []
+            budget = tool_trail.MAX_TRAIL_BYTES
+            for journal in [path] + helpers:
+                try:
+                    size = os.stat(journal).st_size
+                except OSError:
+                    return None
+                got, complete = tool_trail.read_calls_between(
+                    journal, since, until, budget)
+                if not complete:
+                    return None
+                budget -= size
+                calls.extend(got)
+            return procedure_check.check(
+                calls, code_index=code_index, pack=pack, shared=shared)
+        except Exception:
+            logger.debug("procedure reading failed", exc_info=True)
+            return None
+
     async def _collect_work_record(self, card_id: str, session_id: str,
                                    root: str, run_at: float, verdict: str,
                                    report: str, summary: str) -> None:
@@ -15700,13 +15758,23 @@ class BoardVerbsMixin:
                 logger.warning("change risk for card %s failed", card_id[:8],
                                exc_info=True)
                 label = ""
+        # Did the run keep the procedure (`procedure_check.py`): read off the
+        # run's own journals on the executor, information only. A failure is
+        # no reading, never a skipped record.
+        try:
+            procedure = await loop.run_in_executor(
+                None, self._procedure_reading, card or {}, session_id, run_at)
+        except Exception:
+            logger.debug("procedure reading for card %s failed",
+                         card_id[:8], exc_info=True)
+            procedure = None
         # Judged by the predicate Start's prompt used: an unplanned card, or
         # one whose Start carried no `Partner: on`, is not recorded as opted in.
         opted_in = dispatch.partner_applies(card or {})
         record, detail = await self._board_call(
             "close_run", card_id, float(run_at), session_id, verdict,
             report, summary, files, available, reason, total,
-            change_risk=label,
+            change_risk=label, procedure=procedure,
             shunt_delegations=delegations, shunt_lines_kept_out=kept_out,
             shunt_worker_cost_usd=worker_cost,
             partner={"on": opted_in,
@@ -15731,7 +15799,8 @@ class BoardVerbsMixin:
             added=int(record.get("lines_added") or 0),
             removed=int(record.get("lines_removed") or 0),
             delegations=int(record.get("shunt_delegations") or 0),
-            research=int(research), risk=label or "none")
+            research=int(research), risk=label or "none",
+            **procedure_check.analytics_props(procedure))
         if partner_read["handoffs"] or opted_in:
             # Counts, a turn total and a cost *bucket* - never an amount, a
             # path or a word anybody typed (`docs/analytics.md`).

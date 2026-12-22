@@ -467,6 +467,27 @@ def test_change_risk_column_defaults_and_stores_only_the_closed_set(store):
     assert store.run_headlines()[cid]["change_risk"] == "docs"
 
 
+def test_procedure_column_defaults_and_round_trips_a_reading(store):
+    from dark_army_daemon import procedure_check
+    cid = _card(store)
+    store.open_run(cid, 100.0, "/r", "abc")
+    assert store.run_for(cid)["procedure"] is None
+    cols = {r["name"]: r for r in store._conn.execute(
+        "PRAGMA table_info(card_runs)")}
+    assert cols["procedure"]["dflt_value"] == "''"
+    record, _ = store.close_run(cid, 100.0, "s1", "closed", "r", "t", _rows(),
+                                True, "", 1)
+    assert record["procedure"] is None
+    reading = procedure_check.check([], code_index=True, pack=True,
+                                    shared=False)
+    record, _ = store.close_run(cid, 100.0, "s1", "closed", "r", "t", _rows(),
+                                True, "", 1, procedure=reading)
+    assert record["procedure"]["rules"] == reading["rules"]
+    record, _ = store.close_run(cid, 100.0, "s1", "closed", "r", "t", _rows(),
+                                True, "", 1, procedure={"rules": "garbage"})
+    assert record["procedure"] is None
+
+
 # --- the whole path, against a real repository -------------------------------
 
 @pytest.mark.slow
